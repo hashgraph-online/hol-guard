@@ -321,57 +321,105 @@ pub(super) fn package_shims_step(object: &Map<String, Value>, dry_run: bool) -> 
     if managers.is_empty() {
         return plain(NAME, "ok", "No package-manager shims installed.");
     }
+    let states = object.get("manager_states");
     let profile_configured = flag(object, "shell_profile_configured");
-    let needed = shims_needing_repair(&managers, object.get("manager_states"), profile_configured);
-    if dry_run {
-        if !needed.is_empty() {
-            let summary = format!("Would regenerate shims for: {}.", needed.join(", "));
-            return plain(NAME, "planned", &summary);
-        }
-        return shims_left_alone(NAME, &managers, object.get("manager_states"));
-    }
-    let summary = if !needed.is_empty() {
-        format!("Regenerated shims for: {}.", needed.join(", "))
-    } else if flag(object, "profile_changed") {
-        "Put Guard's package-manager shims on PATH for new terminals.".to_owned()
+    // A repair says what it wrote. Only a dry run has to work that out from the
+    // states, and it plans every manager it has no state for.
+    let (regenerated, profile) = if dry_run {
+        let damaged = shims_where(&managers, |manager| {
+            shim_state(states, manager).is_none_or(|state| {
+                matches!(
+                    text(state.get("integrity")),
+                    "missing" | "stale" | "tampered"
+                )
+            })
+        });
+        // A Windows repair never edits a profile, so it must not promise to.
+        let unset = object.contains_key("shell_profile_configured") && !profile_configured;
+        (damaged, unset && !cfg!(windows))
     } else {
-        return shims_left_alone(NAME, &managers, object.get("manager_states"));
+        (
+            strings(object.get("repaired")),
+            flag(object, "profile_changed"),
+        )
     };
+    let mut lines: Vec<String> = Vec::new();
+    if !regenerated.is_empty() {
+        let verb = if dry_run {
+            "Would regenerate"
+        } else {
+            "Regenerated"
+        };
+        lines.push(format!("{verb} shims for: {}.", regenerated.join(", ")));
+    }
+    if profile {
+        let verb = if dry_run { "Would put" } else { "Put" };
+        lines.push(format!(
+            "{verb} Guard's package-manager shims on PATH for new terminals."
+        ));
+    }
+    let writes = !lines.is_empty();
+    lines.extend(shims_left_alone(&managers, states, !(dry_run && profile)));
+    let status = match (writes, dry_run, lines.is_empty()) {
+        (true, true, _) => "planned",
+        (true, false, _) => "changed",
+        (false, _, false) => "skipped",
+        (false, _, true) => "ok",
+    };
+    if lines.is_empty() {
+        lines.push(if profile_configured {
+            "Package-manager shims are intact and on PATH for new terminals.".to_owned()
+        } else {
+            "Package-manager shims are intact and on PATH.".to_owned()
+        });
+    }
+    let summary = lines.join(" ");
+    if dry_run {
+        return plain(NAME, status, &summary);
+    }
+    let restart = flag(object, "restart_shell_required");
     step(
         NAME,
-        "changed",
+        status,
         &summary,
-        with(&[(
-            "restart_shell_required",
-            flag(object, "restart_shell_required").into(),
-        )]),
+        with(&[("restart_shell_required", restart.into())]),
     )
 }
 
-/// The answer when no shim needs a repair. A terminal that lists another folder
-/// before Guard's still runs that folder's copy, and no repair can change the
-/// PATH of a terminal that is already open, so this never claims a fix.
-fn shims_left_alone(name: &str, managers: &[String], states: Option<&Value>) -> Value {
-    let bypassed: Vec<&str> = managers
-        .iter()
-        .map(String::as_str)
-        .filter(|manager| {
-            !shim_state(states, manager).is_some_and(|state| flag(state, "path_active"))
-        })
-        .collect();
-    if bypassed.is_empty() {
-        return plain(name, "ok", "Package-manager shims are intact and on PATH.");
+/// What a repair cannot settle, in the words a person can act on. It never
+/// rewrites a shim it cannot verify, and it cannot change the PATH of a terminal
+/// that is already open.
+fn shims_left_alone(managers: &[String], states: Option<&Value>, check_path: bool) -> Vec<String> {
+    let mut notes = Vec::new();
+    let unverified = shims_where(managers, |manager| {
+        shim_state(states, manager).is_some_and(|state| text(state.get("integrity")) == "unknown")
+    });
+    if !unverified.is_empty() {
+        notes.push(format!(
+            "Guard cannot verify the shims for: {}. To replace them, run: hol-guard \
+             package-shims install --manager <name>.",
+            unverified.join(", ")
+        ));
     }
-    plain(
-        name,
-        "skipped",
-        &format!(
-            "Shims are intact, but this terminal finds another copy first for: {}. Guard does not \
-             check those here. Open a new terminal. If it says the same, move Guard's PATH line to \
-             the end of your shell profile.",
+    let bypassed = shims_where(managers, |manager| {
+        check_path && shim_state(states, manager).is_some_and(|state| !flag(state, "path_active"))
+    });
+    if !bypassed.is_empty() {
+        notes.push(format!(
+            "This terminal finds another copy first for: {}. Guard does not check those here. Open \
+             a new terminal. If it says the same, put Guard's shim folder first on your PATH.",
             bypassed.join(", ")
-        ),
-    )
+        ));
+    }
+    notes
+}
+
+fn shims_where(managers: &[String], wanted: impl Fn(&str) -> bool) -> Vec<String> {
+    managers
+        .iter()
+        .filter(|manager| wanted(manager))
+        .cloned()
+        .collect()
 }
 
 fn flag(object: &Map<String, Value>, key: &str) -> bool {
@@ -399,25 +447,4 @@ pub(super) fn command_queue_step(object: &Map<String, Value>, dry_run: bool) -> 
             &format!("Cleared {cleared} stuck queue item(s)."),
         ),
     }
-}
-
-/// The installed managers a repair changes: any shim the resident does not
-/// report as intact, and any intact shim that is off PATH while the shell
-/// profile lacks Guard's entry, which a repair restores. Without the
-/// per-manager states every installed manager needs it, as before.
-fn shims_needing_repair(
-    managers: &[String],
-    states: Option<&Value>,
-    profile_configured: bool,
-) -> Vec<String> {
-    managers
-        .iter()
-        .filter(|manager| {
-            !shim_state(states, manager).is_some_and(|state| {
-                state.get("integrity").and_then(Value::as_str) == Some("ok")
-                    && (profile_configured || flag(state, "path_active"))
-            })
-        })
-        .cloned()
-        .collect()
 }

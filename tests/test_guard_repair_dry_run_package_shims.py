@@ -72,7 +72,7 @@ def test_a_repair_forwards_the_state_it_found_and_what_it_changed(
     monkeypatch.setattr(
         shims,
         "activate_package_shims",
-        lambda _context, **_options: {"profile": {"changed": False}, "restart_shell_required": False},
+        lambda _context, **_options: {"repaired": ["uv"], "profile": {"changed": True}, "restart_shell_required": True},
     )
 
     result = repair_engine._package_shims_result(_context(tmp_path), dry_run=False)  # pyright: ignore[reportPrivateUsage]
@@ -82,6 +82,7 @@ def test_a_repair_forwards_the_state_it_found_and_what_it_changed(
         "managers": ["uv"],
         "manager_states": [found],
         "shell_profile_configured": True,
-        "profile_changed": False,
-        "restart_shell_required": False,
+        "repaired": ["uv"],
+        "profile_changed": True,
+        "restart_shell_required": True,
     }

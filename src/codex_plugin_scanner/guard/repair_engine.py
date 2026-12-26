@@ -308,9 +308,8 @@ def _still_broken_after_reinstall(context: HarnessContext, store: GuardStore, re
 
 def _package_shims_result(context: HarnessContext, *, dry_run: bool) -> dict[str, object]:
     package_shims = context.guard_home / "package-shims"
-    # An empty home has nothing to regenerate. Asking the resident first would
-    # fail a repair that only had stale runtime state when the runtime dir is
-    # not yet owner-private.
+    # An empty home has nothing to regenerate, and asking the resident first would fail a
+    # repair that only had stale runtime state when the runtime dir is not yet owner-private.
     if not (package_shims / "manifest.json").exists() and not (package_shims / "bin").exists():
         return {"step": "package_shims", "managers": []}
     try:
@@ -323,22 +322,16 @@ def _package_shims_result(context: HarnessContext, *, dry_run: bool) -> dict[str
             if isinstance(installed, list)
             else ()
         )
-        # The runtime reports only the shims these states show need a repair.
-        found: dict[str, object] = {
-            "step": "package_shims",
-            "managers": list(managers),
-            "manager_states": _states(status),
-            "shell_profile_configured": status.get("shell_profile_configured") is True,
-        }
-        if not managers or dry_run:
-            return found
-        payload = activate_package_shims(context, managers=managers, repair=True)
-        profile = payload.get("profile")
-        return {
-            **found,
-            "profile_changed": isinstance(profile, dict) and profile.get("changed") is True,
-            "restart_shell_required": bool(payload.get("restart_shell_required")),
-        }
+        found: dict[str, object] = {"step": "package_shims", "managers": list(managers)}
+        found["manager_states"] = _states(status)
+        found["shell_profile_configured"] = status.get("shell_profile_configured") is True
+        if managers and not dry_run:
+            payload = activate_package_shims(context, managers=managers, repair=True)
+            profile = payload.get("profile")
+            found["repaired"] = payload.get("repaired") or []
+            found["profile_changed"] = isinstance(profile, dict) and profile.get("changed") is True
+            found["restart_shell_required"] = bool(payload.get("restart_shell_required"))
+        return found
     except Exception as error:
         return _raised("package_shims", error)
 
