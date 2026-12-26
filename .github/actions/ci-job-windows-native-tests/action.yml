@@ -43,7 +43,7 @@ runs:
         path: rust/target/windows-native-tests
         # Only optimized executables built by a trusted main run are saved. No
         # prefix fallback: source, compiler, profile and runner must all match.
-        key: windows-native-tests-v1-${{ inputs.suite }}-${{ runner.arch }}-${{ steps.identity.outputs.image }}-${{ steps.identity.outputs.compiler-env }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ steps.identity.outputs.inputs }}-${{ hashFiles('scripts/ci/windows_native_tests.py', 'scripts/ci/rust_test_archive_inputs.py', 'scripts/ci/native_cache_environment.py', '.github/actions/ci-job-windows-native-tests/action.yml') }}
+        key: windows-native-tests-v1-${{ inputs.suite }}-${{ runner.arch }}-${{ steps.identity.outputs.image }}-${{ steps.identity.outputs.compiler-env }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ steps.identity.outputs.inputs }}-${{ hashFiles('scripts/ci/windows_native_tests.py', 'scripts/ci/windows_native_test_suites.py', 'scripts/ci/rust_test_archive_inputs.py', 'scripts/ci/native_cache_environment.py', '.github/actions/ci-job-windows-native-tests/action.yml') }}
     - uses: ./.github/actions/setup-rust
       if: steps.executables.outputs.cache-hit != 'true'
       with:

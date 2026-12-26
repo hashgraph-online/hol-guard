@@ -38,10 +38,14 @@ fn call(request: Value) -> Value {
 }
 
 fn conformance(root: &Path, strict: bool) -> Value {
+    conformance_for(root, strict, "agent-plugins-1.0")
+}
+
+fn conformance_for(root: &Path, strict: bool, spec: &str) -> Value {
     let response = call(json!({
         "command": "conformance",
         "root": root.to_str().expect("utf-8 path"),
-        "spec": "agent-plugins-1.0",
+        "spec": spec,
         "strict": strict,
     }));
     assert_eq!(response["ok"], json!(true), "{response}");
@@ -83,6 +87,100 @@ fn a_minimal_plugin_conforms() {
     assert_eq!(result["passed"], json!(true), "{result}");
     assert_eq!(result["spec"], json!("agent-plugins-1.0"));
     assert_eq!(result["plugin"]["name"], json!("hello"));
+    assert!(result["components"].get("hooks").is_none());
+}
+
+#[test]
+fn portable_1_1_hooks_preserve_valid_siblings_and_other_components() {
+    let hooks_schema = "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json";
+    let hooks = |schema: &str, entries: Value| json!({"$schema": schema, "hooks": entries});
+    let root = repo(&[
+        (
+            "plugin.json",
+            &manifest(json!({
+                "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+                "displayName": "PDF Tools",
+                "privacyPolicyUrl": "https://example.com/privacy",
+                "termsOfServiceUrl": "https://example.com/terms"
+            })),
+        ),
+        (
+            "mcp.json",
+            &json!({
+                "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+                "mcpServers": {
+                    "remote": {
+                        "type": "streamable-http",
+                        "url": "https://example.com/mcp",
+                        "extensions": {"com.example.client": {}}
+                    }
+                }
+            }).to_string(),
+        ),
+        ("skills/fill-forms/SKILL.md", SKILL),
+        (
+            "hooks.json",
+            &hooks(hooks_schema, json!({
+                "PreToolUse": [
+                    {"command": "./bin/hook", "args": ["${PLUGIN_ROOT}"], "extensions": {"com.example.client": {}}},
+                    {"command": "host-policy-review"},
+                    {"command": "./../outside"}
+                ],
+                "OtherEvent": [{"command": "tool"}],
+                "PostToolUse": []
+            })).to_string(),
+        ),
+        ("bin/hook", "#!/bin/sh\n"),
+    ]);
+
+    let result = conformance_for(&root, true, "agent-plugins-1.1");
+    assert_eq!(result["passed"], json!(false));
+    assert_eq!(result["version"], json!("1.1.0"));
+    assert_eq!(
+        result["components"],
+        json!({
+            "skills": ["fill-forms"], "mcp_servers": ["remote"], "hooks": {"PreToolUse": 2},
+            "hook_execution": {"PreToolUse": {"bundled": 1, "host": 1}}
+        })
+    );
+    assert_eq!(
+        codes(&result),
+        [
+            "hook_event_unknown",
+            "hook_event_empty_or_invalid",
+            "hook_command_outside_root"
+        ]
+    );
+
+    let handlers = json!({"PreToolUse": [{"command": "./bin/hook"}]});
+    let mismatched = "https://agent-plugins.org/schemas/2.0.0/hooks.schema.json";
+    fs::write(
+        root.join("hooks.json"),
+        hooks(mismatched, handlers.clone()).to_string(),
+    )
+    .unwrap();
+    let result = conformance_for(&root, true, "agent-plugins-1.1");
+    assert_eq!(codes(&result), ["hooks_version_mismatch"]);
+    assert_eq!(
+        result["components"],
+        json!({
+            "skills": ["fill-forms"], "mcp_servers": ["remote"], "hooks": {}, "hook_execution": {}
+        })
+    );
+
+    fs::write(
+        root.join("hooks.json"),
+        hooks(hooks_schema, handlers).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        conformance_for(&root, true, "agent-plugins-1.1")["passed"],
+        json!(true)
+    );
+    assert_eq!(
+        codes(&conformance(&root, true)).last().unwrap(),
+        "spec_version_unsupported"
+    );
 }
 
 #[test]

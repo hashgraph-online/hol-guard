@@ -31,6 +31,15 @@ SEVERITY_ORDER: dict[Severity, int] = {
 }
 
 
+class FindingReviewGap(str, Enum):
+    """A specific check that could not verify a finding."""
+
+    GIT_CALLERS = "git-callers"
+    GIT_BINDINGS = "git-bindings"
+    GIT_ENVIRONMENT = "git-environment"
+    CREDENTIAL_DESTINATION = "credential-destination"
+
+
 @dataclass(frozen=True, slots=True)
 class Finding:
     """A structured finding emitted by a check or external scanner."""
@@ -44,6 +53,7 @@ class Finding:
     file_path: str | None = None
     line_number: int | None = None
     source: str = "native"
+    review_gap: FindingReviewGap | None = None
 
 
 @dataclass(frozen=True, slots=True)
