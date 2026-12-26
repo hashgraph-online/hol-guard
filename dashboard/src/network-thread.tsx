@@ -36,7 +36,7 @@ export default function OverviewConversation({
   const [error, setError] = useState("");
   const [gate, setGate] = useState<{ config: GuardApprovalGatePublicConfig; recipients: string }>();
   const [revision, refresh] = useState(0);
-  const [connecting, setConnecting] = useState<string>();
+  const [connecting, setConnecting] = useState<Record<string, boolean>>({});
   const selected = order.map((id) => projects.find((p) => p.scope_id === id));
   const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
   const { missing, disconnected, retrying, checking } = useWaitingBots(network, device, selected, sessions);
@@ -205,6 +205,7 @@ export default function OverviewConversation({
       setNotes([]);
       setNoteError("");
       setOrder([]);
+      setConnecting({});
     } catch {
       setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
     } finally {
@@ -369,28 +370,30 @@ export default function OverviewConversation({
           ))}
           {selected
             .filter(cloud)
-            .filter((p) => disconnected.includes(p) || !sessions.get(p.scope_id) || connecting === p.scope_id)
+            .filter((p) => disconnected.includes(p) || !sessions.get(p.scope_id) || connecting[p.scope_id])
             .map((p) => (
               <div key={p.scope_id}>
                 {connection ? (
                   <>
                     <ActionButton
                       variant="outline"
-                      aria-expanded={connecting === p.scope_id}
-                      onClick={() => setConnecting(connecting === p.scope_id ? undefined : p.scope_id)}
+                      aria-expanded={!!connecting[p.scope_id]}
+                      onClick={() => setConnecting((open) => ({ ...open, [p.scope_id]: !open[p.scope_id] }))}
                     >
-                      {connecting === p.scope_id ? "Hide connection" : "Connect " + name(p.app)}
+                      {(connecting[p.scope_id] ? "Hide setup for " : "Connect ") + name(p.app)}
                     </ActionButton>
-                    {connecting === p.scope_id && (
-                      <CloudConnector
-                        scope={p}
-                        name={name(p.app)}
-                        network={network}
-                        device={device}
-                        gate={connection.approval ?? null}
-                        disabled={connection.approval === undefined}
-                        onChange={connection.refresh}
-                      />
+                    {connecting[p.scope_id] !== undefined && (
+                      <div hidden={!connecting[p.scope_id]}>
+                        <CloudConnector
+                          scope={p}
+                          name={name(p.app)}
+                          network={network}
+                          device={device}
+                          gate={connection.approval ?? null}
+                          disabled={connection.approval === undefined}
+                          onChange={connection.refresh}
+                        />
+                      </div>
                     )}
                   </>
                 ) : (

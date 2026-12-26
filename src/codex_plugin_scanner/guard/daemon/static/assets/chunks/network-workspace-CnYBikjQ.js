@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-B4R3OJpP.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-BykxqFpQ.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-B5k9pBjk.js","assets/chunks/selection-settings-HUvuXkS-.js","assets/chunks/index-CO3dmh9K.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/swarm-workspace-DZJLjVXS.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-B4R3OJpP.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-BykxqFpQ.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-nFLFMNbA.js","assets/chunks/selection-settings-HUvuXkS-.js","assets/chunks/index-CO3dmh9K.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-lDf5yq_j.js","assets/chunks/swarm-workspace-DZJLjVXS.js","assets/chunks/network-thread-CR13nprj.js","assets/chunks/connect-guard-cloud-button-hNfKwsxV.js","assets/chunks/app-catalog-QSejsdJy.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, n as harnessDisplayName, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, p as updateAgentNetworkWork, q as fetchWithGuardAuth, s as normalizeHarnessSlug, t as isConnectableAppHarness, l as listContextWorkspaces, C as ContextAssistanceApiError, v as listContextAgentSessions, w as registerAgentNetworkAgent, x as lazyWorkspace, S as SettingsSaveProofModal, y as prepareAgentNetworkContext, z as ask, D as submitAgentNetworkHookEffect, E as AgentNetworkContextApprovalStaleError, F as fetchSettings, G as previewAgentNetworkContext, I as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, J as createAgentNetworkJoinRequest, K as connectAgentNetworkRelay, L as prepareAgentNetworkInvite, M as applyAgentNetworkMembershipUpdate, N as refreshAgentNetworkKeys, O as listAgentNetworkMembershipUpdates, P as clusterDevices, Q as removeClusterDevice, a as HiMiniCommandLine, R as fetchAgentNetworkStatus, U as fetchAgentNetworkContextProposals, V as fetchAgentNetworkAgents, W as fetchAgentNetworkAudit, X as fetchAgentNetworkRecovery, Y as NetworkUnavailable, Z as WorkspacePageHeader, $ as HiMiniBeaker, a0 as SectionLabel, a1 as acknowledgeAgentNetworkRecovery, a2 as createAgentNetwork, a3 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-hNfKwsxV.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QSejsdJy.js";
@@ -227,6 +227,8 @@ function sessionCount(count) {
   return count === 1 ? "1 managed session" : count + " managed sessions";
 }
 function localName(harness, label2) {
+  if (harness === "grok-bot") return "Grok Bot";
+  if (harness === "muse-cloud") return "Muse";
   if (harness === "muse") return "Muse Code";
   if (harness === "grok") return "Grok CLI";
   return label2;
@@ -801,16 +803,18 @@ function EnrollmentSignIn({ finish, back, offer }) {
     offer && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: finish, children: "I’m already signed in" }) })
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-B5k9pBjk.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-B5k9pBjk.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-nFLFMNbA.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-nFLFMNbA.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const starterApps = ["grok-bot", "muse-cloud", "codex"];
+const starterNames = "Grok Bot, Muse and Codex";
 function confirmsLocalApp(roster, network, receipt) {
   return !!roster?.some((a) => a.network_id === network && a.state === "local" && a.provider === receipt.app && a.agent_id === receipt.id);
 }
-function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup }) {
+function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, openConversation }) {
   const [connecting, setConnecting] = reactExports.useState();
   const [recent, setRecent] = reactExports.useState();
   const [ended, setEnded] = reactExports.useState();
-  const [authorized, setAuthorized] = reactExports.useState(/* @__PURE__ */ new Set());
+  const [authorized, setAuthorized] = reactExports.useState(/* @__PURE__ */ new Map());
   const [projects, setProjects] = reactExports.useState();
   const projectRead = reactExports.useRef(null);
   const [checking, setChecking] = reactExports.useState(true);
@@ -843,21 +847,27 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
     ...projects?.map((p) => p.app) ?? []
   ].map(normalizeHarnessSlug).filter(isConnectableAppHarness));
   const others = CONNECTABLE_APPS.filter((app) => isConnectableAppHarness(app) && !shortcuts.has(app) && !attached.has(app));
-  const choices = /* @__PURE__ */ new Set([...attached, ...shortcuts, ...expanded ? others : []]);
-  async function add(app, name) {
-    if (pending || !roster || confirming.has(app)) return;
+  const choices = /* @__PURE__ */ new Set([...attached, ...nativeSetup ? ["grok-bot", "muse-cloud"] : [], ...shortcuts, ...expanded ? others : []]);
+  async function add(apps2) {
+    if (pending || !roster || apps2.some((app) => confirming.has(app))) return;
     added.current = "";
-    setPending(app);
+    setPending(apps2.length === 1 ? apps2[0] : "team");
     setReceipt(void 0);
     try {
-      const result = await registerAgentNetworkAgent({ network_id: network, device_ref: device, local_app: app });
-      if (result.state !== "local" || result.network_id !== network || !result.agent_id) throw new Error();
-      added.current = app;
-      const saved = { app, name, id: result.agent_id };
-      setConfirming((current) => new Map(current).set(app, saved));
-      setReceipt(saved);
-    } catch {
-      setReceipt({ app, name });
+      for (const app of apps2) {
+        const name = localName(app, harnessDisplayName(app));
+        try {
+          const result = await registerAgentNetworkAgent({ network_id: network, device_ref: device, local_app: app });
+          if (result.state !== "local" || result.network_id !== network || !result.agent_id) throw new Error();
+          if (apps2.length === 1) added.current = app;
+          const saved = { app, name, id: result.agent_id };
+          setConfirming((current) => new Map(current).set(app, saved));
+          if (apps2.length === 1) setReceipt(saved);
+        } catch {
+          setReceipt({ app, name });
+          break;
+        }
+      }
     } finally {
       refresh();
       setPending("");
@@ -904,13 +914,17 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12e3)]);
       const sessions = await listContextAgentSessions(signal).catch(() => []);
       if (controller.signal.aborted || request !== revision) return;
-      const ids = /* @__PURE__ */ new Set();
+      const ids = /* @__PURE__ */ new Map();
       let next = 3e4;
       for (const session of sessions) {
         const remaining2 = session.expires_in_seconds * 1e3 - (Date.now() - started);
         if (session.phase !== "authorized" || !session.scope_id || remaining2 <= 0 || !projects?.some((p) => p.scope_id === session.scope_id)) continue;
-        ids.add(session.scope_id);
+        ids.set(session.scope_id, ids.has(session.scope_id) ? "" : session.session_id);
         next = Math.min(next, remaining2);
+      }
+      for (const project of projects ?? []) {
+        if (project.app === "codex" && !ids.has(project.scope_id))
+          ids.set(project.scope_id, "start:codex:" + project.scope_id);
       }
       setAuthorized(ids);
       timer = window.setTimeout(() => {
@@ -928,12 +942,12 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
       document.removeEventListener("visibilitychange", resume);
       controller.abort();
       window.clearTimeout(timer);
-      setAuthorized(/* @__PURE__ */ new Set());
+      setAuthorized(/* @__PURE__ */ new Map());
     };
   }, [hasProjects, connecting, projects]);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Local agent projects", className: "mb-4 space-y-3 rounded-2xl border border-blue-100 bg-blue-50 p-5 text-sm text-brand-dark", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-x-3", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { "data-local-agent-title": true, tabIndex: -1, className: "text-lg font-semibold", children: "Use an app on this device" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { "data-local-agent-title": true, tabIndex: -1, className: "text-lg font-semibold", children: "Choose your agents" }),
       others.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(
         "button",
         {
@@ -945,7 +959,34 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
         }
       )
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose an app, even if it’s closed. Adding it here won’t install it, start it or share files." }),
+    openConversation && projects && projects.filter((p) => attached.has(p.app) && p.sharing?.notes.propose).length >= 2 && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: openConversation, children: "Back to conversation" }),
+    nativeSetup && projects && !hasProjects && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-white p-4 space-y-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "font-semibold", children: starterNames }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a project once. Each agent gets its own memory on this Mac. You’ll connect the two cloud accounts separately." }),
+      starterApps.every((app) => attached.has(app)) ? /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Opening setup…" }), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+        ProjectSetup$1,
+        {
+          app: starterApps[0],
+          name: starterNames,
+          settings: setup,
+          team: { network, device, apps: starterApps },
+          refreshing: !roster || checking,
+          ready: () => {
+            setReceipt(void 0);
+            if (openConversation) openConversation();
+            else loadProjects();
+          }
+        }
+      ) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+        ActionButton,
+        {
+          disabled: !roster || checking || !!pending || !!waiting.length,
+          onClick: () => void add(starterApps.filter((app) => !attached.has(app))),
+          children: pending === "team" ? "Adding…" : "Add all three"
+        }
+      )
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Add an app even if it’s closed. You choose what to share next." }),
     failed ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", children: [
       "Guard couldn’t load your apps. ",
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "outline", onClick: refresh, children: "Retry app list" })
@@ -967,16 +1008,19 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
           type: "button",
           "aria-label": "Add " + name,
           disabled: !roster || !!pending || confirming.has(app),
-          onClick: () => void add(app, name),
+          onClick: () => void add([app]),
           className: "flex min-h-12 items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2 text-left font-semibold hover:border-blue-500 focus-visible:outline-2 focus-visible:outline-blue-700 disabled:opacity-60",
           children: [
-            name,
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+              name,
+              /* @__PURE__ */ jsxRuntimeExports.jsx("small", { className: "block font-normal text-slate-600", children: app === "grok-bot" || app === "muse-cloud" ? "Cloud · via this Mac" : "On this Mac" })
+            ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-blue-700", children: pending === app ? "Adding…" : confirming.has(app) ? "Confirming…" : "+ Add" })
           ]
         },
         app
       );
-      const folders = projects?.filter((p) => normalizeHarnessSlug(p.app) === app);
+      const folders = projects?.filter((p) => (normalizeHarnessSlug(p.app) ?? p.app) === app);
       const available = [...foldersInUse].filter((path) => !folders?.some((s) => s.workspace === path));
       const selected = projects?.find((s) => s.scope_id === connecting)?.workspace;
       const previousFolder = ended?.app === app && !folders?.some((s) => s.workspace === ended.folder) ? ended.folder : void 0;
@@ -1002,7 +1046,7 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
                 disabled: !roster || checking,
                 "aria-expanded": open,
                 onClick: () => setConnecting(open ? void 0 : scope.scope_id),
-                children: open ? "Hide connection" : authorized.has(scope.scope_id) ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                children: open ? "Hide connection" : authorized.has(scope.scope_id) && !authorized.get(scope.scope_id)?.startsWith("start:") ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
                   "Manage access for ",
                   name,
                   folders.length > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "sr-only", children: [
@@ -1469,7 +1513,7 @@ function saveConfirmation(confirmation) {
 let enrollmentVersion = 0;
 const LocalTask = lazyWorkspace(
   "swarm-workspace",
-  () => __vitePreload(() => import("./swarm-workspace-DZJLjVXS.js"), true ? __vite__mapDeps([13,1,2,5,6,7,3]) : void 0).then((m) => ({ default: m.LocalTask })),
+  () => __vitePreload(() => import("./swarm-workspace-DZJLjVXS.js"), true ? __vite__mapDeps([14,1,2,5,6,7,3]) : void 0).then((m) => ({ default: m.LocalTask })),
   () => /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", children: [
     "The task form couldn’t load. Finish your edits before reloading Guard. ",
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => window.location.reload(), children: "Reload Guard" })
@@ -3076,7 +3120,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-B5k9pBjk.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-nFLFMNbA.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13]) : void 0));
 function NetworkContextPanel({ initialProject, suggestion, setup, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
@@ -4999,6 +5043,7 @@ function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manag
     ] }, current.agent_id + ":" + current.fingerprint_prefix))
   ] });
 }
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-CR13nprj.js"), true ? __vite__mapDeps([15,1,2,13,16,17,11,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
@@ -5413,6 +5458,16 @@ function NetworkWorkspace(props) {
     showMembershipFirst && membership,
     routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: status ? "This Cluster is no longer on this device." : "Checking membership…" }),
     activeTab === "swarm" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-3 sm:p-8", "aria-label": "Cluster overview", children: [
+      localPicker && canAdd && selectedNetwork.device_enrollment_ref && roster.filter((a) => a.state === "local").length >= 2 && /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: null, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+        OverviewConversation,
+        {
+          network: selectedNetwork.network_id,
+          nativeSetup: selectedNetwork.local_app_setup === true,
+          device: selectedNetwork.device_enrollment_ref,
+          apps: roster.filter((a) => a.state === "local").map((a) => a.provider)
+        },
+        selectedNetwork.network_id
+      ) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         NetworkSwarm,
         {
@@ -5478,6 +5533,7 @@ function NetworkWorkspace(props) {
             setup: () => props.onNavigate("/cigar?section=runtime"),
             apps: props.localApps,
             failed: rosterState === "failed",
+            openConversation: () => setSection({ route, tab: "swarm" }),
             roster: rosterState === "ready" ? roster : void 0,
             refresh: () => setRosterRevision((v) => v + 1)
           } : void 0,
@@ -5486,7 +5542,7 @@ function NetworkWorkspace(props) {
         },
         enrollmentScope
       ),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(DesktopAppHints, { apps: status.desktop_apps, onReview: selectedNetwork ? () => openContext() : void 0 })
+      !selectedNetwork?.local_app_setup && /* @__PURE__ */ jsxRuntimeExports.jsx(DesktopAppHints, { apps: status.desktop_apps, onReview: selectedNetwork ? () => openContext() : void 0 })
     ] }) : null,
     savedNetwork && activeTab === "agents" && profiles,
     activeTab === "agents" && !localPicker && rosterState === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", children: [
@@ -5541,6 +5597,11 @@ function NetworkWorkspace(props) {
     !firstUse && !showMembershipFirst && membership
   ] });
 }
-export {
+const networkWorkspace = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
+  __proto__: null,
   NetworkWorkspace
+}, Symbol.toStringTag, { value: "Module" }));
+export {
+  localName as l,
+  networkWorkspace as n
 };

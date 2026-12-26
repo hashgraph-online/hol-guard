@@ -1,5 +1,6 @@
-import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, F as fetchSettings, a4 as controlContextAssistance, l as listContextWorkspaces, ce as manageContextWorkspace, cd as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
+import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, F as fetchSettings, l as listContextWorkspaces, a4 as controlContextAssistance, z as ask, ce as manageContextWorkspace, cd as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-HUvuXkS-.js";
+import { C as CloudConnector } from "./network-cloud-connector-lDf5yq_j.js";
 import "./index-CO3dmh9K.js";
 import "./workspace-model-BB4u2Iu2.js";
 function ClusterAppSetup({ app, name, network, device, gate, disabled, children }) {
@@ -216,7 +217,7 @@ function ProjectConnection({ scope, name, settings, checking, reload, draft, rem
       " ",
       scope.sources.length ? "Selected files are included." : "No project files selected."
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
+    nativeSetup && ["grok-bot", "muse-cloud"].includes(scope.app) ? /* @__PURE__ */ jsxRuntimeExports.jsx(CloudConnector, { scope, name, network, device, gate, disabled: checking }, scope.scope_id) : /* @__PURE__ */ jsxRuntimeExports.jsx(
       ContextAgentsPanel,
       {
         target: name,
@@ -245,11 +246,11 @@ function ProjectConnection({ scope, name, settings, checking, reload, draft, rem
 function canEnableNotes(status, settings) {
   return !status.job && !status.restriction && !status.diagnostic && status.verification_permitted && status.capabilities?.shared_agents && status.capabilities.private_persistence && (!status.preferences.runtime_id || status.preferences.runtime_id === "builtin") && !settings.managed_locked_settings?.some((k) => k === "context_assistance" || k.startsWith("context_assistance."));
 }
-function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder, previousFolder, additional }) {
+function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder, previousFolder, additional, team }) {
   const sending = app === "dashboard";
   const [recent, setRecent] = reactExports.useState(() => sending ? [] : readRecentProjects());
   const [expanded, setExpanded] = reactExports.useState(false);
-  const shortcut = !additional && !existing && !previousFolder && !suggestedFolder ? recent.find((item) => item.app === app && !item.files.length)?.workspace : void 0;
+  const shortcut = !team && !additional && !existing && !previousFolder && !suggestedFolder ? recent.find((item) => item.app === app && !item.files.length)?.workspace : void 0;
   const [remember, setRemember] = reactExports.useState(false);
   const request = reactExports.useRef(null);
   const requestedFolder = reactExports.useRef(void 0);
@@ -294,7 +295,10 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       const [status, config] = await Promise.all([fetchContextAssistance(signal), fetchSettings({ signal })]);
       if (signal.aborted) return;
       const { features, storage } = status.effective_preferences;
-      if (!sending && canEnableNotes(status, config.settings) && (!status.effective_enabled || !features.agent_context || !features.shared_agents || storage.mode !== "sqlite")) {
+      const capacity = !existing && canExpand(status) && status.effective_enabled && canEnableNotes(status, config.settings) && (await listContextWorkspaces(signal)).filter((scope) => !scope.revoked).length + (team?.apps.length ?? 1) > 2;
+      if (signal.aborted) return;
+      if ((!sending || capacity) && canEnableNotes(status, config.settings) && (capacity || !status.effective_enabled || !features.agent_context || !features.shared_agents || storage.mode !== "sqlite")) {
+        setExtraSlot(canExpand(status));
         setGate(config.settings.approval_gate ?? null);
         setPrior(status);
       } else if (!status.effective_enabled) setHelp("Turn on CIGAR to use project notes.");
@@ -343,8 +347,10 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
           resource_profile: "custom",
           limits: { ...old.limits, max_active_workspaces: 4 }
         } : {},
-        features: { ...old.features, agent_context: true, shared_agents: true },
-        storage: { ...old.storage, mode: "sqlite" }
+        ...sending ? {} : {
+          features: { ...old.features, agent_context: true, shared_agents: true },
+          storage: { ...old.storage, mode: "sqlite" }
+        }
       };
       if (!sameCigarPreferences(old, next)) {
         const saved = await saveCigarPreference(next, proof, signal);
@@ -388,7 +394,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     setShowFiles(false);
     setFiles([]);
     setPath(folder);
-    setAccessMode(void 0);
+    setAccessMode(team ? "reply" : void 0);
     setStep("checking");
     request.current = new AbortController();
     const { signal } = request.current;
@@ -416,6 +422,23 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     request.current = new AbortController();
     const { signal } = request.current;
     try {
+      if (team) {
+        if (step !== "unknown") {
+          await ask("workspace-grant", {
+            action: "grant_cluster_projects",
+            network_id: team.network,
+            device_ref: team.device,
+            workspace: path,
+            apps: team.apps
+          }, proof, signal);
+        }
+        const scopes2 = await listContextWorkspaces(signal);
+        if (signal.aborted) return;
+        const confirmed2 = team.apps.map((id) => scopes2.find((s) => s.app === id && s.workspace === path && !s.revoked && s.network_context_admission && !s.sources.length && s.sharing?.notes.propose));
+        if (confirmed2[0] && confirmed2.every(Boolean)) ready(confirmed2[0]);
+        else setStep("unknown");
+        return;
+      }
       if (step === "revoked") {
         const current = await listContextWorkspaces(signal);
         if (!signal.aborted && current.some((s) => s.scope_id === revokedId && s.revoked && s.workspace === path && s.app === app)) {
@@ -461,27 +484,25 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     }
     setStep("unknown");
   }
-  const label = sending ? "Use folder for sending" : "Use project for " + name;
+  const label = team ? "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
   function canExpand(status) {
-    return !status.preferences.enabled && status.preferences.resource_profile === "balanced" && status.preferences.limits.max_active_workspaces === 2;
+    return status.preferences.resource_profile === "balanced" && status.preferences.limits.max_active_workspaces === 2;
   }
   if (prior) {
-    const extra = "Make room for three apps and Guard to share notes. This increases active projects from two to four and can use more memory.";
+    const extra = "Make room for three apps and Guard. This raises the limit from two to four active projects and can use more memory.";
+    const addingRoom = sending || prior.effective_enabled && prior.effective_preferences.features.agent_context && prior.effective_preferences.features.shared_agents && prior.effective_preferences.storage.mode === "sqlite";
+    const action = addingRoom ? "Make room for " + name : "Turn on project notes";
     const detail2 = "This turns on CIGAR for supported apps on this device. Paired sessions of the same app can share project context. Guard saves evidence locally for " + prior.preferences.storage.retention_hours + " hours. Existing connections may need to reconnect.";
     return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 py-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("h5", { className: "font-semibold", children: [
-        "Use project notes with ",
-        name,
-        "?"
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: detail2 }),
-      canExpand(prior) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h5", { className: "font-semibold", children: addingRoom ? "Make room for your agents" : "Use project notes with " + name + "?" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: addingRoom ? extra + " Existing connections may need to reconnect." : detail2 }),
+      !addingRoom && canExpand(prior) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
           {
             type: "checkbox",
             checked: extraSlot,
-            disabled: step !== "idle" || confirm,
+            disabled: !!team || step !== "idle" || confirm,
             onChange: (event) => setExtraSlot(event.target.checked)
           }
         ),
@@ -492,7 +513,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         " ",
         existing ? "You’ll review access to this folder before connecting." : "You’ll choose a folder and review access separately."
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { autoFocus: true, disabled: refreshing || step !== "idle", onClick: () => gate?.enabled ? setConfirm(true) : void enableNotes(prior), children: step === "checking" ? "Starting project notes…" : "Turn on project notes" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { autoFocus: true, disabled: refreshing || step !== "idle", onClick: () => gate?.enabled ? setConfirm(true) : void enableNotes(prior), children: step === "checking" ? "Starting project notes…" : action }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: step !== "idle", variant: "quiet", onClick: cancel, children: "Cancel project setup" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         SettingsSaveProofModal,
@@ -500,9 +521,9 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
           open: confirm,
           mode: "verify-save",
           gate,
-          title: "Turn on project notes",
-          detail: extraSlot ? detail2 + " " + extra : detail2,
-          confirmLabel: "Turn on project notes",
+          title: action,
+          detail: addingRoom ? extra : extraSlot ? detail2 + " " + extra : detail2,
+          confirmLabel: action,
           error: proofError,
           pending: refreshing || step !== "idle",
           onCancel: () => {
@@ -524,7 +545,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: refreshing, onClick: () => void save(), children: "Remove inactive entry" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: cancel, children: "Cancel project setup" })
   ] });
-  const detail = sending ? "Guard will save this folder as a project. No files are selected. You’ll review the recipient and message before sending." : name + " can use Guard’s safety facts for this folder.";
+  const detail = team ? name + " will each have their own memory for this folder. Once connected, each can read its own approved notes and suggest new ones. No files are shared. You choose which notes go to other agents." : sending ? "Guard will save this folder as a project. No files are selected. You’ll review the recipient and message before sending." : name + " can use Guard’s safety facts for this folder.";
   const fileAccess = files.length ? " Files available to " + name + " on this device: " + files.join(", ") + "." : " No project files are shared.";
   let access = "";
   if (notes.read) access = notes.propose ? " It can read approved shared notes and suggest new notes for review." : " It can read approved shared notes.";
@@ -543,7 +564,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-semibold", dir: "auto", children: path }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: detail }),
     !sending && (showFiles || files.length > 0) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "The app may send excerpts to its provider." }),
-    !sending && (filesAllowed ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "space-y-2", onToggle: (event) => setShowFiles(event.currentTarget.open), children: [
+    !team && !sending && (filesAllowed ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "space-y-2", onToggle: (event) => setShowFiles(event.currentTarget.open), children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-2 font-semibold", children: [
         "Choose files for ",
         name,
@@ -568,7 +589,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-labelledby": group + "-files", className: "list-disc space-y-1 ps-5", children: files.map((file) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-all", dir: "auto", children: file }, file)) })
     ] }),
-    !sending && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: refreshing || step !== "review", className: "space-y-2", children: [
+    !team && !sending && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: refreshing || step !== "review", className: "space-y-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("legend", { className: "font-semibold", children: [
         "How should ",
         name,
@@ -608,7 +629,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         mode
       ))
     ] }),
-    !sending && !recent.some((item) => item.workspace === path) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2", children: [
+    !team && !sending && !recent.some((item) => item.workspace === path) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: remember, disabled: step !== "review", onChange: (event) => setRemember(event.target.checked) }),
       "Save this folder path in CIGAR’s recent projects in this browser. You’ll still approve access after a restart."
     ] }),
@@ -703,7 +724,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
           const sameFolder = reviewedFolder.current === (previousFolder || suggestedFolder || shortcut);
           (sameFolder && reviewButton.current ? reviewButton.current : node).focus();
         },
-        children: setupLabel
+        children: team ? "Choose one folder for all three" : setupLabel
       }
     ),
     additional && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: step !== "idle", onClick: () => setExpanded(false), children: "Cancel" }),
