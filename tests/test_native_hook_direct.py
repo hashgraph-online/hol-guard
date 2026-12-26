@@ -437,3 +437,39 @@ def test_direct_route_marks_only_daemon_owned_workers(monkeypatch, tmp_path: Pat
     assert direct_answer is True
     assert edge == {"outcome": "allow"}
     assert seen == [daemon_origin]
+
+
+@pytest.mark.parametrize("pending", [True, False])
+def test_evidence_waiting_in_the_daemon_keeps_the_resident_from_recording(
+    monkeypatch, tmp_path: Path, pending: bool
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_direct_route as route
+    from codex_plugin_scanner.guard.library_call_deadline import EVIDENCE_PENDING
+
+    direct = Mock(return_value=None)
+    monkeypatch.setattr(route, "native_hook_direct", direct)
+    worker = Mock()
+    held = EVIDENCE_PENDING.set(pending)
+    try:
+        route.native_or_daemon_edge(
+            worker,
+            payload={"hook_event_name": "PreToolUse"},
+            harness="codex",
+            event_name="PreToolUse",
+            default_harness="codex",
+            home_dir=tmp_path,
+            guard_home=tmp_path,
+            workspace=None,
+            deadline=None,
+            policy_snapshot=None,
+            recording_only=False,
+            defer_accepted_recording=False,
+            claim_saved_approval=True,
+        )
+    finally:
+        EVIDENCE_PENDING.reset(held)
+
+    assert direct.called is not pending
+    asked = worker._review_raw_hook_native.call_args.kwargs
+    recorded = {name: asked[name] for name in ("record_receipt", "record_activity", "record_pre_tool_activity")}
+    assert recorded == dict.fromkeys(recorded, not pending)

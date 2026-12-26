@@ -238,6 +238,13 @@ fn retire_current(guard_home: &str) {
     }
 }
 
+/// Starts the resident's evidence writer behind the library's own start.
+pub(super) fn start_evidence_writer(config: &ReadConfig) {
+    if let Some(dispatch) = config.evidence_dispatch.get() {
+        dispatch.start_writer();
+    }
+}
+
 pub(super) fn has_pending_evidence(config: &ReadConfig) -> bool {
     config
         .evidence_dispatch

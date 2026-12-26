@@ -119,7 +119,9 @@ def ordered_activity(db: Path, expected: tuple[RequestHandle, ...]) -> tuple[Act
         connection.row_factory = sqlite3.Row
         connection.execute("begin")
         activity = connection.execute("select * from command_activity order by occurred_at,activity_id").fetchall()
-        require(len(activity) == len(expected), "activity_count")
+        # Fixed vocabulary only: how each stored row ended, never what it ran.
+        found = ",".join(f"{row['hook_phase']}:{row['execution_status']}" for row in activity)
+        require(len(activity) == len(expected), f"activity_count expected={len(expected)} found={found}")
         activity_ids = [row["activity_id"] for row in activity]
         require(len(set(activity_ids)) == len(expected), "duplicate_activity_id")
         require(all(isinstance(value, str) and bool(value) for value in activity_ids), "invalid_activity_id")
@@ -154,7 +156,7 @@ def ordered_activity(db: Path, expected: tuple[RequestHandle, ...]) -> tuple[Act
             )
     require(
         all(row[2:6] == ("claude-code", "post_success", "confirmed_success", "post_hook") for row in rows),
-        "unconfirmed_or_wrong_activity",
+        f"unconfirmed_or_wrong_activity found={found}",
     )
     require(tuple((row.key_id, row.digest) for row in rows) == expected, "request_order_or_identity")
     times = [datetime.fromisoformat(row.occurred_at.replace("Z", "+00:00")) for row in rows]

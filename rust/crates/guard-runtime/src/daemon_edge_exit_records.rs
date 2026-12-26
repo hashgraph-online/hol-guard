@@ -129,8 +129,22 @@ fn observe_settled(reads: &NativeReads, deadline: Instant) -> DrainObservation {
 pub(super) fn drain_settled(reads: &NativeReads) {
     let deadline = drain_deadline();
     reads.close_intake();
-    let _ = observe_settled(reads, deadline);
+    if observe_settled(reads, deadline) == DrainObservation::PendingAtDeadline {
+        report_unsent(reads);
+    }
     crate::browser_live::queue::finish();
+}
+
+/// Say in the daemon log that this exit left evidence unsent, so a tool call
+/// missing from the history has a recorded cause.
+fn report_unsent(reads: &NativeReads) {
+    if let Some(config) = reads.config().filter(|_| reads.evidence_unsent()) {
+        let _ = super::super::reads::record_diagnostic(
+            config.guard_home(),
+            "daemon_evidence_unsent",
+            Some("exit_deadline"),
+        );
+    }
 }
 
 /// Query the inherited/current disposition without changing it. A process
@@ -172,7 +186,9 @@ pub(super) fn record_termination(home: PathBuf, reads: Arc<NativeReads>) {
                 let deadline = drain_deadline();
                 reads.close_signal_intake();
                 exiting(&home, "signal_term");
-                let _ = observe_settled(&reads, deadline);
+                if observe_settled(&reads, deadline) == DrainObservation::PendingAtDeadline {
+                    report_unsent(&reads);
+                }
                 crate::browser_live::queue::finish();
                 // The denial collector's log stream would outlive the resident.
                 crate::contained_denial_collector::stop();
@@ -209,6 +225,31 @@ mod tests {
         drain_settled(&reads);
         assert_eq!(reads.active_connections(), 0);
         assert!(!reads.begin_connection());
+    }
+
+    #[test]
+    fn an_exit_that_leaves_evidence_unsent_says_so_in_the_log() {
+        let home = tempfile::tempdir().unwrap();
+        let handshake = serde_json::json!({
+            "schema": super::super::HANDSHAKE_SCHEMA,
+            "auth_token": "exit-test-value",
+            "guard_home": home.path(),
+            "store_path": home.path().join("guard.db"),
+            "source": "default",
+            "busy_timeout_ms": 2000,
+        });
+        let config =
+            super::super::ReadConfig::from_line(&serde_json::to_vec(&handshake).unwrap()).unwrap();
+        let stuck = super::super::super::library::EvidenceDispatch::stuck();
+        assert!(config.evidence_dispatch.set(stuck).is_ok());
+        let reads = NativeReads::new(None);
+        report_unsent(&reads);
+        assert!(!home.path().join("logs").exists());
+        *reads.config.write().unwrap() = Some(Arc::new(config));
+        drain_settled(&reads);
+        let log = std::fs::read_to_string(home.path().join("logs/daemon.log")).unwrap();
+        assert!(log.contains("daemon_evidence_unsent"));
+        assert!(log.contains("exit_deadline"));
     }
 
     #[test]

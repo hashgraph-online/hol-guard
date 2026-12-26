@@ -199,10 +199,20 @@ impl Writer {
         }
     }
 
-    pub(super) fn submit(&mut self, call: &[u8]) -> Outcome {
-        let Some(action) = action(call) else {
-            return Outcome::Forward;
-        };
+    /// Start the resident's writer before the first evidence needs it.
+    pub(super) fn start(&self) {
+        let deadline = Instant::now() + WRITER_TIMEOUT;
+        let request = self.request(HookEvidenceWriterActionV1::Start);
+        let state = state_directory(Path::new(&self.guard_home), deadline);
+        if let (Some((_, payload)), Some(state)) = (request, state) {
+            let _ = request_evidence_owner(&state, &payload, deadline);
+        }
+    }
+
+    fn request(
+        &self,
+        action: HookEvidenceWriterActionV1,
+    ) -> Option<(HookEvidenceWriterRequestV1, Vec<u8>)> {
         let request = HookEvidenceWriterRequestV1 {
             schema: HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA.to_owned(),
             request_id: format!(
@@ -215,11 +225,16 @@ impl Writer {
             store_fatal_ack: self.fatal_ack(),
             action,
         };
-        let Ok(payload) = serde_json::to_vec(&json!({
+        let payload = json!({
             "operation": "hook_evidence_writer",
             "request": request,
             "deadline_budget_ms": WRITER_TIMEOUT.as_millis(),
-        })) else {
+        });
+        Some((request, serde_json::to_vec(&payload).ok()?))
+    }
+
+    pub(super) fn submit(&mut self, call: &[u8]) -> Outcome {
+        let Some((request, payload)) = action(call).and_then(|action| self.request(action)) else {
             return Outcome::Forward;
         };
         #[cfg(test)]

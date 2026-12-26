@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
+from .library_call_deadline import EVIDENCE_PENDING
 from .native_hook_direct import native_hook_direct
 from .native_post_tool_evidence import PostToolEvidenceAttempt
 
@@ -50,6 +51,9 @@ def native_or_daemon_edge(
 ) -> tuple[dict[str, object] | None, bool]:
     """Return a direct Rust edge, or the established daemon edge fallback."""
 
+    # Only the daemon knows that an earlier hook's evidence is still queued. Recording
+    # this one in the resident, by either lane, would store it ahead of that hook.
+    evidence_pending = EVIDENCE_PENDING.get()
     options: _HookEdgeOptions = {"post_tool_evidence": post_tool_evidence} if post_tool_evidence is not None else {}
     direct_edge = (
         native_hook_direct(
@@ -62,7 +66,7 @@ def native_or_daemon_edge(
             via_daemon=getattr(worker, "daemon_origin", False) is True,
             **options,
         )
-        if claim_saved_approval
+        if claim_saved_approval and not evidence_pending
         else None
     )
     if direct_edge is not None and direct_edge.get("outcome") != "defer":
@@ -70,6 +74,7 @@ def native_or_daemon_edge(
     defer_accepted_recording = defer_accepted_recording or (
         post_tool_evidence is not None and post_tool_evidence.uncertain
     )
+    record_in_resident = not defer_accepted_recording and not evidence_pending
     edge = worker._review_raw_hook_native(
         payload=payload,
         harness=harness,
@@ -84,15 +89,14 @@ def native_or_daemon_edge(
         local_cli_rules=True,
         observe_local_cli=True,
         record_receipt=(
-            not defer_accepted_recording
-            and callable(getattr(worker.activity_writer, "submit_native_decision_receipt", None))
+            record_in_resident and callable(getattr(worker.activity_writer, "submit_native_decision_receipt", None))
         ),
         # Forward only the deferral intent. Rust owns event eligibility and
         # records only an answer the resident rendered and a writer accepted.
-        record_activity=not defer_accepted_recording,
+        record_activity=record_in_resident,
         # This is a capability request for every settled PreToolUse. Rust owns
         # the decision to record only an answer it rendered and a writer took.
-        record_pre_tool_activity=worker_evidence(event_name)["settled_activity"] and not defer_accepted_recording,
+        record_pre_tool_activity=worker_evidence(event_name)["settled_activity"] and record_in_resident,
         containment_sink=True,
         **options,
     )

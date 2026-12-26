@@ -533,6 +533,9 @@ impl Hook<'_> {
                 "guard_home_effective": guard_home,
                 "remaining_seconds": remaining(),
                 "workspace_policy_observed": prepared.observed_workspace_policy,
+                // Evidence of an earlier hook still waits in this daemon. The
+                // resident must not record this one directly ahead of it.
+                "evidence_pending": self.evidence_unsent(),
                 "accept_worker_failure": true,
             }),
             expires,
