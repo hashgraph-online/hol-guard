@@ -2544,8 +2544,8 @@ function NetworkContextComposer({ replyRef, fromApp, networkId, epoch, rekeyRequ
       else if (sender) setError("Names refreshed. Choose a work name again or send with your device only.");
       setProfiles({ ...page, profiles: local });
       setSender(void 0);
-    } catch {
-      setError("Guard couldn’t refresh work names. Check your Cloud connection and try again.");
+    } catch (error2) {
+      setError(error2 instanceof NetworkAccessError ? error2.message + " A work name is optional." : "Guard couldn’t refresh work names. Check your Cloud connection and try again.");
     } finally {
       setLoadingNames(false);
     }
