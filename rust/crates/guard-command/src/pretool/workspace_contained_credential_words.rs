@@ -254,12 +254,13 @@ fn fed_program(arguments: &[String]) -> Option<&str> {
 
 /// Options that open every file a list names, walk a whole folder, start a
 /// helper or write a second file, by the prefixes their long forms may be cut
-/// to: `sort --files0-from=names`, `grep -r`, `sort -o out`. `printf -v PATH`
-/// changes which program a later step runs.
+/// to: `sort --files0-from=names`, `grep -r`, `sort -o out`. `printf` and
+/// `test` run inside the shell and can change which program a later step runs.
 fn reaches_more_files(segment: &CommandSegmentV1) -> bool {
     let (short, long): (&[char], &[&str]) = match segment.executable.as_deref() {
         Some("sort") => (&['o', 'T'], &["--f", "--o", "--c", "--t", "--ra"]),
-        Some("printf") => return segment.arguments.iter().any(|word| word.starts_with("-v")),
+        Some("printf") => return !prints_words(&segment.arguments),
+        Some("test") => return !asks_about_files_or_words(&segment.arguments),
         Some("wc") => (&[], &["--f"]),
         Some("grep") => (
             &['r', 'R', 'f', 'd', 'D'],
@@ -276,6 +277,33 @@ fn reaches_more_files(segment: &CommandSegmentV1) -> bool {
             argument.starts_with('-') && argument.contains(short)
         }
     })
+}
+
+/// Whether `printf` only writes its words out. `-v PATH` and `%n` store into a
+/// variable, and zsh works out a number, `%d` or a `*` width, as arithmetic:
+/// `printf '%d' PATH=1` sets `PATH`.
+fn prints_words(arguments: &[String]) -> bool {
+    let Some(format) = arguments.first().filter(|first| !first.starts_with('-')) else {
+        return false;
+    };
+    let mut characters = format.chars();
+    while let Some(character) = characters.next() {
+        if character == '%' && !matches!(characters.next(), Some('s' | '%')) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether `test` only looks at a file or compares words. zsh works out the
+/// number of `-t` as arithmetic, so `test -t PATH=1` sets `PATH`.
+fn asks_about_files_or_words(arguments: &[String]) -> bool {
+    const KNOWN: [&str; 12] = [
+        "-L", "-d", "-e", "-f", "-h", "-n", "-p", "-r", "-s", "-w", "-x", "-z",
+    ];
+    arguments
+        .iter()
+        .all(|word| !word.starts_with('-') || KNOWN.contains(&word.as_str()))
 }
 
 /// The real folders the command may be in when a program starts: where it

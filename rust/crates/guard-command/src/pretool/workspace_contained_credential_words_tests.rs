@@ -81,6 +81,9 @@ fn a_program_that_only_mentions_a_word_runs_beside_a_protected_file() {
         "python3 -c \"s = open('src/login.py').read(); print('client_secret' in s)\"".to_owned(),
         format!("{} | head -5", "python3 -c \"print('auth_token secret password')\""),
         format!("cd ./src && {}", fed("print(open('login.py').read().count('client_secret password'))")),
+        "printf '%s %s 100%%' one two && python3 -c \"print('secret')\"".to_owned(),
+        "test -f src/login.py && python3 -c \"print('secret')\"".to_owned(),
+        "test ! -s docs/none.txt && python3 -c \"print('secret')\"".to_owned(),
     ] {
         runs_contained(&project.0, &command);
     }
@@ -137,7 +140,20 @@ fn a_name_handed_to_another_step_asks() {
         format!("{word} | sort -R --random-source=config/secret.txt"),
         format!("{word} | sort -R --random-source config/secret.txt"),
         format!("{word} | tail --unknown=config/secret.txt"),
+        // These set a variable of the shell, so the next word would name
+        // another program.
         format!("printf -v PATH src && {word}"),
+        format!("printf '%s%n' 1 PATH && {word}"),
+        format!("printf '%s%5n' 1 PATH && {word}"),
+        format!("printf -- '%n' PATH && {word}"),
+        format!("printf '%d' PATH=1 && {word}"),
+        format!("printf '%*s' PATH=1 a && {word}"),
+        format!("printf '%.*s' PATH=1 a && {word}"),
+        format!("printf '%' && {word}"),
+        format!("test -t PATH=1; {word}"),
+        format!("test ! -t PATH=1 && {word}"),
+        format!("test 1 -eq PATH=1; {word}"),
+        format!("test -v PATH=1; {word}"),
         format!("{word} | grep -f - docs/a.txt"),
         format!("{word} | grep -r x ."),
         format!("{word} | sh"),

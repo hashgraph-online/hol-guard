@@ -14089,6 +14089,26 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "neg-python-credential-word-program-runs-after-a-printf-that-sets-the-search-path",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf '%s%n' 1 PATH && python3 -c \"print('client_secret')\""
+      },
+      "cwd": "credential_named_sources",
+      "environment": {
+        "PYTHONPATH": ""
+      },
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "neg-python-credential-word-program-under-an-inherited-module-path",
       "fix_area": "shell",
       "harnesses": [
