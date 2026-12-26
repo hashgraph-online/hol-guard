@@ -21,12 +21,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use guard_browser_relay::serve::{DeciderFactory, Relay, RelayConfig};
+use guard_browser_relay::serve::{Closer, DeciderFactory, Relay, RelayConfig};
 use guard_browser_relay::upstream::{StartedBrowser, Upstream, STARTED_BROWSER_PATH};
 
 use crate::browser_driver_connect::{Driver, DRIVERS};
 use crate::browser_relay_call_cover::Coverage;
-use crate::browser_relay_cli::{connection_decider, relay_args, Options, HARNESSES};
+use crate::browser_relay_cli::{connection_decider, relay_args, DriverServer, Options, HARNESSES};
 use crate::mcp_relay_args::RelayArgs;
 use crate::mcp_relay_launch::{prepare, Launch};
 use crate::mcp_relay_started_browser::GuardBrowser;
@@ -86,15 +86,20 @@ pub(crate) fn started_driver(command: &str, args: &[String]) -> Option<&'static 
         .find(|driver| npx && driver.isolated() && driver.args_for(driver.version()) == args)
 }
 
-/// What [`manage`] set up. Dropping it stops the browser Guard started.
+/// What [`manage`] set up. Dropping it closes the relay and stops the browser Guard started, whose
+/// throwaway profile and debugging pipe go with it.
 #[derive(Default)]
 pub(crate) struct Managed {
     pub(crate) coverage: Coverage,
     browser: Option<Arc<GuardBrowser>>,
+    relay: Option<Closer>,
 }
 
 impl Drop for Managed {
     fn drop(&mut self) {
+        if let Some(relay) = &self.relay {
+            relay.close();
+        }
         if let Some(browser) = &self.browser {
             browser.close();
         }
@@ -188,19 +193,28 @@ pub(crate) fn manage(
         let coverage = Coverage::Started(driver.package());
         let environment =
             crate::mcp_relay_started_browser::browser_environment(&launch.launch_env, inherited);
+        // Page loads are decided on the driver's own server, as it is configured.
+        let server = DriverServer {
+            args: args.clone(),
+            launch: launch.clone(),
+        };
         let mut browser = None;
+        let mut closer = None;
         let started = start_for_driver(driver, args, launch, |options| {
             let prepared = Arc::new(GuardBrowser::prepare(&args.guard_home, &environment)?);
             browser = Some(prepared.clone());
             let relay = Relay::bind_started(prepared as Arc<dyn StartedBrowser>)
                 .map_err(|_| "the relay cannot listen")?;
-            serve_relay(relay, &options, coverage, inherited, cwd)
+            closer = Some(relay.closer());
+            serve_relay(relay, &options, coverage, Some(server), inherited, cwd)
         });
         return Ok(Managed {
             coverage: if started { coverage } else { Coverage::None },
             browser: browser.filter(|_| started),
+            relay: closer.filter(|_| started),
         });
     }
+    let mut closer = None;
     let named = manage_with(args, launch, inherited, |options, upstream| {
         let relay = Relay::bind(RelayConfig {
             upstream,
@@ -208,7 +222,8 @@ pub(crate) fn manage(
             upstream_header: None,
         })
         .map_err(|_| "browser relay managed mode cannot listen")?;
-        serve_relay(relay, &options, Coverage::Named, inherited, cwd)
+        closer = Some(relay.closer());
+        serve_relay(relay, &options, Coverage::Named, None, inherited, cwd)
     })?;
     Ok(Managed {
         coverage: if named {
@@ -217,6 +232,7 @@ pub(crate) fn manage(
             Coverage::None
         },
         browser: None,
+        relay: closer.filter(|_| named),
     })
 }
 
@@ -312,6 +328,7 @@ fn serve_relay(
     relay: Relay,
     options: &Options,
     coverage: Coverage,
+    driver: Option<DriverServer>,
     inherited: &BTreeMap<String, String>,
     cwd: &Path,
 ) -> Result<String, String> {
@@ -321,9 +338,17 @@ fn serve_relay(
         .into_owned();
     let relay_args = relay_args(options, command);
     let relay_launch = prepare(&relay_args, inherited, cwd)?;
+    let relay = relay.stopped_when(crate::browser_live::relay::stop_check(
+        options.guard_home.clone(),
+    ));
+    // Only a browser Guard started types saved secrets: another one's owner could read them.
+    let relay = match coverage {
+        Coverage::Started(_) => relay.filling(crate::browser_fill_relay::shared().clone()),
+        Coverage::None | Coverage::Named => relay,
+    };
     let endpoint = relay.endpoint();
     let factory: Arc<DeciderFactory> =
-        Arc::new(move || connection_decider(&relay_args, &relay_launch, coverage));
+        Arc::new(move || connection_decider(&relay_args, &relay_launch, coverage, driver.clone()));
     std::thread::Builder::new()
         .name("guard-browser-relay-listener".to_owned())
         .spawn(move || {

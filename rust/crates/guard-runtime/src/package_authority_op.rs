@@ -1356,6 +1356,34 @@ pub(crate) struct ResidentGuardSyncRunner {
     pub(crate) auth_context_override: Option<Map<String, Value>>,
 }
 
+pub(crate) fn read_guard_oauth_credentials(store: &dyn SupplyChainStore) -> EvalResult<Value> {
+    // The writer replaces the secret before it republishes the record's
+    // fingerprint, so a read landing inside that window can see a valid pair
+    // torn apart and must not turn a healthy credential into a denial. One
+    // re-read settles it; anything else fails closed.
+    let mut attempt = 0_u8;
+    loop {
+        attempt += 1;
+        let payload = match store.get_sync_payload("oauth_local_credentials") {
+            Some(payload) if payload.is_object() => payload,
+            _ => return Err(EvalError::NotFound("Guard is not logged in.".to_owned())),
+        };
+        match crate::oauth_secret_authority::resolve_credentials(&payload, &|_| {
+            load_oauth_secret_raw(store.guard_home(), &payload)
+        }) {
+            Ok(credentials) => return Ok(credentials),
+            Err(reason)
+                if (reason == "credentials_secret_fingerprint_mismatch"
+                    || reason == "credentials_secret_unavailable")
+                    && attempt < 2 =>
+            {
+                continue;
+            }
+            Err(reason) => return Err(EvalError::Validation(reason)),
+        }
+    }
+}
+
 impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
     fn resolve_guard_sync_auth_context(
         &self,
@@ -1414,31 +1442,7 @@ impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
         // fail-closes to `ask` rather than mislabeling a refresh-needed
         // credential as `NotFound` ("not configured") and falling back to
         // local-only evaluation.
-        // The writer replaces the secret before it republishes the record's
-        // fingerprint, so a read landing inside that window can see a valid pair
-        // torn apart and must not turn a healthy credential into a denial. One
-        // re-read settles it; anything else fails closed.
-        let mut attempt = 0_u8;
-        let oauth_credentials = loop {
-            attempt += 1;
-            let payload = match store.get_sync_payload("oauth_local_credentials") {
-                Some(payload) if payload.is_object() => payload,
-                _ => return Err(EvalError::NotFound("Guard is not logged in.".to_owned())),
-            };
-            match crate::oauth_secret_authority::resolve_credentials(&payload, &|_| {
-                load_oauth_secret_raw(store.guard_home(), &payload)
-            }) {
-                Ok(credentials) => break credentials,
-                Err(reason)
-                    if (reason == "credentials_secret_fingerprint_mismatch"
-                        || reason == "credentials_secret_unavailable")
-                        && attempt < 2 =>
-                {
-                    continue;
-                }
-                Err(reason) => return Err(EvalError::Validation(reason)),
-            }
-        };
+        let oauth_credentials = read_guard_oauth_credentials(store)?;
         let issuer = oauth_credentials
             .get("issuer")
             .and_then(Value::as_str)
@@ -2207,10 +2211,12 @@ impl RuntimeRunnerApi for ResidentRuntimeRunner {
                 message: m,
                 retryable: false,
             },
-            EvalError::Validation(m) => LocalSupplyChainError::NotAvailable {
-                message: m,
-                retryable: true,
-            },
+            EvalError::Validation(m) | EvalError::HttpStatus(429, m) => {
+                LocalSupplyChainError::NotAvailable {
+                    message: m,
+                    retryable: true,
+                }
+            }
             other => LocalSupplyChainError::NotAvailable {
                 message: other.to_string(),
                 retryable: true,

@@ -178,6 +178,9 @@ PROBES_FOR_ABSENCE = frozenset(
         "ls-missing-hidden-file-by-full-path",
         "ls-missing-hidden-file-in-home-sibling-checkout",
         "ls-missing-hidden-file-in-sibling-checkout",
+        "missing-python-env-sibling-listing",
+        "missing-python-env-programs-listing",
+        "missing-test-cache-sibling-listing",
         # Probes for an unfinished operation in a linked worktree: the lock
         # and merge files are absent, and that absence is the whole answer.
         "ls-linked-worktree-git-operation-state",

@@ -4,18 +4,31 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 from .native_hook_direct import native_hook_direct
 from .native_post_tool_evidence import PostToolEvidenceAttempt
 
 if TYPE_CHECKING:
-    from typing import TypedDict
-
     from .hook_review.hook_worker_native import _HookWorkerNativeHost
 
     class _HookEdgeOptions(TypedDict, total=False):
         post_tool_evidence: PostToolEvidenceAttempt
+
+
+class _WorkerEvidence(TypedDict):
+    edge: str
+    receipt: list[str]
+    claimed: list[list[list[str]]]
+    settled_activity: bool
+
+
+def worker_evidence(event: str) -> _WorkerEvidence:
+    """Use the same packaged route for the request, response and deferred claim."""
+    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+
+    rows = EVIDENCE_DELIVERY["worker"]
+    return rows.get(event, rows["*"])
 
 
 def native_or_daemon_edge(
@@ -79,11 +92,11 @@ def native_or_daemon_edge(
         record_activity=not defer_accepted_recording,
         # This is a capability request for every settled PreToolUse. Rust owns
         # the decision to record only an answer it rendered and a writer took.
-        record_pre_tool_activity=event_name == "PreToolUse" and not defer_accepted_recording,
+        record_pre_tool_activity=worker_evidence(event_name)["settled_activity"] and not defer_accepted_recording,
         containment_sink=True,
         **options,
     )
     return edge, False
 
 
-__all__ = ["native_or_daemon_edge"]
+__all__ = ["native_or_daemon_edge", "worker_evidence"]

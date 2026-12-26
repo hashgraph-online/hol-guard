@@ -13,6 +13,7 @@ use super::files::{render, text, Doc};
 use super::kimi::expand_user;
 use super::{path_text, Ctx, Failure, Step};
 use crate::pyjson::PyVal;
+use crate::transition_files::resolve_lenient;
 
 pub(crate) const SCHEMA: &str = "guard.managed-install-proof.v1";
 const PATH_KEYS: [&str; 8] = [
@@ -36,11 +37,14 @@ fn allowed_file(ctx: &Ctx, value: Option<&Value>) -> Option<PathBuf> {
     if !candidate.is_absolute() || candidate.is_symlink() || !candidate.is_file() {
         return None;
     }
-    let resolved = fs::canonicalize(&candidate).ok()?;
+    // The file and the roots go through one resolver. On Windows the canonical
+    // form carries a `\\?\` prefix, so a root spelled any other way never
+    // holds the file and every proof came out empty.
+    let resolved = resolve_lenient(&candidate);
     if fs::metadata(&resolved).ok()?.len() > MAX_PROOF_FILE_BYTES {
         return None;
     }
-    let roots = [ctx.resolved(&ctx.home), ctx.resolved(&ctx.guard_home)];
+    let roots = [&ctx.home, &ctx.guard_home].map(|root| resolve_lenient(&ctx.absolute(root)));
     roots
         .iter()
         .any(|root| resolved.starts_with(root))

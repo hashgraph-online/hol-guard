@@ -315,7 +315,7 @@ def test_pre_tool_activity_uses_the_rust_edge_handoff() -> None:
             return True
 
     writer = _FinalWriter()
-    host = SimpleNamespace(activity_writer=writer, evidence_dispatch=None)
+    host = SimpleNamespace(activity_writer=writer)
 
     response = evidence._record_native_pre_activity(
         host,

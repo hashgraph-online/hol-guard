@@ -8,8 +8,7 @@
 //! status and body from that answer.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
@@ -27,11 +26,27 @@ pub(in crate::daemon_edge) mod readiness;
 #[path = "daemon_edge_library_evidence.rs"]
 mod evidence;
 pub(super) use evidence::Dispatch as EvidenceDispatch;
+#[path = "daemon_edge_library_legacy.rs"]
+pub(crate) mod legacy;
+
+#[path = "daemon_edge_library_host.rs"]
+mod host;
+#[cfg(all(test, unix))]
+use host::MAX_HOST_PHASES;
+#[cfg(all(test, unix))]
+pub(in crate::daemon_edge) use host::{host_args, read_host_start};
+pub(in crate::daemon_edge) use host::{
+    restart_publishers, restart_requested_since, run_host, wait_or_restart,
+};
+
+#[path = "daemon_edge_library_transport.rs"]
+mod transport;
+#[cfg(all(test, unix))]
+use transport::request_line;
+use transport::{call_body, spawn_library};
 
 /// How long one call may take: an approval may wait on the approval gate.
 pub(in crate::daemon_edge) const CALL_TIMEOUT: Duration = Duration::from_secs(120);
-/// The largest answer a call may print.
-const MAX_ANSWER_BYTES: u64 = 16 * 1024 * 1024;
 /// Call bytes that may wait for the resident to read them. A resident that
 /// stops reading fills this, and the next call replaces it rather than
 /// letting abandoned calls pile up in memory.
@@ -140,22 +155,15 @@ impl Resident {
         call: Vec<u8>,
         deadline: Instant,
     ) -> Option<mpsc::Receiver<Vec<u8>>> {
-        let size = call.len();
         let (sender, receiver) = mpsc::channel();
         self.pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()?
             .insert(id, sender);
-        let room = self
-            .queued_bytes
-            .fetch_add(size, Ordering::SeqCst)
-            .saturating_add(size)
-            <= MAX_QUEUED_BYTES;
-        if room && self.input.send(Queued { id, deadline, call }).is_ok() {
+        if self.send(Queued { id, deadline, call }) {
             return Some(receiver);
         }
-        self.queued_bytes.fetch_sub(size, Ordering::SeqCst);
         if let Some(pending) = self
             .pending
             .lock()
@@ -165,6 +173,20 @@ impl Resident {
             pending.remove(&id);
         }
         None
+    }
+
+    fn send(&self, call: Queued) -> bool {
+        let size = call.call.len();
+        let room = self
+            .queued_bytes
+            .fetch_add(size, Ordering::SeqCst)
+            .saturating_add(size)
+            <= MAX_QUEUED_BYTES;
+        if room && self.input.send(call).is_ok() {
+            return true;
+        }
+        self.queued_bytes.fetch_sub(size, Ordering::SeqCst);
+        false
     }
 
     fn stop(&self) {
@@ -201,6 +223,18 @@ fn retire_resident(guard_home: &str, resident: &Arc<Resident>) {
         .is_some_and(|current| Arc::ptr_eq(current, resident))
     {
         residents.remove(guard_home);
+    }
+}
+
+/// Stops the resident serving `guard_home`; the next call starts another.
+fn retire_current(guard_home: &str) {
+    let current = residents()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(guard_home)
+        .cloned();
+    if let Some(resident) = current {
+        retire_resident(guard_home, &resident);
     }
 }
 
@@ -340,225 +374,16 @@ fn start_resident_with_evidence_timeout(
     let (argv, guard_home, cwd) = config.cli()?;
     let (program, prefix) = argv.split_first()?;
     let mut command = Command::new(program);
-    command
-        .args(prefix)
-        .args(serve_args(guard_home))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+    command.args(prefix).args(serve_args(guard_home));
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
     isolate_group(&mut command);
-    let mut child = command.spawn().ok()?;
-    let (Some(input), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-        stop(child);
-        return None;
-    };
-    let (lines, queued) = mpsc::channel::<Queued>();
-    let queued_bytes = Arc::new(AtomicUsize::new(0));
-    let written_bytes = Arc::clone(&queued_bytes);
-    let pending: Arc<Mutex<Pending>> = Arc::new(Mutex::new(Some(HashMap::new())));
-    let writer = thread::Builder::new()
-        .name("daemon-library-writer".into())
-        .spawn(move || {
-            let mut input = input;
-            for call in queued {
-                written_bytes.fetch_sub(call.call.len(), Ordering::SeqCst);
-                let left = call.deadline.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    continue;
-                }
-                let head = request_head(call.id, left);
-                if input
-                    .write_all(&head)
-                    .and_then(|()| input.write_all(&call.call))
-                    .and_then(|()| input.flush())
-                    .is_err()
-                {
-                    break;
-                }
-            }
-            // Returning closes the process's input; ending early also drops
-            // the queue, so the next caller is told the process is gone.
-        });
-    if writer.is_err() {
-        stop(child);
-        return None;
-    }
-    let answers = Arc::clone(&pending);
-    let resident = Arc::new(Resident {
-        child: Mutex::new(Some(child)),
-        input: lines,
-        queued_bytes,
-        pending,
-        next_id: AtomicU64::new(1),
-        #[cfg(any(unix, windows))]
-        workspace_publication: Mutex::default(),
-    });
     let evidence = config
         .evidence_dispatch
         .get_or_init(|| EvidenceDispatch::start(guard_home, config.store_source()))
         .clone();
-    let evidence_origin = Arc::downgrade(&resident);
-    thread::spawn(move || {
-        let mut lines = BufReader::new(stdout);
-        loop {
-            let mut line = Vec::new();
-            let read = (&mut lines)
-                .take(MAX_ANSWER_BYTES + 1)
-                .read_until(b'\n', &mut line);
-            if !matches!(read, Ok(read) if read > 0 && line.last() == Some(&b'\n')) {
-                break;
-            }
-            if evidence.take_frame(&line, &evidence_origin, evidence_timeout) {
-                continue;
-            }
-            let Some(id) = answer_id(&line) else {
-                continue;
-            };
-            let waiter = answers
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .as_mut()
-                .and_then(|pending| pending.remove(&id));
-            if let Some(waiter) = waiter {
-                let _ = waiter.send(line);
-            }
-        }
-        // Dropping every waiter's sender tells it the process is gone.
-        answers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-    });
-    Some(resident)
-}
-
-/// One call line: `expires_in_ms` comes before the arguments so the process
-/// can drop a call its caller has stopped waiting for without decoding it.
-#[cfg(test)]
-fn request_line(id: u64, expires_in: Duration, name: &str, args: &Value) -> Option<Vec<u8>> {
-    let mut line = request_head(id, expires_in);
-    line.extend(call_body(name, args)?);
-    Some(line)
-}
-
-/// The start of a call line: its id, then how long its caller still waits,
-/// so the process can drop it unrun once that has passed.
-fn request_head(id: u64, expires_in: Duration) -> Vec<u8> {
-    format!(
-        "{{\"id\":{id},\"expires_in_ms\":{},\"accept_hook_evidence\":true,",
-        expires_in.as_millis()
-    )
-    .into_bytes()
-}
-
-/// The rest of a call line: the call and its arguments.
-fn call_body(name: &str, args: &Value) -> Option<Vec<u8>> {
-    let mut body = Vec::new();
-    if matches!(
-        name,
-        "hook.review" | "hook.codex_live_decision" | "hook.codex_live_prepared"
-    ) {
-        body.extend_from_slice(b"\"accept_edge_facts\":\"fields-v1\",");
-    }
-    body.extend_from_slice(b"\"call\":");
-    serde_json::to_writer(&mut body, name).ok()?;
-    body.extend_from_slice(b",\"args\":");
-    serde_json::to_writer(&mut body, args).ok()?;
-    body.extend_from_slice(b"}\n");
-    Some(body)
-}
-
-/// The call id an answer line names.
-fn answer_id(line: &[u8]) -> Option<u64> {
-    #[derive(serde::Deserialize)]
-    struct Head {
-        id: u64,
-    }
-    serde_json::from_slice::<Head>(line)
-        .ok()
-        .map(|head| head.id)
-}
-
-/// The CLI arguments for the worker host.
-pub(in crate::daemon_edge) fn host_args(guard_home: &str) -> [String; 4] {
-    [
-        "desktop".to_owned(),
-        "daemon-workers".to_owned(),
-        "--guard-home".to_owned(),
-        guard_home.to_owned(),
-    ]
-}
-
-/// Runs the worker host until it exits and returns `None` when it could not
-/// be started. Its standard input stays open while this process lives.
-/// `ready` hears once the host has made its first policy publication.
-pub(in crate::daemon_edge) fn run_host(
-    config: &ReadConfig,
-    ready: Option<mpsc::Sender<()>>,
-) -> Option<()> {
-    let (argv, guard_home, cwd) = config.cli()?;
-    let (program, prefix) = argv.split_first()?;
-    let mut command = Command::new(program);
-    command
-        .args(prefix)
-        .args(host_args(guard_home))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    if let Some(cwd) = cwd {
-        command.current_dir(cwd);
-    }
-    isolate_group(&mut command);
-    let mut child = command.spawn().ok()?;
-    // Held, never written: the host stops when this end closes.
-    let _input = child.stdin.take();
-    if let Some(output) = child.stdout.take() {
-        let journal = std::path::PathBuf::from(guard_home);
-        let _ = thread::Builder::new()
-            .name("daemon-worker-host-output".into())
-            .spawn(move || {
-                let mut lines = BufReader::new(output);
-                read_host_start(&mut lines, &journal, ready);
-                // Anything later is drained so the host never blocks on it.
-                let _ = std::io::copy(&mut lines, &mut std::io::sink());
-            });
-    }
-    let _ = child.wait();
-    Some(())
-}
-
-/// The most start steps one host may journal before it says `ready`.
-const MAX_HOST_PHASES: usize = 16;
-
-/// Reads the host's start lines up to `ready`. Each `phase <step>` line is
-/// journaled as `host_<step>`, so a slow start names the step that spent it;
-/// `ready` is heard once, and any other line ends the start without it.
-pub(in crate::daemon_edge) fn read_host_start(
-    lines: &mut impl BufRead,
-    guard_home: &std::path::Path,
-    ready: Option<mpsc::Sender<()>>,
-) {
-    let mut line = String::new();
-    for _ in 0..=MAX_HOST_PHASES {
-        line.clear();
-        if !matches!(lines.read_line(&mut line), Ok(read) if read > 0) {
-            return;
-        }
-        let text = line.trim_end();
-        if text == "ready" {
-            if let Some(ready) = ready {
-                let _ = ready.send(());
-            }
-            return;
-        }
-        let Some(step) = text.strip_prefix("phase ") else {
-            return;
-        };
-        super::lifecycle::record(guard_home, &format!("host_{step}"), None, None, None);
-    }
+    spawn_library(command, evidence, evidence_timeout, 1, |_, _| true, || {})
 }
 
 fn stop(mut child: Child) {

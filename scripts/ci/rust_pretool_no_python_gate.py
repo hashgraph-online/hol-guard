@@ -137,8 +137,15 @@ def _server_graph_failures(root: Path) -> list[str]:
     if (root / "src/codex_plugin_scanner/guard/daemon/server_runtime_hook.py").exists():
         failures.append("the retired Python hook route is back")
     generic = _exception_handler(review, "Exception")
-    if generic is None or not any(
-        isinstance(node, ast.Constant) and node.value == "daemon_worker_exception" for node in ast.walk(generic)
+    fallback = generic.body[-1] if generic and generic.body else None
+    if not (
+        isinstance(fallback, ast.Return)
+        and isinstance(fallback.value, ast.Call)
+        and isinstance(fallback.value.func, ast.Name)
+        and fallback.value.func.id == "_review_fail_safe"
+        and len(fallback.value.args) == 1
+        and isinstance(fallback.value.args[0], ast.Name)
+        and fallback.value.args[0].id == "args"
     ):
         failures.append("daemon hook review worker exception has no fail-safe response")
     return failures
@@ -352,7 +359,7 @@ def _worker_failures(root: Path) -> list[str]:
             ("from ..native_hook_edge import review_raw_hook_native",),
         )
     )
-    failures.extend(required_tokens(native_hook, ("native_pre_tool_unavailable",)))
+    failures.extend(required_tokens(native_hook, ("unavailable_event_code(event_name)", "_record_unavailable_native(")))
     native_review = root / "src/codex_plugin_scanner/guard/hook_review/hook_worker_native_review.py"
     review_chain = (
         (native_hook, "_review_native_edge", "HookWorkerNativeMixin", "review_native_edge"),

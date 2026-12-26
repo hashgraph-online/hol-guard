@@ -83,6 +83,20 @@ fn exercise_owner(split: bool, lose_reply: bool) {
         .unwrap();
     let database = home.join("guard.db");
     build_database(&database, &vectors, scenario);
+    // The split submission writes a real receipt before the activity.
+    // Activity vectors alone leave that write retrying against a missing table.
+    let receipts: Value = serde_json::from_str(include_str!(
+        "../testdata/guard_store/native_receipt_vectors.json"
+    ))
+    .unwrap();
+    {
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        for statement in receipts["schema_sql"].as_array().unwrap() {
+            connection
+                .execute_batch(statement.as_str().unwrap())
+                .unwrap();
+        }
+    }
 
     let digest = runtime_digest().unwrap();
     let scope = state_scope(&state, &digest).unwrap();
@@ -137,12 +151,19 @@ fn exercise_owner(split: bool, lose_reply: bool) {
         }
     });
 
+    // Debug serialization of a full frame can exhaust the transport deadline.
+    // Keep the same boundary crossing and real wire timeout at both sizes.
+    let limit = if cfg!(debug_assertions) {
+        64 * 1024
+    } else {
+        MAX_REQUEST_BYTES
+    };
     let effect = if split {
         json!({"method":"submit_post_tool_edge_evidence", "fields":{
             "receipt":crate::hook_evidence_writer_op::tests::valid_receipt(),
             "harness":"claude-code", "discovery_recorded":true,
             "payload":{"tool_name":"Bash","tool_input":{"command":"pwd"},
-                "padding":["x".repeat(MAX_REQUEST_BYTES / 2), "x".repeat(MAX_REQUEST_BYTES / 2 - 850)]},
+                "padding":["x".repeat(limit / 2), "x".repeat(limit / 2 - 850)]},
         }})
     } else {
         json!({"method": "submit_post_tool_activity", "fields": {
@@ -154,6 +175,7 @@ fn exercise_owner(split: bool, lose_reply: bool) {
     let call = crate::daemon_edge::library::call_body("hook.dispatch_evidence", &effect).unwrap();
     let guard_home = home.to_str().unwrap();
     let mut writer = Writer::new(guard_home, "guard");
+    writer.request_limit = limit;
     super::super::dispatch_call(&mut writer, call, WRITER_TIMEOUT, |call| {
         let _ = super::super::library_call(&library, guard_home, call, WRITER_TIMEOUT);
     });
@@ -182,6 +204,14 @@ fn exercise_owner(split: bool, lose_reply: bool) {
         true
     );
     let connection = rusqlite::Connection::open(database).unwrap();
+    let persisted: i64 = connection
+        .query_row(
+            "select count(*) from native_hook_decision_receipts",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(persisted, i64::from(split));
     let rows = dump(&connection, "command_activity", "activity_id");
     assert_eq!(rows.as_array().unwrap().len(), 1);
     if !split {

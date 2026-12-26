@@ -30,6 +30,8 @@ test("only unsent approvals can be canceled and a racing submit is never reporte
   await expect(page.getByText(/couldn’t match some pending sends/)).toBeVisible();
   await expect(page.getByText("foreign-canary")).toHaveCount(0);
   await expect(cancel).toHaveCount(1);
+  await expect(page.getByText("Waiting to send", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Waiting for send confirmation", { exact: true })).toHaveCount(1);
   await cancel.press("Enter");
   await expect(page.getByText(/couldn’t confirm cancellation/i)).toBeVisible();
   await expect(page.getByText("private-canary")).toHaveCount(0);
@@ -249,6 +251,10 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
       calls.push("unavailable");
       return route.fulfill({ status: 503, json: { message: "private-relay-canary" } });
     }
+    if (!calls.includes("limited")) {
+      calls.push("limited");
+      return route.fulfill({ status: 429, json: { message: "private-limit-canary" } });
+    }
     const state = !calls.includes("unknown") ? "unknown" : calls.includes("accepted") ? outcome : "accepted";
     calls.push(state);
     return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: envelope.message_id, state } } });
@@ -373,11 +379,15 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
       context_recipients: [{ key_id: "peer", uaid: "uaid:aid:peer" }],
-      pending_context_sends: pending ? [{ message_id: "previous", state: unavailable ? "approved" : "accepted", recipient_uaid: earlier, binding }] : [] }],
+      pending_context_sends: pending ? [{ message_id: "previous", state: unavailable ? "approved" : "accepted",
+        can_cancel: unavailable && stale, recipient_uaid: earlier, binding }] : [] }],
   } }));
   await page.route("**/v1/agent-network/hooks/effect", route => {
     expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding });
-    if (unavailable) return route.fulfill({ status: 503, json: {} });
+    if (unavailable) {
+      stale = false;
+      return route.fulfill({ status: 503, json: {} });
+    }
     if (stale) {
       stale = false;
       return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: "draft", state: "peer_verified" } } });
@@ -387,6 +397,7 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
   });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const action = unavailable ? "Resume delivery" : "Check delivery";
+  if (unavailable) await expect(page.getByRole("button", { name: "Cancel send" })).toBeVisible();
   await page.getByRole("button", { name: action }).press("Enter");
   if (unavailable) await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
   else {
@@ -394,8 +405,9 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
     await expect(page.getByText("Delivery verified")).toHaveCount(0);
     await page.getByRole("button", { name: action }).press("Enter");
   }
-  const receipt = page.getByRole("status").filter({ hasText: unavailable ? "Waiting for relay confirmation" : "Delivery verified" });
+  const receipt = page.getByRole("status").filter({ hasText: unavailable ? "Waiting for send confirmation" : "Delivery verified" });
   await expect(receipt).toContainText(earlier);
+  await expect(page.getByRole("button", { name: "Cancel send" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Delivery details" })).toBeFocused();
   await expect(receipt).not.toContainText("uaid:aid:peer");
   let refreshes = 0;
@@ -437,18 +449,22 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   expect(calls).toEqual(["encrypt", "encrypt", "refused", "busy", "timeout"]);
   await page.getByRole("button", { name: "Retry approval" }).click();
   await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "Waiting for relay confirmation" })).toContainText("uaid:aid:peer");
+  await expect(page.getByRole("status").filter({ hasText: "Waiting for send confirmation" })).toContainText("uaid:aid:peer");
   await expect(page.getByText(/Delivery deadline/)).toBeVisible();
   await expect(page.getByText("private-relay-canary")).toHaveCount(0);
   const another = page.getByRole("button", { name: "Write another note" });
   await expect(another).toHaveCount(0);
   const check = page.getByRole("button", { name: "Resume delivery" });
   await check.click();
-  await expect(page.getByText(/waiting for relay confirmation/)).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Wait a minute" })).toBeVisible();
+  await expect(page.getByText("private-limit-canary")).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Delivery progress" })).toHaveCount(0);
+  await check.click();
+  await expect(page.getByText(/hasn’t confirmed this send/)).toBeVisible();
   await expect(page.getByText(/Delivery deadline/)).toBeVisible();
   await expect(send).toHaveCount(0);
   await check.click();
-  await expect(page.getByText("Accepted by the relay")).toBeVisible();
+  await expect(page.getByText("Sent · waiting for the device")).toBeVisible();
   await expect(page.getByText(/Delivery deadline/)).toBeVisible();
   const device = page.getByRole("list", { name: "Delivery progress" }).getByRole("listitem").last();
   await expect(device).toHaveText("Received on device unverified");
@@ -464,12 +480,12 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await route.fallback();
   await expect(device).toHaveText(verified ? "Received on device confirmed" : "Received on device unverified");
   await expect(verified ? context : page.getByRole("heading", { name: "Delivery details" })).toBeFocused();
-  await expect(page.getByText(verified ? "Delivery verified" : "Relay reports an acknowledgement")).toBeVisible();
+  await expect(page.getByText(verified ? "Delivery verified" : "Device receipt unverified")).toBeVisible();
   await expect(page.getByText(verified ? /may still be unread/ : /could not verify a receipt/)).toBeVisible();
   await expect(page.getByText(/Guard cannot tell whether the app opened/)).toBeVisible();
   await expect(page.getByText(/Delivery deadline/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Check delivery" })).toHaveCount(0);
   await another.click();
   await expect(note).toHaveValue("");
-  expect(calls).toEqual(["encrypt", "encrypt", "refused", "busy", "timeout", "approve", "unavailable", "unknown", "accepted", outcome]);
+  expect(calls).toEqual(["encrypt", "encrypt", "refused", "busy", "timeout", "approve", "unavailable", "limited", "unknown", "accepted", outcome]);
 }

@@ -10,7 +10,7 @@ use super::*;
 /// without it every repair saw them as foreign and could never clear them.
 #[test]
 fn a_frozen_cores_bounded_bridges_are_its_own() {
-    const LAUNCHER: &str = "/app/core/current-hol-guard";
+    let launcher = crate::test_paths::absolute("/app/core/current-hol-guard");
     let bridge = |python: &str| {
         let bridge =
             json!({"python_executable": python, "guard_home": HOME, "frozen_launcher": true});
@@ -28,13 +28,15 @@ fn a_frozen_cores_bounded_bridges_are_its_own() {
         let bytes = run_command(config(&request).as_bytes()).expect("answer");
         serde_json::from_slice(&bytes).expect("json")
     };
-    let own = bridge(LAUNCHER);
-    let stranded = bridge("/app/core/versions/old/hol-guard");
+    let own = bridge(&launcher);
+    let stranded = bridge(&crate::test_paths::absolute(
+        "/app/core/versions/old/hol-guard",
+    ));
 
     let clean = json!({"stale_runtime": false, "foreign_interpreter": false});
     let foreign = json!({"stale_runtime": false, "foreign_interpreter": true});
-    assert_eq!(answer(&own, json!([LAUNCHER])), clean);
-    assert_eq!(answer(&stranded, json!([LAUNCHER])), foreign);
+    assert_eq!(answer(&own, json!([launcher])), clean);
+    assert_eq!(answer(&stranded, json!([launcher])), foreign);
     assert_eq!(answer(&own, json!([])), foreign);
 }
 

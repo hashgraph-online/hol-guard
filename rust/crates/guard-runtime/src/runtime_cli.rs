@@ -5,11 +5,16 @@ use crate::policy_integrity_resolver::key_mint;
 pub(crate) mod claude_question_save_command;
 #[path = "runtime_cli_hook_commands.rs"]
 mod hook_commands;
+#[path = "plugin_release_evidence.rs"]
+pub(crate) mod plugin_release_evidence;
+#[path = "runtime_cli_release_commands.rs"]
+mod release_commands;
 
 pub(super) fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
-    if let Some(result) =
-        hook_commands::route(&args).or_else(|| claude_question_save_command::route(&args))
+    if let Some(result) = hook_commands::route(&args)
+        .or_else(|| claude_question_save_command::route(&args))
+        .or_else(|| release_commands::route(&args))
     {
         return result;
     }
@@ -96,6 +101,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == contained_workspace_sink::LAUNCH_COMMAND => {
             std::process::exit(contained_workspace_sink::launch(rest))
         }
+        [command, op, rest @ ..]
+            if command == browser_driver_builder_command::COMMAND
+                && op == browser_driver_live_draft::DRAFT =>
+        {
+            std::process::exit(browser_driver_live_draft::run(rest))
+        }
         [command, rest @ ..] if command == browser_cli::COMMAND => {
             std::process::exit(browser_cli::run(rest))
         }
@@ -122,6 +133,12 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, rest @ ..] if command == contained_entry_cli::COMMAND => {
             std::process::exit(contained_entry_cli::run(rest))
+        }
+        #[cfg(unix)]
+        [command, guard_home, home]
+            if command == guard_command::contained_cache_spare::COMMAND =>
+        {
+            std::process::exit(contained_cache_refill(guard_home.as_ref(), home.as_ref()))
         }
         [command, rest @ ..] if command == context_mcp::COMMAND => {
             std::process::exit(context_mcp::run(rest))
@@ -209,6 +226,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if command == policy_snapshot_publish::renewal::RETRY_COMMAND && flag == "--stdin" => {
             write_json(&policy_snapshot_publish::renewal::plan_retry(io::stdin().lock())?)
         }
+        [command, flag] if command == policy_snapshot_publish::transitions::COMMAND && flag == "--stdin" => {
+            write_json(&policy_snapshot_publish::transitions::compile(&read_stdin_bounded()?)?)
+        }
+        [command, flag] if command == policy_snapshot_publish::renewal::RENEWAL_COMMAND && flag == "--stdin" => {
+            write_json(&policy_snapshot_publish::renewal::plan_renewal(io::stdin().lock())?)
+        }
         [command, flag] if command == crate::hook_watch_posture::ACKED_BINDING_COMMAND && flag == "--stdin" => {
             write_json(&crate::hook_watch_posture::acked_binding_command(read_stdin_bounded()?)?)
         }
@@ -217,6 +240,9 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag] if command == crate::hook_watch_posture::POSTURE_COMMIT_COMMAND && flag == "--stdin" => {
             write_json(&crate::hook_watch_posture::commit_posture_command(&read_stdin_bounded()?)?)
+        }
+        [command, flag] if command == crate::hook_watch_posture::POSTURE_RETIREMENT_PLAN_COMMAND && flag == "--stdin" => {
+            write_json(&crate::hook_watch_posture::plan_posture_retirement(&read_stdin_bounded()?)?)
         }
         [command, flag] if policy_snapshot_build::is_command(command) && flag == "--stdin" => {
             let response = policy_snapshot_build::run_command(command, io::stdin().lock())?;
@@ -445,6 +471,12 @@ pub(super) fn run() -> Result<(), String> {
             write_bytes_response(&response)
         }
         [command, flag]
+            if command == crate::hook_policy_fence_window_op::REVIEW_LEASE_COMMAND
+                && flag == "--stdio" =>
+        {
+            crate::hook_policy_fence_window_op::run_review_lease(io::stdin().lock(), io::stdout().lock())
+        }
+        [command, flag]
             if command == crate::hook_policy_fence_window_op::REVIEW_REFRESH_COMMAND
                 && flag == "--stdin" =>
         {
@@ -471,6 +503,16 @@ pub(super) fn run() -> Result<(), String> {
             let response = windows_private_state::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        #[cfg(windows)]
+        [command, flag]
+            if command == windows_private_state::resident::LEGACY_ACK_DRIVER_COMMAND
+                && flag == "--stdio" =>
+        {
+            windows_private_state::resident::run_legacy_ack_driver(
+                io::stdin().lock(),
+                io::stdout().lock(),
+            )
+        }
         [command, flag] if onefile_extraction_reclaim::is_command(command) && flag == "--stdin" => {
             let response = onefile_extraction_reclaim::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
@@ -479,9 +521,24 @@ pub(super) fn run() -> Result<(), String> {
             let response = resident_state_prune::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        #[cfg(unix)]
+        [command, flag] if command == posix_hook_ack::COMMAND && flag == "--stdin" => {
+            let response = posix_hook_ack::run(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        #[cfg(unix)]
+        [command, flag] if command == posix_hook_lease::COMMAND && flag == "--stdio-socket" => {
+            use std::os::fd::AsRawFd;
+
+            posix_hook_lease::run(io::stdin().lock(), io::stdout().as_raw_fd())
+        }
         [command, flag] if device_key_helper::is_command(command) && flag == "--stdin" => {
             let response = device_key_helper::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
+        }
+        [command, flag] if command == crate::desktop_bootstrap_projection::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::desktop_bootstrap_projection::project(&bytes)?)
         }
         [command, flag] if desktop_foreign_installs::is_command(command) && flag == "--stdin" => {
             let response = desktop_foreign_installs::run_command(io::stdin().lock())?;
@@ -597,6 +654,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if local_risk_report::is_command(command) && flag == "--stdin" => {
             let response = local_risk_report::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
+        }
+        [command, flag]
+            if command == crate::scanner_dsh_validation::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_dsh_validation::project(&bytes)?)
         }
         [command, flag] if command == scanner_manifest_validation::COMMAND && flag == "--stdin" => {
             let response = scanner_manifest_validation::run(io::stdin().lock())
@@ -768,15 +831,18 @@ pub(super) fn run() -> Result<(), String> {
             managed_resident::stop_managed(std::path::Path::new(state_dir), false)
         }
         [command, flag, state_dir] if command == "resident-recover" && flag == "--state-dir" => {
-            let recovery =
-                managed_resident_recover::recover_stuck(std::path::Path::new(state_dir), false)?;
-            write_json(&recovery)
+            write_json(&managed_resident_recover::recover(
+                std::path::Path::new(state_dir),
+                managed_resident_recover::Action::Repair,
+            )?)
         }
         [command, flag, state_dir, dry_run]
             if command == "resident-recover" && flag == "--state-dir" && dry_run == "--dry-run" =>
         {
-            let recovery = managed_resident_recover::recover_stuck(std::path::Path::new(state_dir), true)?;
-            write_json(&recovery)
+            write_json(&managed_resident_recover::recover(
+                std::path::Path::new(state_dir),
+                managed_resident_recover::Action::Report,
+            )?)
         }
         [command, flag, state_dir] if command == "resident-prewarm" && flag == "--state-dir" => {
             managed_resident::prewarm(std::path::Path::new(state_dir), None)
@@ -816,6 +882,12 @@ pub(super) fn run() -> Result<(), String> {
         {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::harness_scanner_coverage::project(&bytes)?)
+        }
+        [command, flag]
+            if command == crate::harness_scanner_coverage::REPORT_COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::harness_scanner_coverage::project_report(&bytes)?)
         }
         [command, flag] if command == "command-model" && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
@@ -932,33 +1004,13 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::plugin_stats_report_request::run_request(&bytes))
         }
-        [command, flag] if command == crate::scanner_release_scans::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_release_scans::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_release_history::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_release_history::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_release_binding::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_release_binding::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_runtime_comparison::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_runtime_comparison::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_analyzer_availability::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_analyzer_availability::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_score_dimensions::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_score_dimensions::project(&bytes)?)
-        }
         [command, flag] if command == crate::submit_quality_verification::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::submit_quality_verification::project(&bytes)?)
+        }
+        [command, flag] if command == crate::run_presentation::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::run_presentation::project(&bytes)?)
         }
         [command, flag] if command == crate::scanner_ci_report::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
@@ -1071,4 +1123,16 @@ pub(super) fn run() -> Result<(), String> {
                 .into(),
         ),
     }
+}
+
+/// Refill the spare package caches, giving up after the refill's time limit so
+/// a stuck filesystem cannot leave the process running.
+#[cfg(unix)]
+fn contained_cache_refill(guard_home: &std::path::Path, home: &std::path::Path) -> i32 {
+    std::thread::spawn(|| {
+        std::thread::sleep(guard_command::contained_cache_spare::REFILL_LIMIT);
+        std::process::exit(1);
+    });
+    guard_command::contained_cache_spare::refill(guard_home, home);
+    0
 }

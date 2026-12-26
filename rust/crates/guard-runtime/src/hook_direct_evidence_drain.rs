@@ -11,6 +11,9 @@ use serde_json::{json, Value};
 use super::{record, DirectEvidenceQueue, HookDirectEvidenceDrainRequestV1, Paged, RECEIPT_VALID};
 use crate::mcp_relay_receipt;
 
+#[path = "hook_direct_evidence_legacy_handoff.rs"]
+mod legacy_handoff;
+
 #[path = "hook_direct_evidence_batch.rs"]
 mod batch_outcome;
 #[cfg(test)]
@@ -21,8 +24,13 @@ use batch_outcome::CommittedPage;
 mod commit;
 pub(crate) use commit::commit_page;
 
+#[path = "hook_direct_evidence_delivery.rs"]
+mod delivery;
+pub(crate) use delivery::delivery_plan;
+
 #[path = "hook_direct_evidence_observation.rs"]
 mod observation;
+pub(crate) use observation::legacy_observation;
 
 #[path = "hook_direct_evidence_consumer.rs"]
 mod consumer;
@@ -49,15 +57,13 @@ pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE: &str =
     "hook-direct-evidence-health-transition-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_POLL_FEATURE: &str = "hook-direct-evidence-poll-v1";
 const MAX_IDLE_POLL: Duration = Duration::from_secs(2);
+const IDLE_MULTIPLIER: u32 = 2;
 #[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE: &str = "hook-direct-evidence-consumer-v1";
-#[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE: &str =
     "hook-direct-evidence-scheduled-observation-v1";
-#[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE: &str =
     "hook-direct-evidence-shutdown-wait-v1";
-#[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE: &str =
     "hook-direct-evidence-candidate-shutdown-wait-v1";
 #[cfg(windows)]
@@ -125,7 +131,11 @@ pub(crate) fn drain_managed(
     let queue = store.direct_evidence();
     let _consumer = queue.consumer.legacy_exclusive()?;
     if store.evidence_consumer_publication().is_some() {
-        return Err("direct_hook_evidence_native_consumer".to_owned());
+        return legacy_handoff::drain_issued(
+            request,
+            queue,
+            store.direct_lane_writer_source().as_deref(),
+        );
     }
     drain(request, queue, store.direct_lane_writer_source().as_deref())
 }
@@ -152,17 +162,74 @@ pub(crate) fn drain(
     mcp_relay_receipt::write_detached(home, peeked.settled, queue.unwritten());
     let mut paged = peeked.records;
     let store_fatal = record_page(queue, home, writer_source, &mut paged)?;
-    drop(recording);
+    let mut through = peeked.through;
+    let mut remaining = peeked.remaining;
+    if let Some(blocked) = paged.iter().position(|item| {
+        let progress = item.activity_progress;
+        !progress.legacy_exposed
+            && (progress.partial_post(&item.record, item.activity)
+                || (progress.native_owned && record::needs_work(item, home)))
+    }) {
+        // The old client must never acquire unresolved native evidence,
+        // including after source loss. It may still receive the earlier
+        // prefix it already owns (or other safe records), with a cursor
+        // restricted to that prefix; nothing after the barrier is covered.
+        let blocked_seq = paged[blocked].seq;
+        paged.truncate(blocked);
+        let state = queue.state.lock().map_err(|_| UNHANDLED.to_owned())?;
+        // Settled records may have been omitted from `paged`. Their safe
+        // cursor must still be sent, even if the emitted prefix is empty;
+        // otherwise a bound no-activity predecessor could never retire.
+        let safe_through = state
+            .records
+            .iter()
+            .take_while(|item| item.seq < blocked_seq)
+            .last()
+            .map(|item| item.seq);
+        let Some(last) = safe_through else {
+            drop(state);
+            return blocked_legacy_page(queue, store_fatal);
+        };
+        through = Some(last);
+        remaining = state.records.iter().filter(|item| item.seq > last).count();
+    }
     let sequences: Vec<u64> = paged.iter().map(|paged| paged.seq).collect();
     let records: Vec<Value> = paged.into_iter().map(|paged| paged.record).collect();
-    encode(
+    let encoded = encode(
         json!({
             "schema": "guard-hook-direct-evidence.v1",
             "epoch": queue.epoch,
             "records": records,
             "sequences": sequences,
-            "remaining": peeked.remaining,
-            "through": peeked.through,
+            "remaining": remaining,
+            "through": through,
+            "counters": queue.counters.snapshot(),
+        }),
+        store_fatal,
+    )?;
+    queue.note_legacy_page_issued(through, &sequences)?;
+    drop(recording);
+    Ok(encoded)
+}
+
+/// A health-only wire page cannot acknowledge any evidence. Older readers
+/// accept an empty record list and absent cursor, report the fatal, and stop
+/// this wake; the resident retains every unfinished record for another poll.
+fn blocked_legacy_page(
+    queue: &DirectEvidenceQueue,
+    store_fatal: Option<Value>,
+) -> Result<Vec<u8>, String> {
+    if !store_fatal.as_ref().is_some_and(Value::is_object) {
+        return Err(UNHANDLED.to_owned());
+    }
+    encode(
+        json!({
+            "schema": "guard-hook-direct-evidence.v1",
+            "epoch": queue.epoch,
+            "records": [],
+            "sequences": [],
+            "remaining": queue.pending_len(),
+            "through": null,
             "counters": queue.counters.snapshot(),
         }),
         store_fatal,
@@ -283,12 +350,7 @@ fn commit_queued(
     })
 }
 
-fn record_page(
-    queue: &DirectEvidenceQueue,
-    home: &str,
-    writer_source: Option<&str>,
-    paged: &mut Vec<Paged>,
-) -> Result<Option<Value>, String> {
+fn check_receipt_flags(paged: &mut [Paged]) {
     for item in paged.iter_mut() {
         if let Some(receipt) = item
             .record
@@ -299,6 +361,15 @@ fn record_page(
             item.record[RECEIPT_VALID] = Value::Bool(valid);
         }
     }
+}
+
+fn record_page(
+    queue: &DirectEvidenceQueue,
+    home: &str,
+    writer_source: Option<&str>,
+    paged: &mut Vec<Paged>,
+) -> Result<Option<Value>, String> {
+    check_receipt_flags(paged);
     let Some(source) = writer_source.filter(|_| !home.is_empty()) else {
         // Relayed MCP records own their Rust receipt and review-row writer.
         // They can be committed without the daemon's command-activity source,
@@ -306,6 +377,18 @@ fn record_page(
         write_plain(queue, home, paged, mcp_relay_receipt::write_indexed)?;
         return Ok(None);
     };
+    // Claim native evidence before any submission attempt, even when the
+    // writer cannot start. Preserve that claim across a later source loss.
+    // A sequence previously exposed to a legacy cursor stays with its client.
+    {
+        let mut state = queue.state.lock().map_err(|_| UNHANDLED.to_owned())?;
+        for item in paged.iter_mut() {
+            if !item.activity_progress.legacy_exposed && record::needs_work(item, home) {
+                item.activity_progress.native_owned = true;
+                state.mark_activity_progress(item.seq, item.activity_progress);
+            }
+        }
+    }
     let fatal = record::leftovers(queue, home, source, paged);
     record::drop_settled(paged, home);
     // A plain receipt that the detached writer returned stays queued until
@@ -328,7 +411,9 @@ fn write_plain(
 ) -> Result<(), String> {
     let plain: Vec<_> = paged
         .iter()
-        .filter(|item| mcp_relay_receipt::is_plain(&item.record))
+        .filter(|item| {
+            !item.activity_progress.legacy_exposed && mcp_relay_receipt::is_plain(&item.record)
+        })
         .map(|item| (item.seq, item.record.clone()))
         .collect();
     if plain.is_empty() {
@@ -357,7 +442,7 @@ fn keep_handed_back(
 ) {
     let mut state = queue.state.lock().ok();
     paged.retain_mut(|item| {
-        if !mcp_relay_receipt::is_plain(&item.record) {
+        if item.activity_progress.legacy_exposed || !mcp_relay_receipt::is_plain(&item.record) {
             return true;
         }
         let Some(record) =

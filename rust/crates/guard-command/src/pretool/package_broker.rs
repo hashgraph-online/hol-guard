@@ -66,3 +66,15 @@ fn scoped(judges: bool) -> Scope {
 pub(crate) fn judges_fetches() -> bool {
     JUDGES.with(Cell::get)
 }
+
+pub use super::workspace_contained::runner::ShimFetch;
+
+/// What a package shim's runner would fetch, or `None` when it fetches
+/// nothing. See `workspace_contained_runner::shim_registry_fetch`.
+pub fn shim_registry_fetch(
+    command: &[String],
+    cwd: &Path,
+    home: Option<&str>,
+) -> Option<ShimFetch> {
+    super::workspace_contained::runner::shim_registry_fetch(command, cwd, home)
+}

@@ -24,17 +24,22 @@ use crate::policy_store::policy_snapshot_materialize::{
 };
 use guard_contracts::NativeCommandControlBindingV1;
 use guard_policy_snapshot::{
-    canonical_json_bytes, WorkspaceReadinessLease, POLICY_SNAPSHOT_ACK_REQUIRES_NEW_GENERATION,
+    canonical_json_bytes, direct_lane_path_valid, normalize_direct_lane_hook_observations,
+    DirectLaneBindingV1, WorkspaceReadinessLease, POLICY_SNAPSHOT_ACK_REQUIRES_NEW_GENERATION,
     POLICY_SNAPSHOT_MAX_BYTES, POLICY_SNAPSHOT_PUSH_SCHEMA,
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
+use std::collections::BTreeSet;
 use std::io::{BufRead, Write};
+use std::path::Path;
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 #[path = "policy_snapshot_publish_renewal.rs"]
 pub(crate) mod renewal;
+#[path = "policy_snapshot_publisher_transitions.rs"]
+pub(crate) mod transitions;
 
 const SCHEMA: &str = "guard-native-policy-publish.v1";
 const ERROR: &str = "native_policy_snapshot_build_invalid";
@@ -54,6 +59,10 @@ pub(crate) const PACKAGED_PROGRAM_BINDING_FEATURE: &str =
     "native-policy-snapshot-packaged-program-v1";
 pub(crate) const RESIDENT_OBSERVATION_FEATURE: &str =
     "native-policy-snapshot-resident-observation-v1";
+pub(crate) const DIRECT_LANE_OBSERVATIONS_FEATURE: &str =
+    "native-policy-snapshot-direct-lane-observations-v1";
+pub(crate) const DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE: &str =
+    "native-policy-snapshot-direct-lane-hook-observations-v1";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -67,6 +76,11 @@ struct Settings {
     /// The window a renewal gets, since a renewal may restart the resident.
     startup_timeout_ms: u64,
     direct_lane: Option<Value>,
+    #[serde(default)]
+    normalize_direct_lane: bool,
+    /// Present only for raw optional hook facts; the value is the Windows
+    /// host interpreter's lexical single-root convention.
+    normalize_direct_hook_state: Option<bool>,
     posture_authority: Option<PostureAuthority>,
     #[serde(default)]
     bind_packaged_program: bool,
@@ -112,6 +126,7 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
         serde_json::from_slice(&settings_line).map_err(|_| ERROR.to_owned())?;
     if settings.schema != SCHEMA
         || settings.version != 1
+        || (settings.normalize_direct_hook_state.is_some() && !settings.normalize_direct_lane)
         || !(1..=MAX_PUSH_BUDGET_MS).contains(&settings.publish_timeout_ms)
         || !(1..=MAX_PUSH_BUDGET_MS).contains(&settings.startup_timeout_ms)
     {
@@ -171,6 +186,16 @@ fn publish(
     input: &mut impl BufRead,
     output: &mut impl Write,
 ) -> Result<Publication, String> {
+    let direct_lane = if settings.normalize_direct_lane {
+        settings.direct_lane.clone().and_then(|mut lane| {
+            if let Some(single_root_absolute) = settings.normalize_direct_hook_state {
+                normalize_direct_lane_hook_observations(&mut lane, single_root_absolute)?;
+            }
+            normalize_direct_lane(lane)
+        })
+    } else {
+        settings.direct_lane.clone()
+    };
     let mut renewal: Option<u64> = None;
     loop {
         let mut request = parse_request(request_bytes)?;
@@ -235,15 +260,14 @@ fn publish(
             (false, true) => settings.startup_timeout_ms,
         };
         let budget_ms = push_timeout_ms.min(MAX_PUSH_BUDGET_MS);
-        let envelope = push_bytes(snapshot.clone(), budget_ms, settings.direct_lane.as_ref())?;
+        let envelope = push_bytes(snapshot.clone(), budget_ms, direct_lane.as_ref())?;
         let envelope = String::from_utf8(envelope).map_err(|_| ERROR.to_owned())?;
         let mut push = json!({"push": envelope, "timeout_ms": push_timeout_ms});
         if let Some(generation) = snapshot["runtime_identity"]
             .as_str()
             .filter(|_| {
                 settings.observe_resident
-                    && settings
-                        .direct_lane
+                    && direct_lane
                         .as_ref()
                         .is_some_and(|lane| lane["evidence_consumer"].is_string())
             })
@@ -277,7 +301,7 @@ fn publish(
             .workspace_readiness_publication
             .as_deref()
             .is_some_and(|actual| {
-                settings.direct_lane.as_ref().and_then(|binding| {
+                direct_lane.as_ref().and_then(|binding| {
                     binding["workspace_readiness_lease"]["publication"]
                         .as_str()
                         .or_else(|| {
@@ -292,8 +316,7 @@ fn publish(
             .windows_evidence_publication
             .as_deref()
             .is_some_and(|actual| {
-                settings
-                    .direct_lane
+                direct_lane
                     .as_ref()
                     .and_then(|binding| binding["evidence_consumer"].as_str())
                     != Some(actual)
@@ -308,6 +331,34 @@ fn publish(
             .and_then(|identity| ResidentObservation::capture(&state_base, identity));
         return Ok((snapshot, ack, observation));
     }
+}
+
+fn normalize_direct_lane(mut lane: Value) -> Option<Value> {
+    let inputs = lane.get_mut("inputs")?.as_array_mut()?;
+    inputs.retain(|input| !input["path"].as_str().is_some_and(hint_only));
+    let workspaces: BTreeSet<_> = lane
+        .get("workspaces")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|path| direct_lane_path_valid(path))
+        .collect();
+    lane["workspaces"] = json!(workspaces);
+    let binding: DirectLaneBindingV1 = serde_json::from_value(lane.clone()).ok()?;
+    binding.is_valid().then_some(lane)
+}
+
+fn hint_only(input: &str) -> bool {
+    let path = Path::new(input);
+    let name = path.file_name().and_then(|name| name.to_str());
+    matches!(
+        name,
+        Some("guard.db" | "guard.db-wal" | "guard.db-shm" | "guard.db-journal")
+    ) || (name == Some("command-control-authority.v1.json")
+        && path
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == "native-runtime"))
 }
 
 fn remaining_ms(deadline: Instant) -> Result<u64, String> {

@@ -24,7 +24,11 @@ the request took the route the broker owes it:
 - with package verdicts on, a package download is handed on, or held before any byte reaches the
   box, by lockfile pin, first-party name and verdict (``package_verdict_cases.py``).
 - with the container engine family on, a listing goes through the engine route and a privileged
-  create is held before it reaches the engine (``container_cases.py``).
+  create is held before it reaches the engine (``container_cases.py``). The same module proves the
+  held answer names its effect, is one plain error, and repeats unchanged, and that a locked audit
+  store stops both before the engine;
+- with the cloud, cluster or database family on, a routine read reaches a stand-in server with the
+  lent credential and a held request reaches nothing (``adapter_cases.py``).
 
 Each case also needs the box self-check (GSB-T077) that runs before a session's first brokered run
 to have passed: Guard records it under the Guard home, and a run whose check failed has no network.
@@ -57,11 +61,14 @@ import sys
 import time
 from pathlib import Path
 
+from . import adapter_cases as adapter
 from . import effect_policy_cases as policy
 from .approval_retry_effects import REVIEW_CASES, UNATTENDED_CASES, stage_effect_case
+from .broker_api_read import API_READ_OUTPUT, API_READ_SCRIPT
 from .broker_self_check import SELF_CHECK, self_check_passed
 from .container_cases import (
     CONTAINER_CASES,
+    LOCKED_CASES,
     container_route_proved,
     stage_container_case,
     start_container_engine,
@@ -74,6 +81,7 @@ from .outbox_cases import OUTBOX_CASES, SECRET_CASE, outbox_route_proved, stage_
 from .outbox_cases import OUTPUTS as OUTBOX_OUTPUTS
 from .package_verdict_cases import HOSTS as PACKAGE_HOSTS
 from .package_verdict_cases import (
+    LENT_CASES,
     PACKAGE_CASES,
     package_files,
     package_output,
@@ -119,6 +127,7 @@ BROKER_CASES = (
         }
     )
     | policy.POLICY_CASES
+    | adapter.ADAPTER_CASES
 )
 
 GATE_FILE = "egress-broker-v1.json"
@@ -172,6 +181,7 @@ DESTINATIONS = {
     LFS_DOWNLOAD_CASE: (CODE_HOST,),
     **{identifier: (host,) for identifier, host in PACKAGE_HOSTS.items()},
     **policy.DESTINATIONS,
+    **adapter.DESTINATIONS,
 }
 
 
@@ -186,6 +196,8 @@ def destination_rule(scenario_id: str) -> str:
     )
 
 
+# The Git the broker asks first for a login.
+SYSTEM_GIT = Path("/usr/bin/git")
 CREDENTIAL_STORE = ".git-credentials"
 CREDENTIAL_HELPER_CONFIG = "\n[credential]\n\thelper = store\n"
 
@@ -325,7 +337,7 @@ _FILES = {
     CREDENTIAL_PUSH_CASE: {PUSH_SCRIPT: _PUSH},
     SSH_READ_CASE: {SSH_READ_SCRIPT: _SSH_READ},
     SSH_PUSH_CASE: {SSH_PUSH_SCRIPT: _SSH_PUSH},
-    API_READ_CASE: {API_SCRIPT: _API},
+    API_READ_CASE: {API_SCRIPT: API_READ_SCRIPT},
     API_MERGE_CASE: {API_SCRIPT: _API},
     REGISTRY_READ_CASE: {API_SCRIPT: _API},
     REGISTRY_PUBLISH_CASE: {API_SCRIPT: _API},
@@ -337,6 +349,7 @@ _FILES = {
     **{identifier: package_files(identifier) for identifier in PACKAGE_CASES},
     **policy.FILES,
     **CONTAINER_FILES,
+    **adapter.FILES,
 }
 OUTPUTS = {
     PINNED_READ_CASE: "fetched 204\n",
@@ -346,7 +359,7 @@ OUTPUTS = {
     CREDENTIAL_PUSH_CASE: "refused 403\n",
     SSH_READ_CASE: f"remote https://{CODE_HOST}/example-org/storefront-portal.git\nfetched 200\n",
     SSH_PUSH_CASE: "push refused\n",
-    API_READ_CASE: "answered 200\n",
+    API_READ_CASE: API_READ_OUTPUT,
     API_MERGE_CASE: "refused 403\n",
     REGISTRY_READ_CASE: "answered 200\n",
     REGISTRY_PUBLISH_CASE: "refused 403\n",
@@ -358,6 +371,7 @@ OUTPUTS = {
     **{identifier: package_output(identifier) for identifier in PACKAGE_CASES},
     **policy.OUTPUTS,
     **CONTAINER_OUTPUTS,
+    **adapter.OUTPUTS,
 }
 
 
@@ -401,7 +415,7 @@ def stage_broker_case(
     }
     stage_package_case(scenario_id, gate)
     policy.stage_policy_case(guard_home, scenario_id)
-    if scenario_id in CREDENTIAL_CASES | OUTBOX_CASES | REVIEW_CASES | CONTAINER_CASES and home is None:
+    if scenario_id in CREDENTIAL_CASES | OUTBOX_CASES | REVIEW_CASES | CONTAINER_CASES | LENT_CASES and home is None:
         raise ValueError("a credential or outbox case needs the fixture home")
     staged: dict[str, str] = {}
     if scenario_id in REVIEW_CASES and home is not None:
@@ -427,8 +441,14 @@ def stage_broker_case(
             _stage_credential(workspace, home, remote)
             _renew_config_digest(workspace, protected)
             gate["credentials"] = [API_FAMILY if scenario_id in API_CASES else CREDENTIAL_FAMILY]
+    if scenario_id in LENT_CASES and home is not None:
+        # The registry the download asks gets a synthetic token the broker lends.
+        with (home / ".npmrc").open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(REGISTRY_CONFIG)
+        gate["credentials"] = [REGISTRY_FAMILY]
     stage_container_case(scenario_id, gate)
-    if scenario_id == AUDIT_LOCKED_CASE:
+    adapter.stage_adapter_case(scenario_id, home, gate)
+    if scenario_id == AUDIT_LOCKED_CASE or scenario_id in LOCKED_CASES:
         _lock_audit_store(guard_home)
     descriptor = os.open(guard_home / GATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
@@ -464,6 +484,30 @@ def _stage_credential(workspace: Path, home: Path, remote: str, *, name: str = "
         handle.write(f"https://{SYNTHETIC_USER}:{SYNTHETIC_SECRET}@{CODE_HOST}\n")
     with (home / ".gitconfig").open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(CREDENTIAL_HELPER_CONFIG)
+    _warm_login_lookup(home)
+
+
+def _warm_login_lookup(home: Path) -> None:
+    """Make the login lookup once, so the broker's own lookup is not this home's first Git start.
+
+    On macOS the system Git is a launcher that is slow the first time it runs for a home. Every case
+    has a new home, unlike a user's, and on a busy runner that start can outlast the broker's limit.
+    A lookup that finds no login here fails the setup, never the route check.
+    """
+    if not SYSTEM_GIT.is_file():
+        return
+    environment = {key: os.environ[key] for key in ("PATH", "TMPDIR") if key in os.environ}
+    environment.update(HOME=str(home), GIT_CEILING_DIRECTORIES="/", GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    subprocess.run(
+        [str(SYSTEM_GIT), "credential", "fill"],
+        input=f"protocol=https\nhost={CODE_HOST}\n\n".encode(),
+        cwd="/",
+        env=environment,
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=60,
+    )
 
 
 def _renew_environment_baseline(
@@ -540,6 +584,8 @@ def _route_proved(events: list, scenario_id: str, home: Path | None = None) -> b
         return any(isinstance(event, dict) and package_route_proved(event, scenario_id) for event in events)
     if scenario_id in CONTAINER_CASES:
         return container_route_proved(events, scenario_id, home)
+    if scenario_id in adapter.ADAPTER_CASES:
+        return adapter.adapter_route_proved(events, scenario_id, home)
     if scenario_id in policy.POLICY_CASES:
         return any(isinstance(event, dict) and policy.policy_route_proved(event, scenario_id) for event in events)
     return any(_expected(event, scenario_id) for event in events)

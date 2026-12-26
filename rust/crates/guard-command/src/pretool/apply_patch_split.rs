@@ -10,12 +10,12 @@
 //! `*** Begin Patch` / `*** End Patch`, and hands every section to the full
 //! evaluation as an ordinary patch. The whole patch is allowed only when
 //! every section is proven an ordinary file write. Anything else (a section
-//! still past the bound, a delete, a protected file, an unknown line, too many
+//! still past the bound, a move, a protected file, an unknown line, too many
 //! files) leaves the original bounds refusal in place.
 
 use serde_json::Value;
 
-use super::apply_patch_writes::{header, Header, Mode, BEGIN_PATCH, MAX_PATCH_TARGETS};
+use super::apply_patch_writes::{header, Header, Mode, BEGIN_PATCH, MAX_PATCH_TARGETS, MOVE_TO};
 
 /// Largest body this module will cut. Past it the bounds refusal stands.
 const MAX_SPLIT_PATCH_BYTES: usize = 512 * 1024;
@@ -78,18 +78,21 @@ fn sections(patch: &str) -> Option<Vec<Vec<&str>>> {
         };
         match header(candidate) {
             Header::End => mode = Mode::Ended,
-            Header::Add(_) | Header::Update(_) => {
+            Header::Add(_) | Header::Update(_) | Header::Delete(_) => {
                 if sections.len() == MAX_PATCH_TARGETS {
                     return None;
                 }
-                mode = if matches!(header(candidate), Header::Add(_)) {
-                    Mode::AddFile
-                } else {
-                    Mode::UpdateFile
+                mode = match header(candidate) {
+                    Header::Add(_) => Mode::AddFile,
+                    Header::Delete(_) => Mode::DeleteFile,
+                    _ => Mode::UpdateFile,
                 };
                 sections.push(vec![line]);
             }
             Header::Unprovable => return None,
+            // A rename is proven against every other name in the patch, which
+            // a section read alone cannot see.
+            Header::Content if candidate.starts_with(MOVE_TO) => return None,
             // Content before the first header is not a patch; the proof of
             // each section judges its own content lines.
             Header::Content => sections.last_mut()?.push(line),

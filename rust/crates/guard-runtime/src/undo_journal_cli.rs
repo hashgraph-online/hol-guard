@@ -162,6 +162,12 @@ fn message(code: &str) -> &'static str {
     match code {
         "undo_not_found" => "the journal holds no record of that call, session or path",
         "undo_path_relative" => "the path could not be resolved",
+        "undo_workspace_required" => "run the restore in the workspace folder the command changed",
+        "undo_path_unsupported" => "restoring one path is not available on this platform",
+        "undo_not_restored" => "the workspace could not be read, so nothing was restored",
+        "undo_partly_restored" => {
+            "the restore stopped early; `hol-guard undo list` shows what it changed"
+        }
         "undo_unsupported_platform" => "the undo journal is not available on this platform",
         _ => "the undo journal could not be read or written",
     }
@@ -345,7 +351,11 @@ pub(crate) mod journal {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+#[path = "undo_journal_windows.rs"]
+pub(crate) mod journal;
+
+#[cfg(not(any(unix, windows)))]
 pub(crate) mod journal {
     use std::path::Path;
 

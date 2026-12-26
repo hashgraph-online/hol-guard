@@ -21,7 +21,7 @@ impl Home {
         ));
         fs::create_dir_all(root.join("guard/managed/codex")).unwrap();
         fs::create_dir_all(root.join("home/.codex")).unwrap();
-        Self(fs::canonicalize(root).unwrap())
+        Self(crate::test_paths::real(root))
     }
 
     fn guard(&self) -> PathBuf {
@@ -29,7 +29,8 @@ impl Home {
     }
 
     fn config(&self) -> PathBuf {
-        self.0.join("home/.codex/config.toml")
+        self.0
+            .join(crate::test_paths::native("home/.codex/config.toml"))
     }
 
     fn ask(&self) -> Value {

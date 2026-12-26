@@ -29,7 +29,8 @@
       "mechanism": "config-key",
       "name": "sandbox.enabled",
       "value": "false"
-    }
+    },
+    "coexistence": "switch-live-checked"
   },
   "builtInTools": [
     {
@@ -99,6 +100,12 @@
       }
     }
   ],
+  "hookFailure": {
+    "timeout": "fail-open",
+    "crash": "fail-open",
+    "malformed": "fail-open",
+    "missing": "fail-open"
+  },
   "hostUiTools": [
     {
       "server": "ccd_turn",

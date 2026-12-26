@@ -17,6 +17,8 @@ mod report;
 use report::{display_report, display_unconfirmed_report};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-controller-v1";
+pub(crate) const RECOVERY_REPORT_FEATURE: &str = "native-hook-removal-recovery-report-v1";
+pub(crate) const LOCAL_TARGETS_FEATURE: &str = "native-hook-removal-local-targets-v1";
 const TARGET_TIMEOUT: Duration = Duration::from_secs(60);
 const TARGET_LOST: &str = "native hook removal result unavailable";
 
@@ -34,6 +36,8 @@ pub(super) struct Controller {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Transport {
+    #[serde(default)]
+    compact_receipt: bool,
     resident_home: String,
     context: Map<String, Value>,
     facts: BTreeMap<String, Map<String, Value>>,
@@ -67,9 +71,21 @@ impl Controller {
         Ok(())
     }
 
-    pub(super) fn run(&self) -> Result<Value, String> {
+    pub(super) fn run(&self, local_targets: bool) -> Result<Value, String> {
         self.validate()?;
         let transport = self.transport.as_ref().ok_or_else(invalid)?;
+        // An earlier resident may lack removal receipts. The local launcher
+        // can take its own install locks, but cannot borrow a resident owner.
+        if local_targets
+            && transport.facts.values().any(|facts| {
+                facts.contains_key("owner")
+                    || facts
+                        .get("held_dirs")
+                        .is_some_and(|held| !held.as_array().is_some_and(Vec::is_empty))
+            })
+        {
+            return Err(invalid());
+        }
         self.drive(|harness, workflow| {
             let mut fields = transport.facts.get(harness).ok_or_else(invalid)?.clone();
             fields.extend([
@@ -80,12 +96,17 @@ impl Controller {
                 ("workflow".to_owned(), json!(workflow)),
                 ("workflow_receipt_id".to_owned(), json!(self.receipt_id)),
             ]);
-            crate::context_assistance_client::runner_authority(
-                &transport.resident_home,
-                "harness_adapter",
-                Value::Object(fields),
-                TARGET_TIMEOUT,
-            )
+            let args = Value::Object(fields);
+            if local_targets {
+                crate::harness_adapter::dispatch(&args).map_err(str::to_owned)
+            } else {
+                crate::context_assistance_client::runner_authority(
+                    &transport.resident_home,
+                    "harness_adapter",
+                    args,
+                    TARGET_TIMEOUT,
+                )
+            }
         })
     }
 
@@ -138,6 +159,12 @@ impl Controller {
             verify_report: false,
         };
         match finish(&finished) {
+            Ok(report) if self.transport.as_ref().is_some_and(|t| t.compact_receipt) => {
+                // A missing cleanup binding must not hide a completed removal.
+                let acknowledgement =
+                    receipt::completion_binding(&self.receipt_request(&workflow)).ok();
+                Ok(json!({"report": display_report(report), "acknowledgement": acknowledgement}))
+            }
             Ok(report) => {
                 Ok(json!({"report": display_report(report), "completed_workflow": workflow}))
             }
@@ -212,6 +239,38 @@ mod tests {
     #[test]
     fn interrupted_controller_confirms_the_backup_from_a_lost_first_reply() {
         assert_interrupted_controller("claude-code");
+    }
+
+    #[test]
+    fn local_controller_refuses_resident_owned_targets_before_dispatch() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let guard = temp.path().join("guard");
+        let settings = home.join(".claude/settings.json");
+        fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        let original = claude_settings().to_string();
+        fs::write(&settings, &original).unwrap();
+        let controller: Controller = serde_json::from_value(json!({
+            "receipt_id": "0123456789abcdef0123456789abcdef",
+            "home": home,
+            "guard_home": guard,
+            "workflow": {
+                "stamp": "20261217T000000Z",
+                "now": "2026-12-17T00:00:00+00:00",
+                "source": "default",
+                "targets": [{"harness": "claude-code", "hook_count": 1, "reasons": []}],
+            },
+            "transport": {
+                "resident_home": guard,
+                "context": {"home": home, "workspace": null, "guard_home": guard},
+                "facts": {"claude-code": {"owner": "fixture-owner"}},
+            },
+        }))
+        .unwrap();
+
+        assert_eq!(controller.run(true), Err(invalid()));
+        assert_eq!(fs::read_to_string(settings).unwrap(), original);
+        assert!(!guard.exists());
     }
 
     fn assert_interrupted_controller(lost_harness: &str) {

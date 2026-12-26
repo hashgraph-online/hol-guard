@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import math
 import sys
@@ -18,9 +19,10 @@ from typing import Protocol, cast
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from scripts.ci.parallel_collection import collect_markers
 from scripts.ci.pytest_duration_manifest import load_latest_duration_manifest, node_id_digest
-from scripts.ci.pytest_shard_resources import deadline_counts, deadline_family, resource_metadata
-from scripts.ci.test_inventory import build_inventory, build_suite_metrics, collect_test_items
+from scripts.ci.pytest_shard_resources import NORMAL_WORKERS, deadline_counts, deadline_family, resource_metadata
+from scripts.ci.test_inventory import build_inventory, build_suite_metrics
 
 PLAN_SCHEMA_VERSION = 1
 UNKNOWN_NODE_DURATION_SECONDS = 1.0
@@ -29,12 +31,29 @@ MAX_NODES_PER_AFFINITY_GROUP = 8
 # These assertions share one full, independently checked corpus evaluation.
 # Keep them in one process rather than paying the 51,000-case setup per shard.
 SINGLE_PROCESS_FILES = frozenset({"tests/test_guard_command_decision_diff.py"})
+# These modules compile and prepare the authored command packs before their first
+# decision. Few shards pay for that when the modules stay together.
+PACK_SETUP_FILES = "tests/test_guard_*mcp*.py"
 # Listed functions share one fixture group; the file's remaining nodes share another.
 FIXTURE_GROUP_FUNCTIONS = {
     "tests/test_native_offline_cache.py": frozenset(
         {
             "test_complete_export_import_and_cached_vs_uncached_enable",
             "test_import_rejects_corruption_missing_wrong_release_and_traversal",
+        }
+    ),
+    # These read one scan of the whole checked-in source tree.
+    "tests/test_ci_runtime_majority_report.py": frozenset(
+        {
+            "test_shipped_scope_is_valid_and_has_no_stale_entries",
+            "test_shipped_scope_keeps_managed_policy_loading_in_scope",
+            "test_shipped_scope_keeps_synchronous_hook_path_modules_in_scope",
+        }
+    ),
+    "tests/test_ci_runtime_majority_wiring.py": frozenset(
+        {
+            "test_the_shipped_scope_needs_no_dynamic_import_declarations",
+            "test_shipped_rust_exclusions_carry_evidence_and_unwired_is_reported",
         }
     ),
 }
@@ -87,6 +106,7 @@ SCHEDULING_ONLY_NODE_IDS = frozenset(
 SANDBOX_GATE_FILES = frozenset(
     {
         "tests/test_guard_benign_false_positive_gate.py",
+        "tests/test_guard_benign_gate_entry_on.py",
         "tests/test_guard_gauntlet_replay_gate.py",
         "tests/test_guard_cli_hook_rpc_budget.py",
     }
@@ -190,6 +210,22 @@ def _split_file_nodes(
     return [(file_path, index, sorted(chunk), loads[index]) for index, chunk in enumerate(chunks) if chunk]
 
 
+def order_for_workers(shard: Sequence[str], estimates: Mapping[str, float]) -> list[str]:
+    """Put a shard's slowest files first, so none of them starts after the rest is done.
+
+    A worker takes whole files in this order, and takes a second one right away
+    when its first holds a test or two. The shortest files fill those second
+    places, so no slow file waits behind another while a worker is free.
+    """
+    by_file: dict[str, list[str]] = defaultdict(list)
+    for node_id in sorted(shard):
+        by_file[node_file(node_id)].append(node_id)
+    files = sorted(by_file, key=lambda path: (-sum(estimates[node] for node in by_file[path]), path))
+    first, rest = files[:NORMAL_WORKERS], files[NORMAL_WORKERS:]
+    split = max(0, len(rest) - NORMAL_WORKERS)
+    return [node for path in (*first, *rest[split:], *rest[:split]) for node in by_file[path]]
+
+
 def build_affinity_node_shards(
     node_ids: Sequence[str],
     shard_count: int,
@@ -226,19 +262,27 @@ def build_affinity_node_shards(
 
     shards: list[list[str]] = [[] for _ in range(shard_count)]
     loads = [0.0] * shard_count
+    pack_setup = {path for path in by_file if fnmatch.fnmatchcase(path, PACK_SETUP_FILES)}
+    pack_load = sum(load for path, _, _, load in groups if path in pack_setup)
+    pack_shards = min(shard_count, max(1, math.ceil(pack_load / target_seconds)))
+    # Another setup costs less than one shard that everything else waits for.
+    overload = max(target_seconds * 1.1, max((load for *_, load in groups), default=0.0))
     for file_path, group_index, group_nodes, group_load in sorted(
         groups,
-        key=lambda group: (-group[3], group[0], group[1]),
+        key=lambda group: (group[0] not in pack_setup, -group[3], group[0], group[1]),
     ):
-        _ = file_path, group_index
-        shard_index = min(range(shard_count), key=lambda index: (loads[index], index))
+        _ = group_index
+        eligible = range(pack_shards if file_path in pack_setup else shard_count)
+        shard_index = min(eligible, key=lambda index: (loads[index], index))
+        if file_path in pack_setup and pack_shards < shard_count and loads[shard_index] + group_load > overload:
+            shard_index = pack_shards
+            pack_shards += 1
         shards[shard_index].extend(group_nodes)
         loads[shard_index] += group_load
 
     if any(not shard for shard in shards):
         raise ValueError("every pytest shard must contain at least one test node")
-    for shard in shards:
-        shard.sort()
+    shards = [order_for_workers(shard, estimates) for shard in shards]
 
     flattened = [node_id for shard in shards for node_id in shard]
     if len(flattened) != len(nodes) or set(flattened) != set(nodes):
@@ -337,9 +381,8 @@ def main() -> int:
         args.max_manifest_age_days,
     )
     collection_started = time.monotonic()
-    items = collect_test_items(root, validate_invariants=True)
-    nodes = sorted(item.nodeid for item in items)
-    markers = {item.nodeid: tuple(marker.name for marker in item.iter_markers()) for item in items}
+    markers = collect_markers(root)
+    nodes = sorted(markers)
     inventory = build_inventory(nodes, markers)
     collection_seconds = time.monotonic() - collection_started
     shards, loads = build_coverage_node_shards(nodes, args.shard_count, durations)

@@ -70,7 +70,9 @@ def test_native_shutdown_cannot_claim_quiescence_without_a_transport(tmp_path: P
     assert drain.stop(timeout_seconds=0) is False
 
 
-def test_legacy_batch_reconciles_unobserved_native_totals(tmp_path: Path) -> None:
+def test_legacy_batch_reconciles_unobserved_native_totals(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
     host = _host(tmp_path)
     executable = tmp_path / "runtime"
     publications: list[tuple[int, str] | None] = [(17, "a" * 32)]
@@ -83,6 +85,15 @@ def test_legacy_batch_reconciles_unobserved_native_totals(tmp_path: Path) -> Non
     )
     before = {"pages": 1, "records": 2, "failures": 0}
     later = {"pages": 2, "records": 5, "failures": 0}
+    calls = []
+
+    def project(feature, command, request, **options):
+        assert (feature, command) == ("native-hook-evidence-cursor-v1", "hook-edge-handoff")
+        assert options["deadline"] and options["allow_bundled_helper"]
+        calls.append(request)
+        return {"delta": {"pages": 1, "records": 3, "failures": 0}, "cursor": {"epoch": "e1", "totals": later}}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", project)
     replies = iter(
         [
             _batch(record_count=0, pages=0, consumer={"quiesced": False, "totals": before}),
@@ -98,6 +109,29 @@ def test_legacy_batch_reconciles_unobserved_native_totals(tmp_path: Path) -> Non
     assert drain.drain_once() is False
     assert drain.drain_once() is False
     assert (drain.pages, drain.records) == (3, 7)
+    assert calls == [
+        {
+            "evidence_cursor": {
+                "previous": {"epoch": "e1", "totals": before},
+                "current": {"epoch": "e1", "totals": later},
+            }
+        }
+    ]
+
+
+def test_unconfirmed_delta_cannot_advance_or_prove_shutdown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    drain = ResidentEvidenceDrain(_host(tmp_path))
+    before = {"pages": 1, "records": 2, "failures": 0}
+    later = {"pages": 2, "records": 5, "failures": 0}
+    assert drain._observe_native_totals("e1", before, 12.0)
+    for reply in (None, {"delta": later, "cursor": {"epoch": "stale", "totals": later}}):
+        monkeypatch.setattr(runtime_request, "runtime_answer", lambda *args, result=reply, **kwargs: result)
+        drain._observe_consumer({"epoch": "e1", "consumer": {"totals": later, "quiesced": True}}, 12.0, shutdown=True)
+        assert drain._consumer_totals == ("e1", 1, 2, 0)
+        assert not drain._consumer_quiesced
+        assert (drain.pages, drain.records) == (1, 2)
 
 
 @pytest.mark.parametrize(

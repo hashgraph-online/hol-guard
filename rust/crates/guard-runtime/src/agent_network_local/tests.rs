@@ -375,6 +375,46 @@ fn hook_effect_submit_receive_handoff_is_restart_safe_and_terminal() {
 }
 
 #[test]
+fn audit_proof_binds_the_ordered_snapshot_to_the_local_device() {
+    let mut state = fresh();
+    audit_event(&mut state, "context_send", "opaque", "approved");
+    audit_event(&mut state, "context_send", "opaque", "cancelled");
+    let proof = super::agents::audit_proof(&state).unwrap();
+    let codec = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let pinned = invite_public_key(&state.device_secret).unwrap();
+    assert_eq!(proof["public_key"], pinned);
+    let key = UnparsedPublicKey::new(&ED25519, codec.decode(pinned).unwrap());
+    let sig = codec.decode(proof["signature"].as_str().unwrap()).unwrap();
+    let verify = |items: &[AuditRecord]| {
+        let mut message = b"hol-cluster-audit/v1\0".to_vec();
+        let rows: Vec<_> = items
+            .iter()
+            .map(|r| json!([r.event_id, r.action, r.target_digest, r.outcome, r.at]))
+            .collect();
+        serde_json::to_writer(&mut message, &rows).unwrap();
+        key.verify(&message, &sig).is_ok()
+    };
+    assert!(verify(&state.audit));
+    assert!(!verify(&state.audit[..1]));
+    state.audit.reverse();
+    assert!(!verify(&state.audit));
+    state.audit.reverse();
+    state.audit[0].outcome = "cancelled".into();
+    assert!(!verify(&state.audit));
+    state
+        .audit
+        .resize(MAX_AUDIT_RECORDS, state.audit[0].clone());
+    for _ in 0..2 {
+        audit_event(&mut state, "context_send", "opaque", "approved");
+    }
+    assert_eq!(state.audit.len(), MAX_AUDIT_RECORDS);
+    assert_ne!(
+        state.audit[MAX_AUDIT_RECORDS - 2].event_id,
+        state.audit[MAX_AUDIT_RECORDS - 1].event_id
+    );
+}
+
+#[test]
 fn registration_audit_is_digest_only_and_recovery_is_bounded() {
     let mut state = fresh();
     audit_event(

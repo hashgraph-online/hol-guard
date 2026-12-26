@@ -67,7 +67,11 @@ fn a_source_caller_relays_through_the_runtime_it_validated() {
 
 #[test]
 fn no_relay_feature_or_runtime_keeps_the_python_proxy() {
-    for stamp in [Value::Null, runtime(&["other"])] {
+    for stamp in [
+        Value::Null,
+        runtime(&["other"]),
+        runtime(&[crate::mcp_relay::RELAY_FEATURE]),
+    ] {
         let ctx = ctx(false, stamp, json!({}));
         let launch = relay_launch(&ctx, "/py/bin/python", &proxy_args()).unwrap();
         assert_eq!(launch, ("/py/bin/python".to_owned(), proxy_args()));

@@ -4,12 +4,51 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeStatus
 from codex_plugin_scanner.guard.store import GuardStore
+
+
+def test_workspace_outage_lookup_uses_the_remaining_hook_budget(tmp_path, monkeypatch) -> None:
+    _check_workspace_outage_lookup(tmp_path, monkeypatch, expired=False)
+
+
+def test_expired_workspace_outage_keeps_the_base_fail_safe(tmp_path, monkeypatch) -> None:
+    _check_workspace_outage_lookup(tmp_path, monkeypatch, expired=True)
+
+
+def _check_workspace_outage_lookup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, expired: bool) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+
+    worker = HookWorker(store=GuardStore(tmp_path), activity_writer=Mock())
+    response = {"decision": "block"}
+    renderer = Mock(return_value={"response": response, "activity_recorded": expired})
+    monkeypatch.setattr(evidence, "native_unavailable_event_response", renderer)
+    monkeypatch.setattr(evidence, "monotonic", lambda: 101.0 if expired else 99.0)
+    monkeypatch.setattr(worker, "_apply_structured_unavailable_overlay", lambda answer, **_kwargs: answer)
+    workspace = tmp_path / "workspace"
+
+    assert (
+        evidence._record_unavailable_native(
+            worker,
+            {"hook_event_name": "PreToolUse"},
+            harness="codex",
+            event_name="PreToolUse",
+            reason_code="native_pre_tool_unavailable",
+            guard_home=tmp_path,
+            structured_outage=evidence.StructuredOutage(workspace, 100.0),
+        )
+        == response
+    )
+    sent = renderer.call_args.kwargs
+    assert sent["deadline"] == (None if expired else 100.0)
+    assert sent["workspace"] == (None if expired else workspace)
+    assert sent["record_pre_tool_activity"] is False
+    assert worker.activity_writer.submit_hook_edge_evidence.call_count == (0 if expired else 1)
 
 
 def _native_allow(command: str) -> dict[str, Any]:
@@ -277,11 +316,8 @@ def test_unavailable_post_tool_uses_native_evidence_instruction(
     submissions: list[dict[str, object]] = []
     monkeypatch.setattr(worker, "_record_post_tool_activity", lambda **fields: submissions.append(fields))
     monkeypatch.setattr(worker, "_apply_structured_unavailable_overlay", lambda response, **_kwargs: response)
-    monkeypatch.setattr(
-        unavailable,
-        "native_runtime_status",
-        lambda **_kwargs: NativeRuntimeStatus("auto", False, False, "unavailable"),
-    )
+    probe = Mock(return_value={"event_name": "PostToolUse", "post_tool_activity_pending": True})
+    monkeypatch.setattr(unavailable, "_standalone_outage", probe)
     response = {"decision": "allow"}
     reply: dict[str, object] = {"event_name": "PostToolUse", "response": response, "activity_recorded": False}
     if pending is not None:
@@ -295,6 +331,7 @@ def test_unavailable_post_tool_uses_native_evidence_instruction(
         )
         == response
     )
+    probe.assert_not_called()
     assert submissions == (
         [] if pending is False else [{"harness": "codex", "event": "PostToolUse", "payload": payload}]
     )

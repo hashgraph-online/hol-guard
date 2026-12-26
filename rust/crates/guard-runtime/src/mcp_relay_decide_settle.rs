@@ -2,6 +2,7 @@
 
 use super::package_route::ToolLeg;
 use super::*;
+use crate::browser_team_policy;
 use serde_json::json;
 use std::path::Path;
 use std::time::Instant;
@@ -48,6 +49,16 @@ pub(super) fn settle(
     let mut review = None;
     let mut approval = None;
     let mut remembered = false;
+    let mut opened = None;
+    let mut acted = None;
+    let mut filled = None;
+    let mut used = None;
+    // Whether a blocked call was held without asking anyone. `Terminal` counts where it is decided.
+    let held = match &routed {
+        Routed::SafeAlternative { .. } | Routed::StoredBlock { .. } => Some(true),
+        Routed::Asked { .. } | Routed::InlineDenied { .. } => Some(false),
+        _ => None,
+    };
     let (blocked, outcome, source, policy_action) = match routed {
         Routed::Forward {
             source,
@@ -59,18 +70,33 @@ pub(super) fn settle(
             if remember {
                 remembered = true;
             }
+            // A step Watch mode only observed was never allowed, so it lists nothing.
+            let allowed = source != package_observe::OBSERVE_SOURCE;
+            // A site a settings list allows is asked about again once it leaves the list.
+            let listed = decision.summary == browser_team_policy::LISTED;
+            opened = resolved.opened.as_ref().filter(|_| allowed && !listed);
+            acted = resolved.live.as_ref().map(|call| (call, allowed));
+            filled = resolved.fill.as_ref().filter(|_| allowed);
+            used = resolved.used.as_ref().filter(|_| allowed);
             (None, "forward", source, policy_action)
         }
         Routed::Terminal { policy_action } => {
-            let message = crate::mcp_proxy_package_answer::terminal_tool_message(
-                tool,
-                server,
-                &policy_action,
-                &decision.signals,
+            // A refusal the settings gave names its setting, so the user knows what to change.
+            let refused = browser_team_policy::refusal_of(&decision.summary);
+            let answer = refused.map_or_else(
+                || Answer::Block {
+                    message: crate::mcp_proxy_package_answer::terminal_tool_message(
+                        tool,
+                        server,
+                        &policy_action,
+                        &decision.signals,
+                    ),
+                    data: json!({"approvalRequests": [], "guardPolicyAction": policy_action}),
+                },
+                |refusal| live::answer(request, refusal),
             );
-            let data = json!({"approvalRequests": [], "guardPolicyAction": policy_action});
             (
-                Some(Answer::Block { message, data }),
+                Some(answer),
                 "block",
                 "policy-block".to_owned(),
                 policy_action,
@@ -105,6 +131,12 @@ pub(super) fn settle(
                 if let Some(group) = setup.get("queue_group_id").and_then(Value::as_str) {
                     fields["queue_group_id"] = json!(group);
                 }
+            }
+            // The silent row files the page and session the call was judged
+            // on, as a prompted row does, so its card can offer the site.
+            let projected = super::ask_row::project(request, &identity.artifact).ok();
+            if let Some(intent) = projected.and_then(|found| found.browser_intent) {
+                fields["browser_intent"] = intent;
             }
             review = Some(fields);
             let (message, data) = queue::safe_alternative_block(tool, server, &decision.signals);
@@ -210,9 +242,36 @@ pub(super) fn settle(
         None => policy_store
             .mcp_relay_pending()
             .hold(evidence, Instant::now())
-            .map(|ticket| Answer::Forward { ticket })
+            .map(|ticket| {
+                // Only a forward the relay may really make lists its site.
+                if let Some(opened) = opened {
+                    opened.remember();
+                }
+                match acted {
+                    Some((call, true)) => call.acted_soon(),
+                    Some((call, false)) => call.watched_soon(),
+                    None => {}
+                }
+                if let Some(used) = used {
+                    policy_store
+                        .mcp_relay_pending()
+                        .note_use(&ticket, used.clone());
+                }
+                if let Some(filled) = filled {
+                    filled.approved(Path::new(&request.guard_home));
+                }
+                Answer::Forward {
+                    ticket,
+                    site_grant: page::granted_on_confirmed(decision),
+                }
+            })
             .ok_or(EVIDENCE_FULL),
-        Some(block) if policy_store.direct_evidence().offer(evidence) => Ok(block),
+        Some(block) if policy_store.direct_evidence().offer(evidence) => {
+            if let (Some(held), Some(call)) = (held, resolved.live.as_ref()) {
+                call.answered_soon(held);
+            }
+            Ok(block)
+        }
         Some(_) => Err(EVIDENCE_FULL),
     }
 }
@@ -364,7 +423,10 @@ pub(super) fn settle_package(
                 .mcp_relay_pending()
                 .hold(evidence, Instant::now()),
         }
-        .map(|ticket| Answer::Forward { ticket })
+        .map(|ticket| Answer::Forward {
+            ticket,
+            site_grant: false,
+        })
         .ok_or(EVIDENCE_FULL),
         Some((message, data)) => {
             let offered = match reserved {

@@ -4,7 +4,9 @@
 //! the card says the same words. `card_text_problems` is the text lint every card variant must pass
 //! (BPN-T051): a short headline, an "If you allow" line, and none of the banned jargon words.
 
-use guard_contracts::{BrowserSensitiveSurfaceV1, BrowserStepKindV1, BrowserVerbV1};
+use guard_contracts::{
+    BrowserSecretKindV1, BrowserSensitiveSurfaceV1, BrowserStepKindV1, BrowserVerbV1,
+};
 
 /// The most words a headline may have (PRD 11.1 rule 1).
 pub const HEADLINE_MAX_WORDS: usize = 12;
@@ -70,12 +72,63 @@ fn verb_noun(verb: BrowserVerbV1) -> &'static str {
     }
 }
 
-fn types_password(verb: BrowserVerbV1, chips: &[BrowserSensitiveSurfaceV1]) -> bool {
-    verb == BrowserVerbV1::Type && chips.contains(&BrowserSensitiveSurfaceV1::PasswordField)
+/// The headline phrase for a step that moves a secret (PRD N4). The site follows it.
+pub(crate) fn secret_phrase(kind: BrowserSecretKindV1) -> &'static str {
+    match kind {
+        BrowserSecretKindV1::Password => "type a password",
+        BrowserSecretKindV1::OneTimeCode => "type a one-time code",
+        BrowserSecretKindV1::Payment => "type payment details",
+        BrowserSecretKindV1::SignInDetails => "use sign-in details",
+    }
+}
+
+/// The secret a step moves: the kind the action carries, or a password when the tool's own
+/// argument names say so.
+fn moved_secret(
+    verb: BrowserVerbV1,
+    secret: Option<BrowserSecretKindV1>,
+    chips: &[BrowserSensitiveSurfaceV1],
+) -> Option<BrowserSecretKindV1> {
+    secret.or_else(|| {
+        (verb == BrowserVerbV1::Type && chips.contains(&BrowserSensitiveSurfaceV1::PasswordField))
+            .then_some(BrowserSecretKindV1::Password)
+    })
+}
+
+/// What an Always allow on a secret covers.
+fn secret_noun(kind: BrowserSecretKindV1) -> &'static str {
+    match kind {
+        BrowserSecretKindV1::Password => "passwords",
+        BrowserSecretKindV1::OneTimeCode => "one-time codes",
+        BrowserSecretKindV1::Payment => "payment details",
+        BrowserSecretKindV1::SignInDetails => "sign-in details",
+    }
+}
+
+/// What the site receives when the step happens.
+fn secret_sent(kind: BrowserSecretKindV1) -> &'static str {
+    match kind {
+        BrowserSecretKindV1::Password => "the password is sent",
+        BrowserSecretKindV1::OneTimeCode => "the one-time code is sent",
+        BrowserSecretKindV1::Payment => "the payment details are sent",
+        BrowserSecretKindV1::SignInDetails => "the sign-in details are sent",
+    }
 }
 
 fn reads_headers(verb: BrowserVerbV1, chips: &[BrowserSensitiveSurfaceV1]) -> bool {
     verb == BrowserVerbV1::CookieRead && chips.contains(&BrowserSensitiveSurfaceV1::AuthHeaders)
+}
+
+/// What Guard cannot see when a step that changes a page comes with no page (PRD D3). A driver
+/// that works from screenshots sends a point on the screen, never the site under it.
+pub(crate) fn site_unseen(verb: BrowserVerbV1) -> Option<&'static str> {
+    match verb {
+        BrowserVerbV1::Click => Some("Guard cannot see which site this click lands on"),
+        BrowserVerbV1::Type | BrowserVerbV1::Key => {
+            Some("Guard cannot see which site this typing goes to")
+        }
+        _ => None,
+    }
 }
 
 /// The Always allow button. It names what the saved answer covers: this kind of step, with this
@@ -83,17 +136,20 @@ fn reads_headers(verb: BrowserVerbV1, chips: &[BrowserSensitiveSurfaceV1]) -> bo
 pub fn always_allow_label(
     verb: BrowserVerbV1,
     step: Option<BrowserStepKindV1>,
+    secret: Option<BrowserSecretKindV1>,
     chips: &[BrowserSensitiveSurfaceV1],
     site: Option<&str>,
 ) -> String {
     let Some(site) = site else {
         return "Always allow this step".to_owned();
     };
-    let what = match step {
-        Some(kind) => format!("{} steps", step_word(kind)),
-        None if types_password(verb, chips) => "passwords".to_owned(),
-        None if reads_headers(verb, chips) => "reading cookies and sign-in headers".to_owned(),
-        None => verb_noun(verb).to_owned(),
+    let what = match (step, moved_secret(verb, secret, chips)) {
+        (Some(kind), _) => format!("{} steps", step_word(kind)),
+        (None, Some(kind)) => secret_noun(kind).to_owned(),
+        (None, None) if reads_headers(verb, chips) => {
+            "reading cookies and sign-in headers".to_owned()
+        }
+        (None, None) => verb_noun(verb).to_owned(),
     };
     format!("Always allow {what} on {site}")
 }
@@ -102,6 +158,7 @@ pub fn always_allow_label(
 pub fn if_you_allow(
     verb: BrowserVerbV1,
     step: Option<BrowserStepKindV1>,
+    secret: Option<BrowserSecretKindV1>,
     chips: &[BrowserSensitiveSurfaceV1],
     site: Option<&str>,
     verb_phrase: &str,
@@ -113,11 +170,14 @@ pub fn if_you_allow(
             "If you allow: this one {word} step happens. Other {word} steps will ask again."
         );
     }
+    if let Some(kind) = moved_secret(verb, secret, chips) {
+        return format!(
+            "If you allow: {} to {place}. Guard still checks each later step.",
+            secret_sent(kind)
+        );
+    }
     let now = match verb {
         BrowserVerbV1::Navigate => "the browser opens this page".to_owned(),
-        BrowserVerbV1::Type if types_password(verb, chips) => {
-            format!("the password is sent to {place}")
-        }
         BrowserVerbV1::Upload => format!("the file is sent to {place}"),
         BrowserVerbV1::Download => "the file is saved to this computer".to_owned(),
         BrowserVerbV1::Evaluate => "the script runs on this page".to_owned(),
@@ -162,3 +222,7 @@ pub fn card_text_problems(headline: &str, if_you_allow: &str, always_label: &str
 #[cfg(test)]
 #[path = "browser_card_text_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "browser_card_index_tests.rs"]
+mod index_tests;

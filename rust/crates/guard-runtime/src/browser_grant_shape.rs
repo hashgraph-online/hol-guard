@@ -4,6 +4,8 @@
 //! `mcp_tool_policy_grants.rs` own the shapes; this only reads them back for
 //! the browser routes' lists.
 
+use crate::browser_own_gate::{GATE_ALWAYS_TARGET, GATE_SESSION_TARGET};
+
 pub(crate) const SITE_GRANT_PREFIX: &str = "browser-grant:v2:";
 pub(crate) const MCP_GRANT_PREFIX: &str = "mcp-temporary-grant:v1:";
 pub(crate) const SITE_DENY_PREFIX: &str = "browser-deny:v1:";
@@ -106,6 +108,28 @@ fn site_grant_shape(rest: &str) -> Option<GrantShape<'_>> {
             target: "session-site",
             driver_identity_hash: Some(driver),
             origin_digest: Some(origin),
+            ..GrantShape::default()
+        },
+        [driver, "session", _, "read", origin] => GrantShape {
+            target: "session-site-read",
+            driver_identity_hash: Some(driver),
+            origin_digest: Some(origin),
+            ..GrantShape::default()
+        },
+        [driver, "session", _, "delegate", origin] => GrantShape {
+            target: "session-site-delegate",
+            driver_identity_hash: Some(driver),
+            origin_digest: Some(origin),
+            ..GrantShape::default()
+        },
+        [driver, "own", "session", _] => GrantShape {
+            target: GATE_SESSION_TARGET,
+            driver_identity_hash: Some(driver),
+            ..GrantShape::default()
+        },
+        [driver, "own", "always"] => GrantShape {
+            target: GATE_ALWAYS_TARGET,
+            driver_identity_hash: Some(driver),
             ..GrantShape::default()
         },
         _ => return None,

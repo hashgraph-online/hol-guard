@@ -79,6 +79,7 @@ def test_a_fresh_home_binds_the_state_its_store_writes(tmp_path: Path) -> None:
     assert direct_lane_integrity_key(store) is None
 
 
+@pytest.mark.usefixtures("simulated_native_posture_transport")
 def test_a_key_the_context_mints_reaches_the_first_binding(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Startup provisioning failed, so the publication context mints the key.
     # That moves the state without a database write; the first binding must
@@ -92,7 +93,7 @@ def test_a_key_the_context_mints_reaches_the_first_binding(tmp_path: Path, monke
     def context(*, workspaces: object = None) -> tuple[object, ...]:
         material = store._policy_integrity_secret_material(create=True)
         contexts.append(material)
-        return (SimpleNamespace(), SimpleNamespace(features=()), material[0], {}, {}, None)
+        return (SimpleNamespace(path=tmp_path / "runtime"), SimpleNamespace(features=()), material[0], {}, {}, None)
 
     def publish(**kwargs: object) -> None:
         # The patch is module-wide, so a publisher thread an earlier test on
@@ -101,6 +102,7 @@ def test_a_key_the_context_mints_reaches_the_first_binding(tmp_path: Path, monke
             bindings.append(kwargs["direct_lane"])
         raise NativePolicySnapshotError("captured")
 
+    publisher._compiled_watch_ends = (None, {})
     monkeypatch.setattr(publisher, "_publication_context", context)
     monkeypatch.setattr(publisher_api, "_publish_snapshot_v3", publish)
     try:

@@ -41,6 +41,8 @@ _REASONS = {
     "git_restricted_sandbox_unavailable",
     "linux_mapping_unavailable",
     "contained_run_authorization_failed",
+    "workspace_box_not_applied",
+    "workspace_box_unavailable",
     PYTEST_EXTERNAL_PYTHONPATH_REASON_CODE,
     PYTEST_INVALID_COMMAND_REASON_CODE,
     PYTEST_INVALID_WORKSPACE_REASON_CODE,

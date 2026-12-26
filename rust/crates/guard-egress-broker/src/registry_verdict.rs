@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256, Sha512};
 use time::{Duration, OffsetDateTime};
 
+pub use crate::registry_age::{Aged, Ages};
 pub use crate::registry_python_version::python_version;
 
 /// The minimum release age a clean verdict needs before an artifact passes
@@ -283,6 +284,9 @@ pub enum HoldReason {
     Unknown,
     /// A clean verdict, released less than the minimum age ago.
     Young,
+    /// The registry's own document dates the package itself younger than the
+    /// minimum age, though the version may be older.
+    YoungPackage,
     /// A verdict for other bytes than the registry served.
     Different,
 }
@@ -328,6 +332,9 @@ pub struct Packages {
     verdicts: BTreeMap<Artifact, Verdict>,
     advisories: Feed,
     min_age: Duration,
+    /// What the public registry's own package documents say about a release's
+    /// age, for an artifact no verdict or pin covers (GSR-T052).
+    ages: Ages,
     /// One hold per artifact, with the integrity first served for it.
     holds: Mutex<BTreeMap<Artifact, String>>,
 }
@@ -367,12 +374,37 @@ impl Packages {
         integrity: &Integrity,
         now: OffsetDateTime,
     ) -> Decision {
+        self.decide_bytes(host, artifact, Some(integrity), now)
+    }
+
+    /// The decision for an artifact before anything is fetched, for a route
+    /// that cannot hand the broker the served bytes. A pin or a clean verdict
+    /// for the name and version passes; a bad verdict, an advisory or no
+    /// verdict decides as it would for any bytes.
+    pub fn decide_unfetched(
+        &self,
+        host: &str,
+        artifact: &Artifact,
+        now: OffsetDateTime,
+    ) -> Decision {
+        self.decide_bytes(host, artifact, None, now)
+    }
+
+    fn decide_bytes(
+        &self,
+        host: &str,
+        artifact: &Artifact,
+        integrity: Option<&Integrity>,
+        now: OffsetDateTime,
+    ) -> Decision {
         let verdict = self.verdicts.get(artifact);
         if matches!(verdict, Some(Verdict::Bad { .. })) || self.advisories.refuses(artifact) {
             return Decision::Blocked(Blocked::Verdict);
         }
         if let Some(pins) = self.pins.get(artifact) {
-            return if pins.iter().any(|pinned| integrity.matches(pinned)) {
+            return if integrity
+                .is_none_or(|integrity| pins.iter().any(|pinned| integrity.matches(pinned)))
+            {
                 Decision::Pass
             } else {
                 Decision::Blocked(Blocked::PinMismatch)
@@ -387,77 +419,16 @@ impl Packages {
                 published,
                 approved,
             }) => {
-                if !integrity.matches(known) {
+                if integrity.is_some_and(|integrity| !integrity.matches(known)) {
                     Decision::Held(HoldReason::Different)
-                } else if *approved
-                    || published
-                        .and_then(|at| OffsetDateTime::from_unix_timestamp(at).ok())
-                        .and_then(|at| at.checked_add(self.min_age))
-                        .is_some_and(|old_enough| old_enough <= now)
-                {
+                } else if *approved || published.is_some_and(|at| self.old_enough(at, now)) {
                     Decision::Pass
                 } else {
                     Decision::Held(HoldReason::Young)
                 }
             }
-            _ => Decision::Held(HoldReason::Unknown),
+            _ => self.decide_aged(host, artifact, integrity, now),
         }
-    }
-
-    /// When the version a clean verdict covers was published, in Unix
-    /// seconds, if the cache knows.
-    pub fn published(&self, artifact: &Artifact) -> Option<i64> {
-        match self.verdicts.get(artifact)? {
-            Verdict::Clean { published, .. } => *published,
-            Verdict::Bad { .. } => None,
-        }
-    }
-
-    /// Record a hold. `false` when this artifact was already held in the
-    /// session, whatever bytes were served the second time, so the person
-    /// is asked once per artifact. The fetch is refused either way.
-    pub fn hold(&self, hold: &Hold) -> bool {
-        let Ok(mut holds) = self.holds.lock() else {
-            return false;
-        };
-        if holds.contains_key(&hold.artifact) || holds.len() >= MAX_HOLDS {
-            return false;
-        }
-        holds.insert(hold.artifact.clone(), hold.integrity.clone());
-        true
-    }
-
-    /// Reserve a review for these bytes: `true` when the artifact is already
-    /// held with them, or the session had room and now holds them. Other
-    /// bytes for a held artifact, or a full hold list, raise no new review,
-    /// so a session cannot raise reviews without end. The check and the
-    /// hold are one step, so two downloads at once cannot both take the
-    /// last slot or both claim one artifact with different bytes.
-    pub fn reserve_review(&self, artifact: &Artifact, integrity: &str) -> bool {
-        let Ok(mut holds) = self.holds.lock() else {
-            return false;
-        };
-        match holds.get(artifact) {
-            Some(held) => held == integrity,
-            None if holds.len() < MAX_HOLDS => {
-                holds.insert(artifact.clone(), integrity.to_owned());
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// The holds recorded so far, for the resident to raise as reviews.
-    pub fn holds(&self) -> Vec<(Artifact, String)> {
-        self.holds
-            .lock()
-            .map(|holds| {
-                holds
-                    .iter()
-                    .map(|(artifact, integrity)| (artifact.clone(), integrity.clone()))
-                    .collect()
-            })
-            .unwrap_or_default()
     }
 }
 
@@ -485,6 +456,11 @@ fn first_party(artifact: &Artifact) -> bool {
         .iter()
         .any(|(ecosystem, name)| *ecosystem == artifact.ecosystem && *name == artifact.name)
 }
+
+#[path = "registry_verdict_age.rs"]
+mod age;
+#[path = "registry_verdict_holds.rs"]
+mod holds;
 
 #[cfg(test)]
 #[path = "registry_verdict_tests.rs"]

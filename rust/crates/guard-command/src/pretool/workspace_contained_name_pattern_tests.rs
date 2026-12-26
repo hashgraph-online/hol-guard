@@ -15,6 +15,7 @@ fn searchable(name: &str) -> std::path::PathBuf {
     )
     .unwrap();
     std::fs::write(ws.join(".env"), "API_TOKEN=fixture\n").unwrap();
+    std::fs::write(ws.join("data.json"), "{}\n").unwrap();
     ws
 }
 
@@ -43,7 +44,10 @@ fn a_search_that_skips_git_metadata_by_name_runs_in_the_workspace_sandbox() {
             }
             let got = reason(harness, command, &ws, true);
             assert!(
-                got == route || (host() && got == CONTAINED),
+                got == route
+                    || (host() && got == CONTAINED)
+                    // Windows offers neither route for some of these and asks.
+                    || (cfg!(windows) && got == "native_command_review_required"),
                 "{harness}: {command}: {got} (plain walk: {route})"
             );
         }
@@ -55,6 +59,9 @@ fn a_search_that_skips_git_metadata_by_name_runs_in_the_workspace_sandbox() {
 fn a_path_into_git_metadata_still_keeps_the_review() {
     let ws = searchable("git-name-operand");
     for command in [
+        // Later inclusions can re-include an earlier exclusion.
+        "rg --no-config --hidden -n url . -g '!**/.git/**' -g '**/config'",
+        "rg --no-config --hidden -n url . --glob='!**/.git/**' --iglob '**/CONFIG'",
         // The metadata directory as the walk's root or a file operand.
         "grep -rn match_case .git",
         "find .git -name config",
@@ -73,6 +80,92 @@ fn a_path_into_git_metadata_still_keeps_the_review() {
         // Only `grep` reads its name globs; another tool's same option
         // spelling is not a pattern.
         "cp --exclude-dir=.git src/lib.py .git/hooks/pre-commit",
+    ] {
+        for harness in ["codex", "omp"] {
+            assert_ne!(
+                reason(harness, command, &ws, true),
+                CONTAINED,
+                "{harness}: {command}"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&ws);
+}
+
+/// `rg`'s own spelling of the same exclusion. `!` leaves out what the glob
+/// matches, so naming `.git` there reaches nothing.
+#[test]
+fn a_ripgrep_glob_that_leaves_git_metadata_out_runs_like_the_plain_search() {
+    let ws = searchable("git-rg-glob");
+    for (plain, command) in [
+        (
+            "rg --no-config --hidden -n match_case .",
+            "rg --no-config --hidden -n match_case . -g '!**/.git/**'",
+        ),
+        (
+            "rg --no-config --hidden -n match_case .",
+            "rg --no-config --hidden -n match_case . --glob='!**/.git/**' --glob '!node_modules/**'",
+        ),
+        (
+            "rg --hidden -n match_case .",
+            "rg --hidden -n match_case . -g '!**/.git/**'",
+        ),
+        (
+            "rg --hidden -n match_case .",
+            "rg --hidden -n match_case . --glob='!**/.git/**' --glob '!node_modules/**'",
+        ),
+        (
+            "rg -F -U 'RIP\\\nGREP' .",
+            "rg -F -U 'RIP\\\nGREP' . -g '!**/.git/**'",
+        ),
+        (
+            "python3 -m json.tool data.json >/dev/null && rg -n match_case .",
+            "python3 -m json.tool data.json >/dev/null && rg -n match_case . --glob '!**/.git/**'",
+        ),
+        (
+            "python3 -m json.tool data.json >/dev/null && rg --no-config -n match_case .",
+            "python3 -m json.tool data.json >/dev/null && rg --no-config -n match_case . --glob '!**/.git/**'",
+        ),
+    ] {
+        for harness in ["codex", "omp"] {
+            let route = reason(harness, plain, &ws, true);
+            let got = reason(harness, command, &ws, true);
+            assert!(
+                got == route || (host() && got == CONTAINED),
+                "{harness}: {command}: {got} (plain search: {route})"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn a_ripgrep_search_into_git_metadata_still_keeps_the_review() {
+    let ws = searchable("git-rg-operand");
+    for command in [
+        // A glob without `!` brings the metadata in.
+        "rg --hidden -n url . -g '**/.git/config'",
+        "rg --hidden -n url . -g '!node_modules/**' --glob='.git/**'",
+        // Later inclusions can re-include an earlier exclusion.
+        "rg --no-config --hidden -n url . -g '!**/.git/**' -g '**/config'",
+        "rg --no-config --hidden -n url . --glob='!**/.git/**' --iglob '**/CONFIG'",
+        // The metadata directory as the walk's root, whatever is left out.
+        "rg --no-config -n url .git -g '!**/.git/**'",
+        "python3 -m json.tool data.json >/dev/null && rg --no-config -n url .git/config -g '!**/.git/**'",
+        // `-e` and `--regexp` take the `-g`, so the next word is a file.
+        "rg -n -e -g '!src/.git/config'",
+        "rg -n --regexp --glob '!src/.git/config'",
+        "rg --no-config -n --ignore-file -g '!src/.git/config' -e url",
+        "rg --no-config -d -g '!src/.git/config' -e url",
+        // A config file the command sets is read before its own options, and
+        // a pattern spelled like the option does not turn it off.
+        "export RIPGREP_CONFIG_PATH=rc; rg -n url . -g '!**/.git/**'",
+        "export RIPGREP_\"CONFIG\"_PATH=rc && rg -n url . -g '!**/.git/**'",
+        "export RIPGREP_CONFIG_PATH=rc && rg -e --no-config -g '!src/.git/config'",
+        // Nothing after `--` is an option.
+        "rg -n url -- -g '!src/.git/config'",
+        // Another tool's `-g` is no glob.
+        "cp -g '!src/.git/config' src/copy",
     ] {
         for harness in ["codex", "omp"] {
             assert_ne!(

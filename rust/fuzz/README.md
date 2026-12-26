@@ -33,6 +33,13 @@ says what it is. The seed-replay test in `fuzz_entry_tests.rs` then runs it on
 the stable toolchain on every pull request, so the bug cannot come back
 unnoticed, and the fix lands with it.
 
+A crash is also a boundary hole until it is triaged. The workflow drafts the
+open entry for it with `python -m ci.gauntlet.fuzz_ledger_stub` and uploads it
+beside the input as `hole-ledger-<target>.json`; it names the target and a
+digest of the input, never the input. Add it to `ci/gauntlet/hole_ledger.json`
+(`--append` does that from a checkout), set its invariant, and close it in the
+change that fixes the crash, with the scripted case that holds the boundary.
+
 ## Adding a target
 
 Add the entry point to `fuzz_entry.rs`, list it in `FUZZ_ENTRY_POINTS`, add a

@@ -1,4 +1,5 @@
-import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { DeliveryDeadline, deliveryLabels, pendingLabel } from "./network-delivery-status";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { AgentNetworkContextApprovalStaleError, fetchWithGuardAuth, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
@@ -8,7 +9,11 @@ import { initialWork, validWork, workDocument, WorkFields } from "./network-work
 import { deviceProfiles, type DeviceProfilePage } from "./network-enrollment-api";
 import { profileLabels } from "./network-choice-labels";
 import { noteByteLimit, noteSize } from "./network-note-draft";
+import { LocalClusterNoteDraft } from "./network-local-note-draft";
+import { useNetworkDraft } from "./use-network-draft";
 import type { NetworkSenderSelection } from "./guard-api";
+import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
+import { approvedNoteText } from "./context-assistance/proposals-api";
 
 type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
 type Delivery = Pick<AgentNetworkPendingContextSend, "binding" | "recipient_uaid" | "message_id">;
@@ -25,21 +30,10 @@ function matchesNetwork(binding: unknown, networkId: string): binding is AgentNe
 }
 
 class DraftError extends Error {}
-const deliveryLabels: Record<DeliveryState, string> = {
-  accepted: "Accepted by the relay",
-  acknowledged: "Relay reports an acknowledgement",
-  peer_verified: "Delivery verified",
-  expired: "Expired",
-};
 
-function DeliveryDeadline({ value }: { value?: string }) {
-  if (!value || !Number.isFinite(Date.parse(value))) return null;
-  return <p className="text-sm text-slate-600">
-    Delivery deadline · <time dateTime={value}>{new Date(value).toLocaleString()}</time>
-  </p>;
-}
-
-export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }: {
+export function NetworkContextComposer({ replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, setupProject, gate, onOutboxChange }: {
+  fromApp?: { scope: ContextWorkspaceScope; suggestion: ApprovedSuggestion };
+  setupProject?: (choose: (scope: ContextWorkspaceScope) => void) => ReactNode;
   replyRef?: Ref<(target: AgentNetworkContextRecipient) => boolean>;
   epoch?: number | null;
   rekeyRequired?: boolean;
@@ -89,6 +83,22 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
   const [review, setReview] = useState<{ epoch: typeof epoch } | null>(null);
   const confirm = review !== null;
   const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(fromApp);
+  const [importFailed, setImportFailed] = useState(false);
+  useLayoutEffect(() => {
+    if (!importing) return;
+    const { scope, suggestion } = importing;
+    const controller = new AbortController();
+    void approvedNoteText(scope, suggestion, controller.signal).then(text => {
+      if (controller.signal.aborted) return;
+      setText(text);
+      setImporting(undefined);
+    }).catch(() => {
+      if (!controller.signal.aborted) { setImportFailed(true); setImporting(undefined); }
+    });
+    return () => controller.abort();
+  }, [importing]);
+  useNetworkDraft(busy || !!text || (!!work && !(envelope && state)));
   const title = useRef<HTMLHeadingElement>(null);
   const previousReceipt = useRef(receipt);
   useLayoutEffect(() => {
@@ -124,7 +134,7 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
     setError("Project access changed. Choose a project again to review your draft.");
   }, [project, workspace, binding]);
   useImperativeHandle(replyRef, () => target => {
-    if (busy || confirm || binding || envelope || text || work || loadingNames) return false;
+    if (busy || importing || confirm || binding || envelope || text || work || loadingNames) return false;
     setRecipient(target);
     setSender(undefined);
     setError(null);
@@ -159,9 +169,12 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
 
   async function deliver({ binding: approved, message_id }: Delivery, clearDraft: boolean) {
     const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding: approved });
+    if (result === "rate_limited") {
+      throw new DraftError("Too many requests. Wait a minute, then try again. Guard checks for a receipt before retrying the same message.");
+    }
     if (!result?.dispatch || result.review?.decision !== "allow" ||
         typeof result.dispatch.state !== "string" || !Object.hasOwn(deliveryLabels, result.dispatch.state)) {
-      throw new DraftError("Guard is waiting for relay confirmation.");
+      throw new DraftError("Guard hasn’t confirmed this send yet. Resume delivery to check again.");
     }
     if (result.dispatch.message_id !== message_id) {
       throw new DraftError("Guard couldn’t match the receipt to this message. Check delivery again.");
@@ -180,6 +193,8 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
   }
 
   function showSendError(failure: unknown, approved: AgentNetworkContextApproval | null) {
+    // An attempted send can stop being cancelable even if its response was lost.
+    if (approved) onOutboxChange?.();
     if (approved && failure instanceof AgentNetworkContextApprovalStaleError) {
       finish(approved);
       resetSend();
@@ -188,7 +203,7 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
     if (failure instanceof DraftError || failure instanceof AgentNetworkContextApprovalStaleError) {
       setError(failure.message);
     } else {
-      setError(approved ? "Guard couldn’t confirm the send. Resuming delivery checks the relay and retries the same message if needed."
+      setError(approved ? "Guard couldn’t confirm the send. Resume delivery to check for a receipt and retry the same message if needed."
         : "Guard couldn’t prepare this message. Check your project and Cluster keys before trying again.");
     }
   }
@@ -276,7 +291,6 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
       const delivery = { binding: exact, recipient_uaid: chosen.uaid, message_id: packet.message_id };
       setReceipt(delivery);
       setReview(null);
-      onOutboxChange?.();
       await deliver(delivery, true);
     } catch (failure) {
       showSendError(failure, exact);
@@ -329,13 +343,14 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
   const pending = recoverable.find(send => send.binding.effect_digest === binding?.effect_digest &&
     send.message_id === receipt?.message_id && send.recipient_uaid === receipt.recipient_uaid);
   const unavailable = binding && !envelope && !pending && (state === null || state === "accepted");
-  if (recipients.length === 0 && !binding && recoverable.length === 0 && !incomplete && !error && !canceled) return null;
+  if (importing) return <p role="status">Checking the approved note…</p>;
+  if (recipients.length === 0 && !text && !importFailed && !binding && recoverable.length === 0 && !incomplete && !error && !canceled) return null;
   function cancelButton(send?: AgentNetworkPendingContextSend) {
     return send?.can_cancel === true && send.state === "approved" &&
       <ActionButton variant="quiet" disabled={busy || confirm || (!binding && !!envelope)}
         onClick={() => void cancelSend(send.binding)}>Cancel send</ActionButton>;
   }
-  let message = binding ? "Waiting for relay confirmation" : null;
+  let message = binding ? "Waiting for send confirmation" : null;
   let returnLabel = work ? "Start another request" : "Write another note";
   if (!envelope && recipients.length && (text || work)) returnLabel = "Back to draft";
   else if (!envelope && recoverable.length > 0) returnLabel = "Back to pending sends";
@@ -350,11 +365,18 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
   else if (work) heading = "Request work";
   return <div ref={composer} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
     <h3 ref={title} tabIndex={-1} className="font-medium text-brand-dark">{heading}</h3>
+    {importFailed && <div className="space-y-2">
+      <p role="alert">Guard couldn’t verify the approved note. Check the project and its permissions in Agents.</p>
+      {fromApp && !binding && !busy && !confirm && !text && !work && !envelope &&
+        <ActionButton variant="quiet" onClick={() => { setImportFailed(false); setImporting(fromApp); }}>Check note again</ActionButton>}
+    </div>}
+    {!binding && !recipients.length && text &&
+      <LocalClusterNoteDraft key={fromApp?.suggestion.proposalId} text={text} discard={() => setText("")} />}
     {incomplete && <p role="alert">Guard couldn’t match some pending sends to this Cluster. Refresh to check again.</p>}
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
         <span className="break-all">{send.recipient_uaid}</span>
-        <Badge tone="info">{send.state === "accepted" ? deliveryLabels.accepted : "Awaiting relay confirmation"}</Badge>
+        <Badge tone="info">{pendingLabel(send)}</Badge>
         <DeliveryDeadline value={send.expires_at} />
         <ActionButton variant="quiet" disabled={busy || confirm || envelope !== null} onClick={() => {
           setReceipt(send);
@@ -365,7 +387,6 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
         {cancelButton(send)}
       </li>)}
     </ul>}
-    {!binding && recipients.length > 0 && workspaces.length === 0 && <p className="text-sm text-slate-600">Open a CIGAR project to approve a send.</p>}
     {!binding && recipients.length > 0 && <fieldset disabled={busy || confirm || envelope !== null} className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 [&_select]:min-w-0 [&_select]:w-full [&_textarea]:min-w-0">
       <label className="grid min-w-0 gap-1 text-sm font-medium text-brand-dark" htmlFor={`${id}-recipient`}>
         Recipient
@@ -379,7 +400,10 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
           {recipients.map((recipient) => <option key={recipient.key_id} value={recipient.key_id}>{recipient.uaid}</option>)}
         </select>
       </label>
-      <label className="grid min-w-0 gap-1 text-sm font-medium text-brand-dark" htmlFor={`${id}-project`}>
+      {workspaces.length === 0 ? <div id={`${id}-project`} tabIndex={-1} className="min-w-0 text-sm">
+        <p>Choose a project for sending. No files will be shared.</p>
+        {setupProject?.(setProject)}
+      </div> : <label className="grid min-w-0 gap-1 text-sm font-medium text-brand-dark" htmlFor={`${id}-project`}>
         CIGAR project
         <select id={`${id}-project`} value={workspace?.scope_id ?? ""} onChange={(event) => {
           setProject(workspaces.find(scope => scope.scope_id === event.target.value));
@@ -389,7 +413,7 @@ export function NetworkContextComposer({ replyRef, networkId, epoch, rekeyRequir
           <option value="">Choose a project</option>
           {workspaces.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{scope.workspace}</option>)}
         </select>
-      </label>
+      </label>}
       <div className="flex min-w-0 flex-wrap items-end gap-2 text-sm sm:col-span-2">
         {profiles && profiles.profiles.length > 0 && <label className="grid min-w-0 flex-auto basis-48 gap-1 font-medium">
           Work name

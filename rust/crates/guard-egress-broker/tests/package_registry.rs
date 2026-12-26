@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::thread;
 
 use guard_contracts::CredentialFamilyV1;
+use guard_egress_broker::registry_verdict::{Packages, DEFAULT_MIN_RELEASE_AGE};
 use guard_egress_broker::{Authority, Config, Credentials, Host, Lent, Profile, Session};
 use rig::*;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
@@ -87,6 +88,11 @@ struct Registry {
 }
 
 fn registry() -> Registry {
+    registry_judging(None)
+}
+
+/// The lent registry, with package downloads judged when `packages` is set.
+fn registry_judging(packages: Option<Arc<Packages>>) -> Registry {
     let hits = Arc::new(AtomicUsize::new(0));
     let counter = hits.clone();
     let rig = rig_with(Config::default(), move |public| {
@@ -101,6 +107,7 @@ fn registry() -> Registry {
             .into_iter()
             .collect(),
     );
+    context.packages = packages;
     let session = rig.session_with(context, 4096);
     Registry { rig, session, hits }
 }
@@ -200,4 +207,23 @@ fn a_lent_package_read_sends_no_body_upstream() {
     assert_eq!(registry.hits(), 0);
     let (status, _) = registry.send("GET", "/npm/private/@example-org%2fwidgets", "");
     assert_eq!(status, 200);
+}
+
+#[test]
+fn a_download_from_a_lent_registry_is_still_judged() {
+    let packages = Arc::new(Packages::new(DEFAULT_MIN_RELEASE_AGE));
+    let registry = registry_judging(Some(packages.clone()));
+    // The package document still goes through the credential route.
+    let (status, text) = registry.send("GET", "/npm/private/@example-org%2fwidgets", "");
+    assert_eq!(status, 200);
+    assert!(text.contains(&format!("Authorization: Bearer {RECEIVED}\r\n")));
+    // A tarball no lockfile pins and no verdict clears is fetched with the
+    // lent token, then held: none of it reaches the box.
+    let target = "/npm/private/@example-org/widgets/-/widgets-1.0.0.tgz";
+    let (status, text) = registry.send("GET", target, "");
+    assert_eq!(status, 403);
+    assert!(!text.contains(RECEIVED));
+    assert_eq!(registry.hits(), 2);
+    assert_eq!(packages.holds().len(), 1);
+    assert_eq!(packages.holds()[0].0.name, "@example-org/widgets");
 }

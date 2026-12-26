@@ -4,6 +4,9 @@ Coding agents drive browsers through MCP tools such as Playwright MCP and Chrome
 reviews those tool calls the same way it reviews shell commands: it reads what the call does, which site
 it acts on and which browser profile it runs in, then lets it run, asks you, or blocks it.
 
+New here? Read [How Guard protects browser use](how-guard-protects-browser-use.md) first. To find out what
+a card means, [look it up by its headline](browser-card-troubleshooting.md).
+
 This page explains what you see and how to change it. The design is in
 [browser-protection-prd.md](browser-protection-prd.md), and the remaining work is tracked in
 [browser-protection-todo.md](browser-protection-todo.md).
@@ -65,13 +68,19 @@ The choices are:
   | This kind of action on this site | One routine action type (for example typing) by this driver on this origin | 15 minutes, 1 hour, 5 hours |
   | All routine actions on this site | Every routine action by this driver on this origin | 15 minutes, 1 hour, 5 hours |
   | All routine actions on this site group | Every routine action on the registrable domain, for example every `*.example.test` origin | 15 minutes, 1 hour, 5 hours |
-  | This session on this site | Routine actions on this origin for this agent session only. Offered for shared profiles. | Session (at most 5 hours) |
-  | Always allow this action on this site | One routine verb, for example click, on this origin, with no time limit. Offered in `isolated` and `dedicated` profiles. | Until you remove it |
+  | This session on this site | Routine actions on this origin for this agent session only. Offered for shared profiles. From a card about opening or reading a page, it covers opening and reading only. From a card about handing a task to the tool's own agent, it covers further tasks on that site, but not a task that names another site or a high-stakes step such as placing an order. Guard reads the words of the task, not the steps the other agent then takes, so that agent can still leave the site or do more than the task says. | Session (at most 5 hours) |
+  | Always allow this action on this site | One routine verb, for example click, on this origin, with no time limit. Offered in `isolated` and `dedicated` profiles, and in your own browser once you let the agent use it. | Until you remove it |
+  | Your own browser, this session | Lets the agent work in your own browser. It names no site, so each site still asks once. | Until the agent session ends (at most 8 hours) |
+  | Your own browser, always | The same, for this agent and this browser setup. | Until you remove it |
 
 - **Block on this site** stops every browser call on this origin until you forget the block.
 - **Deny** refuses this call. Deny is never hidden.
 
-A site grant covers routine actions only, and only by the same driver. It never covers a sensitive
+A site grant covers routine actions only, and only for the AI tool you gave it to. The same AI tool
+can reach one browser by more than one route, for example through Guard's MCP relay and through its
+own hook. A grant you gave on one route also answers the same action on the same site on another
+route, when every part of the grant (site, session, kind of action and profile) is equal. Another AI
+tool never uses it. It never covers a sensitive
 surface, a file transfer, a privileged action, or a password or payment field. A grant also never
 follows the agent to another site: the first action on the new site asks again. If the driver's
 tools change, for example after an update that changes a tool's schema, every grant made for the old
@@ -88,18 +97,77 @@ with it in that same browser. The request waits in the Guard app and approval qu
 reply carries the link for you to open yourself. If you have not set up an approval password, authenticator or Pulse, the card asks
 you to do so.
 
+A browser counts as your own when the agent attaches to it by a debugging port, through the browser's
+own remote-debugging prompt, or through a browser extension. There Guard asks in two steps:
+
+1. The first call asks whether the agent may use your own browser. You can answer for this session or
+   for good, or allow only the site on the card.
+2. After that, each site asks once. "Always allow" for a routine action on that site keeps it quiet in
+   later sessions too, for as long as the agent may use your own browser. If you allowed the browser for
+   one session only, the site choice counts again once you allow the browser again.
+
+Listing the open pages shows the address of every one of them, so neither answer covers it. It asks on
+its own card.
+
+No site choice covers the actions that matter most, such as paying, publishing, deleting, typing a
+password or running a script. They ask, unless you chose "Always allow" for that exact action. Guard cannot see you close a browser it did not start, so the session answer ends with
+the agent's session or after 8 hours, whichever comes first.
+
+Some setups carry a token that skips the browser's own permission prompt. The card then says "This
+setup skips the browser's own permission prompt". Guard tells this from the name of the setting. It
+never reads or keeps the token.
+
+### Browsers Guard sees less of
+
+- **A browser in the cloud.** The card, the terminal and the Browser area say "This browser runs at
+  Browserbase, not on this computer." It counts as a browser with sign-ins, and an approval for a
+  site does not cover typing a secret there.
+- **Tools that click on a picture of the screen.** The card says "Guard cannot see which site this
+  click lands on" and names no site. Each click asks on its own unless an exact saved approval
+  already covers that step.
+- **Browsers built into an AI tool.** Guard knows the tools of Claude in Chrome and of the Claude
+  desktop app's browser pane. Where the product asks you about a site itself, Guard does not ask
+  again to open a named address there. It still asks if you blocked the site in Guard, if you chose
+  a stricter setting, or if the product runs in a mode that skips its own question. Reads,
+  screenshots, scrolling, history navigation, clicks and typing always ask, because the hook
+  cannot authenticate the current page.
+- **Firefox and WebKit.** The Browser area says "Protocol protection: not available for this
+  browser." Guard checks the tool calls only.
+
+### What you asked for
+
+Where the AI tool tells Guard about your last request, the card shows one line of it after "You
+asked:". The line is shortened and stays on this device. Guard hides what it recognizes as a password or
+key, but it can miss one, so do not rely on it to clean a request. Guard
+stops showing it after seven days. Tools that do not pass the request show no line. A call that only Guard's MCP relay sees
+has none either.
+
 ## The Browser area
 
 Open **Extensions → Browser** (`/extensions/browser`) in the Guard dashboard. The Extensions header
 holds a **Browser** link beside an **Extensions** link, and both pages show the same links, so either
 one is a click from the other. The page uses the same full-width layout as the Extensions list. It shows:
 
+- **Live activity.** What each agent is doing in a browser right now, and the button that ends it.
+  See [Watch and stop a session](#watch-and-stop-a-session).
 - **Sessions.** Active agent browser sessions and their posture.
 - **Sites.** The sites you allowed, the sites that still ask, and the sites you blocked. You can
   block a site that asks, or forget an allowed or blocked site.
-- **Grants.** Live grants with their remaining time. You can revoke any of them.
+- **Grants.** Live grants with their remaining time, and under **Advanced** when each one last
+  answered a call. You can revoke any of them. A grant that nothing used for 30 days shows **Not used
+  for N days. Remove?**. Guard never sends a card about it and never removes it for you.
+- **Recent sessions.** One line per agent session of the last 30 days, such as "Visited 4 sites, typed
+  on 2, 1 download, 0 blocked". See [Recent sessions](#recent-sessions).
+- **Forget this device.** Removes every live grant, the recent sessions, and every connected provider
+  with its key. Blocked sites stay, because removing a block would let an agent back onto that site.
+  Saved browser passwords stay too: remove them with `hol-guard browser secret remove`.
 - **Connected drivers.** Each browser driver an AI tool starts, with **Protocol protection: on**,
   **off** or **not available** and the reason. See [Protocol protection](#protocol-protection).
+- **Tools Guard does not know yet.** Tools a connected driver has that its Guard profile does not
+  list, and how often each one asked. Guard asks about every such tool because it cannot tell what
+  the tool does. **Anonymized report** holds driver names, tool names and counts, with no sites and
+  no arguments. Guard sends nothing; copy the report into a public issue if you want the tools added.
+  The section is hidden when there is nothing to list.
 - **Expired asks.** Browser cards that expired before anyone answered. **Ask again** puts a card
   back in the approval queue as pending. Guard does this once per card; it never allows the action.
   A card that a newer card for the same action replaced is not listed, and the list shows the newest
@@ -125,6 +193,96 @@ density never changes a setting.
 Every change shows a preview first and asks you to confirm, and the confirmation is valid once.
 Forgetting a site removes its block and every grant on it. A site that is already blocked or already
 forgotten is left as it is.
+
+### Watch and stop a session
+
+**Live activity** has one row per agent session that used a browser. It names the agent, which
+browser it uses, the sites it reads, the sites it acts on, its last 20 steps and the approvals still
+waiting. A step is a verb such as "Opened" or "Clicked or typed", a site and a time. Guard never keeps page
+content or typed text for this list.
+
+**Stop** ends browser use for that session. Guard drops the connection of a browser started through
+[Protocol protection](#protocol-protection), refuses every later browser call of the session with one
+plain line, and removes its session grants. It cannot be undone: start a new session to use a browser
+again. **Pause** refuses the calls until you choose **Continue**.
+
+Guard also pauses a session on its own. When one session asks for more than five different browser
+approvals in ten minutes, the next one is not another card. The page shows that the session is paused,
+with three choices: **Continue**, **Stop the session**, or **Block the site** that caused most of the
+asks. Repeating a call that already waits for an answer does not count again. Change the number under
+**Settings → Browser → Too many asks**, or with `browser_ask_cap` (1 to 100, default 5) in Guard's own
+settings file or in a managed policy. Guard ignores the key in a project file.
+
+What this does not cover:
+
+- A browser driven by shell commands, such as a Playwright script, has no browser session to stop.
+- A browser call that names no session cannot be paused or stopped on its own.
+- When Guard's fast path is not running, the approval past the limit can still appear as a site card.
+  The session is paused from the next call.
+- Watch files no approvals, so nothing counts toward the limit there. Stop and Pause still hold in Watch.
+
+### Recent sessions
+
+Guard keeps a short record of each browser session on this computer for 30 days: the agent, the kind of
+browser, the first and last time, and how often each step happened on each site. It keeps no page
+address beyond the site, no page text, no file name and nothing that was typed. Guard sends none of it.
+
+**History as text** holds the 100 latest sessions for you to copy, and **Forget this history** removes
+all of it. Guard keeps at most 2,000 sessions, and at most 500 different steps in each. A session driven by shell commands, such as a Playwright script, has no record.
+
+### When a session ends
+
+When the AI tool closes a browser driver that runs through Guard:
+
+- the grants you gave for that session only are removed. If Guard is killed first, they stay listed
+  until they expire, but no later session can use them;
+- the connection between the driver and the browser is closed, and nothing listens on its port;
+- a browser Guard started is closed, and Guard removes its temporary profile;
+- Guard writes the folder that holds the session's downloads to the driver's log. The files stay.
+
+A browser you started yourself stays open.
+
+### Browser rules for a team or this computer
+
+These keys make browser protection stricter, or name sites that need no card. Set them in Guard's own
+settings file (`config.toml` in Guard's home folder) or in a managed policy. The first five are also
+under **Settings → Browser → Browser rules**. Guard ignores all of them in a project file.
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `browser_own_browser_allowed` | `true` | `false` refuses every call that drives the user's own browser. |
+| `browser_high_stakes_always_ask` | `false` | Asks for each high-stakes step, such as paying, sending or deleting, even where you chose **Always allow**. |
+| `browser_site_bound_passwords` | `false` | Refuses a password the agent types itself. A [password saved for the site](#save-a-secret-for-one-site) still works. |
+| `browser_relay_required` | `false` | Refuses the user's own browser unless [protocol protection](#protocol-protection) covers it. |
+| `browser_pinned_drivers_only` | `false` | Refuses a driver whose launch does not name one exact version. |
+| `browser_read_sites` | empty | Opening and reading these sites needs no card. |
+| `browser_act_sites` | empty | Reading and routine steps, such as clicking a link or typing in a search box, need no card on these sites. High-stakes steps still ask. |
+| `browser_blocked_sites` | empty | Refuses every call on these sites. |
+| `browser_ask_cap` | `5` | Pauses a session that asks for more approvals than this in ten minutes. |
+
+A site is a host name, such as `docs.example.com`, and covers its subdomains. The read and act lists hold
+up to 200 sites each. They apply to browsers started for the agent, never to the user's own browser,
+and only to pages opened over HTTPS.
+
+When a managed policy and the settings file both set a key:
+
+- a switch takes the stricter of the two;
+- blocked sites from both apply;
+- a managed read or act list replaces the one in the settings file.
+
+If the managed policy locks a switch or the blocked sites, you can still save a stricter value of your
+own: turn a protection on, or block more sites.
+
+A refusal here beats every saved approval and grant, and it shows no card. It names the setting instead.
+
+What these rules do not cover:
+
+- With `browser_pinned_drivers_only`, a driver started as a plain program, from a version tag, from a
+  remote address, or built into the AI tool counts as not pinned.
+- `browser_site_bound_passwords` works from what the tool says about the field. A tool that types without
+  naming a password field is not recognized.
+- If Guard cannot tell which site or browser a call is for, the call gets its ordinary review.
+- In Watch, Guard records what a rule would have stopped and stops nothing.
 
 ## Connect a browser driver
 
@@ -174,8 +332,22 @@ launch still asks.
 A floating tag such as `@latest`, a bare package name, a range, or any other version starts whatever
 the registry hands out that day, so Guard keeps asking about it, and the card says first: "This is not
 the driver version you connected." When the driver is already connected through an entry like that,
-`hol-guard browser connect` and the connect page say so and show the exact version to put in the
-entry. After you change the entry, connect again so Guard records that version. Guard moves the
+`hol-guard browser connect`, `hol-guard browser doctor` and the connect page say so. Where Guard can
+change that entry for you, the Browser area shows "Pin this driver": one confirmation replaces the
+package word with the exact version, leaves the rest of the entry alone and records the version. Each
+confirmation changes one entry. An entry that already runs through Guard's relay, or that another
+entry's pinned version stands in the way of, is changed by hand: put in the exact version Guard shows,
+then connect again so Guard records it.
+
+The card that holds such a start can offer three answers. "Pin and allow" makes that same change and
+then allows this start once. The held start still runs the newest version that one time; later starts
+use the pinned one, so restart the AI tool afterwards. If anything in the entry changed since the card
+was shown, Guard pins nothing and allows nothing. The answer appears only when exactly one of your
+entries has the start command on the card. Guard does not offer to pin an entry of yours on Windows,
+or on a disk that cannot replace a file in one step: change the version by hand there. "Allow once"
+leaves the entry
+as it is, and "Always allow this entry as it is" remembers the start command, which can then run a
+newer version than the one you checked. Blocking and wider choices stay under "More choices". Guard moves the
 pinned version forward in its own releases, after the newer driver has been out for at least a week.
 An entry you connected earlier keeps the version it names and the version Guard recorded for it, so
 it goes on starting without a prompt; the connect page reports it as not on the current version.
@@ -215,6 +387,27 @@ It is on by default for the two drivers in the table above, when all of these ar
 - the entry starts exactly the version and options Guard connects, through `npx`.
 - Google Chrome is installed in its standard place.
 
+Guard also checks where pages go. A link, a timer, a script, a redirect, a form or a popup that leads to
+another site is held before the page loads, and you get a card for that site. The held load fails at
+once rather than waiting for your answer, so after you allow it the agent has to open the page again.
+After you allow a site, the agent can open and read its pages for the rest of the session. Clicking and
+typing there still ask.
+
+Most drivers' clicks and typing name no address, so on their own Guard cannot say which site they act
+on. Once Guard's MCP relay has decided a call in the session, it checks which page is open first. The
+card for the first click then names the site, and "Routine calls on <site>" covers the later ones there.
+Until you restart the AI tool after `hol-guard install`, the relay is not in use, and each click or
+typing asks without naming a site.
+
+For this read list a site is wider than an origin: it is the registrable domain with its scheme. After you
+allow `https://docs.example.com`, the agent can also open and read `https://www.example.com` without a
+card. A page on another registrable domain still gets a card. An IP address or a single-label host is
+kept as its exact origin.
+
+Chrome DevTools MCP can act in a tab other than the selected one, by the tab's number. Guard knows the
+site of the selected tab only, so an allowed site does not cover a call that names another tab. That
+call asks. When the agent selects the tab first, Guard reads its site and an allowed site counts again.
+
 For browsers Guard starts, it uses a fresh Chrome profile. On normal disconnect, Guard closes that
 browser and tries to remove the profile. If cleanup fails, the folder can remain on disk. Guard does
 not start, close, or remove the profile of a browser you supply yourself.
@@ -242,12 +435,17 @@ Known limits:
 - On reconnect, a Guard-started browser starts with a new profile, without the old tabs.
 - Driver tools that change the browser itself, such as clipboard access or a Lighthouse audit, can be
   held even after you allow the call.
-- Guard checks what the driver sends. It does not yet stop a page that moves itself to another site.
+- Going back to a page the browser kept in memory, or a page that replaces itself with inline data, is
+  not held.
 
 ## From the terminal
 
 ```bash
 hol-guard browser status
+```
+
+```bash
+hol-guard browser asks
 ```
 
 ```bash
@@ -273,6 +471,38 @@ hol-guard browser grants list
 ```bash
 hol-guard browser grants revoke <decision-id>
 ```
+
+```bash
+hol-guard browser stop <session>
+```
+
+```bash
+hol-guard browser stop --all
+```
+
+```bash
+hol-guard browser state
+```
+
+```bash
+hol-guard browser state --forget
+```
+
+```bash
+hol-guard browser forget-device
+```
+
+`browser asks` lists the browser calls that wait for your answer: the card's headline, the site and the
+class. A call is `routine` when it is one plain step, such as opening a page or a click, on a site Guard
+can name, and the card has nothing else to point out. Every other call is `strict`. The Desktop app reads
+the same list with `--json`: a notification can answer a routine card, and a strict one opens the full
+card. The command only lists; it cannot answer.
+
+`browser state` prints the [recent sessions](#recent-sessions) as text, and `--forget` removes them.
+`browser forget-device` does what **Forget this device** does in the Browser area.
+
+`browser stop` ends browser use for one session, or for all of them. `hol-guard browser status` lists the
+sessions. There is no command that continues a paused session: do that in the Browser area.
 
 A site is an origin (`https://shop.example.test`) or a registrable domain (`example.test`). Commands
 that change something show the preview and ask before applying; `--yes` skips the question and
@@ -312,6 +542,32 @@ file and the entry, the copy of the earlier file, and the driver version Guard r
 If the AI tool was not restarted after connect, it still runs the server it had before. Guard finds
 it, keeps asking about its browser calls, and says "Restart <tool> to finish connecting" in the Browser
 area and in the text the agent gets back.
+
+### Save a secret for one site
+
+```bash
+hol-guard browser secret add shop-login --site https://shop.example.test
+hol-guard browser secret list
+hol-guard browser secret remove shop-login
+```
+
+`add` asks for the value and keeps it in the system keychain, together with the site it belongs to.
+It never shows the value again. An agent that has to sign in types `{{guard:shop-login}}` into the
+password field, and Guard puts the real value in on its way to the browser. The agent's transcript
+holds the placeholder only.
+
+- The page must be on exactly the site you named. On any other site the fill is refused and nothing is
+  typed.
+- The first fill asks, and the card names the secret and the site. After you allow it, later fills of
+  that secret on that site are quiet. A step that also types other text, or that submits the form, is
+  decided like any other step.
+- It works in a browser Guard started, because Guard has to be on the connection to the browser. In
+  any other browser Guard never puts the value in. The fill is refused, or, where Guard sees only the
+  agent's hook, it is reviewed like any typing and at most the placeholder is typed.
+- Guard types it only into a password field, and removes the value from what the browser sends back.
+  A script on the page can still read the field, as it can when you type there yourself.
+- While a filled password field is on the page, Guard holds a screenshot when the page shows the value,
+  or has a canvas, a video or a large embedded image that Guard cannot read.
 
 ### Check a connection
 
@@ -364,6 +620,11 @@ site in one task:
 3. Open an issue with that case and the explain output. Check that no real site name, account or
    path is left; use synthetic ones such as `example.test`.
 
+A scheduled job in the public repository also compares each built-in driver profile with the tools of
+the driver's reviewed release and its newest release. The job fails when a tool was added, renamed or
+removed, so a profile does not go out of date unnoticed. A new tool keeps asking until a reviewed
+profile lists it.
+
 Do not quiet it with a broad allow rule. A site grant or "Always allow this action on this site"
 covers the task without opening sensitive surfaces.
 
@@ -393,5 +654,7 @@ See [provider-integrations.md](provider-integrations.md) for every setting.
 - Design records: [CDP relay](adr/0017-browser-cdp-relay.md),
   [provider integration authority](adr/0018-provider-integration-authority.md) and
   [browser driver identity](adr/0019-browser-driver-identity.md).
+- [Browser release checks](browser-release-checks.md): the live session and the hijack set that run
+  against an installed build, and a known gap for private text in an address.
 - Contributing: [browser driver profiles](extensions/browser-driver-contributing.md) and
   [provider integrations](extensions/provider-integration-contributing.md).

@@ -50,9 +50,13 @@ pub(in crate::pretool) fn mkdir_chain(model: &CanonicalCommandV1) -> bool {
 /// earlier segment can settle for a later one is whether a parent directory
 /// exists, and `mkdir` makes real directories rather than links. Plain peers
 /// may read alongside them: `mkdir -p build && touch build/.keep`,
-/// `touch src/new.ts && ls src`.
+/// `touch src/new.ts && ls src`, `mkdir -p out; gh pr view 7`.
 pub(in crate::pretool) fn creation_chain(model: &CanonicalCommandV1) -> bool {
-    model.segments.len() > 1 && super::plain_chain(model, &["mkdir", "touch"])
+    model.segments.len() > 1
+        && super::plain_segments(model, |segment, executable| {
+            matches!(executable, "cp" | "mkdir" | "touch")
+                || super::workspace_files::only_prints(segment, executable)
+        })
 }
 
 /// A chain that clears the user's own scratch files beside creating or
@@ -148,6 +152,11 @@ fn leaves_work_tree(segment: &CommandSegmentV1) -> bool {
 
 /// The subcommand of a Git segment, after any global options and their values.
 pub(super) fn git_subcommand(segment: &CommandSegmentV1) -> Option<&str> {
+    git_subcommand_index(segment).map(|index| segment.arguments[index].as_str())
+}
+
+/// Where [`git_subcommand`] stands among the segment's arguments.
+pub(super) fn git_subcommand_index(segment: &CommandSegmentV1) -> Option<usize> {
     let mut index = 0;
     while let Some(argument) = segment.arguments.get(index) {
         if GIT_VALUE_OPTIONS.contains(&argument.as_str()) {
@@ -155,7 +164,7 @@ pub(super) fn git_subcommand(segment: &CommandSegmentV1) -> Option<&str> {
         } else if argument.starts_with('-') {
             index += 1;
         } else {
-            return Some(argument.as_str());
+            return Some(index);
         }
     }
     None

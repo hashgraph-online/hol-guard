@@ -7,7 +7,7 @@ fn approval_browser_card(envelope: &Value, harness: &str) -> Option<Value> {
 
 /// The card for a call filed with `intent`, with no provider cache.
 fn filed_card(envelope: &Value, harness: &str, intent: &Value) -> Option<Value> {
-    super::approval_browser_card(envelope, harness, intent, &|_| Vec::new())
+    super::approval_browser_card(envelope, harness, intent, &|_| Vec::new(), &|_, _| false)
 }
 
 fn hook_envelope(tool: &str, input: Value) -> Value {
@@ -285,4 +285,146 @@ fn the_filed_step_wins_over_the_stored_element_name() {
     assert_eq!(kind(json!("pay")), "pay");
     assert_eq!(kind(json!("unknown_step")), "delete");
     assert_eq!(kind(Value::Null), "delete");
+}
+
+/// A hook call carries no launch, so the card reads the browser from what the hook filed. Without
+/// it a separate test browser would read as one Guard could not identify.
+#[test]
+fn the_card_names_the_browser_the_hook_filed() {
+    let open = hook_envelope(
+        "browser_navigate",
+        json!({"url": "https://shop.example.test/cart"}),
+    );
+    let line = |mode: Value| {
+        let intent = json!({"target_origin": "https://shop.example.test", "profile_mode": mode});
+        filed_card(&open, "claude-code", &intent).expect("card")["profile_line"].clone()
+    };
+    assert_eq!(line(json!("isolated")), "isolated");
+    assert_eq!(line(json!("dedicated")), "dedicated");
+    assert_eq!(line(json!("shared")), "shared");
+    assert_eq!(line(json!("another_mode")), "unknown");
+    assert_eq!(line(Value::Null), "unknown");
+}
+
+#[test]
+fn an_upload_card_lists_each_file_with_its_size_and_marks_the_strict_ones() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    std::fs::create_dir_all(workspace.path().join("reports")).expect("reports");
+    std::fs::write(workspace.path().join("reports/summary.pdf"), b"0123456789").expect("report");
+    std::fs::write(workspace.path().join(".env"), b"A=1").expect("env file");
+    let mut envelope = hook_envelope(
+        "browser_file_upload",
+        json!({"paths": ["reports/summary.pdf", ".env"]}),
+    );
+    envelope["workspace"] = json!(workspace.path().to_string_lossy());
+    let card = approval_browser_card(&envelope, "claude-code").expect("card");
+    assert_eq!(card["verb"], "upload");
+    assert_eq!(
+        card["detail"]["files"],
+        json!([
+            {"name": "reports/summary.pdf", "size": 10},
+            {"name": ".env", "size": 3, "strict": "secret_shaped"},
+        ])
+    );
+}
+
+#[test]
+fn a_card_for_another_step_lists_no_files() {
+    let card = approval_browser_card(
+        &hook_envelope(
+            "browser_navigate",
+            json!({"url": "https://shop.example.test/", "path": "notes.txt"}),
+        ),
+        "claude-code",
+    )
+    .expect("card");
+    assert!(card["detail"].get("files").is_none());
+}
+
+#[test]
+fn an_upload_path_the_hook_redacted_stays_strict() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let mut envelope = hook_envelope("browser_file_upload", json!({"paths": ["[REDACTED]"]}));
+    envelope["workspace"] = json!(workspace.path().to_string_lossy());
+    let card = approval_browser_card(&envelope, "claude-code").expect("card");
+    assert_eq!(card["detail"]["files"][0]["strict"], "secret_shaped");
+}
+
+#[test]
+fn a_redacted_upload_path_past_the_list_is_counted_strict() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let mut paths: Vec<String> = (0..8).map(|index| format!("notes-{index}.txt")).collect();
+    paths.push("[REDACTED]".to_owned());
+    let mut envelope = hook_envelope("browser_file_upload", json!({ "paths": paths }));
+    envelope["workspace"] = json!(workspace.path().to_string_lossy());
+    let card = approval_browser_card(&envelope, "claude-code").expect("card");
+    assert_eq!(card["detail"]["more_files"], 1);
+    assert_eq!(card["detail"]["more_strict_files"], 1);
+}
+
+/// BPN-T075 and PRD N4: a card for typing a secret names the receiving site, the kind and, for a
+/// saved secret, its name. It says when Guard has no earlier approval on that site.
+#[test]
+fn a_secret_card_names_the_kind_the_site_and_the_saved_name() {
+    let intent = json!({
+        "target_origin": "https://shop.example.test",
+        "origin_source": "page",
+        "secret_kind": "one_time_code",
+    });
+    let typed = hook_envelope(
+        "browser_type",
+        json!({"element": "Verification code", "ref": "e2", "text": "[redacted]"}),
+    );
+    let card = |envelope: &Value, intent: &Value, first: bool| {
+        super::approval_browser_card(
+            envelope,
+            "claude-code",
+            intent,
+            &|_| Vec::new(),
+            &|_, origin| {
+                assert_eq!(origin, "https://shop.example.test");
+                first
+            },
+        )
+        .expect("card")
+    };
+    let code = card(&typed, &intent, true);
+    assert_eq!(
+        code["headline"],
+        "Claude Code wants to type a one-time code on shop.example.test"
+    );
+    assert_eq!(
+        code["secret"],
+        json!({"kind": "one_time_code", "first_here": true})
+    );
+    assert_eq!(code["detail"]["input_masked"], true);
+    assert_eq!(
+        card(&typed, &intent, false)["secret"],
+        json!({"kind": "one_time_code"})
+    );
+
+    let mut saved_intent = intent.clone();
+    saved_intent["secret_kind"] = json!("password");
+    let saved = hook_envelope(
+        "browser_type",
+        json!({"element": "Password", "ref": "e2", "text": "{{guard:shop-login}}"}),
+    );
+    assert_eq!(
+        card(&saved, &saved_intent, true)["secret"],
+        json!({"kind": "password", "saved": ["shop-login"], "first_here": true})
+    );
+}
+
+#[test]
+fn a_setup_that_skips_the_browsers_prompt_says_so() {
+    let envelope = hook_envelope(
+        "browser_navigate",
+        json!({"url": "https://shop.example.test/cart"}),
+    );
+    let card = |intent: Value| filed_card(&envelope, "claude-code", &intent).expect("card");
+    assert_eq!(
+        card(json!({"skips_browser_prompt": true}))["skips_browser_prompt"],
+        json!(true)
+    );
+    assert!(card(Value::Null).get("skips_browser_prompt").is_none());
 }

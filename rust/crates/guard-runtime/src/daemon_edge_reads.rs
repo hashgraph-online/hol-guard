@@ -197,6 +197,9 @@ impl ReadConfig {
 /// How long after reporting ready a daemon still counts as starting.
 const STARTUP_SETTLE: Duration = Duration::from_secs(60);
 
+#[path = "daemon_edge_reads_connections.rs"]
+mod connections;
+
 pub(super) type CodexOutboxWakeSlot = Arc<Mutex<Option<(Arc<ReadConfig>, i64)>>>;
 
 pub(super) struct CodexOutboxWake {
@@ -259,20 +262,6 @@ impl NativeReads {
             connections: AtomicUsize::new(0),
             touched: Mutex::new(Instant::now()),
         }
-    }
-
-    pub(super) fn begin_connection(&self) {
-        self.connections.fetch_add(1, Ordering::AcqRel);
-        self.touch();
-    }
-
-    pub(super) fn end_connection(&self) {
-        self.touch();
-        self.connections.fetch_sub(1, Ordering::AcqRel);
-    }
-
-    pub(super) fn active_connections(&self) -> usize {
-        self.connections.load(Ordering::Acquire)
     }
 
     /// How long since a connection began or ended.

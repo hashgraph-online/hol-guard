@@ -890,15 +890,15 @@ transcript in the pull request (after BP-T052).
     block saved for the site still outranks it. The live case `browser-quiet-read-only-tools` now
     navigates before it reads.
   - Still open:
-    - The filed intent does not carry `site_group` yet.
-    - A page that navigates itself after the navigation's answer (a timed redirect) is not seen
-      by the Claude Code hook until the next call that may change the page.
+    - A page that navigates itself after the navigation's answer (a timed redirect) is held before
+      it loads when Guard starts the browser (BPN-T058). Claude Code starts its drivers without the
+      relay, so its hook still sees the move only at the next call that may change the page
+      (BPN-T054a).
     - Hook pass-through trusts the launch the harness declares. A harness that has not reloaded
       its configuration since Guard wrapped the server still runs the unwrapped server until it
       restarts, so a pass-through read there reaches no relay.
-    - Hook pass-through to the relay honors only grants saved under the hook's driver identity. A
-      grant saved from a relay review is keyed to the relay's launch identity, so the hook keeps
-      its review for it until the two identities are matched.
+  - Closed by BPN-T059: a site grant saved from a relay review now also answers the same agent's
+    hook, and the other way round (`browser_agent_site_grants.rs`).
   - R-SELF and deny memory come first in the order (BP-T064).
 - [x] **BP-T066** Burst coalescing: pending browser rows from one session on one origin within the
   review window render as one card with a count and a step list; resolving with a grant resolves
@@ -1238,7 +1238,7 @@ transcript in the pull request (after BP-T052).
   - `provider_integration_purge.rs` deletes every provider key, then every connection, setting and
     cached signal. `hol-guard uninstall --self` runs it before the package goes. A disconnect also
     drops the worker's pacing for that provider.
-  - [ ] Guard has no "forget this device" flow yet; when it lands it calls the same purge.
+  - [x] "Forget this device" calls the same purge. Tests: `browser_memory_routes_tests.rs` and `daemon_edge_browser_tests.rs`.
 
 ### Routes, CLI, dashboard
 
@@ -1571,6 +1571,8 @@ transcript in the pull request (after BP-T052).
 
 - [ ] **BP-T200** Re-measure BP-T008. Evidence: approvals per scripted task at most 1 with a site
   grant; hook latency p95 within 5 ms of baseline.
+  Progress: Codex and Cursor raise no card with a site grant; Claude Code raises 8. See
+  `docs/guard/evidence/browser/2026-12-22-fatigue.md`.
 - [x] **BP-T201** Confirm every row in PRD section 9 is written, and that each new document is linked
   from `README.md` or from the existing guide that covers the same area.
   - Landed: every file in PRD section 9 exists with its listed content. `README.md` now has a browser
@@ -1629,6 +1631,11 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T205** Fatigue evidence: approvals per completed task and quiet-case rate per driver id
   from the browser lane, next to the BP-T008 baseline. Target: single-site task 1, two-site task 2,
   granted-site and local-page tasks 0.
+  Progress: Codex and Cursor meet the target under the shipped settings; Claude Code does not. See
+  `docs/guard/evidence/browser/2026-12-22-fatigue.md`.
+  - Progress: `docs/guard/evidence/browser/2026-12-22-fatigue.md` has the counts per driver. A task with
+    a password and a download raises three cards. The routine single-site, two-site and granted-site
+    tasks are not counted yet.
 - [x] **BP-T206** Ledger closed (BP-T188): every browser false-positive class found during this work
   has a fix pull request, a gate row id and a live case id. `ci/gauntlet/known_gaps.json` has no
   browser entry, or each one names its tracking issue.

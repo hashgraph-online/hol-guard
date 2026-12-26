@@ -38,13 +38,17 @@ pub(super) fn subject(
             command: artifact.command.clone(),
             // The artifact hash is computed before this, so the page never changes which saved
             // decisions match.
-            metadata: super::page::with_granted_site(
-                with_step_page(
-                    &artifact.metadata,
-                    &crate::browser_grant_scope::arguments_map(&request.arguments),
-                    request.browser_page.as_ref().map(|page| page.url.as_str()),
+            metadata: with_public_seen(
+                super::page::with_granted_site(
+                    with_step_page(
+                        &artifact.metadata,
+                        &crate::browser_grant_scope::arguments_map(&request.arguments),
+                        request.browser_page.as_ref().map(|page| page.url.as_str()),
+                    ),
+                    request.browser_page.as_ref(),
                 ),
-                request.browser_page.as_ref(),
+                request.noise_session.as_deref(),
+                &artifact.harness,
             ),
         },
         artifact_type: "tool_call".to_owned(),
@@ -207,4 +211,20 @@ pub(super) fn connection_hash(
 /// A metadata entry that is a mapping.
 fn object(value: Option<&Value>) -> Option<&Map<String, Value>> {
     value.and_then(Value::as_object)
+}
+
+/// BPN-T066: `metadata` marked when the session already opened a public site, so a navigation to
+/// a local address after it asks even when the page it leaves is not known.
+fn with_public_seen(
+    mut metadata: Map<String, Value>,
+    noise_session: Option<&str>,
+    harness: &str,
+) -> Map<String, Value> {
+    if crate::browser_read_sites::opened_public_site(noise_session, harness) {
+        metadata.insert(
+            guard_command::browser_local_reach::PUBLIC_PAGE_SEEN_KEY.to_owned(),
+            Value::Bool(true),
+        );
+    }
+    metadata
 }

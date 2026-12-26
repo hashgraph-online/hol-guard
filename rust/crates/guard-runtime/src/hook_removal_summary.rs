@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-summary-v1";
+pub(crate) const LOCATION_FEATURE: &str = "native-hook-removal-summary-location-v1";
 
 #[derive(Deserialize)]
 pub(super) struct Report {
@@ -15,6 +16,7 @@ pub(super) struct Report {
     removed_hook_count: Option<usize>,
     reason: Option<String>,
     backup_dir: Option<String>,
+    possible_backup_dir: Option<String>,
     reinstall_command: Option<String>,
     #[serde(default)]
     outcome_unconfirmed: bool,
@@ -58,7 +60,14 @@ pub(super) fn answer(request: &Request) -> Result<Value, String> {
             let mut lines = vec![format!(
                 "Guard could not confirm hook removal for: {names}."
             )];
-            if let Some(dir) = report.backup_dir.as_deref().filter(|s| !s.is_empty()) {
+            if let Some(dir) = [
+                report.backup_dir.as_deref(),
+                report.possible_backup_dir.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .find(|s| !s.is_empty())
+            {
                 lines.push(format!("Backup copies may exist in: {dir}"));
             }
             lines.push("See `--json` for details.".to_owned());
@@ -165,6 +174,27 @@ mod tests {
             assert_eq!(reply["summary"], message);
         }
         assert_eq!(not_started_message(Some("private diagnostic")), None);
+    }
+
+    #[test]
+    fn tentative_location_is_only_used_for_an_unconfirmed_result_without_a_backup() {
+        for (unconfirmed, confirmed, should_show) in [
+            (true, None, true),
+            (true, Some(""), true),
+            (true, Some("verified"), false),
+            (false, None, false),
+        ] {
+            let wire = json!({"schema":SCHEMA,"op":"render-summary","summary":{
+                "status":"partial","dry_run":false,"harnesses":[{"harness":"pi"}],
+                "removed_hook_count":0,"backup_dir":confirmed,"possible_backup_dir":"tentative",
+                "outcome_unconfirmed":unconfirmed
+            }});
+            let bytes = run_command(wire.to_string().as_bytes()).unwrap();
+            let reply: Value = serde_json::from_slice(&bytes).unwrap();
+            let text = reply["summary"].as_str().unwrap();
+            assert_eq!(text.contains("tentative"), should_show);
+            assert_eq!(text.contains("verified"), confirmed == Some("verified"));
+        }
     }
 
     #[test]

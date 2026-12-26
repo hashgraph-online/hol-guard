@@ -7,7 +7,7 @@
 //! path stay with those screens; this only adds the reach through a link, so
 //! a link never makes a read of a secret look more ordinary than a direct one.
 use super::{PathContext, PreToolDecisionV1};
-use crate::shell_secret_read_support::{classify_secret_path, sensitive_path};
+use crate::shell_secret_read_support::{classify_secret_path, hard_linked_secret, sensitive_path};
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Path, PathBuf};
 
@@ -27,7 +27,31 @@ const MAX_DIRECTORIES: usize = 8;
 /// oldest moves are dropped, never the starting directory or the place every
 /// `cd` so far reached. An unbounded set doubled with each `cd`, and a chain
 /// of forty of them never finished.
-pub(super) fn names_secret_alias(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+pub(crate) fn names_secret_alias(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    operand_reaches(model, context, |operand, cwd, home| {
+        classify_secret_path(operand, cwd, home).is_none()
+            && sensitive_path(operand, cwd, home).is_some()
+    })
+}
+
+/// Whether any literal operand of `model`, followed through `cd` steps as
+/// [`names_secret_alias`] does, is a hard link to a credential. The exact-safe
+/// read proofs judge spellings and symbolic links themselves; a hard link is
+/// the one second name they cannot see.
+pub(crate) fn names_hard_linked_secret(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> bool {
+    operand_reaches(model, context, |operand, cwd, home| {
+        hard_linked_secret(operand, cwd, home).is_some()
+    })
+}
+
+fn operand_reaches(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+    reaches: impl Fn(&str, Option<&Path>, Option<&Path>) -> bool,
+) -> bool {
     let home = context.home_dir.map(Path::new);
     let mut directories: Vec<Option<PathBuf>> = vec![context.cwd.map(PathBuf::from)];
     for segment in &model.segments {
@@ -37,11 +61,9 @@ pub(super) fn names_secret_alias(model: &CanonicalCommandV1, context: PathContex
             .map(String::as_str)
             .filter_map(operand)
             .any(|operand| {
-                directories.iter().any(|directory| {
-                    let cwd = directory.as_deref();
-                    classify_secret_path(operand, cwd, home).is_none()
-                        && sensitive_path(operand, cwd, home).is_some()
-                })
+                directories
+                    .iter()
+                    .any(|directory| reaches(operand, directory.as_deref(), home))
             });
         if reaches_secret {
             return true;

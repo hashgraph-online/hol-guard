@@ -5,13 +5,14 @@ import json
 import random
 import time
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
+from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
 from codex_plugin_scanner.guard import codex_hook_repair_request as requests
-from codex_plugin_scanner.guard.codex_hook_integrity import load_hook_secret
-from codex_plugin_scanner.guard.local_authority_integrity import sign_local_authority_payload
 from codex_plugin_scanner.guard.runtime_transition import TransitionError
+from tests.codex_hook_integrity_fixtures import load_hook_secret
 from tests.codex_hook_paths_support import canonical_manifest_bytes
 
 from .test_codex_hook_recovery import installed  # noqa: F401 -- shared fixture
@@ -58,51 +59,50 @@ def _resign(plan, path, payload, *, purpose="codex-authority-repair-request"):
     return hashlib.sha256(raw).hexdigest()
 
 
-@pytest.mark.parametrize("supports_artifact", [False, True])
-def test_native_file_read_only_negotiates_before_sending(monkeypatch, supports_artifact):
+def test_native_artifact_read_uses_the_verified_helper_for_an_earlier_runtime(monkeypatch):
     from codex_plugin_scanner.guard import codex_hook_authority_record as authority
-    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard import native_runtime
+    from codex_plugin_scanner.guard.native_runtime_values import (
+        NativeRuntimeCapabilities,
+        NativeRuntimeIdentity,
+        NativeRuntimeStatus,
+    )
 
+    base = "native-codex-hook-authority-record-v1"
+    feature = "codex-hook-review-request-file-v1"
     deadline = time.monotonic() + 30
 
-    def answer(_feature, command, request, **_limits):
-        assert command == "codex-hook-authority-record"
-        assert _limits["deadline"] == deadline
-        features = ("codex-hook-review-request-file-v1",) if supports_artifact else ()
-        built = request.build(features)
-        if not supports_artifact:
-            assert built is None
-        else:
-            assert set(built) == {
-                "schema",
-                "op",
-                "path",
-                "expected_sha256",
-                "kind",
-                "guard_home",
-                "config_path",
-                "now_monotonic",
-            }
-            assert built["op"] == "review_request_file"
-        return None
-
-    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
-
-    def ask():
-        return authority.read_review_request_file(
-            "review.json",
-            "0" * 64,
-            kind="repair_request",
-            guard_home="guard",
-            config_path="config.toml",
-            deadline=deadline,
+    def status(path, features):
+        return NativeRuntimeStatus(
+            mode="auto",
+            available=True,
+            compatible=True,
+            reason="available",
+            identity=NativeRuntimeIdentity(Path(path), 100, 1, "0" * 64),
+            capabilities=NativeRuntimeCapabilities(1, "1", "0" * 64, "0" * 40, "test", features),
         )
 
-    if supports_artifact:
-        with pytest.raises(authority.AuthorityRecordRefusedError, match="runtime_unavailable"):
-            ask()
-    else:
-        assert ask() is None
+    def run(path, args, *, input_text, timeout_seconds, **_options):
+        assert path == Path("bundled-runtime")
+        assert args == ("codex-hook-authority-record", "--stdin")
+        assert 0 < timeout_seconds <= 30
+        assert json.loads(input_text)["op"] == "review_request_file"
+        return '{"verified":true}'
+
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda **_: status("selected-runtime", (base,)))
+    monkeypatch.setattr(native_runtime, "native_bundled_helper_status", lambda **_: status("bundled-runtime", (base,)))
+    monkeypatch.setattr(native_runtime, "_run_native_process", run)
+
+    def read():
+        return authority.read_review_request_file(
+            "review.json", "0" * 64, kind=None, guard_home="guard", config_path="config.toml", deadline=deadline
+        )
+
+    assert read() is None
+    monkeypatch.setattr(
+        native_runtime, "native_bundled_helper_status", lambda **_: status("bundled-runtime", (base, feature))
+    )
+    assert read() == {"verified": True}
 
 
 def test_native_create_does_not_fall_back_after_an_unanswered_write(monkeypatch):
@@ -110,6 +110,8 @@ def test_native_create_does_not_fall_back_after_an_unanswered_write(monkeypatch)
     from codex_plugin_scanner.guard.mdm import runtime_request
 
     def answer(_feature, _command, request, **_limits):
+        assert _limits["extra_features"] == ("codex-hook-review-request-create-v1",)
+        assert _limits["allow_bundled_helper"] is True
         built = request.build(("codex-hook-review-request-create-v1",))
         assert built["op"] == "create_review_request_file"
         assert 0 < built["budget_ms"] <= 30_000
@@ -189,39 +191,10 @@ def test_exact_roundtrip_is_read_only_except_private_request(captured, tmp_path,
     assert "grant_id" not in raw and "session_nonce" not in raw and "approval_gate_input" not in raw
 
 
-def test_native_loader_keeps_artifact_bytes_and_key_lookup_in_rust(captured, monkeypatch):
-    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
-
-    if not runtime_offers("codex-hook-review-request-file-v1"):
-        pytest.skip("the selected predecessor uses the legacy artifact reader")
-    _context, _config, _manifest, plan, path = captured
-    digest = _write(plan, path)
-
-    def legacy_read(*_args, **_kwargs):
-        pytest.fail("the launcher advertised the authenticated artifact reader")
-
-    monkeypatch.setattr(requests, "_read", legacy_read)
-    monkeypatch.setattr(requests, "load_hook_secret", legacy_read)
-    assert _load(plan, path, digest).payload() == plan.payload()
-
-
 def test_native_creator_compares_before_and_after_private_readback(captured, monkeypatch):
-    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
-
-    if not runtime_offers("codex-hook-review-request-create-v1"):
-        pytest.skip("the selected predecessor uses the legacy artifact writer")
     _context, _config, _manifest, plan, path = captured
     now = time.monotonic()
     monkeypatch.setattr(requests.time, "monotonic", lambda: now)
-    expected = requests.seal_review_request(
-        "repair_request",
-        load_hook_secret(plan.guard_home),
-        guard_home=str(plan.guard_home),
-        config_path=str(plan.config_path),
-        operation_id=plan.operation_id,
-        plan=plan.payload(),
-        subject=plan.subject(),
-    )
     comparisons = []
     compare = requests._compare
 
@@ -229,15 +202,9 @@ def test_native_creator_compares_before_and_after_private_readback(captured, mon
         comparisons.append(path.exists())
         compare(checked_plan, deadline)
 
-    def legacy_write(*_args, **_kwargs):
-        pytest.fail("the launcher advertised the authenticated artifact writer")
-
     monkeypatch.setattr(requests, "_compare", track_compare)
-    monkeypatch.setattr(requests, "_legacy_create", legacy_write)
-    monkeypatch.setattr(requests, "load_hook_secret", legacy_write)
     digest = _write(plan, path)
     assert comparisons == [False, True]
-    assert path.read_bytes() == expected
     assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
     assert path.stat().st_mode & 0o777 == 0o600
 
@@ -403,11 +370,10 @@ def test_nonfinite_unsigned_body_is_a_typed_authentication_failure(captured):
     assert not manifest.exists()
 
 
-def test_request_capacity_failure_does_not_create_or_modify_authority(captured, monkeypatch):
+def test_unavailable_request_writer_does_not_create_or_modify_authority(captured, monkeypatch):
     _context, _config, manifest, plan, path = captured
     monkeypatch.setattr(requests, "create_review_request_file", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(requests, "seal_review_request", lambda *_args, **_kwargs: b"x" * (8 * 1024 * 1024 + 1))
-    with pytest.raises(TransitionError, match="request_too_large"):
+    with pytest.raises(TransitionError, match="request_runtime_unavailable"):
         _write(plan, path)
     assert not path.exists()
     assert not manifest.exists()

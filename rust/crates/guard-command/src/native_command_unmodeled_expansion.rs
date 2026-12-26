@@ -20,7 +20,7 @@ pub(super) fn expansions_are_inert(text: &str) -> bool {
         let Some(close) = body.find('}') else {
             return false;
         };
-        if !inert_body(&body[..close]) {
+        if !inert_body(&body[..close], true) {
             return false;
         }
         rest = &body[close + 1..];
@@ -30,7 +30,15 @@ pub(super) fn expansions_are_inert(text: &str) -> bool {
 
 /// The text between `${` and its `}`: a name, optionally with an operator
 /// that substitutes a literal word.
-fn inert_body(body: &str) -> bool {
+///
+/// A replacement, `${NAME/PATTERN/WORD}` and its `//`, `/#` and `/%` forms,
+/// counts when `replacement` is set. Its pattern and word expand the way a
+/// default's word does, so with no `$` or backtick in them they evaluate
+/// nothing. The value it leaves is new text rather than part of the old one,
+/// so only the review floor reads it as inert: the rewrite to the plain name
+/// (see [`as_plain_parameters`]) keeps it as written. Without this,
+/// `echo ${PWD//\//_}` blocked with no approval to give.
+fn inert_body(body: &str, replacement: bool) -> bool {
     // `${#NAME}` is the value's length.
     let body = body.strip_prefix('#').unwrap_or(body);
     let end = body
@@ -57,13 +65,42 @@ fn inert_body(body: &str) -> bool {
         .or_else(|| operator.strip_prefix(['-', '+', '?']))
     {
         rest
+    } else if let Some(rest) = operator.strip_prefix('/').filter(|_| replacement) {
+        // Unlike the legacy parameter forms, a slash replacement newly
+        // becomes reviewable here. Prove the first closing brace really
+        // closes the operand: quotes, escaped braces and other escape
+        // sequences could otherwise conceal an executable suffix.
+        return literal_replacement_operand(rest);
     } else {
         // `@` transformations, `[` subscripts, `=` assignment and `/`
         // replacement all evaluate their contents or change shell state.
         return false;
     };
-    // The word is substituted, so an expansion inside it runs there instead.
-    !word.contains(['$', '`'])
+    // The word is substituted, so an expansion inside it runs there instead,
+    // and so does a process substitution: Bash runs `<(…)` and `>(…)` in a
+    // replacement's pattern and word.
+    !word.contains(['$', '`']) && !word.contains("<(") && !word.contains(">(")
+}
+
+/// A deliberately narrow literal alphabet. Only escaped slashes are
+/// recognized: neither quotes nor escapes may change where the body ends.
+fn literal_replacement_operand(operand: &str) -> bool {
+    let mut chars = operand.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if chars.next() != Some('/') {
+                return false;
+            }
+        } else if !(c.is_ascii_alphanumeric()
+            || matches!(
+                c,
+                '_' | '.' | '/' | '@' | '%' | '+' | ':' | ',' | '-' | '*' | '?' | '#' | '~' | '&'
+            ))
+        {
+            return false;
+        }
+    }
+    true
 }
 
 /// The text with each inert expansion read as the plain `${NAME}` it takes
@@ -113,7 +150,7 @@ fn plain_parameters(text: &str, bare: bool) -> String {
         // `${f:-'a\} b'}` runs to its last brace. Such a body stays as
         // written, so the rewrite never moves a quote out of the text the
         // later scans read.
-        if end > 0 && inert_body(inner) && !inner.contains(['\'', '"', '\\']) {
+        if end > 0 && inert_body(inner, false) && !inner.contains(['\'', '"', '\\']) {
             if bare && ends_the_name && !named.starts_with(|c: char| c.is_ascii_digit()) {
                 kept.push('$');
                 kept.push_str(&named[..end]);
@@ -162,7 +199,8 @@ fn literal_subscript(operator: &str) -> bool {
 /// to `sort`. The source must be a name the text itself binds, a loop
 /// variable or an earlier assignment standing on its own, so `H=$Y` keeps
 /// copying a value the text never spells, and so does a `Y=` that comes later
-/// or that is only an argument. Without this, `name=${path##*/}` inside a loop blocked
+/// or that is only an argument. `N=${N:-30}` copies a name to itself, which
+/// moves nothing. Without this, `name=${path##*/}` inside a loop blocked
 /// with no approval left to give, while `name=$path` reached review.
 pub(super) fn copies_a_parameter(word: &str, standalone: bool, bound: &BTreeSet<&str>) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
@@ -176,17 +214,21 @@ pub(super) fn copies_a_parameter(word: &str, standalone: bool, bound: &BTreeSet<
             .or_else(|| value.strip_prefix('$'));
         let ordinary =
             crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable;
+        // The shell sets `PWD` itself, so `root=$PWD` copies the folder the
+        // command runs in.
+        let from_bound =
+            |source: &str| source == "PWD" || ordinary(source) && bound.contains(source);
         (standalone || name.chars().any(|character| character.is_ascii_lowercase()))
             && ordinary(name)
-            && source.is_some_and(|source| {
+            && (source.is_some_and(|source| {
                 source.starts_with(|character: char| {
                     character.is_ascii_alphabetic() || character == '_'
                 }) && source
                     .chars()
                     .all(|character| character.is_ascii_alphanumeric() || character == '_')
                     && ordinary(source)
-                    && bound.contains(source)
-            })
+                    && (bound.contains(source) || source == name)
+            }) || glued::spells_a_value(value, from_bound))
     })
 }
 
@@ -201,7 +243,8 @@ pub(super) fn copies_a_parameter(word: &str, standalone: bool, bound: &BTreeSet<
 /// subshell, and between two plain statement separators, so it is neither the
 /// skippable side of `&&` or `||` nor part of a pipeline or a backgrounded
 /// list. `false && Y=dest; H=${Y}` or `for i in; do Y=dest; done; H=${Y}`
-/// still copies a value the text never spells.
+/// still copies a value the text never spells. An assignment that every pass
+/// of a loop runs binds to the end of that loop's body (see [`glued`]).
 ///
 /// `pieces` are the commands of `literal` as `command_pieces` splits them,
 /// slices of `literal` itself. An assignment in front of a program binds the
@@ -215,11 +258,20 @@ pub(super) fn names_the_text_binds<'text>(
     let text = without_comments(literal);
     let mut names = Vec::new();
     let mut depth = 0usize;
+    let mut open = Vec::new();
     for (index, piece) in pieces.iter().enumerate() {
         let words: Vec<&str> = piece.split_whitespace().collect();
         let top_level = depth == 0;
         depth = next_depth(depth, &words);
+        glued::track_openers(&mut open, &words);
         let (start, end) = (offset(piece), offset(piece) + piece.len());
+        if text.get(start..end) == Some(*piece) {
+            names.extend(super::read_names::bound(
+                &words,
+                literal,
+                &pieces[index + 1..],
+            ));
+        }
         if !runs_in_this_shell(&text, start, end) {
             continue;
         }
@@ -247,11 +299,28 @@ pub(super) fn names_the_text_binds<'text>(
                     }
                 }
             }
+            // `do d=src/$l` and a later statement of the same body.
+            body if !top_level
+                && glued::runs_every_pass(&open, &words, body)
+                && text.as_bytes().get(start) == literal.as_bytes().get(start)
+                && !inside_braces(&text, start)
+                && stands_alone(&text, start, end) =>
+            {
+                if let Some(close) = loop_close(&pieces[index + 1..]) {
+                    names.extend(body.iter().filter_map(|word| {
+                        let (name, _) = word.split_once('=')?;
+                        Some((name, offset(word), offset(close)))
+                    }));
+                }
+            }
             _ => {}
         }
     }
     names
 }
+
+#[path = "native_command_unmodeled_glued.rs"]
+pub(super) mod glued;
 
 /// Keywords an assignment after them still runs in this shell. `command`,
 /// `builtin` and `nohup` are left out: each runs the next word as a program,
@@ -283,7 +352,7 @@ fn next_depth(depth: usize, words: &[&str]) -> usize {
 
 /// The `done` that closes the loop whose header precedes `rest`, or `None`
 /// when the text never closes it.
-fn loop_close<'text>(rest: &[&'text str]) -> Option<&'text str> {
+pub(super) fn loop_close<'text>(rest: &[&'text str]) -> Option<&'text str> {
     let mut depth = 1usize;
     for piece in rest {
         let words: Vec<&str> = piece.split_whitespace().collect();

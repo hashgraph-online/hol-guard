@@ -1,12 +1,13 @@
 //! `hol-guard browser`: explain a browser tool call, report a review that should not have asked,
-//! say why a stored browser review asked (`why`), and the `status`, `sites` and `grants`
-//! commands of `browser-state`. `why` reads one stored approval read-only, like `report-prompt`.
+//! say why a stored browser review asked (`why`), and the `status`, `sites`, `grants`,
+//! `stop`, `state` and `forget-device` commands of `browser-state`, and `secret`. `why` reads one stored approval read-only, like `report-prompt`.
 //!
 //! The Python CLI finds this runtime, resolves the Guard home and hands every word here. `explain`
 //! and `report-prompt` run in this process: `explain` projects the call through the named shipped
 //! driver profile and evaluates it under the default policy, `report-prompt` reads one stored
 //! approval and prints an anonymized case skeleton. Neither writes anything or reads a saved
-//! approval, grant or setting as a decision. `status`, `sites` and `grants` go to `browser-state`.
+//! approval, grant or setting as a decision. `status`, `sites`, `grants`,
+//! `stop`, `state` and `forget-device` go to `browser-state`.
 
 use std::io::Write;
 
@@ -14,7 +15,7 @@ use serde_json::{json, Map, Value};
 
 use crate::{
     browser_connect_cli, browser_doctor, browser_explain_command, browser_relay_cli,
-    browser_report_prompt_command, browser_state_cli, browser_why_command,
+    browser_report_prompt_command, browser_secrets_cli, browser_state_cli, browser_why_command,
 };
 
 #[path = "browser_cli_args.rs"]
@@ -37,7 +38,15 @@ use args::{Action, Parsed};
 pub(crate) const COMMAND: &str = "browser";
 
 /// The words that belong to `browser-state`.
-const STATE_COMMANDS: [&str; 3] = ["status", "sites", "grants"];
+const STATE_COMMANDS: [&str; 7] = [
+    "status",
+    "asks",
+    "sites",
+    "grants",
+    "stop",
+    "state",
+    "forget-device",
+];
 
 /// A refusal shown as `code: message`, or as the JSON error object.
 #[derive(Debug, PartialEq)]
@@ -57,6 +66,9 @@ fn failure(code: &str, message: &str) -> Failure {
 pub(crate) fn run(argv: &[String]) -> i32 {
     if state_command(argv) {
         return browser_state_cli::run(argv);
+    }
+    if browser_secrets_cli::is_secret(argv) {
+        return browser_secrets_cli::run(argv);
     }
     if browser_relay_cli::is_relay(argv) {
         return browser_relay_cli::run(argv);
@@ -80,7 +92,9 @@ fn state_command(argv: &[String]) -> bool {
         // `browser-state` reads these flags anywhere, so skip them to find the command word.
         if word == "--guard-home" {
             words.next();
-        } else if !(word.starts_with("--guard-home=") || word == "--json" || word == "--yes") {
+        } else if !(word.starts_with("--guard-home=")
+            || matches!(word.as_str(), "--json" | "--yes" | "--forget"))
+        {
             return STATE_COMMANDS.contains(&word.as_str());
         }
     }
@@ -190,13 +204,33 @@ fn doctor(
     };
     let sections = browser_doctor::diagnose(&probe, harness);
     let healthy = browser_doctor::healthy(&sections);
+    let routes = guard_home
+        .map(|home| crate::browser_route_status::now(&environment, std::path::Path::new(home)))
+        .map(|mut status| {
+            // Asked about one AI tool, the answer sums up that one only.
+            status
+                .routes
+                .retain(|route| harness.is_none_or(|harness| route.harness == harness));
+            status
+        });
     if json {
         let rows: Vec<Value> = sections
             .iter()
             .map(browser_doctor::Section::to_json)
             .collect();
-        let _ = writeln!(out, "{}", json!({"ok": healthy, "sections": rows}));
+        let _ = writeln!(
+            out,
+            "{}",
+            json!({
+                "ok": healthy,
+                "sections": rows,
+                "protection": routes.map(|routes| routes.to_json()),
+            })
+        );
     } else {
+        if let Some(routes) = routes {
+            let _ = writeln!(out, "{}", crate::browser_route_status::render(&routes));
+        }
         let _ = out.write_all(browser_doctor::render(&sections).as_bytes());
     }
     i32::from(!healthy)

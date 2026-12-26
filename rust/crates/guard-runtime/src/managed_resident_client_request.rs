@@ -227,6 +227,10 @@ pub(super) fn client_request_with_deadline(
     overall_deadline: Instant,
     client_lease: &lease::ClientLease,
 ) -> Result<Vec<u8>, String> {
+    let handoff = crate::resident_hook_handoff::prepare(payload)?;
+    let payload = handoff
+        .as_ref()
+        .map_or(payload, |plan| plan.payload.as_slice());
     let mut last_failure = None;
     let mut result = client_request_with_deadline_inner(
         state_base,
@@ -250,6 +254,9 @@ pub(super) fn client_request_with_deadline(
             &mut last_failure,
             false,
         );
+    }
+    if let Some(plan) = &handoff {
+        result = result.and_then(|reply| plan.project(reply));
     }
     let result = result.map(|reply| {
         crate::codex_request_resume_worker::project(payload, &reply, overall_deadline)

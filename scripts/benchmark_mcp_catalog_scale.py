@@ -1,6 +1,7 @@
 """Measure rich catalogs and bounded permission publication with disposable data.
 
 Run with ``uv run --no-sync python scripts/benchmark_mcp_catalog_scale.py [connections]``.
+Run from a source checkout: decision timing uses the historical resident-op test driver, not the production relay.
 Each connection advertises 100 tools; ten have explicit choices by default.
 Pass --native with explicit built runtime/compiler paths to verify a real ACK.
 No installed Guard state is read or written.
@@ -20,14 +21,11 @@ from hashlib import sha256
 from pathlib import Path
 from typing import cast
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
 from codex_plugin_scanner.guard.local_clis.local_cli_api import LocalCliApiService
-from codex_plugin_scanner.guard.mcp_tool_calls import (
-    build_tool_call_artifact,
-    build_tool_call_hash,
-    evaluate_tool_call,
-)
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
     POLICY_SNAPSHOT_MAX_BYTES,
@@ -39,8 +37,11 @@ from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliComman
 from codex_plugin_scanner.guard.runtime.local_mcp_stdio import McpCatalogResult
 from codex_plugin_scanner.guard.runtime.observed_mcp_tools import ObservedMcpTool
 from codex_plugin_scanner.guard.store import GuardStore
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tests.legacy_mcp_driver.legacy_tool_calls import (
+    build_tool_call_artifact,
+    build_tool_call_hash,
+    evaluate_tool_call,
+)
 
 
 def fixture_tool(index: int, name: str) -> ObservedMcpTool:
@@ -237,6 +238,7 @@ with tempfile.TemporaryDirectory(prefix="guard-mcp-scale-") as scratch, isolated
             "api_list_median_ms": round(statistics.median(list_times), 2),
             "api_list_p95_ms": round(p95(list_times), 2),
             "publish_ms": round(publish_ms, 2),
+            "decision_route": "legacy-resident-test-driver",
             "decision_median_ms": round(statistics.median(decision_times), 3),
             "decision_p95_ms": round(p95(decision_times), 3),
         }

@@ -1,5 +1,8 @@
 //! Native discovery and one owner-only fixed-plan snapshot for bubblewrap.
 use super::plan::{Result, DIRECTORY, FILENAME};
+use super::sealed_folders::{remaining, Shared};
+use crate::contained_box_facts as facts;
+use guard_command::contained_stage_clock::{self as clock, Stage};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -8,7 +11,43 @@ use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::Instant;
+
+/// How far the last launch preparation got, so a run that spends its whole budget names the step
+/// it was in. The lane reads it from the sink's one-line refusal; it holds no path or value.
+static PHASE: AtomicUsize = AtomicUsize::new(0);
+const PHASES: [&str; 8] = [
+    "native_budget_spent_before_images",
+    "native_budget_spent_after_images",
+    "native_budget_spent_after_runtime_roots",
+    "native_budget_spent_after_workspace_index",
+    "native_budget_spent_after_system_index",
+    "native_budget_spent_after_aliases",
+    "native_budget_spent_after_mapping_evidence",
+    "native_budget_spent_after_plan_write",
+];
+
+/// The stage timer of the current step. It holds no result and decides nothing.
+struct Steps(Option<clock::Timer>);
+impl Steps {
+    /// `step` is done and `stage` begins.
+    fn next(&mut self, step: usize, stage: Stage) {
+        PHASE.store(step, Ordering::Relaxed);
+        drop(self.0.take());
+        self.0 = Some(clock::start(stage));
+    }
+}
+
+/// The reason code for a preparation that ran out of budget in its current step.
+pub(crate) fn budget_spent_code() -> &'static str {
+    code_for(PHASE.load(Ordering::Relaxed))
+}
+
+fn code_for(step: usize) -> &'static str {
+    PHASES[step.min(PHASES.len() - 1)]
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -68,20 +107,29 @@ fn native(operation: &str, input: &Value, deadline: Instant) -> Result<Value> {
         .ok_or("Linux runtime evidence could not be admitted.")
 }
 
-fn index(
-    root: &Path,
-    indexed: &mut BTreeMap<PathBuf, (u64, u64)>,
+type Indexed = Vec<(PathBuf, (u64, u64))>;
+
+fn admit(
+    (grants, discovered): (Vec<super::paths::Grant>, super::paths::Candidates),
+    indexed: &mut Indexed,
     candidates: &mut super::paths::Candidates,
-    deadline: Instant,
-) -> Result<()> {
-    let (grants, discovered) = super::paths::collect_with_candidates(root, 240_000, deadline)?;
+) {
     for (name, parents) in discovered {
-        candidates.entry(name).or_default().extend(parents);
+        let known = candidates.entry(name).or_default();
+        // A name like that of a package's first file is in thousands of folders.
+        let (mut most, least) = if parents.len() > known.len() {
+            (parents, std::mem::take(known))
+        } else {
+            (std::mem::take(known), parents)
+        };
+        most.extend(least);
+        *known = most;
     }
-    for (path, device, inode) in grants {
-        indexed.insert(path, (device, inode));
-    }
-    Ok(())
+    indexed.extend(
+        grants
+            .into_iter()
+            .map(|(path, device, inode)| (path, (device, inode))),
+    );
 }
 
 pub(super) fn argv(value: &Value, deadline: Instant) -> Result<Value> {
@@ -96,6 +144,9 @@ pub(super) fn argv_with_system(
     fixed_files: &[&str],
     deadline: Instant,
 ) -> Result<Value> {
+    facts::preparing();
+    let mut steps = Steps(None);
+    steps.next(0, Stage::BoxPrograms);
     let input: Input =
         serde_json::from_value(value.clone()).map_err(|_| "Unexpected Linux execution profile.")?;
     if input.platform != "linux"
@@ -117,11 +168,7 @@ pub(super) fn argv_with_system(
     let helper = canonical(
         &std::env::current_exe().map_err(|_| "The packaged Linux boundary is unavailable.")?,
     )?;
-    let mut images: BTreeSet<_> = input
-        .allowed_executables
-        .iter()
-        .map(|p| canonical(p))
-        .collect::<Result<_>>()?;
+    let mut images = super::approved_images::resolve(&input.allowed_executables, canonical)?;
     let mut loaders = Vec::new();
     for image in &images {
         let mut prefix = [0u8; 4];
@@ -141,6 +188,7 @@ pub(super) fn argv_with_system(
         }
     }
     images.extend(loaders);
+    PHASE.store(1, Ordering::Relaxed);
     let system_roots: Vec<_> = roots
         .iter()
         .map(PathBuf::from)
@@ -158,6 +206,14 @@ pub(super) fn argv_with_system(
     )?;
     let runtime_roots: Vec<PathBuf> =
         serde_json::from_value(runtime_value).map_err(|_| "Invalid Linux runtime roots.")?;
+    steps.next(2, Stage::BoxWorkspaceIndex);
+    let home = crate::claude_hook_bridge::home_directory();
+    facts::runtime_roots(
+        &runtime_roots,
+        &input.allowed_executables,
+        &input.workspace,
+        home.as_deref(),
+    );
     let mut mounts: Vec<_> = roots
         .iter()
         .map(PathBuf::from)
@@ -165,11 +221,29 @@ pub(super) fn argv_with_system(
         .chain(runtime_roots.iter().cloned())
         .chain([helper.clone()])
         .collect();
-    let mut indexed = BTreeMap::new();
+    let mut indexed = Indexed::new();
     let mut candidates = super::paths::Candidates::new();
-    index(&input.workspace, &mut indexed, &mut candidates, deadline)?;
+    let records_read = Mutex::new(Shared::default());
+    let workspace_files = super::paths::walk(
+        &input.workspace,
+        super::discovery::ENTRY_LIMIT,
+        deadline,
+        0,
+        super::discovery::ENTRY_LIMIT,
+        &[],
+        &records_read,
+    )?;
+    admit(workspace_files, &mut indexed, &mut candidates);
+    steps.next(3, Stage::BoxSystemIndex);
+    // What the run cannot start without: the executables with their loaders, and the runtime
+    // folders. A system folder is never partly granted over one of these.
+    let required: Vec<PathBuf> = images
+        .iter()
+        .chain(&runtime_roots)
+        .map(|p| canonical(p))
+        .collect::<Result<_>>()?;
     let mut list_roots = vec![input.workspace.clone()];
-    let mut discovery: Vec<_> = system_roots
+    let roots = system_roots
         .iter()
         .chain(&runtime_roots)
         .chain(&input.read_only_roots)
@@ -177,17 +251,15 @@ pub(super) fn argv_with_system(
         .collect::<Result<BTreeSet<_>>>()?
         .into_iter()
         .collect();
-    discovery.sort_by_key(|p| (p.components().count(), p.clone()));
-    let mut discovered: Vec<PathBuf> = Vec::new();
-    for root in discovery {
-        if root.starts_with(&input.workspace) || discovered.iter().any(|p| root.starts_with(p)) {
-            continue;
-        }
-        index(&root, &mut indexed, &mut candidates, deadline)?;
-        list_roots.push(root.clone());
-        mounts.push(root.clone());
-        discovered.push(root);
+    let walks = super::discovery::walks(roots, &input.workspace, &system_roots);
+    for found in super::discovery::collect(&walks, &required, &records_read, deadline)? {
+        admit(found, &mut indexed, &mut candidates);
     }
+    for walk in walks {
+        list_roots.push(walk.root.clone());
+        mounts.push(walk.root);
+    }
+    steps.next(4, Stage::BoxMappings);
     let mut files: Vec<_> = fixed_files
         .iter()
         .map(PathBuf::from)
@@ -207,12 +279,15 @@ pub(super) fn argv_with_system(
     }
     for path in files {
         let metadata = fs::metadata(&path).map_err(|_| "Ambiguous Linux runtime read target.")?;
-        if metadata.nlink() != 1 {
+        if !super::system_links::grantable(&path, metadata.nlink()) {
             return Err("Ambiguous Linux runtime read target.");
         }
-        indexed.insert(path.clone(), (metadata.dev(), metadata.ino()));
+        indexed.push((path.clone(), (metadata.dev(), metadata.ino())));
         mounts.push(path);
     }
+    // Each walk lists its files in path order, so one build of the map compares
+    // neighbors only. For a path found twice the later identity counts.
+    let indexed: BTreeMap<_, _> = indexed.into_iter().collect();
     for path in &input.output_roots {
         use std::os::unix::fs::DirBuilderExt;
         if !path.exists() {
@@ -225,6 +300,8 @@ pub(super) fn argv_with_system(
     let write_roots: Vec<_> = std::iter::once(input.private_root.clone())
         .chain(input.output_roots.iter().cloned())
         .collect();
+    // What the workspace bind buries is not bound, so it names no alias either.
+    mounts.retain(|path| !path.starts_with(&input.workspace));
     // In process and typed: the system index can hold hundreds of thousands
     // of paths, and a JSON round trip of it would spend the launch deadline.
     let spelled = spelled_aliases(
@@ -233,15 +310,21 @@ pub(super) fn argv_with_system(
         &write_roots,
         &mounts,
     )?;
+    PHASE.store(5, Ordering::Relaxed);
+    let mut module_roots = super::discovery::module_roots(&runtime_roots, &system_roots);
+    module_roots.extend(super::discovery::borrowed_packages(&input.read_only_roots));
     let mut records = guard_command::restricted_pytest::mapping_evidence(
         images.clone(),
         indexed.keys().cloned().collect(),
-        runtime_roots.clone(),
+        module_roots,
         input.workspace.clone(),
         candidates,
         deadline,
     )
     .map_err(|_| "Linux runtime evidence could not be admitted.")?;
+    steps.next(6, Stage::BoxPlan);
+    let sizes = records.as_array().into_iter().flatten();
+    facts::mapped(sizes.filter_map(|record| record["identity"][2].as_u64()));
     for record in records
         .as_array_mut()
         .ok_or("Invalid executable mapping evidence.")?
@@ -280,10 +363,33 @@ pub(super) fn argv_with_system(
             Ok(json!([p, m.dev(), m.ino()]))
         })
         .collect::<Result<Vec<_>>>()?;
+    let shared = records_read
+        .into_inner()
+        .map_err(|_| "Linux workspace could not be indexed safely.")?;
+    // One rule for a folder that only root can change stands for one rule for each file in it.
+    // A mapped image keeps its own record, because the box replaces it with a sealed copy.
+    let folders: BTreeMap<_, _> = shared
+        .folders
+        .into_iter()
+        .map(|(path, device, inode)| (path, (device, inode)))
+        .collect();
+    let mapped = records
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|record| record["path"].as_str().map(PathBuf::from))
+        .collect();
+    let indexed = remaining(indexed, &folders, &mapped);
+    // The package files read under a second name, for the box to admit.
+    let linked: Vec<_> = indexed
+        .iter()
+        .filter(|(path, (device, inode))| shared.packages.verified(path, *device, *inode))
+        .map(|(path, _)| path)
+        .collect();
     let payload = json!({"schema":"guard-linux-readonly-plan.v2","mapping_records":records,"command":input.command,
-        "read_roots":[],"read_files":indexed.keys().collect::<Vec<_>>(),"list_roots":list_roots,"write_roots":write_roots,
+        "read_roots":folders.iter().map(|(p,(d,i))|json!([p,d,i])).collect::<Vec<_>>(),"read_files":indexed.keys().collect::<Vec<_>>(),"list_roots":list_roots,"write_roots":write_roots,
         "executables":images,"read_identities":indexed.iter().map(|(p,(d,i))|json!([p,d,i])).collect::<Vec<_>>(),
-        "write_identities":writes,"device_files":["/dev/null","/dev/random","/dev/urandom"]});
+        "write_identities":writes,"linked_files":linked,"device_files":["/dev/null","/dev/random","/dev/urandom"]});
     let raw =
         serde_json::to_vec(&payload).map_err(|_| "Linux execution plan could not be encoded.")?;
     let _validated = super::plan::parse(payload)?;
@@ -301,6 +407,7 @@ pub(super) fn argv_with_system(
         .open(&snapshot)
         .map_err(|_| "Linux execution snapshot could not be created.")?;
     super::index_snapshot::write_bytes(&mut file, &raw, deadline)?;
+    PHASE.store(7, Ordering::Relaxed);
     let result = super::argv::compose(
         &input.backend_executable,
         &input.workspace,
@@ -323,7 +430,7 @@ pub(super) fn argv_with_system(
 /// sandbox. The sandbox binds an approved program at its resolved path, so a
 /// test that starts `/bin/sh` would otherwise find no such file even though
 /// the plan approved it. The spelled path gets the same sealed image; no new
-/// program becomes reachable.
+/// program becomes reachable. Links between the two are covered the same way.
 pub(super) fn spelled_aliases(
     allowed: &[PathBuf],
     workspace: &Path,
@@ -332,7 +439,7 @@ pub(super) fn spelled_aliases(
 ) -> Result<BTreeMap<PathBuf, PathBuf>> {
     use std::path::Component;
     let mut spelled = BTreeMap::new();
-    for path in allowed {
+    for path in allowed.iter().flat_map(|p| super::approved_images::hops(p)) {
         let plain = path.is_absolute()
             && path
                 .components()
@@ -344,10 +451,27 @@ pub(super) fn spelled_aliases(
         {
             continue;
         }
-        let image = canonical(path)?;
-        if image != *path {
-            spelled.insert(path.clone(), image);
+        // `..` behind a linked folder can name nothing; that hop needs no bind.
+        let Ok(image) = canonical(&path) else {
+            continue;
+        };
+        if image != path {
+            spelled.insert(path, image);
         }
     }
     Ok(spelled)
+}
+
+#[cfg(test)]
+mod phase_tests {
+    use super::*;
+
+    #[test]
+    fn a_spent_budget_names_the_step_it_was_in_and_never_a_path() {
+        assert_eq!(code_for(3), "native_budget_spent_after_workspace_index");
+        assert_eq!(code_for(99), "native_budget_spent_after_plan_write");
+        for code in PHASES {
+            assert!(code.len() <= 60 && code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
+        }
+    }
 }

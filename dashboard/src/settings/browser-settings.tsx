@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type ChangeEvent } from "react";
 import { HiMiniChevronRight, HiMiniCommandLine, HiMiniGlobeAlt } from "react-icons/hi2";
 
 import { BrowserProtectionApiError, fetchBrowserDrivers, type BrowserDriverRow } from "../browser-area/browser-area-api";
@@ -6,7 +6,7 @@ import { BROWSER_AREA_HREF, browserErrorMessage } from "../browser-area/browser-
 import { ACTION, IconTile } from "../browser-area/browser-area-rows";
 import { followExtensionsLink } from "../integrations/integrations-route";
 import { ProviderListPanel } from "../integrations/integrations-workspace";
-import { SettingsFormSection } from "./settings-row-primitives";
+import { SettingsFormSection, SettingsToggleRow } from "./settings-row-primitives";
 
 /** One installed driver profile. The ids and digests sit behind a disclosure so the row stays plain. */
 export function BrowserDriversView(props: { drivers: BrowserDriverRow[] }) {
@@ -95,11 +95,120 @@ export function BrowserSettingsLink() {
   );
 }
 
+/** The limit Guard uses when nobody set one. */
+export const DEFAULT_BROWSER_ASK_CAP = 5;
+
+export type BrowserAskLimit = {
+  /** The person's own limit, or undefined while the default applies. */
+  value: number | undefined;
+  locked: boolean;
+  onChange: (event: ChangeEvent<HTMLInputElement>) => void;
+};
+
+/** How many different browser approvals one agent session may ask for in ten minutes before Guard pauses it. */
+export function BrowserAskLimitField(props: BrowserAskLimit) {
+  const hint = useId();
+  return (
+    <label className="block py-3">
+      <span className="text-sm font-medium text-brand-dark">Approvals per session in ten minutes</span>
+      <input
+        type="number"
+        min={1}
+        max={100}
+        value={props.value ?? DEFAULT_BROWSER_ASK_CAP}
+        disabled={props.locked}
+        aria-describedby={hint}
+        onChange={props.onChange}
+        className="mt-2 block min-h-11 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60 sm:max-w-40"
+      />
+      <span id={hint} className="mt-2 block text-sm text-brand-dark/70">
+        {props.locked ? "Your organization sets this limit." : `From 1 to 100. Guard uses ${DEFAULT_BROWSER_ASK_CAP} unless you change it.`}
+      </span>
+    </label>
+  );
+}
+
+const BROWSER_RULES = [
+  {
+    key: "browser_own_browser_allowed",
+    byDefault: true,
+    label: "Let agents use your own browser",
+    description: "Off keeps agents to browsers that hold none of your sign-ins.",
+  },
+  {
+    key: "browser_high_stakes_always_ask",
+    byDefault: false,
+    label: "Ask every time for high-stakes steps",
+    description: "Paying, sending and deleting ask each time, even where you chose Always allow.",
+  },
+  {
+    key: "browser_site_bound_passwords",
+    byDefault: false,
+    label: "Only type saved passwords",
+    description: "Guard refuses a password an agent types itself. One saved for the site still works.",
+  },
+  {
+    key: "browser_relay_required",
+    byDefault: false,
+    label: "Require protocol protection for your own browser",
+    description: "Guard refuses your own browser unless it can watch the connection to it.",
+  },
+  {
+    key: "browser_pinned_drivers_only",
+    byDefault: false,
+    label: "Only exact driver versions",
+    description: "Guard refuses a browser driver whose setup does not name one exact version.",
+  },
+] as const;
+
+export type BrowserRuleKey = (typeof BROWSER_RULES)[number]["key"];
+
+export type BrowserRules = {
+  /** The saved choices. A key is absent while its default applies. */
+  values: Partial<Record<BrowserRuleKey, boolean>>;
+  locked: (key: BrowserRuleKey) => boolean;
+  onChange: (key: BrowserRuleKey, value: boolean) => void;
+};
+
+/** One switch per stricter browser rule. A rule the organization locked says so and cannot be changed. */
+export function BrowserRulesFields(props: BrowserRules) {
+  return (
+    <>
+      {BROWSER_RULES.map((rule) => {
+        const locked = props.locked(rule.key);
+        return (
+          <SettingsToggleRow
+            key={rule.key}
+            label={rule.label}
+            description={locked ? `${rule.description} Your organization sets this.` : rule.description}
+            checked={props.values[rule.key] ?? rule.byDefault}
+            disabled={locked}
+            onChange={(value) => props.onChange(rule.key, value)}
+          />
+        );
+      })}
+    </>
+  );
+}
+
 /** Settings > Browser: the setup behind browser protection. Providers add checks; driver profiles say which tools Guard knows. */
-export function BrowserSettings() {
+export function BrowserSettings(props: { askLimit?: BrowserAskLimit; rules?: BrowserRules }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col space-y-6">
       <BrowserSettingsLink />
+      {props.askLimit === undefined ? null : (
+        <SettingsFormSection
+          title="Too many asks"
+          description="When one agent session asks for more browser approvals than this, Guard pauses it and asks you once what to do."
+        >
+          <BrowserAskLimitField {...props.askLimit} />
+        </SettingsFormSection>
+      )}
+      {props.rules === undefined ? null : (
+        <SettingsFormSection title="Browser rules" description="Limits that hold for every agent on this computer.">
+          <BrowserRulesFields {...props.rules} />
+        </SettingsFormSection>
+      )}
       <SettingsFormSection
         title="Security providers"
         description="Connect a security provider to add its checks to browser actions. Guard sends a provider only the facts its page lists."

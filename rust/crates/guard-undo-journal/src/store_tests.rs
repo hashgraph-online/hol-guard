@@ -39,6 +39,33 @@ fn a_call_that_kept_nothing_leaves_nothing() {
 }
 
 #[test]
+fn inaccessible_published_call_reports_cleanup_failure() {
+    // A privileged runner can still access an unsearchable directory.
+    if nix::unistd::geteuid().as_raw() == 0 {
+        return;
+    }
+    for commit in [true, false] {
+        let home = tempfile::tempdir().unwrap();
+        let journal = Journal::open(home.path()).unwrap();
+        let mut writer = journal
+            .begin("session-a", home.path(), Origin::Run)
+            .unwrap();
+        writer.publish().unwrap();
+        let session = journal
+            .sessions_dir()
+            .join(Journal::session_digest("session-a"));
+        fs::set_permissions(&session, fs::Permissions::from_mode(0o600)).unwrap();
+        let failed = if commit {
+            writer.commit().is_err()
+        } else {
+            writer.discard().is_err()
+        };
+        fs::set_permissions(&session, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(failed, "commit={commit}");
+    }
+}
+
+#[test]
 fn an_unfinished_call_is_never_listed() {
     let home = tempfile::tempdir().unwrap();
     let journal = Journal::open(home.path()).unwrap();
@@ -108,4 +135,97 @@ fn a_record_read_through_another_path_restores_to_the_named_root() {
         sessions[0].calls[0].root,
         crate::record::encode(root.as_os_str().as_encoded_bytes())
     );
+}
+
+#[test]
+fn interrupted_retirement_is_hidden_and_the_next_sweep_finishes_it() {
+    use crate::retention::{expire_at, Retention};
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let digest = Journal::session_digest("session");
+    let mut writer = journal.begin("session", root.path(), Origin::Run).unwrap();
+    writer.set_group("expiring");
+    writer.keep(b"old.txt", Prior::Absent);
+    let old = writer.commit().unwrap().unwrap();
+    let mut member = journal.begin("session", root.path(), Origin::Run).unwrap();
+    member.set_group("expiring");
+    member.keep(b"other-old.txt", Prior::Absent);
+    let member_id = member.commit().unwrap().unwrap();
+    let mut kept = journal.begin("session", root.path(), Origin::Run).unwrap();
+    kept.set_group("kept");
+    kept.keep(b"kept.txt", Prior::Absent);
+    let kept_id = kept.commit().unwrap().unwrap();
+    let public = journal.sessions_dir().join(&digest).join(&old);
+    let sweep = journal.try_sweep().unwrap().unwrap();
+    journal.expire_group(&sweep, "expiring").unwrap();
+    let retired = super::mark_retired(&public).unwrap();
+    assert!(!public.exists());
+    fs::File::open(public.parent().unwrap())
+        .unwrap()
+        .sync_all()
+        .unwrap();
+    // Simulate interruption after deleting record.json, before the retired
+    // directory is removed. The surviving group member remains unpublished
+    // to readers; unrelated strict restore can still inventory its session.
+    fs::remove_file(retired.join("record.json")).unwrap();
+    drop(sweep);
+    assert!(journal.find_call_for_restore(&old).unwrap().is_none());
+    assert!(journal.find_call_for_restore(&member_id).unwrap().is_none());
+    assert_eq!(journal.calls_for_restore(&digest).unwrap()[0].call, kept_id);
+    assert_eq!(journal.calls_for_restore(&digest).unwrap().len(), 1);
+    let expired = expire_at(&journal, Retention::default(), crate::store::now_secs()).unwrap();
+    assert_eq!(expired.calls, 1);
+    assert!(!retired.exists());
+    assert!(!journal
+        .sessions_dir()
+        .join(&digest)
+        .join(member_id)
+        .exists());
+    assert!(journal.expired_groups().unwrap().is_empty());
+    assert_eq!(journal.calls_for_restore(&digest).unwrap()[0].call, kept_id);
+}
+
+#[test]
+fn a_sweep_cleans_only_explicit_retirements_not_unknown_published_records() {
+    use crate::retention::{expire_at, Retention};
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let digest = Journal::session_digest("session");
+    let mut writer = journal.begin("session", root.path(), Origin::Run).unwrap();
+    writer.keep(b"unknown.txt", Prior::Absent);
+    let unknown = writer.commit().unwrap().unwrap();
+    let public = journal.sessions_dir().join(&digest).join(unknown);
+    fs::remove_file(public.join("record.json")).unwrap();
+    let retired = journal
+        .sessions_dir()
+        .join(&digest)
+        .join(".retired-00000000000000000001-0a0b0c0d");
+    fs::create_dir_all(retired.join("blobs")).unwrap();
+    fs::write(retired.join("blobs/0"), b"retired").unwrap();
+    expire_at(&journal, Retention::default(), crate::store::now_secs()).unwrap();
+    assert!(!retired.exists());
+    assert!(public.exists());
+    assert!(journal.calls_for_restore(&digest).is_err());
+}
+
+#[test]
+fn a_retirement_name_collision_preserves_the_published_record() {
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let digest = Journal::session_digest("session");
+    let mut writer = journal.begin("session", root.path(), Origin::Run).unwrap();
+    writer.keep(b"kept.txt", Prior::Absent);
+    let call = writer.commit().unwrap().unwrap();
+    let session = journal.sessions_dir().join(&digest);
+    let retired = session.join(format!(".retired-{call}"));
+    fs::create_dir_all(&retired).unwrap();
+    fs::write(retired.join("sentinel"), b"already here").unwrap();
+    let sweep = journal.try_sweep().unwrap().unwrap();
+    assert!(journal.remove_call(&digest, &call).is_err());
+    drop(sweep);
+    assert!(journal.find_call_for_restore(&call).unwrap().is_some());
+    assert_eq!(fs::read(retired.join("sentinel")).unwrap(), b"already here");
 }

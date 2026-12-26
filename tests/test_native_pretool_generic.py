@@ -15,13 +15,14 @@ import pytest
 from codex_plugin_scanner.guard.cli import commands_hook, commands_hook_native_authority
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from codex_plugin_scanner.guard.hook_review.hook_fail_closed import render_pre_tool, render_pre_tool_review
+from codex_plugin_scanner.guard.hook_review.hook_fail_closed import render_pre_tool_review
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_edge import _decode_edge, review_evidence_parts
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.guard_signed_approval_fixtures import short_signed_link
 from tests.native_pretool_edge_fixtures import _edge, _sync_receipt
 from tests.native_review_evidence_support import with_review_evidence
+from tests.python_oracles.native_pre_tool_render import render_pre_tool
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 
@@ -312,6 +313,8 @@ def test_supported_cli_pretool_worker_exception_is_fail_safe(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    deadlines: list[object] = []
+
     class BrokenWorker:
         def __init__(self, *, store: object, **_kwargs: object) -> None:
             del store
@@ -320,13 +323,16 @@ def test_supported_cli_pretool_worker_exception_is_fail_safe(
         def review_http_payload(self, **_kwargs: object) -> dict[str, object]:
             raise RuntimeError("worker fixture failure")
 
-        def _apply_structured_unavailable_overlay(
-            self, response: dict[str, object], **_kwargs: object
-        ) -> dict[str, object]:
-            return response
+    def probe(**kwargs: object) -> dict[str, object]:
+        deadlines.append(kwargs["deadline"])
+        return {}
 
+    monkeypatch.setattr(commands_hook_native_authority, "structured_outage_overlay", probe)
     monkeypatch.setattr(commands_hook_native_authority, "HookWorker", BrokenWorker)
+    monkeypatch.setattr(commands_hook_native_authority, "native_hook_direct", lambda **_kwargs: None)
     response = commands_hook_native_authority.try_native_hook_authority(
+        deadline=0.0,
+        event_name="PreToolUse",
         payload={"hook_event_name": "PreToolUse", "tool_input": {"url": "https://example.test"}},
         harness="codex",
         home_dir=tmp_path / "home",
@@ -334,6 +340,7 @@ def test_supported_cli_pretool_worker_exception_is_fail_safe(
         workspace=tmp_path / "workspace",
         store=GuardStore(tmp_path / "guard-home"),
     )
+    assert deadlines == [0.0]
     assert isinstance(response, dict)
     assert response["reason_code"] == "native_hook_worker_exception"
     assert response["policy_action"] == "block"

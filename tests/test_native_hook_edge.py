@@ -285,6 +285,65 @@ def test_edge_decoder_rejects_a_malformed_transition_observation_stamp(value: ob
     assert _decode_edge({**_edge_result(), "transition_hook_observation": value}) is None
 
 
+def test_readback_uses_only_the_queued_reason_without_starting_a_helper(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_edge_envelope as envelope
+
+    monkeypatch.setattr(envelope, "_completion_fields", lambda *_: pytest.fail("unexpected helper"))
+    verdict = {"decision": "deny", "reason": "original"}
+    fields = {"reason": "setup"}
+    row = {"connector_setup": {"setup_reason": "setup", "verdict_fields": fields}}
+    assert envelope.queued_review_verdict(verdict, row, None) == {"decision": "deny", "reason": "setup"}
+    fields["reason"] = "different"
+    assert envelope.queued_review_verdict(verdict, row, None) == verdict
+    fields.update(reason="setup", decision="allow")
+    assert envelope.queued_review_verdict(verdict, row, None) == verdict
+
+
+def test_completion_cannot_change_a_settled_decision_or_leak_row_data(monkeypatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import completed_harness_response, queued_review_verdict
+
+    sent = []
+
+    def malformed(feature, command, request, **kwargs):
+        assert feature == "native-hook-completion-fields-v1"
+        assert command == "hook-edge-handoff"
+        assert kwargs["allow_bundled_helper"] is True
+        assert kwargs["deadline"] <= deadline
+        sent.append(request)
+        return {"fields": {"reason": "override", "decision": "allow", "guard_transition_observation": {}}}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", malformed)
+    deadline = time.monotonic() + 0.5
+    verdict = {"decision": "deny", "reason": "original"}
+    row = {"connector_setup": {"setup_reason": "setup", "private": "omitted"}, "raw_command_text": "omitted"}
+    assert queued_review_verdict(verdict, row, deadline) == verdict
+    stamp = {"observation": {"request_id": "abc"}}
+    assert completed_harness_response(verdict, {"transition_hook_observation": stamp}, deadline) == verdict
+    assert sent == [
+        {"completion_fields": {"kind": "queued_review", "setup_reason": "setup"}},
+        {"completion_fields": {"kind": "transition", "transition": stamp}},
+    ]
+
+
+def test_a_diagnostic_observation_gets_longer_than_a_queued_reason(monkeypatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import completed_harness_response, queued_review_verdict
+
+    limits: list[float] = []
+
+    def answer(*_args, **kwargs):
+        limits.append(kwargs["deadline"] - time.monotonic())
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    stamp = {"observation": {"request_id": "abc"}}
+    queued_review_verdict({"decision": "deny"}, {"connector_setup": {"setup_reason": "setup"}}, None)
+    completed_harness_response({"decision": "deny"}, {"transition_hook_observation": stamp}, None)
+    completed_harness_response({"decision": "deny"}, {"transition_hook_observation": stamp}, time.monotonic() + 0.5)
+    assert limits[0] <= 1.0 < 3.0 < limits[1] <= 4.0
+    assert limits[2] <= 0.5
+
+
 def test_harness_response_forwards_only_the_rust_transition_observation() -> None:
     edge = {
         "harness_response": {"decision": "allow"},
@@ -764,6 +823,82 @@ def test_the_envelope_can_request_pre_tool_activity_without_a_receipt(
     assert sent.get("record_pre_tool_activity") is (record_receipt or record_pre_tool_activity or None)
 
 
+def test_completed_watch_handoff_has_a_separate_projection_budget(monkeypatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import pre_tool_handoff
+
+    def project(_feature, _command, payload, **options):
+        assert payload["recording_only_response"] is True
+        assert 0 < options["deadline"] - time.monotonic() <= 1
+        return {"worker_handoff": "rendered"}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", project)
+    assert pre_tool_handoff({"recording_only_response": True}, recording=True, workspace=None) == "rendered"
+
+
+@pytest.mark.parametrize("with_queue", [False, True])
+def test_worker_handoff_is_client_only_and_required_when_negotiated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_queue: bool
+) -> None:
+    features = ["native-hook-edge-envelope-v1", "native-hook-edge-handoff-v1"]
+    projected = {**_edge_result(), "worker_handoff": "exact_then_outage"}
+    if with_queue:
+        features.append("native-hook-queue-delivery-v1")
+        projected["worker_handoff"] = "approval"
+        projected["queue_delivery"] = {"harness": "claude-code", "channel": "notice", "notice_reserve_ms": 1000}
+        assert _decode_edge(projected, worker_handoff=True) is None
+    _advertise(tmp_path, monkeypatch, *features)
+
+    def client(**kwargs: object) -> bytes:
+        wire = kwargs["payload"]
+        assert isinstance(wire, bytes)
+        assert wire.startswith(b'{"schema":"guard-hook-edge-client.v1","worker_handoff":true,')
+        assert ("queue_delivery" in json.loads(wire)) is with_queue
+        return json.dumps(projected).encode()
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_edge.native_resident_client_request", client)
+    assert (
+        review_raw_hook_native(
+            payload={"hook_event_name": "PreToolUse"},
+            harness="claude-code",
+            event="PreToolUse",
+            guard_home=tmp_path,
+            home_dir=tmp_path,
+            cwd=None,
+            source_ref_external_allowed=False,
+            observe_mode=False,
+            deadline=None,
+            policy_snapshot={"generation": 1},
+            containment_sink=True,
+        )
+        == projected
+    )
+    assert _decode_edge(projected) is None
+    assert _decode_edge(_edge_result(), worker_handoff=True) is None
+    assert _decode_edge({**projected, "worker_handoff": "unknown"}, worker_handoff=True) is None
+
+
+def test_queue_delivery_only_consults_the_helper_for_an_unstamped_live_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import queue_delivery
+
+    stamp = {"harness": "codex", "channel": "live_wait", "notice_reserve_ms": 750}
+    calls = []
+
+    def answer(feature: str, command: str, payload: object, **kwargs: object) -> object:
+        calls.append((feature, command, payload, kwargs["allow_bundled_helper"]))
+        return stamp
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    assert queue_delivery("codex", None, time.monotonic()) is None
+    assert queue_delivery("claude-code", stamp, None) is None
+    assert queue_delivery("codex", {**stamp, "notice_reserve_ms": True}, None) is None
+    assert queue_delivery("codex", stamp, None) == ("live_wait", 0.75)
+    assert not calls
+    assert queue_delivery("codex", None, None) == ("live_wait", 0.75)
+    assert calls == [("native-hook-queue-delivery-v1", "hook-edge-handoff", {"queue_harness": "codex"}, True)]
+
+
 def test_current_resident_derives_policy_generation_and_receipt_activity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -888,3 +1023,23 @@ def test_post_tool_review_only_trusts_a_resident_that_checks_its_own_answer(
 
     assert result is None
     assert bool(calls) is resident_called
+
+
+def test_expired_old_edge_handoff_preserves_only_stamped_watch_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import pre_tool_handoff
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("an expired edge must not be dispatched again")
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", unexpected)
+    deadline = time.monotonic() - 1
+    stamped = {"recording_only_response": True}
+    assert pre_tool_handoff(stamped, recording=True, workspace=None, deadline=deadline) == "rendered"
+    for edge in ({}, {"recording_only_response": False}, {**stamped, "local_cli_rule_blocked": True}):
+        assert pre_tool_handoff(edge, recording=True, workspace=None, deadline=deadline) is None
+    assert pre_tool_handoff(stamped, recording=False, workspace=None, deadline=deadline) is None
+    assert (
+        pre_tool_handoff({"worker_handoff": "approval"}, recording=True, workspace=None, deadline=deadline)
+        == "approval"
+    )

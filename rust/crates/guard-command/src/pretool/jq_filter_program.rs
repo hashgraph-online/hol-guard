@@ -4,7 +4,7 @@
 //! `if ... end` blocks, and the plain values — strings, numbers, JSON
 //! keywords, empty arrays and objects — every part of the grammar reads.
 
-use super::string_end;
+use super::{pipeline, split_marker, string_end};
 #[path = "jq_filter_definitions.rs"]
 mod definitions;
 use definitions::inline_definitions;
@@ -314,6 +314,18 @@ pub(super) fn closing(bytes: &[u8], open: usize) -> Option<usize> {
         index += 1;
     }
     None
+}
+
+/// A slice whose ends are filters, as in `.[($n - 1):$n]` or `$rows[1:$n]`.
+/// Each end is left out or is an admitted filter over the value already
+/// read, so the slice selects from that value the way `.[1:2]` does.
+pub(super) fn computed_slice(inner: &str) -> bool {
+    let Some(ends) = split_marker(inner, b":") else {
+        return false;
+    };
+    ends.len() == 2
+        && ends.iter().any(|end| !end.is_empty())
+        && ends.iter().all(|end| end.is_empty() || pipeline(end))
 }
 
 /// The largest literal bound `range` may count to or from.

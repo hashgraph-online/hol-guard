@@ -1,13 +1,19 @@
 from __future__ import annotations
 
+import sqlite3
 import time
+from contextlib import closing
+from pathlib import Path
 
 import pytest
 
 from tests.native_gate_retry import (
     DAEMON_BUDGET_SECONDS,
+    DAEMON_REVIEWED_REASONS,
     EXTENSION_TIMEOUT_REASON,
     GIT_CONTEXT_REASONS,
+    HINTED_DAEMON_BUDGET_SECONDS,
+    PROBE_DAEMON_REVIEWED_REASONS,
     REVIEW_DEADLINE_REASON,
     UNAVAILABLE_REASON,
     NativeUnavailableRetryWarning,
@@ -55,27 +61,53 @@ def test_a_git_context_hold_is_retried_once(reason: str) -> None:
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize("reason", sorted(GIT_CONTEXT_REASONS))
-def test_a_git_context_hold_is_retried_at_the_daemon_budget(reason: str) -> None:
-    # The live hook hands this hold to the daemon with the bridge's longer budget, so
-    # retrying it at the hook budget a loaded runner just missed would fail it again.
+@pytest.mark.parametrize(
+    ("case_id", "budget"),
+    [
+        ("case", DAEMON_BUDGET_SECONDS),
+        ("case@cursor", DAEMON_BUDGET_SECONDS),
+        ("case@zcode#on", DAEMON_BUDGET_SECONDS),
+        ("case@omp", HINTED_DAEMON_BUDGET_SECONDS),
+        ("case@codex#on", HINTED_DAEMON_BUDGET_SECONDS),
+    ],
+)
+@pytest.mark.parametrize("reason", sorted(DAEMON_REVIEWED_REASONS))
+def test_a_hold_the_daemon_reviews_is_retried_at_its_budget(reason: str, case_id: str, budget: float) -> None:
+    # The live hook hands this hold to the daemon with a longer budget, so retrying it at the
+    # hook budget a loaded runner just missed would fail it again. A budget longer than the
+    # daemon gives that agent would pass a call the live hook still holds.
     deadlines: list[float | None] = []
     review, _ = _scripted({"decision": "deny", "reason_code": reason}, _ALLOW, deadlines=deadlines)
     started = time.monotonic()
     with pytest.warns(NativeUnavailableRetryWarning):
-        review_with_unavailable_retry("case", review)
+        review_with_unavailable_retry(case_id, review)
     first, retry = deadlines
     assert first is None
     assert retry is not None
-    assert retry - started >= DAEMON_BUDGET_SECONDS - 0.5
+    assert budget <= retry - started < budget + 0.5
 
 
-def test_a_missed_budget_is_retried_at_the_hook_budget() -> None:
+@pytest.mark.parametrize("missed", [_UNAVAILABLE, _DEADLINE])
+def test_a_missed_budget_is_retried_at_the_hook_budget(missed: dict[str, object]) -> None:
     deadlines: list[float | None] = []
-    review, _ = _scripted(_UNAVAILABLE, _ALLOW, deadlines=deadlines)
+    review, _ = _scripted(missed, _ALLOW, deadlines=deadlines)
     with pytest.warns(NativeUnavailableRetryWarning):
         review_with_unavailable_retry("case", review)
     assert deadlines == [None, None]
+
+
+@pytest.mark.parametrize("missed", [_UNAVAILABLE, _DEADLINE])
+def test_a_route_probe_that_missed_its_budget_is_retried_at_the_daemon_budget(missed: dict[str, object]) -> None:
+    # The live bridge hands Cursor's probe to the daemon whenever the resident did not answer it.
+    deadlines: list[float | None] = []
+    review, _ = _scripted(missed, _ALLOW, deadlines=deadlines)
+    started = time.monotonic()
+    with pytest.warns(NativeUnavailableRetryWarning):
+        review_with_unavailable_retry("case@cursor", review, daemon_reviewed=PROBE_DAEMON_REVIEWED_REASONS)
+    first, retry = deadlines
+    assert first is None
+    assert retry is not None
+    assert DAEMON_BUDGET_SECONDS <= retry - started < DAEMON_BUDGET_SECONDS + 0.5
 
 
 @pytest.mark.parametrize("reason", sorted(GIT_CONTEXT_REASONS))
@@ -176,13 +208,29 @@ def test_on_retry_runs_once_even_when_both_attempts_miss_the_budget() -> None:
 
 
 class _Store:
-    """Just the queue read ``RetryApprovals`` makes, over rows a test scripts."""
+    """The two queue reads ``RetryApprovals`` makes, over rows a test scripts, oldest first."""
 
-    def __init__(self, rows: list[dict[str, object]]) -> None:
+    def __init__(self, path: Path, rows: list[dict[str, object]]) -> None:
         self.rows = rows
+        self.listed: list[int] = []
+        self._path = path
+
+    @property
+    def path(self) -> Path:
+        self._path.unlink(missing_ok=True)
+        with closing(sqlite3.connect(self._path)) as connection, connection:
+            connection.execute(
+                "CREATE TABLE approval_requests (request_id TEXT, dedupe_count INTEGER, last_seen_at TEXT)"
+            )
+            connection.executemany(
+                "INSERT INTO approval_requests VALUES (?, ?, ?)",
+                [(row["request_id"], row["dedupe_count"], f"{at:06d}") for at, row in enumerate(self.rows)],
+            )
+        return self._path
 
     def list_approval_requests(self, status: object = None, limit: int = 0) -> list[dict[str, object]]:
-        return list(self.rows)
+        self.listed.append(limit)
+        return self.rows[::-1][:limit]
 
 
 def _row(request_id: str, dedupe_count: int = 1) -> dict[str, object]:
@@ -196,14 +244,15 @@ def judged_ids(monkeypatch: pytest.MonkeyPatch) -> list[set[str]]:
 
     def fake(store: object, known_ids: set[str]) -> list[dict[str, object]]:
         recorded.append(set(known_ids))
-        return [row for row in store.rows if str(row["request_id"]) not in known_ids]  # type: ignore[attr-defined]
+        listed = store.list_approval_requests(status=None, limit=200)  # type: ignore[attr-defined]
+        return [row for row in listed if str(row["request_id"]) not in known_ids]
 
     monkeypatch.setattr("tests.native_gate_retry.approval_rows", fake)
     return recorded
 
 
-def test_a_case_that_never_retried_judges_every_row_it_added(judged_ids: list[set[str]]) -> None:
-    store = _Store([_row("old")])
+def test_a_case_that_never_retried_judges_every_row_it_added(judged_ids: list[set[str]], tmp_path: Path) -> None:
+    store = _Store(tmp_path / "queue.db", [_row("old")])
     approvals = RetryApprovals(store)
     store.rows.append(_row("added"))
     assert [row["request_id"] for row in approvals.rows()] == ["added"]
@@ -211,8 +260,8 @@ def test_a_case_that_never_retried_judges_every_row_it_added(judged_ids: list[se
     assert approvals.set_aside == 0
 
 
-def test_a_row_the_interrupted_attempt_queued_is_not_judged(judged_ids: list[set[str]]) -> None:
-    store = _Store([_row("old")])
+def test_a_row_the_interrupted_attempt_queued_is_not_judged(judged_ids: list[set[str]], tmp_path: Path) -> None:
+    store = _Store(tmp_path / "queue.db", [_row("old")])
     approvals = RetryApprovals(store)
     # The missed budget queued a review before the hook's clock ran out.
     store.rows.append(_row("interrupted"))
@@ -223,8 +272,8 @@ def test_a_row_the_interrupted_attempt_queued_is_not_judged(judged_ids: list[set
     assert approvals.set_aside == 1
 
 
-def test_a_row_the_retry_deduplicated_onto_is_still_judged(judged_ids: list[set[str]]) -> None:
-    store = _Store([_row("old")])
+def test_a_row_the_retry_deduplicated_onto_is_still_judged(judged_ids: list[set[str]], tmp_path: Path) -> None:
+    store = _Store(tmp_path / "queue.db", [_row("old")])
     approvals = RetryApprovals(store)
     store.rows.append(_row("shared"))
     approvals.mark_retry()
@@ -233,3 +282,25 @@ def test_a_row_the_retry_deduplicated_onto_is_still_judged(judged_ids: list[set[
     assert [row["request_id"] for row in approvals.rows()] == ["shared"]
     assert judged_ids == [{"old"}]
     assert approvals.set_aside == 0
+
+
+def test_a_quiet_case_on_a_long_queue_lists_nothing(judged_ids: list[set[str]], tmp_path: Path) -> None:
+    store = _Store(tmp_path / "queue.db", [_row(f"old-{index}") for index in range(400)])
+    approvals = RetryApprovals(store)
+    assert approvals.rows() == []
+    assert judged_ids == []
+    assert store.listed == []
+
+
+@pytest.mark.parametrize("moved", [0, 150])
+def test_every_added_row_is_judged_however_far_down_the_queue(
+    moved: int, judged_ids: list[set[str]], tmp_path: Path
+) -> None:
+    old = [_row(f"old-{index}") for index in range(400)]
+    store = _Store(tmp_path / "queue.db", list(old))
+    approvals = RetryApprovals(store)
+    # Known rows a later call was counted onto move ahead of the added ones.
+    store.rows = [*old[moved:], _row("first"), _row("second"), *old[:moved]]
+    assert [row["request_id"] for row in approvals.rows()] == ["second", "first"]
+    assert judged_ids == [{str(row["request_id"]) for row in old}]
+    assert store.listed[-1] < 200

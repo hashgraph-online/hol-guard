@@ -7,10 +7,10 @@ from codex_plugin_scanner.guard.mcp_server_client import (
     proxy_cli_args,
     stable_mcp_server_identifier,
 )
-from codex_plugin_scanner.guard.mcp_tool_calls import (
+from codex_plugin_scanner.guard.models import GuardArtifact
+from tests.legacy_mcp_driver.legacy_tool_calls import (
     build_tool_call_artifact,
 )
-from codex_plugin_scanner.guard.models import GuardArtifact
 from tests.mcp_call_projection_support import McpCallProjection, McpCallProjector
 
 

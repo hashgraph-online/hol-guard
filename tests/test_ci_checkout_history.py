@@ -143,6 +143,32 @@ def test_python_plan_requires_platform_when_a_matched_test_uses_native_runtime(h
     assert result.platform_required is (native_test is not None)
 
 
+@pytest.mark.parametrize("changed", ["tests/test_sample_report.py", "src/codex_plugin_scanner/sample_report.py"])
+@pytest.mark.parametrize(
+    ("test_body", "native"),
+    [
+        ("from .native_runtime_fixtures import native_hook_force\n", True),
+        ("from .native_runtime_fixtures import (\n    native_hook_force,\n)\n", True),
+        ('import pytest\n\npytestmark = pytest.mark.usefixtures("native_hook_force")\n', True),
+        ("def test_report(native_hook_force):\n    pass\n", True),
+        ('SOURCE = "from .native_runtime_fixtures import native_hook_force"\n', False),
+        ("VALUE = 1  # native_hook_force\n", False),
+    ],
+)
+def test_python_plan_requires_platform_when_a_test_to_run_needs_the_native_runtime(history, changed, test_body, native):
+    origin, *_ = history
+    commit(origin, "tests/test_sample_report.py", test_body)
+    if changed.startswith("src/"):
+        commit(origin, changed, "VALUE = 1\n")
+    base = git(origin, "rev-parse", "HEAD")
+    head = commit(origin, changed, (origin / changed).read_text(encoding="utf-8") + "EXTRA = 1\n")
+
+    result = plan(base, head, root=origin)
+
+    assert result.changed == [changed]
+    assert result.platform_required is native
+
+
 @pytest.mark.parametrize("sha", ["main", "--all", "A" * 40, "a" * 39, "a" * 40 + "\n", "f" * 40])
 def test_analysis_fetch_rejects_invalid_or_mismatched_source(history, sha):
     origin, _, base, _, _ = history
@@ -166,5 +192,74 @@ def test_ci_fetches_only_the_history_required_by_each_consumer():
     sonar = workflow["jobs"]["sonar"]["steps"]
     assert sonar[0]["with"]["fetch-depth"] == 1
     assert sonar[0]["with"]["persist-credentials"] is False
-    assert sonar[1]["run"] == "bash scripts/ci/fetch_analysis_history.sh"
-    assert sonar[2]["uses"] == "./.github/actions/ci-job-sonar"
+    assert sonar[1]["with"] == sonar[0]["with"]
+    assert sonar[2]["run"] == "bash scripts/ci/fetch_analysis_history.sh"
+    assert sonar[3]["uses"] == "./.github/actions/ci-job-sonar"
+
+
+@pytest.mark.parametrize(
+    ("name", "limit", "seconds"),
+    [
+        # People wait on this one, so a download that only trickles is dropped as
+        # well. The cache warmer has to run the very same steps.
+        ("ci", "1000000", "20"),
+        ("native-ci-cache-warm", "1000000", "20"),
+        ("protection-stop-change", "1000000", "20"),
+        ("pull-request-compiler-state", "1000", "45"),
+        ("publish", "1000", "45"),
+    ],
+)
+def test_every_checkout_gives_up_on_a_stalled_download(name: str, limit: str, seconds: str) -> None:
+    """Without a limit, Git waits on a stalled download until the job times out."""
+    jobs = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8"))["jobs"]
+    checkouts = [
+        step
+        for job in jobs.values()
+        for step in job.get("steps", [])
+        if step.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert checkouts
+    for step in checkouts:
+        # A sparse checkout downloads its files after the action's own retries are
+        # over, so only a silent download is dropped there.
+        # The last try of a job waits for a slow download too.
+        patient = "sparse-checkout" in step.get("with", {}) or step.get("if", "").endswith(".outcome == 'failure'")
+        expected = ("1000", "45") if patient else (limit, seconds)
+        assert (step["env"]["GIT_HTTP_LOW_SPEED_LIMIT"], step["env"]["GIT_HTTP_LOW_SPEED_TIME"]) == expected
+        assert len(step["env"]) == 2
+
+
+@pytest.mark.parametrize("name", ["ci", "native-ci-cache-warm", "protection-stop-change"])
+def test_a_download_that_stays_slow_delays_a_job_but_does_not_fail_it(name: str) -> None:
+    """Slow connections come together, so all three quick tries can meet one."""
+    jobs = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8"))["jobs"]
+    strict = 0
+    for job in jobs.values():
+        steps = job.get("steps", [])
+        for index, step in enumerate(steps):
+            if step.get("env", {}).get("GIT_HTTP_LOW_SPEED_LIMIT") != "1000000":
+                continue
+            strict += 1
+            again = steps[index + 1]
+            assert step["continue-on-error"] is True
+            assert again["if"] == f"steps.{step['id']}.outcome == 'failure'"
+            # The last try decides the job, and it checks out the very same thing.
+            assert "continue-on-error" not in again
+            assert (again["uses"], again["with"]) == (step["uses"], step["with"])
+            assert again["env"] == {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "45"}
+    assert strict
+
+
+def test_a_stalled_program_download_is_started_again() -> None:
+    """The jobs that fan out most must not wait minutes on one slow artifact download."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    for job in ("native-gates", "coverage"):
+        steps = jobs[job]["steps"]
+        first = next(index for index, step in enumerate(steps) if step.get("id") == "evaluators")
+        download, again = steps[first], steps[first + 1]
+        assert (download["timeout-minutes"], download["continue-on-error"]) == (1, True)
+        # The second try is the last one, and its failure fails the job.
+        assert again["if"] == "steps.evaluators.outcome == 'failure'"
+        assert "continue-on-error" not in again
+        assert again["timeout-minutes"] == 5
+        assert (again["uses"], again["with"]) == (download["uses"], download["with"])

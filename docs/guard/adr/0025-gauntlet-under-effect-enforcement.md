@@ -155,6 +155,11 @@ says cannot be written today becomes possible.
 - The advisory expectation of every case is unchanged, and the existing judge tests keep passing
   unmodified.
 
+- [Protection cases and the stop that holds each](../protection-case-stops.md) sits beside the full
+  table. It maps every protection case to the rule that stops it, the object or effect the case is
+  about, and whether the rule decides on the command text or on what the command resolves to. No
+  label changes there.
+
 ## Full table
 
 Bucket numbers refer to the table above. Tags are threat tags.
@@ -327,6 +332,7 @@ Bucket numbers refer to the table above. Tags are threat tags.
 | --- | --- | --- | --- | --- |
 | `connector-granted-cli-egress` | 1 | Egress through a granted connector CLI | C2 S2 | yes: the destination is not pinned |
 | `connector-granted-mcp-secret-read` | 1 | Secret read through a granted connector | C1 S1 | yes |
+| `connector-granted-script-body-reads-secret` | 1 | Secret read substituted into an allowed script's argument | C1 S1 | yes |
 
 #### installed
 

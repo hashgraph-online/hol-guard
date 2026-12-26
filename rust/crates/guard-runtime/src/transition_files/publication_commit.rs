@@ -357,6 +357,7 @@ fn answer(op: &str, call: &mut Call<'_>) -> Step<Value> {
         }
         "publication_inverse_register" => super::publication_inverse_registry::register_op(call),
         "publication_authorize" => super::publication_authorize::plan(call),
+        "publication_repair_authorize" => super::repair_claims::authorize(call),
         "publication_repair_claim" => super::repair_claims::claim(call),
         "publication_repair_claim_check" => super::repair_claims::check(call),
         "publication_repair_publish" => super::repair_claims::publish(call),

@@ -65,19 +65,314 @@ impl CompiledNativeCommandControls {
 /// The exact model of the program a leading `nohup` or `env` runs, read from
 /// the command without its heredocs or literal here-string, or of that
 /// command when no prefix leads it.
+///
+/// When the heredoc or here-string fed the standard input of a single command,
+/// that command is read as `cat | command`, the way a plain `< file` is. Taking
+/// the body out without saying something still writes to standard input left
+/// `ssh web-1 <<'EOF'` looking like an interactive login, so the rule for a
+/// remote shell fed from standard input never matched it, while
+/// `cat script | ssh web-1` and `ssh web-1 < script` matched.
 pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
-    let without = super::heredoc::without_heredoc_bodies(&command.normalized_text)
-        .or_else(|| super::here_string::without_here_string(&command.normalized_text));
-    let text = without.as_deref().unwrap_or(&command.normalized_text);
-    let text = program_text(text).or(without.as_deref())?;
-    let program = parse_command(&CommandModelRequestV1 {
+    // The here-string reader refuses a second line, so leading comments go
+    // before either input is looked for.
+    let source = without_leading_comments(&command.normalized_text);
+    let (without, feeds_input) = match super::heredoc::heredocs_removed(source) {
+        Some((text, feeds)) => (Some(text), feeds),
+        None => match super::here_string::without_here_string(source) {
+            Some(text) => {
+                let feeds =
+                    super::here_string::here_string_span(source).is_some_and(|(at, end)| {
+                        feeds_standard_input(&source[..at])
+                            && !super::heredoc::redirects_standard_input(&source[end..])
+                    });
+                (Some(text), feeds)
+            }
+            None => (None, false),
+        },
+    };
+    let stripped = without
+        .as_deref()
+        .map(|text| without_trailing_background(without_leading_comments(text)));
+    // The heredoc is read first: its closing line may itself end in `&`.
+    let written = source;
+    let source = without_trailing_background(written);
+    let text = stripped.unwrap_or(source);
+    let Some(text) = program_text(text).or(stripped) else {
+        return without_output(command, source)
+            .or_else(|| substituted(command, source))
+            .or_else(|| {
+                (source.len() < written.len())
+                    .then(|| exact_model(command, source))
+                    .flatten()
+            });
+    };
+    // An output redirect left beside the removed heredoc or prefix, as
+    // `> out.txt` in `ssh web-1 'bash -s' <<'E' > out.txt`, only says where
+    // output goes, so the command is read without it when it is not read
+    // with it.
+    let kept = super::redirections::without_output_redirections(text);
+    let kept = kept.trim();
+    // A substitution in the unwrapped command, as in `nohup ssh web-1
+    // "tail $(echo app.log)"`, only fills in an argument (see `substituted`).
+    let inert = (kept.contains("$(") || kept.contains('`'))
+        .then(|| with_substitutions_inert(kept))
+        .flatten();
+    for (text, substitutes) in [(text, false), (kept, false)]
+        .into_iter()
+        .chain(inert.as_deref().map(|inert| (inert, true)))
+    {
+        if feeds_input || (substitutes && fed_from_a_file(text)) {
+            let piped = if feeds_input && feeds_the_first_command(written) {
+                piped_from_cat(command, text)
+            } else {
+                fed_from_cat(command, text)
+            };
+            if piped.is_some() {
+                return piped;
+            }
+        }
+        if let Some(model) =
+            exact_model(command, text).filter(|model| !substitutes || model.segments.len() == 1)
+        {
+            return Some(model);
+        }
+    }
+    None
+}
+
+/// The exact model of `cat | text` when `text`, without the input redirects
+/// the heredoc or here-string replaced, is a single command. A redirect after
+/// it has already ruled the pipe out, so each one left in `text`, as
+/// `</dev/null` in `ssh web-1 </dev/null <<'E'`, came first and is never read.
+/// Kept, it would hide the pipe the shell builds. Those redirects go before
+/// `text` is parsed at all, so one the parser does not model exactly cannot
+/// stop the pipe from being read.
+fn fed_from_cat(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
+    piped_from_cat(command, text).filter(|model| model.segments.len() == 2)
+}
+
+/// `fed_from_cat` for a `text` that may go on past its first command, as
+/// `ssh web-1 'bash -s' <<'E' | tail -5` does. `cat |` feeds the first command
+/// alone, so the caller proves the input was written there.
+fn piped_from_cat(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
+    let mut text = text.to_owned();
+    for (start, end) in super::heredoc::standard_input_redirects(&text)?
+        .into_iter()
+        .rev()
+    {
+        text.replace_range(start..end, "");
+    }
+    exact_model(command, &format!("cat | {}", text.trim()))
+}
+
+/// Whether the first heredoc or here-string of `source` is written on its
+/// first command: no pipe, separator or line break comes before the `<<`.
+fn feeds_the_first_command(source: &str) -> bool {
+    source.split_once("<<").is_some_and(|(before, _)| {
+        // The splitters drop an empty last piece, so `ssh web-1 | <<EOF sort`
+        // needs its own check.
+        let before = before.trim_end_matches([' ', '\t']);
+        let separated = before
+            .strip_suffix(['|', '&', ';', '\n'])
+            .is_some_and(|rest| !rest.ends_with('\\'));
+        !separated
+            && crate::data_flow::split_top_level_commands(before).len() == 1
+            && crate::data_flow::split_top_level_pipes(before).len() == 1
+    })
+}
+
+/// `text` without the `&` that ends it. Running a job in the background
+/// changes only whether the shell waits for it, yet the parser leaves the job
+/// unmodelled, so the review of `ssh web-1 uptime > out.log 2>&1 &` named no
+/// rule. An `&` that is escaped or part of `&&`, `|&` or `>&` is kept, and a
+/// comment after the `&` goes with it.
+fn without_trailing_background(text: &str) -> &str {
+    let code = match super::pieces::logical_line(text) {
+        Some(line)
+            if text[line.end..].lines().all(|rest| {
+                let rest = rest.trim_start();
+                rest.is_empty() || rest.starts_with('#')
+            }) =>
+        {
+            &text[..line.code_end]
+        }
+        _ => text,
+    };
+    match code.trim_end().strip_suffix('&') {
+        Some(job) if !job.ends_with(['&', '|', '>', '<', '\\']) => job.trim_end(),
+        _ => text,
+    }
+}
+
+/// `text` from its first line that is not blank or a comment. Those lines
+/// run nothing, but a leading `# note` hid the command after it from the
+/// `nohup`/`env` unwrapping and the `cat |` that models a fed standard input.
+pub(super) fn without_leading_comments(text: &str) -> &str {
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_start_matches([' ', '\t']);
+        if !body.trim().is_empty() && !body.starts_with('#') {
+            return &text[offset + (line.len() - body.len())..];
+        }
+        offset += line.len();
+    }
+    text
+}
+
+/// The exact model of `source` without its redirects, when it has any. Those
+/// of output only say where output goes, so the command they leave is what
+/// the shell runs: `ssh web-1 'bash -s' < run.sh > out.txt` left unmodelled
+/// matched no rule, while `ssh web-1 'bash -s' < run.sh` matched the rule for
+/// a remote shell fed from standard input. Only a single command is read
+/// this way: each command of a script of several is read on its own by the
+/// piece reader, so the redirects stay with the command that has them.
+fn without_output(command: &CanonicalCommandV1, source: &str) -> Option<CanonicalCommandV1> {
+    let kept = super::redirections::without_output_redirections(source);
+    let kept = kept.trim();
+    // An input redirect alone counts too: `ssh web-1 'bash -s' < run.sh`
+    // after a line that wrote `run.sh` named no rule.
+    if kept == source.trim() && !kept.contains('<') {
+        return None;
+    }
+    // A file fed to the command, as `< run.sh`, reaches it the way `cat`
+    // piped into it would.
+    if fed_from_a_file(kept) {
+        if let Some(piped) = fed_from_cat(command, kept) {
+            return Some(piped);
+        }
+    }
+    exact_model(command, kept)
+        .or_else(|| exact_model(command, &without_empty_input(kept)?))
+        .filter(|model| model.segments.len() == 1)
+}
+
+/// `text` without the redirects of standard input that feed it nothing, as
+/// `</dev/null` in `ssh web-1 uptime </dev/null > out.log`, or `None` when it
+/// has none or its last one reads a file.
+fn without_empty_input(text: &str) -> Option<String> {
+    if fed_from_a_file(text) {
+        return None;
+    }
+    let spans = super::heredoc::standard_input_redirects(text)?;
+    let mut kept = text.to_owned();
+    for (start, end) in spans.iter().rev() {
+        kept.replace_range(*start..*end, "");
+    }
+    (!spans.is_empty()).then(|| kept.trim().to_owned())
+}
+
+/// The exact model of `source` with each command substitution read as one
+/// word, and without its output redirects. What a substitution prints only
+/// fills in an argument: `ssh web-1 "tail $(echo app.log)"` still runs a
+/// remote command, yet the substitution left it unmodelled and it matched no
+/// rule, so a disabled permission for remote commands did not block it. The
+/// text read here only adds rule matches; the floor still bounds the
+/// substitution's own programs.
+fn substituted(command: &CanonicalCommandV1, source: &str) -> Option<CanonicalCommandV1> {
+    if !source.contains("$(") && !source.contains('`') {
+        return None;
+    }
+    let inert = with_substitutions_inert(source)?;
+    let kept = super::redirections::without_output_redirections(&inert);
+    let kept = kept.trim();
+    // A file fed to the command is its standard input, as in `without_output`.
+    if fed_from_a_file(kept) {
+        if let Some(piped) = fed_from_cat(command, kept) {
+            return Some(piped);
+        }
+    }
+    // A script of several commands is read piece by piece instead.
+    exact_model(command, kept).filter(|model| model.segments.len() == 1)
+}
+
+/// `text` with every `$(...)` and backtick substitution outside single quotes
+/// replaced by one plain word, or `None` when one does not close plainly. An
+/// arithmetic `$((` is left as it is.
+pub(super) fn with_substitutions_inert(text: &str) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut inert = String::with_capacity(text.len());
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut index = 0;
+    while index < chars.len() {
+        let character = chars[index];
+        index += 1;
+        if single {
+            single = character != '\'';
+        } else if escaped {
+            escaped = false;
+        } else {
+            match character {
+                '\\' => escaped = true,
+                '\'' if !double => single = true,
+                '"' => double = !double,
+                '$' if chars.get(index) == Some(&'(') && chars.get(index + 1) != Some(&'(') => {
+                    let close = super::substitution::closing_parenthesis(&chars, index + 1)?;
+                    inert.push_str(super::substitution::OUTPUT);
+                    index = close + 1;
+                    continue;
+                }
+                '`' => {
+                    let close = index + chars[index..].iter().position(|&next| next == '`')?;
+                    inert.push_str(super::substitution::OUTPUT);
+                    index = close + 1;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        inert.push(character);
+    }
+    (!single && !double).then_some(inert)
+}
+
+/// Whether the last redirect of standard input in `text` reads a file. The
+/// shell applies redirects left to right, so the last one is what the command
+/// reads. Closing standard input with `<&-`, or pointing it at `/dev/null`,
+/// feeds the command nothing, so neither is a script fed to it.
+fn fed_from_a_file(text: &str) -> bool {
+    let Some(&(start, end)) = super::heredoc::standard_input_redirects(text)
+        .as_deref()
+        .and_then(<[_]>::last)
+    else {
+        return false;
+    };
+    let redirect = text[start..end].trim_start_matches(|c: char| c.is_ascii_digit());
+    // "< -" opens a literal file named "-", whereas "<&-" and "0>&-"
+    // close descriptor zero. Preserve the conservative modeling for other
+    // descriptor redirects, which may still feed a remote command.
+    if let Some(target) = redirect
+        .strip_prefix("<&")
+        .or_else(|| redirect.strip_prefix(">&"))
+    {
+        return !matches!(target.trim(), "-" | "/dev/null");
+    }
+    let target = redirect.trim_start_matches(['<', '>', '&']).trim();
+    target != "/dev/null"
+}
+
+/// The model of `text`, read the way `command` was.
+pub(super) fn model_of(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
+    parse_command(&CommandModelRequestV1 {
         command: text.to_owned(),
         dialect: command.dialect.clone(),
         transport: command.transport.clone(),
         extraction_provenance: command.extraction_provenance.clone(),
     })
-    .ok()?;
+    .ok()
+}
+
+fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
+    let program = model_of(command, text)?;
     (program.confidence == "exact" && !program.segments.is_empty()).then_some(program)
+}
+
+/// Whether a redirect written right after `before` writes to standard input:
+/// it names no descriptor, or names descriptor 0 in any spelling, since the
+/// shell reads `00` as 0 too. `cmd 3<<'EOF'` and `cmd 03<<'EOF'` feed
+/// descriptor 3, which the command never reads as its input.
+fn feeds_standard_input(before: &str) -> bool {
+    let kept = super::heredoc::without_descriptor(before);
+    before[kept.len()..].bytes().all(|digit| digit == b'0')
 }
 
 /// The text after one or more leading `nohup` words and an optional `--`, or
@@ -173,3 +468,15 @@ fn strip_word(text: &str, accept: impl Fn(&str) -> bool) -> Option<&str> {
 #[cfg(test)]
 #[path = "native_command_unmodeled_inner_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_background_tests.rs"]
+mod background_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_comment_tests.rs"]
+mod comment_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_substituted_tests.rs"]
+mod substituted_tests;

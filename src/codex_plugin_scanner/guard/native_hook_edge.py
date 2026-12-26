@@ -12,7 +12,7 @@ from typing import Any
 
 from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from .native_approval_errors import resident_refusal_code
-from .native_hook_edge_envelope import _encode_hook_envelope
+from .native_hook_edge_envelope import HANDOFF_FEATURE, QUEUE_FEATURE, _encode_hook_envelope, handoff_steps
 from .native_payload_facts import current_hook_execution_environment
 from .native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE, PRE_SEND_REFUSALS, PostToolEvidenceAttempt
 from .native_resident_client import (
@@ -62,18 +62,6 @@ _REQUEST_BINDING_FEATURE = "edge-request-binding-v1"
 _RUST_REQUEST_ID_PROBE_SCHEMA = "hol-guard.transition-hook-probe.v1"
 
 
-def _rust_owns_request_identity(payload: Mapping[str, object]) -> bool:
-    """Leave transition-probe identity derivation to the Rust edge.
-
-    The probe is diagnostic input. The Python adapter must not parse or mint a
-    competing request identity when the Rust edge can validate the probe and
-    stamp the receipt from it.
-    """
-
-    probe = payload.get("guard_transition_probe")
-    return isinstance(probe, Mapping) and probe.get("schema") == _RUST_REQUEST_ID_PROBE_SCHEMA
-
-
 def _rust_probe_request_id(payload: Mapping[str, object]) -> str | None:
     """Return the safe response identity named by a Rust-owned probe."""
 
@@ -120,7 +108,9 @@ def review_evidence_parts(
     return valid, binding, token, reason
 
 
-def _decode_edge(payload: object) -> dict[str, Any] | None:
+def _decode_edge(
+    payload: object, *, worker_handoff: bool = False, queue_delivery: bool = False
+) -> dict[str, Any] | None:
     required = {
         "schema",
         "authority",
@@ -146,6 +136,13 @@ def _decode_edge(payload: object) -> dict[str, Any] | None:
         "transition_hook_observation",
         "exact_command_block",
     }
+    if worker_handoff and isinstance(payload, dict) and payload.get("event_name") == "PreToolUse":
+        steps = handoff_steps(payload.get("worker_handoff"))
+        if not steps:
+            return None
+        allowed.add("worker_handoff")
+        if queue_delivery and steps[0] == "approval":
+            allowed.add("queue_delivery")
     if not isinstance(payload, dict) or not required <= set(payload) or set(payload) - allowed:
         return None
     event_name = payload.get("event_name")
@@ -329,7 +326,7 @@ def review_raw_hook_native(
     if (
         bound_request_id is None
         and _REQUEST_BINDING_FEATURE in status.capabilities.features
-        and not _rust_owns_request_identity(payload)
+        and rust_probe_request_id is None
     ):
         bound_request_id = uuid.uuid4().hex
     deadline_monotonic, deadline_budget_ms = _capture_deadline(deadline)
@@ -352,7 +349,13 @@ def review_raw_hook_native(
         context = current_hook_execution_environment(deadline=deadline_monotonic)
         payload = {**payload, HOOK_EXECUTION_ENVIRONMENT_KEY: context}
         _, deadline_budget_ms = _capture_deadline(deadline_monotonic)
+    worker_handoff = (
+        native_envelope and tool_call and containment_sink and HANDOFF_FEATURE in status.capabilities.features
+    )
+    queue_delivery = bool(worker_handoff and QUEUE_FEATURE in status.capabilities.features)
     encoded = _encode_hook_envelope(
+        worker_handoff=worker_handoff,
+        queue_delivery=queue_delivery,
         payload=payload,
         harness=harness,
         event=event,
@@ -417,7 +420,7 @@ def review_raw_hook_native(
             return None
         if error_code is not None:
             record_native_resident_client_failure_code(error_code)
-        decoded = _decode_edge(response_payload)
+        decoded = _decode_edge(response_payload, worker_handoff=worker_handoff, queue_delivery=queue_delivery)
     except (UnicodeDecodeError, json.JSONDecodeError):
         decoded = None
     expected_request_id = bound_request_id if bound_request_id is not None else rust_probe_request_id

@@ -40,6 +40,13 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     scenarios = load_catalog(APPROVAL_RETRY_CATALOG)
     by_id = {scenario.id: scenario for scenario in scenarios}
     assert set(by_id) == {
+        "approved-retry-script-revision-argument-in-a-list",
+        "approved-retry-read-loop-over-named-files",
+        "approved-retry-inline-shell-behind-a-launcher",
+        "approved-retry-loop-command-with-a-literal-setting",
+        "approved-retry-loop-with-a-tool-named-by-a-setting",
+        "approved-retry-loop-from-the-directory-it-enters",
+        "approved-retry-python-heredoc-with-an-operand-in-a-loop",
         "approved-retry-marker-command",
         "approved-retry-identical-command",
         "approved-retry-waited-command",
@@ -55,12 +62,27 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         *BASH_LIFECYCLE_CASES,
         "approved-retry-environment-dump",
         "approved-retry-script-revision-argument",
+        "approved-retry-quiet-setting-beside-git",
+        "approved-retry-looked-up-setting",
+        "approved-retry-script-beside-a-lookup",
+        "approved-retry-script-output-read-back",
+        "approved-retry-loop-built-value",
+        "approved-retry-nohup-script-with-a-log",
+        "approved-retry-exported-folder",
+        "approved-retry-looped-script",
+        "approved-retry-copy-then-status",
+        "approved-retry-rewritten-script-run",
+        "approved-retry-output-into-a-quoted-file-name",
+        "approved-retry-named-script-in-read-loop",
+        "approved-retry-wait-with-deadline",
         "approved-retry-script-run-with-shell-options",
         "approved-retry-loop-folder-branch-quiet-errors",
         "approved-retry-uppercase-folder-loop-reads",
+        "approved-retry-loop-reads-through-input-redirect",
         "approved-retry-substitution-value-for-loop-read",
         "approved-retry-exported-substitution-then-status",
         "approved-retry-case-arms-in-substitution-loop",
+        "approved-retry-two-substitutions-in-one-value",
         "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-loop-saving-exit-status",
         "approved-retry-xargs-kill-of-listed-processes",
@@ -70,12 +92,19 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-quoted-home-redirect-write",
         "approved-retry-quoted-backtick-in-substitution",
         "approved-retry-quoted-separator-explain",
+        "approved-retry-output-file-named-by-a-variable",
         "approved-retry-logged-write-beside-script-pipe",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
         "relayed-duplicate-pending-command",
         "approved-retry-heredoc-written-script-run",
+        "approved-retry-written-script-run-with-a-deadline-in-a-loop",
+        "approved-retry-script-written-and-run-after-cd",
+        "approved-retry-written-script-then-a-project-script",
+        "approved-retry-counter-loops",
+        "approved-retry-counter-while-loop",
         "approved-retry-loop-braced-assignment-null-redirect",
+        "approved-retry-looked-up-program",
         "relayed-desktop-approval-link-held-command",
         "browser-approval-allow-once",
         "browser-approval-always-exact",
@@ -84,6 +113,8 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "browser-approval-block-site",
         "browser-relayed-approval-link",
         "browser-approval-session-site-shared",
+        "browser-approval-read-site-asks-to-type",
+        "browser-approval-own-browser-gate",
         "browser-approval-relay-session-site",
         "effect-allow-once-force-push",
         "effect-always-allow-survives-restart",
@@ -175,6 +206,13 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     assert by_id["approved-retry-uppercase-folder-loop-reads"].commands == (
         'D=src; for f in settings; do cat "$D/$f.ts"; done',
     )
+    # A loop that reads each file it names through `< "$f"`, bare or inside a
+    # substitution, was refused outright with no row to approve, while the same
+    # loop with the file as an argument was reviewed. The row it now queues is
+    # what the lane proves can be approved and retried.
+    assert by_id["approved-retry-loop-reads-through-input-redirect"].commands == (
+        'for f in src/*.ts; do wc -l < "$f"; done; for f in *.md; do echo "$f $(wc -l < "$f")"; done',
+    )
     # A value kept from a substitution and walked by a `for` loop, and a
     # `case` with more than one arm inside a loop over a substitution, were
     # refused outright as evaluation failures. The rows they now queue are
@@ -213,6 +251,9 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "mkdir -p /tmp/hg-report-check && cat > /tmp/hg-report-check/report.py <<'PY' && "
         "python3 /tmp/hg-report-check/report.py\nimport json\nprint(json.dumps({'ok': True}))\nPY",
     )
+    # The same written script beside a script the project already has. Each is
+    # reviewed alone; together they were refused with nothing left to approve.
+    assert by_id["approved-retry-written-script-then-a-project-script"].commands[0].endswith("; python3 -B test_calc.py")
     # Sourcing a version manager's init file and then calling one of the
     # functions it defines is the first line of every Node project's setup. The
     # file lives outside the workspace and carries no marker of its own, so the
@@ -247,6 +288,12 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # now queues is what the lane proves can be approved and retried.
     assert by_id["approved-retry-logged-write-beside-script-pipe"].commands == (
         "printf 'checked\\n' > notes.txt\npython3 test_calc.py | grep -c ok\ngit config user.name",
+    )
+    # An output file named by a variable was refused outright, since only a
+    # literal target could be read, though the text shows every program that
+    # runs. The row it now queues can be approved and retried.
+    assert by_id["approved-retry-output-file-named-by-a-variable"].commands == (
+        'for name in readme settings; do wc -c README.md > "size-$name.txt"; done; echo done',
     )
 
 

@@ -4,7 +4,7 @@
 use super::super::ShellCommandSubstitution;
 
 #[path = "chain_literals_assigned_globs.rs"]
-mod globs;
+pub(super) mod globs;
 
 /// Words that open a group, a loop or a conditional, or negate a status.
 const COMPOUND_WORDS: &str = "! [[ case coproc do done elif else esac fi for foreach function if \
@@ -315,14 +315,7 @@ pub(super) fn echoed(
     let Some(words) = words_to(masked, spans, begin, start) else {
         return false;
     };
-    let mut words = words.as_slice();
-    while let Some((first, rest)) = words.split_first() {
-        if matches!(first.as_str(), "do" | "then" | "else") {
-            words = rest;
-        } else {
-            break;
-        }
-    }
+    let words = super::display::after_openers(&words);
     let printed = match words {
         [program, ..] if program == "echo" => true,
         // The value is never the format, which comes first and names no
@@ -391,7 +384,7 @@ pub(super) fn steers(
             || word
                 .split_once('=')
                 .is_some_and(|(name, _)| assignment_name(name) && !super::plain_name(name))
-            || word.contains(['(', ')'])
+            || super::word::bare_paren(word)
     })
 }
 

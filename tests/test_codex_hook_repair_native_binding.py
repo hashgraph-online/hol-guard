@@ -61,6 +61,7 @@ def test_repair_binding_negotiates_the_launcher_without_falling_back(tmp_path, m
     def answer(feature, command, request, **kwargs):
         assert feature == "native-codex-hook-authority-record-v1"
         assert command == "codex-hook-authority-record"
+        assert kwargs["allow_bundled_helper"] is True
         assert request.build(()) is None
         sent = request.build(("codex-hook-repair-verification-bind-v1",))
         assert sent["op"] == "bind_repair_verification"
@@ -81,9 +82,6 @@ def test_repair_binding_negotiates_the_launcher_without_falling_back(tmp_path, m
 
     monkeypatch.setattr(runtime_request, "runtime_answer", answer)
     monkeypatch.setattr(repair, "require_deadline", lambda _deadline: None)
-    monkeypatch.setattr(
-        repair, "_legacy_repair_verification", lambda *_args: pytest.fail("used legacy verification binding")
-    )
     if refused:
         with pytest.raises(TransitionError, match="native_runtime_generation_changed"):
             _prepare(plan, identity, tmp_path)

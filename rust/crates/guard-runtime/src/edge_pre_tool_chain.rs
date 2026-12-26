@@ -1,6 +1,7 @@
 //! The pre-tool verdict chain, shared by the hook and by the steps of a
 //! chained command judged one at a time.
 
+use crate::browser_live::hook::{only_recorded, refused, Observation};
 use crate::policy_enforcement::AdmittedPolicySnapshot;
 use crate::{git_rules, runtime_known_vulnerable as runtime_risk};
 use guard_contracts::{GuardHookEnvelopeV2, PreToolResultV1};
@@ -30,12 +31,12 @@ pub(super) fn native_check_budget_ms(budget_ms: Option<u64>) -> u64 {
 /// stop: the native review, then every policy layer joined over it. It holds
 /// no session state, so it also judges one step of a chained command alone
 /// (`edge_local_cli_compound.rs`).
-pub(super) fn evaluate_pre_tool_chain(
+fn judge_pre_tool_with_observation(
     envelope: &GuardHookEnvelopeV2,
     harness: &str,
     event_name: &str,
     policy_snapshot: Option<&AdmittedPolicySnapshot>,
-) -> Result<PreToolResultV1, String> {
+) -> Result<(PreToolResultV1, Option<Observation>), String> {
     // Every layer reads Guard's own approval center against the envelope's Guard home, not the
     // home the runtime process started with.
     let _guard_home = guard_command::browser_guard_origin::scope_call_guard_home(Some(
@@ -43,28 +44,31 @@ pub(super) fn evaluate_pre_tool_chain(
     ));
     let unavailable_environment = guard_contracts::GuardExecutionEnvironmentV1::unavailable();
     crate::edge_git_push::install();
-    let native = guard_command::pretool::evaluate_pre_tool_envelope_with_execution_context(
-        harness,
-        event_name,
-        &envelope.raw_payload,
-        policy_snapshot.and_then(|snapshot| snapshot.command_extensions.as_ref()),
-        Some(native_check_deadline(envelope.deadline_budget_ms)),
-        // The envelope carries only the roots. Every proof a context
-        // holds is set by a caller with the command, so all stay false.
-        guard_command::pretool::PathContext {
-            home_dir: Some(envelope.source.home_dir.as_str()),
-            guard_home: Some(envelope.source.guard_home.as_str()),
-            cwd: envelope.source.cwd.as_deref(),
-            ..Default::default()
-        },
-        Some(
-            envelope
-                .source
-                .execution_environment
-                .as_ref()
-                .unwrap_or(&unavailable_environment),
-        ),
-    );
+    let native_review = |payload: &Value| {
+        guard_command::pretool::evaluate_pre_tool_envelope_with_execution_context(
+            harness,
+            event_name,
+            payload,
+            policy_snapshot.and_then(|snapshot| snapshot.command_extensions.as_ref()),
+            Some(native_check_deadline(envelope.deadline_budget_ms)),
+            // The envelope carries only the roots. Every proof a context
+            // holds is set by a caller with the command, so all stay false.
+            guard_command::pretool::PathContext {
+                home_dir: Some(envelope.source.home_dir.as_str()),
+                guard_home: Some(envelope.source.guard_home.as_str()),
+                cwd: envelope.source.cwd.as_deref(),
+                ..Default::default()
+            },
+            Some(
+                envelope
+                    .source
+                    .execution_environment
+                    .as_ref()
+                    .unwrap_or(&unavailable_environment),
+            ),
+        )
+    };
+    let native = native_review(&envelope.raw_payload);
     let native = crate::omp_yield_input_scan::scan(
         &envelope.raw_payload,
         envelope.deadline_budget_ms,
@@ -75,6 +79,13 @@ pub(super) fn evaluate_pre_tool_chain(
     } else {
         native
     };
+    let evaluated = crate::browser_cli_command::apply_to_envelope(
+        envelope,
+        harness,
+        policy_snapshot,
+        evaluated,
+        native_review,
+    )?;
     let evaluated =
         crate::native_exact_action_op::require_bash_owner(envelope, policy_snapshot, evaluated);
     let evaluated = crate::network_protection::apply_to_envelope(envelope, evaluated);
@@ -87,7 +98,48 @@ pub(super) fn evaluate_pre_tool_chain(
         evaluated,
         runtime_risk::apply_to_envelope,
     );
+    let evaluated = crate::browser_team_hook::apply_to_envelope(envelope, harness, evaluated);
+    let (evaluated, observation) =
+        crate::browser_live::hook::evaluate_for_envelope(envelope, harness, evaluated);
     let evaluated = crate::policy_enforcement::deferred_prompt_review(evaluated);
+    Ok((evaluated, observation))
+}
+
+/// Judge a standalone step and record its strip observation, without granting CLI start authority.
+fn judge_pre_tool(
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    event_name: &str,
+    policy_snapshot: Option<&AdmittedPolicySnapshot>,
+) -> Result<PreToolResultV1, String> {
+    let (verdict, observation) =
+        judge_pre_tool_with_observation(envelope, harness, event_name, policy_snapshot)?;
+    if let Some(observation) = observation {
+        observation.enqueue();
+    }
+    Ok(verdict)
+}
+
+/// The pre-tool chain, with the Watch flag settled around it: a call of a stopped or paused browser
+/// session is answered as in Protect. The chain reads the session's state again, so a stop given
+/// while it ran is enforced too.
+pub(crate) fn evaluate_pre_tool_chain(
+    envelope: &mut GuardHookEnvelopeV2,
+    harness: &str,
+    event_name: &str,
+    policy_snapshot: Option<&AdmittedPolicySnapshot>,
+) -> Result<PreToolResultV1, String> {
+    envelope.recording_only = only_recorded(envelope, harness, event_name);
+    let (evaluated, observation) =
+        judge_pre_tool_with_observation(envelope, harness, event_name, policy_snapshot)?;
+    // Record the allowed CLI start before a best-effort strip writer for the
+    // same call can take the SQLite write reservation.
+    crate::browser_cli_command::note_verdict(envelope, harness, &evaluated);
+    if let Some(observation) = observation {
+        observation.enqueue();
+    }
+    // Read again: a pause given while an earlier check blocked the call left no refusal of its own.
+    envelope.recording_only = only_recorded(envelope, harness, event_name) && !refused(&evaluated);
     Ok(evaluated)
 }
 
@@ -123,7 +175,7 @@ pub(super) fn step(
     let mut alone = envelope.clone();
     alone.raw_payload = payload.clone();
     alone.deadline_budget_ms = Some(budget_ms);
-    let verdict = evaluate_pre_tool_chain(&alone, harness, event_name, policy_snapshot).ok()?;
+    let verdict = judge_pre_tool(&alone, harness, event_name, policy_snapshot).ok()?;
     match serde_json::to_value(verdict).ok()? {
         Value::Object(verdict) => Some(verdict),
         _ => None,

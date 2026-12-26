@@ -157,6 +157,68 @@ fn rejects_unknown_fields_and_invalid_matcher_grammars_before_admission() {
 }
 
 #[test]
+fn options_after_the_destination_are_not_a_remote_command() {
+    let matcher = |executable: &str, forbidden: Value| {
+        StructuredMatcher::from_config(
+            "leading-operand-count.v1",
+            json!({"executables":[executable], "minimum_operands":2, "forbidden_flags":forbidden,
+                   "options_with_values":["-F", "-p"]}),
+        )
+        .unwrap()
+    };
+    let lines: [&[&str]; 6] = [
+        &["host", "-p", "22"],
+        &["host", "-p", "22", "uptime"],
+        &["host", "--", "uptime"],
+        &["host", "-Fconf", "uptime"],
+        &["host", "grep", "-F", "x"],
+        &["host", "-v"],
+    ];
+    let read = |executable: &str, forbidden: Value| {
+        let segments = lines
+            .iter()
+            .map(|line| segment(executable, line, &[]))
+            .collect();
+        matcher(executable, forbidden).match_segments(&command(segments))
+    };
+    assert_eq!(read("ssh", json!([])), Ok(vec![1, 2, 3, 4]));
+    assert_eq!(read("ssh", json!(["-F"])), Ok(vec![1, 2, 4]));
+    // Other clients stop reading options at the first operand.
+    assert_eq!(read("tool", json!(["-F"])), Ok(vec![0, 1, 2, 3, 4, 5]));
+}
+
+#[test]
+fn an_upper_operand_limit_matches_only_commands_that_name_nothing_more() {
+    let config = |maximum: Value| {
+        json!({"executables":["tool"], "minimum_operands":1, "maximum_operands":maximum,
+               "options_with_values":["-p"]})
+    };
+    let matcher =
+        StructuredMatcher::from_config("leading-operand-count.v1", config(json!(1))).unwrap();
+    assert_eq!(
+        matcher.match_segments(&command(vec![
+            segment("tool", &["host"], &[]),
+            segment("tool", &["-p", "22", "host"], &[]),
+            segment("tool", &["host", "uptime"], &[]),
+            segment("tool", &["-p", "22"], &[]),
+        ])),
+        Ok(vec![0, 1])
+    );
+    // Without a limit, or with `null`, any number of operands matches.
+    let open =
+        StructuredMatcher::from_config("leading-operand-count.v1", config(json!(null))).unwrap();
+    assert_eq!(
+        open.match_segments(&command(vec![segment("tool", &["host", "uptime"], &[])])),
+        Ok(vec![0])
+    );
+    for maximum in [json!(0), json!(-1), json!("1")] {
+        assert!(
+            StructuredMatcher::from_config("leading-operand-count.v1", config(maximum)).is_err()
+        );
+    }
+}
+
+#[test]
 fn unsupported_unicode_case_mapping_is_error_not_a_negative_match() {
     let config = json!({"executables":["tool"],"minimum_operands":1});
     let matcher = StructuredMatcher::from_config("leading-operand-count.v1", config).unwrap();
@@ -328,6 +390,9 @@ fn option_value_key_forbidden_flags_stop_at_the_remote_command() {
         &["-o", "SendEnv=*", "web-1", "--", "-O", "exit"][..],
         &["-S", "/tmp/ctl", "-o", "SendEnv=*", "web-1", "echo", "-O"][..],
         &["-o", "SendEnv=*", "-vS", "-O", "web-1"][..],
+        // A word that may be a setting counts, and hides none after it.
+        &["-S", "-oSendEnv=*", "web-1"][..],
+        &["-vS", "-oSendEnv=*", "web-1"][..],
         &["-o", "SendEnv=*", "-vS", "-O", "web-1", "true"][..],
     ] {
         assert_eq!(
@@ -345,6 +410,36 @@ fn option_value_key_forbidden_flags_stop_at_the_remote_command() {
         assert_eq!(
             matcher.match_segments(&command(vec![segment("ssh", arguments, &[])])),
             Ok(vec![]),
+            "{arguments:?}"
+        );
+    }
+}
+
+#[test]
+fn option_value_key_reads_a_word_after_a_value_option_both_ways() {
+    let matcher = StructuredMatcher::from_config(
+        "option-value-key.v1",
+        json!({
+            "executables":["ssh"],
+            "option_names":["-o"],
+            "value_keys":["stricthostkeychecking"],
+            "ignored_values":["yes"],
+            "cluster_options_with_values":["-B","-i","-o"]
+        }),
+    )
+    .unwrap();
+    let strict = "-oStrictHostKeyChecking=yes";
+    let open = "-oStrictHostKeyChecking=no";
+    for (arguments, expected) in [
+        (&["-i", strict, open, "web-1"][..], vec![0]),
+        (&["-vi", strict, open, "web-1"][..], vec![0]),
+        (&["-B", open, "web-1"][..], vec![0]),
+        (&["-i", "key.pem", strict, open, "web-1"][..], vec![]),
+        (&["-ikey.pem", strict, open, "web-1"][..], vec![]),
+    ] {
+        assert_eq!(
+            matcher.match_segments(&command(vec![segment("ssh", arguments, &[])])),
+            Ok(expected),
             "{arguments:?}"
         );
     }

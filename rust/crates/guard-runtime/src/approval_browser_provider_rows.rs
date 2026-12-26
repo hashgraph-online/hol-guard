@@ -26,12 +26,13 @@ use crate::provider_integration_store::{
 
 /// Every capability, in card order. A subject digest is the hash of one canonical origin, so only
 /// signals cached for this origin can match it.
-const CAPABILITIES: [ProviderCapabilityV1; 5] = [
+const CAPABILITIES: [ProviderCapabilityV1; 6] = [
     ProviderCapabilityV1::OriginReputation,
     ProviderCapabilityV1::SitePolicy,
     ProviderCapabilityV1::PageDataRisk,
     ProviderCapabilityV1::ScriptIntegrity,
     ProviderCapabilityV1::DownloadReputation,
+    ProviderCapabilityV1::ActionCheck,
 ];
 
 /// The rows for `origin` from the cached answers of `providers`.

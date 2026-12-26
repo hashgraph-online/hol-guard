@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 from dataclasses import dataclass
@@ -57,8 +58,22 @@ def test_cli_missing_worker_withholds_with_an_earlier_resident(monkeypatch: pyte
     }
 
 
+def test_legacy_destination_check_expires_while_rendering(monkeypatch: pytest.MonkeyPatch) -> None:
+    def late(**kwargs: object) -> dict[str, object]:
+        assert kwargs["missing_worker"] is False
+        return {"decision": "allow", "receipt": "late"}
+
+    monkeypatch.setattr(authority, "availability_harness_response", late)
+    response = authority._unavailable_cli_response(
+        "omp", "PostToolUse", "native_hook_worker_exception", destination_checked=True, deadline=0.0
+    )
+    mediation = response["structured_content_mediation"]
+    assert isinstance(mediation, dict) and mediation["action"] == "withhold"
+    assert "receipt" not in response
+
+
 @dataclass
-class _Args:
+class _Args(argparse.Namespace):
     harness: str
     json: bool = True
 
@@ -66,6 +81,28 @@ class _Args:
 class _OverlayWorker(HookWorkerNativeMixin):
     def review_http_payload(self, **_kwargs: object) -> dict[str, object]:
         raise RuntimeError("injected native failure")
+
+
+@pytest.mark.usefixtures("native_hook_force")
+def test_worker_failure_delivers_one_native_response(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, _native_context_home: Path
+) -> None:
+    monkeypatch.setattr(authority, "native_hook_direct", lambda **_kwargs: None)
+    monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **_kwargs: None)
+    monkeypatch.setattr(authority, "HookWorker", lambda **_kwargs: _OverlayWorker())
+    monkeypatch.setattr(authority, "_unavailable_cli_response", lambda *a, **kw: pytest.fail("second render"))
+    response = authority.try_native_hook_authority(
+        payload={"hook_event_name": "PostToolUse"},
+        harness="pi",
+        home_dir=tmp_path,
+        guard_home=_native_context_home,
+        workspace=None,
+        store=GuardStore(_native_context_home),
+        event_name="PostToolUse",
+    )
+    assert response["decision"] == "allow"
+    assert response["reason_code"] == "native_hook_worker_exception"
+    assert response["structured_content_mediation"]["action"] == "withhold"
 
 
 def _emit_unavailable(
@@ -87,6 +124,8 @@ def _emit_unavailable(
     monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **_kwargs: None)
     monkeypatch.setattr(authority, "HookWorker", lambda **_kwargs: _OverlayWorker())
     monkeypatch.setattr(hook_worker_unavailable, "native_render_cli", render_outage)
+    # An earlier resident only exposes the separate structured_outage operation.
+    monkeypatch.setattr(authority, "native_render_cli", lambda *a, **kw: None)
     context = HarnessContext(
         home_dir=tmp_path / "home",
         workspace_dir=tmp_path / "workspace",
@@ -94,7 +133,7 @@ def _emit_unavailable(
     )
     output = io.StringIO()
     rc = authority.route_native_hook(
-        _Args(harness=harness),  # type: ignore[arg-type]
+        _Args(harness=harness),
         context=context,
         payload={"hook_event_name": event_name},
         runtime_workspace=context.workspace_dir,
@@ -131,7 +170,8 @@ def test_cli_native_unavailable_withholds_managed_posttool_destination(
         "reason_code": "structured_native_edge_unavailable",
     }
     assert "receipt" not in response
-    assert "native_decision_id" not in response["structured_content_mediation"]
+    mediation = response["structured_content_mediation"]
+    assert isinstance(mediation, dict) and "native_decision_id" not in mediation
 
 
 @pytest.mark.parametrize("harness", ["pi", "omp"])
@@ -173,7 +213,7 @@ def test_cli_without_a_worker_withholds_posttool_destination(
         _ = authority.native_cli_hook_emit(harness, {}, event_name="PostToolUse", guard_home=context.guard_home)
     output = io.StringIO()
     rc = authority.route_native_hook(
-        _Args(harness=harness),  # type: ignore[arg-type]
+        _Args(harness=harness),
         context=context,
         payload={"hook_event_name": "PostToolUse"},
         runtime_workspace=context.workspace_dir,

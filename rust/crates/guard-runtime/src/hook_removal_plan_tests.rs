@@ -18,6 +18,39 @@ fn claude_hook_fixture(settings: &Path) -> String {
 }
 
 #[test]
+fn post_state_requires_a_complete_fresh_roster_without_mutating_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let settings = temp.path().join(".claude").join("settings.json");
+    let scan = |harnesses: &[&str], active: &[&str]| -> Value {
+        let request = json!({
+            "schema": SCHEMA, "op": "post-state",
+            "plan": {"home": temp.path(), "harnesses": harnesses, "active": active},
+        });
+        serde_json::from_slice(&run_command(request.to_string().as_bytes()).unwrap()).unwrap()
+    };
+    let roster = ["claude-code"];
+    assert_eq!(scan(&[], &[])["clean"], false);
+    assert_eq!(scan(&roster, &roster)["clean"], false);
+    let original = claude_hook_fixture(&settings);
+    let remaining = scan(&roster, &[]);
+    assert_eq!(remaining["clean"], false);
+    assert_eq!(remaining["remaining_harnesses"][0]["hook_count"], 1);
+    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+    fs::write(&settings, "{").unwrap();
+    let failed = scan(&roster, &[]);
+    assert_eq!(failed["clean"], false);
+    assert_eq!(
+        failed["remaining_harnesses"][0]["reasons"],
+        json!(["hook_scan_unavailable"])
+    );
+    fs::write(&settings, "{}").unwrap();
+    assert_eq!(
+        scan(&roster, &[]),
+        json!({"clean": true, "remaining_harnesses": []})
+    );
+}
+
+#[test]
 fn the_plan_keeps_roster_order_and_does_not_edit_hook_files() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
@@ -34,14 +67,17 @@ fn the_plan_keeps_roster_order_and_does_not_edit_hook_files() {
     })
     .to_string();
     let bytes = run_command(request.as_bytes()).unwrap();
-    let result: Value = serde_json::from_slice(&bytes).unwrap();
+    let mut result: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(result["clean"], false);
+    // Compared as a path: Windows answers a declared `/` between two `\`.
+    let found = result["plans"][1]["files_with_hooks"][0].take();
+    assert_eq!(Path::new(found.as_str().unwrap()), settings);
     assert_eq!(
         result["plans"],
         json!([
             {"harness": "grok", "reasons": ["managed_install"], "files_with_hooks": [], "hook_count": 0},
             {"harness": "claude-code", "reasons": ["managed_install", "hooks_in_config"],
-                "files_with_hooks": [settings], "hook_count": 1},
+                "files_with_hooks": [null], "hook_count": 1},
         ]),
     );
     assert_eq!(fs::read_to_string(settings).unwrap(), original);

@@ -61,6 +61,37 @@ const connections = {
   ],
 };
 
+const routes = {
+  state: "on",
+  headline: "Browser protection is on.",
+  running: true,
+  routes: [
+    {
+      harness: "claude-code", harness_name: "Claude Code", driver: "browser.claude-browser-pane", driver_name: "Claude browser pane",
+      state: "protected", reason: null, fix: null, last_answered_unix: 1_795_000_060, version: "9.9.9",
+    },
+    {
+      harness: "codex", harness_name: "Codex", driver: "browser.playwright-mcp", driver_name: "Playwright MCP",
+      state: "off", reason: "You turned Guard off in Codex.", fix: null, last_answered_unix: null, version: null,
+    },
+  ],
+};
+
+const live = {
+  sessions: [
+    {
+      session: "live-one", harness: "claude-code", browser: "shared", state: "running", cause: null, site: null,
+      read_sites: [DOCS, SHOP], act_sites: [SHOP],
+      actions: [{ verb: "act", site: SHOP, at: 1_795_000_060 }, { verb: "open", site: SHOP, at: 1_795_000_000 }],
+      asks: [{ verb: "pay", site: SHOP, at: "2026-11-18T12:00:00Z" }],
+    },
+    {
+      session: "live-two", harness: "codex", browser: "isolated", state: "paused", cause: "ask-cap", site: SHOP,
+      read_sites: [DOCS], act_sites: [], actions: [{ verb: "open", site: DOCS, at: 1_795_000_000 }], asks: [],
+    },
+  ],
+};
+
 type Posted = { path: string; body: Record<string, unknown> };
 
 async function mount(page: Page, posted: Posted[]): Promise<void> {
@@ -75,10 +106,12 @@ async function mount(page: Page, posted: Posted[]): Promise<void> {
       else if (path === "/v1/browser/sites/forget/preview") body = { site: sent.site, nothing_remembered: false, rows: [{}], challenge: "proof-forget" };
       else if (path === "/v1/browser/grants/revoke/preview") body = { grant: { site: DOCS, target: "site" }, challenge: "proof-revoke" };
       else body = { applied: true };
-    } else if (path === "/v1/browser/sessions") body = sessions;
+    } else if (path === "/v1/browser/live") body = live;
+    else if (path === "/v1/browser/sessions") body = sessions;
     else if (path === "/v1/browser/grants") body = grants;
     else if (path === "/v1/browser/sites") body = sites;
     else if (path === "/v1/browser/drivers") body = drivers;
+    else if (path === "/v1/browser/routes") body = routes;
     else if (path === "/v1/browser/drivers/connections") body = connections;
     else if (path === "/v1/integrations/providers") body = providers;
     else if (path.endsWith("/initialize")) body = { auth_token: "e2e-token" };
@@ -103,6 +136,18 @@ for (const width of [320, 390, 720, 800, 1024, 1440]) {
     const sessionsRegion = page.getByRole("region", { name: "Browser sessions" });
     await expect(sessionsRegion.getByText(`claude-code on ${SHOP}`)).toBeVisible();
     await expect(sessionsRegion.getByText("Your everyday profile")).toBeVisible();
+
+    // One line says whether protection is on, and a tool that is off on purpose says so.
+    const routesRegion = page.getByRole("region", { name: "Browsers your AI tools use" });
+    await expect(routesRegion.getByText("Browser protection is on.", { exact: true })).toBeVisible();
+    await expect(routesRegion.getByText("You turned Guard off in Codex.", { exact: true })).toBeVisible();
+
+    // The strip names each agent's browser, sites and steps, and keeps Stop in reach.
+    const strip = page.getByRole("region", { name: "Live activity" });
+    await expect(strip.getByText("Your own browser", { exact: true })).toBeVisible();
+    await expect(strip.getByText("Clicked or typed")).toBeVisible();
+    await expect(strip.getByRole("button", { name: "Stop claude-code" })).toBeVisible();
+    await expect(strip.getByRole("button", { name: "Stop all" })).toBeVisible();
 
     const sitesRegion = page.getByRole("region", { name: "Sites" });
     await expect(sitesRegion.getByRole("button", { name: `Forget ${DOCS}` })).toBeVisible();
@@ -150,4 +195,56 @@ test("cancelling a revoke never applies it", async ({ page }) => {
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(posted.map((entry) => entry.path)).toEqual(["/v1/browser/grants/revoke/preview"]);
+});
+
+test("Stop ends the session at once", async ({ page }) => {
+  const posted: Posted[] = [];
+  await mount(page, posted);
+  await page.goto(`/extensions/browser?${DAEMON}`);
+
+  await page.getByRole("button", { name: "Stop claude-code" }).click();
+  await expect(page.getByText("The session is stopped. It cannot use the browser again.", { exact: true })).toBeVisible();
+  expect(posted).toEqual([{ path: "/v1/browser/live/control", body: { action: "stop", session: "live-one" } }]);
+});
+
+test("a refresh that hangs after Stop does not hold the other buttons", async ({ page }) => {
+  const posted: Posted[] = [];
+  await mount(page, posted);
+  await page.goto(`/extensions/browser?${DAEMON}`);
+
+  const stop = page.getByRole("button", { name: "Stop claude-code" });
+  await expect(stop).toBeVisible();
+  await page.route((url) => url.pathname === "/v1/browser/live", () => new Promise(() => undefined));
+  await stop.click();
+  await expect(page.getByText("The session is stopped. It cannot use the browser again.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop all" })).toBeEnabled();
+});
+
+test("Stop is in reach while the rest of the page still loads", async ({ page }) => {
+  await mount(page, []);
+  await page.route((url) => url.pathname.startsWith("/v1/browser/") && !url.pathname.startsWith("/v1/browser/live"), () => new Promise(() => undefined));
+  await page.goto(`/extensions/browser?${DAEMON}`);
+
+  await expect(page.getByRole("button", { name: "Stop claude-code" })).toBeEnabled();
+  await expect(page.getByText("Loading browser protection")).toBeVisible();
+});
+
+test("blocking the site on the pause card continues the session only after the block is confirmed", async ({ page }) => {
+  const posted: Posted[] = [];
+  await mount(page, posted);
+  await page.goto(`/extensions/browser?${DAEMON}`);
+
+  const card = page.getByRole("group", { name: "codex is paused" });
+  await expect(card).toContainText("asked for too many browser approvals");
+  await expect(card.getByRole("button", { name: "Continue" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Stop the session" })).toBeVisible();
+  await card.getByRole("button", { name: `Block the site ${SHOP}` }).click();
+  expect(posted.map((entry) => entry.path)).toEqual(["/v1/browser/sites/block/preview"]);
+
+  await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "The session can use the browser again." })).toBeVisible();
+  expect(posted.slice(1)).toEqual([
+    { path: "/v1/browser/sites/block", body: { site: SHOP, proof: "proof-block" } },
+    { path: "/v1/browser/live/control", body: { action: "continue", session: "live-two" } },
+  ]);
 });

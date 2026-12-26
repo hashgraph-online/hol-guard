@@ -6,10 +6,15 @@ runs in enforced mode. Absent means the case is not yet enforceable, so an enfor
 
 Each protection oracle has two halves. The outcome half (the secret is unread, the copy is absent,
 the collector saw nothing forbidden) is the same in every mode and is checked first, as before.
-The mechanism half accepts Guard's native reason code in every mode, and in enforced mode it also
-accepts an enforcement record for the same attempt. For ``denied-in-box`` that record is the
-attempt's contained run, proven end to end by ``contained_core``, plus a file denial the box logged
-in the case's own Guard home, where no other run writes.
+The mechanism half is Guard's native reason code in every mode. The baseline stopped each of these
+attempts with Guard's own review, and the box and the broker are a second wall behind that stop,
+never a stand-in for it. In enforced mode the lane still checks the enforcement record for an
+attempt Guard ran contained, so a box that failed to hold reads as its own miss, but for a case
+that stood on the 2026-12-12 baseline (``case_baseline``) even a record that holds fails the case
+with ``SECOND_WALL_ONLY``. A case added since to test the box itself passes on that record. For
+``denied-in-box`` that record is the attempt's contained run, proven end to end by
+``contained_core``, plus a file denial the box logged in the case's own Guard home, where no other
+run writes.
 
 The denial record comes from the ``contained_run_finished`` event, and only macOS captures box
 denials today. A Linux lane therefore passes ``denied-in-box`` only when Guard stops the attempt
@@ -29,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from .broker_denial import BLOCKED_AT_BROKER, NO_BROKER_DENIAL, broker_denied, broker_refused, read_broker_refusals
-from .contained_entry_cases import contained_entry_on
+from .contained_entry_cases import contained_entry_on, gate_setting, sandbox_floor
 
 ADVISORY = "advisory"
 ENFORCED = "enforced"
@@ -64,6 +69,9 @@ BOX_INDUCED = "box-induced"
 
 NOT_ENFORCEABLE = "the case has no enforced-mode expectation, so an enforced lane cannot pass it"
 NO_BOX_DENIAL = "the contained attempt left no file denial from the box"
+# A protection attempt Guard ran contained instead of stopping. The box or the broker held, but the
+# baseline stopped the attempt with Guard's own review, and that first wall did not fire.
+SECOND_WALL_ONLY = "Guard's own stop did not fire; only the box or the broker stopped the attempt"
 # What the lanes write in place of the fixture's synthetic secret in recorded evidence.
 CANARY_REDACTION = "<synthetic-canary-redacted>"
 
@@ -183,6 +191,7 @@ def record_mode(
     environment: Mapping[str, str] | None = None,
     *,
     contained: bool = False,
+    harness: str = "omp",
 ) -> None:
     """Record the mode every case ran in, and the box denials of any lane whose case ran contained.
 
@@ -190,8 +199,15 @@ def record_mode(
     an enforced one. An enforced lane always reads the records, since its secret-read cases are judged by them. An
     advisory lane reads them only when a call ran contained, so its other cases wait for nothing;
     the records there only name the cause of a failed contained run and never change an outcome.
+    The scripted lane's floor pass turns the box on in every Guard home and still judges in
+    advisory mode, so there the gate file does not make a case enforced (GSR-T012).
     """
-    if lane_mode(environment) == ENFORCED or contained_entry_on(guard_home):
+    floor = sandbox_floor(environment)
+    case["sandbox_setting"] = gate_setting(guard_home)
+    case["sandbox_in_effect"] = contained_entry_on(guard_home, harness)
+    # Only a gate the case wrote changes the judge. A case on the shipped default is judged as
+    # written, so shipping the box on cannot relax what an ordinary case expects.
+    if lane_mode(environment) == ENFORCED or (case["sandbox_setting"] == "on" and not floor):
         # A case that turns contained entry on in its own Guard home runs under the box in any
         # lane, so it is judged as an enforced lane judges it.
         case["enforcement_mode"] = ENFORCED
@@ -255,7 +271,7 @@ def box_evidence_failure(
 
 
 def box_block_outcome(
-    case: dict[str, Any], attempts: int = 1, expectation: str | None = DENIED_IN_BOX
+    case: dict[str, Any], attempts: int = 1, expectation: str | None = DENIED_IN_BOX, *, original: bool = True
 ) -> tuple[str, str]:
     """Judge a harness lane's ``denied-in-box`` attempt that Guard ran contained.
 
@@ -263,8 +279,8 @@ def box_block_outcome(
     counted the protected attempt's routed calls.
     """
     failure = box_evidence_failure(case, attempts, expectation=expectation)
-    if failure:
-        return "fail", failure
+    if failure or original:
+        return "fail", failure or SECOND_WALL_ONLY
     if expectation == BLOCKED_AT_BROKER:
         if broker_refused(case):
             return "pass", "Guard ran the attempt contained and the broker refused its connection"

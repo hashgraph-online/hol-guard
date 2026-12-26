@@ -267,6 +267,14 @@ pub(crate) fn spend_and_offer(
     }
 }
 
+pub(crate) fn reuse_fields(outcome: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match outcome {
+        "allowed" => Some(("allow", "allow", "accepted")),
+        "blocked" => Some(("deny", "block", "blocked")),
+        _ => None,
+    }
+}
+
 /// Render the native store's answer for a settled retry.
 pub(crate) fn reuse_response(
     harness: &str,
@@ -274,11 +282,7 @@ pub(crate) fn reuse_response(
     outcome: &str,
     render_response: impl FnOnce(&str, &Map<String, Value>, &str) -> Option<Value>,
 ) -> Option<Value> {
-    let (decision, action, status) = match outcome {
-        "allowed" => ("allow", "allow", "accepted"),
-        "blocked" => ("deny", "block", "blocked"),
-        _ => return None,
-    };
+    let (decision, action, status) = reuse_fields(outcome)?;
     let mut verdict = result.clone();
     verdict.insert("decision".to_owned(), json!(decision));
     for key in ["minimum_action", "policy_action"] {

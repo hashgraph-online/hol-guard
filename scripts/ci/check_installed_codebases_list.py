@@ -5,16 +5,20 @@ from __future__ import annotations
 import json
 import os
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 from zipfile import ZipFile
 
 if TYPE_CHECKING:
+    from codex_plugin_scanner.guard.codex_hook_launch_runtime import BoundedHookProcessResult
     from codex_plugin_scanner.guard.store import GuardStore
 
 
@@ -128,6 +132,100 @@ def seed_report(store: GuardStore) -> tuple[list[tuple[str, str, str, int, int]]
     return rows, states
 
 
+def _stop_diagnostics(result: BoundedHookProcessResult) -> str:
+    from codex_plugin_scanner.guard.native_approval_errors import FINITE_FAILURE_CODES
+
+    # Report only fixed native codes and transport facts, never raw process
+    # output, command arguments, identities, or fixture paths.
+    code = result.stderr.strip()
+    if code not in FINITE_FAILURE_CODES and code != "native_resident_supervisor_exit_pending":
+        code = "unclassified" if code else "none"
+    return (
+        f"exit={result.returncode} timeout={result.timed_out} "
+        f"containment_failed={result.containment_failed} capture_incomplete={result.capture_incomplete} "
+        f"output_limit={result.output_limit_exceeded} code={code}"
+    )
+
+
+def _capture_stop_receipt(
+    launch: Callable[..., BoundedHookProcessResult],
+    prefix: tuple[str, ...],
+    observations: list[str],
+) -> Callable[..., BoundedHookProcessResult]:
+    def observe(command: Sequence[str], **kwargs: Any) -> BoundedHookProcessResult:
+        result = launch(command, **kwargs)
+        if tuple(command[: len(prefix)]) == prefix:
+            observations.append(_stop_diagnostics(result))
+        return result
+
+    return observe
+
+
+def _generation_count(state_dir: Path) -> str:
+    from codex_plugin_scanner.guard.native_resident_client import _state_files
+
+    try:
+        return str(len(_state_files(state_dir, strict=True)))
+    except (OSError, RuntimeError):
+        return "unknown"
+
+
+@contextmanager
+def _fixture(executable: Path) -> Iterator[tuple[Path, Path]]:
+    """Retire authenticated fixture residents before deleting their home."""
+    from codex_plugin_scanner.guard import native_resident_client
+    from codex_plugin_scanner.guard.cli.update_retirement import retire_with_retry
+    from codex_plugin_scanner.guard.config import resolve_guard_home
+    from codex_plugin_scanner.guard.native_runtime import _isolated_environment
+
+    root = Path(tempfile.mkdtemp(prefix="installed-codebases-")).resolve()
+    home = root / "guard-home"
+    with patch.dict(os.environ, {"HOME": str(root), "USERPROFILE": str(root)}):
+        try:
+            yield root, home
+        finally:
+            if Path.home().resolve() != root:
+                raise RuntimeError("Codebases cleanup requires its temporary HOME")
+            homes = {home: "codebases"}
+            homes.setdefault(resolve_guard_home().resolve(), "default")
+            environment = _isolated_environment()
+            for target, label in sorted(homes.items()):
+                state = target / "native-runtime"
+                if not target.is_relative_to(root) or target == root or target.is_symlink() or state.is_symlink():
+                    raise RuntimeError("Codebases cleanup found invalid fixture state")
+                if not native_resident_client.close_native_resident_clients(target):
+                    raise RuntimeError(f"Codebases fixture clients did not stop ({label})")
+                if not state.is_dir():
+                    continue
+                before = _generation_count(state)
+                observations: list[str] = []
+                observe = _capture_stop_receipt(
+                    native_resident_client.run_isolated_hook_process,
+                    (str(executable), "resident-stop", "--state-dir", str(state)),
+                    observations,
+                )
+
+                with patch.object(native_resident_client, "run_isolated_hook_process", observe):
+
+                    def retire(timeout_seconds: float, *, guard_home: Path = target) -> bool:
+                        return native_resident_client.retire_native_resident_for_update(
+                            executable=executable,
+                            guard_home=guard_home,
+                            environment=environment,
+                            timeout_seconds=timeout_seconds,
+                        )
+
+                    stopped = retire_with_retry(retire, sleep=time.sleep)
+                if not stopped:
+                    after = _generation_count(state)
+                    detail = "; ".join(observations) or "no matching stop result"
+                    raise RuntimeError(
+                        f"Codebases fixture resident did not retire ({label}; {before}->{after} generations; {detail})"
+                    )
+            # Do not race a live resident or mask a failed stop with rmtree.
+            shutil.rmtree(root)
+
+
 def main(wheel: Path) -> None:
     assert sys.flags.isolated and sys.prefix != sys.base_prefix
     assert not os.environ.get("HOL_GUARD_NATIVE_BINARY")
@@ -152,12 +250,10 @@ def main(wheel: Path) -> None:
 
     console = Path(sys.executable).parent / "hol-guard"
     assert console.is_file() and console.resolve().is_relative_to(prefix)
-    with tempfile.TemporaryDirectory(prefix="installed-codebases-") as scratch:
-        root = Path(scratch)
-        home = root / "guard-home"
+    with _fixture(status.identity.path) as (root, home):
         store = GuardStore(home)
         rows, states = seed_report(store)
-        environment = {**os.environ, "HOME": scratch}
+        environment = {**os.environ, "HOME": str(root)}
         environment.pop("PYTHONPATH", None)
         args = ["codebases", "list", "--guard-home", str(home)]
         observed = [str(Path(__file__).resolve()), "--observe", str(console)]

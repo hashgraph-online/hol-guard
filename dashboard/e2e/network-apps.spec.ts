@@ -1,7 +1,29 @@
 import { expect, test } from "@playwright/test";
-import { freeStateSnapshot } from "./fixture-states";
+import { readFileSync } from "node:fs";
+import { defaultSettingsPayload, freeStateSnapshot } from "./fixture-states";
 import { enrollFixture, openNetwork, runtimeId } from "./network-enrollment-fixtures";
 import { PROTECTION_CHECK_IDS } from "../src/protection-health";
+
+test("device history shows recent decisions first and reveals full references on demand", async ({ page }) => {
+  const { openTab } = await openNetwork(page);
+  const items = Array.from({ length: 26 }, (_, i) => ({
+    event_id: String(i), at: "2026-01-01T01:00:00Z", target_digest: "a".repeat(64),
+    action: "context_send", outcome: i ? "cancelled" : "approved",
+  }));
+  await page.route("**/agent-network/audit", route => route.fulfill({ json: { items, recovery_required: false } }));
+  await openTab("Audit");
+  await expect(page.getByText("Cancelled before sending")).toHaveCount(25);
+  await expect(page.getByText("Approved for sending")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show older decisions" }).press("Enter");
+  const oldest = page.getByRole("listitem").filter({ hasText: "Approved for sending" });
+  await expect(oldest.locator("code")).toBeHidden();
+  await oldest.locator("summary").press("Enter");
+  await expect(oldest.locator("code")).toHaveText("a".repeat(64));
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 812 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});
 
 test("device selection and removal stay scoped when session discovery is unavailable", async ({ page }) => {
   const { openTab } = await openNetwork(page);
@@ -25,19 +47,71 @@ test("device selection and removal stay scoped when session discovery is unavail
   })).toBeVisible();
 });
 
-test("add a closed app, reload and remove without Cloud, a project or a task", async ({ page }) => {
+for (const gated of [false, true]) test("a closed app can open a private project without sharing files or starting a task, approval " + gated, async ({ page }) => {
   const { calls } = await openNetwork(page);
+  if (gated) await page.route("**/v1/settings", route => route.fulfill({ json: {
+    ...defaultSettingsPayload,
+    settings: { ...defaultSettingsPayload.settings, network_alpha_eligible: true, experimental_agent_networks_enabled: true,
+      context_assistance: preferences, context_assistance_requested: preferences,
+      approval_gate: { enabled: true, configured: true, cooldown_seconds: 0, totp_enabled: false } },
+  } }));
+  await page.setViewportSize({ width: 375, height: 812 });
+  const ready = JSON.parse(readFileSync(new URL("../src/context-assistance/fixtures/intent-state.json", import.meta.url), "utf8")).native_test.ready_observation;
+  const preferences = { ...ready.preferences, features: { ...ready.preferences.features, agent_context: true, shared_agents: true },
+    storage: { ...ready.preferences.storage, mode: "sqlite" } };
+  let sharing = false;
+  let reads = 0;
+  await page.route(/\/v1\/context-assistance(?:\/installations)?$/, route => route.fulfill({ json: {
+    ...ready, preferences, effective_preferences: { ...preferences, features: { ...preferences.features, shared_agents: sharing } },
+    capabilities: { shared_agents: true, private_persistence: true },
+    runtime: { ...ready.runtime, shared_compile_verified: true, persistence_compile_verified: true },
+  } }));
+  const workspace = "/projects/Design";
+  await page.route("**/v1/context-assistance/folders", route => {
+    reads++;
+    return route.fulfill({ json: {
+      schema: "guard-context-folders.v1", path: workspace, home: "/projects", parent: "/projects", name: "Design",
+      separator: "/", project: true, places: [], roots: [], entries: [], truncated: false,
+    } });
+  });
+  const scope = { workspace, app: "codex", scope_id: "selected", sources: [], policy_revision: "f".repeat(64),
+    sharing: { mode: "shared_broker", client_lease_seconds: 300, notes: { read: gated, propose: gated, documents: 0, revision: null } },
+    network_context_admission: true, revoked: false, retained_contexts: 0 };
+  const grants: unknown[] = [];
+  const result = (result: unknown) => ({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result } });
+  let stale = true;
+  let revoked = false;
+  let removals = 0;
+  await page.route("**/v1/context-assistance/workspace-access", route => {
+    expect(route.request().postDataJSON().input).toEqual({ action: "revoke", scope_id: scope.scope_id });
+    expect(revoked).toBe(true);
+    removals++;
+    revoked = false;
+    return route.fulfill(result({ revoked: true, scope_id: scope.scope_id }));
+  });
+  await page.route("**/v1/context-assistance/workspace", route => route.fulfill(result({
+    agent_sessions: [], proposals: [], scope,
+    scopes: grants.length ? [revoked ? { ...scope, revoked: true } : stale ? { ...scope, app: "cursor" } : scope] : [],
+  })));
+  await page.route("**/v1/context-assistance/workspace-grant", route => {
+    if (revoked) return route.fulfill({ status: 409, json: { code: "context_scope_denied" } });
+    if (gated && route.request().postDataJSON().approval_password !== "fixture valid") {
+      return route.fulfill({ status: 403, json: { error: "approval_gate_denied", message: "Try your approval again." } });
+    }
+    grants.push(route.request().postDataJSON().input);
+    return route.fulfill(result(scope));
+  });
   const device = "device:" + "a".repeat(64);
   const item = { network_id: "alpha", agent_id: "local-test", state: "local", provider: "codex",
     display_name: "This device", fingerprint_prefix: "" };
   let added = false;
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
-    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
+    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_available: false, networks: 1,
     local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true, mls_epoch: 1, device_enrollment_ref: device }],
   } }));
   await page.route("**/v1/swarm", route => route.fulfill({ json: {
     schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1, agents: [],
-    adapters: [{ id: "codex", label: "Codex", installed: true, launch_supported: true, detail: "" }],
+    adapters: [],
     discovery: { state: "ready", limited: false, detail: "" },
   } }));
   await page.route("**/v1/agent-network/agents", route => {
@@ -56,12 +130,123 @@ test("add a closed app, reload and remove without Cloud, a project or a task", a
   const open = page.getByRole("button", { name: "Add an agent" });
   await open.click();
   const add = page.getByRole("button", { name: "Add Codex", exact: true });
-  await add.click();
-  await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+  await add.press("Enter");
+  await expect(page.getByText("Saved on this device", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeFocused();
+  await expect(add).toHaveCount(0);
   await page.reload();
-  await open.click();
-  await expect(page.getByRole("button", { name: "Set up a project for Codex" })).toBeVisible();
+  await page.getByRole("button", { name: "Manage Codex", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeFocused();
+  const setup = page.getByRole("button", { name: "Set up a project for Codex" });
+  await setup.click();
+  await expect(page.getByText(/Turn on “Share context/)).toBeVisible();
+  expect(reads).toBe(0);
+  sharing = true;
+  await setup.press("Enter");
+  const use = page.getByRole("button", { name: "Use this folder" });
+  await use.click();
+  await expect(page.getByText(workspace, { exact: true })).toBeVisible();
+  const readNotes = page.getByRole("radio", { name: /^Read only/ });
+  const suggest = page.getByRole("radio", { name: /^Read and reply/ });
+  const noNotes = page.getByRole("radio", { name: /^Keep notes off/ });
+  await expect(page.getByRole("button", { name: "Use project for Codex" })).toBeDisabled();
+  await suggest.check();
+  await readNotes.check();
+  await expect(suggest).not.toBeChecked();
+  await page.route("**/v1/agent-network/agents", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  const refreshed = page.waitForResponse(response => response.url().endsWith("/agent-network/agents"));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await refreshed;
+  const picker = page.getByRole("region", { name: "Local agent projects" });
+  const retry = picker.getByRole("button", { name: "Retry app list" });
+  await expect(retry).toBeVisible();
+  await expect(picker.getByText(/Waiting for (the )?app list/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Use project for Codex" })).toBeDisabled();
+  await retry.click();
+  await expect(page.getByRole("button", { name: "Use project for Codex" })).toBeEnabled();
+  await expect(page.getByText(workspace, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel project setup" }).click();
+  await expect(setup).toBeFocused();
+  expect(grants).toEqual([]);
+  await setup.click();
+  await use.click();
+  await expect(readNotes).not.toBeChecked();
+  if (gated) {
+    await suggest.check();
+  } else {
+    await noNotes.check();
+  }
+  await page.getByRole("button", { name: "Use project for Codex" }).click();
+  if (gated) {
+    const proof = page.getByRole("dialog");
+    await expect(proof).toContainText("suggest new notes");
+    const field = proof.locator("input[type=password]");
+    await field.fill("fixture invalid");
+    await proof.getByRole("button", { name: "Use project for Codex" }).click();
+    await expect(proof.getByText("Try your approval again.")).toBeVisible();
+    await field.fill("fixture valid");
+    await proof.getByRole("button", { name: "Use project for Codex" }).click();
+  }
+  const review = page.getByRole("button", { name: /Review notes for/ });
+  const refresh = page.getByRole("button", { name: "Refresh projects" });
+  await expect(refresh).toBeVisible();
+  await expect(review).toHaveCount(0);
+  if (!gated) {
+    revoked = true;
+    await refresh.click();
+    await expect(page.getByText(workspace, { exact: true })).toBeVisible();
+    expect(grants).toHaveLength(1);
+    expect(removals).toBe(0);
+    await page.getByRole("button", { name: "Remove inactive entry" }).click();
+    await expect(page.getByRole("button", { name: "Use project for Codex" })).toBeEnabled();
+    expect(removals).toBe(1);
+    expect(grants).toHaveLength(1);
+    await page.getByRole("button", { name: "Use project for Codex" }).click();
+    await expect(refresh).toBeVisible();
+  }
+  stale = false;
+  await refresh.click();
+  const connect = page.getByRole("button", { name: "Connect Codex to a project", exact: true });
+  await expect(page.getByRole("heading", { name: "Connect Codex", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Hide connection", exact: true }).press("Enter");
+  await expect(connect).toBeEnabled();
+  await expect(review).toBeEnabled();
+  expect(grants).toEqual(Array(gated ? 1 : 2).fill({ action: "grant", app: "codex", workspace, sources: [],
+    ...(gated ? { shared_notes: { read: true, propose: true } } : {}) }));
+  await page.route("**/v1/context-assistance/workspace", route =>
+    route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const retryProjects = picker.getByRole("button", { name: "Retry project list" });
+  await expect(retryProjects).toBeVisible();
+  await expect(connect).toHaveCount(0);
+  await expect(review).toHaveCount(0);
+  await expect(setup).toHaveCount(0);
+  await retryProjects.press("Enter");
+  await expect(review).toBeEnabled();
+  if (gated) {
+    const writes: string[] = [];
+    page.on("request", request => {
+      if (/workspace-(grant|access)$/.test(request.url())) writes.push(request.url());
+    });
+    await connect.press("Enter");
+    const heading = page.getByRole("heading", { name: "Connect Codex", exact: true });
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+    await expect(page).toHaveURL(/\/clusters\/alpha/);
+    expect(page.url()).not.toMatch(/Design|codex|connect-app|selected/i);
+    expect(writes).toEqual([]);
+    await page.getByRole("button", { name: "Hide connection", exact: true }).press("Enter");
+    await expect(connect).toBeEnabled();
+  }
+  revoked = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(setup).toBeEnabled();
+  await expect(connect).toHaveCount(0);
+  await expect(review).toHaveCount(0);
+  expect(grants).toHaveLength(gated ? 1 : 2);
+  await expect(page).toHaveURL(/clusters\/alpha/);
   await page.getByRole("button", { name: "Remove from Cluster" }).click();
+  await page.getByRole("button", { name: "Remove Codex", exact: true }).click();
   await expect(add).toBeEnabled();
   expect(added).toBe(false);
   expect(calls).toEqual([]);
@@ -216,7 +401,7 @@ test("session lookup failure clears stale runs and retries without a registratio
   await expect(panel.getByLabel("Managed agent")).toBeVisible();
   await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await panel.getByRole("button", { name: "Refresh agents" }).click();
-  await expect(panel.getByRole("alert")).toContainText("couldn’t check Swarm sessions");
+  await expect(panel.getByRole("alert")).toContainText("couldn’t load your connected apps");
   await expect(panel.getByLabel("Managed agent")).toHaveCount(0);
   await expect(panel.getByText("Check saved registration")).toHaveCount(0);
   await expect(checks).not.toContainText("1 managed session");
@@ -242,11 +427,11 @@ test("restoring a paid receipt also refreshes local session counts", async ({ pa
   await panel.getByRole("button", { name: "Check saved registration" }).click();
   await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
   await expect(checks).not.toContainText("1 managed session");
-  await expect(panel.getByRole("status").filter({ hasText: "couldn’t check Swarm sessions" })).toBeVisible();
+  await expect(panel.getByRole("status").filter({ hasText: "couldn’t load your connected apps" })).toBeVisible();
   const before = calls.slice();
   await panel.getByRole("button", { name: "Refresh agents" }).click();
   await expect(checks).toContainText("1 managed session");
-  await expect(panel.getByText(/couldn’t check Swarm sessions/)).toHaveCount(0);
+  await expect(panel.getByText(/couldn’t load your connected apps/)).toHaveCount(0);
   await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
   expect(calls).toEqual(before);
   expect(calls.filter(c => c.action === "register")).toHaveLength(1);

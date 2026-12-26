@@ -98,10 +98,35 @@ pub struct Verified {
     pub broken: Option<Break>,
 }
 
-/// The chain's last `seq` and `mac`, from the newest log that holds a
+/// Whether the last whole record in the log at `path` is this home's: one its
+/// key sealed, or, while there is no previous log to lose, one from before the
+/// chain. An empty log has none to doubt. A line a crash cut short has no line
+/// end, and is passed over.
+pub(crate) fn ends_with_own_record(key: &[u8], path: &Path, cap: u64) -> bool {
+    let Some(bytes) = read_private_bytes(path, cap) else {
+        return false;
+    };
+    let whole = bytes
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(&bytes[..0], |end| &bytes[..end]);
+    match whole.rsplit(|byte| *byte == b'\n').next() {
+        None | Some([]) => bytes.is_empty(),
+        Some(line) => match check(key, line, None) {
+            Ok(Some(_)) => true,
+            Ok(None) => {
+                let previous = path.with_file_name(crate::audit_log::PREVIOUS_FILE);
+                std::fs::symlink_metadata(previous).is_err()
+            }
+            Err(_) => false,
+        },
+    }
+}
+
+/// The chain's last `seq` and `mac`, from the newest of `logs` that holds a
 /// chained record; `None` when there is none, so a new chain starts.
-pub(crate) fn tail(directory: &Path, cap: u64) -> Option<(u64, String)> {
-    AUDIT_FILES.iter().rev().find_map(|name| {
+pub(crate) fn tail(directory: &Path, logs: &[&str], cap: u64) -> Option<(u64, String)> {
+    logs.iter().rev().find_map(|name| {
         let bytes = read_private_bytes(&directory.join(name), cap)?;
         bytes
             .as_slice()
@@ -132,6 +157,41 @@ pub fn records(guard_home: &Path, cap: u64) -> Vec<Map<String, Value>> {
                 .collect::<Vec<_>>()
         })
         .collect()
+}
+
+/// [`records`], read again when the current log was rotated away while the
+/// logs were being read, so a batch that moved from the current log to the
+/// previous one between the two reads is not missed. After a few tries the
+/// last read stands.
+pub fn records_across_rotation(guard_home: &Path, cap: u64) -> Vec<Map<String, Value>> {
+    let current = custody_directory(guard_home).join(crate::audit_log::AUDIT_FILE);
+    let mut read = Vec::new();
+    for _ in 0..3 {
+        let before = identity(&current);
+        read = records(guard_home, cap);
+        if identity(&current) == before {
+            break;
+        }
+    }
+    read
+}
+
+/// Which file `path` is, so a replaced file reads as another one: its
+/// creation time everywhere the platform keeps one, with its device and inode
+/// on Unix and its volume and file ID on Windows.
+fn identity(path: &Path) -> Option<(Option<std::time::SystemTime>, String)> {
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    #[cfg(unix)]
+    let file = {
+        use std::os::unix::fs::MetadataExt;
+        format!("{}-{}", metadata.dev(), metadata.ino())
+    };
+    #[cfg(windows)]
+    let file = guard_runtime_windows_process::regular_file_id(path, false)
+        .ok()?
+        .0
+        .to_hex();
+    Some((metadata.created().ok(), file))
 }
 
 /// Check every record the logs under `guard_home` keep. `None` when there

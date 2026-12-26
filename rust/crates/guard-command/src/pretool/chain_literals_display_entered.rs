@@ -22,8 +22,8 @@ pub(super) fn entry_end(chars: &[char]) -> usize {
     entry(chars).map_or(0, |(end, _)| end)
 }
 
-/// The command `substitution` runs: for one read as a printed `value`,
-/// behind the `cd` the chain opens with.
+/// The command `substitution` runs: for one read as a printed `value` or as
+/// a count inside arithmetic, behind the `cd` the chain opens with.
 ///
 /// After `cd a && ...` the rest of that list runs only once the `cd`
 /// succeeded. Past a `;`, a line break or `||` it also runs when the `cd`
@@ -34,7 +34,10 @@ pub(in super::super) fn judged(
     value: &str,
 ) -> String {
     let body = &substitution.body;
-    let Some((end, word)) = entry(chars).filter(|_| value == super::DISPLAY_VALUE) else {
+    // A count read inside arithmetic is judged behind the same `cd`, since
+    // its slot check also lets the opening `cd` stand.
+    let behind = value == super::DISPLAY_VALUE || value == super::arithmetic::COUNT_VALUE;
+    let Some((end, word)) = entry(chars).filter(|_| behind) else {
         return body.clone();
     };
     let listed = chars[end.saturating_sub(2)..end] == ['&', '&']

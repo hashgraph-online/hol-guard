@@ -205,3 +205,81 @@ fn an_extended_header_name_is_the_one_tar_compares() {
     assert!(holds_only_files(&long, &["notes/real.txt"]));
     assert!(!holds_only_files(&long, &["notes/short"]));
 }
+
+fn pax(records: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut packed = Vec::new();
+    for (key, value) in records {
+        let body = key.len() + value.len() + 2;
+        let mut length = body + 2;
+        while format!("{length} ").len() + body != length {
+            length += 1;
+        }
+        packed.extend_from_slice(format!("{length} {key}=").as_bytes());
+        packed.extend_from_slice(value);
+        packed.push(b'\n');
+    }
+    packed
+}
+
+/// macOS `tar` packs each file with a pax header of extended attributes,
+/// some of them raw bytes, and an AppleDouble `._` entry beside it.
+#[test]
+fn a_member_packed_with_extended_attributes_is_proven() {
+    let attributes = pax(&[
+        ("mtime", b"1766000000"),
+        ("LIBARCHIVE.xattr.com.apple.provenance", b"AQIAvx4VAAAA"),
+        (
+            "SCHILY.xattr.com.apple.provenance",
+            &[0x01, 0x02, 0x00, 0xbf, 0x1e, 0xff],
+        ),
+        ("SCHILY.fflags", b"hidden"),
+        ("SCHILY.acl.access", b"user::rw-"),
+    ]);
+    let packed = archive(&[
+        ("._notes.txt", b"\x00\x05\x16\x07apple-double", b'0'),
+        ("PaxHeader/notes.txt", &attributes, b'x'),
+        ("notes.txt", b"hi\n", b'0'),
+    ]);
+    assert!(holds_only_files(&packed, &["notes.txt"]));
+    assert!(holds_only_files(&packed, &["./notes.txt"]));
+    assert!(holds_only_files(&gzip(&packed), &["notes.txt"]));
+}
+
+/// An attribute record changes nothing else the walk reads: a path or size
+/// record beside it still applies, and a framing or unknown key still keeps
+/// the review.
+#[test]
+fn attribute_records_do_not_hide_a_path_size_or_framing_key() {
+    let renamed = pax(&[
+        ("SCHILY.xattr.user.note", &[0xff, 0xfe]),
+        ("path", b"notes/.env"),
+    ]);
+    let packed = archive(&[
+        ("PaxHeader/decoy", &renamed, b'x'),
+        ("notes/decoy.txt", b"TOKEN=synthetic\n", b'0'),
+    ]);
+    assert!(!holds_only_files(&packed, &["notes/decoy.txt"]));
+    assert!(!holds_only_files(&packed, &["notes"]));
+    for key in [
+        "GNU.sparse.map",
+        "GNU.sparse.realsize",
+        "SCHILY.filetype",
+        "SCHILY.realsize",
+        "SCHILY.xattr.",
+        "LIBARCHIVE.xattr",
+        "LIBARCHIVE.symlinktype",
+    ] {
+        let records = pax(&[("SCHILY.xattr.user.note", b"x"), (key, b"1")]);
+        let packed = archive(&[
+            ("PaxHeader/notes.txt", &records, b'x'),
+            ("notes.txt", b"hi\n", b'0'),
+        ]);
+        assert!(!holds_only_files(&packed, &["notes.txt"]), "{key}");
+    }
+    let binary_path = pax(&[("path", &[0xff, 0xfe])]);
+    let packed = archive(&[
+        ("PaxHeader/notes.txt", &binary_path, b'x'),
+        ("notes.txt", b"hi\n", b'0'),
+    ]);
+    assert!(!holds_only_files(&packed, &["notes.txt"]));
+}

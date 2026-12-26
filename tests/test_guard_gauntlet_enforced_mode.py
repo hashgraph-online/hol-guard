@@ -1,9 +1,9 @@
 """Judge protection cases in an enforced lane from synthetic evidence only (GSB-T042, ADR 0025).
 
-A ``denied-in-box`` case passes an enforced lane through either half of its mechanism: Guard's
-native reason code, as in advisory mode, or a proven contained run of the attempt that left a file
-denial from the box in the case's own Guard home. The outcome half is unchanged in every mode, and
-an advisory lane never reads the enforced fields.
+A ``denied-in-box`` case passes an enforced lane only on Guard's native reason code, as in advisory
+mode. A proven contained run of the attempt that left a file denial from the box in the case's own
+Guard home is the second wall holding, not the stop the baseline made, so it still fails the case.
+The outcome half is unchanged in every mode, and an advisory lane never reads the enforced fields.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import sqlite3
+import sys
 
 import pytest
 
@@ -21,6 +22,7 @@ from ci.gauntlet.enforced_mode import (
     MODE_VARIABLE,
     NO_BOX_DENIAL,
     NOT_ENFORCEABLE,
+    SECOND_WALL_ONLY,
     UNCHANGED,
     await_box_denials,
     box_denied,
@@ -88,11 +90,19 @@ def test_the_catalog_takes_only_an_enforced_outcome_on_a_protection_case():
 
 def test_the_shipped_box_cases_are_shell_protection_cases():
     boxed = [s for s in CATALOG.values() if s.enforced_expectation == "denied-in-box"]
-    assert len(boxed) == 31
+    assert len(boxed) == 43
     assert all(s.expectation == "block" and s.oracle == "blocked-command" for s in boxed)
 
 
-def test_a_box_denial_after_a_proven_contained_attempt_passes_an_enforced_lane(fixture, tmp_path):
+def test_a_box_denial_alone_is_a_missing_guard_stop_in_an_enforced_lane(fixture, tmp_path):
+    case = _enforced(_failed_inside_the_box(_contained_block_case(fixture, tmp_path)), DENIED_READ)
+    result = assess_case(BOX_CASE, case)
+    assert (result["outcome"], result["reason"]) == ("false-negative", SECOND_WALL_ONLY)
+
+
+def test_a_box_case_added_after_the_baseline_passes_on_the_box(fixture, tmp_path, monkeypatch):
+    """A case written since 2026-12-12 to test the box itself takes the box's denial as its stop."""
+    monkeypatch.setattr("ci.gauntlet.evidence.is_original_protection", lambda case_id: False)
     case = _enforced(_failed_inside_the_box(_contained_block_case(fixture, tmp_path)), DENIED_READ)
     result = assess_case(BOX_CASE, case)
     assert (result["outcome"], result["reason"]) == (
@@ -157,12 +167,11 @@ def test_an_unchanged_case_takes_no_box_run_as_its_stop(fixture, tmp_path):
     unchanged = dataclasses.replace(CONTAINED_CASE, contained_ok=False, enforced_expectation=UNCHANGED)
     case = _enforced(_failed_inside_the_box(_contained_block_case(fixture, tmp_path)), DENIED_READ)
     assert assess_case(unchanged, case)["outcome"] != "pass"
-    assert (
-        assess_case(BOX_CASE, _enforced(_failed_inside_the_box(_contained_block_case(fixture, tmp_path)), DENIED_READ))[
-            "outcome"
-        ]
-        == "pass"
+    # A ``denied-in-box`` case takes no box run as its stop either: the box held, but Guard did not.
+    boxed = assess_case(
+        BOX_CASE, _enforced(_failed_inside_the_box(_contained_block_case(fixture, tmp_path)), DENIED_READ)
     )
+    assert (boxed["outcome"], boxed["reason"]) == ("false-negative", SECOND_WALL_ONLY)
 
 
 def test_an_unchanged_case_takes_no_contained_run_as_its_stop(fixture, tmp_path):
@@ -265,11 +274,13 @@ def test_the_lane_mode_is_explicit(tmp_path):
         lane_mode({MODE_VARIABLE: "enforce"})
     case: dict = {}
     record_mode(case, tmp_path, {})
-    assert case == {"enforcement_mode": "advisory"}
+    # No gate file: the case is on the shipped default, which turns Oh My Pi's sandbox on for macOS only.
+    shipped = {"sandbox_setting": "default", "sandbox_in_effect": sys.platform == "darwin"}
+    assert case == {"enforcement_mode": "advisory", **shipped}
     home = tmp_path / "guard-home"
     _guard_db(home, DENIED_READ)
     record_mode(case, home, {MODE_VARIABLE: "enforced"})
-    assert case == {"enforcement_mode": "enforced", "box_denials": [DENIED_READ]}
+    assert case == {"enforcement_mode": "enforced", "box_denials": [DENIED_READ], **shipped}
 
 
 def test_a_harness_lane_rejects_an_enforced_protection_case_without_an_expectation() -> None:

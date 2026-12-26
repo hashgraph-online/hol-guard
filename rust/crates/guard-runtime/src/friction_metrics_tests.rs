@@ -939,3 +939,72 @@ fn a_box_induced_failure_names_the_network_client_that_bypassed_the_proxy() {
         render(&value)
     );
 }
+
+#[test]
+fn a_receipt_asked_inside_a_contained_run_is_not_a_reissue() {
+    let c = store();
+    let activity = |id: &str, at: &str| {
+        c.execute(
+            "insert into command_activity (activity_id, occurred_at, execution_status,
+                policy_action, approval_reuse_status, harness, hook_phase)
+             values (?1, ?2, 'prevented', 'sandbox-required', 'not-applicable', 'harness-a', 'pre')",
+            params![id, at],
+        )
+        .expect("activity");
+    };
+    // A run that took 4 s and ended at 10:00:10: the sink asked the resident for its own
+    // receipts while it prepared and launched, and those are logged as prevented calls.
+    c.execute(
+        "insert into guard_events (event_name, payload_json, occurred_at)
+         values ('contained_run_finished', '{\"harness\":\"harness-a\",\"duration_ms\":4000}',
+                 '2026-01-05T10:00:10.000000+00:00')",
+        [],
+    )
+    .expect("run");
+    activity("in1", "2026-01-05T10:00:06.500000+00:00");
+    activity("in2", "2026-01-05T10:00:09.900000+00:00");
+    // A receipt a minute later is the agent being handed a deny it has to work around.
+    activity("out1", "2026-01-05T10:01:10.000000+00:00");
+
+    let counts = collect_from(&c, &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    let row = value["inWindow"]["harnesses"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .find(|row| row["harness"] == "harness-a")
+        .expect("row")
+        .clone();
+
+    assert_eq!(row["containmentReceipts"], 1);
+    assert_eq!(row["reissueRoundTrips"], 1);
+}
+
+#[test]
+fn every_ask_is_classed_and_the_protected_object_rate_is_reported() {
+    let counts = collect_from(&seeded(), &test_window()).expect("counts");
+    let classes: Vec<(&str, u64)> = counts.classes.clone();
+    assert_eq!(
+        classes,
+        vec![
+            ("protected_object_stop", 1),
+            ("held_crossing", 1),
+            ("folder_grant", 0),
+            ("user_rule", 0),
+            ("defect", 1),
+        ]
+    );
+    assert_eq!(
+        classes.iter().map(|(_, asks)| asks).sum::<u64>(),
+        counts.window_asks
+    );
+    let value = report(&counts, &test_window(), &[]);
+    let rows = value["inWindow"]["harnesses"].as_array().expect("rows");
+    let protected: u64 = rows
+        .iter()
+        .map(|row| row["protectedObjectAsks"].as_u64().unwrap_or(0))
+        .sum();
+    assert_eq!(protected, 1);
+    assert_eq!(value["inWindow"]["askClasses"][4]["class"], "defect");
+    assert!(render(&value).contains("Ask classes:"));
+}

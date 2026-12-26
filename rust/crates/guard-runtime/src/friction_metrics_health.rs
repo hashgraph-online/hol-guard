@@ -40,8 +40,20 @@ pub(crate) fn friction_report(
         until: store_time(now),
         days,
     };
-    let counts = query::collect_from(&connection, &window).ok()?;
-    Some(report(&counts, &window, &[]))
+    crate::sandbox_switch_cli::note_rungs(guard_home);
+    let (counts, by_rung) = query::collect_with(&connection, &window, |connection| {
+        Ok(super::rung::report_split(
+            connection,
+            guard_home,
+            &window,
+            &[],
+        ))
+    })
+    .ok()?;
+    let mut value = report(&counts, &window, &[]);
+    super::snapshot::keep(&guard_home.join(STORE_FILE), guard_home, now);
+    value["inWindow"]["byRung"] = by_rung;
+    Some(value)
 }
 
 fn open(guard_home: &Path, busy: StdDuration) -> Option<Connection> {

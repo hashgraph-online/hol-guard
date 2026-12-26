@@ -5,6 +5,13 @@ use super::super::{answer, selectors, Context, SiteSelectors, BROWSER_REVIEW_COD
 use super::*;
 use rusqlite::Connection;
 
+#[cfg(unix)]
+#[path = "hook_direct_site_grant_relay_fill_tests.rs"]
+mod fill;
+#[cfg(unix)]
+#[path = "hook_direct_site_grant_relay_paired_tests.rs"]
+mod paired;
+
 const HARNESS: &str = "codex";
 
 fn call(tool: &str, input: Value) -> Map<String, Value> {

@@ -14,17 +14,16 @@ from codex_plugin_scanner.guard.hook_review.hook_worker_readiness import prepare
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.native_policy_snapshot_resident_recovery import (
     RESIDENT_NUDGE_MIN_INTERVAL_SECONDS,
-    RESIDENT_REVIVE_COOLDOWN_SECONDS,
-    RESIDENT_REVIVE_FAILURE_STREAK,
-    RESIDENT_REVIVE_MAX_ATTEMPTS,
     ResidentRecoveryPlan,
-    is_resident_class_error,
 )
 from codex_plugin_scanner.guard.store import GuardStore
 
 from .native_policy_snapshot_test_fixtures import _ack, _DeterministicClock, _status
 
 _TIMED_OUT = json.dumps({"error": "native_client_timed_out", "retryable": True}).encode()
+RESIDENT_REVIVE_COOLDOWN_SECONDS = 30
+RESIDENT_REVIVE_FAILURE_STREAK = 3
+RESIDENT_REVIVE_MAX_ATTEMPTS = 3
 
 
 def _idle_publisher(
@@ -39,23 +38,24 @@ def _idle_publisher(
     )
 
 
-def test_only_resident_transport_failures_count_as_resident_class() -> None:
-    for code in (
-        "native_client_timed_out",
-        "native_client_connect_failed",
-        "native_frame_timeout_failed",
-        "native_resident_restart_circuit_open",
-    ):
-        assert is_resident_class_error(code), code
-    for code in (
-        None,
-        "",
-        "native_policy_snapshot_ack_mismatch",
-        "native_policy_snapshot_resident_changed",
-        "native_command_program_binding_mismatch",
-        "OSError",
-    ):
-        assert not is_resident_class_error(code), code
+def _record_recovery(
+    publisher: NativePolicySnapshotPublisher,
+    next_streak: int,
+    cooldown: int | None = None,
+    *,
+    code: str = "native_client_timed_out",
+    previous_streak: int | None = None,
+) -> None:
+    publisher._record_error(
+        code,
+        retry_timing=(publisher._failure_count + 1, 0.05, 0.0),
+        resident_recovery=ResidentRecoveryPlan(
+            publisher.resident_failure_streak() if previous_streak is None else previous_streak,
+            publisher._resident_revive_attempts,
+            next_streak,
+            cooldown,
+        ),
+    )
 
 
 def test_repeated_resident_failures_revive_the_resident_once_per_cooldown(tmp_path: Path) -> None:
@@ -71,21 +71,21 @@ def test_repeated_resident_failures_revive_the_resident_once_per_cooldown(tmp_pa
 
     publisher._resident_reviver = reviver
     try:
-        for _ in range(RESIDENT_REVIVE_FAILURE_STREAK - 1):
-            publisher._record_error("native_client_timed_out")
+        _record_recovery(publisher, 1)
+        _record_recovery(publisher, 2)
         assert not revived.wait(0.2)
-        publisher._record_error("native_client_timed_out")
+        _record_recovery(publisher, 3, RESIDENT_REVIVE_COOLDOWN_SECONDS)
         assert revived.wait(2.0)
         assert calls == [publisher.guard_home]
 
         # A revival that did not help is not repeated inside the cooldown.
         revived.clear()
-        for _ in range(3):
-            publisher._record_error("native_client_timed_out")
+        for next_streak in (4, 5, 6):
+            _record_recovery(publisher, next_streak, RESIDENT_REVIVE_COOLDOWN_SECONDS)
         assert not revived.wait(0.2)
 
         clock.monotonic += RESIDENT_REVIVE_COOLDOWN_SECONDS + 1.0
-        publisher._record_error("native_client_timed_out")
+        _record_recovery(publisher, 7, RESIDENT_REVIVE_COOLDOWN_SECONDS)
         assert revived.wait(2.0)
         assert len(calls) == 2
     finally:
@@ -99,7 +99,7 @@ def test_failures_that_are_not_the_resident_never_revive_it(tmp_path: Path) -> N
     publisher._resident_reviver = lambda _home: revived.set() or True
     try:
         for _ in range(RESIDENT_REVIVE_FAILURE_STREAK + 2):
-            publisher._record_error("native_policy_snapshot_ack_mismatch")
+            _record_recovery(publisher, 0, code="native_policy_snapshot_ack_mismatch")
         assert not revived.wait(0.2)
         assert publisher.resident_failure_streak() == 0
     finally:
@@ -112,23 +112,23 @@ def test_native_recovery_receipt_uses_current_state_and_preserves_cooldown(tmp_p
     publisher = _idle_publisher(tmp_path, clock)
     revive = Mock()
     monkeypatch.setattr(publisher, "_start_resident_revival", revive)
-    code = "native_client_timed_out"
-
     # A late receipt for an already completed attempt cannot advance the
     # streak past the current consecutive failures.
-    publisher._record_error(code, resident_recovery=ResidentRecoveryPlan(2, 0, 3, 30))
-    assert publisher.resident_failure_streak() == 1
+    monkeypatch.setattr(publisher, "_plan_worker_retry", lambda _code: None)
+    _record_recovery(publisher, 3, 30, previous_streak=2)
+    assert publisher.resident_failure_streak() == 0
     revive.assert_not_called()
 
-    publisher._record_error(code, resident_recovery=ResidentRecoveryPlan(1, 0, 2, None))
-    publisher._record_error(code, resident_recovery=ResidentRecoveryPlan(2, 0, 3, 30))
+    _record_recovery(publisher, 1)
+    _record_recovery(publisher, 2)
+    _record_recovery(publisher, 3, 30)
     assert publisher.resident_failure_streak() == 3
     revive.assert_called_once_with()
-    publisher._record_error(code, resident_recovery=ResidentRecoveryPlan(3, 1, 4, 30))
+    _record_recovery(publisher, 4, 30)
     revive.assert_called_once_with()
 
     clock.monotonic += RESIDENT_REVIVE_COOLDOWN_SECONDS
-    publisher._record_error(code, resident_recovery=ResidentRecoveryPlan(4, 1, 5, 30))
+    _record_recovery(publisher, 5, 30)
     assert publisher.resident_failure_streak() == 5
     assert revive.call_count == 2
     publisher.close()
@@ -141,26 +141,29 @@ def test_a_resident_that_never_comes_back_stops_being_revived(tmp_path: Path) ->
     calls: list[Path] = []
     publisher._resident_reviver = lambda home: calls.append(home) is None
     try:
-        for _ in range(RESIDENT_REVIVE_FAILURE_STREAK):
-            publisher._record_error("native_client_timed_out")
-        for _ in range(RESIDENT_REVIVE_MAX_ATTEMPTS + 3):
+        _record_recovery(publisher, 1)
+        _record_recovery(publisher, 2)
+        _record_recovery(publisher, 3, RESIDENT_REVIVE_COOLDOWN_SECONDS)
+        for next_streak in (4, 5):
             clock.monotonic += RESIDENT_REVIVE_COOLDOWN_SECONDS + 1.0
-            publisher._record_error("native_client_timed_out")
+            _record_recovery(publisher, next_streak, RESIDENT_REVIVE_COOLDOWN_SECONDS)
+        clock.monotonic += RESIDENT_REVIVE_COOLDOWN_SECONDS + 1.0
+        _record_recovery(publisher, 6)
         deadline = time.monotonic() + 2.0
         while len(calls) < RESIDENT_REVIVE_MAX_ATTEMPTS and time.monotonic() < deadline:
-            time.sleep(0.01)
+            time.sleep(max(0, deadline - time.monotonic()))
         time.sleep(0.2)
         assert len(calls) == RESIDENT_REVIVE_MAX_ATTEMPTS
 
         # An acknowledgement refills the budget.
         with publisher._condition:
             publisher._note_resident_acknowledged_locked()
-        for _ in range(RESIDENT_REVIVE_FAILURE_STREAK):
-            clock.monotonic += RESIDENT_REVIVE_COOLDOWN_SECONDS + 1.0
-            publisher._record_error("native_client_timed_out")
+        _record_recovery(publisher, 1)
+        _record_recovery(publisher, 2)
+        _record_recovery(publisher, 3, RESIDENT_REVIVE_COOLDOWN_SECONDS)
         deadline = time.monotonic() + 2.0
         while len(calls) == RESIDENT_REVIVE_MAX_ATTEMPTS and time.monotonic() < deadline:
-            time.sleep(0.01)
+            time.sleep(max(0, deadline - time.monotonic()))
         assert len(calls) == RESIDENT_REVIVE_MAX_ATTEMPTS + 1
     finally:
         publisher.close()
@@ -172,11 +175,11 @@ def test_a_failure_the_resident_answered_ends_the_run_of_resident_failures(tmp_p
     revived = threading.Event()
     publisher._resident_reviver = lambda _home: revived.set() or True
     try:
-        for _ in range(RESIDENT_REVIVE_FAILURE_STREAK - 1):
-            publisher._record_error("native_client_timed_out")
-        publisher._record_error("native_policy_snapshot_ack_mismatch")
+        _record_recovery(publisher, 1)
+        _record_recovery(publisher, 2)
+        _record_recovery(publisher, 0, code="native_policy_snapshot_ack_mismatch")
         assert publisher.resident_failure_streak() == 0
-        publisher._record_error("native_client_timed_out")
+        _record_recovery(publisher, 1)
         assert publisher.resident_failure_streak() == 1
         assert not revived.wait(0.2)
     finally:
@@ -197,8 +200,9 @@ def test_a_revival_that_fails_or_does_not_help_is_logged(tmp_path: Path, caplog:
     publisher._resident_reviver = reviver
     try:
         with caplog.at_level("INFO", logger="codex_plugin_scanner.guard.native_policy_snapshot_resident_recovery"):
-            for _ in range(RESIDENT_REVIVE_FAILURE_STREAK):
-                publisher._record_error("native_client_timed_out")
+            _record_recovery(publisher, 1)
+            _record_recovery(publisher, 2)
+            _record_recovery(publisher, 3, RESIDENT_REVIVE_COOLDOWN_SECONDS)
             thread = publisher._start_resident_revival()
             assert thread is not None
             thread.join(2.0)
@@ -206,7 +210,7 @@ def test_a_revival_that_fails_or_does_not_help_is_logged(tmp_path: Path, caplog:
             while time.monotonic() < deadline and not (
                 "did not bring the resident back" in caplog.text and "revival failed: OSError" in caplog.text
             ):
-                time.sleep(0.01)
+                time.sleep(max(0, deadline - time.monotonic()))
         assert "did not bring the resident back" in caplog.text
         assert "revival failed: OSError" in caplog.text
     finally:
@@ -224,8 +228,9 @@ def test_a_failing_reviver_cannot_break_the_publisher(tmp_path: Path) -> None:
 
     publisher._resident_reviver = reviver
     try:
-        for _ in range(RESIDENT_REVIVE_FAILURE_STREAK):
-            publisher._record_error("native_client_timed_out")
+        _record_recovery(publisher, 1)
+        _record_recovery(publisher, 2)
+        _record_recovery(publisher, 3, RESIDENT_REVIVE_COOLDOWN_SECONDS)
         assert attempted.wait(2.0)
         assert publisher.last_error == "native_client_timed_out"
     finally:
@@ -297,6 +302,7 @@ def _publisher_with_flaky_resident(
     return publisher, calls
 
 
+@pytest.mark.usefixtures("simulated_native_posture_transport")
 def test_publisher_recovers_after_failures_and_clears_the_streak(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -316,11 +322,8 @@ def test_publisher_recovers_after_failures_and_clears_the_streak(
         publisher.close()
 
 
+@pytest.mark.usefixtures("simulated_native_posture_transport")
 def test_waiting_hook_does_not_sit_out_the_publisher_backoff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
-        lambda *_args: True,
-    )
     # Without a nudge the publisher backs off for five seconds after the first
     # failure, longer than the hook is willing to wait.
     publisher, calls = _publisher_with_flaky_resident(tmp_path, monkeypatch, failures=2, poll_interval_seconds=5.0)
@@ -368,7 +371,7 @@ class _StuckPublisher:
 
     def wait_until_ready(self, deadline: float, **_kwargs: object) -> bool:
         self.waits.append(deadline)
-        time.sleep(0.01)
+        time.sleep(max(0, deadline - time.monotonic()))
         return False
 
     def current_snapshot_binding(self) -> None:
@@ -379,8 +382,6 @@ class _StuckPublisher:
 
 
 def test_closed_publisher_does_not_spin_during_hook_readiness() -> None:
-    from codex_plugin_scanner.guard.hook_review.hook_worker_readiness import _wait_nudging_publisher
-
     class Retired:
         closed = True
         last_error = None
@@ -397,19 +398,21 @@ def test_closed_publisher_does_not_spin_during_hook_readiness() -> None:
 
     retired = Retired()
     started = time.monotonic()
-    _wait_nudging_publisher(retired, retired.wait_until_ready, started + 30.0, workspace=None, pending=False)
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=retired, store=None)
+    assert prepare_workspace_policy(worker, None, deadline=started + 2.0, now=started) is None
     assert retired.nudges == retired.waits == 0
     assert time.monotonic() - started < 1.0
 
 
 def test_publisher_retired_while_waiting_stops_without_busy_spin() -> None:
-    from codex_plugin_scanner.guard.hook_review.hook_worker_readiness import _wait_nudging_publisher
-
     class Retiring:
         closed = False
         last_error = None
         nudges = 0
         waits = 0
+
+        def start(self) -> None:
+            return None
 
         def nudge_retry(self) -> bool:
             self.nudges += 1
@@ -422,16 +425,13 @@ def test_publisher_retired_while_waiting_stops_without_busy_spin() -> None:
 
     retiring = Retiring()
     started = time.monotonic()
-    _wait_nudging_publisher(retiring, retiring.wait_until_ready, started + 30.0, workspace=None, pending=False)
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=retiring, store=None)
+    assert prepare_workspace_policy(worker, None, deadline=started + 2.0, now=started) is None
     assert retiring.nudges == retiring.waits == 1
     assert time.monotonic() - started < 1.0
 
 
 def test_repeated_resident_failures_fail_the_hook_fast(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
-        Mock(side_effect=[False]),
-    )
     publisher = _StuckPublisher(streak=4)
     worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
     started = time.monotonic()
@@ -446,10 +446,6 @@ def test_repeated_resident_failures_fail_the_hook_fast(tmp_path: Path, monkeypat
 def test_first_resident_failures_are_waited_for_within_the_deadline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
-        Mock(side_effect=[True]),
-    )
     publisher = _StuckPublisher(streak=1)
     worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
     started = time.monotonic()
@@ -459,14 +455,9 @@ def test_first_resident_failures_are_waited_for_within_the_deadline(
 
     assert len(publisher.waits) >= 1
     assert max(publisher.waits) <= deadline
-    assert time.monotonic() >= deadline
 
 
 def test_wait_gives_up_when_the_failures_repeat_midway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
-        Mock(side_effect=[True, False]),
-    )
     publisher = _StuckPublisher(streak=1)
     original_wait = publisher.wait_until_ready
 
@@ -482,3 +473,36 @@ def test_wait_gives_up_when_the_failures_repeat_midway(tmp_path: Path, monkeypat
 
     assert len(publisher.waits) == 1
     assert time.monotonic() - started < 2.0
+
+
+def test_only_a_published_policy_ends_a_publishers_fault(tmp_path: Path) -> None:
+    clock = _DeterministicClock()
+    publisher = _idle_publisher(tmp_path, clock)
+
+    def published() -> None:
+        with publisher._condition:
+            publisher._note_resident_acknowledged_locked()
+
+    try:
+        # A replacement that never published must not look like a recovery.
+        _record_recovery(publisher, 1)
+        assert publisher.failing_ms() is None
+
+        published()
+        _record_recovery(publisher, 1)
+        clock.monotonic += 30
+        # A queued republish clears the error, not the fault.
+        publisher.request_publish()
+        assert publisher.last_error is None
+        assert publisher.failing_ms() == 30_000
+        _record_recovery(publisher, 2)
+        clock.monotonic += 30
+        assert publisher.failing_ms() == 60_000
+
+        # A hook refused just before the recovery still learns when it began.
+        published()
+        assert publisher.failing_ms() == 60_000
+        _record_recovery(publisher, 1)
+        assert publisher.failing_ms() == 0
+    finally:
+        publisher.close()

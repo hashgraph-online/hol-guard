@@ -15,6 +15,7 @@ import pytest
 
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard import protect
+from codex_plugin_scanner.guard.cli import commands as commands_module
 from codex_plugin_scanner.guard.models import GuardReceipt
 from codex_plugin_scanner.guard.redaction import redact_text
 from codex_plugin_scanner.guard.store import GuardStore
@@ -507,9 +508,10 @@ class TestGuardProtect:
     def test_native_protect_sends_absolute_store_paths(self, monkeypatch: pytest.MonkeyPatch) -> None:
         seen: dict[str, Path | None] = {}
 
-        def capture(command, *, guard_home, store_path, cwd=None):
+        def capture(command, *, guard_home, store_path, cwd=None, harness=None):
             seen["guard_home"] = guard_home
             seen["store_path"] = store_path
+            seen["harness"] = harness
             return (
                 {
                     "command": list(command),
@@ -554,6 +556,59 @@ class TestGuardProtect:
         assert expected_store.is_absolute()
         assert request.targets[0].package_name == "lodash"
         assert verdict.action == "allow"
+        assert seen["harness"] is None
+
+        protect.evaluate_protect_request(request, store, harness="claude-code")
+        assert seen["harness"] == "claude-code"
+
+    def test_native_protect_request_sends_the_shim_harness_only_when_known(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from codex_plugin_scanner.guard import native_protect_request as module
+
+        sent: list[dict[str, object]] = []
+
+        class StopError(Exception):
+            pass
+
+        def capture(request, **_kwargs):
+            sent.append(dict(request))
+            raise StopError
+
+        monkeypatch.setattr(module, "_bound_reply", capture)
+        for harness in (None, "codex"):
+            with pytest.raises(StopError):
+                module.native_protect_request(["npx", "left-pad"], guard_home=None, store_path=None, harness=harness)
+        assert "harness" not in sent[0]
+        assert sent[1]["harness"] == "codex"
+
+    def test_shim_harness_prefers_the_signed_parent_then_the_harness_markers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
+        from codex_plugin_scanner.guard.runtime import harness_attribution, package_protect_projection
+
+        monkeypatch.setattr(package_protect_projection, "signed_package_harness", lambda: "codex")
+        monkeypatch.setattr(harness_attribution, "resolve_environment_harness", lambda: "claude-code")
+        assert protect._shim_harness() == "codex"
+
+        monkeypatch.setattr(package_protect_projection, "signed_package_harness", lambda: None)
+        assert protect._shim_harness() == "claude-code"
+
+        def unavailable() -> str | None:
+            raise NativeRunnerAuthorityError("no runtime")
+
+        monkeypatch.setattr(harness_attribution, "resolve_environment_harness", unavailable)
+        assert protect._shim_harness() is None
+
+    def test_shim_harness_falls_back_to_the_harness_above_a_session_hook(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A session hook carries no harness marker, and a source install's shim ends the signed walk."""
+        from codex_plugin_scanner.guard.runtime import harness_attribution, package_protect_projection
+
+        monkeypatch.setattr(package_protect_projection, "signed_package_harness", lambda: None)
+        monkeypatch.setattr(harness_attribution, "resolve_environment_harness", lambda: None)
+        monkeypatch.setattr(harness_attribution, "resolve_parent_process_harness", lambda: "claude-code")
+        assert protect._shim_harness() == "claude-code"
 
     def test_guard_protect_excludes_npm_prefix_destination_from_targets(self, tmp_path: Path) -> None:
         install_dir = tmp_path / "agent" / "npm"
@@ -1290,7 +1345,6 @@ class TestGuardProtect:
         The install still stops, but the blocked output has to carry the local
         approval link so a human can review the request and the retry can pass.
         """
-        import codex_plugin_scanner.guard.cli.commands as commands_module
         from codex_plugin_scanner.guard.runtime import runner as guard_runner_module
         from tests.test_guard_package_shims import WORKSPACE_ID
 

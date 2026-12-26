@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard import native_content_sensitivity as client
+from tests.support import legacy_content_sensitivity_client as client
 
 
 def _resident(monkeypatch: pytest.MonkeyPatch, mutation: str | None = None) -> list[dict[str, object]]:
@@ -264,3 +264,18 @@ def test_bound_native_errors_preserve_deadline_and_resident_health(monkeypatch, 
     with pytest.raises(exception):
         client.content_query("content_version", {})
     assert len(recorded) == failures
+
+
+def test_installed_adapter_retains_only_live_risk_wire_contract() -> None:
+    from codex_plugin_scanner.guard import native_content_sensitivity as wire
+
+    # Current artifact-risk clients retain the same wire and error contracts;
+    # the old request-context transport must not return to the installed tree.
+    body = b'{"name":"synthetic"}'
+    packed = wire.pack_json_body(body)
+    assert packed["decoded_bytes"] == len(body)
+    assert gzip.decompress(base64.b64decode(packed["packed_json_gzip_v1"])) == body
+    assert wire.NativeContentSensitivityError is client.NativeContentSensitivityError
+    assert wire.NativeContentSensitivityDeadlineError is client.NativeContentSensitivityDeadlineError
+    assert not hasattr(wire, "content_query")
+    assert not hasattr(wire, "_status_memo")

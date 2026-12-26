@@ -23,8 +23,8 @@ const FILE_CONFIG: &str = "setting.json";
 const V2_CONFIG: [&str; 3] = [".zcode", "v2", "config.json"];
 const PLUGIN_CACHE: [&str; 2] = ["plugins", "cache"];
 const PLUGIN_MARKETPLACES: [&str; 2] = ["plugins", "marketplaces"];
-const HOOK_INTERNAL_TIMEOUT_SECONDS: i64 = 25;
-const PRETOOL_TIMEOUT_SECONDS: i64 = 30;
+pub(super) const HOOK_INTERNAL_TIMEOUT_SECONDS: i64 = 25;
+pub(super) const PRETOOL_TIMEOUT_SECONDS: i64 = 30;
 const PROMPT_TIMEOUT_SECONDS: i64 = 30;
 /// Claude Code tool matchers ZCode surfaces; `mcp__.*` keeps MCP calls in view.
 const PRETOOL_MATCHERS: [&str; 18] = [

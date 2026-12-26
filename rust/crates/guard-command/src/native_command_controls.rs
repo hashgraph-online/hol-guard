@@ -415,6 +415,7 @@ impl CompiledNativeCommandControls {
                 &result,
                 &batch,
                 command,
+                deadline,
                 context,
                 environment,
                 enabled_uncertainty,
@@ -508,6 +509,7 @@ impl CompiledNativeCommandControls {
         command: &CanonicalCommandV1,
         observations: &[NativeCommandObservationV1],
         permission_observations: &[NativeCommandPermissionObservationV1],
+        deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> bool {
@@ -518,6 +520,16 @@ impl CompiledNativeCommandControls {
         {
             return false;
         }
+        let Some((observations, permission_observations)) = self.own_matches(
+            command,
+            observations,
+            permission_observations,
+            deadline,
+            context,
+            environment,
+        ) else {
+            return false;
+        };
         let benign: BTreeSet<_> = crate::pretool::benign_command_segments(command, context)
             .into_iter()
             .collect();
@@ -533,7 +545,7 @@ impl CompiledNativeCommandControls {
         // Steps a permission the user enabled covers, as opposed to a proof
         // Guard made itself about the directory the command started in.
         let mut permitted = BTreeSet::new();
-        for observation in observations {
+        for observation in &observations {
             if observation.effective_segment_indexes.is_empty() {
                 continue;
             }
@@ -558,7 +570,7 @@ impl CompiledNativeCommandControls {
         }
         // GitHub permission-only owners run last so they never hide an
         // ungranted rule.
-        let granted = self.github_granted_segments(permission_observations);
+        let granted = self.github_granted_segments(&permission_observations);
         // Grants that read the starting directory (its origin, a relative
         // body file) do not carry past a `cd` later in the list, so the
         // mid-list walk below counts only rules and whole-extension Allow.
@@ -622,6 +634,13 @@ impl CompiledNativeCommandControls {
         // the compound passes when every step does. The check below that a
         // Git step's output stays clear of `.git` still applies to it.
         covered.extend(alone);
+        // After `cd <dir>;` a read passes when it passes in `<dir>` and in
+        // the directory the command started in, which a failed `cd` leaves.
+        covered.extend(crate::pretool::reads_safe_after_leading_cd(
+            command,
+            context,
+            environment,
+        ));
         // A Git step that points its own output over `.git` or out of the
         // workspace writes whichever route covered it: a `git log` rule the
         // user enabled reads the verb, not the `--output=.git/config` that
@@ -657,6 +676,7 @@ impl CompiledNativeCommandControls {
         &self,
         command: &CanonicalCommandV1,
         observations: &NativeCommandObservationsV1,
+        deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> bool {
@@ -672,6 +692,7 @@ impl CompiledNativeCommandControls {
                 command,
                 &observations.observations,
                 &observations.permission_observations,
+                deadline,
                 context,
                 environment,
             )
@@ -692,6 +713,7 @@ impl CompiledNativeCommandControls {
         &self,
         command: &CanonicalCommandV1,
         observations: &NativeCommandObservationsV1,
+        deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> bool {
@@ -703,7 +725,13 @@ impl CompiledNativeCommandControls {
             || command.segments.iter().all(|segment| {
                 crate::command_compatibility::segment_settles_uncertainty(segment, context)
             }))
-            && self.explicit_allow_covers_command(command, observations, context, environment)
+            && self.explicit_allow_covers_command(
+                command,
+                observations,
+                deadline,
+                context,
+                environment,
+            )
     }
 
     /// Whether an enabled extension names `executable` among the programs it
@@ -760,6 +788,11 @@ mod full_allow;
 mod precedence;
 #[path = "native_command_unmodeled.rs"]
 mod unmodeled;
+pub(crate) use unmodeled::{
+    goes_on_after_a_failure, launch_text_hides_a_protected_path, writes_out_a_protected_path,
+};
+#[cfg(test)]
+pub(crate) use unmodeled::{REVIEWED_AS_SCRIPTS, REVIEWED_IN_ORDER};
 /// Whether an unmodelled command's inner check, which keeps the floor and
 /// records its own error, stopped because its deadline passed. The recorded
 /// error becomes the one value consumers pin.
@@ -772,15 +805,19 @@ fn inner_failure(batch: &mut NativeCommandObservationBatchV1) -> bool {
     expired
 }
 
-use floor::{add_authority_repair_hint, evaluation_error_reason, rank, rule_floor, strengthen};
-pub(crate) use floor::{explain_expired_proof, TIMED_OUT_REVIEW_REASON};
+use floor::{add_authority_repair_hint, evaluation_error_reason, rank, rule_floor};
+pub(crate) use floor::{explain_expired_block, explain_expired_proof, TIMED_OUT_REVIEW_REASON};
+pub(crate) use floor::{explain_timed_out_review, strengthen};
 pub(crate) use precedence::settle_with_explicit_allow;
+pub(crate) use unmodeled::hands_over_a_looked_up_setting;
 pub(crate) use unmodeled::{
-    behind_launcher_prefix, bounds_its_owners, launcher_body, literal_inherited_pythonpath,
-    local_pythonpath, prefix_reads_a_program_file, python_is_builtin_only, python_stdin,
-    unread_file_interpreter, without_local_pythonpath, without_python_timeouts, Handover,
+    behind_launcher_prefix, bounds_its_owners, interpreter_free, is_named_like_a_launcher,
+    launcher_body, literal_inherited_pythonpath, local_pythonpath, prefix_reads_a_program_file,
+    python_is_builtin_only, python_stdin, unread_file_interpreter, without_local_pythonpath,
+    without_python_timeouts, Handover,
 };
-pub(crate) use unmodeled::{may_leave_a_link, parameters_only_root_paths};
+pub(crate) use unmodeled::{foreground_text, may_leave_a_link, parameters_only_root_paths};
+pub(crate) use unmodeled::{without_output_redirections, without_redirections};
 
 #[cfg(test)]
 #[path = "native_command_controls_tests.rs"]

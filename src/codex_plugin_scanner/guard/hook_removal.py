@@ -7,8 +7,10 @@ unrelated handlers. Callers must authorize removal before dispatch.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from .harness_context import HarnessContext
@@ -16,7 +18,6 @@ from .hook_removal_sweep import (
     SweepUnavailableError,
     removal_plan_request,
     removal_plans,
-    removal_preflight,
     removal_scan,
 )
 from .native_harness_ops import list_harnesses
@@ -24,7 +25,11 @@ from .native_harness_ops import list_harnesses
 if TYPE_CHECKING:
     from .store import GuardStore
 
-REINSTALL_COMMAND = "hol-guard install --all"
+_OFFLINE_PATH = Path(__file__).with_name("contracts") / "hook-removal-offline.v1.json"
+_OFFLINE: dict[str, Any] = json.loads(_OFFLINE_PATH.read_text(encoding="utf-8"))
+if _OFFLINE.get("schema") != "hook-removal-offline.v1":
+    raise ValueError("invalid offline removal contract")
+REINSTALL_COMMAND: str = _OFFLINE["partial"]["reinstall_command"]
 _MAX_ERROR_CHARS = 160
 
 
@@ -46,30 +51,15 @@ class HarnessPlan:
 
 def removal_post_state(context: HarnessContext, store: GuardStore) -> dict[str, object]:
     """Require a fresh native verdict, including scan failures in the remaining scope."""
-    plans, clean = _verified_scan(context, *_plan_inputs(store))
-    return {"remaining_harnesses": [plan.to_dict() for plan in plans], "clean": clean}
-
-
-def _verified_scan(
-    context: HarnessContext, harnesses: tuple[str, ...], active: set[str]
-) -> tuple[list[HarnessPlan], bool]:
+    harnesses, active = _plan_inputs(store)
     try:
-        rows, clean = removal_scan(context, harnesses, active)
-        if clean is None:
-            # Older plan replies omit failed scans. Only their native preflight
-            # can attest to an empty scope.
-            preview = removal_preflight(context, harnesses, active, dry_run=True).get("report")
-            if not isinstance(preview, dict) or preview.get("dry_run") is not True:
-                raise SweepUnavailableError("native hook removal preview unavailable")
-            remaining = preview.get("harnesses")
-            if not isinstance(remaining, list) or preview.get("status") != (
-                "planned" if remaining else "nothing_to_remove"
-            ):
-                raise SweepUnavailableError("native hook removal preview malformed")
-            rows, clean = remaining, bool(harnesses) and preview["status"] == "nothing_to_remove"
-        return [_decode_plan(row, harnesses) for row in rows], clean
+        report = removal_scan(context, harnesses, active)
+        for row in cast("list[object]", report["remaining_harnesses"]):
+            if _decode_plan(row, harnesses).to_dict() != row:
+                raise SweepUnavailableError("native hook removal verification malformed")
+        return report
     except SweepUnavailableError:
-        return _unavailable_plans(harnesses, active), False
+        return {"remaining_harnesses": [p.to_dict() for p in _unavailable_plans(harnesses, active)], "clean": False}
 
 
 def confirm_hook_removal(context: HarnessContext, store: GuardStore) -> None:
@@ -103,18 +93,18 @@ def _unavailable_plans(harnesses: tuple[str, ...], active: set[str]) -> list[Har
     return [
         HarnessPlan(
             harness=harness,
-            reasons=(["managed_install"] if harness in active else []) + ["hook_scan_unavailable"],
+            reasons=list(_OFFLINE["unknown_reasons"][int(harness in active)]),
         )
         for harness in harnesses
     ]
 
 
-def _decode_plan(row: object, harnesses: tuple[str, ...]) -> HarnessPlan:
+def _decode_plan(row: object, harnesses: tuple[str, ...], *, target: bool = False) -> HarnessPlan:
     if not isinstance(row, dict):
         raise SweepUnavailableError("native hook removal plan malformed")
     harness = row.get("harness")
     reasons = row.get("reasons")
-    files = row.get("files_with_hooks")
+    files = [] if target else row.get("files_with_hooks")
     count = row.get("hook_count")
     if (
         not isinstance(harness, str)
@@ -160,20 +150,11 @@ def remove_all_guard_hooks(
     from .hook_removal_preflight import prepare_removal
 
     moment = now or datetime.now(timezone.utc)
-    stamp = moment.strftime("%Y%m%dT%H%M%SZ")
-    plans, terminal_report = prepare_removal(context, store, dry_run=dry_run)
-    if terminal_report is not None:
-        return terminal_report
-
-    from .hook_removal_workflow import run_native_workflow
-
-    return run_native_workflow(context, store, plans, stamp=stamp, now=moment.isoformat())
+    return prepare_removal(context, store, dry_run=dry_run, now=moment.isoformat())
 
 
 def format_removal_summary(report: dict[str, object]) -> str:
     """Render a completed report without rerunning removal or restarting the daemon."""
-    import json
-
     from .hook_removal_sweep import removal_summary
 
     fields = (
@@ -192,13 +173,6 @@ def format_removal_summary(report: dict[str, object]) -> str:
     if isinstance(rows, list):
         display["harnesses"] = [{"harness": row.get("harness")} for row in rows if isinstance(row, dict)]
     try:
-        possible_dir = display.get("possible_backup_dir")
-        if (
-            display.get("outcome_unconfirmed") is True
-            and not display.get("backup_dir")
-            and isinstance(possible_dir, str)
-        ):
-            return removal_summary({**display, "backup_dir": possible_dir})
         return removal_summary(display)
     except (OSError, RuntimeError, ValueError):
         return json.dumps(display, sort_keys=True)

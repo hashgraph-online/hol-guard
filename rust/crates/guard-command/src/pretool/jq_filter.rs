@@ -44,6 +44,8 @@ mod terms;
 use program::literal;
 
 const MAX_STAGES: usize = 16;
+/// How many plain literals one comma list may hold.
+const MAX_LITERALS: usize = 256;
 
 /// How many `//` fallbacks one operand may chain, as many as `|` stages.
 const MAX_ALTERNATIVES: usize = MAX_STAGES;
@@ -275,7 +277,11 @@ fn sequence(stage: &str) -> bool {
     let Some(parts) = split_marker(stage, b",") else {
         return false;
     };
-    parts.len() <= MAX_STAGES && parts.iter().all(|part| alternative(part))
+    // A longer list of plain literals, such as the names `IN` compares with or
+    // the rows of a constant array, runs no filter per part.
+    (parts.len() <= MAX_STAGES
+        || (parts.len() <= MAX_LITERALS && parts.iter().all(|part| literal(part))))
+        && parts.iter().all(|part| alternative(part))
 }
 
 /// `.body // ""`: the left side when it yields neither null nor false, else

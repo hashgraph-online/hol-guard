@@ -61,7 +61,7 @@ fn muse_install_then_uninstall_returns_the_user_settings() {
 
 #[test]
 fn omp_install_then_uninstall_returns_the_user_settings() {
-    let runtime = json!({"installing_cli": [], "native_hook_runtime": null, "windows": null});
+    let runtime = super::pi_family::runtime();
     round_trip(
         "omp",
         ".omp/agent/settings.json",

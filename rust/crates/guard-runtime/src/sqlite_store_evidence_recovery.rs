@@ -327,6 +327,41 @@ mod tests {
     }
 
     #[test]
+    fn standalone_scratch_is_resolved_by_the_runtime() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let path = home.join("guard.db");
+        drop(crate::hook_evidence_store_gate::hold_storage_gate(&home, Duration::ZERO).unwrap());
+        std::fs::write(&path, b"not a SQLite database").unwrap();
+        let scratch = tempfile::Builder::new()
+            .prefix("sqlite-recovery-")
+            .tempdir_in(&home)
+            .unwrap();
+        let request = |directory: &Path| {
+            let bytes = serde_json::to_vec(&serde_json::json!({
+                "schema": "sqlite-store-probe.v1",
+                "op": "recover_evidence_with_scratch",
+                "path": path,
+                "guard_home": home,
+                "staged": directory,
+                "wait_seconds": 5.0,
+                "evidence_recovery": {
+                    "code": "native_guard_store_sqlite_corrupt",
+                    "store_key": quarantine::file_key(&path).unwrap().unwrap(),
+                    "accept_healthy": false,
+                },
+            }))
+            .unwrap();
+            super::super::run_command(bytes.as_slice())
+        };
+        assert!(request(&home).is_err());
+        let reply: serde_json::Value =
+            serde_json::from_slice(&request(scratch.path()).unwrap()).unwrap();
+        assert_eq!(reply["status"], "reinitialized");
+        assert!(!scratch.path().join("guard.db").exists());
+    }
+
+    #[test]
     fn a_terminal_notice_recovers_its_changed_file_and_accepts_a_verified_retry() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().canonicalize().unwrap();

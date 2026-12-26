@@ -30,6 +30,7 @@ pub(in super::super) enum FinishReport {
     Recovered(progress::receipt::RecoverWorkflow),
     Interrupted(progress::receipt::InterruptedWorkflow),
     Retired(progress::receipt::RetireWorkflow),
+    Confirmed(progress::receipt::ConfirmedWorkflow),
 }
 
 #[derive(Deserialize)]
@@ -51,6 +52,7 @@ pub(in super::super) fn finish(request: &FinishReport) -> Result<Value, String> 
         FinishReport::Recovered(workflow) => progress::receipt::recover(workflow),
         FinishReport::Interrupted(workflow) => progress::receipt::interrupted(workflow),
         FinishReport::Retired(workflow) => progress::receipt::retire(workflow),
+        FinishReport::Confirmed(workflow) => progress::receipt::confirm(workflow),
     }
 }
 

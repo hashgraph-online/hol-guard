@@ -2,13 +2,76 @@ import { expect, test } from "@playwright/test";
 import { makeAgent } from "./swarm-fixture";
 import { openNetwork, intent_id, selection, runtimeId, uaid, storageKey } from "./network-enrollment-fixtures";
 
-test("local Swarm and a Cluster use the same agent picker without registering", async ({ page }) => {
+for (const devicePicker of [true, false]) test(`Swarm opens the agent picker without registering (device picker: ${devicePicker})`, async ({ page }) => {
   const { calls } = await openNetwork(page);
+  if (devicePicker) await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1,
+    local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true,
+      device_enrollment_ref: "device:" + "a".repeat(64) }],
+  } }));
   await page.goto("/swarm?guardDaemon=http://127.0.0.1:4175");
   await page.getByRole("button", { name: "Add an agent" }).click();
-  await expect(page.getByRole("heading", { name: "Add an agent to a Cluster" })).toBeFocused();
-  await expect(page.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
-  await expect(page.getByLabel("Cluster for registration")).toHaveValue("alpha");
+  if (devicePicker) {
+    await expect(page).toHaveURL(/\/clusters\/alpha(?:[?#]|$)/);
+    await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Register or link a cloud identity" })).toBeVisible();
+  } else {
+    await expect(page.getByRole("heading", { name: "Add an agent to a Cluster" })).toBeFocused();
+    await expect(page.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
+    await expect(page.getByLabel("Cluster for registration")).toHaveValue("alpha");
+  }
+  expect(calls).toEqual([]);
+});
+
+test("messaging finish sends both approvals for the compared pair", async ({ page }) => {
+  const { calls } = await openNetwork(page);
+  const local = "synthetic-local-card", peer = "synthetic-peer-card";
+  const comparison = "c".repeat(64), localReceipt = "A".repeat(86), peerReceipt = "B".repeat(86);
+  const setupCalls: unknown[] = [];
+  let connected = false;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1,
+    local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true, mls_epoch: 1,
+      messaging_setup: true, context_recipients: connected ? [{ key_id: "peer", uaid: "uaid:aid:fixture" }] : [] }],
+  } }));
+  await page.route("**/v1/agent-network/setup-messaging", route => {
+    const body = route.request().postDataJSON();
+    setupCalls.push(body);
+    if (body.action === "start") return route.fulfill({ json: { card: local } });
+    if (body.action === "review") return route.fulfill({ json: { comparison } });
+    if (body.action === "confirm") return route.fulfill({ json: { receipt: localReceipt } });
+    expect(body).toEqual({ action: "finish", network_id: "alpha", local, peer, comparison,
+      local_receipt: localReceipt, receipt: peerReceipt });
+    connected = true;
+    return route.fulfill({ json: { connected: true, peer: "peer" } });
+  });
+  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  await page.getByRole("button", { name: "Connect devices" }).click();
+  await page.getByRole("button", { name: "Set up messaging" }).click();
+  const contact = page.getByRole("group", { name: "Other device’s contact card", exact: true });
+  await contact.getByText("Paste text instead", { exact: true }).click();
+  const contactText = contact.getByRole("textbox", { name: "Other device’s contact card" });
+  await expect(contactText).toBeVisible();
+  await contactText.fill(peer);
+  await page.getByRole("button", { name: "Check cards" }).click();
+  await expect(page.getByRole("button", { name: "Connect this device" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Codes match · Approve" }).click();
+  const finish = page.getByRole("button", { name: "Connect this device" });
+  const approval = page.getByRole("group", { name: "Other device’s approval", exact: true });
+  await approval.getByText("Paste text instead", { exact: true }).click();
+  const other = approval.getByRole("textbox", { name: "Other device’s approval" });
+  await expect(other).toBeVisible();
+  await other.fill(localReceipt);
+  await expect(finish).toBeDisabled();
+  await other.fill(peerReceipt);
+  await finish.click();
+  await expect(page.getByText(/This device is ready/)).toBeVisible();
+  expect(setupCalls).toEqual([
+    { action: "start", network_id: "alpha" },
+    { action: "review", network_id: "alpha", local, peer },
+    { action: "confirm", network_id: "alpha", local, peer, comparison },
+    { action: "finish", network_id: "alpha", local, peer, comparison, local_receipt: localReceipt, receipt: peerReceipt },
+  ]);
   expect(calls).toEqual([]);
 });
 
@@ -47,6 +110,29 @@ for (const identified of [true, false]) test(`the local task composer respects t
   expect(calls).toEqual([]);
 });
 
+test("a missing local task bundle keeps manual pairing editable", async ({ page }) => {
+  await openNetwork(page);
+  await page.route("**/assets/chunks/swarm-workspace-*.js", route => route.abort());
+  await page.route("**/v1/swarm", route => route.fulfill({ json: {
+    schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1,
+    adapters: [{ id: "codex", label: "Codex", installed: true, launch_supported: true, detail: "" }],
+    discovery: { state: "ready", limited: false, detail: "" }, agents: [],
+  } }));
+  const cluster = new URL(page.url());
+  cluster.pathname = "/clusters/alpha";
+  await page.goto(cluster.href);
+  await page.getByRole("button", { name: "Add an agent" }).click();
+  await page.getByRole("button", { name: "Pair manually" }).click();
+  const draft = page.getByLabel("Agent id", { exact: true });
+  await draft.fill("pending");
+  await page.getByRole("button", { name: "Start a local task" }).click();
+  await expect(page.getByText(/Finish your edits before reloading Guard/)).toBeVisible();
+  await expect(draft).toHaveValue("pending");
+  await draft.fill("");
+  await page.getByRole("button", { name: "Reload Guard", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Add an agent" })).toBeVisible();
+});
+
 test("creating a Cluster leads straight to one scoped choice without registering an agent", async ({ page }) => {
   const { calls } = await openNetwork(page);
   const created = { network_id: "private-id", display_name: "Design", can_invite: true, mls_epoch: 1 };
@@ -77,6 +163,35 @@ test("creating a Cluster leads straight to one scoped choice without registering
   expect(await page.locator("body").innerText()).not.toMatch(/private-id|epoch|relay|membership record|public key/i);
   await add.press("Enter");
   await expect(page.getByRole("heading", { name: "Add an agent to a Cluster" })).toBeFocused();
+  expect(calls).toEqual([]);
+});
+
+test("Context explains how to connect a recipient without confusing local apps with members", async ({ page }) => {
+  const { calls } = await openNetwork(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
+  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
+  await expect(page.getByText("Connect another device to send notes")).toBeVisible();
+  await page.getByRole("button", { name: "Review a request" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
+  const refresh = async (connected: boolean) => {
+    await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+      enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1,
+      local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: false,
+        context_recipients: connected ? [{ key_id: "peer", uaid: "uaid:aid:design" }] : [] }],
+    } }));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  };
+  await refresh(false);
+  await expect(page.getByText(/Ask the owner to check/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Invite someone" })).toHaveCount(0);
+  const recipient = page.getByRole("combobox", { name: "Recipient" });
+  await expect(recipient).toHaveCount(0);
+  await refresh(true);
+  await expect(recipient).toBeVisible();
+  await expect(recipient).toHaveValue("");
+  await expect(page.getByText(/Ask the owner to check/)).toHaveCount(0);
   expect(calls).toEqual([]);
 });
 
@@ -250,7 +365,9 @@ for (const outcome of ["success", "device", "reconnect", "wrong address", "blur"
     return route.abort();
   });
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
+  if (device) await page.getByRole("button", { name: "Register or link a cloud identity" }).click();
+  const panel = page.getByRole("region", { name: device ? "Cloud registration" : "Add an agent to a Cluster" });
+  const connectedNotice = panel.getByText("Connected. You can now set up messaging in your Cluster.");
   if (device) {
     await expect(panel).toContainText("This device · Labs");
     await expect(panel.getByRole("combobox")).toHaveCount(0);
@@ -268,18 +385,18 @@ for (const outcome of ["success", "device", "reconnect", "wrong address", "blur"
   expect(calls).toEqual([]);
   await panel.getByRole("button", { name: "Link and connect for free" }).click();
   if (device || outcome === "success" || outcome === "reconnect") {
-    await expect(panel.getByText(/Agent connected/)).toBeVisible();
+    await expect(connectedNotice).toBeVisible();
     expect(calls).toEqual([{ action: "pair", body: { intent_id, runtime_id: runtimeId } }]);
     expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBeNull();
     return;
   }
   if (["changed", "wrong runtime", "wrong address", "invalid status", "uncertain"].includes(outcome)) {
     await expect(panel.getByRole("alert")).toContainText(outcome === "uncertain" ? "Connection unconfirmed" : "could not verify");
-    await expect(panel.getByText(/Agent connected/)).toHaveCount(0);
+    await expect(connectedNotice).toHaveCount(0);
     if (outcome === "wrong address") expect(pairAttempts).toBe(1);
     if (outcome === "uncertain") {
       await panel.getByRole("button", { name: "Check saved registration" }).click();
-      await expect(panel.getByText(/Agent connected/)).toBeVisible();
+      await expect(connectedNotice).toBeVisible();
       expect(pairAttempts).toBe(1);
     }
     expect(calls).toEqual([]);
@@ -301,7 +418,7 @@ for (const outcome of ["success", "device", "reconnect", "wrong address", "blur"
     await check.click();
   } else await panel.getByRole("button", { name: "Check registration", exact: true }).click();
   await panel.getByRole("button", { name: "Connect agent" }).click();
-  await expect(panel.getByText(/Agent connected/)).toBeVisible();
+  await expect(connectedNotice).toBeVisible();
   expect(calls.map(c => c.action)).toEqual(["registration", "pair"]);
   expect(checks).toBe(lost ? 2 : 0);
 });

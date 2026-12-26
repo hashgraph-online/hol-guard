@@ -12,6 +12,8 @@ use guard_command::contained_stage_clock::{self as clock, Stage};
 #[cfg(not(target_os = "linux"))]
 #[path = "contained_workspace_sink_box_marks.rs"]
 mod box_marks;
+#[cfg(target_os = "macos")]
+pub(crate) use box_marks::{close_for_launcher, open_for_launcher};
 #[path = "contained_workspace_sink_environment.rs"]
 mod environment_setup;
 pub(super) use environment_setup::{restricted_environment, session_environment};
@@ -58,6 +60,9 @@ pub(super) struct Launch<'a> {
     /// Set when git in the box could not write repository configuration
     /// (GSB-T142), with the denial note held back until the host settles it.
     pub(super) config_refused: std::cell::Cell<Option<Option<&'static str>>>,
+    /// Set when Git's data could not be checked after a run, so no Git that
+    /// Guard would start outside the box may follow it.
+    pub(super) git_unchecked: std::cell::Cell<bool>,
 }
 
 impl Launch<'_> {
@@ -88,12 +93,17 @@ impl Launch<'_> {
         journal: Option<&super::journal::Keeper>,
     ) -> Outcome<i32> {
         let private_root = path_text(&self.private.path)?;
+        // The account's `pip --user` packages, read-only. A run whose link
+        // cannot be made goes without them.
+        let user_site = super::pytest::link_user_site(&self.private.path)
+            .ok()
+            .flatten();
         let mut environment = restricted_environment(
             self.workspace_text,
             self.workspace_text,
             &private_root,
             &[],
-            None,
+            user_site.as_deref(),
             &[],
         )?;
         super::egress::write_git_config(&self.private.path, self.egress).map_err(|_| {
@@ -113,7 +123,10 @@ impl Launch<'_> {
         );
         environment.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
         if let Some(tmp) = self.session_tmp {
-            session_environment(Path::new(tmp), Path::new(self.home), &mut environment);
+            let home = Path::new(self.home);
+            let (tmp, guard_home) = (Path::new(tmp), self.guard_home);
+            let workspace = self.workspace;
+            session_environment(tmp, home, guard_home, argv, workspace, &mut environment);
         }
         if let Some(git) = trusted_git(self.workspace) {
             environment.extend(identity(self.workspace, &git, self.private));
@@ -128,7 +141,18 @@ impl Launch<'_> {
                     )
                 })?;
         }
-        self.sandboxed(argv, &environment, exec_roots, journal)
+        // Last, so the time between this look and the box is as short as it
+        // can be: the profile names a path, not the file behind it.
+        if !super::plan_check::reads_unchanged(&self.plan.pinned_reads) {
+            return Err(Failure::invalid(READS_CHANGED));
+        }
+        self.sandboxed(
+            argv,
+            &environment,
+            exec_roots,
+            user_site.as_deref(),
+            journal,
+        )
     }
 
     /// Run the command under this host's sandbox: a Seatbelt profile.
@@ -138,6 +162,7 @@ impl Launch<'_> {
         argv: &[String],
         environment: &BTreeMap<String, String>,
         exec_roots: &[String],
+        user_site: Option<&str>,
         journal: Option<&super::journal::Keeper>,
     ) -> Outcome<i32> {
         // Every process the box holds ends with the run (GSB-T051).
@@ -156,9 +181,11 @@ impl Launch<'_> {
                 "allowed_executables": [],
                 "read_only_roots": self.plan.read_only_roots,
                 "output_roots": [],
+                "user_site_root": user_site,
                 "exec_roots": exec_roots,
                 "write_denials": self.write_denials,
                 "linked_git": self.plan.linked_git,
+                "scratch_root": self.plan.scratch_root,
                 "session_reads": self.session_reads,
                 "session_tmp": self.session_tmp,
                 "derive_roots": self.derive_roots,
@@ -184,6 +211,15 @@ impl Launch<'_> {
             "--".to_owned(),
         ];
         backend.extend(argv.iter().cloned());
+        // Probes write nothing there, so they have no Git data to check.
+        let watch = match journal {
+            Some(_) => Some(super::git_watch::Watch::begin(
+                self,
+                marks.marker(),
+                marks.sentinel(),
+            )?),
+            None => None,
+        };
         super::journal::around(journal, self.workspace, &self.plan.linked_git, || {
             let code = process::run_backend(
                 &backend,
@@ -197,6 +233,9 @@ impl Launch<'_> {
             );
             // Before the journal closes, so nothing left running writes after.
             clock::time(Stage::Teardown, || marks.end_all(&self.signals.output));
+            if let Some(watch) = &watch {
+                watch.finish(self);
+            }
             code
         })
     }
@@ -216,6 +255,7 @@ impl Launch<'_> {
         argv: &[String],
         environment: &BTreeMap<String, String>,
         exec_roots: &[String],
+        _user_site: Option<&str>,
         journal: Option<&super::journal::Keeper>,
     ) -> Outcome<i32> {
         let preparing = clock::start(Stage::Profile);
@@ -254,11 +294,24 @@ impl Launch<'_> {
             "command": argv,
             "home": self.home,
             "guard_home": path_text(self.guard_home)?,
+            "scratch_root": self.plan.scratch_root,
             "session_reads": self.session_reads,
             "approved_reads": self.approved_reads,
             "session_tmp": self.session_tmp,
             "derive_roots": self.derive_roots,
+            "pinned": super::plan_check::pins_for_box(&self.plan.pinned_reads)?,
         });
+        let pins = if self.plan.pinned_reads.is_empty() {
+            None
+        } else {
+            let pins = crate::contained_pin_check::Listener::open(&self.private.path)
+                .map_err(|_| unavailable("pin_check"))?;
+            let runtime = super::launcher::path().map_err(|_| unavailable("pin_check"))?;
+            request["pin_check"] = pins
+                .request(&runtime)
+                .ok_or_else(|| unavailable("pin_check"))?;
+            Some(pins)
+        };
         if let Some(route) = self
             .egress
             .and_then(|egress| egress.linux_route(&self.private.path))
@@ -273,13 +326,7 @@ impl Launch<'_> {
         let Value::Array(words) = native("workspace_bubblewrap_argv", request)? else {
             return Err(unavailable("invalid_reply"));
         };
-        let backend: Vec<String> = words
-            .into_iter()
-            .map(|word| match word {
-                Value::String(word) => Some(word),
-                _ => None,
-            })
-            .collect::<Option<_>>()
+        let backend = process::limits::backend(words, &workspace, argv)
             .ok_or_else(|| unavailable("invalid_reply"))?;
         drop(preparing);
         let ran = process::run_backend(
@@ -293,6 +340,16 @@ impl Launch<'_> {
             // Linux keeps no denial log to tag.
             false,
         );
+        // Nothing ran when a granted path differed, or when the box never
+        // got as far as looking.
+        let ran = match pins {
+            Some(pins) => ran.and_then(|code| match pins.answer() {
+                crate::contained_pin_check::Answer::Matched => Ok(code),
+                crate::contained_pin_check::Answer::Changed => Err(Failure::invalid(READS_CHANGED)),
+                crate::contained_pin_check::Answer::Silent => Err(process::never_ran()),
+            }),
+            None => ran,
+        };
         // A box that never started leaves the overlay empty, and bubblewrap
         // gives no status that tells its setup failure from a command that
         // wrote the same first words and exit status. A run that ends as a

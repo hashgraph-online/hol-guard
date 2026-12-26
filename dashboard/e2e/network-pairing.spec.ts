@@ -107,6 +107,8 @@ test("local request export, bounded reply, expiration and discard never join imp
   await page.getByRole("button", { name: "Join a Cluster", exact: true }).click();
   await page.getByRole("button", { name: "Create join request" }).click();
   await expect(page.getByText("Waiting for the owner")).toBeVisible();
+  const canReload = () => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await canReload()).toBe(false);
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Save join request" }).click();
   const stream = await (await download).createReadStream();
@@ -138,6 +140,7 @@ test("local request export, bounded reply, expiration and discard never join imp
   await expect(page.getByText(/This invite has expired/)).toBeVisible();
   await page.getByRole("button", { name: "Stop and discard" }).click();
   await expect(input).toHaveCount(0);
+  expect(await canReload()).toBe(true);
   expect(writes).toEqual([]);
 });
 
@@ -259,6 +262,7 @@ test("the same request code reaches both devices and a failed check cannot admit
     const codes = member.getByTestId("request-code");
     await expect(codes.first()).toHaveText(requestCode("uaid:first"));
     await member.getByText("Share a manual join request").click();
+    await expect(member.getByText(/leaves out messaging/)).toBeVisible();
     await expect(codes.last()).toHaveText(requestCode());
     await openEnabledNetworks(page);
     await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
@@ -269,10 +273,13 @@ test("the same request code reaches both devices and a failed check cannot admit
     await page.getByRole("button", { name: "Review a request" }).click();
     const input = page.locator('input[type="file"]');
     await input.setInputFiles(file(request));
+    await expect(page.getByText(/Each send still needs approval/)).toBeVisible();
     await expect(page.getByTestId("request-code")).toHaveText(await codes.first().innerText());
     await page.getByLabel("The full request code matches.").check();
     await page.evaluate(() => { crypto.subtle.digest = async () => { throw new Error("unavailable"); }; });
     await input.setInputFiles(file("another_request"));
+    await expect(page.getByText(/adds a member without messaging/)).toBeVisible();
+    await expect(page.getByText(/Each send still needs approval/)).toHaveCount(0);
     await expect(page.getByText(/Guard couldn’t check this request/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Approve and create invite" })).toBeDisabled();
     await expect(page.getByTestId("request-code")).toHaveCount(0);
@@ -386,8 +393,10 @@ test("a full relay queue permits a separately verified manual invite", async ({ 
       return route.fulfill({ status: 429, json: { error: "network_membership_outbox_full" } });
     }
     return route.fulfill({ json: {
-      invite: { expires_at: "2099-01-01T00:00:00Z", owner_fingerprint_sha256: "d".repeat(64) },
-      welcome: "manual", ratchet_tree: "tree", mls_material_signature: "signed", commit: "commit",
+      network_id: "team",
+      invite: { network_id: "team", expires_at: "2099-01-01T00:00:00Z", owner_fingerprint_sha256: "d".repeat(64) },
+      welcome: "manual", ratchet_tree: "tree", mls_material_signature: "signed",
+      commit: "commit", mls_commit_signature: "signed",
     } });
   });
   await page.getByText("Browse Clusters", { exact: true }).click();
@@ -404,6 +413,8 @@ test("a full relay queue permits a separately verified manual invite", async ({ 
   await expect(manual).toBeDisabled();
   expect(attempts).toHaveLength(1);
   await verify.check();
+  await expect(manual).toBeDisabled();
+  await page.getByLabel("Without messaging").check();
   await manual.click();
   await expect(page.getByText(/Send this invite privately/)).toBeVisible();
   expect(attempts[1]).toEqual({ network_id: "team", key_package: request.key_package });

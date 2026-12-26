@@ -1,7 +1,7 @@
 //! The listener end to end against a fake browser on loopback.
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -65,6 +65,11 @@ pub(crate) struct Browser {
 }
 
 pub(crate) fn browser() -> Browser {
+    browser_refusing("")
+}
+
+/// A browser that answers `refused` with an error.
+pub(crate) fn browser_refusing(refused: &'static str) -> Browser {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let methods = Arc::new(Mutex::new(Vec::new()));
@@ -75,7 +80,7 @@ pub(crate) fn browser() -> Browser {
             let Ok(stream) = stream else { return };
             count.fetch_add(1, Ordering::SeqCst);
             let (seen, own) = (seen.clone(), own.clone());
-            std::thread::spawn(move || serve_browser(stream, &own, &seen));
+            std::thread::spawn(move || serve_browser(stream, &own, &seen, refused));
         }
     });
     Browser {
@@ -85,7 +90,17 @@ pub(crate) fn browser() -> Browser {
     }
 }
 
-fn serve_browser(mut stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>) {
+/// Serves one connection, then closes it even though a late reply keeps a handle: on Windows a
+/// relay thread blocked reading this socket only wakes when this side closes.
+fn serve_browser(stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>, refused: &str) {
+    let closing = stream.try_clone();
+    serve_connection(stream, own, seen, refused);
+    if let Ok(closing) = closing {
+        let _ = closing.shutdown(Shutdown::Both);
+    }
+}
+
+fn serve_connection(mut stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>, refused: &str) {
     let Ok(Ok((request, _))) = read_head(&mut stream, parse_request) else {
         return;
     };
@@ -118,11 +133,12 @@ fn serve_browser(mut stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>) {
                     let event = json!({"method": "Page.frameNavigated", "params": {"frame": {"id": "F1", "url": command["params"]["url"]}}});
                     send(&mut stream, &Message::Text(event.to_string()), false);
                 }
-                send(
-                    &mut stream,
-                    &Message::Text(json!({"id": command["id"], "result": {}}).to_string()),
-                    false,
-                );
+                let reply = if method == refused {
+                    json!({"id": command["id"], "error": {"code": -32000, "message": "refused"}})
+                } else {
+                    json!({"id": command["id"], "result": {}})
+                };
+                send(&mut stream, &Message::Text(reply.to_string()), false);
             }
         }
     }

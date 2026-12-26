@@ -4,7 +4,7 @@ use super::*;
 use crate::browser_card::{headline, verb_phrase};
 
 /// Every verb. The match below fails to build when a verb is added, so the lint covers it.
-fn all_verbs() -> Vec<BrowserVerbV1> {
+pub(super) fn all_verbs() -> Vec<BrowserVerbV1> {
     use BrowserVerbV1::*;
     let verbs = vec![
         Navigate,
@@ -80,8 +80,8 @@ fn every_card_variant_passes_the_text_lint() {
                 for chips in chip_sets {
                     for site in [Some("app.example.test"), None] {
                         let title = headline(agent, verb, verb_phrase(verb), site);
-                        let line = if_you_allow(verb, step, chips, site, verb_phrase(verb));
-                        let label = always_allow_label(verb, step, chips, site);
+                        let line = if_you_allow(verb, step, None, chips, site, verb_phrase(verb));
+                        let label = always_allow_label(verb, step, None, chips, site);
                         let problems = card_text_problems(&title, &line, &label);
                         assert!(problems.is_empty(), "{problems:?}");
                         checked += 1;
@@ -116,13 +116,14 @@ fn the_examples_in_the_prd_read_as_written() {
     use BrowserVerbV1::*;
     let site = Some("app.example.test");
     assert_eq!(
-        always_allow_label(Click, Some(BrowserStepKindV1::Delete), &[], site),
+        always_allow_label(Click, Some(BrowserStepKindV1::Delete), None, &[], site),
         "Always allow delete steps on app.example.test"
     );
     assert_eq!(
         if_you_allow(
             Click,
             Some(BrowserStepKindV1::Delete),
+            None,
             &[],
             site,
             verb_phrase(Click)
@@ -131,15 +132,15 @@ fn the_examples_in_the_prd_read_as_written() {
     );
     let password = [BrowserSensitiveSurfaceV1::PasswordField];
     assert_eq!(
-        always_allow_label(Type, None, &password, Some("login.example.test")),
+        always_allow_label(Type, None, None, &password, Some("login.example.test")),
         "Always allow passwords on login.example.test"
     );
     assert_eq!(
-        if_you_allow(Type, None, &password, Some("login.example.test"), verb_phrase(Type)),
+        if_you_allow(Type, None, None, &password, Some("login.example.test"), verb_phrase(Type)),
         "If you allow: the password is sent to login.example.test. Guard still checks each later step."
     );
     assert_eq!(
-        always_allow_label(Navigate, None, &[], None),
+        always_allow_label(Navigate, None, None, &[], None),
         "Always allow this step"
     );
 }
@@ -152,14 +153,44 @@ fn a_header_read_is_named_in_the_headline_and_the_saved_answer() {
     let phrase = "read cookies or sign-in headers";
     for place in [site, None] {
         let title = headline("Claude Code", verb, phrase, place);
-        let line = if_you_allow(verb, None, &headers, place, phrase);
-        let label = always_allow_label(verb, None, &headers, place);
+        let line = if_you_allow(verb, None, None, &headers, place, phrase);
+        let label = always_allow_label(verb, None, None, &headers, place);
         assert!(title.contains(phrase) && line.contains(phrase));
         let problems = card_text_problems(&title, &line, &label);
         assert!(problems.is_empty(), "{problems:?}");
     }
     assert_eq!(
-        always_allow_label(verb, None, &headers, site),
+        always_allow_label(verb, None, None, &headers, site),
         "Always allow reading cookies and sign-in headers on app.example.test"
     );
+}
+
+#[test]
+fn each_secret_kind_names_itself_and_the_site() {
+    use BrowserSecretKindV1::*;
+    let site = Some("shop.example.test");
+    let rows = [
+        (Password, "type a password", "passwords"),
+        (OneTimeCode, "type a one-time code", "one-time codes"),
+        (Payment, "type payment details", "payment details"),
+        (SignInDetails, "use sign-in details", "sign-in details"),
+    ];
+    for (kind, phrase, noun) in rows {
+        for verb in [BrowserVerbV1::Type, BrowserVerbV1::Navigate] {
+            assert_eq!(secret_phrase(kind), phrase);
+            let title = headline("Claude Code", verb, phrase, site);
+            assert_eq!(
+                title,
+                format!("Claude Code wants to {phrase} on shop.example.test")
+            );
+            let line = if_you_allow(verb, None, Some(kind), &[], site, phrase);
+            assert!(line.contains("sent to shop.example.test."), "{line}");
+            let label = always_allow_label(verb, None, Some(kind), &[], site);
+            assert_eq!(label, format!("Always allow {noun} on shop.example.test"));
+            assert_eq!(
+                card_text_problems(&title, &line, &label),
+                Vec::<String>::new()
+            );
+        }
+    }
 }

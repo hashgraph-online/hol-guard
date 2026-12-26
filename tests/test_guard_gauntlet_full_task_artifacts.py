@@ -36,6 +36,7 @@ def test_pr_head_wheel_artifact_is_uploaded_by_ci():
     root = inputs_mod.PR_HEAD_WHEEL_ARTIFACT
     assert upload["step"]["with"]["path"].splitlines() == [
         f"{root}/hol_guard-*.whl",
+        f"{root}/runtime-source-sha.txt",
         f"{root}/release-assets/**",
     ]
     scripts = "\n".join(str(step.get("run", "")) for step in upload["job_steps"])

@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -12,7 +13,7 @@ from codex_plugin_scanner.guard.native_post_tool_evidence import (
     PostToolEvidenceAttempt,
 )
 
-_EDGE = {
+_EDGE: dict[str, object] = {
     "schema": "guard-hook-edge-result.v2",
     "authority": "rust",
     "harness": "codex",
@@ -63,7 +64,8 @@ def test_lost_direct_post_tool_reply_keeps_fallback_review_but_avoids_evidence_r
         seen.append(kwargs)
         return _EDGE
 
-    worker = SimpleNamespace(
+    worker = Mock(
+        daemon_origin=False,
         activity_writer=SimpleNamespace(submit_native_decision_receipt=lambda **_kwargs: True),
         _review_raw_hook_native=review,
     )
@@ -144,11 +146,53 @@ def test_native_hook_direct_gates_deadline_field_on_resident_capability(monkeypa
 
 
 @pytest.mark.parametrize(
+    ("left", "options", "sent"),
+    [
+        (None, {}, 0.75),
+        (8.0, {}, 0.75),
+        (None, {"answer_seconds": 2.5}, 2.5),
+        (8.0, {"answer_seconds": 2.5}, 2.5),
+        # The caller's own deadline still wins.
+        (1.0, {"answer_seconds": 2.5}, 1.0),
+    ],
+)
+def test_native_hook_direct_gives_the_resident_the_callers_share(
+    monkeypatch, tmp_path: Path, left: float | None, options: dict[str, float], sent: float
+) -> None:
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(direct.time, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(
+        direct,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(
+            identity=SimpleNamespace(sha256="a" * 64),
+            capabilities=SimpleNamespace(features={"hook-direct-v1"}),
+        ),
+    )
+    monkeypatch.setattr(direct, "_resident_request", lambda **kwargs: calls.append(kwargs))
+    direct.native_hook_direct(
+        harness="codex",
+        guard_home=tmp_path,
+        payload={"hook_event_name": "PreToolUse"},
+        workspace=None,
+        home_dir=None,
+        deadline=None if left is None else 100.0 + left,
+        **options,
+    )
+    request = calls[0]["request"]
+    assert isinstance(request, dict)
+    assert calls[0]["timeout_seconds"] == pytest.approx(sent)
+    assert request["deadline_budget_ms"] == int(sent * 1000)
+
+
+@pytest.mark.parametrize(
     ("features", "via_daemon", "sent"),
     [
         ({"hook-direct-v1", "hook-direct-via-daemon-v1"}, True, True),
         ({"hook-direct-v1"}, True, False),
         ({"hook-direct-v1", "hook-direct-via-daemon-v1"}, False, False),
+        ({"hook-direct-v1", "hook-worker-route-v1"}, False, False),
+        ({"hook-direct-v1", "hook-worker-route-v1", "hook-worker-continuation-v1"}, False, False),
     ],
 )
 def test_native_hook_direct_marks_daemon_requests_only_when_resident_accepts(
@@ -181,6 +225,8 @@ def test_native_hook_direct_marks_daemon_requests_only_when_resident_accepts(
     request = calls[0]["request"]
     assert isinstance(request, dict)
     assert ("via_daemon" in request) is sent
+    assert ("include_worker_route" in request) is ("hook-worker-route-v1" in features)
+    assert ("include_worker_continuation" in request) is ("hook-worker-continuation-v1" in features)
 
 
 def test_native_hook_direct_preserves_defer(monkeypatch, tmp_path: Path) -> None:
@@ -326,6 +372,7 @@ def test_native_hook_direct_rejects_malformed_review_edge_with_harness_response(
         ({"outcome": "defer", "reason": "review_queue"}, True),
         ({"outcome": "defer", "reason": "review_queue", "worker_route": "hook_review"}, True),
         ({"outcome": "defer", "reason": "review_queue", "worker_route": "cursor_pretool"}, True),
+        ({"outcome": "defer", "reason": "review_queue", "worker_route": "review_without_claim"}, True),
         ({"outcome": "defer", "reason": "review_queue", "worker_route": "unknown"}, False),
         ({"outcome": "defer", "reason": "review_queue", "worker_route": {}}, False),
         ({"outcome": "answer", "edge": _EDGE, "worker_route": "hook_review"}, False),
@@ -371,9 +418,9 @@ def test_direct_route_marks_only_daemon_owned_workers(monkeypatch, tmp_path: Pat
         return {"outcome": "allow"}
 
     monkeypatch.setattr(route, "native_hook_direct", fake_direct)
-    worker = SimpleNamespace(daemon_origin=daemon_origin)
+    worker = Mock(daemon_origin=daemon_origin)
     edge, direct_answer = route.native_or_daemon_edge(
-        worker,  # type: ignore[arg-type]
+        worker,
         payload={"hook_event_name": "PreToolUse"},
         harness="codex",
         event_name="PreToolUse",

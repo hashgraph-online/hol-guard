@@ -1,4 +1,5 @@
 import { BrowserProtectionApiError } from "./browser-area-api";
+import { isRecord, text } from "./browser-area-fields";
 
 /** Mirrors `protocol_protection.state` in `browser_driver_connect_protocol.rs`. */
 export type ProtocolProtectionState = "on" | "off" | "not_available";
@@ -10,18 +11,10 @@ export type BrowserConnectionRow = {
   harnessLabel: string;
   settingsPath: string | null;
   protection: ProtocolProtectionState | "unknown";
+  /** The browser itself, Firefox or WebKit, is what protocol protection cannot cover. */
+  otherBrowser?: boolean;
   reason: string;
 };
-
-type Json = Record<string, unknown>;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function text(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
 
 const STATES: readonly ProtocolProtectionState[] = ["on", "off", "not_available"];
 
@@ -52,6 +45,7 @@ export function normalizeConnections(payload: unknown): BrowserConnectionRow[] {
       harnessLabel,
       settingsPath: text(row.settings_path),
       protection,
+      otherBrowser: row.protocol_protection.missing_for === "browser",
       reason: text(reason) ?? "",
     }];
   });
@@ -66,8 +60,8 @@ export function connectionDriverName(driver: string): string {
   return DRIVER_NAMES[driver] ?? driver;
 }
 
-export function protectionLabel(state: ProtocolProtectionState): string {
+export function protectionLabel(state: ProtocolProtectionState, otherBrowser = false): string {
   if (state === "on") return "Protocol protection: on";
   if (state === "off") return "Protocol protection: off";
-  return "Protocol protection: not available";
+  return otherBrowser ? "Protocol protection: not available for this browser" : "Protocol protection: not available";
 }

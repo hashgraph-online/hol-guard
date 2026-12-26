@@ -22,17 +22,21 @@ use crate::cloud_actions_host_config::{
     active_servers, entry_turned_off, plan_server_replace, plan_server_text, ServerPlan,
 };
 
+#[path = "browser_driver_connect_floating.rs"]
+mod floating;
 #[path = "browser_driver_connect_protocol.rs"]
 mod protocol;
 #[cfg(test)]
 #[path = "browser_driver_connect_tests.rs"]
 mod tests;
 #[path = "browser_driver_connect_write.rs"]
-mod write;
+pub(crate) mod write;
 
 #[path = "browser_driver_launch.rs"]
 mod launch;
 
+use self::floating::held_elsewhere;
+pub(crate) use self::floating::Pinned;
 pub(crate) use self::launch::exact_version;
 use self::launch::Started;
 pub(crate) use self::protocol::chrome_installed;
@@ -98,7 +102,7 @@ pub(crate) const HARNESSES: [(&str, &str); 3] = [
 ];
 
 /// The variables that move an AI tool's settings file.
-const SETTINGS_VARIABLES: [&str; 2] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];
+pub(crate) const SETTINGS_VARIABLES: [&str; 2] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];
 
 impl Driver {
     /// Whether the entry runs the driver with its own temporary profile.
@@ -174,11 +178,22 @@ pub(crate) struct Plan {
     /// The version this plan pins: the shipped one unless the person chose
     /// another.
     pub(crate) pin: Pin,
+    /// The entry of the person's own whose package word this plan pins.
+    pub(crate) pinned_entry: Option<floating::Pinned>,
+    /// The floating entry that choosing this plan's version would pin.
+    pub(crate) pin_offer: Option<floating::Pinned>,
     /// The protocol protection of the active entries in `started`.
     pub(crate) protection: Option<protocol::Protection>,
 }
 
 impl Plan {
+    /// The name of the entry this plan writes.
+    pub(crate) fn entry_name(&self) -> &str {
+        self.pinned_entry
+            .as_ref()
+            .map_or(self.driver.server, |entry| entry.name.as_str())
+    }
+
     pub(crate) fn before_sha256(&self) -> Option<String> {
         self.before.as_deref().map(sha256_hex)
     }
@@ -244,34 +259,24 @@ impl Plan {
             "driver": {"id": self.driver.id, "label": self.driver.label},
             "harness": {"id": self.harness, "label": harness_label(self.harness)},
             "settings_path": self.path.to_string_lossy(),
-            "server_name": self.driver.server,
+            "server_name": self.entry_name(),
+            "pinned_entry": self.pinned_entry.as_ref().map(floating::Pinned::to_json),
+            "pin_offer": self.pin_offer_json(),
             "entry": self.server.entry,
             "action": self.server.action,
             "connected_as": self.server.connected_as,
             "problem": self.server.problem,
-            "isolated_profile": self.driver.isolated(),
+            "isolated_profile": self.pinned_entry.is_none() && self.driver.isolated(),
             "pinned_version": self.pin.version,
             "shipped_version": self.driver.version(),
             "pin": self.pin.to_json(self.driver, chrono::Utc::now()),
             "floating_entries": self.floating,
-            "pin_note": (!self.floating.is_empty()).then(|| pin_note(self.driver)),
+            "pin_note": (!self.floating.is_empty()).then(|| self.floating_note()),
             "before_sha256": self.before_sha256(),
             "restart_required": true,
             "restart_note": restart_note(self.harness),
         })
     }
-}
-
-/// What to change in an entry that lets the driver's version float.
-pub(crate) fn pin_note(driver: &Driver) -> String {
-    format!(
-        "This entry starts {package} without an exact version. A tag such as `@latest` or a \
-         bare package name can start a version you never connected, so Guard asks each time \
-         it starts. To pin it, change {package} to `{pinned}` (or another exact version) in \
-         the entry's arguments, then connect again so Guard records that version.",
-        package = driver.package(),
-        pinned = driver.pinned
-    )
 }
 
 /// What the person must do before the agent sees the driver's tools.
@@ -293,8 +298,9 @@ pub(crate) fn plan(
 }
 
 /// [`plan`] pinning `pin` instead of the shipped version. An entry Guard
-/// wrote under the driver's name at another version is re-pinned; an entry
-/// the person wrote under another name is left for them to change.
+/// wrote under the driver's name at another version is re-pinned. An entry
+/// the person wrote is left for them to change, except that a floating package
+/// word in it is pinned (`browser_driver_connect_floating.rs`).
 pub(crate) fn plan_pinned(
     driver_name: &str,
     harness: &str,
@@ -333,7 +339,8 @@ pub(crate) fn plan_pinned(
     let chosen = pin.is_some();
     let pin = pin.unwrap_or_else(|| Pin::shipped(driver));
     let args = driver.args_for(&pin.version);
-    let repin = text.filter(|_| chosen).and_then(|text| {
+    // An older pin in Guard's own entry comes first, whether or not a version was picked.
+    let own = text.and_then(|text| {
         plan_server_replace(
             harness,
             text,
@@ -343,7 +350,9 @@ pub(crate) fn plan_pinned(
             &|entry| driver.has_guard_shape(entry) && !entry_turned_off(entry),
         )
     });
-    let server = repin
+    let own_is_older = own.is_some();
+    let server = own
+        .filter(|_| chosen)
         .or_else(|| {
             plan_server_text(
                 harness,
@@ -355,11 +364,19 @@ pub(crate) fn plan_pinned(
             )
         })
         .ok_or_else(|| Failure::new("harness_unknown", "Guard does not edit this AI tool."))?;
-    let replaced = (server.action == "repin").then_some(driver.server);
-    let active: Vec<_> = active_servers(harness, text.unwrap_or_default())
-        .into_iter()
-        .filter(|entry| Some(entry.name.as_str()) != replaced)
-        .collect();
+    let mut active = active_servers(harness, text.unwrap_or_default());
+    let entries = text.filter(|_| !own_is_older);
+    let found = floating::pin_floating(driver, harness, entries, &active, &server, &pin.version);
+    let (server, pinned_entry, pin_offer) = match found {
+        Some((entry, server)) if chosen => (server, Some(entry), None),
+        found => (server, None, found.map(|(entry, _)| entry)),
+    };
+    if server.action == "repin" {
+        let replaced = pinned_entry
+            .as_ref()
+            .map_or(driver.server, |entry| entry.name.as_str());
+        active.retain(|entry| entry.name != replaced);
+    }
     let started: Vec<Started> = active
         .iter()
         .filter_map(|entry| driver.started(entry))
@@ -385,6 +402,8 @@ pub(crate) fn plan_pinned(
         floating,
         started,
         pin,
+        pinned_entry,
+        pin_offer,
         protection,
     })
 }
@@ -394,35 +413,6 @@ fn starts_at(started: &[Started], driver: &Driver, version: &str) -> bool {
     started
         .iter()
         .any(|entry| entry.version_of(driver) == Some(version))
-}
-
-/// A version chosen by hand while only entries Guard did not write start the
-/// driver, none of them at that version of the driver's own package. Guard
-/// re-pins only its own entry, so the person changes that entry by hand
-/// instead of Guard rewriting it.
-fn held_elsewhere(
-    server: ServerPlan,
-    chosen: bool,
-    started: &[Started],
-    pin: &Pin,
-    driver: &Driver,
-) -> ServerPlan {
-    if !chosen || server.action != "already_connected" || starts_at(started, driver, &pin.version) {
-        return server;
-    }
-    let names = server.connected_as.join(", ");
-    ServerPlan {
-        action: "conflict",
-        problem: Some(format!(
-            "{names} already starts {label}, but not as {package}@{version}. Change that entry \
-             to {package}@{version}, or remove it and connect again.",
-            label = driver.label,
-            package = driver.package(),
-            version = pin.version
-        )),
-        after: None,
-        ..server
-    }
 }
 
 /// Re-read the settings and write the entry, only while the file still holds
@@ -452,6 +442,7 @@ pub(crate) fn connect(
             harness: plan.harness,
             before: plan.before.as_deref(),
             after: after.as_bytes(),
+            must_swap: plan.pinned_entry.is_some(),
         })?;
     } else if plan.server.action != "already_connected" {
         let problem = plan.server.problem.as_deref();

@@ -52,6 +52,37 @@ def test_launcher_reply_classification_does_not_allow_file_io(operation: str, ca
 
 
 @pytest.mark.parametrize(
+    ("path", "operation", "category"),
+    [
+        (
+            "src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py",
+            "line.decode('utf-8')",
+            "transport_reply",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py",
+            "payload.decode('utf-8')",
+            "unclassified_python_content_io",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py",
+            "Path(source).read_bytes()",
+            "unclassified_python_io",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/native_windows_hook_readiness.py",
+            "line.decode('utf-8')",
+            "unclassified_python_content_io",
+        ),
+    ],
+)
+def test_workspace_reply_classification_is_exact(path: str, operation: str, category: str) -> None:
+    tree = ast.parse(f"def reply(line, payload, source):\n    return {operation}\n")
+    (record,) = MODULE._functions(tree, path)
+    assert [observation.category for observation in MODULE._observations(record)] == [category]
+
+
+@pytest.mark.parametrize(
     ("source", "category"),
     [
         ("event_file", "unclassified_python_io"),

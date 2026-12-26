@@ -64,7 +64,7 @@ fn a_durable_allow_needs_a_routine_verb_and_an_own_profile() {
         .expect("scope")
     };
     for verb in DURABLE_VERBS {
-        for profile in ["isolated", "dedicated"] {
+        for profile in ["isolated", "dedicated", "shared", "remote-debugging"] {
             assert_eq!(
                 with(verb, profile).durable,
                 Some((verb.to_owned(), profile.to_owned()))
@@ -82,9 +82,8 @@ fn a_durable_allow_needs_a_routine_verb_and_an_own_profile() {
         ("attach", "isolated"),
         ("other", "isolated"),
         ("Click", "isolated"),
-        ("click", "shared"),
-        ("click", "remote-debugging"),
         ("click", "unknown"),
+        ("upload", "shared"),
     ] {
         let scope = with(verb, profile);
         assert_eq!(scope.durable, None, "{verb} {profile}");
@@ -121,6 +120,22 @@ fn selectors_follow_prd_5_5() {
         selector("session-site"),
         format!("browser-grant:v2:{driver}:session:{session}:site:{origin}")
     );
+    for reading in ["browser_navigation", "browser_inspection"] {
+        let read = format!("browser-grant:v2:{driver}:session:{session}:read:{origin}");
+        assert_eq!(
+            site_selector(&site, "session-site", reading).as_ref(),
+            Some(&read)
+        );
+        // A reading call is covered by a grant to read or to act; an acting call only by the last.
+        assert_eq!(
+            covering_selectors(&site, "session-site", reading),
+            [read, selector("session-site")]
+        );
+    }
+    assert_eq!(
+        covering_selectors(&site, "session-site", "browser_interaction"),
+        [selector("session-site")]
+    );
     assert_eq!(site_selector(&site, "server", "browser_interaction"), None);
 }
 
@@ -154,6 +169,11 @@ fn a_site_grant_covers_other_profiled_tools_of_the_driver_on_that_site_only() {
         (&other_site, "browser_interaction")
     ));
     assert!(site_covers("session-site", interact, navigate));
+    // BPN-T059: a grant given on a reading card never covers a click.
+    let inspect = (&same_site_other_tool, "browser_inspection");
+    assert!(site_covers("session-site", navigate, inspect));
+    assert!(!site_covers("session-site", navigate, interact));
+    assert!(!site_covers("session-site", inspect, interact));
     assert!(!site_covers(
         "session-site",
         interact,
@@ -208,4 +228,33 @@ fn the_legacy_rollback_path_has_no_site_scope() {
     });
     assert!(site_scope_in(BrowserProtectionMode::Current, &intent).is_some());
     assert_eq!(site_scope_in(BrowserProtectionMode::Legacy, &intent), None);
+}
+
+#[test]
+fn a_delegated_grant_and_a_page_grant_never_answer_for_each_other() {
+    const PAGE: [&str; 3] = [
+        "browser_navigation",
+        "browser_inspection",
+        "browser_interaction",
+    ];
+    let here = scope("https://shop.example.test");
+    let there = scope("https://other.example.test");
+    let task = "browser_privileged";
+    let filed = site_selector(&here, "session-site", task).expect("selector");
+    assert!(filed.contains(":delegate:"), "{filed}");
+    for target in SITE_TARGETS {
+        if target != "session-site" {
+            assert_eq!(site_selector(&here, target, task), None, "{target}");
+            assert!(!site_covers(target, (&here, task), (&here, task)));
+        }
+        for category in PAGE {
+            assert!(!site_covers(target, (&here, category), (&here, task)));
+            assert!(!site_covers(target, (&here, task), (&here, category)));
+            assert!(!covering_selectors(&here, target, category).contains(&filed));
+        }
+    }
+    let target = "session-site";
+    assert!(site_covers(target, (&here, task), (&here, task)));
+    assert!(!site_covers(target, (&here, task), (&there, task)));
+    assert_eq!(covering_selectors(&here, target, task), [filed]);
 }

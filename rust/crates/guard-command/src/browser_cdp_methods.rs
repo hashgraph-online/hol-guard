@@ -234,6 +234,8 @@ pub(crate) const METHOD_ROWS: &[(&str, BrowserVerbV1)] = &[
     ("Page.createIsolatedWorld", Evaluate),
     ("Page.deleteCookie", CookieWrite),
     ("Page.setDownloadBehavior", Download),
+    // Turning off the page's content security rules changes what the page allows.
+    ("Page.setBypassCSP", Permission),
     ("Page.setInterceptFileChooserDialog", Upload),
     ("Storage.clearCookies", CookieWrite),
     ("Storage.getCookies", CookieRead),
@@ -241,7 +243,7 @@ pub(crate) const METHOD_ROWS: &[(&str, BrowserVerbV1)] = &[
     ("Storage.setCookies", CookieWrite),
     ("Target.activateTarget", TabControl),
     ("Target.closeTarget", TabControl),
-    ("Target.createBrowserContext", TabControl),
+    ("Target.createBrowserContext", ProfileManage),
     ("Target.disposeBrowserContext", TabControl),
 ];
 

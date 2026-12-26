@@ -25,6 +25,7 @@
   "src/codex_plugin_scanner/guard/native_hook_review_input.py",
   "src/codex_plugin_scanner/guard/native_resident_client.py",
   "src/codex_plugin_scanner/guard/native_runtime*.py",
+  "src/codex_plugin_scanner/guard/native_windows_hook_readiness.py",
   "src/codex_plugin_scanner/guard/native_mode.py",
   "src/codex_plugin_scanner/guard/runtime/hook_*.py"
  ],
@@ -48,6 +49,8 @@
     "src/codex_plugin_scanner/guard/native_resident_client.py",
     "src/codex_plugin_scanner/guard/native_runtime.py",
     "src/codex_plugin_scanner/guard/native_runtime_environment.py",
+    "src/codex_plugin_scanner/guard/native_runtime_fd.py",
+    "src/codex_plugin_scanner/guard/native_windows_hook_readiness.py",
     "src/codex_plugin_scanner/guard/native_runtime_request_scope.py",
     "src/codex_plugin_scanner/guard/native_runtime_process_cache.py",
     "src/codex_plugin_scanner/guard/native_runtime_status_share.py",
@@ -2302,6 +2305,78 @@
     "rust/crates/guard-runtime/src/edge_structured.rs",
     "rust/crates/guard-runtime/src/policy_store.rs"
    ]
+  },
+  {
+   "path": "src/codex_plugin_scanner/guard/mcp_tool_calls.py",
+   "module": "codex_plugin_scanner.guard.mcp_tool_calls",
+   "source_sha256": "ea358e9c6baa6af93c95149991c7280bc3ffdcb4ca54b2b198bbe078f0447c0c",
+   "forbidden_symbols": [
+    "build_tool_call_artifact",
+    "evaluate_tool_call"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/mcp_relay_decide_subject.rs",
+    "rust/crates/guard-runtime/src/mcp_relay_decide_policy.rs",
+    "rust/crates/guard-runtime/src/mcp_relay_receipt.rs"
+   ]
+  },
+  {
+   "path": "src/codex_plugin_scanner/guard/mcp_tool_call_evaluation.py",
+   "module": "codex_plugin_scanner.guard.mcp_tool_call_evaluation",
+   "source_sha256": "e1ad80d50f90b1552f278cd5d148683cbdc16477ca61c8768d5e534b71516436",
+   "forbidden_symbols": [
+    "evaluate_tool_call"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/mcp_relay_decide_policy.rs"
+   ]
+  },
+  {
+   "path": "src/codex_plugin_scanner/guard/mcp_tool_call_evidence.py",
+   "module": "codex_plugin_scanner.guard.mcp_tool_call_evidence",
+   "source_sha256": "bde70b23a833afe28988593253eaa24bf639d8d4ce50a0889c35a39971005e11",
+   "forbidden_symbols": [
+    "receipt_evidence_for_mcp_tool_call"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/mcp_relay_receipt.rs"
+   ]
+  },
+  {
+   "path": "src/codex_plugin_scanner/guard/native_mcp_tool_policy.py",
+   "module": "codex_plugin_scanner.guard.native_mcp_tool_policy",
+   "source_sha256": "fcc2d49f51ccdc01d041df5a874e9122986c0e4e4ced5f73261c46e8e1b87c42",
+   "forbidden_symbols": [
+    "native_evaluate_tool_call"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/mcp_relay_decide_policy.rs",
+    "rust/crates/guard-runtime/src/mcp_tool_policy_decide_op.rs"
+   ]
+  },
+  {
+   "path": "src/codex_plugin_scanner/guard/native_mcp_extension_input.py",
+   "module": "codex_plugin_scanner.guard.native_mcp_extension_input",
+   "source_sha256": "06a4665a62bc52533d1e3b71b065ab545183299a0d022de0c15253ab2fc55cdf",
+   "forbidden_symbols": [
+    "build_extension_input"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/mcp_relay_decide_subject.rs",
+    "rust/crates/guard-runtime/src/mcp_tool_policy_extension.rs"
+   ]
+  },
+  {
+   "path": "src/codex_plugin_scanner/guard/native_mcp_tool_call_identity.py",
+   "module": "codex_plugin_scanner.guard.native_mcp_tool_call_identity",
+   "source_sha256": "2ad088eb446689ffeda1d4822e30451de7d34b100fa2de34f06f1c6a70bf064c",
+   "forbidden_symbols": [
+    "native_tool_call_identity"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/mcp_relay_decide_subject.rs",
+    "rust/crates/guard-runtime/src/mcp_tool_call_identity_op.rs"
+   ]
   }
  ],
  "retired_test_paths": [
@@ -2833,6 +2908,26 @@
    "native_replacements": [
     "rust/crates/guard-contracts/src/decision_lattice.rs",
     "rust/crates/guard-policy-snapshot/src/lib.rs"
+   ]
+  },
+  {
+   "path": "src/codex_plugin_scanner/guard/native_execution.py",
+   "source_sha256": "7190d0bca51e74c2956acfa8d677430434c1a1ff1296dc45b0aa285a14430dab",
+   "forbidden_symbols": [
+    "_MCP_SESSION_ACCEPTED_STATUS",
+    "_MCP_STDIO_SESSION_FEATURE",
+    "_MCP_STDIO_SESSION_IO_SCHEMA",
+    "_MCP_STDIO_SESSION_OPEN_SCHEMA",
+    "_MCP_STDIO_SESSION_RESULT_SCHEMA",
+    "mcp_stdio_session_open_native",
+    "mcp_stdio_session_send_native",
+    "mcp_stdio_session_recv_native",
+    "mcp_stdio_session_close_native"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-contracts/src/mcp_stdio_session.rs",
+    "rust/crates/guard-runtime/src/mcp_stdio_session_op.rs",
+    "rust/crates/guard-runtime/src/mcp_relay.rs"
    ]
   }
  ]

@@ -90,6 +90,23 @@ pub(crate) struct Diagnosis {
     /// How long the authority ask took.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) authority_elapsed_ms: Option<u64>,
+    /// The first twelve hex digits of the SHA-256 of the failure's message.
+    /// Many sites stop a run with one reason code, and most messages are
+    /// fixed text, so the digest names the site without carrying the text,
+    /// which can include a path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) message_digest: Option<String>,
+}
+
+/// How many hex digits of the message hash a diagnosis keeps.
+const MESSAGE_DIGEST_LENGTH: usize = 12;
+
+/// The digest a diagnosis keeps for `message`.
+pub(crate) fn message_digest(message: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut digest = hex::encode(Sha256::digest(message.as_bytes()));
+    digest.truncate(MESSAGE_DIGEST_LENGTH);
+    digest
 }
 
 impl Diagnosis {
@@ -105,6 +122,12 @@ impl Diagnosis {
             && self
                 .authority_elapsed_ms
                 .is_none_or(|elapsed| elapsed <= MAX_ELAPSED_MS)
+            && self.message_digest.as_deref().is_none_or(|digest| {
+                digest.len() == MESSAGE_DIGEST_LENGTH
+                    && digest
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            })
     }
 }
 
@@ -133,6 +156,9 @@ pub(crate) fn failure_event(
     }
     if let Some(elapsed) = diagnosis.authority_elapsed_ms {
         event.insert("authority_elapsed_ms".to_owned(), json!(elapsed));
+    }
+    if let Some(digest) = &diagnosis.message_digest {
+        event.insert("message_digest".to_owned(), json!(digest));
     }
     event
 }
@@ -178,6 +204,38 @@ pub(crate) fn run_record_command(reader: impl Read) -> Result<Vec<u8>, String> {
         Recording::LegacyRoute => json!({"use_legacy_route": true}),
     };
     serde_json::to_vec(&answer).map_err(|_| INVALID.to_owned())
+}
+
+/// A contained run the runtime itself refused, recorded from the process that
+/// refused it: the note to print under the failure's own text.
+#[cfg(windows)]
+pub(crate) fn record_refusal(
+    guard_home: &Path,
+    source: &str,
+    [harness, kind, reason_code]: [&str; 3],
+    exit_code: i32,
+    message: &str,
+    payload: Map<String, Value>,
+) -> &'static str {
+    let request = RecordRequest {
+        guard_home: guard_home.to_string_lossy().into_owned(),
+        source: source.to_owned(),
+        harness: harness.to_owned(),
+        required_execution_profile: Some(json!(kind)),
+        reason_code: reason_code.to_owned(),
+        exit_code,
+        payload: Some(payload),
+        budget_ms: RECORD_BUDGET_MS,
+        diagnosis: Diagnosis {
+            message_digest: Some(message_digest(message)),
+            ..Diagnosis::default()
+        },
+    };
+    match report(request, send_to_live_resident_reporting) {
+        Recording::Recorded => recording_note(true),
+        Recording::Saved => saved_note(true),
+        Recording::Unrecorded | Recording::LegacyRoute => recording_note(false),
+    }
 }
 
 /// Submit the already-settled failure at most once. Lost or unbound replies

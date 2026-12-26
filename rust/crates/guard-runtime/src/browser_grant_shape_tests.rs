@@ -18,6 +18,12 @@ fn site_grant_shapes_name_their_scope() {
     let session = grant_shape("browser-grant:v2:drv:session:s1:site:d1");
     assert_eq!(session.target, "session-site");
     assert_eq!(session.origin_digest, Some("d1"));
+    let reading = grant_shape("browser-grant:v2:drv:session:s1:read:d1");
+    assert_eq!(reading.target, "session-site-read");
+    assert_eq!(reading.origin_digest, Some("d1"));
+    let delegated = grant_shape("browser-grant:v2:drv:session:s1:delegate:d1");
+    assert_eq!(delegated.target, "session-site-delegate");
+    assert_eq!(delegated.origin_digest, Some("d1"));
     assert_eq!(grant_shape("browser-grant:v2:drv:site:od").target, "site");
     assert_eq!(
         grant_shape("browser-grant:v2:drv:site:od:category:c:verb:v").target,

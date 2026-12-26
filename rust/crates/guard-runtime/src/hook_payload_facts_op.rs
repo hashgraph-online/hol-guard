@@ -180,8 +180,11 @@ pub(crate) fn availability_query(payload: &Map<String, Value>) -> Value {
                 .and_then(Value::as_str)
                 .or_else(|| response["worker_event_name"].as_str())
                 .unwrap_or("PreToolUse");
-            response["worker_route"] =
-                json!(crate::hook_worker_route::select(harness, event, route));
+            let (selected, reply) = crate::hook_worker_route::project(harness, event, route);
+            response["worker_route"] = json!(selected);
+            if let Some(reply) = reply {
+                response["worker_response"] = reply;
+            }
         }
     }
     response
@@ -205,6 +208,15 @@ pub(crate) const PASSIVE_EVENTS: &[&str] = &[
     "posttoolcall",
 ];
 pub(crate) const PASSIVE_PREFIX: &str = "after";
+pub(crate) const PRE_EVENTS: &[&str] = &[
+    "pretool",
+    "pretooluse",
+    "pretoolcall",
+    "beforeshellexecution",
+    "beforereadfile",
+    "beforewritefile",
+    "beforemcpexecution",
+];
 pub(crate) const POST_EVENTS: &[&str] = &[
     "posttool",
     "posttooluse",
@@ -224,17 +236,10 @@ pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
     } else {
         &worker_event_name
     };
-    let compact: String = event_name
-        .to_lowercase()
-        .chars()
-        .filter(|character| *character != '_' && *character != '-')
-        .collect();
+    let compact = compact_event(event_name);
     let pauses =
         !PASSIVE_EVENTS.contains(&compact.as_str()) && !compact.starts_with(PASSIVE_PREFIX);
-    let permission_request = matches!(
-        compact.as_str(),
-        "permissionrequest" | "permissionrequestv2" | "copilotpermissionrequest"
-    );
+    let permission_request = permission_alias(&compact);
     json!({
         "event_name": event_name,
         "worker_event_name": worker_event_name,
@@ -243,27 +248,48 @@ pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
     })
 }
 
+fn compact_event(raw: &str) -> String {
+    raw.to_lowercase()
+        .chars()
+        .filter(|character| *character != '_' && *character != '-')
+        .collect()
+}
+
+fn permission_alias(compact: &str) -> bool {
+    PERMISSION_EVENTS.contains(&compact) || compact == "copilotpermissionrequest"
+}
+
+pub(crate) fn is_permission_request(event: &str) -> bool {
+    permission_alias(&compact_event(py_strip(event)))
+}
+
 pub(crate) fn runtime_event(payload: &Map<String, Value>) -> String {
+    event_from_fields(|key| payload.get(key).and_then(Value::as_str))
+}
+
+/// Whether `payload` names its event and every name it carries asks about a
+/// tool call before the call runs.
+pub(crate) fn names_only_tool_calls(payload: &Map<String, Value>) -> bool {
+    let names = || CLI_EVENT_KEYS.iter().filter_map(|key| payload.get(*key));
+    names().next().is_some()
+        && names().all(|name| {
+            let compact = name.as_str().map(|name| compact_event(py_strip(name)));
+            compact.is_some_and(|name| {
+                PRE_EVENTS.contains(&name.as_str()) || PERMISSION_EVENTS.contains(&name.as_str())
+            })
+        })
+}
+
+pub(crate) fn event_from_fields<'a>(get: impl Fn(&str) -> Option<&'a str>) -> String {
     for key in CLI_EVENT_KEYS {
-        let Some(raw) = payload.get(key).and_then(Value::as_str).map(py_strip) else {
+        let Some(raw) = get(key).map(py_strip) else {
             continue;
         };
         if raw.is_empty() {
             continue;
         }
-        let compact: String = raw
-            .to_lowercase()
-            .chars()
-            .filter(|character| *character != '_' && *character != '-')
-            .collect();
-        return match compact.as_str() {
-            "pretool"
-            | "pretooluse"
-            | "pretoolcall"
-            | "beforeshellexecution"
-            | "beforereadfile"
-            | "beforewritefile"
-            | "beforemcpexecution" => "PreToolUse",
+        return match compact_event(raw).as_str() {
+            name if PRE_EVENTS.contains(&name) => "PreToolUse",
             name if POST_EVENTS.contains(&name) => "PostToolUse",
             name if PERMISSION_EVENTS.contains(&name) => "PermissionRequest",
             name if PROMPT_EVENTS.contains(&name) => "UserPromptSubmit",
@@ -313,11 +339,15 @@ pub(crate) fn command(
     None
 }
 
-fn tool_name(payload: &Map<String, Value>) -> String {
+/// The name [`tool_name`] gives a call that names no tool.
+pub(crate) const UNNAMED_TOOL: &str = "tool";
+
+/// The tool a hook payload names.
+pub(crate) fn tool_name(payload: &Map<String, Value>) -> String {
     ["tool_name", "toolName", "tool"]
         .iter()
         .find_map(|key| text(payload.get(*key)))
-        .unwrap_or_else(|| "tool".to_owned())
+        .unwrap_or_else(|| UNNAMED_TOOL.to_owned())
 }
 
 fn launch_target(

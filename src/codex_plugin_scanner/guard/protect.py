@@ -107,14 +107,17 @@ def build_protect_payload(
     from .package_posture import package_posture_config
 
     config, current_config_provider = package_posture_config(config, current_config_provider, package_shim=package_shim)
-    request, cached_verdict = _native_protect(command, guard_home=None, store=store, cwd=workspace_dir)
+    shim_harness = _shim_harness() if package_shim else None
+    request, cached_verdict = _native_protect(
+        command, guard_home=None, store=store, cwd=workspace_dir, harness=shim_harness
+    )
     observe_mode = config is not None and config.mode == "observe"
     cached_gate = cached_verdict.blocking and not observe_mode
     cached_policy_context = _cached_advisory_policy_context(cached_verdict)
     from .local_supply_chain import build_package_protect_payload
 
     def current_cached_advisory_authority() -> tuple[object | None, dict[str, object] | None]:
-        current_verdict = evaluate_protect_request(request, store, cwd=workspace_dir)
+        current_verdict = evaluate_protect_request(request, store, cwd=workspace_dir, harness=shim_harness)
         return current_verdict.action, _cached_advisory_policy_context(current_verdict)
 
     final_config_provider = current_config_provider
@@ -204,7 +207,7 @@ def build_protect_payload(
         waited_request_ids=waited_request_ids,
     )
     if package_payload is not None:
-        current_cached_verdict = evaluate_protect_request(request, store, cwd=workspace_dir)
+        current_cached_verdict = evaluate_protect_request(request, store, cwd=workspace_dir, harness=shim_harness)
         if not observe_mode and current_cached_verdict.blocking:
             return _merge_cached_advisory_into_package_payload(
                 package_payload,
@@ -383,11 +386,34 @@ def parse_protect_command(command: list[str], *, guard_home: Path | None = None)
     return request
 
 
-def evaluate_protect_request(request: ProtectRequest, store: Any, *, cwd: Path | None = None) -> ProtectVerdict:
+def evaluate_protect_request(
+    request: ProtectRequest, store: Any, *, cwd: Path | None = None, harness: str | None = None
+) -> ProtectVerdict:
     """Calculate the local install-time verdict against the store's cached advisories."""
 
-    _request, verdict = _native_protect(list(request.command), guard_home=None, store=store, cwd=cwd)
+    _request, verdict = _native_protect(list(request.command), guard_home=None, store=store, cwd=cwd, harness=harness)
     return verdict
+
+
+def _shim_harness() -> str | None:
+    """The harness whose broker holds a shim fetch takes: the signed parent, its markers, else the process tree.
+
+    A hold only raises the shim's answer, so a marker any process can set can
+    add a review but never remove one. A harness's own session hook carries no
+    marker, and a source install's shim runs in an interpreter that ends the
+    signed walk, so the nearest harness by program name is the last resort.
+    """
+    from .native_runner_authority import NativeRunnerAuthorityError
+    from .runtime.harness_attribution import resolve_environment_harness, resolve_parent_process_harness
+    from .runtime.package_protect_projection import signed_package_harness
+
+    signed = signed_package_harness()
+    if signed is not None:
+        return signed
+    try:
+        return resolve_environment_harness() or resolve_parent_process_harness()
+    except NativeRunnerAuthorityError:
+        return None
 
 
 def _native_protect(
@@ -396,6 +422,7 @@ def _native_protect(
     guard_home: Path | None,
     store: Any | None,
     cwd: Path | None = None,
+    harness: str | None = None,
 ) -> tuple[ProtectRequest, ProtectVerdict]:
     home = Path(store.guard_home) if store is not None else guard_home
     store_path = Path(store.path) if store is not None else None
@@ -404,6 +431,7 @@ def _native_protect(
         guard_home=None if home is None else home.expanduser().resolve(strict=False),
         store_path=None if store_path is None else store_path.expanduser().resolve(strict=False),
         cwd=cwd,
+        harness=harness,
     )
     return (
         ProtectRequest(

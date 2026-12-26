@@ -10,8 +10,8 @@ import pytest
 
 from codex_plugin_scanner.guard.cli import install_commands as install_commands_module
 from codex_plugin_scanner.guard.cli.install_commands import scan_workspace_skills
-from codex_plugin_scanner.guard.runtime.skill_protection import detect_skill_content_risk
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.support.native_skill_content_transport import detect_skill_content_risk
 
 pytestmark = pytest.mark.usefixtures("native_approval_reuse_runtime")
 

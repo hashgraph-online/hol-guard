@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, cast
 from ..native_guard_store import NativeGuardStoreUnavailable
 from ..native_hook_adapter import NativeHookAdapterError
 from ..native_hook_edge import review_evidence_parts, review_payload_facts
+from ..native_hook_edge_envelope import queue_delivery, queued_review_verdict
 from ..native_hook_render import (
     native_exact_command_block_response,
     native_render_cli,
@@ -21,7 +22,6 @@ from ..native_hook_render import (
 )
 from ..native_hook_review_binding import (
     admit_accepted_call,
-    native_review_policy_binding,
     native_review_settle,
     relay_launch,
 )
@@ -35,9 +35,9 @@ from ..native_package_review_plan import native_package_review_response
 from ..store_approval_queries import hook_approval_center_url as native_review_approval_center_url
 from ..store_policy_integrity_handoff import policy_integrity_material
 from .hook_fail_closed import (
-    canonical_harness,
+    PAUSE_DELIVERY,
     fail_closed_pre_tool,
-    render_pre_tool,
+    kept_for_retry,
     render_pre_tool_review,
     render_review_queue_failure,
 )
@@ -48,28 +48,11 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-_KEPT_FOR_RETRY_REASON = (
-    "HOL Guard ran out of time on this attempt. Your Allow once is kept unused; retry the same action."
-)
-_KEPT_FOR_RETRY_REASON_CODE = "native_review_approval_kept_for_retry"
-
-
-def kept_for_retry(harness: str, *, guard_home: Path, deadline: float | None) -> dict[str, object]:
-    """Deny this attempt and say its unspent Allow once waits for the retry."""
-    return fail_closed_pre_tool(
-        harness,
-        reason=_KEPT_FOR_RETRY_REASON,
-        reason_code=_KEPT_FOR_RETRY_REASON_CODE,
-        guard_home=guard_home,
-        deadline=deadline,
-    )
-
 
 def _policy_binding_failed(harness: str, guard_home: Path) -> dict[str, object]:
     return fail_closed_pre_tool(
         harness,
-        reason="HOL Guard could not bind this review to its native policy.",
-        reason_code="native_review_policy_binding_invalid",
+        **PAUSE_DELIVERY["failures"]["binding"],
         guard_home=guard_home,
     )
 
@@ -91,17 +74,21 @@ def pause_native_pre_tool_for_approval(
     local_cli_rule: Mapping[str, object] | None = None,
     review_evidence: Mapping[str, object] | None = None,
     exact_command_block: object = None,
+    queue_stamp: object = None,
 ) -> dict[str, object]:
     """Answer a native review from the edge's custom extension rule and review evidence."""
     launch = relay_launch(workspace, home_dir, final=claim_saved_approval or claimed_saved_allow_hash is not None)
 
     def deliver(response: dict[str, object], *, pause_action: str) -> dict[str, object]:
-        if harness == "codex" and (not claim_saved_approval or claimed_saved_allow_hash is not None):
-            # A live recheck only borrows the claim. The caller records
-            # admission after the approval and continuation commit together.
-            return response
         return admit_accepted_call(
-            store, harness=harness, payload=payload, response=response, pause_action=pause_action, relay_launch=launch
+            store,
+            harness=harness,
+            payload=payload,
+            response=response,
+            pause_action=pause_action,
+            relay_launch=launch,
+            claim_saved_approval=claim_saved_approval,
+            claimed=claimed_saved_allow_hash is not None,
         )
 
     custom_value = None if local_cli_rule is None else local_cli_rule.get("harness_response")
@@ -169,8 +156,7 @@ def pause_native_pre_tool_for_approval(
         require_review_time(deadline)
         return fail_closed_pre_tool(
             harness,
-            reason="HOL Guard could not confirm the native approval completion.",
-            reason_code="native_review_reuse_completion_unavailable",
+            **PAUSE_DELIVERY["failures"]["completion"],
             guard_home=guard_home,
             deadline=deadline,
         )
@@ -180,25 +166,21 @@ def pause_native_pre_tool_for_approval(
 
     if response is not None:
         return response
-    if disposition == "saved_decision" and saved is not None:
-        # A claimed saved approval must be spent before its witness is
-        # admitted. The worker settles that claim after this function returns.
-        # Recording here would let an ungranted retry publish an accepted
-        # admission before the resident rejects the claim.
-        if claimed_saved_allow_hash is not None:
-            return saved
-        return deliver(saved, pause_action="saved_decision")
-    if disposition == "saved_decision":
+    steps = PAUSE_DELIVERY["steps"].get(disposition)
+    if not steps or (reuse is not None) != (steps[0] == "reuse"):
         return _policy_binding_failed(harness, guard_home)
-    if disposition == "custom_response" and custom is not None:
-        return deliver(custom, pause_action="custom_response")
-    if disposition == "custom_response":
-        return _policy_binding_failed(harness, guard_home)
-    if reuse == "pending":
-        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
+    selected = {"saved": saved, "custom": custom}.get(steps[0])
+    if selected is not None:
+        return deliver(selected, pause_action=disposition)
     if reuse is not None:
+        delivery = PAUSE_DELIVERY["reuse"].get(reuse)
+        if delivery is None:
+            return _policy_binding_failed(harness, guard_home)
+        operation = delivery["operation"]
+        if operation == "kept_for_retry":
+            return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
         rendered = native_render_cli(
-            "review_reuse",
+            operation,
             harness,
             {"outcome": reuse, "verdict": dict(native_result)},
             guard_home=guard_home,
@@ -209,20 +191,13 @@ def pause_native_pre_tool_for_approval(
             response or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline),
             pause_action="reuse",
         )
-    if disposition not in {"containment", "package_response", "queue"} or (
-        facts["receipt_only"] != (disposition == "containment")
-    ):
+    if steps[0] == "containment":
+        response = native_render_containment_review(harness, native_result, guard_home=guard_home, deadline=deadline)
+        if response is not None:
+            return response
+        return fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
+    if steps[-1] != "queue":
         return _policy_binding_failed(harness, guard_home)
-    if disposition == "containment":
-        resident_response = native_render_containment_review(
-            harness, native_result, guard_home=guard_home, deadline=deadline
-        )
-        if resident_response is not None:
-            return resident_response
-        rendered = render_pre_tool(harness, native_result, guard_home=guard_home, deadline=deadline)
-        if native_result.get("policy_action") == "review" and rendered.get("decision") != "allow":
-            return {**rendered, "policy_action": "review"}
-        return rendered
     package_review = (
         native_package_review_response(
             store,
@@ -235,7 +210,7 @@ def pause_native_pre_tool_for_approval(
             home_dir=home_dir,
             deadline=deadline,
         )
-        if disposition == "package_response"
+        if steps[0] == "package"
         else None
     )
     if package_review is not None and package_review.response is not None:
@@ -263,22 +238,19 @@ def pause_native_pre_tool_for_approval(
         review_binding=identity,
         connector_candidate=facts["connector_candidate"],
         package_approval=package_approval,
-        policy_binding_verified=True,
-        claude_notice=canonical_harness(harness) == "claude-code",
-        codex_live_wait_payload=payload if canonical_harness(harness) == "codex" else None,
+        queue_stamp=queue_stamp,
         silent=None,
         respond={"native_review": {}},
     )
     if queued is None:
-        return render_review_queue_failure(harness, native_result, guard_home=guard_home, deadline=deadline)
+        return render_review_queue_failure(harness, guard_home=guard_home, deadline=deadline)
     # The queue call renders the paused review with the row it stored; a row
     # read back separately carries none.
     response = queued.pop("hook_response", None)
     if not isinstance(response, dict):
-        setup_reason = _connector_setup(queued).get("setup_reason")
         response = render_pre_tool_review(
             harness,
-            native_result if not isinstance(setup_reason, str) else {**native_result, "reason": setup_reason},
+            queued_review_verdict(native_result, queued, deadline),
             approval=queued,
             guard_home=guard_home,
             deadline=deadline,
@@ -304,23 +276,12 @@ def queue_native_pre_tool_review(
     connector_candidate: bool = False,
     bound_bash: Mapping[str, object] | None = None,
     package_approval: Mapping[str, str] | None = None,
-    claude_notice: bool = False,
-    policy_binding_verified: bool = False,
-    codex_live_wait_payload: Mapping[str, object] | None = None,
+    queue_stamp: object = None,
     silent: bool | None = None,
     respond: dict[str, object] | None = None,
 ) -> dict[str, object] | None:
-    if not policy_binding_verified:
-        try:
-            native_review_policy_binding(
-                harness=harness,
-                native_result=native_result,
-                verified_receipt=native_receipt,
-                guard_home=guard_home,
-                deadline=deadline,
-            )
-        except ValueError:
-            return None
+    # The edge supplies validated evidence. The store checks the binding
+    # against the exact queue input, including the prepared Bash reply.
     queue = getattr(store, "queue_native_review_pause_effect", None)
     if not callable(queue):
         queue = getattr(store, "queue_native_review", None)
@@ -371,7 +332,8 @@ def queue_native_pre_tool_review(
         # in one store call. A waiting Codex hook's operation and resume
         # record, a prompted Claude review's permission notice, and a
         # connector-setup review's context are written with it.
-        claude_key = _claude_notice_key(store, deadline) if claude_notice else None
+        delivery = queue_delivery(harness, queue_stamp, deadline) if respond is not None else None
+        claude_key = _claude_notice_key(store, deadline, delivery[1]) if delivery and delivery[0] == "notice" else None
         remaining_ms = None if deadline is None else max(0, int((deadline - time.monotonic()) * 1000))
         stored = queue(
             None,
@@ -380,7 +342,7 @@ def queue_native_pre_tool_review(
             hint={"deadline_left_ms": remaining_ms},
             silent=silent,
             claude_key=claude_key,
-            codex_live_wait_payload=codex_live_wait_payload,
+            codex_live_wait_payload=payload if delivery and delivery[0] == "live_wait" else None,
             respond=respond,
             bound_bash=bound_bash is not None,
         )
@@ -393,13 +355,7 @@ def queue_native_pre_tool_review(
     return stored if isinstance(stored, dict) else None
 
 
-def _connector_setup(queued: object) -> Mapping[str, object]:
-    """The connector the queue call found for the review, or nothing."""
-    setup = queued.get("connector_setup") if isinstance(queued, dict) else None
-    return cast(Mapping[str, object], setup) if isinstance(setup, dict) else {}
-
-
-def _claude_notice_key(store: object, deadline: float | None) -> dict[str, str] | None:
+def _claude_notice_key(store: object, deadline: float | None, reserve: float) -> dict[str, str] | None:
     """The integrity key a prompted Claude review's notice is signed with, or ``None``.
 
     The notice is best effort, as the retired Python notice was: without an
@@ -410,21 +366,12 @@ def _claude_notice_key(store: object, deadline: float | None) -> dict[str, str] 
     digest never covers.
     """
 
-    if not _notice_time_left(deadline):
+    if deadline is not None and deadline - time.monotonic() <= reserve:
         return None
     key = policy_integrity_material(cast("GuardStore", store), create=True)
-    if key is None or not _notice_time_left(deadline):
+    if key is None or (deadline is not None and deadline - time.monotonic() <= reserve):
         return None
     return key
-
-
-# Below this much of the hook deadline the notice is dropped, so the key read
-# never costs the review its queue write.
-_NOTICE_DEADLINE_MARGIN_SECONDS = 1.0
-
-
-def _notice_time_left(deadline: float | None) -> bool:
-    return deadline is None or deadline - time.monotonic() > _NOTICE_DEADLINE_MARGIN_SECONDS
 
 
 __all__ = [

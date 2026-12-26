@@ -245,6 +245,28 @@ fn only_a_bound_writer_reply_can_request_store_recovery() {
 }
 
 #[test]
+fn only_affirmed_queue_acceptance_releases_linked_activity() {
+    for (queued, fatal, accepted) in [
+        (true, Value::Null, true),
+        (false, Value::Null, false),
+        (true, json!({"unexpected": true}), false),
+    ] {
+        let reply = serde_json::to_vec(&json!({
+            "schema": HOOK_EVIDENCE_WRITER_RESULT_SCHEMA,
+            "request_id": "sent", "request_sha256": "digest", "status": "ok",
+            "code": "ok", "payload": {"queued": queued, "store_fatal": fatal},
+        }))
+        .unwrap();
+        let outcome = reply_outcome(&reply, "sent", "digest").unwrap();
+        if accepted {
+            assert!(matches!(outcome, Outcome::Accepted));
+        } else {
+            assert!(matches!(outcome, Outcome::Complete));
+        }
+    }
+}
+
+#[test]
 fn a_bound_writer_refusal_logs_only_its_known_code_without_retry() {
     let home = tempfile::tempdir().unwrap();
     let writer = Writer::new(home.path().to_str().unwrap(), "daemon");

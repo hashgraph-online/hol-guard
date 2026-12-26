@@ -40,6 +40,9 @@ _TRANSPORT_REPLY_OPERATIONS: Final = frozenset(
     {
         ("src/codex_plugin_scanner/guard/hook_launcher_transport.py", ("process", "stdout", "read")),
         ("src/codex_plugin_scanner/guard/hook_launcher_transport.py", ("json", "loads")),
+        ("src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py", ("json", "loads")),
+        ("src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py", ("line", "decode")),
+        ("src/codex_plugin_scanner/guard/native_windows_hook_readiness.py", ("json", "loads")),
     }
 )
 _EQUIVALENCE_FUNCTIONS: Final = frozenset({"output_equivalent", "parity_signature", "sha256_text"})
@@ -80,6 +83,10 @@ _TRANSPORT_IDENTITY_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_resident_client.py",
         "src/codex_plugin_scanner/guard/native_runtime_resilience.py",
         "src/codex_plugin_scanner/guard/codex_hook_launch_runtime.py",
+        # stat() only tells whether the launcher file changed; no decision.
+        "src/codex_plugin_scanner/guard/hook_launch_trace.py",
+        # Exits a daemon child stuck on its own launches; no decision.
+        "src/codex_plugin_scanner/guard/hook_launch_refusals.py",
         # Thin adapter over `daemon-manage --stdin`: private auth read and lock handles only.
         "src/codex_plugin_scanner/guard/native_daemon_manage.py",
         # Interpreter bootstrap identity only; no policy or command decisions.
@@ -90,6 +97,9 @@ _TRANSPORT_IDENTITY_PATHS: Final = frozenset(
 )
 _TRANSPORT_INTEGRITY_PATHS: Final = frozenset(
     {
+        # Bundle pages only reassemble bytes against the resident snapshot digest.
+        # They never determine a signature, key restriction, or policy decision.
+        "src/codex_plugin_scanner/guard/store_policy_trust_bundle_pages.py",
         # Reassembled resident fragments are bound by the native result digest.
         "src/codex_plugin_scanner/guard/native_rich_command_model.py",
         "src/codex_plugin_scanner/guard/native_context.py",
@@ -122,21 +132,15 @@ _TRANSPORT_INTEGRITY_PATHS: Final = frozenset(
         # Same correlation-only digest for the per-harness hook adapter op.
         "src/codex_plugin_scanner/guard/native_hook_adapter.py",
         "src/codex_plugin_scanner/guard/native_hook_adapter_wire.py",
-        # Same correlation-only digest for the Composio routing op.
-        "src/codex_plugin_scanner/guard/native_composio_role.py",
         # Same correlation-only digest for the GitHub workflow prepare op.
         "src/codex_plugin_scanner/guard/native_github_workflow.py",
         "src/codex_plugin_scanner/guard/native_protect_request.py",
-        # Same correlation-only digest for the MCP tool-policy resident op.
-        "src/codex_plugin_scanner/guard/native_mcp_tool_policy.py",
         "src/codex_plugin_scanner/guard/native_git_execution_safety.py",
         "src/codex_plugin_scanner/guard/native_policy_bundle.py",
         # Gathers ambient facts for and decodes the resident package-shim admin envelope; results stay Rust.
         "src/codex_plugin_scanner/guard/native_shim_admin.py",
         # Decodes the bounded resident MCP proxy decision envelope; verdicts stay Rust.
         "src/codex_plugin_scanner/guard/native_mcp_proxy_decision.py",
-        # Decodes the bounded resident daemon-lifecycle verdict; decisions stay Rust.
-        "src/codex_plugin_scanner/guard/native_daemon_lifecycle.py",
     }
 )
 _TRANSPORT_AUTHORITY_PATHS: Final = frozenset(
@@ -150,6 +154,8 @@ _TRANSPORT_AUTHORITY_PATHS: Final = frozenset(
 )
 _TRANSPORT_DECODE_PATHS: Final = frozenset(
     {
+        # Decode only bounded native trust-bundle page bytes and the matched JSON envelope.
+        "src/codex_plugin_scanner/guard/store_policy_trust_bundle_pages.py",
         # Strict DTO decoding of request-bound rich parser replies; semantics are native.
         "src/codex_plugin_scanner/guard/native_rich_command_model.py",
         "src/codex_plugin_scanner/guard/native_hook_edge.py",
@@ -164,8 +170,6 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # Resident-op dispatch bridge: decodes the bounded native response and
         # returns a DTO; it does not interpret response content into a decision.
         "src/codex_plugin_scanner/guard/native_execution.py",
-        # Strict metadata-only decoding for the resident secret-execution reply.
-        "src/codex_plugin_scanner/guard/native_secret_execution.py",
         # Decodes the Rust-owned fail-closed hook document; envelope semantics
         # and reason selection remain in the native hook_failure operation.
         "src/codex_plugin_scanner/guard/hook_failure_bridge.py",
@@ -217,27 +221,17 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # strictly bound and validated, never reinterpreted.
         "src/codex_plugin_scanner/guard/native_hook_adapter.py",
         "src/codex_plugin_scanner/guard/native_hook_adapter_wire.py",
-        # Decodes the bounded resident Composio routing envelope; the role is
-        # reported as the runtime named it and never re-derived.
-        "src/codex_plugin_scanner/guard/native_composio_role.py",
         # Decodes the bounded resident GitHub workflow prepare envelope; the
         # record is strictly validated and never reinterpreted.
         "src/codex_plugin_scanner/guard/native_github_workflow.py",
         # Decodes the bounded resident install-time protect envelope.
         "src/codex_plugin_scanner/guard/native_protect_request.py",
-        # Decodes the bounded resident MCP tool-policy envelope; the decision
-        # DTO is strictly validated and never reinterpreted.
-        "src/codex_plugin_scanner/guard/native_mcp_tool_policy.py",
         "src/codex_plugin_scanner/guard/native_git_execution_safety.py",
         "src/codex_plugin_scanner/guard/native_policy_bundle.py",
         # Gathers ambient facts for and decodes the resident package-shim admin envelope; results stay Rust.
         "src/codex_plugin_scanner/guard/native_shim_admin.py",
         # Decodes the bounded resident MCP proxy decision envelope; verdicts stay Rust.
         "src/codex_plugin_scanner/guard/native_mcp_proxy_decision.py",
-        # Decodes the bounded resident daemon-lifecycle verdict; decisions stay Rust.
-        "src/codex_plugin_scanner/guard/native_daemon_lifecycle.py",
-        # Decodes the bounded resident MCP runtime-evidence response envelope.
-        "src/codex_plugin_scanner/guard/native_mcp_runtime_evidence.py",
         # Decodes the bounded resident runtime-detector-run response envelope.
         "src/codex_plugin_scanner/guard/native_runtime_detectors.py",
         # Decodes the bounded resident runner-authority response envelope and
@@ -249,11 +243,6 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # Fused CLI input/identity DTO from the existing bound resident stream.
         "src/codex_plugin_scanner/guard/native_cli_runtime_support.py",
         "src/codex_plugin_scanner/guard/runtime/runner_native_authority.py",
-        # Decodes the bounded resident MCP tool-evidence response envelope.
-        "src/codex_plugin_scanner/guard/native_mcp_tool_evidence.py",
-        # Normalizes the request to plain JSON types and decodes the bounded
-        # resident tool-call identity envelope; identity and hashing stay Rust.
-        "src/codex_plugin_scanner/guard/native_mcp_tool_call_identity.py",
         # JSON-safe DTO copy shared by the native runner-authority and MCP
         # tool-evidence projections; it carries no decision.
         "src/codex_plugin_scanner/guard/runtime/json_safe_copy.py",
@@ -274,10 +263,6 @@ _ASYNC_POLICY_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/mdm/contracts.py",
         "src/codex_plugin_scanner/guard/native_policy_snapshot_publisher.py",
         "src/codex_plugin_scanner/guard/native_policy_snapshot_publisher_inputs.py",
-        "src/codex_plugin_scanner/guard/native_policy_snapshot_storage.py",
-        # Publisher-written, HMAC-bound per-harness posture sidecar for the
-        # ACKed snapshot; read only to decide record-only versus enforce.
-        "src/codex_plugin_scanner/guard/native_policy_snapshot_harness_postures.py",
         # Native-authenticated source binding and asynchronous snapshot bytes;
         # Rust remains the document compiler and resident admission authority.
         "src/codex_plugin_scanner/guard/native_policy_snapshot_codec.py",
@@ -313,8 +298,6 @@ _PRESENTATION_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/approvals.py",
         "src/codex_plugin_scanner/guard/continuation_runtime.py",
         "src/codex_plugin_scanner/guard/edge_events.py",
-        "src/codex_plugin_scanner/guard/local_authority_integrity.py",
-        "src/codex_plugin_scanner/guard/mcp_tool_calls.py",
         "src/codex_plugin_scanner/guard/temporary_mcp_approvals.py",
     }
 )

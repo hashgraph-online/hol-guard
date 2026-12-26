@@ -19,10 +19,12 @@
 //! A call this module cannot read, or whose server is not a browser server,
 //! keeps the ordinary MCP review.
 
+use crate::browser_batch::{browser_batch_parts, browser_batch_unread, BrowserBatchPart};
+use crate::browser_first_party_drivers::first_party_delegates_task;
 use crate::browser_mcp_intent::{browser_risk_facts, is_browser_server};
 use crate::mcp_tool_policy::{loopback_dev_quiet_artifact, routine_browser, GUARD_ORIGIN};
 use crate::mcp_tool_risk::evaluate_tool_risk;
-use guard_contracts::BrowserMcpArtifactV1;
+use guard_contracts::{BrowserMcpArtifactV1, BrowserProfileModeV1};
 use serde_json::{json, Map, Value};
 
 /// Launchers whose first plain word is the package a Cursor server runs.
@@ -37,6 +39,44 @@ pub struct HookBrowserMcpCall {
     pub arguments: Value,
 }
 
+impl HookBrowserMcpCall {
+    /// The steps of a batched call, each as a call of its own. Empty for any other call and for a
+    /// batch Guard cannot read in full ([`Self::batch_unread`]).
+    pub fn batch_parts(&self) -> Vec<BrowserBatchPart> {
+        let server = self.artifact.metadata.get("server_name");
+        server
+            .and_then(Value::as_str)
+            .zip(self.artifact.command.as_deref())
+            .and_then(|(server, tool)| browser_batch_parts(server, tool, &self.arguments))
+            .unwrap_or_default()
+    }
+
+    /// Whether this call is a batch with steps Guard could not read.
+    pub fn batch_unread(&self) -> bool {
+        let server = self.artifact.metadata.get("server_name");
+        server
+            .and_then(Value::as_str)
+            .zip(self.artifact.command.as_deref())
+            .is_some_and(|(server, tool)| browser_batch_unread(server, tool, &self.arguments))
+    }
+
+    /// Whether this call hands an acting task to the tool's own agent (`Delegate`), by the driver's
+    /// table. A hook names no launch, so the driver's default browser decides: one that always
+    /// attaches to a shared or remote browser does not count (BPN-T041a).
+    pub fn delegates_task(&self) -> bool {
+        let server = self.artifact.metadata.get("server_name");
+        match (
+            server.and_then(Value::as_str),
+            self.artifact.command.as_deref(),
+        ) {
+            (Some(server), Some(tool)) => {
+                first_party_delegates_task(server, tool, BrowserProfileModeV1::Unknown)
+            }
+            _ => false,
+        }
+    }
+}
+
 /// What the relay's rule answers for a hook browser call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HookBrowserDecision {
@@ -49,13 +89,17 @@ pub enum HookBrowserDecision {
 }
 
 /// The browser MCP call in this hook payload, when it names one.
+///
+/// A shell call that runs one command of a command-line browser driver is read as the MCP call
+/// that does the same (BPN-T087).
 pub fn hook_browser_mcp_call(harness: &str, payload: &Value) -> Option<HookBrowserMcpCall> {
-    let root = payload.as_object()?;
     // Cline renames tools and keeps its arguments as strings; the daemon
     // reads its shape, so its calls keep the ordinary review here.
     if harness == "cline" {
         return None;
     }
+    let command = crate::browser_cli_driver::as_mcp_payload(payload);
+    let root = command.as_ref().unwrap_or(payload).as_object()?;
     let tool_name = text(root, &["tool_name", "toolName"])?;
     let mut arguments = match root.get("tool_input").or_else(|| root.get("toolInput")) {
         None | Some(Value::Null) => Value::Object(Map::new()),
@@ -85,7 +129,7 @@ pub fn hook_browser_decision(call: &HookBrowserMcpCall) -> Option<HookBrowserDec
     if categories.iter().any(|category| category == GUARD_ORIGIN) {
         return Some(HookBrowserDecision::GuardOrigin);
     }
-    if loopback_dev_quiet_artifact(&call.artifact, &call.arguments, &categories)
+    if loopback_dev_quiet_artifact(&call.artifact, &call.arguments, &categories, None)
         || routine_browser(&categories)
     {
         return Some(HookBrowserDecision::Routine);
@@ -232,7 +276,7 @@ pub(crate) fn relayed_launch(command: &str) -> Option<String> {
 /// (`mcp_tool_call_identity_build.rs`): `server:tool`, with the tool as its
 /// command, and its tool identity, so a server registered under a bare name
 /// such as `playwright` is read as the relay and `browser explain` read it.
-fn named(server: &str, tool: &str) -> BrowserMcpArtifactV1 {
+pub(crate) fn named(server: &str, tool: &str) -> BrowserMcpArtifactV1 {
     let mut metadata = Map::new();
     metadata.insert("server_name".to_owned(), Value::String(server.to_owned()));
     metadata.insert("mcp_tool_identity".to_owned(), json!({ "tool_name": tool }));

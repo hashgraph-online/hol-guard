@@ -7,6 +7,7 @@ import {
   formatRunDuration,
   formatShare,
   FRICTION_WINDOW_DAYS,
+  type FrictionByRung,
   type FrictionMetrics,
   type FrictionWindowDays,
 } from "./friction-metrics";
@@ -34,6 +35,25 @@ function windowText(days: number): string {
 
 function rateText(rate: number | null): string {
   return rate === null ? "n/a" : rate.toLocaleString(undefined, { maximumFractionDigits: 1 });
+}
+
+function SandboxSplit(props: { split: FrictionByRung }) {
+  const sides = [
+    { label: "Sandbox off", side: props.split.sandboxOff },
+    { label: "Sandbox on", side: props.split.sandboxOn },
+  ];
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      {sides.map(({ label, side }) => (
+        <Metric
+          key={label}
+          label={`Asks per 1,000 tool calls, ${label.toLowerCase()}`}
+          value={rateText(side.asksPerThousandToolCalls)}
+          detail={`${side.asks.toLocaleString()} asks over ${side.toolCalls.toLocaleString()} tool calls`}
+        />
+      ))}
+    </div>
+  );
 }
 
 function HarnessTable(props: { metrics: FrictionMetrics; harness: string | null }) {
@@ -155,6 +175,7 @@ export function FrictionMetricsPanel(props: { harness?: string | null }) {
               }
             />
           </div>
+          {metrics.byRung ? <SandboxSplit split={metrics.byRung} /> : null}
           <HarnessTable metrics={metrics} harness={props.harness ?? null} />
         </>
       ) : null}

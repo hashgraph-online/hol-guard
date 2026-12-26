@@ -36,7 +36,7 @@ use super::package_policy::{self, PackagePolicy, ProcessFacts};
 use super::package_route;
 use super::store::Saved;
 use super::view::HarnessView;
-use super::{run_policy, McpRelayDecideRequestV1};
+use super::{run_policy, Browser, McpRelayDecideRequestV1};
 
 /// A package call sent without the evaluation the lane decides from.
 pub(super) const EVALUATION_ABSENT: &str = "mcp_relay_package_evaluation_absent";
@@ -165,6 +165,7 @@ pub(super) fn decide_package_leg(
         // answer that restricts the call restricts the forward too.
         || {
             let (page_url, page_scripts) = super::resolve::page_facts(request);
+            let fill = super::page::fill(request);
             Ok((
                 run_policy(
                     subject,
@@ -173,6 +174,10 @@ pub(super) fn decide_package_leg(
                     catalog,
                     page_url,
                     page_scripts,
+                    Browser {
+                        fill: fill.as_ref(),
+                        relayed: request.browser_relayed,
+                    },
                 )?
                 .0,
                 inputs.resolve()?,

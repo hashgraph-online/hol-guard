@@ -50,7 +50,9 @@ fn a_heredoc_program_that_opens_a_system_file_keeps_its_review() {
     }
     let command = "python3 - <<'PYEOF'\nwith open('data.csv') as f:\n    print(f.read())\nPYEOF";
     let (reason, _) = outcome("claude-code", command, &ws);
-    assert_eq!(reason == CONTAINED, host(), "{reason}: {command}");
+    // The Windows sandbox takes this one too.
+    let offered = host() || cfg!(windows);
+    assert_eq!(reason == CONTAINED, offered, "{reason}: {command}");
 }
 
 #[test]

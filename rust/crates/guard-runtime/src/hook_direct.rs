@@ -35,8 +35,8 @@
 
 use crate::policy_store::PolicySnapshotStore;
 use edge::{
-    budget_bound_review, direct_event, post_tool_answer, pre_tool_answer, prompt_answer,
-    reviewed_edge, shell_action,
+    budget_bound_reason, budget_bound_review, direct_event, post_tool_answer, pre_tool_answer,
+    prompt_answer, reviewed_edge, shell_action,
 };
 use guard_contracts::{
     GuardExecutionEnvironmentV1, GuardHookEnvelopeV2, GuardHookSourceMetadataV2,
@@ -114,6 +114,7 @@ pub(crate) fn runtime_current() -> bool {
 fn answer(
     request: HookDirectRequestV1,
     policy_store: &PolicySnapshotStore,
+    worker_route: &mut Option<&'static str>,
 ) -> Result<Value, HookDirectDefer> {
     // The deadline every bounded step of this hook shares, as the daemon
     // starts its own when the request arrives.
@@ -152,28 +153,32 @@ fn answer(
             policy_store,
         );
     };
-    if request.lifecycle_only {
-        if request.harness == CLAUDE_CODE && event == POST_TOOL_USE {
-            if let Some(answer) = lifecycle::claude_question_answer(
-                &request.guard_home,
-                request.home_dir.as_deref(),
-                &payload,
-                started + Duration::from_millis(deadline_budget_ms),
-            )? {
-                return Ok(json!({"harness_response": answer}));
-            }
-        }
-        return Err(HookDirectDefer::LifecycleUnsettled);
-    }
-    if !request.emergency_safe_only && request.harness == CLAUDE_CODE && event == POST_TOOL_USE {
-        if let Some(answer) = lifecycle::claude_question_answer(
+    if (request.lifecycle_only || !request.emergency_safe_only)
+        && request.harness == CLAUDE_CODE
+        && event == POST_TOOL_USE
+    {
+        let settlement = lifecycle::claude_question_answer(
             &request.guard_home,
             request.home_dir.as_deref(),
             &payload,
             started + Duration::from_millis(deadline_budget_ms),
-        )? {
+        );
+        // A failed settlement can have reached the store. Continue with
+        // ordinary review without repeating the transaction or taking a
+        // saved grant. Early deferrals above still need the lifecycle call.
+        if request.include_worker_continuation
+            && *worker_route == Some(crate::hook_worker_route::QUESTION)
+        {
+            *worker_route = Some(crate::hook_worker_route::after_lifecycle(
+                crate::hook_worker_route::QUESTION,
+            ));
+        }
+        if let Some(answer) = settlement? {
             return Ok(json!({"harness_response": answer}));
         }
+    }
+    if request.lifecycle_only {
+        return Err(HookDirectDefer::LifecycleUnsettled);
     }
     let pre_tool = event == PRE_TOOL_USE;
     let cursor_harness = request.harness == CURSOR;
@@ -310,6 +315,15 @@ fn answer(
         Some(posture) => posture == "watch",
         None => snapshot.mode == "observe",
     };
+    // A stop or a pause is the user's own order, so Watch holds the call too.
+    let recording_only = recording_only
+        && !(pre_tool
+            && crate::browser_live::hook::held(
+                Path::new(&request.guard_home),
+                &request.harness,
+                &payload,
+            )
+            .is_some());
     // A saved or Guard Cloud block on this exact command is the daemon's to
     // apply, ahead of the edge's allow and any saved allow; Watch only
     // records it.
@@ -409,19 +423,31 @@ fn answer(
             &guard_home,
             &edge,
         );
-    }
-    if let Some(scope) = cursor_probe {
-        return Ok(cursor::probe_answer(&edge, &evidence_payload, &scope));
+        let launch = saved_decision::review_request::browser::HookLaunch {
+            workspace: Some(&workspace),
+            home_dir: Some(&request_home),
+        };
+        saved_decision::site_grant::hand_over_allowed(
+            &request.harness,
+            &saved_decision_payload,
+            &guard_home,
+            launch,
+            &edge,
+        );
     }
     // The bridge gives the resident about a second. A Git read probe or an
     // extension check that runs out of it holds the command for review. The
     // daemon reaches the same review when the checkout really runs a helper,
     // but with several times the budget it settles what a busy host only made
-    // slow.
+    // slow. Cursor's route probe is held the same way, and its plain allow
+    // would be final: the shell check after it cannot rewrite the call.
     if event == PRE_TOOL_USE && !recording_only {
         if let Some(defer) = budget_bound_review(&edge) {
             return Err(defer);
         }
+    }
+    if let Some(scope) = cursor_probe {
+        return Ok(cursor::probe_answer(&edge, &evidence_payload, &scope));
     }
     let exact_command_response = if exact_command_block && shell_action(&edge) {
         let edge_answer = reviewed_edge(&edge, PRE_TOOL_USE)?;
@@ -593,6 +619,16 @@ fn answer(
         (pre_tool && !recording_only && snapshot.is_none() && exact_command_response.is_none())
             .then(|| crate::shell_receipt::allowed_call(&evidence_payload, answered.get("result")))
             .flatten();
+    #[cfg(unix)]
+    let mut file_tool_write_allowed = pre_tool
+        && !recording_only
+        && snapshot.is_none()
+        && exact_command_response.is_none()
+        && answered
+            .get("result")
+            .and_then(|result| result.get("decision"))
+            .and_then(serde_json::Value::as_str)
+            == Some("allow");
     // The daemon's custom block replaces the edge response before it routes
     // a sandbox requirement, so a block also drops any routed snapshot.
     if let Some(blocked) = local_cli::custom_rule_response(&answered, &rule_check)
@@ -603,7 +639,20 @@ fn answer(
         #[cfg(unix)]
         {
             host_receipt = None;
+            file_tool_write_allowed = false;
         }
+    }
+    // A built-in file tool the hook lets through writes in the harness's own
+    // process, so the box's journal never sees it: keep the paths' prior
+    // state first (GSR-T061). The journal is a net, never a reason to allow.
+    #[cfg(unix)]
+    if file_tool_write_allowed {
+        crate::native_write_journal::keep(
+            Path::new(&guard_home),
+            Path::new(&workspace),
+            &evidence_payload,
+            started + Duration::from_millis(deadline_budget_ms),
+        );
     }
     // The daemon observed the command line when it drained this record.
     let observation = if pre_tool {
@@ -697,6 +746,15 @@ fn answer(
                 generation,
             );
         }
+    }
+    if let Some(transition) = answered
+        .as_object_mut()
+        .and_then(|answer| answer.remove("transition_hook_observation"))
+    {
+        if let Some(reply) = answered.get_mut("harness_response") {
+            crate::transition_hook_observation::attach(reply, Some(&transition));
+        }
+        answered["transition_hook_observation"] = transition;
     }
     Ok(answered)
 }

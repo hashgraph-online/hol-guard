@@ -17,7 +17,8 @@ from command_activity_factories import (
     shadow_for,
 )
 
-from codex_plugin_scanner.guard.runtime.command_activity_contract import (
+from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind
+from scripts.ci.command_activity_oracle import (
     ActivityLatencyBucket,
     CommandActivityEvidence,
     CommandExecutionStatus,
@@ -25,8 +26,7 @@ from codex_plugin_scanner.guard.runtime.command_activity_contract import (
     CommandProofLevel,
     CorrelationKind,
 )
-from codex_plugin_scanner.guard.runtime.command_shadow_evaluation import CommandShadowCohort
-from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind
+from scripts.ci.command_shadow_oracle import CommandShadowCohort
 
 prime()
 REQUEST = CorrelationKind.REQUEST

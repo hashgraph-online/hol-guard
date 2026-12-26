@@ -3,7 +3,18 @@
 /// `shell` with every unquoted redirection and its target blanked, so a
 /// leading `</dev/null`, `2>&1`, `>&log` or `>|log` cannot hide the program
 /// it feeds once the text is split at `&` and `|`.
-pub(super) fn without_redirections(shell: &str) -> String {
+pub(crate) fn without_redirections(shell: &str) -> String {
+    blank_redirections(shell, true)
+}
+
+/// `shell` with every unquoted output redirection and its target blanked, and
+/// each input redirection kept, so `ssh web-1 'bash -s' < run.sh > out.txt`
+/// still reads its script from standard input.
+pub(crate) fn without_output_redirections(shell: &str) -> String {
+    blank_redirections(shell, false)
+}
+
+fn blank_redirections(shell: &str, input_too: bool) -> String {
     let chars: Vec<char> = shell.chars().collect();
     let mut kept = String::with_capacity(shell.len());
     let mut quote = None;
@@ -35,6 +46,11 @@ pub(super) fn without_redirections(shell: &str) -> String {
         } else if !matches!(chars.get(operator), Some('<' | '>'))
             || (operator > index && !word_start)
         {
+            kept.push(character);
+            index += 1;
+            continue;
+        }
+        if !input_too && chars[operator] == '<' {
             kept.push(character);
             index += 1;
             continue;

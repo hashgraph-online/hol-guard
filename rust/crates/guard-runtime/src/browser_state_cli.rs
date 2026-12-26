@@ -1,4 +1,4 @@
-//! `hol-guard browser status|sites|grants`: what Guard remembers about browser use, and removing
+//! `hol-guard browser status|asks|sites|grants|stop|state|forget-device`: what Guard remembers about browser use, and removing
 //! it (BP-T075).
 //!
 //! The Python CLI resolves the Guard home, makes sure the daemon is running and hands every
@@ -20,11 +20,18 @@ use crate::daemon_policy_authority::load_running_guard_daemon_identity;
 
 #[path = "browser_state_cli_args.rs"]
 mod args;
+#[path = "browser_state_cli_asks.rs"]
+mod asks;
+#[path = "browser_state_cli_memory.rs"]
+mod memory;
 #[path = "browser_state_cli_render.rs"]
 mod render;
 #[cfg(test)]
 #[path = "browser_state_cli_run_tests.rs"]
 mod run_tests;
+#[cfg(test)]
+#[path = "browser_state_cli_stop_tests.rs"]
+mod stop_tests;
 #[cfg(test)]
 #[path = "browser_state_cli_tests.rs"]
 mod tests;
@@ -36,6 +43,7 @@ pub(crate) const COMMAND: &str = "browser-state";
 const SESSIONS_PATH: &str = "/v1/browser/sessions";
 const GRANTS_PATH: &str = "/v1/browser/grants";
 const SITES_PATH: &str = "/v1/browser/sites";
+const LIVE_PATH: &str = "/v1/browser/live";
 const TIMEOUT_MS: u64 = 10_000;
 /// The refusal `sites allow` answers with: a site is allowed on its approval card.
 const SITE_ALLOW_ON_CARD: &str = "site_allow_needs_approval_card";
@@ -119,9 +127,11 @@ fn execute(
         prompt,
         out,
         err,
+        answered: false,
     };
     match session.run(daemon) {
         Ok(()) => 0,
+        Err(_) if session.answered => 2,
         Err(refusal) => fail(&refusal, command.json, session.out, session.err),
     }
 }
@@ -133,6 +143,8 @@ struct Session<'a> {
     prompt: &'a mut dyn Prompt,
     out: &'a mut dyn Write,
     err: &'a mut dyn Write,
+    /// The answer already names the refusal, so nothing more is written.
+    answered: bool,
 }
 
 impl Session<'_> {
@@ -146,14 +158,30 @@ impl Session<'_> {
                 let grants = grants.get("grants").cloned().unwrap_or(Value::Null);
                 answer.insert("sessions".to_owned(), sessions);
                 answer.insert("grants".to_owned(), grants);
+                let live = daemon.get(LIVE_PATH)?;
+                let live = live.get("sessions").cloned().unwrap_or(Value::Null);
+                answer.insert("live".to_owned(), live);
                 self.emit(&answer, render::status)
             }
+            Action::Asks => self.asks(daemon),
             Action::GrantsList => self.emit(&daemon.get(GRANTS_PATH)?, render::grants),
             Action::SitesList => self.emit(&daemon.get(SITES_PATH)?, render::sites),
             Action::GrantsRevoke(id) => self.revoke(daemon, *id),
             Action::SitesAllow(site) => Err(site_allow(site)),
             Action::SitesBlock(site) => self.block(daemon, site),
             Action::SitesForget(site) => self.forget(daemon, site),
+            Action::History => self.history(daemon),
+            Action::HistoryForget => self.forget_history(daemon),
+            Action::ForgetDevice => self.forget_device(daemon),
+            // A stop can only refuse, so it runs at once, without a preview.
+            Action::Stop(session) => {
+                let body = match session {
+                    Some(session) => json!({"action": "stop", "session": session}),
+                    None => json!({"action": "stop", "all": true}),
+                };
+                let answer = daemon.post(&format!("{LIVE_PATH}/control"), body)?;
+                self.emit(&answer, render::stopped)
+            }
         }
     }
 

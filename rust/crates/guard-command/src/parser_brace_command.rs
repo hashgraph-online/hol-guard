@@ -99,7 +99,8 @@ pub(crate) fn brace_runs_a_command_unquoted(text: &str) -> bool {
 }
 
 /// Whether the operand of a `${…}` (the text after its `{`) quotes or escapes
-/// anything up to its closing `}` the way the shell reads it there.
+/// anything up to its closing `}` the way the shell reads it there. An escaped
+/// ordinary character, as in `"${PWD//\//_}"`, quotes nothing that matters.
 ///
 /// Inside a double quote the shell reads such an operand with quoting of its
 /// own. In `"${x:-"it's"}"` the inner `"` opens a word inside the expansion
@@ -121,7 +122,23 @@ pub(crate) fn operand_quotes(rest: &[char]) -> bool {
     let mut index = 0;
     while index < rest.len() {
         match rest[index] {
-            '"' | '\\' | '`' => return true,
+            '"' | '`' => return true,
+            // An escaped ordinary character, such as the `\/` in
+            // `"${PWD//\//_}"`, stands for that character and opens or closes
+            // nothing: the outer scan skips it the same way. An escaped quote,
+            // backslash, `$`, brace or line break can change where a quote or
+            // the expansion ends, so it is refused.
+            '\\' => {
+                if rest.get(index + 1).is_none_or(|next| {
+                    matches!(
+                        next,
+                        '"' | '\'' | '\\' | '`' | '$' | '{' | '}' | '\n' | '\r'
+                    )
+                }) {
+                    return true;
+                }
+                index += 1;
+            }
             // Arithmetic runs no command; the reader refuses any quote,
             // escape or substitution inside it.
             '$' if rest.get(index + 1) == Some(&'(') => {

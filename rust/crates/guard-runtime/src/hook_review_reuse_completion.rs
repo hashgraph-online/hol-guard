@@ -62,6 +62,10 @@ pub(crate) fn selection_args(
     let review = selection.get("terminal_review").ok_or(INVALID)?;
     let mut selected = offered.clone();
     selected.remove("terminal_selection");
+    selected.insert(
+        "render_containment".into(),
+        json!(Args(selection).flag("render_containment")?),
+    );
     selected.insert("terminal_review".into(), review.clone());
     selected.insert("spend".into(), json!(true));
     selected.insert("peek".into(), json!(false));
@@ -87,7 +91,7 @@ pub(crate) fn read_only_selection(
     if matching_block(connection, args)? == true || unspent_allow(connection, args)? == true {
         return Ok(None);
     }
-    Ok(Some(selection_reply(plan.action(false), Value::Null)))
+    no_grant_reply(args, plan.action(false)).map(Some)
 }
 
 /// The store holds its write lock here. Re-read the decision before taking
@@ -111,7 +115,26 @@ pub(crate) fn complete_selection(
     } else {
         plan.action(has_reuse)
     };
-    Ok(selection_reply(action, completion))
+    if has_reuse {
+        Ok(selection_reply(action, completion))
+    } else {
+        no_grant_reply(args, action)
+    }
+}
+
+// A competing retry may have taken the grant while we waited for the
+// writer. Both paths must return the same receipt without another lookup.
+fn no_grant_reply(args: &Args<'_>, action: &str) -> StoreResult<Value> {
+    let mut reply = selection_reply(action, Value::Null);
+    if action == "containment" && args.flag("render_containment")? {
+        let review = args.object("terminal_review")?;
+        let verdict = Args(review).object("verdict")?;
+        reply["response"] = Value::Object(crate::hook_review_pause_op::containment_response(
+            args.str("harness")?,
+            verdict,
+        ));
+    }
+    Ok(reply)
 }
 
 fn selection_plan(args: &Args<'_>) -> StoreResult<PauseContinuation> {
@@ -163,7 +186,7 @@ fn settle_with_clock(
             |harness, verdict, status| Some(render_approval(harness, verdict, status)),
         )
         .ok_or(INVALID)?,
-        Some("pending") => Value::Null,
+        Some("pending") => crate::hook_review_pause_op::pending_response(args)?,
         None if reuse.is_null() => Value::Null,
         _ => return Err(INVALID),
     };
@@ -176,7 +199,8 @@ fn settle_with_clock(
             )?;
             #[cfg(unix)]
             crate::shell_receipt::discard_since(staged);
-            return Ok(json!({"reuse": "pending", "response": null}));
+            let deny = crate::hook_review_pause_op::pending_response(args)?;
+            return Ok(json!({"reuse": "pending", "response": deny}));
         }
     }
     connection.execute_batch("RELEASE review_reuse_completion")?;

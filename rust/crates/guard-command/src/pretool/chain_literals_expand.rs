@@ -18,6 +18,8 @@
 //!   negative or overflowing result, or any other operator, is left as
 //!   written: a leading `-` could read as an option.
 //!
+//! - `${NAME/PAT/REP}` and its `//`, `/#` and `/%` forms (see `replace`).
+//!
 //! The result must itself be a non-empty literal, or the expansion is left
 //! as written.
 
@@ -25,7 +27,47 @@ use super::{
     exit_status::Receives, identifier, listed, start, substitute_word, Binding, KEYWORDS,
     MAX_VALUE_CHARS,
 };
+use std::cell::Cell;
 use std::collections::HashMap;
+
+/// One budget across every replacement attempt during a projection,
+/// including repeats in loop/body and printf classification. Exhaustion
+/// discards the complete projection, not just the last expansion.
+const MAX_REPLACEMENT_WORK: usize = 250_000;
+
+pub(super) struct ReplacementBudget {
+    remaining: Cell<usize>,
+    exhausted: Cell<bool>,
+}
+
+impl ReplacementBudget {
+    pub(super) fn new() -> Self {
+        Self {
+            remaining: Cell::new(MAX_REPLACEMENT_WORK),
+            exhausted: Cell::new(false),
+        }
+    }
+
+    pub(super) fn spend(&self, cost: usize) -> Option<()> {
+        if self.exhausted.get() {
+            return None;
+        }
+        match self.remaining.get().checked_sub(cost) {
+            Some(left) => {
+                self.remaining.set(left);
+                Some(())
+            }
+            None => {
+                self.exhausted.set(true);
+                None
+            }
+        }
+    }
+
+    pub(super) fn exhausted(&self) -> bool {
+        self.exhausted.get()
+    }
+}
 
 const MAX_DIGITS: usize = 9;
 /// Trims try every cut of a value of at most 256 characters, and each match
@@ -40,10 +82,11 @@ pub(super) fn expansion(
     word: &[char],
     index: usize,
     bindings: &HashMap<String, Binding>,
+    budget: &ReplacementBudget,
 ) -> Option<(String, usize)> {
     match word.get(index + 1..index + 3) {
         Some(['(', '(']) => arithmetic(word, index, bindings),
-        Some(['{', _]) => trimmed(word, index, bindings),
+        Some(['{', _]) => trimmed(word, index, bindings, budget),
         _ => None,
     }
 }
@@ -59,6 +102,7 @@ fn trimmed(
     word: &[char],
     index: usize,
     bindings: &HashMap<String, Binding>,
+    budget: &ReplacementBudget,
 ) -> Option<(String, usize)> {
     let from = index + 2;
     let length = word[from..]
@@ -71,6 +115,9 @@ fn trimmed(
     let name: String = word[from..from + length].iter().collect();
     let value = bound(bindings, &name)?;
     let operator_at = from + length;
+    if word.get(operator_at) == Some(&'/') {
+        return replace::replaced(word, operator_at, value, budget);
+    }
     let (suffix, longest, pattern_at) = match word.get(operator_at..operator_at + 2)? {
         ['%', '%'] => (true, true, operator_at + 2),
         ['#', '#'] => (false, true, operator_at + 2),
@@ -117,7 +164,7 @@ fn trim(value: &str, pattern: &[char], suffix: bool, longest: bool) -> String {
 
 /// Whether `text` matches the `*` / `?` glob `pattern`, in time linear in
 /// `text` times `pattern`: on a miss it only retries from the latest `*`.
-fn matches(text: &[char], pattern: &[char]) -> bool {
+pub(crate) fn matches(text: &[char], pattern: &[char]) -> bool {
     let (mut t, mut p) = (0usize, 0usize);
     let mut star: Option<(usize, usize)> = None;
     while t < text.len() {
@@ -235,13 +282,17 @@ fn operand(token: &str, bindings: &HashMap<String, Binding>) -> Option<i64> {
 
 /// The literal an assignment such as `id=${t%%:*}` or `end=$((L+3))` keeps,
 /// once its bound uses are written out; `None` while anything else remains.
-pub(super) fn resolved_value(word: &[char], bindings: &HashMap<String, Binding>) -> Option<String> {
+pub(super) fn resolved_value(
+    word: &[char],
+    bindings: &HashMap<String, Binding>,
+    budget: &ReplacementBudget,
+) -> Option<String> {
     let equals = word.iter().position(|&c| c == '=')?;
     let name: String = word[..equals].iter().collect();
     if !identifier(&name) {
         return None;
     }
-    let text = substitute_word(&word[equals + 1..], bindings, Receives::Anything)?;
+    let text = substitute_word(&word[equals + 1..], bindings, Receives::Anything, budget)?;
     let value = text
         .strip_prefix('"')
         .and_then(|inner| inner.strip_suffix('"'))
@@ -280,6 +331,9 @@ pub(super) fn shape_end(chars: &[char], index: usize) -> Option<usize> {
         .take_while(|&&c| c == '_' || c.is_ascii_alphanumeric())
         .count();
     let mut at = from + length;
+    if length > 0 && chars.get(at) == Some(&'/') {
+        return replace::shape_end(chars, at);
+    }
     if length == 0 || !matches!(chars.get(at), Some('%' | '#')) {
         return None;
     }
@@ -292,6 +346,9 @@ pub(super) fn shape_end(chars: &[char], index: usize) -> Option<usize> {
 fn pattern_char(c: char) -> bool {
     c == '*' || c == '?' || start::literal(&c.to_string())
 }
+
+#[path = "chain_literals_replace.rs"]
+mod replace;
 
 #[cfg(test)]
 #[path = "chain_literals_expand_tests.rs"]

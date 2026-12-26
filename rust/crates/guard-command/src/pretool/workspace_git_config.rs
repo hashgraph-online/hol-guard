@@ -2,7 +2,8 @@
 //! sandbox: helper paths inside the workspace become write-denied so a
 //! sandboxed command cannot plant code a later, unsandboxed Git would run.
 use super::workspace_git_environment::{global_config_paths, GitVariables};
-use config_entries::{entries, names_data};
+pub(super) use config_entries::entries;
+use config_entries::{is_relative, names_data};
 pub(crate) use repository::{repository_config, repository_configs};
 use std::fs;
 use std::io::Read;
@@ -58,9 +59,9 @@ pub(super) fn remote_urls(root: &Path) -> Option<Vec<String>> {
     });
     (!rewritten).then(|| {
         entries
-            .into_iter()
+            .iter()
             .filter(|(section, key, _)| section == "remote" && key == "url")
-            .map(|(_, _, value)| value)
+            .map(|(_, _, value)| value.clone())
             .collect()
     })
 }
@@ -172,18 +173,18 @@ fn denials_within(
             continue;
         };
         let directory = resolved.parent()?.to_path_buf();
-        for (section, key, value) in entries(&config)? {
+        for (section, key, value) in entries(&config)?.iter() {
             if section.starts_with("include") && key == "path" {
-                pending.push((expand(&directory, home, &value)?, depth + 1));
+                pending.push((expand(&directory, home, value)?, depth + 1));
             } else if key == "hookspath" {
-                let relative = !value.trim_matches('"').starts_with(['~', '/']);
-                let path = expand(base, home, &value)?;
+                let relative = is_relative(value);
+                let path = expand(base, home, value)?;
                 if relative && !path.starts_with(base) {
                     return None;
                 }
                 deny_linked(&mut denials, path, workspace)?;
-            } else if section != "branch" && section != "user" && !names_data(&section, &key) {
-                helper_word_denials(&mut denials, &value, base, home, workspace)?;
+            } else if section != "branch" && section != "user" && !names_data(section, key) {
+                helper_word_denials(&mut denials, value, base, home, workspace)?;
             }
         }
     }
@@ -340,7 +341,7 @@ fn helper_denials(
 ) -> Option<Vec<PathBuf>> {
     let git_dir = root.join(".git");
     let mut denials: Vec<PathBuf> = Vec::new();
-    for (section, key, value) in entries(config)? {
+    for (section, key, value) in entries(config)?.iter() {
         let section = section.as_str();
         let key = key.as_str();
         let mut candidates: Vec<PathBuf> = Vec::new();
@@ -348,7 +349,7 @@ fn helper_denials(
             // Git resolves a relative include against the including file's
             // directory, `.git/`. Included repository configuration could
             // name its own helpers, and this reader does not follow it.
-            if inside(&git_dir, root, &value).is_some() {
+            if inside(&git_dir, root, value).is_some() {
                 return None;
             }
         } else if key == "hookspath" {
@@ -358,18 +359,18 @@ fn helper_denials(
             if value.contains(['#', ';', '\\']) {
                 return None;
             }
-            if super::git_hook_files::names_no_hooks(&value) {
+            if super::git_hook_files::names_no_hooks(value) {
                 continue;
             }
-            let relative = !value.trim().trim_matches('"').starts_with(['~', '/']);
-            let path = expand(root, home, &value)?;
+            let relative = is_relative(value);
+            let path = expand(root, home, value)?;
             let below_home = home.is_some_and(|home| path.starts_with(home) && path != home);
             if !path.starts_with(root) && (relative || !below_home) {
                 return None;
             }
             candidates.push(path);
         } else if section != "branch" && section != "user" && !names_data(section, key) {
-            helper_word_denials(&mut denials, &value, root, home, workspace)?;
+            helper_word_denials(&mut denials, value, root, home, workspace)?;
         }
         for path in candidates {
             // An unbounded list, or a path that is or holds the workspace,

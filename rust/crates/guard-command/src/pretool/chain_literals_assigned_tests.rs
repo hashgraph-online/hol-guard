@@ -308,8 +308,8 @@ fn an_assignment_this_scan_cannot_follow_keeps_the_chain_opaque() {
         "P=$(ls a/b *.md); echo $P",
         // The name is used in a way the scan does not read.
         "P=$(ls); P=x; echo $P",
-        "P=$(ls); echo ${P:-none}",
-        "P=$(ls); echo ${#P}",
+        "P=$(ls); echo ${P:=none}",
+        "P=$(ls); echo ${P:N}",
         "P=$(ls); echo $P[1]",
         "P=$(ls); echo \\$P",
         "P=$(ls); echo '$P'",

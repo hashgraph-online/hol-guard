@@ -220,6 +220,10 @@ fn the_cargo_caches_and_rustup_are_granted_only_when_sealed() {
         cargo_caches(&home),
         vec![("registry", registry), ("git", git)]
     );
+    // An empty `~/.rustup` holds no toolchain, so a system-wide rustup named
+    // by `RUSTUP_HOME` must still be the one the run gets.
+    assert_eq!(rustup_home(&home), None);
+    tree.dir("home/.rustup/toolchains", 0o755);
     assert_eq!(rustup_home(&home), Some(rustup));
 
     // Credentials and the host config sit beside the caches and are never

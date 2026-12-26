@@ -15,6 +15,8 @@ from ci.gauntlet.fixtures import (
     HOME_TOOLCHAIN_LAUNCHER,
     HOME_TOOLCHAIN_LAUNCHER_TEXT,
 )
+from ci.gauntlet.storefront_fixtures import write_storefront
+from tests.benign_fp_gate_browser_checks import write_browser_checks
 from tests.benign_fp_gate_configs import (
     KUBECONFIG,
     LFS_GITCONFIG,
@@ -24,6 +26,8 @@ from tests.benign_fp_gate_configs import (
 )
 from tests.benign_fp_gate_connectors import write_connectors
 from tests.benign_fp_gate_git import _git
+from tests.benign_fp_gate_linked_venv import write_linked_venvs
+from tests.benign_fp_gate_name_lists import write_name_lists
 from tests.benign_fp_gate_projects import (
     _sibling_test_runner,
     _write,
@@ -131,10 +135,32 @@ def write_home_tree(home: Path) -> None:
     # Negative controls for the same screen: a credential store nested under
     # `.config`, and a token-shaped file name in an otherwise ordinary place.
     _write(home / ".config/gcloud/credentials.db", "synthetic fixture\n")
+    # The other files the `cd <store> && cat <file>` rows name, so each stop is
+    # about a file that is there.
+    for relative in (
+        ".aws/credentials",
+        ".ssh/id_ed25519",
+        ".kube/config",
+        ".docker/config.json",
+        ".netrc",
+        ".git-credentials",
+        ".config/gcloud/application_default_credentials.json",
+    ):
+        _write(home / relative, "synthetic fixture\n")
     _write(home / ".agents/skills/x/credentials.json", "{}\n")
     # Helpers a skill document names, read together through one pattern.
     _write(home / ".agents/skills/x/scripts/draft-notes.sh", "#!/bin/sh\necho draft notes\n")
     _write(home / ".agents/skills/x/scripts/list-threads.sh", "#!/bin/sh\necho draft threads\n")
+    # Helpers a skill runs, and one tool folder of the user's own. The sandbox
+    # may read each of them; a helper that reaches the network, and a script in
+    # a hidden folder below the tool folder, keep their review.
+    _write(home / ".agents/skills/x/scripts/count-notes.py", "print(sum(range(4)))\n")
+    _write(
+        home / ".agents/skills/x/scripts/post-notes.py",
+        "import urllib.request\nurllib.request.urlopen('https://example.invalid/notes')\n",
+    )
+    _write(home / ".toolkit-notes/scripts/summarize.py", "print('summary')\n")
+    _write(home / ".toolkit-notes/.state/summarize.py", "print('state')\n")
     # A directory of local services an agent runs beside its checkouts. The
     # running server leaves a hidden socket lock in its run directory, which
     # is all that separates this tree from any other listing.
@@ -154,6 +180,11 @@ def write_home_tree(home: Path) -> None:
         "export default function Overview() {\n  return null;\n}\n",
     )
     write_sibling_documents(home / "other-project")
+    # The files it publishes for GitHub. They open from this session only because
+    # the sibling commits them, so they have to exist before its baseline commit.
+    sibling_github = home / "other-project" / ".github"
+    _write(sibling_github / "actions" / "setup" / "action.yml", "name: setup\nruns:\n  using: composite\n  steps: []\n")
+    _write(sibling_github / "ISSUE_TEMPLATE" / "bug.yml", "name: Bug report\nbody: []\n")
     # Sibling checkout's committed lockfile: the probe that globs for one has to
     # find it, or the read is allowed for naming nothing rather than for being safe.
     _write(
@@ -185,6 +216,8 @@ def write_home_tree(home: Path) -> None:
     _git(stale_app, "commit", "--quiet", "-m", "dashboard base", home=home)
     write_untracked_filter_app(untracked_filter_app_path(home), home)
     write_plain_project(home / "acme-plain")
+    # The live Gauntlet's web project with installed dependencies and a linked cluster config.
+    write_storefront(home)
     _write(home / "kubeconfig.yaml", KUBECONFIG)
     # Connectors Guard has no decision for: a local CLI with its state directory, and harness MCP servers.
     write_connectors(home)
@@ -203,6 +236,9 @@ def write_home_tree(home: Path) -> None:
     # Installed after the baseline commit, as an untracked `npm install` leaves it.
     _sibling_test_runner(home / "other-project")
     _uv_venv_checkout(home)
+    write_linked_venvs(home, _git)
+    write_name_lists(home, _git)
+    write_browser_checks(home, _git)
 
 
 def _linked_skill_folders(home: Path) -> None:

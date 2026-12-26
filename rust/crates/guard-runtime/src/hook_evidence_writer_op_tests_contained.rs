@@ -31,13 +31,26 @@ fn call_payload() -> Value {
 #[test]
 fn a_contained_failure_is_recorded_as_a_failed_activity_and_an_event() {
     let home = store_home("writer-op-contained", "record_basic");
-    let started = call(&home, json!({"action": "start"}));
-    assert_eq!(started["status"], json!("ok"));
+    // Use the real writer without starting its competing slot watcher,
+    // as the fatal-carry test below does. Live submission never waits on
+    // a busy slot, so starting the watcher here makes this test racy.
+    super::super::registry::install_unwatched_test_writer(&home, "guard");
+    super::super::while_slot_busy(&home, || {
+        let busy = call(&home, failure(Some(call_payload())));
+        assert_eq!(busy["status"], json!("ok"), "{busy}");
+        assert_eq!(busy["payload"]["queued"], json!(false), "{busy}");
+        assert_eq!(busy["payload"]["activity_queued"], json!(false), "{busy}");
+        assert_eq!(busy["payload"]["store_fatal"], Value::Null, "{busy}");
+    });
 
     let recorded = call(&home, failure(Some(call_payload())));
     assert_eq!(recorded["status"], json!("ok"), "{recorded}");
-    assert_eq!(recorded["payload"]["queued"], json!(true));
-    assert_eq!(recorded["payload"]["activity_queued"], json!(true));
+    assert_eq!(recorded["payload"]["queued"], json!(true), "{recorded}");
+    assert_eq!(
+        recorded["payload"]["activity_queued"],
+        json!(true),
+        "{recorded}"
+    );
 
     let stopped = call(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
     assert_eq!(stopped["payload"]["drained"], json!(true));
@@ -90,14 +103,23 @@ fn a_contained_failure_must_name_its_harness_kind_and_reason() {
 #[test]
 fn a_contained_failure_carries_the_live_writers_store_failure() {
     let home = store_home("writer-op-contained-fatal", "record_basic");
-    call(&home, json!({"action": "start"}));
+    // Build the same real writer without its competing background watcher.
+    // The live submission itself starts the watcher after taking this slot.
+    super::super::registry::install_unwatched_test_writer(&home, "guard");
     {
         let slot = super::super::slot(&std::fs::canonicalize(&home).unwrap());
         let held = slot.writer.lock().unwrap();
         let resident = held.as_ref().expect("the start built a writer");
         resident.fatal.record("native_guard_store_sqlite_corrupt");
     }
+    // A busy slot is a deliberate nonblocking refusal, not a lost notice.
+    super::super::while_slot_busy(&home, || {
+        let busy = call(&home, failure(None));
+        assert_eq!(busy["payload"]["queued"], json!(false), "{busy}");
+        assert_eq!(busy["payload"]["store_fatal"], Value::Null, "{busy}");
+    });
     let recorded = call(&home, failure(None));
+    assert_eq!(recorded["payload"]["queued"], json!(true), "{recorded}");
     assert_eq!(
         recorded["payload"]["store_fatal"]["code"],
         json!("native_guard_store_sqlite_corrupt"),

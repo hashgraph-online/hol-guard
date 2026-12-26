@@ -54,6 +54,20 @@ pub(super) fn inert_assignment(name: &str, value: &str) -> bool {
     false
 }
 
+/// Whether `value` leaves `name`, a setting spelled like one that loads code,
+/// nothing to load: the values [`inert_assignment`] knows, any `*PAGER` that is
+/// empty or `cat`, and an editor that is `true` or `:`, which accepts the text
+/// it is handed (`GIT_EDITOR=true git rebase --continue`). It only tells a
+/// command that can be reviewed from one that cannot.
+pub(crate) fn quiet_setting(name: &str, value: &str) -> bool {
+    inert_assignment(name, value)
+        || (name.ends_with("PAGER") && matches!(value, "" | "cat"))
+        || (matches!(
+            name,
+            "EDITOR" | "VISUAL" | "GIT_EDITOR" | "GIT_SEQUENCE_EDITOR"
+        ) && matches!(value, "true" | ":"))
+}
+
 /// An ordinary project setting carries a value the command reads for itself.
 /// The shared screen keeps every family that can redirect what runs — lookup,
 /// loading, configuration, a home, a credential, the trust anchor and the
@@ -319,6 +333,59 @@ pub fn bindable_setting(name: &str, value: &str) -> bool {
         && reviewable_assignment(name, value, PathContext::default())
         && plain_scalar(value)
 }
+
+/// Whether the text shows all a person needs to judge `NAME=value`: a setting
+/// [`bindable_setting`] accepts, or a reviewable name with a plain path, as in
+/// `SDKROOT=/opt/sdk`. An address is no path: it can name a package registry
+/// under a name no list holds. The caller sends the command to review, never past it.
+pub(crate) fn shown_setting(name: &str, value: &str) -> bool {
+    !value.contains('$') && bindable_setting(name, value)
+        || reviewable_setting_name(name)
+            && value.len() <= MAX_SHOWN_CHARS
+            && !value.starts_with('-')
+            && !value.contains("//")
+            && value
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || "._:+,-/".contains(character))
+}
+
+/// [`shown_setting`] in front of `program`, or a search path such as
+/// `PYTHONPATH=src` in front of a program of its own toolchain.
+pub(crate) fn shown_prefix_setting(name: &str, value: &str, program: &str) -> bool {
+    shown_setting(name, value)
+        || super::search_path::programs(name, value)
+            .is_some_and(|programs| super::search_path::admits(&[programs], program))
+}
+
+/// [`shown_setting`] for a value an `export` puts in front of every later
+/// program. The value may also start at `$PWD`, which the shell itself sets,
+/// or be a search path of folders below it, such as `PYTHONPATH=$PWD/src`.
+pub(crate) fn shown_exported_setting(name: &str, value: &str) -> bool {
+    let below = ["$PWD", "${PWD}"]
+        .iter()
+        .find_map(|folder| value.strip_prefix(folder))
+        .filter(|rest| rest.is_empty() || rest.starts_with('/'));
+    shown_setting(name, value)
+        || below.is_some_and(|rest| shown_setting(name, &format!("/folder{rest}")))
+        || super::search_path::below_this_folder(name, value)
+}
+
+/// Whether `unset NAME` leaves every later program, loader and configuration
+/// as it was: [`inert_unset`] without the loader and shell start-up names.
+pub(crate) fn shown_cleared_setting(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    inert_unset(name)
+        && !code_loading_name(&upper)
+        && !["BASH", "DYLD_", "LD_", "SHELL", "SSH_", "SUDO_", "ZSH"]
+            .iter()
+            .any(|prefix| upper.starts_with(prefix))
+        && !matches!(
+            upper.as_str(),
+            "CDPATH" | "ENV" | "FPATH" | "IFS" | "PROMPT_COMMAND" | "ZDOTDIR"
+        )
+}
+
+const MAX_SHOWN_CHARS: usize = 512;
 
 /// `NODE_PATH` as one canonical, existing `node_modules` directory inside the
 /// working directory or home, with no hidden component, symlink or list

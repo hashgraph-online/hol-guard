@@ -32,11 +32,12 @@ from .protect_output import (
 )
 from .render_approval_gate_nudge import print_approval_gate_nudge
 from .render_command_inspection import plain_text_command_inspection, render_command_inspection
-from .render_connectors import print_connector_setup_line, render_mcp_list
+from .render_connectors import print_browser_protection, print_connector_setup_line, render_mcp_list
 from .render_doctor_readiness import build_doctor_harness_table, protection_proof_rows, readiness_text
 from .render_resident_lifecycle import print_resident_lifecycle_note
 from .render_skill_scan import skill_scan_rows, skill_scan_title
 from .render_uninstall import render_self_uninstall
+from .run_presentation_native import RunPresentationUnavailableError, native_run_presentation
 from .update_repair_notes import render_protection_repair_failures
 
 try:
@@ -867,6 +868,7 @@ def _render_status(console: Console, payload: dict[str, object]) -> None:
         console.print(f"Approval center: [bold]{payload.get('approval_center_url')}[/bold]")
     print_approval_gate_nudge(console, payload)
     print_connector_setup_line(console, payload)
+    print_browser_protection(console, payload)
     review_items = [item for item in harnesses if _coerce_int(item.get("review_count")) > 0]
     if review_items:
         console.print(
@@ -1048,6 +1050,7 @@ def _render_doctor(console: Console, payload: dict[str, object]) -> None:
         supply_chain = payload.get("supply_chain")
         if isinstance(supply_chain, dict):
             console.print(_build_supply_chain_posture_panel(supply_chain))
+    print_browser_protection(console, payload)
     _print_bundled_runtime_warning(console, payload)
     _print_native_availability_note(console, payload)
     print_resident_lifecycle_note(console, payload)
@@ -1176,30 +1179,51 @@ def _render_run(console: Console, payload: dict[str, object]) -> None:
     authority_error = payload.get("authority_error")
     has_authority_error = isinstance(authority_error, str) and bool(authority_error.strip())
     artifacts = _coerce_dict_list(payload.get("artifacts"))
-    visible_artifacts = (
-        [] if has_authority_error else [artifact for artifact in artifacts if _run_artifact_should_be_visible(artifact)]
-    )
-    summarized_artifacts = _summarize_run_artifacts(visible_artifacts)
-    title = (
-        "Launch refused: inconsistent decision" if has_authority_error else _run_title(blocked=blocked, dry_run=dry_run)
-    )
+    try:
+        presentation = native_run_presentation(payload, artifacts)
+    except RunPresentationUnavailableError:
+        # The authority outcome is already final. Preserve the sanitized guidance.
+        presentation = None
+    if presentation is None:
+        visible_artifacts = (
+            []
+            if has_authority_error
+            else [artifact for artifact in artifacts if _run_artifact_should_be_visible(artifact)]
+        )
+        summarized_artifacts = _summarize_run_artifacts(visible_artifacts)
+        title = (
+            "Launch refused: inconsistent decision"
+            if has_authority_error
+            else _run_title(blocked=blocked, dry_run=dry_run)
+        )
+        authority_message = payload.get("authority_error_message")
+        outcome = (
+            str(authority_message)
+            if has_authority_error and isinstance(authority_message, str) and authority_message.strip()
+            else _run_outcome_text(blocked=blocked, dry_run=dry_run, launched=launched)
+        )
+        needs_review = (
+            sum(1 for artifact in visible_artifacts if _artifact_needs_review(artifact))
+            if blocked and not has_authority_error
+            else None
+        )
+        steps = _build_run_steps(payload, blocked=blocked, dry_run=dry_run)
+    else:
+        summarized_artifacts = presentation.artifacts
+        title = presentation.title
+        outcome = presentation.outcome
+        needs_review = presentation.needs_review
+        steps = presentation.steps
     border_style = "red" if blocked else "green"
     body = Table.grid(padding=(0, 1))
     approval_delivery = payload.get("approval_delivery")
     body.add_row("Harness", f"[bold]{payload.get('harness', 'unknown')}[/bold]")
     body.add_row("Mode", "dry run" if dry_run else "launch")
-    authority_message = payload.get("authority_error_message")
-    outcome = (
-        str(authority_message)
-        if has_authority_error and isinstance(authority_message, str) and authority_message.strip()
-        else _run_outcome_text(blocked=blocked, dry_run=dry_run, launched=launched)
-    )
     body.add_row("Outcome", outcome)
     if has_authority_error:
         body.add_row("Authority error", str(authority_error))
     body.add_row("Artifacts", str(len(summarized_artifacts)))
-    if blocked and not has_authority_error:
-        needs_review = sum(1 for artifact in visible_artifacts if _artifact_needs_review(artifact))
+    if needs_review is not None:
         body.add_row("Needs review", str(needs_review))
     body.add_row("Receipts", str(payload.get("receipts_recorded", 0)))
     if isinstance(approval_delivery, dict) and approval_delivery.get("summary"):
@@ -1213,7 +1237,6 @@ def _render_run(console: Console, payload: dict[str, object]) -> None:
     console.print(Panel(body, title=title, border_style=border_style))
     if summarized_artifacts:
         console.print(_build_run_artifact_table(summarized_artifacts))
-    steps = _build_run_steps(payload, blocked=blocked, dry_run=dry_run)
     if steps:
         console.print(_build_steps_panel(steps))
     approval_requests = _coerce_dict_list(payload.get("approval_requests"))
@@ -3027,6 +3050,10 @@ def _build_cloud_summary_panel(payload: dict[str, object]) -> Panel:
     body = Table.grid(padding=(0, 1))
     body.add_row("State", f"[bold]{payload.get('cloud_state_label', 'Local only')}[/bold]")
     body.add_row("Summary", str(payload.get("cloud_state_detail") or "Guard is running on this machine."))
+    if payload.get("cloud_plan_name"):
+        body.add_row("Plan", str(payload.get("cloud_plan_name")))
+    if payload.get("cloud_plan_credits"):
+        body.add_row("Usage", str(payload.get("cloud_plan_credits")))
     body.add_row("Home", str(payload.get("dashboard_url") or "https://hol.org/guard"))
     if payload.get("inbox_url"):
         body.add_row("Inbox", str(payload.get("inbox_url")))

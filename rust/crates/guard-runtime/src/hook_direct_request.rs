@@ -36,6 +36,9 @@ pub(crate) struct HookDirectRequestV1 {
     pub(crate) lifecycle_only: bool,
     #[serde(default)]
     pub(crate) include_worker_route: bool,
+    /// Older clients accept only the original four worker routes.
+    #[serde(default)]
+    pub(crate) include_worker_continuation: bool,
     /// Set by the daemon when it asks while reviewing the hook itself. The
     /// daemon records such a hook as its own route, so the resident counts
     /// it apart from the harness's direct answers. Diagnostics only.
@@ -48,7 +51,7 @@ pub(crate) fn evaluate(
     request: HookDirectRequestV1,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
-    let worker_route = request.include_worker_route.then(|| {
+    let mut worker_route = request.include_worker_route.then(|| {
         request
             .payload
             .as_object()
@@ -58,6 +61,11 @@ pub(crate) fn evaluate(
             })
             .unwrap_or(crate::hook_worker_route::DEFAULT)
     });
+    // A sink asks for its receipt just before it starts a contained run.
+    let starts_run = request
+        .payload
+        .as_object()
+        .is_some_and(crate::hook_payload_facts_op::receipt_only);
     // A deferred hook is evaluated again by the daemon, so the loop counts this
     // attempt made are put back for the daemon to count the call once.
     let attempt = crate::edge_session_cascade::DirectAttempt::begin();
@@ -66,7 +74,7 @@ pub(crate) fn evaluate(
     let _spend = super::saved_decision::consume::SpendLedger::begin();
     let outcome = crate::hook_direct_counters::counted(request, policy_store, |request, store| {
         // Every answer that reaches the hook has spent what it rests on.
-        let answered = answer(request, store)?;
+        let answered = answer(request, store, &mut worker_route)?;
         super::saved_decision::consume::commit(None)
             .then_some(answered)
             .ok_or(super::HookDirectDefer::SavedDecision)
@@ -74,6 +82,9 @@ pub(crate) fn evaluate(
     match &outcome {
         Ok(_) => attempt.answered(),
         Err(_) => attempt.deferred(),
+    }
+    if starts_run {
+        crate::contained_denial_collector::await_listening();
     }
     let body = match outcome {
         Ok(edge) => json!({

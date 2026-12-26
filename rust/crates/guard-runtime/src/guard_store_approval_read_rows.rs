@@ -2,6 +2,7 @@
 //! queue payload, before its scope contract is attached.
 
 use guard_command::browser_mcp_intent::classify_operation;
+use guard_contracts::BrowserSecretKindV1;
 use serde_json::{Map, Value};
 
 use crate::approval_browser_burst::{approval_browser_burst_key, approval_unknown_tool_burst};
@@ -35,6 +36,34 @@ const RAW_TAIL: [&str; 7] = [
     "risk_summary",
     "artifact_label",
 ];
+
+/// Whether no other kept request was allowed for this kind of secret on this
+/// origin (BPN-T075, "First time on this site"). A store that cannot answer names no first time,
+/// because the card must not claim what Guard did not check.
+fn first_secret_on_site(
+    store: &rusqlite::Connection,
+    request_id: &str,
+    kind: BrowserSecretKindV1,
+    origin: &str,
+) -> bool {
+    let Ok(Value::String(kind)) = serde_json::to_value(kind) else {
+        return false;
+    };
+    store
+        .query_row(
+            "SELECT NOT EXISTS (
+                SELECT 1 FROM approval_requests
+                WHERE request_id != ?1 AND status = 'resolved' AND resolution_action = 'allow'
+                    AND instr(browser_intent_json, '\"secret_kind\"') > 0
+                    AND json_valid(browser_intent_json)
+                    AND json_extract(browser_intent_json, '$.secret_kind') = ?2
+                    AND json_extract(browser_intent_json, '$.target_origin') = ?3
+            )",
+            (request_id, kind.as_str(), origin),
+            |found| found.get(0),
+        )
+        .unwrap_or(false)
+}
 
 /// The draft payload and the projection's contract error.
 pub(crate) fn draft(
@@ -102,26 +131,13 @@ pub(crate) fn draft(
     );
     put("decision_v2_json", projection["decision_v2_json"].clone());
     let browser_intent = json_object(row, "browser_intent_json")?;
-    // The card lists the provider answers cached for its site when the queue is read, so a late
-    // answer shows on the next poll of an open card.
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
-        });
-    let cached = |origin: &str| provider_rows(store, served_providers(), origin, now_ms);
-    if let Some(harness) = raw(row, "harness").as_str() {
-        let envelope = &projection["action_envelope_json"];
-        if let Some(card) = approval_browser_card(envelope, harness, &browser_intent, &cached) {
-            if let Some(key) = approval_browser_burst_key(envelope, harness, &card, &browser_intent)
-            {
-                put("browser_burst_key", Value::String(key));
-            }
-            put("browser_card", card);
-        } else if let Some((tool, key)) = approval_unknown_tool_burst(envelope, harness) {
-            put("unknown_tool_name", Value::String(tool));
-            put("browser_burst_key", Value::String(key));
-        }
+    for (name, value) in browser_fields(
+        row,
+        store,
+        &projection["action_envelope_json"],
+        &browser_intent,
+    ) {
+        put(name, value);
     }
     put(
         "watch_only_observation",
@@ -141,6 +157,49 @@ pub(crate) fn draft(
     }
     let contract_error = projection["contract_error"].as_str().map(str::to_owned);
     Ok((payload, contract_error))
+}
+
+/// What a queue row shows of a browser call: its card, and the key that groups it with the rest of
+/// its burst. A full row and a list row carry the same fields, so the queue, its groups and
+/// `hol-guard browser asks` agree with the opened card.
+pub(crate) fn browser_fields(
+    row: &Row,
+    store: &rusqlite::Connection,
+    envelope: &Value,
+    browser_intent: &Value,
+) -> Vec<(&'static str, Value)> {
+    let mut fields = Vec::new();
+    // The card lists the provider answers cached for its site when the queue is read, so a late
+    // answer shows on the next poll of an open card.
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        });
+    let cached = |origin: &str| provider_rows(store, served_providers(), origin, now_ms);
+    let request_id = raw(row, "request_id");
+    let first_secret = |kind: BrowserSecretKindV1, origin: &str| {
+        first_secret_on_site(store, request_id.as_str().unwrap_or_default(), kind, origin)
+    };
+    if let Some(harness) = raw(row, "harness").as_str() {
+        if let Some(mut card) =
+            approval_browser_card(envelope, harness, browser_intent, &cached, &first_secret)
+        {
+            if let Some(key) = approval_browser_burst_key(envelope, harness, &card, browser_intent)
+            {
+                fields.push(("browser_burst_key", Value::String(key)));
+            }
+            if let Some(line) = crate::browser_user_request::line_of(store, browser_intent) {
+                card[crate::browser_user_request::CARD_FIELD] =
+                    Value::String(format!("You asked: {line}"));
+            }
+            fields.push(("browser_card", card));
+        } else if let Some((tool, key)) = approval_unknown_tool_burst(envelope, harness) {
+            fields.push(("unknown_tool_name", Value::String(tool)));
+            fields.push(("browser_burst_key", Value::String(key)));
+        }
+    }
+    fields
 }
 
 /// A decoded cell the reply carries; a lone surrogate cannot cross it.
@@ -171,7 +230,7 @@ pub(crate) fn json_object(row: &Row, name: &str) -> StoreResult<Value> {
 }
 
 /// `_json_object_list`.
-fn json_object_list(row: &Row, name: &str) -> StoreResult<Vec<Value>> {
+pub(crate) fn json_object_list(row: &Row, name: &str) -> StoreResult<Vec<Value>> {
     let Some((PyVal::List(items), surrogate)) = parse_cell(row, name)? else {
         return Ok(Vec::new());
     };
@@ -317,3 +376,7 @@ fn risk_signals(signals: Vec<Value>, target: Option<&str>) -> Vec<Value> {
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "guard_store_first_secret_tests.rs"]
+mod first_secret_tests;

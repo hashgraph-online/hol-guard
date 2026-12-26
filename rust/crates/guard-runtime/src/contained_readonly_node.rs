@@ -5,19 +5,25 @@
 //! command itself wrote in front of the runner: the review already read
 //! that value as inert and projected it away, so the run has to carry it
 //! or it does work the caller did not ask for. Guard's own options stay in
-//! front of it. On Linux, Guard's own sink also asks the
-//! planned runtime, under the same read-only sandbox, whether it takes
-//! `--disable-wasm-trap-handler`, and sets that one option when it does:
-//! WebAssembly's trap handler reserves a virtual cage larger than the run's
-//! memory limits allow. The runtime's help is read only once the resident
-//! allows it from every directory the run touches, and nothing in the
-//! repository or the caller's `NODE_OPTIONS` is read as a capability.
+//! front of it. On Linux, Guard's own sink also learns whether the planned
+//! runtime takes `--disable-wasm-trap-handler`, and sets that one option when
+//! it does (Bun, which runs no V8, never does): WebAssembly's trap handler
+//! reserves a virtual cage larger than the run's memory limits allow. The
+//! image itself says so, and reading it starts nothing. Only a runtime whose
+//! image does not say is asked for its help, under the same read-only sandbox.
+//! Preparing that sandbox costs as much as preparing the run, so it is the
+//! exception. The runtime's help is read only once the resident allows it from
+//! every directory the run touches, and nothing in the repository or the
+//! caller's `NODE_OPTIONS` is read as a capability.
 //! A Vitest run or a build starts a transform image under Vitest's route,
 //! so that route admits the help too. This replays that step.
 
 use std::process::{Command, Stdio};
 
 use super::*;
+
+#[path = "contained_readonly_node_image.rs"]
+mod image;
 
 const WASM_TRAP_OPTION: &[u8] = b"--disable-wasm-trap-handler";
 const PROBE_SECONDS: u64 = 10;
@@ -50,8 +56,8 @@ pub(in super::super) fn settle(
     Ok(())
 }
 
-/// Set `--disable-wasm-trap-handler` when the planned runtime takes it,
-/// asked under the same read-only sandbox the run itself gets.
+/// Set `--disable-wasm-trap-handler` when the planned runtime takes it: by
+/// its image, or else asked under the same read-only sandbox the run gets.
 fn settle_wasm_trap_option(
     payload: &Map<String, Value>,
     workspace: &Path,
@@ -61,6 +67,16 @@ fn settle_wasm_trap_option(
     signals: &process::Signals,
     timeout: u64,
 ) -> Outcome<()> {
+    // Bun runs no V8, so it has no such option and nothing to ask it.
+    if Path::new(&plan.executable).file_name() == Some("bun".as_ref()) {
+        return Ok(());
+    }
+    if let Some(offered) = image::offers_wasm_trap_option(Path::new(&plan.executable)) {
+        if offered {
+            set_wasm_trap_option(environment);
+        }
+        return Ok(());
+    }
     let help = vec![plan.executable.clone(), "--help".to_owned()];
     let mut contexts = vec![path_text(workspace)?];
     if !contexts.contains(&plan.cwd) {
@@ -70,9 +86,9 @@ fn settle_wasm_trap_option(
         let asked = with_command(payload, &help, Some(directory));
         let response = authority
             .authorize(&asked)
-            .ok_or_else(Failure::unauthorized)?;
+            .ok_or_else(|| Failure::unauthorized_at("node_probe_receipt_missing"))?;
         if !allowed(&response, transform(plan)) {
-            return Err(Failure::unauthorized());
+            return Err(Failure::unauthorized_at("node_probe_not_allowed"));
         }
     }
     let helper = ReadonlyPlan {
@@ -111,12 +127,16 @@ fn settle_wasm_trap_option(
         )
     })?;
     if offers_wasm_trap_option(&help) {
-        environment.insert(
-            "NODE_OPTIONS".to_owned(),
-            String::from_utf8_lossy(WASM_TRAP_OPTION).into_owned(),
-        );
+        set_wasm_trap_option(environment);
     }
     Ok(())
+}
+
+fn set_wasm_trap_option(environment: &mut BTreeMap<String, String>) {
+    environment.insert(
+        "NODE_OPTIONS".to_owned(),
+        String::from_utf8_lossy(WASM_TRAP_OPTION).into_owned(),
+    );
 }
 
 /// Put back the `NODE_OPTIONS` the command wrote in front of the runner,

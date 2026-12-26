@@ -24,7 +24,7 @@ const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
 const WORKSPACE_PROFILE: &str = "workspace-contained-v1";
 /// Set to `0` to keep every workspace sandbox on the daemon's sink.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-const NATIVE_SINK_SWITCH: &str = "HOL_GUARD_NATIVE_CONTAINED_SINK";
+const NATIVE_SINK_SWITCH: &str = guard_command::contained_entry::RUNTIME_SINK_SWITCH;
 /// Package manager flags that run a script in another directory. The native
 /// sink takes them only when `package_directory` holds.
 #[cfg(any(target_os = "macos", target_os = "linux", all(unix, test)))]
@@ -139,6 +139,7 @@ fn route_on(
     let projected = projected_input(original, workspace, home_dir);
     let original = projected.as_ref().unwrap_or(original);
     let decided = directory_input(original, workspace, home_dir);
+    let _view = projection::payload_view(target, payload);
     let native = (host.native)(
         response,
         decided.as_ref().unwrap_or(original),
@@ -203,8 +204,11 @@ pub(crate) fn native_sink(
     workspace: &str,
     home: &str,
 ) -> Option<String> {
-    if !native_shape(response, original, workspace, home)
-        || std::env::var_os(NATIVE_SINK_SWITCH).is_some_and(|value| value == "0")
+    if !(native_shape(response, original, workspace, home)
+        || only_the_runtime_sink_launches(response, original, workspace, home))
+        || guard_command::contained_entry::runtime_sink_off(
+            std::env::var_os(NATIVE_SINK_SWITCH).as_deref(),
+        )
     {
         return None;
     }
@@ -253,19 +257,21 @@ fn native_shape(
         && (!command.trim_start().starts_with("cd")
             || leading_directory_change(command, workspace, home)
             || crate::contained_workspace_sink::entered_sibling(command, workspace, home).is_some())
-        && (!PACKAGE_DIRECTORY_FLAGS
-            .iter()
-            .chain([&SHORT_DIRECTORY_FLAG])
-            .any(|flag| command.contains(flag))
-            || package_directory(command, workspace, home))
+        && {
+            let movers = projection::without_readers(command);
+            !PACKAGE_DIRECTORY_FLAGS
+                .iter()
+                .chain([&SHORT_DIRECTORY_FLAG])
+                .any(|flag| movers.contains(flag))
+                || package_directory(command, workspace, home)
+        }
 }
 
 /// Whether a leading `cd` leaves the call as both sinks run it: one target
 /// word (`leading_word`), then `&&`, naming a directory strictly inside the
-/// workspace, the workspace root, or a sibling repository's root. A directory
-/// strictly inside runs whole, `cd` included, from the workspace root. At a
-/// root the sinks peel the `cd` and ask about the rest again from there. One
-/// below a sibling's root runs from that root (`entered_sibling`).
+/// workspace, its root, or a sibling repository's root. One strictly inside
+/// runs whole, `cd` included, from the workspace root. At a root the sinks
+/// peel the `cd` and ask about the rest again (else see `entered_sibling`).
 #[cfg(any(target_os = "macos", target_os = "linux", all(unix, test)))]
 fn leading_directory_change(command: &str, workspace: &str, home: &str) -> bool {
     let Some(rest) = command.trim_start_matches([' ', '\t']).strip_prefix("cd") else {
@@ -285,7 +291,7 @@ fn leading_directory_change(command: &str, workspace: &str, home: &str) -> bool 
     else {
         return false;
     };
-    strictly_inside(workspace, target) || projection::project_root(workspace, home, target)
+    projection::followed_from(command, workspace, home, target)
 }
 
 /// The first word of `text` as the shell reads it, and the text after it,
@@ -398,9 +404,9 @@ fn routable(response: &Value, platform: fn(&str) -> bool) -> bool {
 }
 
 /// macOS runs every contained profile; Linux runs the workspace sandbox and
-/// every read-only profile, each under a bubblewrap mount. The Linux table is
-/// the decision route's own, so the direct lane and the resident answer one
-/// host question rather than two.
+/// every read-only profile, each under a bubblewrap mount. The Linux and
+/// Windows tables are the decision route's own, so the direct lane and the
+/// resident answer one host question rather than two.
 fn platform_contains(profile: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -411,7 +417,11 @@ fn platform_contains(profile: &str) -> bool {
     {
         crate::hook_decision_containment_route::LINUX_PROFILES.contains(&profile)
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    {
+        crate::hook_decision_containment_route::host_runs("windows", profile)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         let _ = profile;
         false
@@ -457,26 +467,17 @@ fn routed_response(original: &Map<String, Value>, command: &[String]) -> Value {
 
 #[path = "hook_direct_contained_projection.rs"]
 mod projection;
+#[cfg(unix)]
+pub(crate) use projection::only_the_runtime_sink_launches;
+pub(crate) use projection::session_view;
 
 #[cfg(unix)]
 #[path = "hook_direct_contained_request.rs"]
 pub(crate) mod request;
 
 #[cfg(not(unix))]
-mod request {
-    use super::{HookDirectDefer, Routed, SinkTarget};
-    use serde_json::{Map, Value};
-
-    pub(super) fn write_and_route(
-        _temp: &std::path::Path,
-        _payload: &Map<String, Value>,
-        _original: &Map<String, Value>,
-        _target: &SinkTarget<'_>,
-        _native: Option<&str>,
-    ) -> Result<Option<Routed>, HookDirectDefer> {
-        Err(HookDirectDefer::ContainedRouteFailed)
-    }
-}
+#[path = "hook_direct_contained_defer.rs"]
+mod request;
 
 #[cfg(test)]
 #[path = "hook_direct_contained_tests.rs"]

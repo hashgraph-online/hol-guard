@@ -4,8 +4,17 @@
 use serde_json::{json, Value};
 
 use super::{group, Home};
+use crate::harness_adapter::Ctx;
 
-const BRIDGE: [&str; 3] = ["/g/hol-guard-runtime", "codex-hook-bridge", "{}"];
+const BRIDGE: [&str; 3] = [
+    if cfg!(windows) {
+        r"C:\g\hol-guard-runtime"
+    } else {
+        "/g/hol-guard-runtime"
+    },
+    "codex-hook-bridge",
+    "{}",
+];
 
 fn managed(home: &Home) -> String {
     let answer = home.ask(
@@ -25,12 +34,12 @@ fn fields(home: &Home, payload: &Value) -> Value {
         "config": home.home().join(".codex/config.toml"),
         "cwd": null,
         "guard_home": home.guard(),
-        "package_root": "/opt/guard/site",
+        "package_root": crate::test_paths::absolute("/opt/guard/site"),
         "expected": "[]",
         "argv": BRIDGE,
-        "legacy_argv": ["/py", "-m", "codex_plugin_scanner.cli"],
+        "legacy_argv": [crate::test_paths::absolute("/py"), "-m", "codex_plugin_scanner.cli"],
         "statuses": [],
-        "windows": false,
+        "windows": cfg!(windows),
         "long_paths": {},
     })
 }
@@ -97,4 +106,85 @@ fn a_malformed_request_is_refused() {
     request["context"] = home.context(json!({"PATH": ""}));
     let answer = super::super::super::dispatch(&request);
     assert!(answer.map_or(true, |answer| answer.get("payload").is_none()));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unguarded_install_is_upgraded_in_one_write() {
+    let home = Home::new();
+    let config = json!({"state_path": home.guard().join("daemon-state.json")}).to_string();
+    let argv = ["/g/hol-guard-runtime", "codex-hook-bridge", config.as_str()];
+    let answer = home.ask("codex", "groups", json!({"argv": argv, "long_timeout": 85}));
+    let managed = answer["groups"].as_str().unwrap().to_owned();
+    let new: Value = serde_json::from_str(&managed).unwrap();
+    // The earlier form: every event registered Guard's argv alone.
+    let plain = &new["PostToolUse"]["hooks"][0]["command"];
+    let mut old = new.clone();
+    for event in ["PreToolUse", "PermissionRequest"] {
+        assert_ne!(&new[event]["hooks"][0]["command"], plain, "{event}");
+        old[event]["hooks"][0]["command"] = plain.clone();
+    }
+    let owned: Vec<Value> = old
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(event, group)| {
+            let matcher = group.get("matcher").cloned();
+            let mut owned = json!({"event": event, "group": group, "handler": group["hooks"][0]});
+            if let Some(matcher) = matcher {
+                owned["group_matcher"] = matcher;
+            }
+            owned
+        })
+        .collect();
+    let apply = |payload: &Value, managed: &Value, owned: &[Value]| -> Value {
+        let mut request = fields(&home, payload);
+        request["managed"] = json!(managed.to_string());
+        request["owned"] = json!(json!(owned).to_string());
+        request["argv"] = json!(argv);
+        let answer = home.ask("codex", "config_hooks", request);
+        serde_json::from_str(answer["payload"].as_str().unwrap()).unwrap()
+    };
+    let before = apply(&json!({}), &old, &[]);
+    let after = apply(&before, &new, &owned);
+    for event in ["PreToolUse", "PermissionRequest"] {
+        assert_eq!(after["hooks"][event], json!([new[event]]), "{event}");
+    }
+    let trusted = |payload: &Value| -> Vec<Value> {
+        let state = payload["hooks"]["state"].as_object().unwrap();
+        state
+            .values()
+            .map(|entry| entry["trusted_hash"].clone())
+            .collect()
+    };
+    assert_eq!(trusted(&after).len(), 4);
+    assert_ne!(trusted(&after), trusted(&before));
+}
+
+/// Windows has no shell guard, so its commands stay what earlier releases
+/// registered: Guard's argv alone, for every event.
+#[test]
+fn windows_registers_the_same_plain_command_for_every_event() {
+    let home = Home::new();
+    let context = home.context(json!({"PATH": ""}));
+    let Ok(mut ctx) = Ctx::parse(Some(&context)) else {
+        panic!("context refused");
+    };
+    ctx.windows = true;
+    let argv = [
+        r"C:\g\hol-guard-runtime.exe",
+        "codex-hook-bridge",
+        "eyJhIjoxfQ",
+    ];
+    let request = json!({"argv": argv, "long_timeout": 85});
+    let Ok(answer) = crate::harness_adapter::codex::groups(&ctx, request.as_object().unwrap())
+    else {
+        panic!("groups refused");
+    };
+    let groups: Value = serde_json::from_str(answer["groups"].as_str().unwrap()).unwrap();
+    let groups = groups.as_object().unwrap();
+    assert_eq!(groups.len(), 4);
+    for (event, group) in groups {
+        assert_eq!(group["hooks"][0]["command"], argv.join(" "), "{event}");
+    }
 }

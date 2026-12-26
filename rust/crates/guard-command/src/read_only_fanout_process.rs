@@ -196,3 +196,40 @@ pub(crate) fn xargs_reports(
 #[cfg(test)]
 #[path = "read_only_fanout_process_tests.rs"]
 mod tests;
+
+/// The arguments of a `ps` that prints one number or nothing: `ps -o ppid=
+/// -p 4242`. One numeric column with its header blanked, for processes named
+/// by digits, so the output holds digits and blanks only.
+pub(crate) fn prints_one_number(arguments: &[&str]) -> bool {
+    let mut column = false;
+    let mut process = false;
+    let mut words = arguments.iter();
+    while let Some(&word) = words.next() {
+        let (flag, value) = match word {
+            "-o" | "-p" => (word, words.next().copied()),
+            joined => match (joined.strip_prefix("-o"), joined.strip_prefix("-p")) {
+                (Some(value), _) if !value.is_empty() => ("-o", Some(value)),
+                (_, Some(value)) if !value.is_empty() => ("-p", Some(value)),
+                _ => return false,
+            },
+        };
+        match (flag, value) {
+            ("-o", Some(value)) if !column => {
+                column = matches!(
+                    value,
+                    "pid=" | "ppid=" | "pgid=" | "sess=" | "rss=" | "vsz=" | "etimes=" | "nlwp="
+                );
+                if !column {
+                    return false;
+                }
+            }
+            ("-p", Some(value))
+                if !process && !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                process = true
+            }
+            _ => return false,
+        }
+    }
+    column && process
+}

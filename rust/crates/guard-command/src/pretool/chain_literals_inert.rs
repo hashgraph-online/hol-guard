@@ -32,6 +32,8 @@ use quoted::{heredoc_value, printf_value};
 
 #[path = "chain_literals_quoted.rs"]
 mod quoted;
+#[path = "chain_literals_inert_rounds.rs"]
+mod rounds;
 
 /// Absent root of the temporary-path stand-in.
 const TEMPORARY_ROOT: &str = "/hol-guard-substituted";
@@ -54,32 +56,7 @@ const DATE_CONVERSIONS: &str = "FHMSTYdjmsuwy";
 /// refuses its text as a command of its own, or a temporary path could be
 /// steered (`TMPDIR`) or climbed out of (`..`).
 pub(crate) fn project(command: &str, allowed: impl Fn(&str) -> bool) -> Option<String> {
-    project_with(command, &allowed, MAX_ASSIGNMENTS)
-}
-
-/// [`project`], reading up to `budget` standalone assignments of a
-/// substitution out of the chain when the chain does not project as written
-/// (see the `assigned` module).
-fn project_with(command: &str, allowed: &dyn Fn(&str) -> bool, budget: usize) -> Option<String> {
-    if let Some(projected) = project_direct(command, allowed) {
-        return Some(projected);
-    }
-    if budget == 0
-        || command.len() > MAX_COMMAND_CHARS
-        || command
-            .chars()
-            .any(|c| c.is_control() && !matches!(c, '\t' | '\n'))
-    {
-        return None;
-    }
-    let inlined = assigned::inline_one(command)?;
-    if !allowed(&inlined.judged) {
-        return None;
-    }
-    match substitution_spans(&inlined.text) {
-        Some((spans, _)) if spans.is_empty() => Some(inlined.text),
-        _ => project_with(&inlined.text, allowed, budget - 1),
-    }
+    rounds::project_with(command, &allowed, MAX_ASSIGNMENTS)
 }
 
 fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<String> {
@@ -181,7 +158,10 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                         if inner.trim() != substitution.body {
                             return None;
                         }
-                        let value = match stand_in(&substitution.body) {
+                        // A count arithmetic reads is a number (`display::arithmetic`).
+                        let counted =
+                            display::arithmetic::stand_in(&masked, &substitutions, substitution);
+                        let value = match counted.or_else(|| stand_in(&substitution.body)) {
                             // The message of the last commit, printed by Git
                             // into the message slot of a new one (`commit_message`).
                             _ if message && commit_message::logged_message(&substitution.body) => {
@@ -252,8 +232,9 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
     // too; so must the one a bare `rev-parse` that misses prints into, in
     // every combination with the other lookups.
     judged.extend(readings.others()?);
-    // A substitution the scan did not delimit is still in the text.
-    if shell.contains("$(") || shell.contains('`') {
+    // A substitution the scan did not delimit is still in the text; a `$((`
+    // left is arithmetic whose substitutions the scan did delimit.
+    if shell.replace("$((", "").contains("$(") || shell.contains('`') {
         return None;
     }
     if temporary
@@ -359,7 +340,8 @@ fn slot_reads(
     match value {
         git_value::COMMIT_VALUE => {
             git_value::in_git_command(chars, spans, substitution.start)
-                && git_value::standalone(chars, substitution)
+                && (git_value::standalone(chars, substitution)
+                    || git_value::names_a_file(chars, spans, substitution))
         }
         line_number::LINE_VALUE => line_number::opens_sed_range(chars, spans, substitution),
         gh_id::ID_VALUE => gh_id::id_slot(chars, spans, substitution),
@@ -475,6 +457,8 @@ mod process_id;
 
 #[path = "chain_literals_read_value.rs"]
 mod read_value;
+#[path = "chain_literals_shell_pid.rs"]
+pub(super) mod shell_pid;
 
 #[path = "chain_literals_temp_cd.rs"]
 pub(crate) mod temp_cd;

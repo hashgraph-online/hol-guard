@@ -1,0 +1,113 @@
+name: CI Windows installed wheel
+description: Build the native Windows wheel once and publish it for the installed checks.
+inputs:
+  python-version:
+    description: Explicit python-version from the calling job.
+    required: true
+runs:
+  using: composite
+  steps:
+  - name: Download this run's current command projections
+    uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+    with:
+      name: pytest-native-command-projections
+      path: .
+  - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+    with:
+      python-version: ${{ inputs.python-version }}
+  - name: Set up uv
+    id: setup-uv-primary
+    continue-on-error: true
+    uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
+    with:
+      version: 0.9.26
+      enable-cache: true
+      cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
+      save-cache: false
+  - name: Wait out a failed uv download
+    if: steps.setup-uv-primary.outcome == 'failure'
+    shell: bash
+    run: sleep $((20 + RANDOM % 20))
+  - name: Retry uv setup after transient download failure
+    if: steps.setup-uv-primary.outcome == 'failure'
+    uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
+    with:
+      version: 0.9.26
+      enable-cache: true
+      cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
+      save-cache: false
+  - run: uv sync --frozen --no-dev --group ci-test --python ${{ inputs.python-version }}
+    shell: pwsh
+  - name: Download the CI-built Windows native runtime
+    uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+    with:
+      name: windows-native-runtime
+      path: ${{ runner.temp }}/hol-guard-native-runtime
+  - name: Wait for this run's portable wheel
+    id: portable-wait
+    if: env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+    continue-on-error: true
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    shell: pwsh
+    run: >-
+      uv run --no-sync python -m scripts.ci.wait_for_run_job dashboard-integration-wheel
+      --step "Upload the portable wheel" --timeout-seconds 120 --poll-seconds 5
+  - name: Download this run's portable wheel
+    id: portable-wheel
+    if: env.HOL_GUARD_CI_FAST_NATIVE == 'true' && steps.portable-wait.outcome == 'success'
+    continue-on-error: true
+    uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+    with:
+      name: portable-guard-wheel
+      path: ${{ runner.temp }}/hol-guard-portable-wheel
+  - name: Seal the native Windows wheel
+    env:
+      HOL_GUARD_CI_WHEEL_RUNTIME: ${{ runner.temp }}/hol-guard-native-runtime/hol-guard-runtime.exe
+      HOL_GUARD_NATIVE: auto
+      PORTABLE_WHEEL_DOWNLOAD: ${{ steps.portable-wheel.outcome }}
+    shell: pwsh
+    run: |
+      $ErrorActionPreference = 'Stop'
+      $PSNativeCommandUseErrorActionPreference = $true
+      $wheelDir = Join-Path $env:RUNNER_TEMP "hol-guard-windows-base-wheel"
+      $nativeDir = Join-Path $env:RUNNER_TEMP "hol-guard-windows-native-wheel"
+      $portableDir = Join-Path $env:RUNNER_TEMP "hol-guard-portable-wheel"
+      $runtime = $env:HOL_GUARD_CI_WHEEL_RUNTIME
+      $caps = & $runtime capabilities --json | ConvertFrom-Json
+      $compiler = & $runtime compiler-info | ConvertFrom-Json
+      $env:HOL_GUARD_BUILD_SOURCE_COMPILER = $runtime
+      $env:HOL_GUARD_BUNDLE_SOURCE_SHA = $caps.build_sha
+      # An ordinary pull request already built this wheel on Linux. Start from it
+      # when it names this runtime's commit and engine. Main and the release pull
+      # request never download it, so they always build it here. A failed
+      # download can leave part of a wheel behind, so only a finished one counts.
+      $pureWheel = $null
+      if ($env:PORTABLE_WHEEL_DOWNLOAD -eq 'success') {
+        $pureWheel = uv run --no-sync python scripts/ci/portable_wheel.py --directory $portableDir `
+          --source-sha $caps.build_sha --engine $compiler.implementation_digest
+      }
+      if (-not $pureWheel) {
+        Write-Host "No matching portable wheel; building it here"
+        uv build --wheel --out-dir $wheelDir
+        $pureWheel = (Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*.whl').FullName
+      }
+      $programDigest = uv run --no-sync python -c 'import json,sys,zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read("codex_plugin_scanner/guard/contracts/data/extensions/native-command-program.v1.json"))["program_digest"])' $pureWheel
+      # An ordinary pull request packages an unoptimized runtime that is never
+      # published. Only that build may name a larger bound; main and the release
+      # pull request keep the published one.
+      $wheelBound = @()
+      if ($env:HOL_GUARD_CI_FAST_NATIVE -eq 'true') {
+        $wheelBound = @('--max-runtime-bytes', "$(512 * 1024 * 1024)")
+      }
+      uv run --no-sync python scripts/build_native_hol_guard_wheel.py @wheelBound `
+        --wheel $pureWheel --runtime $runtime --output-dir $nativeDir `
+        --version $caps.runtime_version --platform-tag win_amd64 --target x86_64-pc-windows-msvc `
+        --source-sha $caps.build_sha --rule-digest $caps.rule_digest `
+        --implementation-digest $compiler.implementation_digest --base-program-digest $programDigest
+  - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    with:
+      name: windows-installed-discovery-wheel
+      path: ${{ runner.temp }}/hol-guard-windows-native-wheel/hol_guard-*-win_amd64.whl
+      if-no-files-found: error
+      retention-days: 1

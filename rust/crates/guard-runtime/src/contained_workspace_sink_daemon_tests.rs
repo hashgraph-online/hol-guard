@@ -192,3 +192,56 @@ fn a_daemon_that_cannot_prove_itself_authorizes_nothing() {
         assert!(daemon.join().unwrap().is_empty(), "{harness}");
     }
 }
+
+fn decided_once(name: &str) -> (GuardHome, JoinHandle<Option<Request>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let receipt = json!({"decision": "deny", "policy_action": "sandbox-required"});
+    let daemon = serve_once(listener, 200, receipt.to_string());
+    (home_with_daemon(name, port), daemon)
+}
+
+#[test]
+fn the_receipt_after_planning_requires_live_authority_even_for_the_same_call() {
+    let (guard, daemon) = decided_once("sink-fresh-receipt");
+    let arguments = arguments(&guard);
+    let authority = Authority {
+        arguments: &arguments,
+        workspace: "/tmp".to_owned(),
+        diagnosis: Default::default(),
+        run_id: None,
+    };
+    authority.authorize(&payload()).unwrap();
+    daemon.join().unwrap().unwrap();
+
+    assert!(authority
+        .authorize_as(super::super::Stage::SinkReceipt, &payload())
+        .is_none());
+}
+
+#[test]
+fn the_receipt_after_planning_uses_the_current_daemon_verdict() {
+    let receipt = json!({"decision": "deny", "policy_action": "sandbox-required"});
+    for harness in ["codex", "claude-code"] {
+        let script = vec![
+            Exchange::Hook(200, receipt.to_string()),
+            Exchange::Hook(403, "{}".to_owned()),
+        ];
+        let (guard, daemon) = home_with_proving_daemon(&format!("sink-revoked-{harness}"), script);
+        let arguments = harness_arguments(&guard, harness);
+        let authority = Authority {
+            arguments: &arguments,
+            workspace: "/tmp".to_owned(),
+            diagnosis: Default::default(),
+            run_id: None,
+        };
+        assert_eq!(
+            Value::Object(authority.authorize(&payload()).unwrap()),
+            receipt
+        );
+        assert!(authority
+            .authorize_as(super::super::Stage::SinkReceipt, &payload())
+            .is_none());
+        assert_eq!(daemon.join().unwrap().len(), 2);
+    }
+}

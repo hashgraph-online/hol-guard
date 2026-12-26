@@ -8,16 +8,39 @@ on:
       - 'contributions/**'
       - 'contracts/**'
       - 'spec/**'
+      - 'tests/fixtures/**'
       - '.cargo/**'
       - 'src/codex_plugin_scanner/guard/contracts/**'
       - 'scripts/refresh_extension_artifacts.py'
       - 'scripts/ci/native_cache_environment.py'
+      - 'scripts/ci/fast_native_runtime.py'
+      - 'scripts/ci/darwin_cross.py'
+      - 'scripts/ci/zig-requirements.txt'
+      - 'scripts/ci/artifact_download.py'
+      - 'scripts/ci/compiler_state.py'
+      - 'scripts/ci/source_ids.py'
+      - 'scripts/ci/source_workers.py'
+      - 'scripts/ci/source_dates.py'
+      - 'scripts/ci/rust_test_state.py'
+      - 'scripts/ci/rust_test_selection.py'
+      - 'scripts/ci/rust_test_compiler.sh'
+      - 'scripts/ci/setup_test_linker.sh'
       - 'scripts/build_native_command_program.py'
+      - 'scripts/ci/early_catalog_check.py'
       - 'scripts/ci/verify_native_command_program.py'
       - '.github/actions/setup-rust/**'
       - '.github/actions/ci-job-native-command-build/**'
+      - '.github/actions/fast-native-runtime/**'
+      - '.github/actions/restore-compiler-state/**'
+      - '.github/actions/save-compiler-state/**'
       - '.github/actions/ci-job-macos-native-runtime/**'
       - '.github/actions/ci-job-windows-native-runtime/**'
+      - '.github/actions/ci-job-windows-native-tests/**'
+      - '.github/actions/ci-job-rust-workspace/**'
+      - 'scripts/ci/windows_native_test_suites.py'
+      - 'scripts/ci/windows_native_tests.py'
+      - 'scripts/release/workspace_opt_profile.py'
+      - 'scripts/ci/rust_test_archive_inputs.py'
       - '.github/workflows/ci.yml'
       - '.github/workflows/native-ci-cache-warm.yml'
 
@@ -37,30 +60,58 @@ env:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     concurrency:
       group: native-ci-build-${{ github.sha }}-linux
       queue: max
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
+          GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-native-command-build
+        with:
+          prepare-directory: "false"
 
   macos:
     runs-on: macos-latest
-    # Matches ci.yml macos-native-runtime (25): the warmer must finish the same
+    # Matches ci.yml macos-native-runtime (40): the warmer must finish the same
     # cold crate-graph compile to seed the namespace on main.
-    timeout-minutes: 25
+    timeout-minutes: 40
     concurrency:
       group: native-ci-build-${{ github.sha }}-macos
       queue: max
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
+          GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-macos-native-runtime
 
   windows:
@@ -71,7 +122,52 @@ jobs:
       queue: max
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
+          GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-windows-native-runtime
+
+  windows-tests:
+    runs-on: windows-latest
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [runtime, command]
+    concurrency:
+      group: native-ci-build-${{ github.sha }}-windows-tests-${{ matrix.suite }}
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
+          GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
+      - uses: ./.github/actions/ci-job-windows-native-tests
+        with:
+          suite: ${{ matrix.suite }}

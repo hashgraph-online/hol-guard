@@ -5,9 +5,14 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .approval_gate import ApprovalGateError, public_config
+
+if TYPE_CHECKING:
+    from .native_runtime_values import NativeRuntimeStatus
 
 _NATIVE_COMMAND = "hook-removal-presence"
 _NATIVE_PLAN_FEATURE = "native-hook-removal-presence-plan-v1"
@@ -55,31 +60,24 @@ def require_typed_presence(
 
 
 def _native_presence(plan: dict[str, object]) -> int | None:
-    from .native_runtime import _run_native_process, native_runtime_status
+    from .native_runtime import _run_native_process, native_bundled_helper_status, native_runtime_status
 
+    encoded = json.dumps(plan, separators=(",", ":"))
+    large = len(encoded) > _MAX_INLINE_PLAN_BYTES
     try:
-        runtime = native_runtime_status()
+        executable = _presence_executable(native_runtime_status(), large=large)
+        if executable is None:
+            bundled = native_bundled_helper_status(deadline_monotonic=time.monotonic() + 5.0)
+            executable = _presence_executable(bundled, large=large)
     except (OSError, RuntimeError, ValueError):
         return None
-    # A development override cannot attest to presence on the user's behalf.
-    if (
-        not runtime.available
-        or not runtime.compatible
-        or runtime.manifest is None
-        or runtime.identity is None
-        or runtime.capabilities is None
-        or _NATIVE_PLAN_FEATURE not in runtime.capabilities.features
-    ):
+    if executable is None:
         return None
-    executable = runtime.identity.path
-    encoded = json.dumps(plan, separators=(",", ":"))
     try:
-        if len(encoded) <= _MAX_INLINE_PLAN_BYTES:
+        if not large:
             return _prompt(executable, "--plan", encoded)
         if not sys.stdin or not sys.stdin.isatty():
             return _INTERACTIVE_REQUIRED
-        if _NATIVE_SCOPE_FEATURE not in runtime.capabilities.features:
-            return None
         # The scan has its own 60-second timeout. Leave room to return its fallback roster.
         scope = _run_native_process(
             executable,
@@ -93,6 +91,21 @@ def _native_presence(plan: dict[str, object]) -> int | None:
         return _prompt(executable, scope)
     except (OSError, subprocess.SubprocessError):
         return _DECLINED
+
+
+def _presence_executable(runtime: NativeRuntimeStatus, *, large: bool) -> Path | None:
+    # A development override cannot attest to presence on the user's behalf.
+    if (
+        runtime.available
+        and runtime.compatible
+        and runtime.manifest is not None
+        and runtime.identity is not None
+        and runtime.capabilities is not None
+        and _NATIVE_PLAN_FEATURE in runtime.capabilities.features
+        and (not large or _NATIVE_SCOPE_FEATURE in runtime.capabilities.features)
+    ):
+        return runtime.identity.path
+    return None
 
 
 def _prompt(executable: Path, *args: str) -> int:

@@ -242,7 +242,8 @@ def test_publish_returns_the_policy_and_the_views_rust_derived(monkeypatch, tmp_
     assert "managed_policy_hash" in fields
 
 
-def test_publication_requests_watch_stamps_and_a_managed_view_together(monkeypatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("older_peer", [False, True])
+def test_workspace_publisher_requires_native_settings(monkeypatch, tmp_path: Path, older_peer: bool) -> None:
     structured = {
         "managed_policy_status": None,
         "managed_policy_hash": None,
@@ -256,72 +257,44 @@ def test_publication_requests_watch_stamps_and_a_managed_view_together(monkeypat
             "watch_ends": {"protection_posture": 100, "harnesses": {"codex": 50}},
         },
     }
-    seen = _install(monkeypatch, dict(ok=True, policy={}, views=views, config_digest="a" * 64), status=_PUBLISH_STATUS)
-    config = GuardConfig(
-        guard_home=tmp_path,
-        workspace=None,
-        watch_auto_revert_hours=2,
-        watch_entered_at="2024-01-01T00:00:00Z",
+    current = _status(features=(client.POLICY_EFFECTIVE_FEATURE, client.POLICY_WORKSPACE_PUBLICATION_FEATURE))
+    seen = _install(
+        monkeypatch,
+        dict(ok=True, policy={}, views=views, config_digest="a" * 64),
+        status=_PUBLISH_STATUS if older_peer else current,
     )
-    _, _, _, settings = client.compose_native_publication_with_settings((config,))
-    assert settings == client.PublicationSettings(structured, (100, {"codex": 50}), "a" * 64)
-    requested = seen[0]["configs"][0]["publication_settings"]
-    assert requested["structured_output"]["managed_policy"] is None
-    assert requested["watch"]["auto_revert_hours"] == 2
-    assert requested["watch"]["watch_entered_at"] == "2024-01-01T00:00:00Z"
+    calls = []
 
+    def bundled(**kwargs):
+        calls.append(kwargs)
+        return current
 
-def test_optional_publication_settings_leave_room_for_the_policy(monkeypatch, tmp_path: Path) -> None:
-    seen = _install(monkeypatch, {"ok": True, "policy": {}, "views": _VIEWS}, status=_PUBLISH_STATUS)
-    config = GuardConfig(guard_home=tmp_path, workspace=None)
-    policy_config = client._config_fields(config)
-    config_size = len(json.dumps([policy_config], separators=(",", ":"), default=client._json_default))
-    monkeypatch.setattr(client, "_CONFIG_BUDGET_BYTES", config_size)
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.harness_posture.compose_watch_revert_deadlines",
-        lambda _: (None, {}),
-    )
-
-    _, _, _, settings = client.compose_native_publication_with_settings((config,), observed={})
-
-    assert "publication_settings" not in seen[0]["configs"][0]
-    assert settings.watch_ends == (None, {})
-
-
-@pytest.mark.parametrize("older_peer", [False, True])
-def test_publisher_uses_legacy_views_only_when_the_old_reply_omits_settings(
-    monkeypatch, tmp_path: Path, older_peer: bool
-) -> None:
-    views = dict(_VIEWS)
-    if not older_peer:
-        views["publication_settings"] = {"structured_output": None, "watch_ends": None}
-    _install(monkeypatch, {"ok": True, "policy": {}, "views": views}, status=_PUBLISH_STATUS)
-    config = GuardConfig(guard_home=tmp_path, workspace=None)
-    monkeypatch.setattr("codex_plugin_scanner.guard.config.load_guard_config", lambda *args, **kwargs: config)
-    legacy_calls = []
-
-    def legacy_structured(_configs):
-        legacy_calls.append("structured")
-        return {"managed_policy": None}
-
-    def legacy_watch(_configs):
-        legacy_calls.append("watch")
-        return 100, {"codex": 50}
-
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_structured.uniform_structured_output_view",
-        legacy_structured,
-    )
-    monkeypatch.setattr("codex_plugin_scanner.guard.harness_posture.compose_watch_revert_deadlines", legacy_watch)
+    monkeypatch.setattr(native_runtime, "native_bundled_helper_status", bundled)
     store = cast("GuardStore", SimpleNamespace(guard_home=tmp_path, read_observed_mcp_tool_actions=dict))
     publisher = NativePolicySnapshotPublisher(store=store)
     try:
-        assert publisher._compiled_effective_policy() == ({}, None)
-        assert legacy_calls == (["structured", "watch"] if older_peer else [])
-        assert publisher._compiled_structured_output_view == ({"managed_policy": None} if older_peer else None)
-        assert publisher._compiled_watch_ends == ((100, {"codex": 50}) if older_peer else None)
+        assert publisher._compiled_effective_policy() == ({}, "a" * 64)
+        assert len(calls) == int(older_peer)
+        assert seen[0]["configs"] == []
+        assert seen[0]["workspace_publication"]["guard_home"] == str(tmp_path)
+        assert seen[0]["observed"] == {"mcp_tool_actions": {}}
+        assert publisher._compiled_structured_output_view == structured
+        assert publisher._compiled_watch_ends == (100, {"codex": 50})
     finally:
         publisher.close()
+
+
+def test_workspace_publisher_refuses_missing_native_settings(monkeypatch, tmp_path: Path) -> None:
+    seen = _install(monkeypatch, {"ok": True, "policy": {}, "views": _VIEWS}, status=_PUBLISH_STATUS)
+    monkeypatch.setattr(native_runtime, "native_bundled_helper_status", lambda **_: _status(available=False))
+    with pytest.raises(NativePolicySnapshotError, match="native_policy_effective_unavailable"):
+        client.compose_native_workspace_publication(tmp_path, (), observed={})
+    assert not seen
+    current = _status(features=(client.POLICY_EFFECTIVE_FEATURE, client.POLICY_WORKSPACE_PUBLICATION_FEATURE))
+    monkeypatch.setattr(native_runtime, "native_bundled_helper_status", lambda **_: current)
+    with pytest.raises(NativePolicySnapshotError, match=client._INVALID):
+        client.compose_native_workspace_publication(tmp_path, (), observed={})
+    assert len(seen) == 1
 
 
 def test_publish_needs_its_own_capability(monkeypatch, tmp_path: Path) -> None:
@@ -408,7 +381,13 @@ def test_workspace_publication_reads_each_time_and_uses_the_idle_resident(monkey
     spawned = _install(monkeypatch, None, status=_status(features=features))
     reply = {
         **_PUBLISHED,
-        "views": {**_PUBLISHED["views"], "publication_settings": {"structured_output": None, "watch_ends": None}},
+        "views": {
+            **_PUBLISHED["views"],
+            "publication_settings": {
+                "structured_output": None,
+                "watch_ends": {"protection_posture": None, "harnesses": {}},
+            },
+        },
     }
     home = tmp_path / "guard-home"
     workspace = tmp_path / "workspace"
@@ -418,7 +397,7 @@ def test_workspace_publication_reads_each_time_and_uses_the_idle_resident(monkey
             {"default_action": "warn"},
             None,
             {},
-            client.PublicationSettings(None, None),
+            client.PublicationSettings(None, (None, {})),
         )
 
     assert spawned == []

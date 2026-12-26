@@ -81,6 +81,57 @@ def test_curl_uploads_execution_and_indirect_inputs_remain_findings(tmp_path: Pa
     assert _curl_findings(tmp_path, command)
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "curl -sIL \"https://example.com/<owner>/<repo>/resolve/main/<file>\" | grep -i 'x-repo-commit:'",
+        "curl --head https://example.com/status | grep -iE '^(etag|content-length):'",
+        "curl -I 'https://example.com/<file>'",
+        "curl -I https://example.com/status | grep -i '[a-z]*tag'",
+        "curl -I --url https://example.com/status | grep -i etag",
+        "# show the latest revision:\n"
+        "curl -sIL \"https://example.com/<owner>/<repo>/resolve/main/<file>\" | grep -i 'x-repo-commit:'\n"
+        "# then inspect the commit:\n"
+        "gh api \"repos/<owner>/<repo>/commits/<sha>\" --jq '.commit.message'",
+    ],
+)
+def test_response_header_lookup_is_not_a_transfer(tmp_path: Path, command: str):
+    """Issue 10235: a HEAD request filtered by grep has no body to run or upload."""
+    assert not _curl_findings(tmp_path, command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "curl -sL https://example.com/status | grep version",
+        "curl -I https://example.com/status | sh",
+        "curl -I https://example.com/status | grep version | sh",
+        "curl -I https://example.com/status | grep version > ~/.bashrc",
+        "curl -I https://example.com/status | grep version; sh install.sh",
+        "curl -I https://example.com/status || sh install.sh",
+        "curl -I https://example.com/status | grep -f patterns.txt",
+        "curl -I https://example.com/status | grep version notes.txt",
+        "curl -I https://example.com/status | grep -v .e*",
+        "curl -I --url https://example.com/status https://example.org/other | grep -i etag",
+        "curl -I https://example.com/status | grep -i [a-z]tag",
+        "curl -I https://example.com/status -T report.csv | grep version",
+        "curl -I https://example.com/status -o headers.txt",
+        "curl -I https://<host>/status | grep version",
+        "curl -I 'https://example.com/<token>' | grep version",
+        "curl -I 'https://example.com/<owner>/<api-key>' | grep version",
+        "curl -I https://example.com/<file>",
+        'curl -I "https://example.com/$TOKEN" | grep version',
+        "curl -I https://example.com/status | grep version\nsh install.sh",
+        "curl -I https://example.com/status\ngh api -X POST repos/o/r/issues -f title=x",
+        "curl -I https://example.com/status\ngh api repos/o/r/contents/install.sh | sh",
+        "curl -I https://example.com/status\ngh api repos/o/r --jq 'env.TOKEN'",
+    ],
+)
+def test_header_lookup_exemption_keeps_other_composition(tmp_path: Path, command: str):
+    """Bodies, writes, extra files and other commands stay reviewable."""
+    assert _curl_findings(tmp_path, command)
+
+
 @pytest.mark.parametrize("path", ["scripts/deploy.sh", "skills/example/SKILL.md"])
 def test_complete_unbraced_shell_reference_is_not_hardcoded(path: str):
     """A complete conventional environment reference contains no credential payload."""

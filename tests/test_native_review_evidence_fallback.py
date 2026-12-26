@@ -70,9 +70,10 @@ def _pause(
     guard_home: Path | None = None,
     *,
     claim_saved_approval: bool = True,
+    store: object | None = None,
 ) -> dict[str, object]:
     return review.pause_native_pre_tool_for_approval(
-        object(),
+        object() if store is None else store,
         harness="codex",
         payload={"tool_name": "Bash", "tool_input": {"command": "make build"}, "cwd": str(tmp_path)},
         native_result=native_result,
@@ -136,14 +137,6 @@ def test_missing_or_rejected_evidence_is_denied_before_any_saved_decision(
     monkeypatch.setattr(
         review, "native_saved_decision_response", lambda *_a, **_k: pytest.fail("no saved decision without a binding")
     )
-    # A harness with no approval prompt renders an unqueued review as a plain
-    # block, the same answer a policy block gets.
-    monkeypatch.setattr(
-        review,
-        "render_pre_tool",
-        lambda _harness, _verdict, **_k: {"decision": "deny", "policy_action": "block", "reason": "rendered"},
-    )
-
     response = _pause(review, tmp_path, _REVIEW, review_evidence=evidence)
 
     assert response["reason_code"] == "native_review_policy_binding_invalid"
@@ -158,6 +151,14 @@ def _settled_retry(monkeypatch: pytest.MonkeyPatch, reuse: str):
     monkeypatch.setattr(review, "native_review_settle", lambda *_a, **_k: reuse)
     monkeypatch.setattr(review, "native_package_review_response", lambda *_a, **_k: pytest.fail("requeued"))
     return review
+
+
+def test_contradictory_reuse_cannot_deliver_a_saved_allow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    review = _settled_retry(monkeypatch, "pending")
+    monkeypatch.setattr(review, "native_saved_decision_response", lambda *_a, **_k: {"decision": "allow"})
+    monkeypatch.setattr(review, "select_review_pause", lambda *_a, **_k: ("saved_decision", "pending", None))
+    response = _pause(review, tmp_path, _REVIEW, review_evidence=_evidence())
+    assert response["reason_code"] == "native_review_policy_binding_invalid"
 
 
 @pytest.mark.parametrize(
@@ -195,9 +196,17 @@ def test_codex_non_spending_retry_leaves_admission_to_the_caller(
     verdict = {"decision": "allow", "approval_reuse_status": "accepted"}
     monkeypatch.setattr(review, "native_hook_review_pause", lambda *_a, **_k: PausePlan("reuse"))
     monkeypatch.setattr(review, "native_render_cli", lambda *_a, **_k: ("document", verdict))
-    monkeypatch.setattr(review, "admit_accepted_call", lambda *_a, **_k: pytest.fail("admission before settlement"))
 
-    response = _pause(review, tmp_path, _REVIEW, review_evidence=_evidence(), claim_saved_approval=False)
+    class Store:
+        def record_native_review_admission(self, **_kwargs):
+            pytest.fail("admission before settlement")
+
+        def native_review_pause_effect(self, *, method, args, **_kwargs):
+            assert method == "settle_native_review_reuse"
+            assert args["spend"] is False
+            return "allowed"
+
+    response = _pause(review, tmp_path, _REVIEW, review_evidence=_evidence(), claim_saved_approval=False, store=Store())
     assert response is verdict
 
 
@@ -208,6 +217,7 @@ def _receipt_ask(
     *,
     receipt_only: bool,
     resident_available: bool = False,
+    local_available: bool = True,
     lost_reuse: str | None = None,
 ) -> tuple[dict[str, object], list[object]]:
     from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
@@ -223,10 +233,30 @@ def _receipt_ask(
         return next(settlements)
 
     monkeypatch.setattr(review, "native_review_settle", settle)
-    resident_response = {"decision": "deny", "policy_action": "review", "reason": "resident"}
-    monkeypatch.setattr(
-        review, "native_render_containment_review", lambda *_a, **_k: resident_response if resident_available else None
-    )
+    from codex_plugin_scanner.guard import native_hook_render as render
+
+    def projection(reason: str) -> dict[str, object]:
+        return {"decision": "deny", "policy_action": verdict["policy_action"], "reason": reason}
+
+    monkeypatch.setattr(render, "_render", lambda *_a, **_k: projection("resident") if resident_available else None)
+
+    def local_projection(feature, command, wire, **options):
+        assert feature == render._CONTAINMENT_CLI_FEATURE
+        assert command == "hook-render-containment"
+        assert options["allow_bundled_helper"] is True
+        assert wire["verdict"] == verdict
+        if not local_available:
+            return None
+        return {
+            "schema": render._RESULT_SCHEMA,
+            "request_id": wire["request_id"],
+            "request_sha256": "sha256:" + render._canonical_request_sha256(wire),
+            "status": "ok",
+            "code": "ok",
+            "payload": {"response": projection("standalone")},
+        }
+
+    monkeypatch.setattr(render, "runtime_answer", local_projection)
     plan_calls: list[object] = []
 
     def plan(inputs: Mapping[str, object], **_kwargs: object) -> PausePlan:
@@ -250,13 +280,6 @@ def _receipt_ask(
             queued.append(1) or {"hook_response": {"decision": "deny", "policy_action": "review", "queued": True}}
         ),
     )
-    # A harness with no approval prompt renders an unqueued review as a plain
-    # block, the same answer a policy block gets.
-    monkeypatch.setattr(
-        review,
-        "render_pre_tool",
-        lambda _harness, _verdict, **_k: {"decision": "deny", "policy_action": "block", "reason": "rendered"},
-    )
     payload: dict[str, object] = {"tool_name": "Bash", "tool_input": {"command": "make build"}, "cwd": str(tmp_path)}
     if receipt_only:
         payload["guard_containment_receipt_only"] = True
@@ -273,7 +296,7 @@ def _receipt_ask(
         guard_home=tmp_path / "guard-home",
         review_evidence=_evidence(payload_facts={**facts, "receipt_only": receipt_only}),
     )
-    expected_calls = {"resident": ["pending"], "legacy": ["pending", None], None: [None]}
+    expected_calls = {"resident": ["pending"], "legacy": ["pending"], None: [None]}
     assert plan_calls == expected_calls[lost_reuse]
     assert spend_attempts == ([False, True] if lost_reuse else [False])
     return response, queued
@@ -292,7 +315,7 @@ def test_a_contained_sink_receipt_ask_is_answered_without_queueing_a_review(
     assert response["policy_action"] == "review"
     assert response["decision"] == "deny"
     if receipt_only:
-        assert response["reason"] == ("resident" if resident_available else "rendered")
+        assert response["reason"] == ("resident" if resident_available else "standalone")
     assert queued == ([] if receipt_only else [1])
     assert response.get("queued") is (None if receipt_only else True)
 
@@ -304,6 +327,16 @@ def test_a_contained_sink_receipt_ask_keeps_a_policy_block_a_block(
     response, queued = _receipt_ask(tmp_path, monkeypatch, block, receipt_only=True)
 
     # Only a review is re-asked as the issued call; a block for the core stands.
+    assert response["policy_action"] == "block"
+    assert queued == []
+
+
+def test_a_contained_sink_receipt_ask_denies_when_both_renderers_are_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    response, queued = _receipt_ask(tmp_path, monkeypatch, _REVIEW, receipt_only=True, local_available=False)
+
+    assert response["decision"] == "deny"
     assert response["policy_action"] == "block"
     assert queued == []
 

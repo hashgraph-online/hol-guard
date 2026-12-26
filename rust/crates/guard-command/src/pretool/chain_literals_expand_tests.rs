@@ -47,7 +47,7 @@ fn forms_the_literal_cannot_settle_are_left_as_written() {
 fn other_brace_and_arithmetic_shapes_stay_refused() {
     for command in [
         "t=a; echo ${t:-x}",
-        "t=a; echo ${t/a/b}",
+        "t=a; echo ${t^^}",
         "t=a; echo ${t%%$(id)}",
         "x=1; echo $(( x << 2 ))",
         "x=1; echo $((x)) $(id)",
@@ -100,4 +100,120 @@ fn a_command_substitution_is_never_read_as_a_trim() {
             "{command} => {substituted:?}"
         );
     }
+}
+
+#[test]
+fn replacements_in_a_bound_literal_are_written_out() {
+    for (command, expected) in [
+        (
+            "f=docs/guide.md; cat ${f//guide/notes}",
+            "f=docs/guide.md; cat docs/notes.md",
+        ),
+        ("f=a-b-c; echo ${f/-/_}", "f=a-b-c; echo a_b-c"),
+        ("f=a-b-c; echo ${f//-/_}", "f=a-b-c; echo a_b_c"),
+        (
+            "b=feature/x/y; echo ${b//\\//-}",
+            "b=feature/x/y; echo feature-x-y",
+        ),
+        ("v=v1.2.3; echo ${v/#v/}", "v=v1.2.3; echo 1.2.3"),
+        (
+            "f=notes.md; echo ${f/%.md/.txt}",
+            "f=notes.md; echo notes.txt",
+        ),
+        ("f=a.tar.gz; echo ${f/.*/}", "f=a.tar.gz; echo a"),
+        (
+            "f=src/a.rs; echo ${f//?.rs/x.rs}",
+            "f=src/a.rs; echo src/x.rs",
+        ),
+        ("f=abc; echo ${f/x/y}", "f=abc; echo abc"),
+    ] {
+        assert_eq!(substitute(command).as_deref(), Some(expected), "{command}");
+    }
+}
+
+#[test]
+fn replacements_the_literal_cannot_settle_are_left_as_written() {
+    for command in [
+        // A replacement that runs, reads or rebuilds something.
+        "f=ab; echo ${f/a/$(id)}",
+        "f=ab; echo ${f/a/`id`}",
+        "f=ab; echo ${f/a/$HOME}",
+        "f=ab; echo ${f/a/&&}",
+        "f=ab; echo ${f/a/\"x\"}",
+        "f=ab; echo ${f/a/~}",
+        // A pattern the shell reads beyond `*`, `?` and `\/`.
+        "f=ab; echo ${f/[a]/x}",
+        "f=ab; echo ${f/\\a/x}",
+        "f=ab; echo ${f/$(id)/x}",
+        // A pattern that could match nothing, and a name with no value.
+        "f=ab; echo ${f//*/x}",
+        "f=ab; echo ${f/#/x}",
+        "echo ${g//a/b}",
+        // A result the shell would split or empty.
+        "f=ab; echo ${f//ab/}",
+        "f=ab; echo ${f/a/x y}",
+    ] {
+        let substituted = substitute(command);
+        assert!(
+            substituted
+                .as_deref()
+                .is_none_or(|text| text.contains("${")),
+            "{command} => {substituted:?}"
+        );
+    }
+}
+
+#[test]
+fn case_mode_dependent_replacements_remain_unresolved() {
+    for command in [
+        "f=NOTES.txt; echo ${f/notes.txt/other.txt}",
+        "f=AAaa; echo ${f/a/x}",
+        "f=readme.MD; echo ${f/%.md/.txt}",
+        "f=ABC; echo ${f/#a*/x}",
+        "f=AaA; echo ${f//a/x}",
+        "f=xAb; echo ${f/?a?/x}",
+    ] {
+        let substituted = substitute(command);
+        assert!(
+            substituted
+                .as_deref()
+                .is_none_or(|text| text.contains("${")),
+            "{command}: {substituted:?}"
+        );
+    }
+    for (command, expected) in [
+        (
+            "f=README.md; echo ${f/%.md/.txt}",
+            "f=README.md; echo README.txt",
+        ),
+        ("f=Aa; echo ${f//?/-}", "f=Aa; echo --"),
+        ("f=Ab; echo ${f/x/y}", "f=Ab; echo Ab"),
+    ] {
+        assert_eq!(substitute(command).as_deref(), Some(expected), "{command}");
+    }
+}
+
+#[test]
+fn replacement_output_growth_is_bounded() {
+    let value = "a".repeat(256);
+    let expansion = format!("f={value}; echo ${{f//a/aa}}");
+    let substituted = substitute(&expansion);
+    assert!(
+        substituted
+            .as_deref()
+            .is_none_or(|text| text.contains("${")),
+        "{substituted:?}"
+    );
+}
+
+#[test]
+fn many_replacements_exhaust_one_projection_budget() {
+    // Individually affordable exact-span matches; together they use more
+    // than the projection budget. A partially rewritten command is not used.
+    let value = "a".repeat(128);
+    let pattern = "b".repeat(64);
+    let operand = format!("${{f/{pattern}/x}}");
+    let command = format!("f={value}; echo {}", vec![operand; 24].join(" "));
+    assert!(command.len() < 8192);
+    assert!(substitute(&command).is_none());
 }

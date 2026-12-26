@@ -1288,10 +1288,13 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
+ "guard-runtime-windows-process",
  "httparse",
+ "rustix",
  "serde_json",
  "sha1",
  "sha2 0.10.9",
+ "zeroize",
 ]
 
 [[package]]
@@ -1332,6 +1335,7 @@ dependencies = [
  "guard-command-catalog-data",
  "guard-contained-process",
  "guard-contracts",
+ "guard-folder-read",
  "guard-hook-payload",
  "guard-runtime-pyjson",
  "guard-runtime-windows-process",
@@ -1358,6 +1362,7 @@ dependencies = [
  "security-framework",
  "serde",
  "serde_json",
+ "sha1",
  "sha2 0.10.9",
  "tempfile",
  "time",
@@ -1384,6 +1389,7 @@ dependencies = [
  "fs2",
  "getrandom 0.3.4",
  "guard-contracts",
+ "guard-folder-read",
  "guard-hook-payload",
  "guard-runtime-windows-process",
  "guard-scanner",
@@ -1406,6 +1412,7 @@ dependencies = [
  "ruzstd",
  "serde",
  "serde_json",
+ "sha1",
  "sha2 0.10.9",
  "tempfile",
  "toml 0.9.12+spec-1.1.0",
@@ -1436,6 +1443,7 @@ version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
  "guard-runtime-windows-process",
+ "guard-undo-journal",
  "hex",
  "libc",
  "serde_json",
@@ -1482,6 +1490,7 @@ dependencies = [
  "flate2",
  "getrandom 0.3.4",
  "guard-contracts",
+ "guard-runtime-windows-process",
  "hex",
  "hmac 0.12.1",
  "idna",
@@ -1498,6 +1507,13 @@ dependencies = [
  "url",
  "webpki-roots",
  "zeroize",
+]
+
+[[package]]
+name = "guard-folder-read"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

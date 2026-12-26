@@ -84,7 +84,7 @@ pub(crate) struct McpRelayDecideRequestV1 {
     #[serde(default)]
     pub(crate) cwd: Option<String>,
     /// The proxy's `os.environ`, which only a package call's execution context
-    /// is built from (`_resident_environment`).
+    /// is built from (`_resident_environment`). A browser call sends its settings folders.
     #[serde(default)]
     pub(crate) environment: BTreeMap<String, String>,
     /// The supply-chain evaluation of this call's package request, which the
@@ -119,10 +119,20 @@ pub(crate) struct McpRelayDecideRequestV1 {
     /// site grant could cover. Sent only when set.
     #[serde(default)]
     pub(crate) browser_page_probe: bool,
+    /// BPN-T074: set when the call types a saved secret and the relay can type its value.
+    #[serde(default)]
+    pub(crate) browser_fill_ready: bool,
+    /// BPN-T099: the protocol relay covers this browser. Sent when a setting requires it.
+    #[serde(default)]
+    pub(crate) browser_relayed: bool,
     /// BP-T127: the relay's random id for its agent session, sent on browser calls only. A
     /// resident that predates it rejects the field, so the call fails closed until it restarts.
     #[serde(default)]
     pub(crate) noise_session: Option<String>,
+    /// BPN-T070: how many times the user had stopped every browser session when this relay
+    /// started, sent beside `noise_session`. A later stop reaches a session no call has named yet.
+    #[serde(default)]
+    pub(crate) browser_stops: Option<i64>,
 }
 
 pub(crate) use page::BrowserPageV1;
@@ -138,18 +148,18 @@ pub(crate) struct Inline {
     /// The answer to the prompt the relay already raised for this call.
     #[serde(default)]
     pub(crate) answer: Option<inline::Reply>,
-    /// A package call's inline approval this resident already acted on, which
-    /// only its own second pass carries (`mcp_relay_decide_package_prompt.rs`).
+    /// A package call's approval already acted on; only the resident's second pass carries it.
     #[serde(skip)]
     pub(crate) remembered: Option<package_prompt::Remembered>,
 }
 
-/// What the relay does with the call; `Claim` spends the held saved approval
-/// once the relay found the catalog still current.
+/// What the relay does with the call; `Claim` spends a saved approval once the catalog is current.
 #[derive(Debug, Clone, PartialEq)]
 enum Answer {
     Forward {
         ticket: String,
+        /// A site grant allowed the call on a page Guard confirmed.
+        site_grant: bool,
     },
     Block {
         message: String,
@@ -235,8 +245,15 @@ struct Resolved {
     mode: String,
     /// The bound `receipt_redaction_level`, which the inbox row is written with.
     redaction_level: Option<String>,
+    /// The site this navigation opens, listed for reading once the call is let through.
+    opened: Option<crate::browser_read_sites::OpenedSite>,
     /// The call's provider noise session, written once the call is answered with a review.
     noise: Option<crate::provider_noise_session::NoiseCall>,
+    /// What the ask ledger and the browser strip record about a browser call.
+    live: Option<crate::browser_live::call::Call>,
+    /// How a call that types saved secrets stands, and the saved grants that allowed the call.
+    fill: Option<crate::browser_fill::Fill>,
+    used: Option<crate::browser_live::grant_uses::Use>,
 }
 
 /// What one resolve does with the package request the gate found.
@@ -398,7 +415,7 @@ mod encode;
 use encode::encode;
 #[path = "mcp_relay_decide_flow.rs"]
 mod flow;
-pub(crate) use claim::claim;
+pub(crate) use claim::{claim, CLAIM_AUTHORITY_CHANGED};
 use flow::decide;
 // `mcp_relay_decide_package_tests.rs` reaches the evaluation leg through this
 // module, so the name stays in scope for the test build.
@@ -406,6 +423,8 @@ use flow::decide;
 use flow::evaluation_leg;
 #[path = "mcp_relay_decide_inline.rs"]
 pub(crate) mod inline;
+#[path = "mcp_relay_decide_live.rs"]
+mod live;
 #[path = "mcp_relay_decide_observe.rs"]
 mod observe;
 #[path = "mcp_relay_decide_package.rs"]
@@ -450,7 +469,7 @@ mod package_spend;
 mod page;
 #[path = "mcp_relay_decide_policy.rs"]
 mod policy;
-use policy::run_policy;
+use policy::{run_policy, Browser};
 // The provider lookups a reviewed provider action is steered by.
 #[path = "mcp_relay_decide_provider.rs"]
 mod provider;

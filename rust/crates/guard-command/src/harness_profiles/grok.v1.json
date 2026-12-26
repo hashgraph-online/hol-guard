@@ -22,7 +22,8 @@
   ],
   "ownSandbox": {
     "present": false,
-    "disableWhenGuardBoxed": null
+    "disableWhenGuardBoxed": null,
+    "coexistence": "not-applicable"
   },
   "builtInTools": [
     {
@@ -34,5 +35,11 @@
         ]
       }
     }
-  ]
+  ],
+  "hookFailure": {
+    "timeout": "unknown",
+    "crash": "unknown",
+    "malformed": "unknown",
+    "missing": "fail-open"
+  }
 }

@@ -9,13 +9,27 @@ protects against.
 
 ## What is on today
 
+Contained entry is on by default for
+[Claude Code, Codex and Oh My Pi on macOS](contained-entry.md#which-harnesses-have-it-on). The
+enforced list (rung 4) of the [rollout ladder](adr/0034-rollout-ladder-and-floor.md) is empty. The
+switches behind each rung are in [one table](silent-sandbox-gates.md). On every other pair you turn
+contained entry on by command.
+
+| Harness and platform pair | Rung | What stops the next rung |
+| --- | --- | --- |
+| Claude Code, Codex, Oh My Pi on macOS | 3 by default, still Advisory | the enforcement gate |
+| every other pair, macOS | 0, Advisory | the floor gate and the box self-check are the entry evidence for rung 1 |
+| every pair, Linux | 0, Advisory | the same, and box denials are not captured on Linux yet |
+| every pair, Windows | 0, Advisory | the floor gate and the box self-check are not run for this platform |
+
 Every harness and platform pair is **advisory** until it passes the enforcement gate (GSB-T233).
-In advisory mode the current review model applies in full: Guard asks before it runs a command it
-cannot prove safe, and approval links work as they always have. The pieces below can be turned on
-one at a time, and none of them removes a review on its own.
+In advisory mode Guard's stops apply in full and approval links work as they always have. Where
+contained entry is on, a local command Guard cannot prove safe runs in the box instead of asking.
+The pieces below can be turned on one at a time.
 
 | Piece | What it does | How to use it |
 | --- | --- | --- |
+| One switch | Turns contained entry and the egress broker on together for a harness, after checking each piece and the undo journal, and refuses with the failed check named. `off --harness NAME` returns that harness to Protected behavior (`off` alone returns every harness). `status` shows each harness's pieces, rung and next step | `hol-guard sandbox on --harness NAME`, `hol-guard sandbox off`, `hol-guard sandbox status` |
 | Mode report | Shows the mode Guard can claim for each harness on this host, from verified state | `hol-guard sandbox mode --harness NAME`, see [harness profiles](harness-profiles.md) |
 | Contained entry | Runs a command Guard cannot prove into the workspace sandbox as issued, instead of asking | `hol-guard sandbox entry on --harness NAME`, see [contained entry](contained-entry.md) |
 | Session envelope | Runs the whole harness in one box (Linux namespaces, or a strict VM on macOS) | `hol-guard sandbox envelope`, see [ADR 0032](adr/0032-linux-session-envelope.md) and [ADR 0033](adr/0033-strict-vm-provider.md) |
@@ -70,18 +84,87 @@ These remain even where a pair is enforced. Each row names what narrows it.
 | Advisory pairs | Everything above is a goal there, not a guarantee | Honest labeling; the review model stays on |
 | Model-dependent live tests | A live test proves a boundary only when the model really attempts the harmful act | The scripted driver runs the escape cases with no model |
 | Windows | No workspace-write box yet. Windows pairs stay advisory | GSB-T200 to GSB-T203 |
+| Ordinary files outside the project | A command that names a file outside the project can read it without a question, as it can with the sandbox off | Guard still stops reads of credential and key locations |
+| Updating from an older Guard | A tool call made while the update runs can go ahead without an answer from Guard, because the older hook is still in use | Update with no agent session running |
 | Malware already outside the box | A process you run on the host yourself is out of scope | Your host's own protections |
+
+## Known limits where contained entry is on
+
+Guard's own stops do not depend on the box. These are cases where only the box limits a command, or
+where the box refuses ordinary work.
+
+**Only the box limits these**
+
+- A script written inside the workspace and then run, a plain write to a hook such as one in
+  `.husky`, and a commit after such a change. A hook changed this way runs outside the box when you
+  commit from your own terminal.
+- Deleting or overwriting a single file in the workspace that Git does not hold yet. The undo
+  journal keeps the earlier content.
+- File names a command produces while it runs, such as `find . | xargs cat`. When the program would
+  overwrite or remove what it is handed, Guard keeps the review.
+- A named input file or list of names that another process replaces just before the command starts.
+- On macOS, a server started in the box can accept connections from the local network, not only from
+  this machine.
+
+**The box refuses or cannot start these**
+
+- A folder that holds many repositories, or one too large to check in time, keeps the normal review.
+- After Guard cannot keep its undo copy, commands in that folder ask for an hour. Approved commands
+  then run without a copy.
+- A test in the macOS test box cannot create a Git repository inside the workspace.
+- A Python kept outside the project by a tool such as `uv`, and some system Pythons reached through
+  a link, cannot start in the box.
+- On Linux the box needs bubblewrap, and on Ubuntu 24.04 an administrator has to allow it first
+  ([What Linux needs](contained-entry.md#what-linux-needs)). Tests and type checks in projects whose
+  packages are hard links into a shared store, as pnpm and Bun may install them, can fail in the
+  stricter read-only box because those aliases are withheld. Guard does not grant workspace writes
+  to work around this; linked packages need verified read-only staging.
+
+**Where the hook cannot answer**
+
+- A tool call goes ahead without Guard's answer when the harness ends the hook at its own time limit,
+  or when the shell that starts the hook is killed or never starts. This covers file edits by Claude
+  Code and Codex as well as shell commands.
+- While Guard replaces an older version of itself, a call can go unanswered and the harness may run it
+  unchecked. Update when no agent session is running.
+- A Git login lookup that takes too long is remembered as "no login" for ten minutes.
+
+**These still ask**
+
+- Commands that use `$(...)`, commands that use a saved GitHub login, plain `git fetch` and some
+  searches.
 
 ## What has not been shown yet
 
-- No pair has passed the enforcement gate. Turning off the ask for unproven commands waits for an
-  external review (GSB-T232), the gate itself (GSB-T233), a week of measured use (GSB-T236) and a
-  live enforced-mode Gauntlet run per claimed pair (GSB-T237).
-- Package verdicts are off by default until the verdict feed is built. A registry the broker lends
-  a credential to keeps its credential route, and its downloads are not judged yet.
+- No pair has passed the enforcement gate. The `enforced` label waits for an external review
+  (GSB-T232), a week of measured use (GSB-T236) and a live enforced-mode Gauntlet run per claimed
+  pair (GSB-T237).
+- Three tool paths have no live lane result: the Grep tool on Claude Code, and the task brief
+  handed to a subagent on Claude Code and on Codex. Each harness has the tool, but no lane drives
+  it. Guard's check on a task brief exists only on the Oh My Pi path.
+- The conformance kit (GSB-T171) has not run for Claude Code or Codex. The scripted suite sends its
+  commands through Claude Code's installed hooks with a stand-in agent. Neither that suite nor a
+  live lane result is a kit run.
+- Package verdicts are off by default. Packages are decided without a clean-verdict feed
+  ([ADR 0034](adr/0034-package-verdict-feed.md)): a lockfile pin, Guard's own names and a person's
+  approval decide what passes, the public npm registry's own dates name a release held as too new,
+  and the signed supply-chain bundle decides what is refused. A Python artifact with no pin, no matching approved verdict and no first-party name is still
+  held as unknown, and no review names a confirmed publisher. A registry the broker lends a
+  credential to is never read for dates, so an unpinned artifact from it stays held as unknown even
+  where the same artifact from the public npm registry would be named as too new or old enough.
 - A held package install becomes a review bound to the exact bytes the registry served. Always
-  allow covers those bytes only. The review does not yet show the publisher or whether the
-  package runs install scripts (GSB-T182).
+  allow covers those bytes only. The review says whether the package runs install scripts, and
+  shows the publisher only as the author the package names for itself.
+
+- Built-in tools and the network (GSR slices R5 and R6): the resident hook lane journals a
+  harness's own allowed file writes, reviews of instruction, hook and attribute file edits show a
+  bounded preview, and the registry twins, measured package, git and MCP reviews and the host UI
+  tool decision are recorded in
+  [network, packages and tools](network-packages-tools-decisions.md). A locally configured stdio
+  MCP server that qualifies for the box is refused until launch identity and call-bound overlay settlement are verified; no unboxed fallback.
+  Existing guarded relay launches outside that eligibility set remain unchanged. Not built: journaling for a call the daemon path answers, and live lane
+  evidence. Harnesses without a profile stay capped, as [harness profiles](harness-profiles.md)
+  states.
 
 ## Testing
 

@@ -7,6 +7,8 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+#[path = "hook_watch_posture_codex_tests.rs"]
+mod codex_tests;
 #[path = "hook_watch_posture_resident_confirmation_tests.rs"]
 mod resident_confirmation;
 #[path = "hook_watch_posture_vault_tests.rs"]
@@ -131,6 +133,44 @@ fn write_posture_state(
     if let Some(bytes) = sidecar {
         private_file(&state.join(SIDECAR_FILE_NAME), bytes);
     }
+}
+
+#[test]
+fn legacy_publication_retires_posture_changes_before_the_write() {
+    let home = test_root("plan-posture-retirement");
+    let snapshot = snapshot_in_mode(&home, OBSERVE_MODE);
+    let sidecar = sidecar(snapshot.generation, &snapshot.policy_digest, &[]);
+    let sidecar_bytes = sidecar_json(&sidecar);
+    let state_base = home.join(STATE_DIRECTORY);
+    write_posture_state(&home, &snapshot, &KEY, Some(&sidecar_bytes));
+
+    let mut request = json!({
+        "guard_home": home,
+        "postures": {
+            "harness_postures": {},
+            "harness_watch_ends_at_us": {},
+            "watch_ends_at_us": sidecar.watch_ends_at_us,
+        },
+    });
+    let plan = |request: &Value| plan_posture_retirement(&serde_json::to_vec(request).unwrap());
+    assert_eq!(
+        plan(&request).unwrap(),
+        json!({"retire_after_generation": null})
+    );
+    request["postures"]["watch_ends_at_us"] = json!(1);
+    assert_eq!(
+        plan(&request).unwrap(),
+        json!({"retire_after_generation": snapshot.generation})
+    );
+    assert_eq!(
+        fs::read(state_base.join(SIDECAR_FILE_NAME)).unwrap(),
+        sidecar_bytes
+    );
+    request["guard_home"] = json!("relative-guard-home");
+    assert_eq!(
+        plan(&request).unwrap_err(),
+        "native_policy_snapshot_posture_home_invalid"
+    );
 }
 
 #[test]

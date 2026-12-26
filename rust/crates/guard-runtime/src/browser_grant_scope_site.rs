@@ -56,7 +56,31 @@ pub(super) fn site_selectors_for(
             }
         }
     }
+    let saved_elsewhere = agent_site_grants(ctx, subject, &selectors)?;
+    selectors.extend(saved_elsewhere);
+    crate::browser_own_gate::gates_first(&mut selectors);
     Ok(selectors)
+}
+
+/// The grants for the same site the user gave this agent on another route
+/// (`browser_agent_site_grants.rs`). Like the hook's, they are tried only while the call's own
+/// driver has not changed a tool, so a changed driver is still reviewed.
+fn agent_site_grants(
+    ctx: &Ctx,
+    subject: &McpToolPolicySubjectV1,
+    selectors: &[String],
+) -> Flow<Vec<String>> {
+    let Some(need) = crate::browser_agent_site_grants::need(&subject.harness, selectors) else {
+        return Ok(Vec::new());
+    };
+    match ctx.ask(need)?.get("selectors").and_then(Value::as_array) {
+        Some(found) => Ok(found
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()),
+        None => Err(Stop::Fail(ERR_OBSERVATION)),
+    }
 }
 
 /// The harness session a site selector is scoped to: the relay's own noise
@@ -111,33 +135,45 @@ pub(crate) fn hook_approved_call(
     let Some(relay) = subject.noise_session.as_deref() else {
         return Ok(false);
     };
-    let Some(filed) = intent.and_then(filed_intent) else {
-        return Ok(false);
-    };
-    let Some(hooked) =
-        crate::hook_direct::saved_decision::review_request::browser::as_hook_filed_from(
-            &filed,
-            &subject.harness,
-            &subject.artifact,
-        )
-    else {
-        return Ok(false);
-    };
-    let text = |key| hooked.get(key).and_then(Value::as_str);
-    let (Some(server), Some(tool)) = (text("mcp_server_identity_hash"), text("mcp_tool_name"))
-    else {
-        return Ok(false);
-    };
-    let arguments = arguments_map(&subject.arguments);
-    let Some(call) = handoff::call_digest(&subject.harness, server, tool, &arguments) else {
+    let Some((server, call)) = hook_call(subject, intent) else {
         return Ok(false);
     };
     match ctx
-        .ask(crate::relay_approved_call::need(&call, relay, server))?
+        .ask(crate::relay_approved_call::need(&call, relay, &server))?
         .get("approved")
     {
         Some(Value::Bool(approved)) => Ok(*approved),
         _ => Err(Stop::Fail(ERR_OBSERVATION)),
+    }
+}
+
+/// The hook's server identity for a browser call and the digest it records the exact call under.
+fn hook_call(
+    subject: &McpToolPolicySubjectV1,
+    intent: Option<&BrowserAutomationIntentV1>,
+) -> Option<(String, String)> {
+    let hooked = crate::hook_direct::saved_decision::review_request::browser::as_hook_filed_from(
+        &intent.and_then(filed_intent)?,
+        &subject.harness,
+        &subject.artifact,
+    )?;
+    let text = |key| hooked.get(key).and_then(Value::as_str);
+    let server = text("mcp_server_identity_hash")?;
+    let arguments = arguments_map(&subject.arguments);
+    let tool = text("mcp_tool_name")?;
+    let call = handoff::call_digest(&subject.harness, server, tool, &arguments)?;
+    Some((server.to_owned(), call))
+}
+
+/// Pairs this relay with the harness session whose hook recorded the browser call it just allowed
+/// (`relay_session_handoff::pair_allowed`). Any other call pairs nothing.
+pub(crate) fn pair_allowed(guard_home: &std::path::Path, subject: &McpToolPolicySubjectV1) {
+    let Some(relay) = subject.noise_session.as_deref() else {
+        return;
+    };
+    let intent = crate::mcp_tool_policy_grants::browser_intent(subject);
+    if let Some((server, call)) = hook_call(subject, intent.ok().flatten().as_ref()) {
+        handoff::pair_allowed(guard_home, &call, relay, &server);
     }
 }
 

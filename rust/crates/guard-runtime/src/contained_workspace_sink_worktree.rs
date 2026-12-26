@@ -75,7 +75,7 @@ pub(super) fn run(
     // every failure names the rest to retry on its own.
     let rest = wrapper::with_text(payload, &parts.entered);
     ask(&rest)
-        .ok_or_else(Failure::unauthorized)
+        .ok_or_else(|| Failure::unauthorized_at("worktree_chain_authorize"))
         .and_then(|answer| {
             if split::proven(&answer) {
                 split::run_on_host(

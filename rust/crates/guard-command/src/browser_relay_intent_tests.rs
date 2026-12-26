@@ -125,6 +125,27 @@ fn relayed_risk_facts_name_the_destination_and_a_shared_profile() {
     assert!(cookies.sensitive_surface);
 }
 
+#[test]
+fn a_page_load_that_sends_a_form_is_an_interaction_with_its_destination() {
+    let load = |params: Value| relayed(json!({"method": "Page.navigate", "params": params}), None);
+    let url = "https://shop.example.test/order";
+    let form = load(json!({"url": url, "method": "POST"})).unwrap();
+    assert_eq!(form.intent, BrowserIntentV1::Interact);
+    assert_eq!(
+        form.target_origin.as_deref(),
+        Some("https://shop.example.test")
+    );
+    assert!(form.sensitive_surface_flags.is_empty());
+    let read = load(json!({"url": url, "method": "GET"})).unwrap();
+    assert_eq!(read.intent, BrowserIntentV1::Navigation);
+    // With no address the form method changes nothing: it stays the unreadable navigation it was.
+    let blind = load(json!({"method": "POST"})).unwrap();
+    let bare = load(json!({})).unwrap();
+    assert_eq!(blind.intent, bare.intent);
+    assert_ne!(blind.intent, BrowserIntentV1::Interact);
+    assert_eq!(blind.sensitive_surface_flags, bare.sensitive_surface_flags);
+}
+
 /// A relayed navigation's address sits inside `params`, so the special-address and script checks
 /// read the parsed destination as well as top-level arguments.
 #[test]
@@ -158,4 +179,28 @@ fn a_relayed_special_address_adds_its_categories() {
             .any(|name| name == crate::browser_address::SPECIAL_ADDRESS_CATEGORY),
         "{categories:?}"
     );
+}
+
+#[test]
+fn a_relayed_command_says_which_secret_it_moves() {
+    let secret = Some(guard_contracts::BrowserSecretKindV1::SignInDetails);
+    let signed_in = format!("https://{}:{}@shop.example.test/", "sam", "word");
+    for (arguments, kind) in [
+        (
+            json!({"method": "Fetch.continueWithAuth", "params": {}}),
+            secret,
+        ),
+        (
+            json!({"method": "Page.navigate", "params": {"url": signed_in}}),
+            secret,
+        ),
+        (
+            json!({"method": "Page.navigate", "params": {"url": "https://shop.example.test/"}}),
+            None,
+        ),
+    ] {
+        assert_eq!(relayed(arguments.clone(), None).unwrap().secret_kind, kind);
+        let facts = browser_risk_facts(&artifact(RELAY_SERVER_NAME, RELAY_TOOL, None), &arguments);
+        assert_eq!(facts.unwrap().secret_kind, kind);
+    }
 }

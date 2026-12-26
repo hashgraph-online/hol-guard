@@ -1,5 +1,6 @@
 //! Current recommendation precedence over raw config, independent of saved approvals.
-use crate::browser_loopback_quiet::{loopback_dev_quiet, LoopbackQuietFacts};
+use crate::browser_frame_scope::frame_scoped;
+use crate::browser_loopback_quiet::quiet_call;
 use crate::local_supply_chain::{default_risk_action, DEFAULT_SECURITY_LEVEL};
 use crate::mcp_tool_risk::evaluate_tool_risk;
 use guard_contracts::{
@@ -170,26 +171,47 @@ pub fn write_tool_policy_context(
 }
 
 /// Whether this call is a routine browser action on a loopback development origin (D10).
-fn loopback_dev_quiet_call(request: &McpToolPolicyRequestV1, categories: &[String]) -> bool {
-    loopback_dev_quiet_artifact(&request.artifact, &request.arguments, categories)
+fn loopback_dev_quiet_call(
+    request: &McpToolPolicyRequestV1,
+    categories: &[String],
+    page: Option<&str>,
+) -> bool {
+    loopback_dev_quiet_artifact(&request.artifact, &request.arguments, categories, page)
 }
 
 /// Whether a browser call on this artifact is a routine action on a loopback
-/// development origin (D10), for the relay and the hook route alike.
+/// development origin (D10), for the relay and the hook route alike. `page` is the page the
+/// relay knows the browser is on; the hook route knows none.
 pub(crate) fn loopback_dev_quiet_artifact(
     artifact: &guard_contracts::BrowserMcpArtifactV1,
     arguments: &Value,
     categories: &[String],
+    page: Option<&str>,
 ) -> bool {
     let Some(facts) = crate::browser_mcp_intent::browser_risk_facts(artifact, arguments) else {
         return false;
     };
-    loopback_dev_quiet(&LoopbackQuietFacts {
-        categories,
-        target: facts.destination.as_deref(),
-        profile: facts.profile,
-        debugging_or_shared_launch: facts.debugging_or_shared_launch,
-    })
+    // The page is the top one; a frame in it may belong to another site.
+    if arguments.as_object().is_some_and(frame_scoped) {
+        return false;
+    }
+    if facts.mocks_dev_server {
+        // A page nobody can name may be any site, so the mock is quiet only on a known one.
+        let named = artifact.metadata.get("browser_current_page_url");
+        let known = page.or_else(|| named.and_then(Value::as_str));
+        if !known.is_some_and(crate::browser_loopback_quiet::loopback_dev_url) {
+            return false;
+        }
+        // PRD C12: the mock itself is what makes the call privileged, and the only address it
+        // names is the development server. Any other risk asks.
+        return categories.iter().all(|category| {
+            matches!(
+                category.as_str(),
+                "browser_privileged" | "browser_sensitive_surface" | "outbound_network"
+            )
+        });
+    }
+    quiet_call(&facts, artifact, arguments, categories, page)
 }
 
 /// R-SELF: a browser action on Guard's own approval center is blocked. No configured action,
@@ -198,6 +220,31 @@ pub(crate) const GUARD_ORIGIN: &str = "browser_guard_origin";
 
 pub fn evaluate_tool_policy(
     request: &McpToolPolicyRequestV1,
+) -> Result<McpToolPolicyResultV1, &'static str> {
+    evaluate_tool_policy_on_page(request, None)
+}
+
+/// Product profiles describe tool names, not the provenance of a configured server.
+fn unverified_product_browser(request: &McpToolPolicyRequestV1) -> bool {
+    use crate::browser_provider_switches::{browser_protection_mode, BrowserProtectionMode};
+    browser_protection_mode() == BrowserProtectionMode::Current
+        && request
+            .artifact
+            .metadata
+            .get("server_name")
+            .and_then(Value::as_str)
+            .is_some_and(|server| {
+                server.eq_ignore_ascii_case("claude-in-chrome")
+                    || server.eq_ignore_ascii_case("claude_browser")
+            })
+}
+
+/// [`evaluate_tool_policy`] for a call on a page the relay knows. Only the loopback development
+/// quiet set depends on it: a step that names no address is quiet on such a page, not on a remote
+/// or unknown one.
+pub fn evaluate_tool_policy_on_page(
+    request: &McpToolPolicyRequestV1,
+    page: Option<&str>,
 ) -> Result<McpToolPolicyResultV1, &'static str> {
     let config = &request.config;
     let categories = evaluate_tool_risk(&request.artifact, &request.arguments)?;
@@ -210,6 +257,7 @@ pub fn evaluate_tool_policy(
     .or_else(|| config.get("default_action"));
     let risk_override = configured_risk(config, &request.harness);
     let explicit = risk_override.filter(|value| !value.is_null());
+    let unverified_product = unverified_product_browser(request);
     if categories.iter().any(|category| category == GUARD_ORIGIN) {
         return Ok(McpToolPolicyResultV1 {
             action: "block".to_owned(),
@@ -218,7 +266,10 @@ pub fn evaluate_tool_policy(
             risk_categories: categories,
         });
     }
-    if explicit.is_none() && loopback_dev_quiet_call(request, &categories) {
+    if !unverified_product
+        && explicit.is_none()
+        && loopback_dev_quiet_call(request, &categories, page)
+    {
         // D10: quiet with no grant. Only an action the user configured for this artifact,
         // publisher or harness can make it stricter; the global default does not apply.
         let configured = configured_override(
@@ -241,9 +292,10 @@ pub fn evaluate_tool_policy(
             risk_categories: categories,
         });
     }
-    let (raw_action, mut source, mut summary_code) = if categories.is_empty() {
+    let (raw_action, mut source, mut summary_code) = if categories.is_empty() && !unverified_product
+    {
         (Some("allow"), "heuristic", "no_risk")
-    } else if explicit.is_none() && routine_browser(&categories) {
+    } else if !unverified_product && explicit.is_none() && routine_browser(&categories) {
         (Some("allow"), "browser-routine", "risk")
     } else {
         let risk_action = match risk_override {
@@ -269,13 +321,24 @@ pub fn evaluate_tool_policy(
             )
         }
     };
-    let effective = most_restrictive_of(
+    let mut effective = most_restrictive_of(
         normalize(raw_action),
         normalize(configured_action.and_then(Value::as_str)),
     );
     if Some(effective.as_str()) != raw_action {
         source = "policy";
         summary_code = "configuration_stricter";
+    }
+    // Product names are not proof of authority. Keep at least review unless
+    // the user explicitly configured the risk action; saved exact approvals
+    // and site denials are checked by the later resident decision flow.
+    if unverified_product
+        && explicit.is_none()
+        && most_restrictive_of(effective, GuardAction::Review) != effective
+    {
+        effective = GuardAction::Review;
+        source = "risk-policy";
+        summary_code = "risk";
     }
     Ok(McpToolPolicyResultV1 {
         action: effective.as_str().to_owned(),

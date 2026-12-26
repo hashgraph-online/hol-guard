@@ -14,7 +14,7 @@ fn digest(seed: char) -> String {
     seed.to_string().repeat(64)
 }
 
-fn filed(tool: &str) -> Value {
+pub(super) fn filed(tool: &str) -> Value {
     json!({
         "version": 1,
         "intent": "browser.interact",
@@ -34,7 +34,7 @@ fn element_arguments() -> Map<String, Value> {
         .expect("object")
 }
 
-fn hash_in(home: &Path, tool: &str) -> Option<String> {
+pub(super) fn hash_in(home: &Path, tool: &str) -> Option<String> {
     driver_identity_hash(home, &filed(tool))
 }
 
@@ -147,11 +147,15 @@ fn an_own_profile_call_also_tries_its_durable_verb_selector() {
     assert!(selectors[0].contains(":session:"));
     assert!(selectors[1].ends_with(":category:browser_interaction:verb:click:profile:isolated"));
     assert!(selectors[2].ends_with(":category:browser_interaction"));
+    // In the user's own browser the durable selector counts only behind the gate, and in a profile
+    // Guard cannot name there is none (`browser_own_gate_tests.rs`).
     scoped["profile_mode"] = json!("shared");
     let selectors = site_grant_selectors(&scoped, &ROUTINE);
-    assert!(selectors
-        .iter()
-        .all(|selector| !selector.contains(":verb:")));
+    let durable = |selector: &String| selector.contains(":verb:");
+    let gated = |selector: &&String| crate::browser_own_gate::needs_gate(selector);
+    assert_eq!(selectors.iter().filter(gated).count(), 1);
+    scoped["profile_mode"] = json!("unknown");
+    assert!(!site_grant_selectors(&scoped, &ROUTINE).iter().any(durable));
     let unknown = scoped_intent(
         &filed("example_unlisted_tool"),
         Some(&digest('a')),
@@ -367,13 +371,18 @@ fn selectors_in_session(
 /// Answers each driver scope need from the store under `home`; the selectors tried.
 pub(super) fn settled(session: Option<&str>, home: Option<&Path>) -> Vec<String> {
     let mut observed = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..6 {
         match selectors_in_session(&observed, session) {
             Ok(selectors) => return selectors,
             Err(Stop::Need(need)) => {
                 let relay = crate::relay_session_handoff::is_need(&need);
                 let result = relay.then(|| crate::relay_session_handoff::answer(home, &need));
-                let result = result.unwrap_or_else(|| answer(None, home, &need)).unwrap();
+                let result = result
+                    .unwrap_or_else(|| {
+                        crate::browser_agent_site_grants::answer(None, home, &need)
+                            .or_else(|| answer(None, home, &need))
+                    })
+                    .unwrap();
                 observed.push(McpToolPolicyObservationV1 { need, result });
             }
             Err(_) => panic!("expected selectors or a scope need"),
@@ -466,45 +475,4 @@ fn first_party_profile_digests_are_distinct_digests() {
     assert!(is_digest(&playwright) && is_digest(&puppeteer));
     assert_ne!(playwright, puppeteer);
     assert_eq!(first_party_profile_digest("browser.example-unlisted"), None);
-}
-
-#[test]
-fn a_decision_snapshot_reads_the_ledger_without_recording_the_call() {
-    let home = tempfile::tempdir().expect("home");
-    let asked = need("initial", filed("browser_click").as_object().unwrap()).unwrap();
-    let snapshot = open(home.path()).expect("store");
-    ensure_browser_session_schema(&snapshot).expect("schema");
-    // An unrecorded tool is not covered, and reading it records nothing.
-    assert_eq!(
-        answer(Some(&snapshot), None, &asked),
-        Some(json!({"driver_identity_hash": null}))
-    );
-    assert_eq!(
-        answer(Some(&snapshot), None, &asked),
-        Some(json!({"driver_identity_hash": null}))
-    );
-    let filed_hash = hash_in(home.path(), "browser_click").expect("filed");
-    assert_eq!(
-        answer(Some(&snapshot), None, &asked),
-        Some(json!({ "driver_identity_hash": filed_hash }))
-    );
-    let mut intent = filed("browser_click");
-    intent["driver_identity_hash"] = json!(filed_hash);
-    assert!(is_current_driver(&snapshot, &intent));
-    let mut changed = filed("browser_click");
-    changed["mcp_schema_hash"] = json!("schema-text-changed");
-    assert!(driver_identity_hash(home.path(), &changed).is_some());
-    assert!(!is_current_driver(&snapshot, &intent));
-}
-
-#[test]
-fn a_store_without_the_ledger_answers_no_identity() {
-    let home = tempfile::tempdir().expect("home");
-    let asked = need("initial", filed("browser_click").as_object().unwrap()).unwrap();
-    let bare = open(home.path()).expect("store");
-    assert_eq!(
-        answer(Some(&bare), None, &asked),
-        Some(json!({"driver_identity_hash": null}))
-    );
-    assert!(!is_current_driver(&bare, &filed("browser_click")));
 }

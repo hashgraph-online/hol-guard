@@ -2,9 +2,9 @@
 
 import pytest
 
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact
 from codex_plugin_scanner.guard.runtime.extension_control_contract import ControlLayerKind, ControlState
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 
 from . import mcp_policy_catalog_fixture
 from .local_cli_native_fixture import native_local_cli_grant_resident  # noqa: F401

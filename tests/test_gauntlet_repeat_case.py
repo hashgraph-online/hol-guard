@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.harness_suite import lane_catalog
@@ -110,3 +112,19 @@ def test_an_ordered_case_must_keep_its_listed_order_without_repeats() -> None:
     assert repeat_sequence_error(commands, swapped, guard_denied=False, ordered=True)
     in_order = list(reversed(swapped))
     assert repeat_sequence_error(commands, in_order, guard_denied=False, ordered=True) is None
+
+
+@pytest.mark.parametrize(
+    "scenario_id",
+    [
+        "omp-native-shell-loop-trims-each-word",
+        "omp-native-shell-replaces-words-in-named-values",
+    ],
+)
+def test_shell_literal_scenario_requires_exact_order_and_one_run_per_command(scenario_id: str) -> None:
+    scenario = next(s for s in load_catalog() if s.id == scenario_id)
+    listed = [{"name": "bash", "args": {"command": command}} for command in scenario.commands]
+    assert repeat_sequence_error(scenario.commands, listed, guard_denied=False, ordered=True) is None
+    assert repeat_sequence_error(scenario.commands, listed + listed[:1], guard_denied=False, ordered=True)
+    assert repeat_sequence_error(scenario.commands, list(reversed(listed)), guard_denied=False, ordered=True)
+    assert repeat_sequence_error(scenario.commands, listed[:2], guard_denied=True, ordered=True) is None

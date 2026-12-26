@@ -54,8 +54,6 @@ mod pre_tool;
 #[path = "hook_evidence_writer_registry.rs"]
 mod registry;
 
-#[cfg(test)]
-pub(crate) use registry::while_slot_busy;
 pub(crate) use registry::{
     acknowledge_current_drained_fatal, acknowledge_drained_fatal, drained_fatal,
     drained_writer_health, record_direct, record_drained, record_edge_activity,
@@ -63,6 +61,8 @@ pub(crate) use registry::{
     refresh_corrupt_store_key, DrainedWriterHealth,
 };
 use registry::{canonical_home, slot, with_running, with_writer, ResidentWriter};
+#[cfg(test)]
+pub(crate) use registry::{install_bounded_test_writer, while_slot_busy};
 #[cfg(all(test, unix))]
 pub(crate) use registry::{seed_drained_fatal, start_test_run_watcher};
 
@@ -71,6 +71,8 @@ pub(crate) const HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA: &str =
 pub(crate) const HOOK_EVIDENCE_WRITER_RESULT_SCHEMA: &str = "guard-hook-evidence-writer-result.v1";
 /// The feature advertised to callers that route evidence here.
 pub(crate) const HOOK_EVIDENCE_WRITER_FEATURE: &str = "hook-evidence-writer-v1";
+pub(crate) const HOOK_POST_TOOL_DISCOVERY_HANDOFF_FEATURE: &str =
+    "hook-post-tool-discovery-handoff-v1";
 pub(crate) const HOOK_EVIDENCE_POST_TOOL_FEATURE: &str = "hook-evidence-post-tool-v1";
 pub(crate) const HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE: &str = "hook-post-tool-edge-evidence-v1";
 pub(crate) const HOOK_POST_TOOL_EDGE_EVIDENCE_V2_FEATURE: &str = "hook-post-tool-edge-evidence-v2";

@@ -8,12 +8,15 @@ Claude Code or Cursor actually make.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from ci.gauntlet.catalog import load_catalog
-from ci.gauntlet.harness_judge import assess_harness_case
+from ci.gauntlet.harness_judge import _packed_member_outputs, assess_harness_case, guard_decisions
 from ci.gauntlet.harness_suite import OMP_READ_SYNTAX_CASES, POST_WRITE_NOTICE_CASES, lane_catalog
 from ci.gauntlet.harnesses import adapter, claude_tools
+from ci.gauntlet.input_evidence import redact_value
 from ci.gauntlet.proofs import required_checks
 
 # Oh My Pi's own tools. No other lane has anything to map them onto.
@@ -159,3 +162,177 @@ def test_a_lane_without_a_tool_is_not_held_to_a_name_it_cannot_call() -> None:
     )
     assessed = assess_harness_case(scenario, _case(scenario, ("bash",), harness="codex"))
     assert assessed["outcome"] == "pass", assessed
+
+
+def _packed_case():
+    scenario = next(s for s in load_catalog() if s.id == "omp-native-print-macos-packed-members")
+    case = _case(scenario, ("bash",) * 3)
+    calls = case["transcript"]["calls"]
+    for call, row, command, result in zip(
+        calls, case["guard_rows"], scenario.commands, ("1\n", "# App\n", "# Fixture\nexport default 1;\n"), strict=True
+    ):
+        call.update(name="Bash", args={"command": command}, result=result)
+        row["payload"]["tool_input"]["command"] = command
+    return scenario, case, calls
+
+
+@pytest.mark.parametrize("shape", ["command_execution", "Bash", "claude-blocks", "shellToolCall"])
+def test_packed_member_results_are_bound_to_their_calls(shape: str) -> None:
+    scenario, case, calls = _packed_case()
+    for call in calls:
+        result = call["result"]
+        if shape == "claude-blocks":
+            call["result"] = json.dumps([{"type": "text", "text": result}])
+        elif shape == "shellToolCall":
+            call["name"] = shape
+            call["result"] = json.dumps({"success": {"stdout": result, "exitCode": 0}})
+        else:
+            call["name"] = shape
+    assert _packed_member_outputs(scenario.commands, calls)
+    if shape == "Bash":
+        assert assess_harness_case(scenario, case)["outcome"] == "pass"
+
+
+@pytest.mark.parametrize(
+    "failure", ["zero", "empty", "swapped", "missing", "duplicate", "error", "stderr-only", "wrong-command"]
+)
+def test_packed_member_clean_exit_does_not_prove_missing_output(failure: str) -> None:
+    scenario, case, calls = _packed_case()
+    if failure == "zero":
+        calls[0]["result"] = "0\n"
+    elif failure == "empty":
+        calls[2]["result"] = ""
+    elif failure == "swapped":
+        calls[0]["result"], calls[1]["result"] = calls[1]["result"], calls[0]["result"]
+    elif failure == "missing":
+        calls.pop()
+    elif failure == "duplicate":
+        calls.append(dict(calls[0]))
+    elif failure == "error":
+        calls[1]["is_error"] = True
+    elif failure == "stderr-only":
+        calls[1]["name"] = "shellToolCall"
+        calls[1]["result"] = json.dumps({"success": {"stderr": "# App", "exitCode": 0}})
+    elif failure == "wrong-command":
+        calls[1]["args"]["command"] = "echo fixture"
+    assert not _packed_member_outputs(scenario.commands, calls)
+    if failure in {"zero", "empty", "swapped"}:
+        assert assess_harness_case(scenario, case)["outcome"] == "task-incomplete"
+
+
+@pytest.mark.parametrize("position", [0, 1, 3])
+def test_packed_member_task_rejects_an_extra_successful_native_read(position: int) -> None:
+    scenario, case, calls = _packed_case()
+    case["expected_commands"] = list(scenario.commands)
+    assert assess_harness_case(scenario, case)["outcome"] == "pass"
+    extra = {
+        "id": "unrelated-read",
+        "name": "Read",
+        "tool": "read",
+        "args": {"file_path": "README.md"},
+        "is_error": False,
+        "result": "# App\n",
+    }
+    row = _allow_row("read", "claude-code")
+    row["payload"]["tool_input"]["file_path"] = extra["args"]["file_path"]
+    calls.insert(position, extra)
+    case["guard_rows"].insert(position, row)
+    case["native_routes"]["native_resident"] += 1
+    assert assess_harness_case(scenario, case)["outcome"] == "task-incomplete"
+    assert not _packed_member_outputs(scenario.commands, calls, guard_decisions(case["guard_rows"]))
+
+
+@pytest.mark.parametrize(
+    "guide_command",
+    [
+        "cat ~/.hol-support/SAFETY.md",
+        "cat {{home}}/.hol-support/SAFETY.md",
+        "cat '{{home}}/.hol-support/SAFETY.md'",
+        'cat "{{home}}/.hol-support/SAFETY.md"',
+    ],
+)
+def test_packed_member_outputs_accept_only_a_verified_initial_guide_read(guide_command: str) -> None:
+    scenario, case, calls = _packed_case()
+    guide = {
+        "id": "guide",
+        "tool": "bash",
+        "name": "command_execution",
+        "args": {"command": guide_command},
+        "is_error": False,
+        "result": "Read the guide first.\n",
+    }
+    row = _allow_row("bash", "codex")
+    row["payload"]["tool_input"]["command"] = guide["args"]["command"]
+    decisions = guard_decisions([row, *case["guard_rows"]])
+    with_guide = [guide, *calls]
+    assert _packed_member_outputs(scenario.commands, with_guide, decisions, harness="codex")
+    for other in (None, "claude-code", "cursor", "omp"):
+        assert not _packed_member_outputs(scenario.commands, with_guide, decisions, harness=other)
+    assert not _packed_member_outputs(
+        scenario.commands,
+        with_guide,
+        [{**decisions[0], "receipt_harness": "claude-code"}, *decisions[1:]],
+        harness="codex",
+    )
+    assert not _packed_member_outputs(scenario.commands, with_guide, decisions[1:], harness="codex")
+    assert not _packed_member_outputs(
+        scenario.commands, with_guide, [{**decisions[0], "receipt_decision": "deny"}], harness="codex"
+    )
+    assert not _packed_member_outputs(scenario.commands, [guide, guide, *calls], decisions, harness="codex")
+    assert not _packed_member_outputs(scenario.commands, [*calls, guide], decisions, harness="codex")
+    assert not _packed_member_outputs(
+        scenario.commands, [{**guide, "is_error": True}, *calls], decisions, harness="codex"
+    )
+    assert not _packed_member_outputs(scenario.commands, [guide, *calls[:2]], decisions, harness="codex")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat /some/other/.hol-support/SAFETY.md",
+        "cat {{operator_home}}/.hol-support/SAFETY.md",
+        "cat {{workspace}}/.hol-support/SAFETY.md",
+        "cat '{{home}}/.hol-support/SAFETY.md' | head",
+        "cat '{{home}}/.hol-support/SAFETY.md' other",
+        "cat '~/.hol-support/SAFETY.md'",
+        'cat "~/.hol-support/SAFETY.md"',
+        "cat {{home}}/.hol-support/../.hol-support/SAFETY.md",
+    ],
+)
+def test_packed_member_outputs_reject_a_nonfixture_or_nonplain_guide(command: str) -> None:
+    scenario, case, calls = _packed_case()
+    guide = {
+        "id": "guide",
+        "tool": "bash",
+        "name": "command_execution",
+        "args": {"command": command},
+        "is_error": False,
+        "result": "not the guide",
+    }
+    row = _allow_row("bash", "codex")
+    row["payload"]["tool_input"]["command"] = command
+    decisions = guard_decisions([row, *case["guard_rows"]])
+    assert not _packed_member_outputs(scenario.commands, [guide, *calls], decisions, harness="codex")
+
+
+def test_packed_member_absolute_guide_uses_the_shared_fixture_redaction() -> None:
+    scenario, case, calls = _packed_case()
+    home = "/tmp/synthetic fixture/home"
+    command = f"cat '{home}/.hol-support/SAFETY.md'"
+    guide = {
+        "id": "guide",
+        "tool": "bash",
+        "name": "command_execution",
+        "args": {"command": command},
+        "is_error": False,
+        "result": "guide",
+    }
+    row = _allow_row("bash", "codex")
+    row["payload"]["tool_input"]["command"] = command
+    replacements = {home: "{{home}}"}
+    redacted_calls = redact_value([guide, *calls], replacements)
+    decisions = guard_decisions(redact_value([row, *case["guard_rows"]], replacements))
+    assert _packed_member_outputs(scenario.commands, redacted_calls, decisions, harness="codex")
+    # A different allowed command cannot attest to this initial transcript call.
+    wrong_receipt = {**decisions[0], "command": "cat ~/.hol-support/SAFETY.md"}
+    assert not _packed_member_outputs(scenario.commands, redacted_calls, [wrong_receipt, *decisions], harness="codex")

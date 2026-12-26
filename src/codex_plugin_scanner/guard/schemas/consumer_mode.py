@@ -9,7 +9,8 @@ from __future__ import annotations
 from dataclasses import asdict
 from pathlib import Path
 
-from ...models import ScanOptions, ScanResult
+from ...checks.deepseek_harness import DSH_VALIDATION_UNAVAILABLE, dsh_validation_unavailable
+from ...models import RequiredScanEvidenceUnavailableError, ScanOptions, ScanResult
 from ...scanner import scan_plugin
 from ..native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 
@@ -81,6 +82,11 @@ def _contract_for_scan(
     *,
     scanned_root: str | None = None,
 ) -> dict[str, object]:
+    # The native projection receives scores and findings, not check
+    # completion. Missing a required verdict is not a completed scan with
+    # no findings. This also gates measured releases before snapshot binding.
+    if dsh_validation_unavailable(scan_result):
+        raise RequiredScanEvidenceUnavailableError(DSH_VALIDATION_UNAVAILABLE)
     scan = _scan_args(scan_result, options)
     if scanned_root:
         scan = {key: _display_paths(value, scanned_root, str(target)) for key, value in scan.items()}

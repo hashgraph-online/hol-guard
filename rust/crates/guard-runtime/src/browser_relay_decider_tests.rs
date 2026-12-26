@@ -23,7 +23,7 @@ pub(super) struct Scripted {
 }
 
 impl Scripted {
-    fn new(verdicts: &[&'static str]) -> Self {
+    pub(super) fn new(verdicts: &[&'static str]) -> Self {
         Self {
             verdicts: verdicts.iter().copied().collect(),
             ..Self::default()
@@ -113,6 +113,8 @@ pub(super) fn facts(method: &str, site: Option<&str>, destination: Option<&str>)
         params_digest: "ab".repeat(32),
         page_site: site.map(str::to_owned),
         input_release: false,
+        error_page: false,
+        moving: None,
     }
 }
 

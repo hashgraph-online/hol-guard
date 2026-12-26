@@ -1,110 +1,21 @@
 {
   "schema": "hol-guard.hook-fail-closed-envelopes.v1",
-  "offline_availability": {
-    "schema": "hol-guard.hook-offline-availability.v1",
-    "worker_aliases": {
-      "posttool": "PostToolUse",
-      "posttooluse": "PostToolUse",
-      "posttoolcall": "PostToolUse",
-      "aftershellexecution": "PostToolUse",
-      "afterreadfile": "PostToolUse",
-      "afterwritefile": "PostToolUse",
-      "aftermcpexecution": "PostToolUse",
-      "permissionrequest": "PermissionRequest",
-      "permissionrequestv2": "PermissionRequest"
-    },
-    "default_event": "PreToolUse",
-    "wire_aliases": {
-      "prompt": "UserPromptSubmit",
-      "userpromptsubmit": "UserPromptSubmit",
-      "userpromptsubmitted": "UserPromptSubmit"
-    },
-    "passive": [
-      "sessionstart",
-      "sessionend",
-      "subagentstart",
-      "subagentstop",
-      "subagentend",
-      "stop",
-      "notification",
-      "taskstart",
-      "taskerror",
-      "sessionshutdown",
-      "permissiondenied",
-      "postcompaction",
-      "posttool",
-      "posttooluse",
-      "posttoolcall"
-    ],
-    "passive_prefix": "after",
-    "activity": [
-      "PostToolUse",
-      "PostToolUseFailure"
-    ],
-    "reason": "HOL Guard could not check this action right now. Retry the same action once.",
-    "codes": {
-      "*": "native_hook_event_unavailable",
-      "PreToolUse": "native_pre_tool_unavailable",
-      "PostToolUse": "native_post_tool_unavailable"
-    },
-    "permission": {
-      "PermissionRequest": {
-        "claude-code": {
-          "guard_permission_passthrough": true,
-          "hookSpecificOutput": {
-            "hookEventName": "PermissionRequest"
-          }
-        },
-        "codex": {
-          "hookSpecificOutput": {
-            "hookEventName": "PermissionRequest"
-          }
-        },
-        "copilot": {
-          "hookSpecificOutput": {
-            "hookEventName": "PermissionRequest"
-          }
-        },
-        "devin": {
-          "hookSpecificOutput": {
-            "hookEventName": "PermissionRequest"
-          }
-        },
-        "zcode": {
-          "hookSpecificOutput": {
-            "hookEventName": "PermissionRequest"
-          }
-        },
-        "muse": {
-          "hookSpecificOutput": {
-            "hookEventName": "PermissionRequest"
-          }
-        }
-      },
-      "copilotPermissionRequest": {
-        "copilot": {
-          "hookSpecificOutput": {
-            "hookEventName": "copilotPermissionRequest"
-          }
-        }
-      }
-    },
-    "structured": {
-      "PostToolUse": [
-        "pi",
-        "omp",
-        "pi-agent",
-        "pi-coding-agent",
-        "oh-my-pi"
-      ]
-    },
-    "overlay": {
-      "structured_content_mediation": {
-        "schema": "guard-structured-content-mediation.v1",
-        "action": "withhold",
-        "reason_code": "structured_native_edge_unavailable"
-      }
+  "kept_for_retry": {
+    "reason": "HOL Guard ran out of time on this attempt. Your Allow once is kept unused; retry the same action.",
+    "reason_code": "native_review_approval_kept_for_retry"
+  },
+  "workspace_steps": {
+    "max_wait_ms": 25000,
+    "actions": {
+      "begin": ["register", "nudge"],
+      "wait": ["check", "wait"],
+      "retry": ["check", "nudge", "wait"]
     }
+  },
+  "package_block_reason": "HOL Guard blocked this package install.",
+  "review_queue_failed": {
+    "reason": "HOL Guard could not record this review for approval.",
+    "reason_code": "native_review_queue_failed"
   },
   "cursor_frozen": {
     "observer": ["{}\n", 0],
@@ -121,6 +32,143 @@
     "openclaw": "render_failure",
     "qoder": "render_failure",
     "zcode": "render_failure"
+  },
+  "library_refusals": {
+    "review": {
+      "fail_safe": {
+        "reason": "HOL Guard could not complete local hook review safely.",
+        "reason_code": "daemon_worker_exception"
+      }
+    },
+    "prepare": {
+      "reason": "HOL Guard could not prepare the native policy safely. This is usually temporary. Retry this action.",
+      "reason_code": "native_policy_not_ready"
+    }
+  },
+  "review_pause_delivery": {
+    "replies": {
+      "preferred": ["custom_response", "saved_decision"],
+      "fallback": ["containment", "package_response", "queue"],
+      "inspect": [null, "blocked"],
+      "expired": {"empty": ["custom_response", "expired", "saved_decision"], "reuse": ["pending"]},
+      "terminal": {
+        "empty": ["containment", "custom_response", "expired", "package_response", "queue", "saved_decision"],
+        "reuse": ["allowed", "blocked", "pending"]
+      },
+      "early": ["custom_block", "policy_binding", "exact_command_block"],
+      "receipt": {
+        "actions": ["review", "sandbox-required", "block"],
+        "reject": ["continue", "approval_reuse_status"],
+        "decision": "deny",
+        "specific": {"permissionDecision": "deny", "hookEventName": "PreToolUse"}
+      }
+    },
+    "handoff": {
+      "review": [
+        [[false, false, false], "inspect"],
+        [[false, false, true], "inspect"],
+        [[false, true, false], "inspect"],
+        [[false, true, true], "inspect"],
+        [[true, false, false], "inspect"],
+        [[true, false, true], "settle_in_review"],
+        [[true, true, false], "inspect"],
+        [[true, true, true], "settle_after_check"]
+      ],
+      "selection": [
+        [[false, false, false], {"preview": "inspect", "peek": false, "spend": false, "late": ["pending", "allowed", "blocked"]}],
+        [[false, false, true], {"preview": "expired", "peek": false, "spend": false, "late": ["saved_decision", "custom_response", "pending"]}],
+        [[false, true, false], {"preview": "claimed", "peek": false, "spend": false, "late": ["pending"]}],
+        [[false, true, true], {"preview": "claimed", "peek": false, "spend": false, "late": ["pending"]}],
+        [[true, false, false], {"preview": "terminal", "peek": false, "spend": true, "late": ["pending", "allowed", "blocked"]}],
+        [[true, false, true], {"preview": "expired", "peek": true, "spend": false, "late": ["saved_decision", "custom_response", "pending"]}],
+        [[true, true, false], {"preview": "claimed", "peek": false, "spend": true, "late": ["pending"]}],
+        [[true, true, true], {"preview": "claimed", "peek": false, "spend": true, "late": ["pending"]}]
+      ],
+      "settlement": {"allowed": "deliver", "unchanged": "deliver", "pending": "kept_for_retry"},
+      "pending_retry_ms": 200
+    },
+    "failures": {
+      "binding": {
+        "reason": "HOL Guard could not bind this review to its native policy.",
+        "reason_code": "native_review_policy_binding_invalid"
+      },
+      "completion": {
+        "reason": "HOL Guard could not confirm the native approval completion.",
+        "reason_code": "native_review_reuse_completion_unavailable"
+      }
+    },
+    "steps": {
+      "saved_decision": ["saved"],
+      "custom_response": ["custom"],
+      "reuse": ["reuse"],
+      "containment": ["containment"],
+      "package_response": ["package", "queue"],
+      "queue": ["queue"]
+    },
+    "reuse": {
+      "pending": {"operation": "kept_for_retry"},
+      "allowed": {"operation": "review_reuse", "status": "accepted"},
+      "blocked": {"operation": "review_reuse", "status": "blocked"}
+    },
+    "fields": ["saved_decision", "custom_response", "containment_receipt_only", "package_response"],
+    "rows": [
+      [[false, false, false, false], ["queue", "reuse"]],
+      [[false, false, false, true], ["package_response", "reuse"]],
+      [[false, false, true, false], ["containment", "reuse"]],
+      [[false, false, true, true], ["containment", "reuse"]],
+      [[false, true, false, false], ["custom_response", "custom_response"]],
+      [[false, true, false, true], ["custom_response", "custom_response"]],
+      [[false, true, true, false], ["custom_response", "custom_response"]],
+      [[false, true, true, true], ["custom_response", "custom_response"]],
+      [[true, false, false, false], ["saved_decision", "saved_decision"]],
+      [[true, false, false, true], ["saved_decision", "saved_decision"]],
+      [[true, false, true, false], ["saved_decision", "saved_decision"]],
+      [[true, false, true, true], ["saved_decision", "saved_decision"]],
+      [[true, true, false, false], ["saved_decision", "saved_decision"]],
+      [[true, true, false, true], ["saved_decision", "saved_decision"]],
+      [[true, true, true, false], ["saved_decision", "saved_decision"]],
+      [[true, true, true, true], ["saved_decision", "saved_decision"]]
+    ]
+  },
+  "cli_failure_delivery": {
+    "documents": {
+      "events": {
+        "sessionstart": ["silent", "observe"],
+        "sessionend": ["silent", "observe"],
+        "subagentstart": ["silent", "observe"],
+        "subagentstop": ["silent", "observe"],
+        "subagentend": ["silent", "observe"],
+        "stop": ["silent", "observe"],
+        "notification": ["silent", "observe"],
+        "taskstart": ["silent", "observe"],
+        "taskerror": ["silent", "observe"],
+        "sessionshutdown": ["silent", "observe"],
+        "permissiondenied": ["silent", "observe"],
+        "postcompaction": ["silent", "observe"],
+        "posttool": ["silent", "observe"],
+        "posttooluse": ["silent", "observe"],
+        "posttoolcall": ["silent", "observe"]
+      },
+      "prefixes": {"after": ["silent", "observe"]},
+      "default": ["pause", "pause"]
+    },
+    "bridges": {
+      "block_stderr": ["stderr", "HOL Guard blocked this action."],
+      "block_document": ["document", "HOL Guard blocked this action."],
+      "render_failure": ["document", "HOL Guard could not complete a trusted hook decision. Retry or repair Guard from a terminal."]
+    },
+    "reason_fields": {
+      "pre_tool": "reason",
+      "permission": "reason",
+      "prompt": "prompt_reason",
+      "lifecycle": "reason"
+    },
+    "stderr": {
+      "pre_tool": ["$reason", 2],
+      "permission": ["$reason", 2],
+      "prompt": ["$reason", 2],
+      "lifecycle": ["", 0]
+    }
   },
   "cli_document_pause_status": {
     "*": {"*": 1},
@@ -149,6 +197,60 @@
     "before": "pre_tool"
   },
   "envelopes": {
+    "package_block": {
+      "pi": {
+        "decision": "deny",
+        "reason": "$reason",
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "model_output_action": "block",
+        "notice": "warning"
+      },
+      "omp": {
+        "decision": "deny",
+        "reason": "$reason",
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "model_output_action": "block",
+        "notice": "warning"
+      },
+      "grok": {
+        "decision": "deny",
+        "reason": "$reason",
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "hookSpecificOutput": {
+          "hookEventName": "PreToolUse",
+          "permissionDecision": "deny",
+          "permissionDecisionReason": "$reason"
+        }
+      },
+      "openclaw": {
+        "decision": "deny",
+        "reason": "$reason",
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "hookSpecificOutput": {
+          "hookEventName": "PreToolUse",
+          "permissionDecision": "deny",
+          "permissionDecisionReason": "$reason"
+        }
+      },
+      "*": {
+        "policy_action": "block",
+        "reason_code": "$reason_code",
+        "prompted": false,
+        "hookSpecificOutput": {
+          "hookEventName": "PreToolUse",
+          "permissionDecision": "deny",
+          "permissionDecisionReason": "$reason"
+        }
+      }
+    },
     "pre_tool": {
       "grok": {
         "decision": "deny",

@@ -38,6 +38,31 @@ fn absolute_path_stays_local(path: &str) -> bool {
         || resolved.starts_with("/private/tmp/")
 }
 
+/// Whether a string in `program`, read as the value Python gives it, starts
+/// with a path in the shared temporary directory, which
+/// [`absolute_path_stays_local`] lets a program name. Strings that are joined
+/// are also read as the one they make, and one with no value to read counts.
+pub(in crate::pretool::script_content) fn names_shared_temporary(program: &str) -> bool {
+    let shared = |text: &str| {
+        text.starts_with('/') && !text.starts_with("/dev/") && absolute_path_stays_local(text)
+    };
+    let mut unread = false;
+    let found = super::literals(program, &mut unread);
+    let (mut joined, mut end) = (String::new(), None);
+    unread
+        || found.iter().any(|literal| {
+            let Some(value) = literal.value.as_deref() else {
+                return true;
+            };
+            if !end.is_some_and(|end| super::joins(&program[end..literal.start])) {
+                joined.clear();
+            }
+            end = Some(literal.end);
+            joined.push_str(value);
+            shared(value) || shared(&joined)
+        })
+}
+
 /// Whether a relative path climbs above the directory it starts from once
 /// its `..` components are applied, as `..`, `../x` and `pkg/../..` do.
 fn climbs_out(path: &str) -> bool {
@@ -174,6 +199,26 @@ fn call_before(before: &str) -> Option<(&str, &str)> {
 pub(super) fn path_call_before(before: &str) -> bool {
     call_before(before)
         .is_some_and(|(receiver, name)| PATH_CALLS.contains(&name) && !string_receiver(receiver))
+}
+
+/// Whether the string `value` after `before` is dots that a call takes off the
+/// ends of a named string, as in `name.lstrip('.')`. `str.lstrip('.')` gives
+/// the dots back instead, and `str.strip('/')` the root.
+pub(super) fn stripped_dots(before: &str, value: &str) -> bool {
+    !value.is_empty()
+        && value.bytes().all(|byte| byte == b'.')
+        && call_before(before).is_some_and(|(receiver, name)| {
+            matches!(name, "strip" | "lstrip" | "rstrip")
+                && receiver.strip_suffix('.').is_some_and(|named| {
+                    let start = named
+                        .rfind(|c: char| !(c.is_alphanumeric() || c == '_'))
+                        .map_or(0, |at| at + 1);
+                    !matches!(
+                        &named[start..],
+                        "" | "str" | "bytes" | "bytearray" | "__class__"
+                    )
+                })
+        })
 }
 
 /// Names that look a function up at run time, so any path function could

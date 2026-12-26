@@ -36,6 +36,7 @@ BACKFILLED_CASES = (
     "omp-native-git-stage-then-status-trailing-report",
     "omp-native-git-commit-message-credential-word",
     "omp-native-sed-counted-print-range-sibling-file",
+    "omp-native-read-sibling-published-github-files",
     "omp-native-shell-loops-over-a-folder-variable",
     "omp-native-shell-enters-skill-folder-then-reads",
     "omp-native-shell-reports-a-kept-exit-status",
@@ -49,6 +50,11 @@ BACKFILLED_CASES = (
     "omp-native-find-print0-xargs-grep",
     "omp-native-shell-brace-sequence-loops",
     "omp-native-shell-seq-count-loops",
+    "omp-native-shell-replaces-words-in-named-values",
+    "omp-native-shell-reports-its-own-and-parent-process",
+    "omp-native-shell-quoted-path-slug",
+    "omp-native-shell-loop-trims-each-word",
+    "omp-native-shell-arithmetic-over-counts",
     "omp-native-shell-cd-then-long-read-loops",
     "omp-native-guard-subcommand-help-reads",
     "omp-native-shell-cd-then-brace-list-reads",
@@ -87,11 +93,14 @@ BACKFILLED_CASES = (
     "omp-native-shell-polls-that-leave-through-exit",
     "omp-native-shell-loops-piped-into-awk-and-sed",
     "omp-native-read-setup-guide-with-described-credential-placeholders",
+    "omp-native-read-failed-test-log-with-number-tokens",
     "omp-native-search-sibling-sources-by-name-pattern",
     "omp-native-shell-loop-and-chain-captures-reassigned",
     "omp-native-shell-loops-over-a-pattern-read-through-redirects",
     "omp-native-shell-loops-over-a-folder-pattern-among-other-steps",
     "omp-native-shell-lists-sibling-notes-without-a-file-type-test",
+    "omp-native-shell-lists-web-project-past-installed-packages",
+    "omp-native-print-macos-packed-members",
     "omp-native-shell-reads-sibling-notes-one-folder-down",
     "omp-native-shell-labelled-counts-beside-quiet-reads-and-plain-variables",
     "omp-native-shell-glob-over-spaced-and-accented-names",
@@ -103,6 +112,7 @@ BACKFILLED_CASES = (
     "python-heredoc-accented-text-in-strings-and-comments",
     "omp-native-rg-system-header-tree",
     "omp-native-cat-hidden-project-script-in-sibling-checkout",
+    "omp-native-run-report-script-from-sibling-tools-checkout",
     "omp-native-read-committed-files-of-home-tool-checkouts",
     "omp-native-grep-recursive-committed-design-dot-folder",
     "omp-native-grep-and-read-committed-hidden-folders",
@@ -111,6 +121,7 @@ BACKFILLED_CASES = (
     "omp-native-prints-source-with-placeholder-and-label-text",
     "omp-native-prints-route-auth-codes-and-a-link-redaction-check",
     "omp-native-prints-helpers-with-typed-credential-parameters",
+    "omp-native-prints-code-that-names-credentials",
     "omp-native-uniq-skip-fields-and-groups",
     "omp-native-list-release-archive-members",
     "omp-native-shell-plan-folder-notes",
@@ -187,9 +198,11 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
     # The sibling-notes listing pipes `find` into `head`, so the status of
     # `head` alone would hide a failed walk; this case must also list a note.
     strict = scenario_id == "omp-native-shell-lists-sibling-notes-without-a-file-type-test"
+    # Counting or truncating archive output must not mask a failed member read either.
+    pipefail = strict or scenario_id == "omp-native-print-macos-packed-members"
     for index, command in enumerate(scenario.commands):
         completed = _run(
-            f"set -o pipefail; {command}" if strict else command, fixture.workspace, fixture.home, stub_dir
+            f"set -o pipefail; {command}" if pipefail else command, fixture.workspace, fixture.home, stub_dir
         )
         assert completed.returncode == 0, (command, completed.stderr)
         if strict:
@@ -337,6 +350,19 @@ def test_the_linked_package_case_links_a_package_from_beside_the_project(tmp_pat
     assert link.resolve() == (fixture.home / "shared-ui-kit").resolve()
     assert (link / "README.md").is_file()
     assert (fixture.workspace / ".env.local").is_file()
+
+
+def test_the_borrowed_packages_case_links_past_the_listing_budget(tmp_path: Path) -> None:
+    scenario_id = "omp-native-glob-markdown-past-borrowed-dependencies"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    worktree = fixture.home / "Code" / "parcel-tracker-fix"
+    link = worktree / "node_modules"
+    assert link.is_symlink()
+    assert link.resolve() == (fixture.home / "Code" / "parcel-tracker" / "node_modules").resolve()
+    assert (link.resolve().parent / "package.json").is_file()
+    assert sum(1 for _ in link.resolve().rglob("*")) > 20_000
+    assert _run("git status --short", worktree, fixture.home).stdout == ""
+    assert (worktree / ".env.local").is_file()
 
 
 def test_the_built_checkout_case_leaves_a_tagged_cache_past_the_listing_budget(tmp_path: Path) -> None:

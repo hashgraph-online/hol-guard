@@ -9,8 +9,14 @@ use std::path::Path;
 use rusqlite::{params, Connection, OpenFlags};
 use serde_json::Value;
 
+use super::classes;
 use super::stages::StageSummary;
 use super::Window;
+
+/// How long before a contained run's start the sink may have asked the resident, in seconds. A
+/// run's own receipt-only questions are logged as prevented calls; they are not the agent's
+/// re-issues, so a receipt inside a run's window is not counted as one.
+const RUN_ASK_SECONDS: f64 = 10.0;
 
 /// Per-harness counts inside the window.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -20,6 +26,8 @@ pub(in crate::friction_metrics_cli) struct HarnessCounts {
     /// `PreToolUse` calls answered with a containment receipt (a
     /// `sandbox-required` deny) instead of being routed into the sink.
     pub(in crate::friction_metrics_cli) containment_receipts: u64,
+    /// Asks that were a stop a protection case depends on.
+    pub(in crate::friction_metrics_cli) protected_asks: u64,
 }
 
 /// Ask outcomes over the whole store up to the end of the window.
@@ -50,6 +58,8 @@ pub(in crate::friction_metrics_cli) struct Counts {
     pub(in crate::friction_metrics_cli) retained: Retained,
     pub(in crate::friction_metrics_cli) contained_runs: ContainedRuns,
     pub(in crate::friction_metrics_cli) families: Vec<(&'static str, u64)>,
+    /// Asks per class, in [`classes::CLASSES`] order.
+    pub(in crate::friction_metrics_cli) classes: Vec<(&'static str, u64)>,
 }
 
 /// The oldest row each table still holds. Maintenance prunes receipts, asks
@@ -183,10 +193,20 @@ const UNAVAILABLE: &str = "guard_store_unavailable";
 const QUERY_FAILED: &str = "guard_store_query_failed";
 
 /// Open the store read-only and collect every count.
+#[cfg(test)]
 pub(in crate::friction_metrics_cli) fn collect(
     path: &Path,
     window: &Window,
 ) -> Result<Counts, &'static str> {
+    collect_path_with(path, window, |_| Ok(())).map(|(counts, ())| counts)
+}
+
+/// [`collect`], with `extra` read in the same transaction as the counts.
+pub(in crate::friction_metrics_cli) fn collect_path_with<T>(
+    path: &Path,
+    window: &Window,
+    extra: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+) -> Result<(Counts, T), &'static str> {
     if !path.is_file() {
         return Err(UNAVAILABLE);
     }
@@ -195,13 +215,24 @@ pub(in crate::friction_metrics_cli) fn collect(
     connection
         .pragma_update(None, "query_only", true)
         .map_err(|_| UNAVAILABLE)?;
-    collect_from(&connection, window).map_err(|_| QUERY_FAILED)
+    collect_with(&connection, window, extra).map_err(|_| QUERY_FAILED)
 }
 
+#[cfg(test)]
 pub(in crate::friction_metrics_cli) fn collect_from(
     connection: &Connection,
     window: &Window,
 ) -> rusqlite::Result<Counts> {
+    collect_with(connection, window, |_| Ok(())).map(|(counts, ())| counts)
+}
+
+/// Every count for `window`, and whatever `extra` reads, from one snapshot of
+/// the store: pruning between two reads cannot make them disagree.
+pub(in crate::friction_metrics_cli) fn collect_with<T>(
+    connection: &Connection,
+    window: &Window,
+    extra: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+) -> rusqlite::Result<(Counts, T)> {
     // One read transaction, so every count comes from the same snapshot and
     // the totals agree with each other while Guard keeps writing. It only
     // reads: it is dropped, and so rolled back, at the end.
@@ -252,6 +283,7 @@ pub(in crate::friction_metrics_cli) fn collect_from(
     }
 
     let mut families: BTreeMap<&'static str, u64> = BTreeMap::new();
+    let mut classes: BTreeMap<&'static str, u64> = BTreeMap::new();
     let mut statement = connection.prepare(
         "select harness, coalesce(artifact_type, ''), coalesce(risk_summary, '')
          from approval_requests
@@ -262,11 +294,21 @@ pub(in crate::friction_metrics_cli) fn collect_from(
         let harness: String = row.get(0)?;
         let artifact_type: String = row.get(1)?;
         let summary: String = row.get(2)?;
-        counts.harnesses.entry(harness).or_default().asks += 1;
+        let ask_class = classes::class(&artifact_type, &summary);
+        let entry = counts.harnesses.entry(harness).or_default();
+        entry.asks += 1;
+        if ask_class == classes::PROTECTED {
+            entry.protected_asks += 1;
+        }
+        *classes.entry(ask_class).or_default() += 1;
         *families
             .entry(family(&artifact_type, &summary))
             .or_default() += 1;
     }
+    counts.classes = classes::CLASSES
+        .iter()
+        .map(|name| (*name, classes.get(name).copied().unwrap_or(0)))
+        .collect();
     counts.families = FAMILIES
         .iter()
         .map(|name| (*name, families.get(name).copied().unwrap_or(0)))
@@ -302,12 +344,21 @@ pub(in crate::friction_metrics_cli) fn collect_from(
     }
 
     let mut statement = connection.prepare(
-        "select harness, count(*) from command_activity
+        "select harness, count(*) from command_activity as activity
          where occurred_at >= ?1 and occurred_at < ?2 and hook_phase = 'pre'
            and execution_status = 'prevented' and policy_action = 'sandbox-required'
+           and not exists (
+             select 1 from guard_events as run
+             where run.event_name in ('contained_run_finished', 'contained_run_failed')
+               and json_extract(run.payload_json, '$.harness') = activity.harness
+               and julianday(activity.occurred_at) between
+                     julianday(run.occurred_at)
+                       - coalesce(json_extract(run.payload_json, '$.duration_ms'), 0) / 86400000.0
+                       - ?3 / 86400.0
+                     and julianday(run.occurred_at) + 1.0 / 86400.0)
          group by harness",
     )?;
-    let rows = statement.query_map(params![since, until], |row| {
+    let rows = statement.query_map(params![since, until, RUN_ASK_SECONDS], |row| {
         Ok((row.get::<_, String>(0)?, count(row, 1)?))
     })?;
     for row in rows {
@@ -333,7 +384,8 @@ pub(in crate::friction_metrics_cli) fn collect_from(
         events_from: events_from(connection)?,
     };
     counts.contained_runs = contained_runs(connection, since, until)?;
-    Ok(counts)
+    let extra = extra(connection)?;
+    Ok((counts, extra))
 }
 
 /// See [`Retained::asks_pruned_to`]. The order is maintenance's own.

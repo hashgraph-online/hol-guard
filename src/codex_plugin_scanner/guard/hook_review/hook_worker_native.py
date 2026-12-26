@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
 from ..native_hook_decision import NativeHookDecisionError
-from ..native_hook_direct_route import native_or_daemon_edge
+from ..native_hook_direct_route import native_or_daemon_edge, worker_evidence
+from ..native_hook_edge_envelope import completed_harness_response, handoff_steps, pre_tool_handoff
 from ..native_hook_render import (
     native_allowed_exact_command_block_response,
     native_recording_only_for_binding,
@@ -30,24 +31,13 @@ from .hook_worker_native_evidence import (
     submit_post_tool_edge,
 )
 from .hook_worker_native_review import (
-    CONTROL_BINDING_REFRESH_ERRORS,
-    SNAPSHOT_NOT_CURRENT_ERROR,
+    ADMISSION_EVENTS,
     NativePolicyBindingRefreshError,
+    refreshable_binding,
     review_native_edge,
     superseded_post_tool_snapshot,
 )
-from .hook_worker_unavailable import structured_outage_overlay
-
-
-def _attach_transition_observation(response: dict[str, object], edge: Mapping[str, object]) -> dict[str, object]:
-    """Carry the Rust edge's validated transition observation to the harness."""
-
-    transition = edge.get("transition_hook_observation")
-    if isinstance(transition, Mapping):
-        observation = transition.get("observation")
-        if isinstance(observation, Mapping):
-            response["guard_transition_observation"] = dict(observation)
-    return response
+from .hook_worker_unavailable import structured_outage_overlay, unavailable_event_code
 
 
 def _edge_harness_response(edge: Mapping[str, object]) -> dict[str, object]:
@@ -56,11 +46,9 @@ def _edge_harness_response(edge: Mapping[str, object]) -> dict[str, object]:
     rendered = edge["harness_response"]
     if not isinstance(rendered, dict):
         raise ValueError("native_hook_edge_invalid_response")
-    return _attach_transition_observation({str(key): value for key, value in rendered.items()}, edge)
+    return completed_harness_response(rendered, edge)
 
 
-# `containment_rewrite` answers the edge gives once it rewrote a sink route.
-_EDGE_CONTAINMENT_REWRITES = frozenset({"routed", "kept"})
 _EDGE_REWRITE_UNAVAILABLE = "native_containment_rewrite_unavailable"
 
 
@@ -81,9 +69,6 @@ class _HookWorkerNativeHost(Protocol):
 
     @property
     def activity_writer(self) -> object | None: ...
-
-    @property
-    def evidence_dispatch(self) -> object | None: ...
 
     @property
     def policy_snapshot_publisher(self) -> object: ...
@@ -207,7 +192,7 @@ class HookWorkerNativeMixin:
         # earlier request before this review can report its own.
         record_native_resident_client_failure_code(None)
         accepted_receipt: Mapping[str, object] | None = None
-        post_tool_evidence = PostToolEvidenceAttempt() if event_name == "PostToolUse" else None
+        post_tool_evidence = PostToolEvidenceAttempt() if worker_evidence(event_name)["edge"] == "post" else None
         for retried in (False, True):
             edge, direct_answer = native_or_daemon_edge(
                 self,
@@ -255,16 +240,12 @@ class HookWorkerNativeMixin:
             record_native_resident_client_failure_code(None)
         if edge is None:
             failure = native_resident_client_failure_code()
-            if failure == POLICY_SOURCE_FENCE_ERROR and event_name in {"PreToolUse", "UserPromptSubmit"}:
+            if failure == POLICY_SOURCE_FENCE_ERROR and event_name in ADMISSION_EVENTS:
                 raise PolicySourceFenceBusyError(failure)
             if (
                 isinstance(failure, str)
-                and event_name in {"PreToolUse", "UserPromptSubmit"}
                 and policy_snapshot is not None
-                and (
-                    failure == SNAPSHOT_NOT_CURRENT_ERROR
-                    or (failure in CONTROL_BINDING_REFRESH_ERRORS and policy_snapshot.get("mode") == "enforce")
-                )
+                and refreshable_binding(event_name, failure, policy_snapshot)
             ):
                 raise NativePolicyBindingRefreshError(
                     failure, policy_snapshot.get("generation"), recording_only=recording_only
@@ -275,10 +256,7 @@ class HookWorkerNativeMixin:
                     payload=payload,
                     event=event_name,
                 )
-            reason_code = {
-                "PostToolUse": "native_post_tool_unavailable",
-                "PreToolUse": "native_pre_tool_unavailable",
-            }.get(event_name, "native_hook_event_unavailable")
+            reason_code = unavailable_event_code(event_name)
             return (
                 _record_unavailable_native(
                     self,
@@ -297,7 +275,10 @@ class HookWorkerNativeMixin:
         native_result = cast("Mapping[str, object]", edge["result"])
         receipt_recorded = edge.get("receipt_recorded") is True
 
-        if native_event == "PostToolUse":
+        plan = worker_evidence(native_event)
+        operation = plan["edge"]
+        receipt_route = plan["receipt"][int(final_pre_tool_handoff_supported(self))]
+        if operation == "post":
             if post_tool_evidence is None or not post_tool_evidence.uncertain:
                 submit_post_tool_edge(
                     self,
@@ -310,18 +291,16 @@ class HookWorkerNativeMixin:
                 )
             return (_edge_harness_response(edge), True)
 
-        def submit_receipt() -> None:
-            if not defer_accepted_recording:
+        if receipt_route == "split" and not defer_accepted_recording:
+            submit_edge_receipt(self, accepted_receipt, recorded=receipt_recorded)
+            receipt_recorded = True
+
+        def flush_final_receipt() -> None:
+            # Only a combined writer still needs a frame on a failed review.
+            if receipt_route == "final" and not defer_accepted_recording:
                 submit_edge_receipt(self, accepted_receipt, recorded=receipt_recorded)
 
-        if not defer_accepted_recording and (
-            native_event != "PreToolUse" or not final_pre_tool_handoff_supported(self)
-        ):
-            submit_receipt()
-            # Split writers receive the receipt as soon as the edge arrives,
-            # including if a later renderer fails. Keep its id on the activity.
-            receipt_recorded = True
-        if native_event == "UserPromptSubmit":
+        if operation == "prompt":
             if accepted_receipt is None:
                 return (
                     _record_unavailable_native(
@@ -336,7 +315,7 @@ class HookWorkerNativeMixin:
                 )
             # The edge already carries Guard's Claude Code notice outside Watch.
             return (_edge_harness_response(edge), True)
-        if native_event == "PreToolUse":
+        if operation == "review":
             # The edge queues the activity only for an answer returned as it
             # rendered it: recorded only, a custom block, or the final one.
             recorded = edge.get("activity_recorded") is True
@@ -359,16 +338,29 @@ class HookWorkerNativeMixin:
                     )
                 return response, True
 
-            # Rust settles custom blocks before approval, exact-command lookup and containment.
-            if edge.get("local_cli_rule_blocked") is True:
+            route = pre_tool_handoff(edge, recording=recording_only, workspace=workspace, deadline=deadline)
+            steps = handoff_steps(route)
+            if not steps:
+                flush_final_receipt()
+                return (
+                    _record_unavailable_native(
+                        self,
+                        payload,
+                        harness=native_harness,
+                        event_name=native_event,
+                        reason_code="native_hook_edge_invalid_response",
+                        guard_home=guard_home,
+                        deadline=deadline,
+                    ),
+                    False,
+                )
+            if steps[0] == "custom_block":
                 # The decoder binds this stamp to the Rust rule. Older residents
                 # could decorate only the outer response with a staged note.
                 rule = cast("Mapping[str, dict[str, object]]", edge["local_cli_rule"])
-                block = _attach_transition_observation(dict(rule["harness_response"]), edge)
+                block = completed_harness_response(rule["harness_response"], edge, deadline)
                 return finish(block, activity_recorded=recorded)
-            if edge.get("recording_only_response") is True:
-                return finish(_edge_harness_response(edge), activity_recorded=recorded)
-            if edge.get("requires_approval") is True:
+            if steps[0] == "approval":
                 response = pause_native_pre_tool_for_approval(
                     self.store,
                     harness=native_harness,
@@ -384,58 +376,49 @@ class HookWorkerNativeMixin:
                     claimed_approval_request_id=claimed_approval_request_id,
                     local_cli_rule=cast("Mapping[str, object] | None", edge.get("local_cli_rule")),
                     exact_command_block=edge.get("exact_command_block"),
+                    queue_stamp=edge.get("queue_delivery"),
                     review_evidence=cast("Mapping[str, object] | None", edge.get("review_evidence")),
                 )
                 if delivery is not None:
                     delivery.reviewed_harness = native_harness
-                return finish(_attach_transition_observation(dict(response), edge))
-            # A saved or Guard Cloud block on this exact command outranks the
-            # edge's allow; Watch records the call and lets it run.
-            if not recording_only:
+                return finish(completed_harness_response(response, edge, deadline))
+            if steps[0] == "exact":
                 edge_hint = edge.get("exact_command_block")
-                if edge_hint is not False:
-                    command_check = native_allowed_exact_command_block_response(
-                        self.store,
-                        harness=native_harness,
-                        payload=payload,
-                        native_result=native_result,
-                        workspace=workspace,
-                        edge_hint=edge_hint,
-                        deadline=deadline,
+                command_check = native_allowed_exact_command_block_response(
+                    self.store,
+                    harness=native_harness,
+                    payload=payload,
+                    native_result=native_result,
+                    workspace=workspace,
+                    edge_hint=edge_hint,
+                    deadline=deadline,
+                )
+
+                def unavailable(reason_code: str):
+                    flush_final_receipt()
+                    return (
+                        _record_unavailable_native(
+                            self,
+                            payload,
+                            harness=native_harness,
+                            event_name="PreToolUse",
+                            reason_code=reason_code,
+                            reason="HOL Guard could not identify this command safely.",
+                            guard_home=guard_home,
+                            deadline=deadline,
+                        ),
+                        False,
                     )
 
-                    def unavailable(reason_code: str):
-                        submit_receipt()
-                        return (
-                            _record_unavailable_native(
-                                self,
-                                payload,
-                                harness=native_harness,
-                                event_name="PreToolUse",
-                                reason_code=reason_code,
-                                reason="HOL Guard could not identify this command safely.",
-                                guard_home=guard_home,
-                                deadline=deadline,
-                            ),
-                            False,
-                        )
-
-                    if not command_check.facts_available:
-                        return unavailable("native_payload_facts_unavailable")
-                    if edge_hint is True and not command_check.command_available:
-                        return unavailable("native_command_facts_unavailable")
-                    if command_check.response is not None:
-                        command_block = _attach_transition_observation(dict(command_check.response), edge)
-                        return finish(command_block)
+                if command_check.failure_code is not None:
+                    return unavailable(command_check.failure_code)
+                if command_check.response is not None:
+                    command_block = completed_harness_response(command_check.response, edge, deadline)
+                    return finish(command_block)
             rendered = _edge_harness_response(edge)
-            # The edge rewrites a sink route in a workspace itself and says so;
-            # the Rust edge proves the routed allow's shape, while Python only
-            # transports it. Without a workspace there is no snapshot to write, so the receipt stands.
-            containment = edge.get("containment_route", "none")
-            rewrite = edge.get("containment_rewrite") if containment == "sink" else None
-            if containment == "sink" and workspace is not None and rewrite not in _EDGE_CONTAINMENT_REWRITES:
+            if steps[-1] != "rendered":
                 error = NativeHookDecisionError(_EDGE_REWRITE_UNAVAILABLE)
-                submit_receipt()
+                flush_final_receipt()
                 return _containment_outage(self, payload, native_harness, error, guard_home, deadline)
             return finish(rendered, activity_recorded=recorded)
         return (_edge_harness_response(edge), True)

@@ -107,18 +107,26 @@ pub(crate) fn tls(
         head: &head,
     };
     // A host that is both a repository remote and a package registry keeps
-    // its remote's route, but a package download from it is still judged,
-    // unless the broker lends that registry a credential (ADR 0029).
+    // its remote's route, and a registry the broker lends a credential for
+    // keeps the credential route, but a package download from either is
+    // still judged (ADR 0029). Only a registry credential is carried on it.
+    let lent_registry = session
+        .context
+        .credentials
+        .lent(&destination.host)
+        .map(|lent| lent.family() == guard_contracts::CredentialFamilyV1::PackageRegistry);
     let registry_artifact = matches!(route, Route::Credential(_))
         && session.context.packages.is_some()
         && (session.context.pins.registry(&destination.host)
-            || crate::policy::package_host(&destination.host))
-        && !session.context.credentials.lends_for(&destination.host)
+            || crate::policy::package_host(&destination.host)
+            || lent_registry == Some(true))
+        && lent_registry != Some(false)
         && (crate::registry_fetch::artifact(&head.target).is_some()
             || crate::registry_verdict::archive_like(&head.target));
     let event = match route {
         Route::Credential(_) if registry_artifact => {
-            crate::registry_fetch::fetch(&mut box_tls, &request)
+            crate::registry_lend::refused(&mut box_tls, &request)
+                .unwrap_or_else(|| crate::registry_fetch::fetch(&mut box_tls, &request))
         }
         Route::Credential(_) | Route::Screened(_) => lend::forward(&mut box_tls, &request, &body),
         Route::Outbox => crate::outbox_serve::local(&mut box_tls, &request, &body),
@@ -494,7 +502,8 @@ impl Read for Prefixed {
             self.offset += count;
             return Ok(count);
         }
-        self.stream.read(buffer)
+        // Waiting for the box to send is the client's time, not the broker's.
+        crate::request_clock::waiting(|| self.stream.read(buffer))
     }
 }
 

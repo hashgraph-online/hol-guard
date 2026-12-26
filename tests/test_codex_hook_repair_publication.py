@@ -99,6 +99,37 @@ def test_legacy_resident_consumes_claim_only_once(prepared_repair, monkeypatch):
         assert not manifest.exists()
 
 
+@pytest.mark.parametrize("changed", [False, True], ids=["missing-planner", "changed-manifest"])
+def test_legacy_inverse_refusal_never_replays_or_writes(prepared_repair, monkeypatch, changed):  # noqa: F811
+    context, config, manifest, prepared = prepared_repair
+    original = repair.publication_record
+    calls = []
+
+    def legacy(op, home, **fields):
+        if op == "repair_publish":
+            calls.append(op)
+            result = original(op, home, grant_id=fields["grant_id"], publication=fields["publication"])
+            if changed:
+                manifest.write_bytes(b"replacement")
+            return result
+        return original(op, home, **fields)
+
+    monkeypatch.setattr(repair, "publication_record", legacy)
+    if not changed:
+        monkeypatch.setattr(
+            "codex_plugin_scanner.guard.codex_hook_authority_record.plan_repair_inverse", lambda *_: None
+        )
+    with codex_install_transaction(context.guard_home, config, actor=CODEX_AUTHORITY_REPAIR_ACTION) as owner:
+        with pytest.raises(TransitionError, match="generation_changed" if changed else "native_transition_invalid"):
+            repair.publish_codex_hook_repair(_authorize(prepared, owner))
+        assert calls == ["repair_publish"]
+        if changed:
+            assert manifest.read_bytes() == b"replacement"
+        else:
+            assert not manifest.exists()
+        assert not hook_publication_pending(context.guard_home)
+
+
 def test_post_publication_failure_restores_absence(prepared_repair, monkeypatch):  # noqa: F811
     context, config, manifest, prepared = prepared_repair
     original_write = repair._publish_repair_manifest

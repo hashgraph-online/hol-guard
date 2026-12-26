@@ -10,7 +10,7 @@ use guard_command::approval_reuse::{
     evaluate_approval_reuse, ApprovalReuseDecision, APPROVAL_REUSE_CLAIM_FAILED,
 };
 use guard_command::effect_decision::GuardAction;
-use guard_command::mcp_tool_policy::evaluate_tool_policy;
+use guard_command::mcp_tool_policy::evaluate_tool_policy_on_page;
 use guard_command::mcp_tool_signals::{evaluate_risk_evidence, risk_arguments};
 use guard_contracts::{
     BrowserAutomationIntentV1, McpPolicyLookupInputV1, McpToolPolicyObservationV1,
@@ -22,8 +22,13 @@ use crate::approval_proof_op::{claim_disposition, fresh_tool_approval, Dispositi
 use crate::mcp_tool_policy_composio::{provider_floor_blocks, requires_action_review};
 use crate::mcp_tool_policy_decision::{replaced, with_reuse, Current, Decision};
 use crate::mcp_tool_policy_grants::browser_intent;
-use crate::mcp_tool_policy_provider::with_provider_floor;
-use crate::mcp_tool_policy_site_deny::{blocked_by_site, site_denied};
+use crate::mcp_tool_policy_provider::{with_provider_floor, AfterFloor};
+use crate::mcp_tool_policy_site_deny::{batch, blocked_by_site, site_denied};
+
+#[path = "mcp_tool_policy_fill.rs"]
+mod fill_steer;
+#[path = "mcp_tool_policy_team.rs"]
+pub(crate) mod team_steer;
 
 #[path = "mcp_tool_policy_memo.rs"]
 mod memo;
@@ -31,6 +36,9 @@ pub(crate) use memo::PassMemo;
 #[path = "mcp_tool_policy_saved.rs"]
 mod saved;
 use saved::saved_evidence;
+#[path = "mcp_tool_policy_flow_settle.rs"]
+mod settle;
+use settle::{hook_may_settle, HOOK_APPROVED_SOURCE, HOOK_APPROVED_SUMMARY};
 
 pub(crate) const ERR_OBSERVATION: &str = "native_mcp_tool_policy_decide_observation_invalid";
 const ERR_ACTION: &str = "native_mcp_tool_policy_decide_action_invalid";
@@ -154,15 +162,19 @@ fn strings(value: &Value) -> Flow<Vec<String>> {
 }
 
 /// The native recommendation for this call; saved approvals are separate.
-pub(crate) fn evaluate_current(subject: &McpToolPolicySubjectV1) -> Flow<Current> {
-    let policy = evaluate_tool_policy(&McpToolPolicyRequestV1 {
+pub(crate) fn evaluate_current(
+    subject: &McpToolPolicySubjectV1,
+    page: Option<&str>,
+) -> Flow<Current> {
+    let request = McpToolPolicyRequestV1 {
         artifact: subject.artifact.clone(),
         arguments: risk_arguments(&subject.arguments),
         config: subject.config.clone(),
         harness: subject.harness.clone(),
         artifact_id: subject.artifact_id.clone(),
         publisher: subject.publisher.clone(),
-    })?;
+    };
+    let policy = evaluate_tool_policy_on_page(&request, page)?;
     let evidence = evaluate_risk_evidence(&McpToolRiskInputV1 {
         artifact: subject.artifact.clone(),
         arguments: subject.arguments.clone(),
@@ -211,6 +223,12 @@ fn apply_temporary_grant(
     if original != GuardAction::Block && site_denied(ctx, phase, &subject.harness, intent)? {
         return Ok(blocked_by_site(current));
     }
+    if let Some(refused) = team_steer::refused(ctx, subject, intent, &current) {
+        return Ok(refused);
+    }
+    if let Some(refused) = batch::refused(ctx, phase, subject, &current)? {
+        return Ok(refused);
+    }
     let local_decision;
     let granted = match &subject.extension {
         Some(extension) => {
@@ -252,7 +270,11 @@ fn apply_temporary_grant(
             intent,
             &current.risk_categories,
         )?;
+        let mut gate = crate::browser_own_gate::Gate::default();
         for selector in selectors {
+            if !gate.reads(&selector) {
+                continue;
+            }
             let lookup = ctx.ask(json!({
                 "kind": "grant_lookup",
                 "phase": phase.as_str(),
@@ -262,6 +284,7 @@ fn apply_temporary_grant(
             if let Some(row) = row_of(field(lookup, "decision")?)? {
                 if row.get("action").and_then(Value::as_str) == Some("allow")
                     && row.get("source").and_then(Value::as_str) == Some("approval-gate")
+                    && gate.answered_by(&selector)
                 {
                     current = replaced(
                         current,
@@ -273,6 +296,8 @@ fn apply_temporary_grant(
                 }
             }
         }
+        current = team_steer::keep_quiet(ctx, subject, intent, current);
+        current = fill_steer::keep_quiet(ctx, subject, current);
     }
     if composio {
         let action = most_restrictive(current.action, GuardAction::Review);
@@ -302,42 +327,6 @@ pub(crate) fn compose(
     )
 }
 
-/// The source of a relayed call the hook allowed on the user's approval.
-pub(crate) const HOOK_APPROVED_SOURCE: &str = "hook-approved-call";
-const HOOK_APPROVED_SUMMARY: &str = "You approved this exact call on Guard's review card.";
-
-/// Whether the hook's approval of this exact call may settle the relay's `current` review.
-///
-/// The hook applies the same cached site answers to the call (BP-T127): a provider review raises
-/// its card to review, and the user's Allow once or saved exact allow keeps answering it, as the
-/// approval invariant requires. A site-question provider review on the relay is that same review,
-/// so the hook's approval settles it too. `added` holds the signals the relay's provider floor
-/// added; each must be a provider review, so a fresh check that could not run or managed policy
-/// that cannot be read still decides. The page-script question (BP-T086) is asked only on the
-/// relay, which alone holds the page's scripts, so the hook's card never showed it: when the relay
-/// holds scripts for the page, a provider review is never settled. An enforced block always decides.
-pub(crate) fn hook_may_settle(
-    current: &Current,
-    floor_kept: bool,
-    added: &[String],
-    page_scripts: bool,
-) -> bool {
-    use crate::mcp_tool_policy_provider::PROVIDER_REVIEW_SOURCE;
-    let review = matches!(
-        current.action,
-        GuardAction::Review | GuardAction::RequireReapproval
-    );
-    let site_review = !page_scripts
-        && current.source == PROVIDER_REVIEW_SOURCE
-        && !added.is_empty()
-        && added.iter().all(|signal| {
-            signal
-                .strip_prefix(PROVIDER_REVIEW_SOURCE)
-                .is_some_and(|rest| rest.starts_with(':'))
-        });
-    review && (floor_kept || site_review)
-}
-
 /// One full pass. With `claim` false a claimable approval stays pending.
 pub(crate) fn evaluate_pass(
     ctx: &Ctx,
@@ -345,24 +334,50 @@ pub(crate) fn evaluate_pass(
     phase: Phase,
     claim: bool,
 ) -> Flow<Pass> {
+    let mut after = AfterFloor::default();
+    let mut floored = GuardAction::Allow;
+    let pass = pass_over(ctx, subject, phase, claim, &mut after, &mut floored)?;
+    // Only a pass that reached its answer writes, so a call replayed for an observation writes once.
+    let allowed = match &pass {
+        Pass::Final(decision) => {
+            matches!(decision.action, GuardAction::Allow | GuardAction::Warn)
+        }
+        Pass::Claimed { .. } => true,
+    };
+    if let Pass::Final(decision) = &pass {
+        let action = decision.action;
+        if !allowed && action != floored && most_restrictive(action, floored) == action {
+            after.stopped_later();
+        }
+    }
+    if let Some(store) = ctx.provider_store {
+        after.write(store, allowed);
+    }
+    Ok(pass)
+}
+
+fn pass_over(
+    ctx: &Ctx,
+    subject: &McpToolPolicySubjectV1,
+    phase: Phase,
+    claim: bool,
+    after: &mut AfterFloor,
+    floored: &mut GuardAction,
+) -> Flow<Pass> {
     let intent = browser_intent(subject)?;
-    let current = memo::current(ctx.memo, subject)?;
+    let current = memo::current(ctx.memo, subject, ctx.page_url)?;
     let current = apply_temporary_grant(ctx, phase, subject, intent.as_ref(), current)?;
+    let current = fill_steer::ask_first(ctx, subject, current);
+    let current = team_steer::always_ask(ctx, subject, intent.as_ref(), current);
+    let current = batch::always_ask(ctx, subject, current)?;
     // What the relay decided before a provider floor. A floor that raises or upholds a review
     // adds its signal, so an unchanged action, source and signal list is a floor that kept out
     // of it.
-    let unfloored = (
-        current.action,
-        current.source.clone(),
-        current.signals.len(),
-    );
-    let current = with_provider_floor(ctx, subject, intent.as_ref(), current);
-    let floor_kept = unfloored
-        == (
-            current.action,
-            current.source.clone(),
-            current.signals.len(),
-        );
+    let standing = |now: &Current| (now.action, now.source.clone(), now.signals.len());
+    let unfloored = standing(&current);
+    let current = with_provider_floor(ctx, subject, intent.as_ref(), current, after);
+    *floored = current.action;
+    let floor_kept = unfloored == standing(&current);
     let command = subject.artifact.command.as_deref().unwrap_or("");
     let composio = requires_action_review(command);
     let finish = |decision: Decision| Ok(Pass::Final(Box::new(decision)));
@@ -475,7 +490,3 @@ pub(crate) fn evaluate_pass(
     decision.claim_disposition = claimed_disposition;
     finish(decision)
 }
-
-#[cfg(test)]
-#[path = "mcp_tool_policy_flow_settle_tests.rs"]
-mod settle_tests;

@@ -17,11 +17,14 @@ use serde_json::{json, Map, Value};
 
 #[path = "codex_config_switch_op.rs"]
 mod op;
+#[path = "codex_lean_pick.rs"]
+mod pick;
 #[cfg(test)]
 #[path = "codex_config_switch_tests.rs"]
 mod tests;
 
 pub(crate) use op::dispatch;
+use pick::TESTED_LIMIT;
 
 /// Another change holds the Codex config lock.
 pub(crate) const BUSY: &str = "codex_config_busy";
@@ -125,12 +128,18 @@ fn publication(
     Ok(value)
 }
 
-/// The switch as the config has it now.
+/// The switch as the config has it now, for lean sessions with the size
+/// `hol-guard context lean on` would pick.
 pub(crate) fn status(switch: Switch, homes: &Homes) -> Result<Value, String> {
-    publication(switch, homes, "status", None, None)
+    let mut state = publication(switch, homes, "status", None, None)?;
+    if switch == Switch::Lean {
+        pick::suggest(&mut state, homes);
+    }
+    Ok(state)
 }
 
-/// The runtime's check of a size the user picked: there is no default.
+/// The runtime's check of a size. Only `hol-guard context lean on` has a
+/// default; any other caller names one.
 pub(crate) fn check_limit(limit: Option<&Value>) -> Result<Value, String> {
     let homes = Homes {
         guard_home: std::env::temp_dir(),
@@ -141,7 +150,8 @@ pub(crate) fn check_limit(limit: Option<&Value>) -> Result<Value, String> {
 }
 
 /// `enable`, `disable` or (short replies) `ensure`, under the Codex install
-/// lock.
+/// lock. Turning lean sessions off names the size `on` would pick, as
+/// [`status`] does.
 pub(crate) fn change(
     switch: Switch,
     homes: &Homes,
@@ -156,7 +166,11 @@ pub(crate) fn change(
     let owner = Owner::begin(&homes.guard_home, &target)?;
     let changed = publication(switch, homes, action, limit, Some(&owner));
     owner.end(changed.is_ok());
-    changed
+    let mut state = changed?;
+    if switch == Switch::Lean && action == "disable" {
+        pick::suggest(&mut state, homes);
+    }
+    Ok(state)
 }
 
 /// This process's hold on the Codex install lock.
@@ -248,19 +262,34 @@ fn failure(answer: &Map<String, Value>) -> &'static str {
     }
 }
 
-const BILL_NOTE: &str = "Summing up sooner keeps the chat small but can raise the bill: \
-Codex reads again, at full price, the files it had already read.";
+/// Below this a chat fills up again soon after each summary. The smallest
+/// size that still paid off in Guard's long chats was 45,000.
+const SMALL_LIMIT: u64 = 45_000;
 
-/// What `hol-guard context lean` prints for a lean sessions state.
-pub(crate) fn render_lean(state: &Value) -> String {
+const BILL_NOTE: &str = "Every request sends the whole chat again, so long chats cost less \
+this way. After a summary Codex knows older turns only from that summary.";
+const SMALL_NOTE: &str = "This size is small: Codex sums up often and reads files again each \
+time, so the bill may not drop. Guard tested 60,000.";
+
+/// What `hol-guard context lean` prints for a lean sessions state, and why
+/// Guard picked the size when it did.
+pub(crate) fn render_lean(state: &Value, reason: Option<String>) -> String {
     let limit = state.get("limit").and_then(Value::as_u64).unwrap_or(0);
-    let lines = match state.get("state").and_then(Value::as_str) {
+    let suggested = state
+        .get("suggested_limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(TESTED_LIMIT);
+    let mut lines = match state.get("state").and_then(Value::as_str) {
         Some("on") => vec![
             format!(
                 "Guard set Codex to sum up older turns once a session passes {} tokens.",
                 crate::context_usage_meter::grouped(limit)
             ),
-            BILL_NOTE.to_owned(),
+            if limit < SMALL_LIMIT {
+                format!("{BILL_NOTE} {SMALL_NOTE}")
+            } else {
+                BILL_NOTE.to_owned()
+            },
             "Remove it with: hol-guard context lean off".to_owned(),
         ],
         Some("yours") => vec![format!(
@@ -270,9 +299,15 @@ pub(crate) fn render_lean(state: &Value) -> String {
         _ => vec![
             "Off. Codex sums up long sessions on its own schedule.".to_owned(),
             BILL_NOTE.to_owned(),
-            "To pick a size anyway: hol-guard context lean on --limit 100000".to_owned(),
+            format!(
+                "To sum up at {} tokens: hol-guard context lean on",
+                crate::context_usage_meter::grouped(suggested)
+            ),
         ],
     };
+    if let Some(reason) = reason {
+        lines.insert(1, reason);
+    }
     let mut out = lines.join("\n");
     out.push('\n');
     out
@@ -281,9 +316,6 @@ pub(crate) fn render_lean(state: &Value) -> String {
 /// What `hol-guard context lean` prints when nothing changed.
 pub(crate) fn render_lean_failure(code: &str) -> String {
     match code {
-        "codex_lean_limit_required" => "Pick a size: hol-guard context lean on --limit 100000. \
-Guard sets no size of its own. Nothing was changed."
-            .to_owned(),
         "codex_lean_limit_invalid" => {
             "The limit must be a whole number from 10,000 to 10,000,000. Nothing was changed."
                 .to_owned()

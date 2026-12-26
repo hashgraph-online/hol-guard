@@ -4,7 +4,7 @@ The runtime's ``publish_hooks`` op prepares the publication record, writes
 the files, records the config inode, verifies the live hooks and commits in
 one request, so a test cannot stop it between steps. This publisher drives
 the same native record ops in the same order from Python, so a test can
-patch one step (``codex_hook_recovery.prepare_hook_publication``,
+patch one step (``prepare_hook_publication``,
 ``record_owned_hook_config_publication``, ``commit_hook_publication``,
 ``_remove_record``, ``native_transition_files.publish_files`` or
 ``readback``) to fail or end the process there.
@@ -32,6 +32,33 @@ from tests.codex_hook_publication_helpers import (
     load_hook_manifest_baseline,
     manifest_bindings,
 )
+
+
+def prepare_hook_publication(
+    home: Path,
+    config: Path,
+    *,
+    before_config: bytes | None,
+    before_manifest: bytes | None,
+    after_config: bytes,
+    after_manifest: bytes,
+    key_created: bool,
+    before_receipt: bytes | None = None,
+    after_receipt: bytes | None = None,
+) -> None:
+    publication(
+        "prepare",
+        home,
+        operation_id=recovery._owned(home),
+        config=recovery._path_text(config),
+        key_created=key_created,
+        before_receipt=recovery._encode(before_receipt),
+        after_receipt=recovery._encode(after_receipt),
+        before_config=recovery._encode(before_config),
+        before_manifest=recovery._encode(before_manifest),
+        after_config=recovery._encode(after_config),
+        after_manifest=recovery._encode(after_manifest),
+    )
 
 
 def rollback_file_identity(path: Path) -> tuple[int, int, int, int, int] | None:
@@ -107,7 +134,7 @@ def stepwise_publish_hooks(
     prepared = False
     written_identity: tuple[int, int, int, int, int] | None = None
     try:
-        recovery.prepare_hook_publication(
+        prepare_hook_publication(
             home,
             config,
             before_config=config_change.before,

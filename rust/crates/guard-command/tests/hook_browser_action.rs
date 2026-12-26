@@ -333,6 +333,7 @@ fn a_launch_names_its_package_and_the_arguments_after_it() {
         ),
         Some(ServerLaunch {
             package: "@playwright/mcp".into(),
+            version: Some("latest".into()),
             args: args(&["--headless"]),
         })
     );
@@ -340,6 +341,7 @@ fn a_launch_names_its_package_and_the_arguments_after_it() {
         server_launch("chrome-devtools-mcp", &args(&["--isolated"])),
         Some(ServerLaunch {
             package: "chrome-devtools-mcp".into(),
+            version: None,
             args: args(&["--isolated"]),
         })
     );

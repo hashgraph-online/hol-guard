@@ -1,12 +1,9 @@
 //! The pinned class table (Browser Protection Next, BPN-T009).
 //!
-//! One table names the verb of every protocol method in the browser-change strict class, one the
-//! verb of every first-party profile tool BPN-T034..T036 typed, and one every tool still typed
-//! `Other`. A profile or method-table edit that
-//! changes one of these rows fails here, so a tool cannot be loosened quietly.
-//!
-//! A method row names the plan item expected to change it. When that slice lands it updates the
-//! row to the verb it ships and clears the item; a row with no plan item is already typed.
+//! One table names the verb of every protocol method PRD C9 names and whether it is in the
+//! browser-change strict class (BPN-T065), one the verb of every first-party profile tool
+//! BPN-T034..T036 typed, and one every tool still typed `Other`. A profile or method-table edit
+//! that changes one of these rows fails here, so a tool cannot be loosened quietly.
 
 use std::collections::BTreeSet;
 
@@ -14,39 +11,60 @@ use guard_contracts::BrowserIntentV1;
 use guard_contracts::BrowserVerbV1::{
     self, AppInstall, AuthenticatorManage, Click, CookieRead, Delegate, DelegateRead, Download,
     Emulate, Evaluate, ExtensionManage, Intercept, Other, Permission, ProfileManage, Record,
-    TabControl,
 };
 
 use crate::browser_cdp_methods::cdp_method_verb;
+use crate::browser_change::{method_changes_browser, verb_changes_browser, BROWSER_CHANGE_METHODS};
 use crate::browser_driver_compile::{browser_verb_intent, CompiledBrowserToolV1};
 use crate::browser_first_party_drivers::first_party_browser_drivers;
 
-/// Protocol methods the browser-change strict class names (PRD C9), with today's verb.
-const METHOD_TABLE: &[(&str, BrowserVerbV1, &str)] = &[
-    ("Extensions.loadUnpacked", ExtensionManage, ""),
-    ("Extensions.uninstall", ExtensionManage, ""),
-    ("WebAuthn.addVirtualAuthenticator", AuthenticatorManage, ""),
-    ("WebAuthn.addCredential", AuthenticatorManage, ""),
-    ("Autofill.trigger", ProfileManage, ""),
-    ("FedCm.selectAccount", AuthenticatorManage, ""),
-    ("DeviceAccess.selectPrompt", Permission, ""),
-    ("PWA.install", AppInstall, ""),
-    ("ServiceWorker.unregister", AppInstall, ""),
+/// Protocol methods PRD C9 names, with today's verb and whether the method is in the
+/// browser-change strict class (BPN-T065). Reading extensions or passkeys, and the domains
+/// BPN-T037 typed that change no browser setting, stay privileged but outside the class.
+const METHOD_TABLE: &[(&str, BrowserVerbV1, bool)] = &[
+    ("Extensions.loadUnpacked", ExtensionManage, true),
+    ("Extensions.uninstall", ExtensionManage, true),
+    ("Extensions.triggerAction", ExtensionManage, true),
+    ("Extensions.setStorageItems", ExtensionManage, true),
+    ("Extensions.clearStorageItems", ExtensionManage, true),
+    ("Extensions.removeStorageItems", ExtensionManage, true),
+    ("Extensions.getExtensions", ExtensionManage, false),
     (
-        "Security.setIgnoreCertificateErrors",
-        Permission,
-        "BPN-T065",
+        "WebAuthn.addVirtualAuthenticator",
+        AuthenticatorManage,
+        true,
+    ),
+    ("WebAuthn.addCredential", AuthenticatorManage, true),
+    ("WebAuthn.setUserVerified", AuthenticatorManage, true),
+    (
+        "WebAuthn.setAutomaticPresenceSimulation",
+        AuthenticatorManage,
+        true,
     ),
     (
-        "Security.setOverrideCertificateErrors",
-        Permission,
-        "BPN-T065",
+        "WebAuthn.setCredentialProperties",
+        AuthenticatorManage,
+        true,
     ),
-    ("Security.handleCertificateError", Permission, "BPN-T065"),
-    ("Page.setBypassCSP", Other, "BPN-T065"),
-    ("Network.setExtraHTTPHeaders", Intercept, "BPN-T065"),
-    ("Browser.setDownloadBehavior", Download, "BPN-T065"),
-    ("Target.createBrowserContext", TabControl, "BPN-T065"),
+    (
+        "WebAuthn.setResponseOverrideBits",
+        AuthenticatorManage,
+        true,
+    ),
+    ("WebAuthn.getCredentials", AuthenticatorManage, false),
+    ("Target.createBrowserContext", ProfileManage, true),
+    ("Security.setIgnoreCertificateErrors", Permission, true),
+    ("Security.setOverrideCertificateErrors", Permission, true),
+    ("Security.handleCertificateError", Permission, true),
+    ("Browser.setDownloadBehavior", Download, true),
+    ("Page.setDownloadBehavior", Download, true),
+    ("Page.setBypassCSP", Permission, true),
+    ("Network.setExtraHTTPHeaders", Intercept, true),
+    ("Autofill.trigger", ProfileManage, false),
+    ("FedCm.selectAccount", AuthenticatorManage, false),
+    ("DeviceAccess.selectPrompt", Permission, false),
+    ("PWA.install", AppInstall, false),
+    ("ServiceWorker.unregister", AppInstall, false),
 ];
 
 /// First-party profile tools still typed `Other` (PRD B1), as `profile tool` or
@@ -55,6 +73,12 @@ const METHOD_TABLE: &[(&str, BrowserVerbV1, &str)] = &[
 const OTHER_TOOLS: &[(&str, &str)] = &[
     // A message to the driver's publisher: no verb names it, and it stays privileged.
     ("browser-use browser_feedback", "BPN-T036"),
+    // The desktop pane's preview servers. Starting one by name runs a command the project
+    // defines, so no browser verb describes them, and they keep asking.
+    ("claude-browser-pane preview_list", "SBP-T005"),
+    ("claude-browser-pane preview_logs", "SBP-T005"),
+    ("claude-browser-pane preview_start", "SBP-T005"),
+    ("claude-browser-pane preview_stop", "SBP-T005"),
 ];
 
 /// First-party profile tools typed by BPN-T034..T036 and T039, with the verb each ships. Typing a
@@ -157,13 +181,42 @@ fn shipped_other_tools() -> BTreeSet<String> {
 
 #[test]
 fn every_strict_class_protocol_method_keeps_its_pinned_verb() {
-    for (method, verb, slice) in METHOD_TABLE {
+    for (method, verb, _) in METHOD_TABLE {
         let resolved = cdp_method_verb(method);
         assert!(resolved.classified, "{method} has no table row");
         assert_eq!(
             resolved.verb, *verb,
-            "{method} changed verb; update this row in the slice that changes it ({slice})"
+            "{method} changed verb; update this row"
         );
+        assert_ne!(*verb, Other, "{method} is typed Other");
+    }
+}
+
+#[test]
+fn the_strict_class_is_exactly_the_pinned_methods() {
+    for (method, _, strict) in METHOD_TABLE {
+        assert_eq!(
+            method_changes_browser(method),
+            *strict,
+            "{method} moved in or out of the browser-change class; update this row"
+        );
+    }
+    for method in BROWSER_CHANGE_METHODS {
+        assert!(
+            METHOD_TABLE
+                .iter()
+                .any(|(row, _, strict)| row == method && *strict),
+            "{method} is in the browser-change class but has no row here"
+        );
+        assert!(cdp_method_verb(method).classified, "{method} has no verb");
+    }
+}
+
+#[test]
+fn every_browser_changing_profile_tool_is_in_the_strict_class() {
+    for (tool, verb, _) in shipped_tools() {
+        let strict = matches!(verb, ExtensionManage | ProfileManage | AuthenticatorManage);
+        assert_eq!(verb_changes_browser(verb), strict, "{tool}");
     }
 }
 
@@ -189,21 +242,9 @@ fn the_tools_still_typed_other_are_exactly_the_pinned_list() {
 
 #[test]
 fn every_pinned_row_names_the_plan_item_that_changes_it() {
-    let slices = METHOD_TABLE
-        .iter()
-        .map(|(_, _, slice)| *slice)
-        .chain(OTHER_TOOLS.iter().map(|(_, slice)| *slice));
-    for slice in slices {
-        assert!(
-            slice.is_empty() || slice.starts_with("BPN-T0"),
-            "{slice} is not a plan item"
-        );
-    }
-    for (method, verb, slice) in METHOD_TABLE {
-        assert!(
-            !slice.is_empty() || *verb != Other,
-            "{method} is still Other but names no plan item"
-        );
+    for (_, slice) in OTHER_TOOLS {
+        let known = slice.starts_with("BPN-T0") || slice.starts_with("SBP-T0");
+        assert!(known, "{slice} is not a plan item");
     }
 }
 

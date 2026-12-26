@@ -29,6 +29,7 @@ const SCHEMA: &str = "hook-removal-sweep.v1";
 const REINSTALL_COMMAND: &str = "hol-guard install --all";
 pub(crate) const DISCOVERY_FEATURE: &str = "native-hook-removal-discovery-v1";
 pub(crate) const PLAN_FEATURE: &str = "native-hook-removal-plan-v1";
+pub(crate) const POST_STATE_FEATURE: &str = "native-hook-removal-post-state-v1";
 pub(crate) const REPORT_FEATURE: &str = "native-hook-removal-report-v1";
 pub(crate) const FULL_REPORT_FEATURE: &str = "native-hook-removal-full-report-v1";
 pub(crate) const FINISH_REPORT_FEATURE: &str = "native-hook-removal-finish-report-v1";
@@ -48,6 +49,7 @@ struct Request {
     roots: Vec<String>,
     scope: Option<HarnessScope>,
     plan: Option<plan::PlanRequest>,
+    start: Option<plan::preflight::Start>,
     report: Option<plan::ReportRequest>,
     finish_report: Option<plan::FinishReport>,
     report_check: Option<progress::report_check::Check>,
@@ -174,7 +176,9 @@ fn absolute(value: &str) -> Result<PathBuf, String> {
 
 fn answer(request: &Request) -> Result<Value, String> {
     if request.schema != SCHEMA
-        || request.plan.is_some() != matches!(request.op.as_str(), "plan" | "preflight")
+        || request.plan.is_some()
+            != matches!(request.op.as_str(), "plan" | "preflight" | "post-state")
+        || (request.start.is_some() && (request.op != "preflight" || request.dry_run))
         || request.report.is_some() != (request.op == "report")
         || request.finish_report.is_some() != (request.op == "finish-report")
         || request.report_check.is_some() != (request.op == "check-report")
@@ -183,7 +187,10 @@ fn answer(request: &Request) -> Result<Value, String> {
         || request.summary.is_some() != (request.op == "render-summary")
         || request.control.is_some() != (request.op == "control")
         || request.controller.is_some()
-            != matches!(request.op.as_str(), "run-workflow" | "recover-workflow")
+            != matches!(
+                request.op.as_str(),
+                "run-workflow" | "run-workflow-local" | "recover-workflow"
+            )
         || (request.scope.is_some()
             && (!matches!(
                 request.op.as_str(),
@@ -204,19 +211,27 @@ fn answer(request: &Request) -> Result<Value, String> {
             backup::finalize(request)
         }
         _ if request.has_backup_fields() => Err(invalid()),
+        "offline-reports"
+            if request.path.is_none()
+                && request.candidates.is_empty()
+                && request.roots.is_empty()
+                && !request.dry_run =>
+        {
+            Ok(plan::preflight::offline_reports())
+        }
         "render-summary" => summary::answer(request),
         "control" => control::answer(request),
-        "run-workflow" | "recover-workflow"
+        "run-workflow" | "run-workflow-local" | "recover-workflow"
             if request.path.is_none()
                 && request.candidates.is_empty()
                 && request.roots.is_empty()
                 && !request.dry_run =>
         {
             let controller = request.controller.as_ref().ok_or_else(invalid)?;
-            if request.op == "run-workflow" {
-                controller.run()
-            } else {
-                controller.recover()
+            match request.op.as_str() {
+                "run-workflow" => controller.run(false),
+                "run-workflow-local" => controller.run(true),
+                _ => controller.recover(),
             }
         }
         "next-target"
@@ -231,7 +246,7 @@ fn answer(request: &Request) -> Result<Value, String> {
                 .ok_or_else(invalid)?
                 .target_request(request.target_answer.as_ref())
         }
-        "plan" | "preflight" | "report" | "finish-report" | "check-report"
+        "plan" | "preflight" | "post-state" | "report" | "finish-report" | "check-report"
             if request.path.is_none()
                 && request.candidates.is_empty()
                 && request.roots.is_empty()
@@ -242,7 +257,7 @@ fn answer(request: &Request) -> Result<Value, String> {
             } else if let Some(finish) = &request.finish_report {
                 plan::finish(finish)
             } else if let Some(plan) = &request.plan {
-                plan::answer(plan, (request.op == "preflight").then_some(request.dry_run))
+                plan::answer(plan, request)
             } else {
                 plan::report(request.report.as_ref().ok_or_else(invalid)?)
             }
@@ -472,7 +487,9 @@ mod replacement;
 use replacement::replace;
 #[path = "hook_removal_plan.rs"]
 mod plan;
-pub(crate) use plan::{preflight::FEATURE as PREFLIGHT_FEATURE, PlanRequest};
+pub(crate) use plan::{
+    preflight::FEATURE as PREFLIGHT_FEATURE, preflight::START_FEATURE, PlanRequest,
+};
 #[path = "hook_removal_progress.rs"]
 pub(crate) mod progress;
 #[path = "hook_removal_scoped.rs"]

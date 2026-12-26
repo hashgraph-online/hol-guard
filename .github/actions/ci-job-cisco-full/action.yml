@@ -20,6 +20,10 @@ runs:
       enable-cache: true
       cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
       cache-suffix: cisco
+  - name: Wait out a failed uv download
+    if: steps.setup-uv-primary.outcome == 'failure'
+    shell: bash
+    run: sleep $((20 + RANDOM % 20))
   - name: Retry uv setup after transient download failure
     if: steps.setup-uv-primary.outcome == 'failure'
     uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
@@ -33,5 +37,5 @@ runs:
   - run: uv sync --frozen --no-dev --group ci-test --extra cisco --group cisco-mcp --python 3.13
     shell: bash
   - run: uv run --no-sync pytest tests/test_cisco_install_surfaces.py tests/test_mcp_security.py tests/test_skill_security.py tests/test_local_skill_security.py
-      tests/test_cli.py tests/test_action_runner.py tests/test_live_cisco_smoke.py --tb=short
+      tests/test_cli.py tests/test_action_runner.py tests/test_live_cisco_smoke.py -n 4 --tb=short
     shell: bash

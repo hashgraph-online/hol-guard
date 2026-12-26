@@ -10,10 +10,12 @@
 //! the harness expects. Nothing here decides a verdict: the daemon already
 //! did, and this reads which one it gave.
 
+use std::io::Read;
 use std::path::Path;
 
 use guard_command::hook_responses::{hermes, Object};
 use guard_contracts::{GuardAction, MAX_NATIVE_RESPONSE_BYTES};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::bounded_hook_bridge::muse::render_muse_document;
@@ -30,14 +32,36 @@ use crate::pyjson::{self, PyVal};
 // Leave room in the resident's bounded response for the schema, request ID,
 // and digest alongside the printed document.
 const CLI_EMIT_DOCUMENT_BUDGET_BYTES: usize = MAX_NATIVE_RESPONSE_BYTES - 128 * 1024;
+pub(crate) const CLI_COMMAND: &str = "hook-cli-emit";
+pub(crate) const CLI_FEATURE: &str = "native-hook-cli-emit-standalone-v1";
+pub(crate) const DELIVERY_FAILED_FEATURE: &str = "native-hook-cli-emit-delivery-failed-v1";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StandaloneRequest {
+    harness: String,
+    params: Object,
+}
+
+/// Render a settled answer when a running older resident uses the old wire format.
+pub(crate) fn run_cli(reader: impl Read) -> Result<Object, String> {
+    let limit = guard_contracts::HOOK_RENDER_CLI_EMIT_MAX_BYTES;
+    let mut bytes = Vec::new();
+    reader
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "native_hook_render_request_unreadable".to_owned())?;
+    if bytes.len() > limit {
+        return Err("native_hook_render_request_too_large".to_owned());
+    }
+    let request: StandaloneRequest =
+        serde_json::from_slice(&bytes).map_err(|_| "native_hook_render_invalid".to_owned())?;
+    render_request(&request.harness, &request.params).map_err(str::to_owned)
+}
 
 pub(crate) fn render_request(harness: &str, params: &Object) -> Result<Object, &'static str> {
     let event_name = params
         .get("event_name")
-        .and_then(Value::as_str)
-        .ok_or("native_hook_render_invalid")?;
-    let response_json = params
-        .get("response_json")
         .and_then(Value::as_str)
         .ok_or("native_hook_render_invalid")?;
     // Name the caller's store so a recovery line repairs that install.
@@ -60,6 +84,23 @@ pub(crate) fn render_request(harness: &str, params: &Object) -> Result<Object, &
         });
     let deliver =
         !bridge && printed.is_some() && params.get("deliver_failure") == Some(&Value::Bool(true));
+    // The transport cannot carry a cyclic or over-budget answer. Never
+    // interpret that loss as an empty (potentially silent) document.
+    if params.get("delivery_failed") == Some(&Value::Bool(true)) {
+        if !deliver || params.contains_key("response_json") {
+            return Err("native_hook_render_invalid");
+        }
+        return bounded_document(cli_delivery_failure(
+            harness,
+            event_name,
+            false,
+            guard_home.is_some(),
+        ));
+    }
+    let response_json = params
+        .get("response_json")
+        .and_then(Value::as_str)
+        .ok_or("native_hook_render_invalid")?;
     let result = match printed {
         Some(printed) => cli_hook_emit_printed_document(
             harness,

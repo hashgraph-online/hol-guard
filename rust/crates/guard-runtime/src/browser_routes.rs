@@ -11,6 +11,10 @@
 //! | `/v1/browser/sites...`                 |        | see `browser_sites_routes.rs`       |
 //! | `/v1/browser/sites/block...`           |        | see `browser_site_block_routes.rs`  |
 //! | `/v1/browser/asks...`                  |        | see `browser_ask_expiry.rs`         |
+//! | `/v1/browser/live...`                  |        | see `browser_live_routes.rs`        |
+//! | `/v1/browser/history...`               |        | see `browser_memory_routes.rs`      |
+//! | `/v1/browser/forget-device...`         |        | see `browser_memory_routes.rs`      |
+//! | `/v1/browser/drivers/unlisted`         | GET    | see `browser_unlisted_tools.rs`     |
 //!
 //! The daemon edge authenticates the caller (`daemon_edge_browser.rs`) and
 //! hands the request here with the store open. A challenge is bound to the
@@ -35,11 +39,17 @@ use sha2::{Digest, Sha256};
 use crate::browser_ask_expiry as asks;
 use crate::browser_drivers_route as drivers;
 use crate::browser_grant_shape::{grant_shape, MCP_GRANT_PREFIX, SITE_GRANT_PREFIX};
+use crate::browser_live::grant_uses::{Uses, UNUSED_DAYS};
+use crate::browser_live_routes as live;
+pub use crate::browser_live_routes::SessionStop;
+use crate::browser_memory_routes as memory;
+pub use crate::browser_memory_routes::DeviceForget;
 use crate::browser_session_store::{live_browser_sessions, profile_mode_text, BrowserSession};
 use crate::browser_site_block_routes as block;
 pub use crate::browser_site_block_routes::SiteBlock;
 use crate::browser_sites_routes as sites;
 pub use crate::browser_sites_routes::SiteForget;
+use crate::browser_unlisted_tools as unlisted;
 use crate::guard_store_json::epoch_micros;
 pub use crate::provider_integration_proof::{ProofAction, ProofLedger};
 pub use crate::provider_integration_routes::RouteAnswer;
@@ -68,6 +78,9 @@ pub fn owns(method: &str, path: &str) -> bool {
     ) || sites::owns(method, path)
         || block::owns(method, path)
         || asks::owns(method, path)
+        || live::owns(method, path)
+        || unlisted::owns(method, path)
+        || memory::owns(method, path)
 }
 
 /// What a route reads besides the request.
@@ -96,6 +109,14 @@ pub enum Step {
     /// The proof was spent: file this site block, then answer with
     /// [`block::blocked`].
     Block(SiteBlock),
+    /// These sessions were stopped: clear their grants, then answer with
+    /// [`live::stopped`].
+    Stopped(SessionStop),
+    /// The proof was spent and the history is gone: clear these grants, forget
+    /// the providers, then answer with [`memory::device_forgotten`].
+    ForgetDevice(DeviceForget),
+    /// A session ended: clear its grants, then answer with their count.
+    SessionEnded(Vec<LiveGrant>),
 }
 
 /// One live grant row.
@@ -105,6 +126,7 @@ pub struct LiveGrant {
     pub harness: String,
     pub artifact_id: String,
     pub expires_at: Option<String>,
+    pub saved_at: Option<String>,
 }
 
 pub(crate) fn error(status: u16, code: &str) -> RouteAnswer {
@@ -135,6 +157,15 @@ pub fn answer(
     }
     if asks::owns(method, path) {
         return Some(Step::Done(asks::answer(context, path, body)));
+    }
+    if live::owns(method, path) {
+        return Some(live::answer(context, path, body));
+    }
+    if unlisted::owns(method, path) {
+        return Some(Step::Done(unlisted::answer(context)));
+    }
+    if memory::owns(method, path) {
+        return Some(memory::answer(ledger, context, path, body));
     }
     if !owns(method, path) {
         return None;
@@ -209,10 +240,13 @@ fn session_item(session: &BrowserSession) -> Value {
 fn grants(context: &BrowserContext<'_>) -> Result<RouteAnswer, RouteAnswer> {
     let sites = known_sites(context)?;
     let live = live_grants(context)?;
+    // Uses are kept from here on, even when no agent has browsed since the update.
+    let _ = crate::browser_live::prepare(context.connection);
+    let uses = Uses::read(context.connection).map_err(unavailable)?;
     let now_unix = context.now_unix();
     let items: Vec<Value> = live
         .iter()
-        .map(|grant| grant_item(grant, &sites, now_unix))
+        .map(|grant| grant_item(grant, &sites, &uses, now_unix))
         .collect();
     Ok(ok(json!({ "grants": items })))
 }
@@ -250,6 +284,13 @@ pub fn live_grants(context: &BrowserContext<'_>) -> Result<Vec<LiveGrant>, Route
     select_live(context, None, MAX_LISTED)
 }
 
+/// Every live grant, past the listed rows too: a stop leaves none behind.
+pub(crate) fn every_live_grant(
+    context: &BrowserContext<'_>,
+) -> Result<Vec<LiveGrant>, RouteAnswer> {
+    select_live(context, None, usize::MAX)
+}
+
 /// The live grants, or the one row `decision_id` names, newest first and at
 /// most `cap`. A lookup by id is never capped by the list: a grant past the
 /// listed rows can still be previewed and revoked.
@@ -264,7 +305,8 @@ fn select_live(
     let mut statement = context
         .connection
         .prepare(
-            "select decision_id, harness, artifact_id, expires_at from policy_decisions \
+            "select decision_id, harness, artifact_id, expires_at, updated_at \
+             from policy_decisions \
              where action = 'allow' and source = ?1 and scope = 'artifact' \
              and (substr(artifact_id, 1, ?2) = ?3 or substr(artifact_id, 1, ?4) = ?5) \
              and (?6 is null or decision_id = ?6) \
@@ -287,6 +329,7 @@ fn select_live(
                     harness: row.get(1)?,
                     artifact_id: row.get(2)?,
                     expires_at: row.get(3)?,
+                    saved_at: row.get(4)?,
                 })
             },
         )
@@ -314,7 +357,12 @@ pub(crate) fn is_live(expires_at: Option<&str>, now_micros: i128) -> bool {
     }
 }
 
-fn grant_item(grant: &LiveGrant, sites: &BTreeMap<String, String>, now_unix: i64) -> Value {
+fn grant_item(
+    grant: &LiveGrant,
+    sites: &BTreeMap<String, String>,
+    uses: &Uses,
+    now_unix: i64,
+) -> Value {
     let shape = grant_shape(&grant.artifact_id);
     let remaining = grant
         .expires_at
@@ -324,9 +372,18 @@ fn grant_item(grant: &LiveGrant, sites: &BTreeMap<String, String>, now_unix: i64
             let seconds = expiry / 1_000_000 - i128::from(now_unix);
             i64::try_from(seconds.max(0)).unwrap_or(i64::MAX)
         });
+    let saved_unix = grant
+        .saved_at
+        .as_deref()
+        .and_then(epoch_micros)
+        .and_then(|micros| i64::try_from(micros / 1_000_000).ok());
+    let unused_days = uses.unused_days(&grant.harness, &grant.artifact_id, saved_unix, now_unix);
     json!({
         "decision_id": grant.decision_id,
         "harness": grant.harness,
+        "last_used_unix": uses.last(&grant.harness, &grant.artifact_id, saved_unix),
+        "unused_days": unused_days,
+        "unused": unused_days >= UNUSED_DAYS,
         "target": shape.target,
         "site": shape.origin_digest.and_then(|digest| sites.get(digest)),
         "category": shape.category,
@@ -390,8 +447,9 @@ fn revoke_preview(
         )
         .ok_or_else(|| error(503, STORE_UNAVAILABLE))?;
     let sites = known_sites(context)?;
+    let uses = Uses::read(context.connection).map_err(unavailable)?;
     Ok(ok(json!({
-        "grant": grant_item(&grant, &sites, context.now_unix()),
+        "grant": grant_item(&grant, &sites, &uses, context.now_unix()),
         "challenge": challenge,
         "expires_at_ms": expires_at_ms,
     })))

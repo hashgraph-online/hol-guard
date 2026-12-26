@@ -23,8 +23,10 @@
 //! - the test is `[[ ... ]]`, which matches its right operand as a pattern
 //!   and evaluates arithmetic operands;
 //! - an operator tests a file (`-f`, `-d`, ...), so the value would be a path;
-//! - any other word of the test is not a plain literal: a variable, a
-//!   pattern, a `~` or a zsh `=name` expansion;
+//! - any other word of the test is not a plain literal: a pattern, a `~`, a
+//!   zsh `=name` expansion or a variable, except a whole `"$name"` across
+//!   from the value in a string comparison, as in `[ "$(cmd)" != "$old" ]`,
+//!   which the shell passes on as one string;
 //! - grouping, a subshell or a redirection appears in the text up to the end
 //!   of the test (`(`, `)`, `{`, `}`, `<`, `>`);
 //! - anything earlier in the chain could change what the inner command reads
@@ -40,13 +42,15 @@ use super::{commented, dollar_quoted, looped, steered, MAX_BODY_CHARS};
 pub(in super::super) mod counted;
 
 /// Operators that compare two operands as numbers.
-const NUMERIC_OPERATORS: &[&str] = &["-eq", "-ne", "-lt", "-le", "-gt", "-ge"];
+pub(in super::super) const NUMERIC_OPERATORS: &[&str] = &["-eq", "-ne", "-lt", "-le", "-gt", "-ge"];
 use crate::shell_structure::ShellCommandSubstitution;
 
-/// One word of the test: a double-quoted substitution or a plain literal.
+/// One word of the test: a double-quoted substitution, a whole double-quoted
+/// name or a plain literal.
 #[derive(Debug, PartialEq)]
 enum Word {
     Value(usize),
+    Named,
     Literal(String),
 }
 
@@ -128,6 +132,7 @@ fn counts(word: &Word, spans: &[ShellCommandSubstitution]) -> bool {
         Word::Value(index) => spans
             .get(*index)
             .is_some_and(|span| counted::prints_count(&span.body)),
+        Word::Named => false,
         Word::Literal(text) => !text.is_empty() && text.chars().all(|c| c.is_ascii_digit()),
     }
 }
@@ -225,7 +230,7 @@ fn earlier_tests_blanked(
 /// spells no operator the test would read in its place.
 fn operand(word: &Word) -> bool {
     match word {
-        Word::Value(_) => true,
+        Word::Value(_) | Word::Named => true,
         Word::Literal(text) => !text.starts_with(['-', '!', '(', ')', '=']),
     }
 }
@@ -359,6 +364,9 @@ fn word(
         return None;
     }
     let raw: String = chars[start..end].iter().collect();
+    if whole_name(&raw) {
+        return Some(Word::Named);
+    }
     // An escape-free `$'word'` is the word `'word'`; its body passes the same
     // character check below, so a backslash keeps it unread.
     let (text, quoted) = match raw.as_bytes() {
@@ -375,6 +383,29 @@ fn word(
     text.chars()
         .all(|c| c.is_ascii_alphanumeric() || "._/:@+-=!,%".contains(c) || (quoted && c == ' '))
         .then(|| Word::Literal(text.to_owned()))
+}
+
+/// Whether `raw` is exactly `"$name"` or `"${name}"` for a name that steers
+/// nothing: one string to the test, whatever the name holds. zsh reads a
+/// modifier or a subscript behind an unbraced name, so nothing may follow it.
+fn whole_name(raw: &str) -> bool {
+    let Some(inner) = raw
+        .strip_prefix("\"$")
+        .and_then(|rest| rest.strip_suffix('"'))
+    else {
+        return false;
+    };
+    let name = match inner.strip_prefix('{') {
+        Some(rest) => rest.strip_suffix('}'),
+        None => Some(inner),
+    };
+    name.is_some_and(|name| {
+        name.starts_with(|c: char| c.is_ascii_alphabetic())
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
+                name,
+            )
+    })
 }
 
 #[cfg(test)]

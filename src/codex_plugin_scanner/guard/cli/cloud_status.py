@@ -9,6 +9,8 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from ..config import GuardConfig
+from ..native_guard_store import CLOUD_CLI_STATUS_FEATURE, GUARD_STORE_FEATURE, _validated_cloud_cli_status
+from ..native_runtime import native_runtime_status
 from ..runtime.fleet_posture import fleet_posture_managed
 from ..store import GuardStore
 
@@ -94,22 +96,29 @@ def fetch_cloud_machine_view(store: GuardStore) -> dict[str, object]:
     return {"status": "ok", "machine": machine}
 
 
-def build_cloud_status_payload(
-    store: GuardStore,
-    *,
-    guard_config: GuardConfig | None,
-    now: str,
-    fetch_cloud: bool = True,
-    cloud_fetcher: Callable[[GuardStore], dict[str, object]] | None = None,
-) -> dict[str, object]:
-    managed = fleet_posture_managed(guard_config)
+def _native_cloud_cli_status_available() -> bool:
+    status = native_runtime_status()
+    return (
+        status.available
+        and status.compatible
+        and status.capabilities is not None
+        and {GUARD_STORE_FEATURE, CLOUD_CLI_STATUS_FEATURE} <= set(status.capabilities.features)
+    )
+
+
+def _native_local_status(store: GuardStore, *, managed: bool, now: str) -> dict[str, object]:
+    result = store._native_store_call(
+        "cloud_cli_status",
+        {"managed": managed, "generated_at": now},
+    )
+    return _validated_cloud_cli_status(result, managed=managed, now=now)
+
+
+def _legacy_local_status(store: GuardStore, *, managed: bool, now: str) -> dict[str, object]:
     state = store.fleet_posture_state(status_projection=True)
     opted_out = state["opted_out"]
     last = state["last_sent_status"] if "last_sent_status" in state else _legacy_last_sent_status(state["last_sent"])
-    if last is not None:
-        tools = _section(last, "tools")
-        last = {**last, "tools": dict(sorted((str(key), str(value)) for key, value in tools.items()))}
-    payload: dict[str, object] = {
+    return {
         "generated_at": now,
         "last_sync_at": _last_sync_at(store),
         "fleet_posture": {
@@ -120,6 +129,29 @@ def build_cloud_status_payload(
             "last_sent": last,
         },
     }
+
+
+def build_cloud_status_payload(
+    store: GuardStore,
+    *,
+    guard_config: GuardConfig | None,
+    now: str,
+    fetch_cloud: bool = True,
+    cloud_fetcher: Callable[[GuardStore], dict[str, object]] | None = None,
+) -> dict[str, object]:
+    managed = fleet_posture_managed(guard_config)
+    # Select compatibility before dispatch. A selected native method that
+    # refuses or returns malformed data does not authorize a second read.
+    if _native_cloud_cli_status_available():
+        payload = _native_local_status(store, managed=managed, now=now)
+    else:
+        payload = _legacy_local_status(store, managed=managed, now=now)
+    # Keep historic Python str() display coercion for non-string tool states.
+    posture = _section(payload, "fleet_posture")
+    last = posture.get("last_sent")
+    if last is not None:
+        tools = _section(last, "tools")
+        posture["last_sent"] = {**last, "tools": dict(sorted((str(key), str(value)) for key, value in tools.items()))}
     if fetch_cloud:
         payload["cloud_sees"] = (cloud_fetcher or fetch_cloud_machine_view)(store)
     return payload

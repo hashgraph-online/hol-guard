@@ -197,6 +197,33 @@ def test_evidence_recovery_owns_staging_without_blocking_journal_resume(
     assert list(tmp_path.glob("sqlite-recovery-*")) == []
 
 
+def test_native_evidence_recovery_takes_scratch_even_with_a_pending_journal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import sqlite_connection_cache
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.sqlite_recovery import recover_sqlite_evidence_notice
+
+    (tmp_path / "guard.db.quarantine-pending").touch()
+    closed: list[Path] = []
+
+    def answer(_feature: str, _command: str, request: runtime_request.RequestWithFeatures, **_kwargs: object) -> None:
+        payload = request.build(("native-sqlite-evidence-recovery-v1", "native-sqlite-evidence-recovery-scratch-v1"))
+        assert isinstance(payload, dict)
+        assert payload["op"] == "recover_evidence_with_scratch"
+        assert closed == [tmp_path / "guard.db"]
+        scratch = Path(str(payload["staged"]))
+        assert scratch.parent == tmp_path
+        (scratch / "guard.db").touch()
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    monkeypatch.setattr(sqlite_connection_cache, "close_idle_store_connections", closed.append)
+    assert recover_sqlite_evidence_notice(
+        tmp_path, "native_guard_store_sqlite_corrupt", "known-store", accept_healthy=True
+    ) == (True, None)
+    assert list(tmp_path.glob("sqlite-recovery-*")) == []
+
+
 def test_lost_evidence_recovery_reply_wakes_review_without_acknowledging_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

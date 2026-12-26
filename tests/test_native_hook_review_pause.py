@@ -46,22 +46,75 @@ def test_disposition_decodes_bound_resident_plan(
     ) == pause.PausePlan("custom_block")
 
 
-def test_cached_only_plan_skips_resident_request_on_a_cold_runtime(
+def test_confirmed_pending_plan_fails_closed_when_no_local_runtime_answers(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(pause, "time", SimpleNamespace(monotonic=lambda: 10.0))
-
-    def runtime_status(**kwargs: object) -> object:
-        assert kwargs == {"deadline_monotonic": 10.05, "cached_only": True}
-        return SimpleNamespace(identity=None)
-
-    monkeypatch.setattr(pause, "native_runtime_status", runtime_status)
-    monkeypatch.setattr(pause, "_resident_request", lambda **_: pytest.fail("no verified runtime in cache"))
+    monkeypatch.setattr(pause, "runtime_answer", lambda *_a, **_k: None)
+    monkeypatch.setattr(pause, "_resident_request", lambda **_: pytest.fail("confirmed pending only uses the helper"))
 
     with pytest.raises(pause.NativeHookReviewPauseError, match="unavailable"):
         pause.native_hook_review_pause(
-            {"reuse": "pending"}, guard_home=tmp_path, deadline=10.05, cached_runtime_only=True
+            {"reuse": "pending"}, guard_home=tmp_path, deadline=10.05, confirmed_pending=True
         )
+
+
+def test_confirmed_pending_retry_uses_the_local_planner_if_the_resident_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(pause, "time", SimpleNamespace(monotonic=lambda: 10.0))
+    monkeypatch.setattr(pause, "_resident_request", lambda **_: pytest.fail("do not contact the earlier store again"))
+    monkeypatch.setattr(pause, "native_record_resident_success", lambda *_: pytest.fail("resident is unavailable"))
+
+    def local_plan(feature, command, request, **options):
+        assert feature == pause._CLI_FEATURE and command == "hook-review-pause"
+        assert options["deadline"] == 10.05
+        assert options["allow_bundled_helper"] is True
+        assert request["reuse"] == "pending"
+        return {
+            "schema": pause.RESULT_SCHEMA,
+            "result": {"request_id": request["request_id"], "action": "saved_decision"},
+        }
+
+    monkeypatch.setattr(pause, "runtime_answer", local_plan)
+    assert pause.native_hook_review_pause(
+        {"reuse": "pending", "saved_decision": True},
+        guard_home=tmp_path,
+        deadline=10.05,
+        confirmed_pending=True,
+    ) == pause.PausePlan("saved_decision")
+
+
+@pytest.mark.parametrize("answer", ["valid", "missing", "other_harness", "altered"])
+def test_pending_retry_requires_the_exact_harness_deny(monkeypatch, tmp_path, answer):
+    from codex_plugin_scanner.guard.hook_review.hook_fail_closed import kept_for_retry
+
+    deny = kept_for_retry("pi")
+
+    def local_plan(feature, command, request, **options):
+        assert feature == pause._PENDING_FEATURE
+        assert command == "hook-review-pause" and options["allow_bundled_helper"]
+        result = {"request_id": request["request_id"], "action": "reuse"}
+        if answer != "missing":
+            result["response"] = {
+                "valid": deny,
+                "other_harness": kept_for_retry("codex"),
+                "altered": {**deny, "decision": "allow"},
+            }[answer]
+        return {"schema": pause.RESULT_SCHEMA, "result": result}
+
+    monkeypatch.setattr(pause, "runtime_answer", local_plan)
+
+    def plan():
+        return pause.native_hook_review_pause(
+            {"reuse": "pending", "pending_harness": "pi"}, guard_home=tmp_path, confirmed_pending=True
+        )
+
+    if answer == "valid":
+        assert plan().pending_response == deny
+    else:
+        with pytest.raises(pause.NativeHookReviewPauseError):
+            plan()
 
 
 def test_malformed_plan_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

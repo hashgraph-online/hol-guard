@@ -68,10 +68,18 @@ pub(super) fn respond(
     if request.path == "/v1/network/status" {
         return network::status().map(|(status, body)| (status, body, caller.cors_origin, true));
     }
+    let local_dashboard = !hosted && local.is_some_and(|addr| addr.ip().is_loopback());
     if request.path == "/v1/agent-network/status" {
-        let local_dashboard = !hosted && local.is_some_and(|addr| addr.ip().is_loopback());
         let (status, body) =
             crate::agent_network_local::status(config.guard_home(), local_dashboard);
+        return Some((status, body, caller.cors_origin, true));
+    }
+    if request.path == "/v1/agent-network/audit" {
+        let requested = query_value(request.query, "proof").ok().flatten();
+        let proof = local_dashboard
+            && requested.as_deref() == Some("1")
+            && super::session_allows(request, &config.token, caller.cors_origin.as_deref());
+        let (status, body) = crate::agent_network_local::list_audit(config.guard_home(), proof);
         return Some((status, body, caller.cors_origin, true));
     }
     if request.path == "/v1/agent-network/membership-updates" {
@@ -79,8 +87,15 @@ pub(super) fn respond(
             .ok()
             .flatten()
             .unwrap_or_default();
-        let (status, body) =
-            crate::agent_network_local::membership_updates(config.guard_home(), &network_id);
+        let devices = query_value(request.query, "devices").ok().flatten();
+        if devices.is_some() && (!local_dashboard || devices.as_deref() != Some("1")) {
+            return Some((404, json!({"error":"not_found"}), caller.cors_origin, true));
+        }
+        let (status, body) = crate::agent_network_local::membership_updates(
+            config.guard_home(),
+            &network_id,
+            devices.is_some(),
+        );
         return Some((status, body, caller.cors_origin, true));
     }
     if request.path == "/v1/agent-network/capability" {
@@ -248,10 +263,6 @@ pub(super) fn route(
         }
         "/v1/agent-network/agents" => {
             let (status, body) = crate::agent_network_local::list_agents(config.guard_home());
-            Some((status, body))
-        }
-        "/v1/agent-network/audit" => {
-            let (status, body) = crate::agent_network_local::list_audit(config.guard_home());
             Some((status, body))
         }
         "/v1/agent-network/recovery" => {

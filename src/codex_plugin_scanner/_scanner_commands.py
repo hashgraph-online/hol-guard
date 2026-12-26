@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import asdict, replace
 from pathlib import Path
 
+from .checks.deepseek_harness import DSH_VALIDATION_UNAVAILABLE, dsh_validation_unavailable
 from .cli_ui import build_plain_text, build_verification_text, emit_hint, emit_scan_provenance
 from .config import DEFAULT_CONFIG_FILES, ConfigError, load_baseline_rule_ids, load_scanner_config
 from .evidence_lifetime import resolve_evidence_max_age_hours
@@ -158,6 +159,9 @@ def run_scan(args: argparse.Namespace) -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
+    if dsh_validation_unavailable(raw_result):
+        print(DSH_VALIDATION_UNAVAILABLE, file=sys.stderr)
+        return 2
     verification = verify_plugin(resolved, behavior=True) if getattr(args, "behavior", False) else None
     release_baseline = None
     diff_base = getattr(args, "diff_base", None)
@@ -261,7 +265,7 @@ def run_lint(args: argparse.Namespace, *, get_rule_spec_fn: RuleSpecLookup = get
             print(f"- {change}")
 
     try:
-        _raw, result, profile, policy_eval, effective_score, _config_path, _baseline_path = _scan_with_policy(
+        raw_result, result, profile, policy_eval, effective_score, _config_path, _baseline_path = _scan_with_policy(
             args,
             resolved,
         )
@@ -269,6 +273,9 @@ def run_lint(args: argparse.Namespace, *, get_rule_spec_fn: RuleSpecLookup = get
         print(str(exc), file=sys.stderr)
         return 1
 
+    if dsh_validation_unavailable(raw_result):
+        print(DSH_VALIDATION_UNAVAILABLE, file=sys.stderr)
+        return 2
     payload = {
         "profile": profile,
         "policy_pass": policy_eval.policy_pass,
@@ -345,6 +352,9 @@ def run_submit(args: argparse.Namespace) -> int:
     except ConfigError as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    if dsh_validation_unavailable(raw_result):
+        print(DSH_VALIDATION_UNAVAILABLE, file=sys.stderr)
+        return 2
     if getattr(result, "scope", "plugin") != "plugin":
         print(
             "Submission requires a single plugin directory. Target one plugin path instead of a repo marketplace root.",

@@ -14,9 +14,10 @@ use guard_contracts::PolicyDecisionLookupRequestV1;
 use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
 
+use crate::browser_live::grant_uses::used_soon;
 use crate::hook_direct::saved_decision::review_request::browser::HookLaunch;
 use crate::hook_direct::saved_decision::site_grant::{
-    blocks, covers, granted, relay, site_selectors, SiteSelectors,
+    blocks, covers, granted, granted_by_list, relay, site_selectors, SiteSelectors,
 };
 use crate::local_store_read::open_read_only_cached;
 
@@ -42,7 +43,15 @@ pub(super) fn selectors(
         workspace: inputs.get("workspace").and_then(Value::as_str),
         home_dir,
     };
-    site_selectors(harness, payload, guard_home, launch, review)
+    let mut selectors = site_selectors(harness, payload, guard_home, launch, review);
+    // A grant the same agent was given for this site on another route counts too (BPN-T059).
+    let elsewhere = crate::browser_agent_site_grants::elsewhere_in(
+        Path::new(guard_home),
+        harness,
+        &selectors.grant,
+    );
+    selectors.grant.extend(elsewhere);
+    selectors
 }
 
 /// The harness home whose launch the selectors read: the home the lane was bound to, else the
@@ -62,7 +71,7 @@ pub(super) fn launch_home(bound: Option<String>, inputs: &Object) -> Option<Stri
 /// Whether a grant is saved under any of `selectors`, or the relay decides the call. An
 /// unreadable store reads as none, so the review stands.
 pub(super) fn saved(store: &Path, harness: &str, selectors: &SiteSelectors) -> bool {
-    if selectors.relay {
+    if selectors.relay || selectors.listed {
         return true;
     }
     let Ok(Some(connection)) = open_read_only_cached(store) else {
@@ -98,17 +107,31 @@ pub(super) fn answer(
     if !unblocked(lookup, &selectors.deny, &evaluate) {
         return None;
     }
+    if selectors.listed {
+        selectors.remember_grant();
+        return Some((granted_by_list(verdict), "accepted"));
+    }
+    let mut gate = crate::browser_own_gate::Gate::default();
+    let mut used = Vec::new();
     for selector in &selectors.grant {
+        if !gate.reads(selector) {
+            continue;
+        }
         lookup.artifact_id = Some(selector.clone());
         lookup.artifact_hash = None;
         let Ok(found) = evaluate(lookup) else {
             continue;
         };
-        if covers(&found, selector) {
+        if !covers(&found, selector) {
+            continue;
+        }
+        used.push(selector);
+        if gate.answered_by(selector) {
             if !unblocked(lookup, &selectors.deny, &evaluate) {
                 return None;
             }
             selectors.remember_grant();
+            used_soon(Path::new(&lookup.guard_home), &lookup.harness, used);
             return Some((granted(verdict), "accepted"));
         }
     }

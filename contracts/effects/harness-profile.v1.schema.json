@@ -67,7 +67,23 @@
               }
             }
           ]
+        },
+        "coexistence": {
+          "description": "How far the switch that turns the harness's own sandbox off has been checked. Omitted reads as unchecked.",
+          "enum": ["not-applicable", "switch-live-checked", "switch-documented", "unchecked"]
         }
+      }
+    },
+    "hookFailure": {
+      "description": "What the harness does with a tool call when Guard's hook fails. Omitted reads as unknown for every mode, and unknown counts as fail-open: only a recorded refusal closes the mode. A harness that is fail-open in any mode, with neither the shell shim nor the session envelope in force, cannot pass the Offered rung.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timeout", "crash", "malformed", "missing"],
+      "properties": {
+        "timeout": {"enum": ["fail-open", "fail-closed", "unknown"]},
+        "crash": {"enum": ["fail-open", "fail-closed", "unknown"]},
+        "malformed": {"enum": ["fail-open", "fail-closed", "unknown"]},
+        "missing": {"enum": ["fail-open", "fail-closed", "unknown"]}
       }
     },
     "builtInTools": {

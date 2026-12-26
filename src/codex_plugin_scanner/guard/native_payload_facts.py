@@ -15,24 +15,17 @@ import os
 import subprocess
 import sys
 import time
-import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, cast
 
-from .hook_execution_environment import current_hook_execution_environment
+from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, current_hook_execution_environment
 from .mdm.runtime_request import RequestWithFeatures, runtime_answer
-from .native_execution import _resident_request
 from .native_review_payload_facts import HOOK_EVENT_KEYS, native_hook_facts_payload
 from .native_runtime import native_runtime_status
-from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 from .runtime.harness_attribution import CLI_ATTRIBUTION_FEATURE, CLI_STDIN_ATTRIBUTION_KEY, cli_hook_attribution
 
-_FEATURE = "hook-payload-facts-v1"
-_REQUEST_SCHEMA = "guard-hook-payload-facts-request.v1"
-_RESULT_SCHEMA = "guard-hook-payload-facts-result.v1"
-_PAYLOAD_FACTS_MAX_REQUEST_BYTES = 6 * 1024 * 1024
 _HOOK_BUDGET_SCALES = (("guard_remaining_seconds", 1.0), ("guard_remaining_ms", 1000.0))
 _CLI_TRANSPORT_FIELDS = (*HOOK_EVENT_KEYS, *(key for key, _scale in _HOOK_BUDGET_SCALES))
 _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS = 10.0
@@ -42,7 +35,6 @@ _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES = 512 * 1024
 _CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES = _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES + 4 * 1024
 _CLI_INPUT_FEATURE = "native-hook-cli-input-v1"
 _CLI_EVENT_FILE_FEATURE = "native-hook-cli-event-file-v1"
-_CLI_STDIN_FEATURE = "native-hook-cli-stdin-v1"
 _CLI_STDIN_ADMISSION_FEATURE = "native-hook-cli-stdin-admit-v1"
 _CLI_STDIN_ENVIRONMENT_KEY = "HOL_GUARD_HOOK_STDIN_ENVIRONMENT"
 _CLI_STDIN_ENVIRONMENT_MAX_BYTES = 12_000
@@ -60,88 +52,9 @@ class CliAdmission(NamedTuple):
 
 @dataclass(frozen=True, slots=True)
 class NativeCliStdinCapture:
-    # An attempted read that did not return a complete capture has no text.
-    text: str | None
-    admitted: tuple[dict[str, object], CliAdmission, float] | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class NativePayloadFacts:
-    event_name: str
-    command_only: bool
-    command: str | None
-    tool_name: str
-    launch_target: str
-    artifact_id: str | None = None
-
-
-def native_hook_facts(
-    payload: Mapping[str, object],
-    guard_home: Path,
-    *,
-    deadline: float | None = None,
-    harness: str | None = None,
-) -> NativePayloadFacts | None:
-    """Return resident-normalized payload facts, or ``None`` on native absence."""
-
-    event_payload = native_hook_facts_payload(payload, harness=harness)
-    wire: dict[str, object] = {
-        "schema": _REQUEST_SCHEMA,
-        "request_id": f"hook-payload-facts-{uuid.uuid4().hex}",
-        "payload": event_payload,
-    }
-    try:
-        status = native_runtime_status(deadline_monotonic=deadline)
-        timeout_seconds = 1.0 if deadline is None else min(1.0, deadline - time.monotonic())
-        if timeout_seconds <= 0:
-            return None
-        response = _resident_request(
-            operation="hook_payload_facts",
-            request=wire,
-            guard_home=guard_home,
-            timeout_seconds=timeout_seconds,
-            required_feature=_FEATURE,
-            response_schema=_RESULT_SCHEMA,
-            max_request_bytes=_PAYLOAD_FACTS_MAX_REQUEST_BYTES,
-            record_success=False,
-            status=status,
-        )
-    except (OSError, RuntimeError, TypeError, ValueError):
-        return None
-    if response is None:
-        return None
-    result = response.get("result") if isinstance(response, Mapping) else None
-    if not isinstance(result, Mapping):
-        if status.identity is not None:
-            native_record_resident_failure(
-                status.identity.sha256, guard_home, reason="native_hook_payload_facts_result"
-            )
-        return None
-    event = result.get("event_name")
-    command_only = result.get("command_only")
-    command = result.get("command")
-    tool_name = result.get("tool_name")
-    launch_target = result.get("launch_target")
-    artifact_id = result.get("artifact_id")
-    if (
-        not isinstance(event, str)
-        or not event
-        or not isinstance(command_only, bool)
-        or (command is not None and not isinstance(command, str))
-        or not isinstance(tool_name, str)
-        or not tool_name
-        or not isinstance(launch_target, str)
-        or not launch_target
-        or (artifact_id is not None and not isinstance(artifact_id, str))
-    ):
-        if status.identity is not None:
-            native_record_resident_failure(
-                status.identity.sha256, guard_home, reason="native_hook_payload_facts_result"
-            )
-        return None
-    if status.identity is not None:
-        native_record_resident_success(status.identity.sha256, guard_home)
-    return NativePayloadFacts(event, command_only, command, tool_name, launch_target, artifact_id)
+    payload: dict[str, object]
+    admission: CliAdmission
+    started_at: float
 
 
 def _cli_admission_wire(payload: Mapping[str, object]) -> tuple[dict[str, object], float]:
@@ -234,51 +147,50 @@ def native_cli_hook_stdin(*, started_at: float, requested_harness: str | None = 
     except (AttributeError, OSError, ValueError):
         return None
 
-    from .native_runtime import _isolated_environment
+    from .hook_execution_environment import cli_hook_environment_inputs
+    from .native_runtime import _isolated_environment, native_bundled_helper_status
 
     deadline = started_at + _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
     try:
-        status = native_runtime_status(deadline_monotonic=deadline)
+        # Select a reader before handing over the stream. A capture-only
+        # executable would restart admission after the original deadline.
+        for lookup in (native_runtime_status, native_bundled_helper_status):
+            status = lookup(deadline_monotonic=deadline)
+            if not status.available or not status.compatible or status.identity is None or status.capabilities is None:
+                return None
+            features = status.capabilities.features
+            if _CLI_STDIN_ADMISSION_FEATURE in features:
+                native = status.identity.path
+                break
+            if "native-hook-cli-stdin-v1" not in features:
+                return None
+        else:
+            return None
     except (OSError, RuntimeError, ValueError):
         return None
-    if (
-        not status.available
-        or not status.compatible
-        or status.identity is None
-        or status.capabilities is None
-        or _CLI_STDIN_FEATURE not in status.capabilities.features
-    ):
-        return None
 
-    native = status.identity.path
-    command = "hook-cli-stdin"
     environment = _isolated_environment()
-    identity: dict[str, object] = {}
-    if _CLI_STDIN_ADMISSION_FEATURE in status.capabilities.features:
-        from .hook_execution_environment import cli_hook_environment_inputs
-
-        capture = cli_hook_environment_inputs()
-        inputs, identity = capture if capture is not None else (None, {})
-        encoded = json.dumps(inputs, ensure_ascii=True, separators=(",", ":"))
-        if len(encoded) <= _CLI_STDIN_ENVIRONMENT_MAX_BYTES:
-            command = "hook-cli-stdin-admit"
-            environment[_CLI_STDIN_ENVIRONMENT_KEY] = encoded
-            if requested_harness is not None and CLI_ATTRIBUTION_FEATURE in status.capabilities.features:
-                environment[CLI_STDIN_ATTRIBUTION_KEY] = json.dumps(cli_hook_attribution(requested_harness))
+    capture = cli_hook_environment_inputs()
+    inputs, identity = capture if capture is not None else (None, {})
+    encoded = json.dumps(inputs, ensure_ascii=True, separators=(",", ":"))
+    oversized = len(encoded) > _CLI_STDIN_ENVIRONMENT_MAX_BYTES
+    environment[_CLI_STDIN_ENVIRONMENT_KEY] = "null" if oversized else encoded
+    if requested_harness is not None and CLI_ATTRIBUTION_FEATURE in features:
+        environment[CLI_STDIN_ATTRIBUTION_KEY] = json.dumps(cli_hook_attribution(requested_harness))
 
     try:
         frame = _embedded_stdin_bytes() if embedded else None
     except (AttributeError, OSError, ValueError):
-        return NativeCliStdinCapture(None)
+        return None
     launch_started = time.monotonic()
     remaining = min(deadline - launch_started, _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS)
     if remaining <= 0:
-        return NativeCliStdinCapture(None)
+        return None
     try:
         # The regular launcher uses stdin for its control request. This
         # bridge needs the caller's stdin and has no subprocesses of its own.
         completed = subprocess.run(
-            [str(native), command, "--stdin", str(math.ceil(remaining * 1000))],
+            [str(native), "hook-cli-stdin-admit", "--stdin", str(math.ceil(remaining * 1000))],
             cwd=native.parent,
             env=environment,
             stdin=None,
@@ -292,36 +204,40 @@ def native_cli_hook_stdin(*, started_at: float, requested_harness: str | None = 
         stdout = completed.stdout
         received_at = time.monotonic()
         if received_at >= deadline or completed.returncode != 0 or not stdout.endswith(b"\n"):
-            return NativeCliStdinCapture(None)
-        if command == "hook-cli-stdin-admit":
-            return _admitted_stdin(stdout, launch_started, received_at, identity)
-        if len(stdout) > _CLI_INPUT_MAX_BYTES + 1:
-            return NativeCliStdinCapture(None)
-        return NativeCliStdinCapture(stdout[:-1].decode("utf-8"))
+            return None
+        result = _admitted_stdin(stdout, launch_started, received_at, {} if oversized else identity)
+        if not oversized or result is None:
+            return result
+        # Only the environment exceeded the process environment limit. Never
+        # resend the hook or extend its clock to project the caller's stamp.
+        if HOOK_EXECUTION_ENVIRONMENT_KEY in result.payload or received_at >= result.admission.deadline:
+            return result
+        stamp = current_hook_execution_environment(deadline=result.admission.deadline)
+        return NativeCliStdinCapture(result.payload, result.admission._replace(environment=stamp), result.started_at)
     except (OSError, subprocess.SubprocessError, ValueError):
         # The child may have consumed part of stdin. Never read it again.
-        return NativeCliStdinCapture(None)
+        return None
 
 
 def _admitted_stdin(
     stdout: bytes, launched_at: float, received_at: float, identity: Mapping[str, object]
-) -> NativeCliStdinCapture:
+) -> NativeCliStdinCapture | None:
     if len(stdout) > _CLI_INPUT_WIRE_LIMIT:
-        return NativeCliStdinCapture(None)
+        return None
     result = cast("object", json.loads(stdout))
     if not isinstance(result, dict):
-        return NativeCliStdinCapture(None)
+        return None
     facts = cast("dict[str, object]", result)
     elapsed = facts.get("capture_elapsed_ms")
     payload = _cli_input_payload(facts)
     if payload is None or type(elapsed) is not int or not 0 <= elapsed <= _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS * 1_000:
-        return NativeCliStdinCapture(None)
+        return None
     # Use the earliest plausible capture time, including subprocess startup
     # and response transport in the review budget.
     started_at = min(received_at, launched_at + elapsed / 1_000)
     admission = _cli_admission_answer(facts, started_at, identity, payload)
     payload, admission = _bound_captured_cli_input(payload, admission, facts, started_at, received_at)
-    return NativeCliStdinCapture(None, (payload, admission, started_at))
+    return NativeCliStdinCapture(payload, admission, started_at)
 
 
 def native_cli_hook_input(
@@ -479,10 +395,8 @@ def _resolved_harness(facts: Mapping[str, object]) -> str | None:
 
 __all__ = [
     "NativeCliStdinCapture",
-    "NativePayloadFacts",
     "current_hook_execution_environment",
     "native_cli_hook_admission",
     "native_cli_hook_stdin",
-    "native_hook_facts",
     "native_hook_facts_payload",
 ]

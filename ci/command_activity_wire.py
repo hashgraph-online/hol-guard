@@ -5,13 +5,16 @@
 from __future__ import annotations
 
 from enum import Enum
+from typing import TYPE_CHECKING
 
-from codex_plugin_scanner.guard.runtime.command_activity_contract import (
+from scripts.ci.command_activity_oracle import (
     CommandActivity,
     CommandActivityEvidence,
     CorrelationHandle,
 )
-from codex_plugin_scanner.guard.runtime.command_shadow_evaluation import CommandShadowObservation
+
+if TYPE_CHECKING:
+    from scripts.ci.command_shadow_oracle import CommandShadowObservation
 
 
 def handle_wire(handle: CorrelationHandle | None) -> dict[str, str] | None:

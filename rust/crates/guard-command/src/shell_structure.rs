@@ -418,6 +418,12 @@ fn extract_command_substitution_spans_impl(
             index += 1;
             continue;
         }
+        if quote != Some('\'') {
+            if let Some(inside) = arithmetic::transparent_start(&chars, index) {
+                index = inside;
+                continue;
+            }
+        }
         if quote != Some('\'') && starts_with(&chars, index, "$(") {
             let (extracted, end_index) = heredoc_bodies::extract_parenthesized(&chars, index + 2);
             let whitespace = crate::command_option_parsing::python_is_whitespace;
@@ -586,6 +592,8 @@ fn find_newline(chars: &[char], from: usize) -> Option<usize> {
         .map(|p| from + p)
 }
 
+#[path = "shell_structure_arithmetic.rs"]
+pub(crate) mod arithmetic;
 #[path = "shell_structure_heredoc_bodies.rs"]
 mod heredoc_bodies;
 pub use heredoc_bodies::{mask_closed_heredoc_bodies, mask_shell_comments};

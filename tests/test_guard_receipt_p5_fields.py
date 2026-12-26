@@ -18,10 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.mcp_tool_calls import _map_approval_source
 from codex_plugin_scanner.guard.models import GuardReceipt
 from codex_plugin_scanner.guard.receipts.manager import _auto_diff_summary, build_receipt
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver.legacy_tool_calls import _map_approval_source
 
 
 def _make_store(tmp_path: Path) -> GuardStore:

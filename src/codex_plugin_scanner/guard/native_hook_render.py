@@ -19,10 +19,12 @@ from typing import TYPE_CHECKING, cast
 from uuid import uuid4
 
 from . import native_hook_availability as _native_hook_availability
-from .native_context import _resolve_digest_home, ensure_resident_prerequisite
+from .mdm.runtime_request import runtime_answer
+from .native_context import _canonical_request_sha256, _resolve_digest_home, ensure_resident_prerequisite
 from .native_execution import _resident_request
 from .native_hook_exact_command import (
     NativeExactCommandBlockResult,
+    exact_completion,
     native_allowed_exact_command_block_response,
     native_exact_command_block_response,
 )
@@ -49,11 +51,10 @@ _CURSOR_ROUTE_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _DAEMON_REPLY_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _EXACT_COMMAND_BLOCK_MAX_REQUEST_BYTES = 6 * 1024 * 1024 - 64 * 1024
 _FAIL_CLOSED_RENDER_TIMEOUT_SECONDS = 0.25
+_CONTAINMENT_CLI_FEATURE = "native-hook-render-containment-v1"
 _LOGGER = logging.getLogger(__name__)
 availability_harness_response = _native_hook_availability.availability_harness_response
 canonical_hook_event_name = _native_hook_availability.canonical_hook_event_name
-hook_event_is_permission_request = _native_hook_availability.hook_event_is_permission_request
-hook_event_pauses_when_unavailable = _native_hook_availability.hook_event_pauses_when_unavailable
 native_render_fail_closed_response = _native_hook_availability.native_render_fail_closed_response
 
 
@@ -120,6 +121,7 @@ def native_unavailable_event_response(
     record_post_tool_activity: bool = False,
     record_pre_tool_activity: bool = False,
     include_structured_outage: bool = False,
+    workspace: Path | None = None,
     reason_code: str | None = None,
     reason: str | None = None,
     prompt_reason: str | None = None,
@@ -140,6 +142,8 @@ def native_unavailable_event_response(
         params["record_pre_tool_activity"] = True
     if include_structured_outage:
         params["include_structured_outage"] = True
+        if workspace is not None and workspace.is_absolute():
+            params["workspace"] = str(workspace)
     if reason_code is not None:
         params["reason_code"] = reason_code
     if reason is not None:
@@ -175,8 +179,10 @@ def native_unavailable_event_response(
         result["post_tool_activity_pending"] = pending
     if document.get("watch_continue") is True:
         result["watch_continue"] = True
-    if include_structured_outage and isinstance(outage := document.get("structured_outage"), dict):
-        result["structured_outage"] = outage
+    if include_structured_outage:
+        for key in ("structured_outage", "structured_outage_response"):
+            if isinstance(outage := document.get(key), dict):
+                result[key] = outage
     return result
 
 
@@ -364,7 +370,7 @@ def _saved_approval_response(
 
     answer = request()
     if include_exact_command_facts and answer is None:
-        return NativeExactCommandBlockResult(None, False, False)
+        return NativeExactCommandBlockResult(None, False, False, "native_payload_facts_unavailable")
     preflight_facts_available = (
         include_exact_command_facts and isinstance(answer, dict) and answer.get("facts_available") is True
     )
@@ -390,35 +396,49 @@ def _saved_approval_response(
             }
         answer = request()
     if include_exact_command_facts:
-        if answer is None:
-            fallback = fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
-            return NativeExactCommandBlockResult(fallback, preflight_facts_available, preflight_command_available)
-        facts_available = answer.get("facts_available")
-        command_available = answer.get("command_available")
-        if not isinstance(facts_available, bool) or not isinstance(command_available, bool):
-            fallback = fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
-            return NativeExactCommandBlockResult(fallback, preflight_facts_available, preflight_command_available)
-        value = answer.get("value")
-        response = dict(value) if isinstance(value, dict) else None
-        return NativeExactCommandBlockResult(response, facts_available, command_available)
+        result = exact_completion(answer, selector.get("edge_hint"), deadline) if answer is not None else None
+        if result is not None:
+            return result
+        fallback = fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
+        return NativeExactCommandBlockResult(fallback, preflight_facts_available, preflight_command_available)
     if answer is None:
         return fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
     value = answer.get("value")
     return dict(value) if isinstance(value, dict) else None
 
 
-def native_render_pre_tool(
-    harness: str, verdict: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
-) -> dict[str, object] | None:
-    """Render a PreToolUse verdict the daemon adjusted after the edge decision."""
-
-    return _render({"kind": "pre_tool", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
-
-
 def native_render_containment_review(
     harness: str, verdict: Mapping[str, object], *, guard_home: Path, deadline: float | None
 ) -> dict[str, object] | None:
-    return _render({"kind": "containment_review", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
+    request: dict[str, object] = {"kind": "containment_review", "harness": harness, "verdict": dict(verdict)}
+    rendered = _render(request, guard_home, deadline)
+    if rendered is not None:
+        return rendered
+    # This projection touches no policy or approval state and can run from
+    # the verified wheel while an earlier resident remains selected.
+    wire = {"schema": _REQUEST_SCHEMA, "request_id": f"hook-render-{uuid4().hex}", **request}
+    local_deadline = time.monotonic() + _FAIL_CLOSED_RENDER_TIMEOUT_SECONDS
+    answer = runtime_answer(
+        _CONTAINMENT_CLI_FEATURE,
+        "hook-render-containment",
+        wire,
+        deadline=local_deadline if deadline is None else min(deadline, local_deadline),
+        output_limit=_MAX_REQUEST_BYTES,
+        bounded_input=True,
+        allow_bundled_helper=True,
+    )
+    if (
+        answer is None
+        or answer.get("schema") != _RESULT_SCHEMA
+        or answer.get("request_id") != wire["request_id"]
+        or answer.get("request_sha256") != "sha256:" + _canonical_request_sha256(wire)
+        or answer.get("status") != "ok"
+        or answer.get("code") != "ok"
+    ):
+        return None
+    payload = answer.get("payload")
+    response = payload.get("response") if isinstance(payload, dict) else None
+    return dict(response) if isinstance(response, dict) else None
 
 
 def native_render_recording_only_pre_tool(
@@ -465,6 +485,5 @@ __all__ = [
     "native_render_cli",
     "native_render_fail_closed_response",
     "native_render_fail_closed_verdict",
-    "native_render_pre_tool",
     "native_render_recording_only_pre_tool",
 ]

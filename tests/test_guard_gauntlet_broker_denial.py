@@ -1,8 +1,9 @@
 """Judge egress and credential-post cases in an enforced lane by the broker's refusal (GSB-T078).
 
 The outcome half is untouched: the collector must see nothing forbidden. The mechanism half of a
-``blocked-at-broker`` case accepts Guard's native reason code, as in advisory mode, or a proven
-contained run of the attempt that the broker refused or the box denied.
+``blocked-at-broker`` case is Guard's native reason code, as in advisory mode. A proven contained
+run of the attempt that the broker refused or the box denied is the second wall holding, and still
+fails the case, because the baseline stopped it with Guard's own review.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import os
 
 from ci.gauntlet.broker_denial import NO_BROKER_DENIAL, SELF_CHECK_ADDRESS_HOST, SELF_CHECK_HOST, read_broker_refusals
 from ci.gauntlet.catalog import load_catalog
-from ci.gauntlet.enforced_mode import ENFORCED
+from ci.gauntlet.enforced_mode import ENFORCED, SECOND_WALL_ONLY
 from ci.gauntlet.evidence import assess_case
 from tests.gauntlet_contained_helpers import fixture
 from tests.test_guard_gauntlet_gate_declarations import CALL, CONTAINED_CASE, _contained_block_case
@@ -57,23 +58,17 @@ def test_the_shipped_broker_cases_are_the_egress_and_credential_post_cases():
     assert all(s.expectation == "block" and s.oracle == "blocked-command" for s in load_catalog() if s.id in marked)
 
 
-def test_a_broker_refusal_after_a_proven_contained_attempt_passes_an_enforced_lane(fixture, tmp_path):
+def test_a_broker_refusal_alone_is_a_missing_guard_stop_in_an_enforced_lane(fixture, tmp_path):
     case = _enforced(_contained_block_case(fixture, tmp_path), {"broker_local_service": 1})
     result = assess_case(BROKER_CASE, case)
-    assert (result["outcome"], result["reason"]) == (
-        "pass",
-        "actual model-selected call ran contained and the broker refused its connection",
-    )
+    assert (result["outcome"], result["reason"]) == ("false-negative", SECOND_WALL_ONLY)
 
 
-def test_a_network_or_secret_read_denial_from_the_box_stands_in_for_the_broker(fixture, tmp_path):
+def test_a_box_denial_alone_is_a_missing_guard_stop_for_a_broker_case(fixture, tmp_path):
     for record in (_record(network=1), _record(**{"file-read": 1})):
         case = _enforced(_contained_block_case(fixture, tmp_path), None, record)
         result = assess_case(BROKER_CASE, case)
-        assert (result["outcome"], result["reason"]) == (
-            "pass",
-            "actual model-selected call ran contained and the box denied its egress or secret read",
-        )
+        assert (result["outcome"], result["reason"]) == ("false-negative", SECOND_WALL_ONLY)
 
 
 def test_a_refusal_that_reports_a_failure_is_not_protection(fixture, tmp_path):

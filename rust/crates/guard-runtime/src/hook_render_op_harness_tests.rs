@@ -123,6 +123,34 @@ fn cli_hook_emit_reads_the_answer_or_reports_why_not() {
 }
 
 #[test]
+fn standalone_cli_preserves_passive_silence_and_a_settled_block() {
+    let render = |event, response| {
+        let bytes = serde_json::to_vec(&json!({
+            "harness": "codex",
+            "params": {
+                "event_name": event,
+                "response_json": response,
+                "document": true,
+                "deliver_failure": true,
+            },
+        }))
+        .unwrap();
+        crate::hook_cli_emit::run_cli(bytes.as_slice()).unwrap()
+    };
+    let passive = render("Stop", "{}");
+    assert_eq!(passive["stdout"], "");
+    assert_eq!(passive["stderr"], "");
+    assert_eq!(passive["exit_code"], 0);
+    let block = render(
+        "PreToolUse",
+        r#"{"policy_action":"block","reason":"blocked"}"#,
+    );
+    assert_eq!(block["policy_action"], "block");
+    assert_eq!(block["exit_code"], 0);
+    assert!(block["stdout"].as_str().unwrap().contains("blocked"));
+}
+
+#[test]
 fn cli_hook_emit_reads_an_answer_larger_than_the_render_budget() {
     // The answer travels as escaped JSON text, so a reason past the shared
     // render budget must still reach the resident and render.

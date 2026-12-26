@@ -1,5 +1,7 @@
 //! The browser endpoint one listener relays to.
 
+use crate::pipe::BrowserPipe;
+
 /// Where the relay reaches the browser: `host:port`, plus the browser socket path when the
 /// operator named one instead of the HTTP discovery address.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -9,15 +11,20 @@ pub struct Upstream {
 }
 
 /// The browser socket path a driver is given for a browser that is not started yet. The relay
-/// starts the browser on the first connection and opens its real browser socket instead.
+/// starts the browser on the first connection and reaches it over its debugging pipe.
 pub const STARTED_BROWSER_PATH: &str = "/devtools/browser/guard-started";
 
 /// A browser the relay starts on demand. One driver uses it at a time.
 pub trait StartedBrowser: Send + Sync {
-    /// The running browser's socket endpoint, starting the browser when it is not running.
-    fn start(&self) -> std::io::Result<Upstream>;
+    /// The running browser's debugging pipe, starting the browser when it is not running.
+    fn start(&self) -> std::io::Result<BrowserPipe>;
     /// The driver's connection ended: the browser is no longer needed.
     fn finished(&self);
+    /// The folder the running browser's downloads wait in until Guard decides each (BPN-T062),
+    /// inside its throwaway profile. `None` sends downloads where the driver asks, undecided.
+    fn holding_folder(&self) -> Option<std::path::PathBuf> {
+        None
+    }
 }
 
 /// Why an upstream endpoint was refused.

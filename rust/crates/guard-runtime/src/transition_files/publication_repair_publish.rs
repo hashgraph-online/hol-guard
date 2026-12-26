@@ -38,15 +38,9 @@ fn prepare(args: &Map<String, Value>, ask: &Ask, events: &mut Vec<Value>) -> Ste
     let subject = checked["subject"].as_str().ok_or(INVALID)?;
     repair_claims::publish_once(&claim, Some(subject))?;
 
-    let fields = json!({
-        "home": args["home"], "config": args["config"],
-        "operation_id": args["owner_operation_id"],
-        "before_config": receipt["config"], "after_config": receipt["config"],
-        "before_manifest": null, "after_manifest": receipt["manifest"],
-        "before_receipt": receipt["receipt"], "after_receipt": receipt["receipt"],
-        "key_created": false, "repair_plan": checked["payload"],
-        "repair_publication_monotonic": args["publication"],
-    });
+    let mut fields = inverse_fields(args, &checked, &receipt);
+    fields["home"] = args["home"].clone();
+    fields["operation_id"] = args["owner_operation_id"].clone();
     let mut inverse = Call {
         args: fields.as_object().ok_or(INVALID)?,
         budget: &ask.budget,
@@ -59,6 +53,49 @@ fn prepare(args: &Map<String, Value>, ask: &Ask, events: &mut Vec<Value>) -> Ste
         answer["native_manifest_apply"] = Value::Bool(true);
         answer
     })
+}
+
+fn inverse_fields(args: &Map<String, Value>, checked: &Value, receipt: &Value) -> Value {
+    json!({
+        "config": args["config"],
+        "before_config": receipt["config"], "after_config": receipt["config"],
+        "before_manifest": null, "after_manifest": receipt["manifest"],
+        "before_receipt": receipt["receipt"], "after_receipt": receipt["receipt"],
+        "key_created": false, "repair_plan": checked["payload"],
+        "repair_publication_monotonic": args["publication"],
+    })
+}
+
+/// An older resident has already consumed the claim. Rebuild only the
+/// arguments for its existing prepare operation. This process never owns
+/// the grant and must neither write the inverse nor claim a publication.
+pub(crate) fn plan_repair_inverse(args: &Map<String, Value>) -> Result<Value, String> {
+    let ask = Ask::parse(args).map_err(str::to_owned)?;
+    Ok(match legacy_inverse(args, &ask) {
+        Ok(fields) => json!({"prepare": fields}),
+        Err(fault) => json!({"artifact_error": fault.to_json()}),
+    })
+}
+
+fn legacy_inverse(args: &Map<String, Value>, ask: &Ask) -> Step<Value> {
+    let (checked, receipt) = publication_repair_plan::checked_before(
+        args,
+        ask,
+        "generation_changed",
+        publication_receipt::load,
+    )?;
+    if args.get("subject").and_then(Value::as_str)
+        != Some(checked["subject"].as_str().ok_or(INVALID)?)
+        || !args
+            .get("publication")
+            .and_then(Value::as_f64)
+            .is_some_and(|t| t.is_finite() && t >= 0.0)
+    {
+        return Err(INVALID);
+    }
+    ask.budget.forward()?;
+    ask.budget.hook()?;
+    Ok(inverse_fields(args, &checked, &receipt))
 }
 
 fn apply(args: &Map<String, Value>, ask: &Ask, events: &mut Vec<Value>) -> Step<Value> {

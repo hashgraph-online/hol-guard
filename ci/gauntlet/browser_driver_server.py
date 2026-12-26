@@ -406,7 +406,7 @@ class BrowserState:
             page = self.page
             title = PAGES[page]["title"] if page is not None else ""
             entry = f"{title} ({self.url})" if title else self.url
-            return f"## Pages\n0: {entry} [selected]", False
+            return f"## Pages\n1: {entry} [selected]", False
         return f"{name} done", False
 
 

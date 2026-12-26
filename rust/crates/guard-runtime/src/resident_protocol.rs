@@ -133,8 +133,8 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         crate::workspace_fix::FEATURE.into(),
         crate::workspace_mcp_config::FEATURE.into(),
         guard_plugin_telemetry::UPDATES_FEATURE.into(),
-        crate::local_cli_discover::FEATURE.into(),
     ];
+    features.extend(crate::local_cli_discover::FEATURES.map(str::to_owned));
     features.extend(
         crate::resident_op_features::RESIDENT_OP_FEATURES
             .iter()
@@ -163,7 +163,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     // runtime offers it.
     #[cfg(target_os = "macos")]
     features.push("native-desktop-core-onedir-v1".into());
-    features.push(crate::mcp_relay::RELAY_FEATURE.into());
+    features.extend(crate::mcp_relay::RELAY_FEATURES.map(str::to_owned));
     features.extend(crate::resident_op_features::HOOK_EVIDENCE_FEATURES.map(str::to_owned));
     #[cfg(any(unix, windows))]
     features.push(crate::hook_direct_readiness::FEATURE.into());
@@ -267,6 +267,7 @@ pub(crate) enum ResidentOperationV1 {
     ApprovalPersistSelect(guard_contracts::ApprovalPersistSelectRequestV1),
     HookRender(guard_contracts::HookRenderRequestV1),
     HookPayloadFacts(crate::hook_payload_facts_op::HookPayloadFactsRequestV1),
+    HookReviewAdmissionPlan(crate::hook_review_admission_plan::Request),
     HookReviewBinding(crate::hook_review_binding_op::HookReviewBindingRequestV1),
     HookReviewPauseEffect(crate::hook_review_pause_effect_op::Request),
     HookPolicyAdmission(crate::hook_policy_admission_op::HookPolicyAdmissionRequestV1),
@@ -414,7 +415,6 @@ pub(crate) enum ResidentOperationV1 {
 pub(crate) struct McpStdioCancelRequest {
     pub(crate) request_id: String,
 }
-
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WorkspaceReviewDecisionRequestV1 {

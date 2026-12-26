@@ -23,7 +23,7 @@ use crate::daemon_policy_authority::load_running_guard_daemon_identity;
 #[path = "integrations_providers_cli_args.rs"]
 mod args;
 #[path = "integrations_providers_cli_hidden.rs"]
-mod hidden;
+pub(crate) mod hidden;
 #[path = "integrations_providers_cli_render.rs"]
 mod render;
 #[path = "integrations_providers_cli_settings.rs"]

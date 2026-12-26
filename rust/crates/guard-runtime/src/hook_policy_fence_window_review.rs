@@ -75,6 +75,63 @@ pub(crate) fn run_refresh_command(reader: impl Read) -> Result<Vec<u8>, String> 
     }))
 }
 
+const ADMISSION_EVENTS: [&str; 2] = ["PreToolUse", "UserPromptSubmit"];
+const CONTROL_ERRORS: [&str; 2] = [
+    CONTROL_BINDING_REFRESH_ERROR,
+    CONTROL_MUTATION_REFRESH_ERROR,
+];
+
+fn replacement_mode(failure: &str) -> Option<&'static str> {
+    match failure {
+        SNAPSHOT_NOT_CURRENT_ERROR => Some("any_acknowledged"),
+        code if CONTROL_ERRORS.contains(&code) => Some("enforce"),
+        _ => None,
+    }
+}
+
+fn accepts(mode: &str, enforcing: bool) -> bool {
+    match mode {
+        "any_acknowledged" => true,
+        "enforce" => enforcing,
+        _ => false,
+    }
+}
+
+/// The discarded binding and its replacement must both satisfy the mode.
+/// Package the same rules for callbacks that have exhausted their RPC budget.
+pub(crate) fn refresh_plan() -> Value {
+    let mut modes = serde_json::Map::new();
+    for code in CONTROL_ERRORS
+        .into_iter()
+        .chain([SNAPSHOT_NOT_CURRENT_ERROR])
+    {
+        modes.insert(code.to_owned(), json!(replacement_mode(code)));
+    }
+    let accepted = ["any_acknowledged", "enforce"]
+        .into_iter()
+        .map(|mode| {
+            (
+                mode.to_owned(),
+                json!([accepts(mode, false), accepts(mode, true)]),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>();
+    json!({
+        "admission_events": ADMISSION_EVENTS,
+        "post_tool_error": SNAPSHOT_NOT_CURRENT_ERROR,
+        "watch_continue": [SNAPSHOT_NOT_CURRENT_ERROR],
+        "watch_delivery": {
+            (SNAPSHOT_NOT_CURRENT_ERROR): {
+                "PreToolUse": [null, WATCH_REASON],
+            }
+        },
+        "modes": modes,
+        "accepted": accepted,
+    })
+}
+
+pub(crate) const WATCH_REASON: &str = "Watch recorded this action without stopping it.";
+
 fn review_retry_decision(
     request: &HookPolicyFenceWindowRequestV1,
     legacy_refresh_only: bool,
@@ -82,7 +139,7 @@ fn review_retry_decision(
     let failure = request.failure_code.as_deref()?;
     let event = request.event_name.as_deref();
     let pre_admission = request.action == "review_decide"
-        && matches!(event, Some("PreToolUse" | "UserPromptSubmit"));
+        && event.is_some_and(|name| ADMISSION_EVENTS.contains(&name));
     let post_tool_snapshot = request.action == "review_post_tool_decide"
         && event == Some("PostToolUse")
         && failure == SNAPSHOT_NOT_CURRENT_ERROR;
@@ -96,28 +153,18 @@ fn review_retry_decision(
             "poll": poll,
         }));
     }
-    let refreshable = matches!(
-        failure,
-        SNAPSHOT_NOT_CURRENT_ERROR | CONTROL_BINDING_REFRESH_ERROR | CONTROL_MUTATION_REFRESH_ERROR
-    );
+    let mode = replacement_mode(failure);
     // A republish after an older resident rejected pre-tool admission can
     // acquire a binding even if the worker did not have an ACK to start with.
     let legacy_pre_admission = legacy_refresh_only && pre_admission;
-    let can_refresh = refreshable
-        && !request.refreshed_once
+    let can_refresh = !request.refreshed_once
         && request.publisher_enabled
         && (request.snapshot_present || legacy_pre_admission)
         && request.remaining_ms.unwrap_or(0) > 0
         && (pre_admission || post_tool_snapshot)
-        && (failure == SNAPSHOT_NOT_CURRENT_ERROR
-            || request.snapshot_enforcing
-            || legacy_pre_admission);
-    if can_refresh {
-        let replacement_mode = if failure == SNAPSHOT_NOT_CURRENT_ERROR {
-            "any_acknowledged"
-        } else {
-            "enforce"
-        };
+        && (legacy_pre_admission
+            || mode.is_some_and(|mode| accepts(mode, request.snapshot_enforcing)));
+    if let Some(replacement_mode) = mode.filter(|_| can_refresh) {
         return Some(json!({
             "decision": "refresh",
             "generation": request.generation,

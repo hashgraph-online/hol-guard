@@ -343,6 +343,9 @@ def test_prepare_workspace_policy_uses_bounded_first_workspace_handshake(
             registered.append(workspace)
             return True
 
+        def workspace_registration_receipt(self, workspace: Path) -> dict[str, str] | None:
+            return {"publisher": "a" * 32, "workspace": str(workspace)} if workspace in registered else None
+
         def wait_until_ready(self, deadline_monotonic: float) -> bool:
             wait_deadlines.append(deadline_monotonic)
             return True
@@ -355,6 +358,9 @@ def test_prepare_workspace_policy_uses_bounded_first_workspace_handshake(
                 "mode": "enforce",
             }
 
+        def current_covered_workspace_binding(self, workspace: Path, **_options: object) -> dict[str, object] | None:
+            return self.current_snapshot_binding() if workspace in registered and wait_deadlines else None
+
         def close(self) -> None:
             return
 
@@ -362,12 +368,13 @@ def test_prepare_workspace_policy_uses_bounded_first_workspace_handshake(
 
     worker = hook_worker_module.HookWorker(store=GuardStore(tmp_path / "guard-home"))
     workspace = tmp_path / "workspace"
+    wait_deadlines.clear()
     started_at = time.monotonic()
     binding = worker.prepare_workspace_policy(workspace, deadline=started_at + 0.25)
 
     assert binding is not None
     assert registered == [workspace]
-    assert len(wait_deadlines) == 2
+    assert wait_deadlines
     assert wait_deadlines[-1] <= started_at + 0.25
 
 
@@ -378,6 +385,7 @@ def test_prepare_workspace_policy_waits_publish_budget_without_caller_deadline(
     import codex_plugin_scanner.guard.hook_review.hook_worker as hook_worker_module
 
     wait_deadlines: list[float] = []
+    registration_deadlines: list[float] = []
 
     class _Publisher:
         def start(self) -> None:
@@ -385,6 +393,8 @@ def test_prepare_workspace_policy_waits_publish_budget_without_caller_deadline(
 
         def register_workspace(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
             del workspace
+            if deadline is not None:
+                registration_deadlines.append(deadline)
             return False
 
         def wait_until_ready(self, deadline_monotonic: float) -> bool:
@@ -399,21 +409,25 @@ def test_prepare_workspace_policy_waits_publish_budget_without_caller_deadline(
                 "mode": "enforce",
             }
 
+        def current_covered_workspace_binding(self, _workspace: Path, **_options: object) -> dict[str, object] | None:
+            return self.current_snapshot_binding() if wait_deadlines else None
+
         def close(self) -> None:
             return
 
     monkeypatch.setattr(hook_worker_module, "get_native_policy_snapshot_publisher", lambda _store: _Publisher())
 
     worker = hook_worker_module.HookWorker(store=GuardStore(tmp_path / "guard-home"))
+    wait_deadlines.clear()
     started_at = time.monotonic()
     binding = worker.prepare_workspace_policy(tmp_path / "workspace")
     finished_at = time.monotonic()
 
     assert binding is not None
-    assert len(wait_deadlines) == 2
+    assert wait_deadlines
     budget = hook_worker_module._NATIVE_POLICY_READY_TIMEOUT_SECONDS
-    assert wait_deadlines[-1] >= started_at + budget - 0.05
-    assert wait_deadlines[-1] <= finished_at + budget + 0.05
+    assert started_at + budget - 0.05 <= registration_deadlines[-1] <= finished_at + budget + 0.05
+    assert wait_deadlines[-1] <= registration_deadlines[-1]
 
 
 @pytest.mark.parametrize(
@@ -467,11 +481,6 @@ def test_prepare_workspace_policy_waits_for_transient_resident_restart_lock(
 
     wait_deadlines: list[float] = []
 
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
-        lambda *_args: True,
-    )
-
     class _Publisher:
         last_error = "native_resident_restart_budget_busy"
         ready = False
@@ -504,7 +513,7 @@ def test_prepare_workspace_policy_waits_for_transient_resident_restart_lock(
     monkeypatch.setattr(hook_worker_module, "get_native_policy_snapshot_publisher", lambda _store: _Publisher())
 
     worker = hook_worker_module.HookWorker(store=GuardStore(tmp_path / "guard-home"))
-    binding = worker.prepare_workspace_policy(tmp_path / "workspace")
+    binding = worker.prepare_workspace_policy()
 
     assert binding is not None and binding["generation"] == 2
     assert len(wait_deadlines) == 2

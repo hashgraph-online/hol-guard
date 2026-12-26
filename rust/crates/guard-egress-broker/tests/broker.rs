@@ -239,7 +239,9 @@ fn the_self_check_host_is_answered_by_the_broker_and_says_only_whether_it_exchan
     };
     assert_eq!(ask(&format!("X-Guard-Self-Check: {placeholder}\r\n")), 204);
     assert_eq!(ask(""), 409);
-    assert_eq!(rig.audit.wait_for("self-check").host, SELF_CHECK_HOST);
+    let answered = rig.audit.wait_for("self-check");
+    assert_eq!(answered.host, SELF_CHECK_HOST);
+    assert!(answered.setup_us.is_some(), "a self-check answer is timed");
     // A tunnel to it is refused: it is never a destination.
     let (status, refusal, _) = connect_to(&rig, &session, &format!("{SELF_CHECK_HOST}:443"));
     assert_eq!((status, refusal.as_str()), (403, "broker_unknown_host"));

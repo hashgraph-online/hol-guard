@@ -258,3 +258,43 @@ fn admits_a_fallback_chain_as_long_as_a_pipeline() {
         assert!(!safe_filter(filter), "expected rejected: {filter}");
     }
 }
+
+/// The ends of a slice may be filters over the value already read.
+#[test]
+fn admits_a_slice_with_computed_ends() {
+    admitted(&[
+        ".[(1 - 1):2]",
+        ".rows | length as $n | .[($n - 1):$n]",
+        ".[1:length]",
+        ".[:.count]",
+        "[.a[] | .name][(.b | length):]",
+    ]);
+    refused(&[
+        ".[env:2]",
+        ".[1:env]",
+        ".[1:$unbound]",
+        ".[(input):2]",
+        ".[1:2:3]",
+        ".[(1 - 1):2",
+    ]);
+}
+
+/// A long list of plain literals runs no filter per part; a long list of
+/// anything else keeps the bound.
+#[test]
+fn admits_a_long_list_of_literals_only() {
+    let names = |count: usize| {
+        (0..count)
+            .map(|at| format!("\"n{at}\""))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    assert!(safe_filter(&format!(
+        "[.[] | select(.name | IN({}))]",
+        names(24)
+    )));
+    assert!(safe_filter(&format!("[{}]", names(200))));
+    assert!(!safe_filter(&format!("[{}]", names(300))));
+    assert!(!safe_filter(&format!("[{},.a]", names(24))));
+    assert!(!safe_filter(&format!("[{},env]", names(24))));
+}

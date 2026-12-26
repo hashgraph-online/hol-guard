@@ -16,6 +16,7 @@ use source_lines::{code_line_views, code_lines};
 
 mod argv;
 mod brokered;
+mod entry_harm;
 pub(in crate::pretool) use brokered::carries_network;
 pub use brokered::{register_network_broker_probe, NetworkBrokerProbe};
 mod constant_import;
@@ -24,9 +25,12 @@ pub(in crate::pretool) mod docstrings;
 pub(in crate::pretool) mod fed;
 pub(in crate::pretool) mod host_reach;
 mod launch;
+pub(in crate::pretool) mod launched_jobs;
+pub(in crate::pretool) mod linked_modules;
 mod loopback;
 mod loopback_bases;
 mod pure_urllib;
+mod python_comments;
 mod python_path_entries;
 mod workspace_imports;
 pub(in crate::pretool) use workspace_imports::clean_within;
@@ -38,11 +42,17 @@ mod source_lines;
 mod system_files;
 
 pub(in crate::pretool) use destructive_git::{
-    keeps_destructive_git_review, text_spells_destructive_git,
+    discards_work, keeps_destructive_git_review, programs_add_a_worktree,
+    shell_text_spells_destructive_git, text_spells_destructive_git,
 };
 pub(in crate::pretool) use system_files::{keeps_system_file_review, text_names_system_file};
 
 pub(crate) use argv::{argv_script, ArgvScript};
+
+pub(in crate::pretool) use entry_harm::{
+    changes_by_another_name, is_interpreter, keeps_unsafe_inline_code, reads_fed_code_in_full,
+    runs_standard_input,
+};
 
 use super::{read_paths, PathContext};
 use crate::CanonicalCommandV1;
@@ -170,9 +180,13 @@ pub(super) struct Findings {
     pub(super) host_reach_beyond_dynamic_code: bool,
     /// Host reach by any means but code loaded under a computed name, what
     /// the text of an imported local module says (code run from a string, a
-    /// string naming a path), or a module the graph left unread; the
+    /// string that is only a symbol), or a module the graph left unread; the
     /// program's own text is held to `host_reach_beyond_dynamic_code`.
-    pub(super) host_reach_beyond_library_text: bool,
+    pub(super) host_reach_beyond_library_symbols: bool,
+    /// The program's own `host_reach`, or a local module's beyond its text.
+    pub(super) host_reach_kept: bool,
+    /// The program's own `host_reach_beyond_dynamic_code`.
+    pub(super) own_reach_beyond_dynamic_code: bool,
     /// The program's source and the local modules read with it.
     pub(super) sources: Vec<String>,
     /// The language the program is written in.
@@ -233,6 +247,7 @@ fn text_structure(
             parse(&sequential_jobs(text)?)
         })
         .or_else(|| parse(crate::native_command_controls::launcher_body(text)?))
+        .or_else(|| parse(&launched_jobs::without_launchers(text)?))
 }
 
 /// The text of a command whose only unreadable part is the `&` that
@@ -411,7 +426,8 @@ pub(crate) fn backgrounded_launch(model: &CanonicalCommandV1, context: PathConte
 }
 
 /// Whether the command is a scheduling or buffering prefix in front of a
-/// program this scan can read, such as `nohup node server.js`.
+/// program this scan can read, such as `nohup node server.js`, or a list with
+/// such a step, as in `sleep 1; nohup node server.js`.
 ///
 /// The parser leaves the whole text unmodelled at that prefix, so the
 /// interpreter behind it looks like one naming a file nobody read, and the
@@ -423,7 +439,8 @@ pub(crate) fn prefixed_launch(model: &CanonicalCommandV1, context: PathContext<'
     model.uncertainty_reason.as_deref() == Some("transparent_wrapper_not_yet_supported")
         && model.wrapper_chain.is_empty()
         && !model.path_overridden
-        && crate::native_command_controls::launcher_body(&model.normalized_text).is_some()
+        && (crate::native_command_controls::launcher_body(&model.normalized_text).is_some()
+            || launched_jobs::launches_from_known_folders(&model.normalized_text, context))
         && structure(model, context).is_some()
 }
 
@@ -807,16 +824,13 @@ fn assess_programs(
             continue;
         };
         // An earlier directory change moves a relative path out of reach.
-        let moved = segments[..index].iter().any(|prior| {
-            prior.executable.as_deref().is_some_and(|value| {
-                matches!(super::executable_basename(value), "cd" | "pushd" | "popd")
-            })
-        });
+        let moved = segments[..index].iter().any(launch::changes_directory);
         let reachable = |path: &str| !moved || Path::new(path).is_absolute();
+        let elsewhere = moved && !launch::enters_own_directory(&segments[..index], context);
         // Imports resolve against the working directory for inline source,
         // and inside the container for a remote program, so they are not read.
         let imports_from = || {
-            (!moved && !remote)
+            (!elsewhere && !remote)
                 .then(|| context.cwd.and_then(|cwd| std::fs::canonicalize(cwd).ok()))
                 .flatten()
         };
@@ -887,6 +901,7 @@ fn assess_programs(
         else {
             continue;
         };
+        let complete = complete && !(fed_python && elsewhere && !remote && fed::imports(&sources));
         let mut found = Findings::default();
         let workspace = super::workspace_contained::sandbox_directory(context);
         let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
@@ -898,22 +913,14 @@ fn assess_programs(
             found.network |= screened.network;
             found.names_network |= screened.names_network;
             found.credential_store |= screened.credential_store;
-            found.host_reach |= screened.host_reach;
-            found.host_reach_beyond_dynamic_code |= screened.host_reach_beyond_dynamic_code;
-            // The program's own text comes first; every other source is a
-            // local module it imports.
-            found.host_reach_beyond_library_text |= if position == 0 {
-                screened.host_reach_beyond_dynamic_code
-            } else {
-                screened.host_reach_beyond_library_text
-            };
+            found.add_host_reach(position == 0, &screened);
         }
         // A local module the graph left unread could reach the host too, and
         // so could one in an archive on the program's `PYTHONPATH`, inline
         // or fed.
-        found.host_reach |= (fed_python && !complete) || paths.unread;
-        found.host_reach_beyond_dynamic_code |= (fed_python && !complete) || paths.unread;
-        found.host_reach_beyond_library_text |= (fed_python && !complete) || paths.unread;
+        if (fed_python && !complete) || paths.unread {
+            found.mark_unread();
+        }
         let complete = complete && !paths.unread;
         if (inline || workspace_script) && complete && language == Language::Node {
             found.loopback = loopback::program_ports(&sources, context.home_dir);
@@ -950,6 +957,8 @@ fn screen(
             && host_reach::python_reaches_host_beyond_dynamic_code(source, graph),
         host_reach_beyond_library_text: fed_python
             && host_reach::python_reaches_host_beyond_library_text(source, graph),
+        host_reach_beyond_library_symbols: fed_python
+            && host_reach::python_reaches_host_beyond_library_symbols(source, graph),
     }
 }
 
@@ -988,7 +997,23 @@ pub(super) fn inline_uses_network(
             .iter()
             .any(|found| found.names_network)
     };
-    inline(model) || sent_model(model, command_text).is_some_and(|sent| inline(&sent))
+    in_any_spelling(model, command_text, &inline)
+}
+
+/// Whether `holds` for the model, for the text the agent sent, or for that
+/// text without a `timeout` before Python, which only stops the program late.
+fn in_any_spelling(
+    model: &CanonicalCommandV1,
+    command_text: Option<&str>,
+    holds: &dyn Fn(&CanonicalCommandV1) -> bool,
+) -> bool {
+    let sent = |text: Option<&str>| sent_model(model, text).is_some_and(|sent| holds(&sent));
+    holds(model)
+        || sent(command_text)
+        || command_text.is_some_and(|text| {
+            let untimed = crate::native_command_controls::without_python_timeouts(text);
+            untimed != text && sent(Some(&untimed))
+        })
 }
 
 /// The model of the text the agent sent, when `model` is a projection of it,
@@ -1029,7 +1054,7 @@ pub(super) fn keeps_network_review(
             .iter()
             .any(|found| found.names_network && found.loopback.is_none())
     };
-    if !withheld(model) && !sent_model(model, command_text).is_some_and(|sent| withheld(&sent)) {
+    if !in_any_spelling(model, command_text, &withheld) {
         return false;
     }
     result.reason = concat!(
@@ -1194,12 +1219,10 @@ fn read_graph_files(
         }
     };
     let mut queue = VecDeque::new();
-    if language == Language::Python {
-        python_search_paths::queue_startup_modules(paths, &mut seen, &mut queue);
-    }
+    let mut complete = language != Language::Python
+        || python_search_paths::queue_startup_modules(paths, &mut seen, &mut queue);
     let mut sources = Vec::new();
     let mut total = 0usize;
-    let mut complete = true;
     let mut next = Some(first);
     // Directories the program adds to `sys.path`, which every later import
     // searches too.
@@ -1255,7 +1278,10 @@ fn read_graph_files(
         }
         sources.push(source);
         while let Some(path) = queue.pop_front() {
-            let source = read_text(&path).filter(|source| total + source.len() <= MAX_TOTAL_BYTES);
+            let file = linked_modules::target(path.clone());
+            let source = read_text(&file)
+                .filter(|source| total + source.len() <= MAX_TOTAL_BYTES)
+                .filter(|_| language != Language::Python || !linked_modules::is_data(&file));
             if let (Some(source), Some(directory)) = (source, path.parent()) {
                 next = Some((source, Some(directory.to_path_buf())));
                 files.push(Some(path));
@@ -1392,7 +1418,7 @@ fn python_imports(source: &str, root: &Path, directory: &Path) -> Vec<PathBuf> {
             base.map(|base| python_module_files(base, &module))
                 .unwrap_or_default()
         })
-        .filter_map(|path| std::fs::canonicalize(path).ok())
+        .flat_map(linked_modules::locations)
         .collect()
 }
 
@@ -1406,7 +1432,7 @@ fn python_module_files(base: &Path, module: &str) -> Vec<PathBuf> {
     let parts: Vec<&str> = module.split('.').collect();
     let mut files: Vec<PathBuf> = (1..parts.len())
         .map(|depth| base.join(parts[..depth].join("/")).join("__init__.py"))
-        .filter(|candidate| candidate.is_file())
+        .filter(|candidate| linked_modules::may_load(candidate))
         .collect();
     let relative = parts.join("/");
     files.extend(
@@ -1415,7 +1441,7 @@ fn python_module_files(base: &Path, module: &str) -> Vec<PathBuf> {
             base.join(format!("{relative}.py")),
         ]
         .into_iter()
-        .filter(|candidate| candidate.is_file()),
+        .filter(|candidate| linked_modules::may_load(candidate)),
     );
     files
 }

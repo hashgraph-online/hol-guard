@@ -25,6 +25,10 @@ mod git_entered;
 mod github;
 #[path = "command_compatibility/kubernetes_payloads.rs"]
 mod kubernetes_payloads;
+#[path = "command_compatibility/parameter_operator.rs"]
+mod parameter_operator;
+#[path = "command_compatibility/quiet_settings.rs"]
+mod quiet_settings;
 #[path = "command_compatibility/settles.rs"]
 mod settles;
 
@@ -236,12 +240,14 @@ pub(crate) fn basename(segment: &CommandSegmentV1) -> String {
 /// Neither is a reviewable steer of that program.
 fn assignment_prefix_is_unsupported(segment: &CommandSegmentV1) -> bool {
     use crate::pretool::generic::inert_tool_settings::inert_tool_setting;
+    use crate::pretool::quiet_setting;
     use data_file_setting::data_file_path_setting;
     segment.environment_names.iter().any(|name| {
         environment::credential_routing_environment_name(name)
             || (environment::code_loading_environment_name(name)
                 && !prefix_values_pass(segment, name, inert_tool_setting)
-                && !prefix_values_pass(segment, name, data_file_path_setting))
+                && !prefix_values_pass(segment, name, data_file_path_setting)
+                && !prefix_values_pass(segment, name, quiet_setting))
     })
 }
 
@@ -266,7 +272,9 @@ fn assignment_prefix_is_unsupported(segment: &CommandSegmentV1) -> bool {
 /// the run never sees.
 ///
 /// A `*_PATH` setting naming one data file passes the same way; see
-/// [`data_file_setting`].
+/// [`data_file_setting`]. So does a value that only quiets a program, such as
+/// `GIT_PAGER=cat` or `NODE_OPTIONS=--max-old-space-size=4096`; see
+/// [`crate::pretool::quiet_setting`].
 fn prefix_values_pass(
     segment: &CommandSegmentV1,
     name: &str,
@@ -407,9 +415,16 @@ fn plain_parameter_expansions(text: &str) -> bool {
                     }
                     _ => return false,
                 };
-                if braced && inner.get(length) != Some(&'}') {
-                    return false;
-                }
+                // A string operator such as `${PWD//\//_}` only reshapes the
+                // text the variable holds (see `parameter_operator`).
+                let length = if braced && inner.get(length) != Some(&'}') {
+                    let Some(operator) = parameter_operator::length(&inner[length..]) else {
+                        return false;
+                    };
+                    length + operator
+                } else {
+                    length
+                };
                 index += 1 + length + 2 * usize::from(braced);
             }
             _ => index += 1,
@@ -506,16 +521,27 @@ pub(crate) fn compatibility_observations_in(
     // starts, which read any name they like, so it is ignored only before a
     // Git read that starts neither.
     let mut read_blind = true;
+    let mut github_blind = true;
     for (index, segment) in command.segments.iter().enumerate() {
         deadline_check(deadline)?;
+        // The GitHub CLI reads its own settings under capitalised names of
+        // their own family, so it never sees a plain name (`n=11`, `PR=11`).
+        // `PR=11 gh pr view` and `export PR=11; gh pr view` are read that way
+        // already. Without this the weaker `PR=11; gh pr view` stays uncertain,
+        // and a permission with no rule turns that into a block no approval
+        // can answer.
         if assigned
-            && !(basename(segment) == "git"
-                && (git_blind || read_blind && git::starts_no_user_program(&segment.arguments)))
+            && !match basename(segment).as_str() {
+                "git" => git_blind || read_blind && git::starts_no_user_program(&segment.arguments),
+                "gh" => github_blind,
+                _ => false,
+            }
         {
             steered.push(index);
         }
+        let quiet = quiet_settings::sets_quiet_variables(segment);
         if (segment.executable.is_none()
-            && !(sets_ordinary_variables(segment) || binds_plain_parameters(segment)))
+            && !(quiet || sets_ordinary_variables(segment) || binds_plain_parameters(segment)))
             || segment.path_overridden
             || segment
                 .wrapper_chain
@@ -534,16 +560,23 @@ pub(crate) fn compatibility_observations_in(
         // uncertainty. It takes the owners' floor and
         // no permission can allow it, without turning the evaluation into a
         // failure that would hide a disabled permission.
-        if assignment_prefix_is_unsupported(segment) {
+        // A list item that only sets ordinary shell variables was judged above
+        // by names a program reads, not by the fragment in `SSH_OPTS`.
+        if assignment_prefix_is_unsupported(segment)
+            && !(segment.executable.is_none() && sets_ordinary_variables(segment))
+        {
             return Err("native_command_compatibility_context_unsupported");
         }
         // The commit identity only names who Git records; it steers no other
         // program.
         let git = basename(segment) == "git";
-        if segment.environment_names.iter().any(|name| {
-            !(environment::inert_environment_name(name)
-                || git && environment::git_identity_environment_name(name))
-        }) {
+        if !quiet
+            && segment.environment_names.iter().any(|name| {
+                !(environment::inert_environment_name(name)
+                    || git && environment::git_identity_environment_name(name)
+                    || name == "GH_REPO" && quiet_settings::names_repository_to_read(segment))
+            })
+        {
             steered.push(index);
             if segment.executable.is_none() {
                 assigned = true;
@@ -555,6 +588,10 @@ pub(crate) fn compatibility_observations_in(
                     .environment_names
                     .iter()
                     .all(|name| git_read_ignores_shell_variable(name));
+                github_blind &= segment
+                    .environment_names
+                    .iter()
+                    .all(|name| quiet_settings::github_ignores_shell_variable(name));
             }
         }
         // A trailing `2>&1` only joins stderr to the segment's own stdout. It
@@ -602,6 +639,16 @@ pub(crate) fn git_read_starts_no_user_program(arguments: &[String]) -> bool {
     git::starts_no_user_program(arguments)
 }
 
+/// See [`git::starts_only_repository_programs`].
+pub(crate) fn git_read_starts_only_repository_programs(arguments: &[String]) -> bool {
+    git::starts_only_repository_programs(arguments)
+}
+
+/// See [`git::prints_a_named_object`].
+pub(crate) fn git_prints_a_named_object(arguments: &[String]) -> bool {
+    git::prints_a_named_object(arguments)
+}
+
 /// A lowercase shell variable such as `dir` or `out_dir` is not one Git, or
 /// a program Git starts, reads from its environment. Git's own settings are
 /// uppercase (`GIT_DIR`, `PAGER`, `EDITOR`), and
@@ -639,5 +686,10 @@ mod parameter_expansion_regression_tests {
         assert!(expands_nothing("x=$'a'"));
         assert!(plain_parameter_expansions("x=$?"));
         assert!(!plain_parameter_expansions(r#"x="$'$GIT_DIR'""#));
+        assert!(plain_parameter_expansions(r#"slug="${PWD//\//_}""#));
+        assert!(plain_parameter_expansions(r#"base="${name%.md}""#));
+        assert!(!plain_parameter_expansions(r#"part="${name:1:2}""#));
+        assert!(!plain_parameter_expansions(r#"slug="${PWD//x/$(id)}""#));
+        assert!(!plain_parameter_expansions(r#"slug="${GIT_DIR//x/_}""#));
     }
 }

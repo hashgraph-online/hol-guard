@@ -238,7 +238,9 @@ fn header_name(header: &[u8; BLOCK]) -> Option<String> {
 /// The records a pax extended header sets for the next entry. Records are
 /// `<length> <key>=<value>\n`. `size` changes how far that entry reaches, so
 /// the walk uses it. A key that can change the framing in another way, such
-/// as a sparse map, keeps the archive under review.
+/// as a sparse map, keeps the archive under review. An attribute record
+/// (`attribute_key`) only restores metadata on the extracted file, and its
+/// value may be raw bytes, so it is skipped unread.
 struct PaxHeader {
     path: Option<String>,
     size: Option<u64>,
@@ -254,18 +256,42 @@ fn pax_header(data: &[u8]) -> Option<PaxHeader> {
         if length <= space || length > rest.len() {
             return None;
         }
-        let record = text(&rest[space + 1..length])?.strip_suffix('\n')?;
-        let (key, value) = record.split_once('=')?;
+        let record = rest[space + 1..length].strip_suffix(b"\n")?;
+        let equals = record.iter().position(|&byte| byte == b'=')?;
+        let key = text(&record[..equals])?;
+        let value = &record[equals + 1..];
         match key {
-            "path" => path = Some(value.to_owned()),
-            "size" => size = Some(value.parse().ok()?),
+            "path" => path = Some(text(value)?.to_owned()),
+            "size" => size = Some(text(value)?.parse().ok()?),
             "linkpath" | "mtime" | "atime" | "ctime" | "uid" | "gid" | "uname" | "gname"
             | "charset" | "comment" | "hdrcharset" => {}
+            _ if attribute_key(key) => {}
             _ => return None,
         }
         rest = &rest[length..];
     }
     Some(PaxHeader { path, size })
+}
+
+/// Extended attribute, ACL and file flag records, as macOS `tar` (bsdtar)
+/// writes for every file it packs and GNU tar writes with `--xattrs`. They
+/// describe the file and never move a header, name an entry or change its
+/// type.
+fn attribute_key(key: &str) -> bool {
+    ["SCHILY.xattr.", "LIBARCHIVE.xattr.", "SCHILY.acl."]
+        .iter()
+        .any(|prefix| {
+            key.strip_prefix(prefix)
+                .is_some_and(|name| !name.is_empty())
+        })
+        || matches!(
+            key,
+            "SCHILY.fflags"
+                | "SCHILY.dev"
+                | "SCHILY.ino"
+                | "SCHILY.nlink"
+                | "LIBARCHIVE.creationtime"
+        )
 }
 
 fn until_nul(field: &[u8]) -> &[u8] {

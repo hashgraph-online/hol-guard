@@ -45,6 +45,10 @@ pub enum Release {
     Always,
     /// One use of a mission grant for this class and target, now claimed.
     Grant,
+    /// An organization rule an administrator signed named this class and
+    /// target, on a host where nobody answers reviews (GSR-T077). Only an
+    /// unattended releaser returns it.
+    Rule,
     /// Nothing covers it and no person answers reviews on this host: refuse
     /// it and record no review (GSB-T125).
     Refuse,
@@ -52,7 +56,10 @@ pub enum Release {
 
 impl Release {
     pub fn releases(self) -> bool {
-        matches!(self, Release::Once | Release::Always | Release::Grant)
+        matches!(
+            self,
+            Release::Once | Release::Always | Release::Grant | Release::Rule
+        )
     }
 }
 

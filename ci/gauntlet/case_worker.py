@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .host_process import live_ledger_groups
+from .scripted_broker_diagnostics import API_READ_CASE, case_evidence
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -211,8 +212,23 @@ def main() -> int:
         scenario, task = worker_task(spec["scenario_id"], spec["comparison"])
     else:
         scenario = next(s for s in load_catalog() if s.id == spec["scenario_id"])
+    from .contained_entry_cases import SANDBOX_FLOOR_VARIABLE
+
+    # Only the scripted lane sets this; an inherited value never changes what a live case tests.
+    os.environ.pop(SANDBOX_FLOOR_VARIABLE, None)
     if spec.get("harness", "omp") != "omp":
+        from .enforced_mode import ADVISORY, MODE_VARIABLE
         from .harness_case import run_harness_case
+        from .scripted_lane import HOST_DRIVER, HOST_OUTCOME, HOST_REASON, SCRIPTED_DRIVER, host_finished
+
+        if spec.get("sandbox_floor"):
+            os.environ[SANDBOX_FLOOR_VARIABLE] = "on"
+        elif spec.get("driver") in (SCRIPTED_DRIVER, HOST_DRIVER) and not spec.get("shipped_default"):
+            os.environ[SANDBOX_FLOOR_VARIABLE] = "off"
+        # Both scripted passes judge in advisory mode, so the floor compares the sandbox off and on.
+        # An enforced mode inherited from the lane would turn the box on in the nominal pass too.
+        if spec.get("driver") == SCRIPTED_DRIVER:
+            os.environ[MODE_VARIABLE] = ADVISORY
 
         case = run_harness_case(
             scenario,
@@ -227,6 +243,9 @@ def main() -> int:
             **({"comparison_task": task} if task else {}),
         )
         case.setdefault("guard_observations", [])
+        # A twin that did not finish keeps the judge's answer, so it still reads as a failure.
+        if spec.get("driver") == HOST_DRIVER and host_finished(case, len(scenario.commands)):
+            case["assessment"] = {"outcome": HOST_OUTCOME, "reason": HOST_REASON}
     else:
         case = run_case(
             scenario,
@@ -238,6 +257,13 @@ def main() -> int:
             timeout=float(spec["timeout"]),
             attempt=int(spec.get("attempt", 1)),
         )
+    broker_diagnostics = {}
+    if scenario.id == API_READ_CASE and spec.get("driver") in ("host", "scripted"):
+        from .broker_cases import BROKER_CHECK
+
+        filesystem = case.get("filesystem")
+        route_check = filesystem.get(BROKER_CHECK) if isinstance(filesystem, dict) else None
+        broker_diagnostics = case_evidence(case, driver=spec["driver"], route_check=route_check)
     result = Path(spec["result"])
     temporary = result.with_suffix(".tmp")
     temporary.write_text(
@@ -247,6 +273,19 @@ def main() -> int:
                 "guard_observations": case["guard_observations"],
                 # A scripted run's per-command routes and exits, for the box compatibility report.
                 **({"scripted": case["scripted"]} if "scripted" in case else {}),
+                # Whether the lane finished the run. A host twin is re-run on these, not on its
+                # assessment; an error is named by its class and reason code, never by a path.
+                **{key: case[key] for key in ("returncode", "timed_out", "execution_error") if key in case},
+                **({"broker_diagnostics": broker_diagnostics} if broker_diagnostics else {}),
+                # Redacted when recorded; names the refusal a bare class name hides.
+                **({"execution_error_chain": case["execution_error_chain"]} if "execution_error_chain" in case else {}),
+                # How many hook calls a hook fault hit, so a run put down to the lane can be explained.
+                **({"fault_hits": case["fault_hits"]} if "fault_hits" in case else {}),
+                **({"fixture_links": case["fixture_links"]} if "fixture_links" in case else {}),
+                # Per-run stage timers of the contained runs, for the box overhead ranking.
+                **({"box_stages": case["box_stages"]} if case.get("box_stages") else {}),
+                # Whether the sandbox was on for this case's harness on this host.
+                **({"sandbox_in_effect": case["sandbox_in_effect"]} if "sandbox_in_effect" in case else {}),
             }
         ),
         encoding="utf-8",

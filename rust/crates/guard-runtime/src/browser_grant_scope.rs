@@ -28,23 +28,24 @@ use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallI
 use guard_command::browser_first_party_drivers::{
     first_party_browser_drivers, first_party_profile_digest,
 };
-use guard_command::mcp_arguments::mcp_safe_arguments;
+use guard_command::mcp_arguments::mcp_safe_intent;
 use guard_contracts::{BrowserAutomationIntentV1, McpToolArgumentsV1, McpToolPolicySubjectV1};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
+use crate::browser_delegated_task::{delegates, intent_category, stays_on_site};
 use crate::browser_driver_ledger::{
     covering_driver_hash, observe_driver_tool, DriverGrantScope, DriverIdentity, DriverToolCall,
 };
 use crate::browser_grant_eligibility::{grant_tier, surface_clean};
 use crate::browser_session_schema::{ensure_browser_session_schema, is_digest};
-use crate::browser_site_grant::{site_scope, site_selector, site_targets};
+use crate::browser_site_grant::{covering_selectors, site_scope, site_targets};
 use crate::hook_evidence_store_gate::hold_storage_gate;
 use crate::local_store_read::STORE_FILE_NAME;
 #[cfg(test)]
 use crate::mcp_tool_policy_flow::Stop;
 use crate::mcp_tool_policy_flow::{Ctx, Flow, Phase};
-use crate::mcp_tool_policy_grants::{category_for, grant_selectors};
+use crate::mcp_tool_policy_grants::grant_selectors;
 
 pub(crate) const NEED_KIND: &str = "browser_driver_scope";
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
@@ -367,6 +368,9 @@ pub(crate) fn scoped_intent(
             scoped.insert("element".to_owned(), json!("unclassified"));
         }
     }
+    if delegates(&scoped) && !stays_on_site(&scoped, arguments) {
+        scoped.insert("element".to_owned(), json!("off_site_task"));
+    }
     Value::Object(scoped)
 }
 
@@ -406,24 +410,30 @@ pub(crate) fn site_grant_selectors<S: AsRef<str>>(scoped: &Value, risks: &[S]) -
     let Some(fields) = scoped.as_object() else {
         return Vec::new();
     };
-    let Some(category) = text(fields, "intent").and_then(category_for) else {
+    let Some(category) = intent_category(fields) else {
         return Vec::new();
     };
-    let (Some(tier), Some(scope)) = (grant_tier(category, risks), site_scope(scoped)) else {
+    let Some(tier) = grant_tier(category, risks) else {
         return Vec::new();
     };
+    let scope = site_scope(scoped);
     let clean = surface_clean(fields);
-    site_targets(&scope)
-        .into_iter()
-        .filter(|target| tier.allows(target, clean))
-        .filter_map(|target| site_selector(&scope, target, category))
-        .collect()
+    let sites = scope
+        .map(|scope| {
+            site_targets(&scope)
+                .into_iter()
+                .filter(|target| tier.allows(target, clean))
+                .flat_map(|target| covering_selectors(&scope, target, category))
+                .collect()
+        })
+        .unwrap_or_default();
+    crate::browser_own_gate::gated(fields, tier, clean, sites)
 }
 
 /// The filed form of a normalized intent: the masked projection the relay
 /// stores on a queued call.
 pub(crate) fn filed_intent(intent: &BrowserAutomationIntentV1) -> Option<Value> {
-    mcp_safe_arguments(&serde_json::to_value(intent).ok()?).ok()
+    mcp_safe_intent(&serde_json::to_value(intent).ok()?).ok()
 }
 
 /// Every grant selector the policy flow tries for a held call, in PRD 5.5
@@ -447,8 +457,8 @@ pub(crate) fn selectors_in_order(
 
 #[path = "browser_grant_scope_site.rs"]
 mod site;
-pub(crate) use site::hook_approved_call;
 use site::site_selectors_for;
+pub(crate) use site::{hook_approved_call, pair_allowed};
 
 #[cfg(test)]
 #[path = "browser_grant_scope_tests.rs"]
@@ -457,3 +467,7 @@ mod tests;
 #[cfg(test)]
 #[path = "browser_grant_scope_catalog_tests.rs"]
 mod catalog_tests;
+
+#[cfg(test)]
+#[path = "browser_grant_scope_ledger_tests.rs"]
+mod ledger_tests;

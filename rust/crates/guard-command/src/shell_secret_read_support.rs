@@ -145,7 +145,7 @@ const SECRET_PATH_TEXT_MARKERS: &[(&str, &str)] = &[
     (".git-credentials", "Git credential store"),
 ];
 
-fn sensitive_basename_labels() -> &'static BTreeMap<&'static str, &'static str> {
+pub(crate) fn sensitive_basename_labels() -> &'static BTreeMap<&'static str, &'static str> {
     static M: OnceLock<BTreeMap<&'static str, &'static str>> = OnceLock::new();
     M.get_or_init(|| {
         [
@@ -186,7 +186,7 @@ fn sensitive_basename_labels() -> &'static BTreeMap<&'static str, &'static str> 
         .collect()
     })
 }
-fn sensitive_basename_keywords() -> &'static [&'static str] {
+pub(crate) fn sensitive_basename_keywords() -> &'static [&'static str] {
     &[
         "private_key",
         "private-key",
@@ -195,7 +195,7 @@ fn sensitive_basename_keywords() -> &'static [&'static str] {
         "wallet-key",
     ]
 }
-fn redacted_basename_labels() -> &'static BTreeMap<&'static str, &'static str> {
+pub(crate) fn redacted_basename_labels() -> &'static BTreeMap<&'static str, &'static str> {
     static M: OnceLock<BTreeMap<&'static str, &'static str>> = OnceLock::new();
     M.get_or_init(|| {
         [
@@ -208,7 +208,7 @@ fn redacted_basename_labels() -> &'static BTreeMap<&'static str, &'static str> {
         .collect()
     })
 }
-fn sensitive_directory_labels() -> &'static BTreeMap<&'static str, &'static str> {
+pub(crate) fn sensitive_directory_labels() -> &'static BTreeMap<&'static str, &'static str> {
     static M: OnceLock<BTreeMap<&'static str, &'static str>> = OnceLock::new();
     M.get_or_init(|| {
         [
@@ -225,7 +225,8 @@ fn sensitive_directory_labels() -> &'static BTreeMap<&'static str, &'static str>
 /// client picks, so no fixed basename can anchor them: an AWS SSO token cache
 /// and a gcloud account directory are both named after the account. Git's
 /// cache helper keeps a socket that hands out what it holds to any caller.
-fn sensitive_directory_sequences() -> &'static [(&'static [&'static str], &'static str)] {
+pub(crate) fn sensitive_directory_sequences() -> &'static [(&'static [&'static str], &'static str)]
+{
     const AWS_SSO: &[&str] = &[".aws", "sso"];
     const GCLOUD_LEGACY: &[&str] = &["gcloud", "legacy_credentials"];
     const GIT_CACHE: &[&str] = &[".cache", "git", "credential"];
@@ -238,7 +239,8 @@ fn sensitive_directory_sequences() -> &'static [(&'static [&'static str], &'stat
         (GIT_CACHE, "Git credential cache"),
     ]
 }
-fn sensitive_suffix_labels() -> &'static BTreeMap<&'static [&'static str], &'static str> {
+pub(crate) fn sensitive_suffix_labels() -> &'static BTreeMap<&'static [&'static str], &'static str>
+{
     static M: OnceLock<BTreeMap<&'static [&'static str], &'static str>> = OnceLock::new();
     M.get_or_init(|| {
         [
@@ -305,7 +307,7 @@ fn sensitive_suffix_labels() -> &'static BTreeMap<&'static [&'static str], &'sta
 /// Basename extensions that name a key or certificate bundle whatever the
 /// file is called. `.pem` is left out: it is as often a public certificate as
 /// a private key, and `private-key.pem` is already a sensitive basename.
-fn sensitive_extension_labels() -> &'static [(&'static str, &'static str)] {
+pub(crate) fn sensitive_extension_labels() -> &'static [(&'static str, &'static str)] {
     &[
         (".pfx", "keystore or certificate bundle"),
         (".p12", "keystore or certificate bundle"),
@@ -499,6 +501,8 @@ pub(crate) fn classify_request_secret_path(
     classify_secret_path_profile(path, cwd, home_dir, true)
 }
 
+// A new rule here must also be reflected in `is_ordinary` in
+// secret_path_walk.rs, which skips this check for a name no rule can match.
 fn classify_secret_path_profile(
     path: &str,
     cwd: Option<&Path>,
@@ -1572,16 +1576,79 @@ pub(crate) fn sensitive_path(
     if let Some(m) = classify_secret_path(value, cwd, home_dir) {
         return Some(m.path);
     }
+    let resolved = resolved_below_roots(value, cwd, home_dir)?;
+    if let Some(m) = classify_secret_path(&resolved.to_string_lossy(), cwd, home_dir) {
+        return Some(m.path);
+    }
+    // A hard link is a second name the lexical match cannot see.
+    linked_path_for_review(
+        &resolved,
+        crate::shell_secret_read_links::linked_secret_name(&resolved, cwd, home_dir),
+    )
+}
+
+/// The credential `value` reaches only as a hard link: neither its own
+/// spelling nor the file a symbolic link leads to is classified, yet the file
+/// is another name of one. The read proofs already judge spellings and
+/// symbolic links; this is the reach they cannot see.
+pub(crate) fn hard_linked_secret(
+    value: &str,
+    cwd: Option<&Path>,
+    home_dir: Option<&Path>,
+) -> Option<String> {
+    if classify_secret_path(value, cwd, home_dir).is_some() {
+        return None;
+    }
+    let resolved = resolved_below_roots(value, cwd, home_dir)?;
+    if classify_secret_path(&resolved.to_string_lossy(), cwd, home_dir).is_some() {
+        return None;
+    }
+    linked_path_for_review(
+        &resolved,
+        crate::shell_secret_read_links::linked_secret_name(&resolved, cwd, home_dir),
+    )
+}
+
+/// `value` resolved on disk, when its spelling stays below the working or
+/// home directory.
+fn resolved_below_roots(
+    value: &str,
+    cwd: Option<&Path>,
+    home_dir: Option<&Path>,
+) -> Option<PathBuf> {
     let lexical = PathBuf::from(normalize_path(&expand_home(value, home_dir), cwd));
     let roots: Vec<&Path> = [cwd, home_dir].into_iter().flatten().collect();
     if !lexical.is_absolute() || !roots.iter().any(|r| path_is_relative_to(&lexical, r)) {
         return None;
     }
-    let resolved = match lexical.canonicalize() {
-        Ok(r) => r,
-        Err(_) => return None,
-    };
-    classify_secret_path(&resolved.to_string_lossy(), cwd, home_dir).map(|m| m.path)
+    lexical.canonicalize().ok()
+}
+
+fn linked_path_for_review(
+    resolved: &Path,
+    outcome: Result<Option<String>, crate::shell_secret_read_links::Spent>,
+) -> Option<String> {
+    match outcome {
+        Ok(path) => path,
+        // Incomplete search does not establish a credential name. Keep the
+        // inspected candidate under the existing defensive review.
+        Err(_) => Some(resolved.to_string_lossy().into_owned()),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn unfinished_link_search_keeps_candidate_under_review() {
+    let candidate = Path::new("synthetic.txt");
+    assert_eq!(
+        linked_path_for_review(candidate, Err(crate::shell_secret_read_links::Spent)),
+        Some("synthetic.txt".into())
+    );
+    assert_eq!(linked_path_for_review(candidate, Ok(None)), None);
+    assert_eq!(
+        linked_path_for_review(candidate, Ok(Some("synthetic-protected.txt".into()))),
+        Some("synthetic-protected.txt".into())
+    );
 }
 
 /// `_unwrap_execution_builtin` (:148-198). `(argv0, args, ambiguous)`.

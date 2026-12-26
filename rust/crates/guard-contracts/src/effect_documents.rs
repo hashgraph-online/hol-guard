@@ -211,11 +211,86 @@ pub struct SandboxToggleV1 {
     pub value: String,
 }
 
+/// How far Guard has checked that a harness's own sandbox and Guard's box
+/// coexist (GSB-T050). Anything short of a live check keeps the harness from
+/// a clean label: it only ever adds a reason, never removes one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SandboxCoexistence {
+    /// The harness has no sandbox of its own, checked against its release.
+    NotApplicable,
+    /// The switch was run against a live session of the harness.
+    SwitchLiveChecked,
+    /// The switch is named in the harness's documentation and not yet run.
+    SwitchDocumented,
+    /// Nothing about the harness's sandbox has been checked.
+    Unchecked,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HarnessOwnSandboxV1 {
     pub present: bool,
     pub disable_when_guard_boxed: Option<SandboxToggleV1>,
+    /// Record of the coexistence check. A profile that omits it reads as
+    /// [`SandboxCoexistence::Unchecked`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coexistence: Option<SandboxCoexistence>,
+}
+
+impl HarnessOwnSandboxV1 {
+    /// The coexistence record, `Unchecked` when the profile has none.
+    pub fn coexistence_or_unchecked(&self) -> SandboxCoexistence {
+        self.coexistence.unwrap_or(SandboxCoexistence::Unchecked)
+    }
+}
+
+/// What a harness does with a tool call when Guard's hook fails (S7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HookFailureBehavior {
+    /// The harness runs the call anyway.
+    FailOpen,
+    /// The harness refuses the call.
+    FailClosed,
+    /// Not measured or documented. Counts as fail-open wherever it is read.
+    Unknown,
+}
+
+impl HookFailureBehavior {
+    /// Whether the harness may run the call without Guard's answer. Unknown
+    /// is treated as open: only a recorded refusal closes the failure mode.
+    pub fn may_run_unmediated(self) -> bool {
+        self != Self::FailClosed
+    }
+}
+
+/// What the harness does when the hook times out, crashes, answers with
+/// output it cannot read, or is not installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HookFailureV1 {
+    pub timeout: HookFailureBehavior,
+    pub crash: HookFailureBehavior,
+    pub malformed: HookFailureBehavior,
+    pub missing: HookFailureBehavior,
+}
+
+impl HookFailureV1 {
+    /// A record that measures nothing.
+    pub const UNKNOWN: Self = Self {
+        timeout: HookFailureBehavior::Unknown,
+        crash: HookFailureBehavior::Unknown,
+        malformed: HookFailureBehavior::Unknown,
+        missing: HookFailureBehavior::Unknown,
+    };
+
+    /// Whether any failure mode lets the call run without Guard's answer.
+    pub fn any_fail_open(&self) -> bool {
+        [self.timeout, self.crash, self.malformed, self.missing]
+            .into_iter()
+            .any(HookFailureBehavior::may_run_unmediated)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -283,6 +358,10 @@ pub struct HarnessProfileV1 {
     pub provider_hosts: Vec<String>,
     pub own_sandbox: HarnessOwnSandboxV1,
     pub built_in_tools: Vec<BuiltInToolV1>,
+    /// What the harness does when Guard's hook fails (GSR-T070). A profile
+    /// that omits it reads as unknown for every failure mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook_failure: Option<HookFailureV1>,
     /// Host UI tools (GSB-T057). Guard reads them only from the profiles
     /// built into it, never from a profile a user supplies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -290,6 +369,11 @@ pub struct HarnessProfileV1 {
 }
 
 impl HarnessProfileV1 {
+    /// The hook-failure record, unknown for every mode when the profile has none.
+    pub fn hook_failure_or_unknown(&self) -> HookFailureV1 {
+        self.hook_failure.unwrap_or(HookFailureV1::UNKNOWN)
+    }
+
     /// Whether a delivery route other than receipt and re-issue exists. A
     /// profile without one can never be reported enforced.
     pub fn has_direct_delivery(&self) -> bool {

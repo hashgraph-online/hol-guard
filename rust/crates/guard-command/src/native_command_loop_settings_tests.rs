@@ -38,9 +38,15 @@ fn a_setting_before_a_heredoc_reviews_the_write_it_redirects() {
         home.path(),
         &project,
     );
+    // Windows has no such `/tmp`, so the review there names no write.
+    let reason = if cfg!(windows) {
+        "native_command_review_required"
+    } else {
+        "native_command_redirect_write_review"
+    };
     assert_eq!(
         (result.minimum_action.as_str(), result.reason_code.as_str()),
-        ("review", "native_command_redirect_write_review")
+        ("review", reason)
     );
 }
 
@@ -51,7 +57,7 @@ fn a_loop_after_a_setting_the_text_does_not_bound_still_blocks() {
     let (home, project) = verified_context();
     let binding = binding_with_layers(serde_json::json!([]));
     for command in [
-        "X=rm; for f in a b; do $X $f; done",
+        "X=$Y; for f in a b; do $X $f; done",
         "H=$Y; for f in a b; do cp $f $H/; done",
         "H=\"$Y/a\"; for f in a b; do cp $f $H/; done",
         "GIT_DIR=/x; for f in a b; do git log $f; done",

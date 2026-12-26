@@ -1,4 +1,5 @@
 use crate::git_helper_fixture as fixture;
+use crate::plain_paths;
 use fixture::*;
 use serde_json::json;
 
@@ -54,9 +55,9 @@ fn read_only_segments_before_a_git_read_keep_its_proof() {
     for directory in [&home, &repository, &outside] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    let home = home.canonicalize().unwrap();
-    let repository = repository.canonicalize().unwrap();
-    let outside = outside.canonicalize().unwrap();
+    let home = plain_paths::canonicalize(&home).unwrap();
+    let repository = plain_paths::canonicalize(&repository).unwrap();
+    let outside = plain_paths::canonicalize(&outside).unwrap();
     git(&repository, &home, &["init", "--quiet"]);
     git(
         &repository,
@@ -122,8 +123,8 @@ fn listing_find_and_printing_sed_outside_the_workspace_keep_a_git_read_proof() {
     for directory in [&home.join("notes"), &repository] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    let home = home.canonicalize().unwrap();
-    let repository = repository.canonicalize().unwrap();
+    let home = plain_paths::canonicalize(&home).unwrap();
+    let repository = plain_paths::canonicalize(&repository).unwrap();
     std::fs::write(home.join("notes").join("today.md"), "notes\n").unwrap();
     git(&repository, &home, &["init", "--quiet"]);
     git(
@@ -184,8 +185,8 @@ fn merge_base_object_names_feed_a_git_read() {
     for directory in [&home, &repository] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    let home = home.canonicalize().unwrap();
-    let repository = repository.canonicalize().unwrap();
+    let home = plain_paths::canonicalize(&home).unwrap();
+    let repository = plain_paths::canonicalize(&repository).unwrap();
     git(&repository, &home, &["init", "--quiet"]);
     git(
         &repository,
@@ -277,8 +278,8 @@ fn an_unproven_step_before_a_proven_git_read_is_named() {
     for directory in [&home, &repository] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    let home = home.canonicalize().unwrap();
-    let repository = repository.canonicalize().unwrap();
+    let home = plain_paths::canonicalize(&home).unwrap();
+    let repository = plain_paths::canonicalize(&repository).unwrap();
     git(&repository, &home, &["init", "--quiet"]);
     git(
         &repository,
@@ -295,7 +296,7 @@ fn an_unproven_step_before_a_proven_git_read_is_named() {
         &home,
         &["worktree", "add", "--quiet", linked.to_str().unwrap()],
     );
-    let linked = linked.canonicalize().unwrap();
+    let linked = plain_paths::canonicalize(&linked).unwrap();
 
     let command = "corepack pnpm --version && git status --short";
     let ordered = result(&home, &linked, command);
@@ -350,8 +351,8 @@ fn git_brace_revision_suffixes_are_not_globs() {
     for directory in [&home, &repository] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    let home = home.canonicalize().unwrap();
-    let repository = repository.canonicalize().unwrap();
+    let home = plain_paths::canonicalize(&home).unwrap();
+    let repository = plain_paths::canonicalize(&repository).unwrap();
     git(&repository, &home, &["init", "--quiet"]);
     git(
         &repository,
@@ -402,8 +403,8 @@ fn an_explicit_git_allow_does_not_settle_a_glob_that_names_a_secret() {
     for directory in [&home, &repository] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    let home = home.canonicalize().unwrap();
-    let repository = repository.canonicalize().unwrap();
+    let home = plain_paths::canonicalize(&home).unwrap();
+    let repository = plain_paths::canonicalize(&repository).unwrap();
     git(&repository, &home, &["init", "--quiet"]);
     git(
         &repository,
@@ -462,8 +463,8 @@ fn a_home_spelled_read_before_a_git_read_keeps_its_proof() {
     for directory in [&home, &repository] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    let home = home.canonicalize().unwrap();
-    let repository = repository.canonicalize().unwrap();
+    let home = plain_paths::canonicalize(&home).unwrap();
+    let repository = plain_paths::canonicalize(&repository).unwrap();
     std::fs::create_dir_all(home.join(".github").join("workflows")).unwrap();
     std::fs::write(
         home.join(".github").join("workflows").join("nightly.yml"),
@@ -566,8 +567,8 @@ fn a_shell_local_variable_before_a_git_read_keeps_its_proof() {
     for directory in [&home, &repository] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    let home = home.canonicalize().unwrap();
-    let repository = repository.canonicalize().unwrap();
+    let home = plain_paths::canonicalize(&home).unwrap();
+    let repository = plain_paths::canonicalize(&repository).unwrap();
     git(&repository, &home, &["init", "--quiet"]);
     git(
         &repository,
@@ -585,6 +586,9 @@ fn a_shell_local_variable_before_a_git_read_keeps_its_proof() {
         "out_dir=/tmp/report; echo done; git status --short",
         "H=/tmp/fixture-home; git status --short",
         "REF=HEAD; git log --oneline -1",
+        "last=\"\"; git log --oneline -1",
+        "last=''; git diff --stat; git log --oneline -1",
+        "LAST=; git log --oneline -1",
     ] {
         assert_ne!(
             reason(&home, &repository, command),
@@ -596,6 +600,11 @@ fn a_shell_local_variable_before_a_git_read_keeps_its_proof() {
     for command in [
         "GIT_DIR=/tmp/elsewhere; git status --short",
         "LESS=/tmp/x; git log --oneline -1",
+        "GIT_DIR=\"\"; git log --oneline -1",
+        "PATH=; git log --oneline -1",
+        "HOME=''; git log --oneline -1",
+        "path=\"\"; git log --oneline -1",
+        "last=\"\" git -c core.pager=/tmp/x -p log -1; git log --oneline -1",
         "MANPAGER=/tmp/x; git status --short",
         "GNUPGHOME=/tmp/x; git log --oneline -1",
         "FZF_DEFAULT_COMMAND=/tmp/x; git status --short",

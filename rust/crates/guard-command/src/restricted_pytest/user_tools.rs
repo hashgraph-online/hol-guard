@@ -297,9 +297,11 @@ pub(super) fn cargo_caches(home: &Path) -> Vec<(&'static str, PathBuf)> {
 }
 
 /// The rustup installation, from which `cargo` and `rustc` resolve the
-/// toolchain a build runs.
+/// toolchain a build runs. An empty `~/.rustup` (left by a rustup run on a
+/// host whose real installation lives at an inherited `RUSTUP_HOME`) holds no
+/// toolchain, and naming it would hide the installation the build needs.
 pub(super) fn rustup_home(home: &Path) -> Option<PathBuf> {
-    sealed_cache(home, RUSTUP_HOME)
+    sealed_cache(home, RUSTUP_HOME).filter(|root| root.join("toolchains").is_dir())
 }
 
 /// Maven's local repository, holding the artifacts a build resolves. It sits
@@ -351,7 +353,7 @@ pub(in crate::restricted_pytest) fn host_cargo_caches() -> Vec<(&'static str, Pa
 
 /// [`rustup_home`] for this account's HOME from the password database.
 ///
-/// A host with no `~/.rustup` falls back to the `RUSTUP_HOME` this process
+/// A host with no toolchain in `~/.rustup` falls back to the `RUSTUP_HOME` it
 /// inherited; see [`inherited_homes`].
 pub(in crate::restricted_pytest) fn host_rustup_home() -> Option<PathBuf> {
     let home = host_home_directory()?;

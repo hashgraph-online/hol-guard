@@ -23,8 +23,10 @@ mod format_placeholder;
 mod guard_link;
 mod label_sentence;
 mod line_view;
+mod literal_below;
 mod masked_value;
 mod match_spans;
+mod number_token;
 mod path_segment;
 mod payment_key;
 mod prose_answer_value;
@@ -32,8 +34,12 @@ mod punctuation_value;
 mod reference_value;
 mod reserved_host_query;
 mod result_pass;
+mod search_hit_location;
 mod self_named_value;
+mod shell_value;
 mod source_annotation;
+mod source_syntax;
+mod source_types;
 mod status_value;
 mod string_wrapped_line;
 mod type_alias;
@@ -441,11 +447,23 @@ fn is_sample(
             || code_value::is_block_header(matched, line.feed_line_before())
             || type_alias::is_type_alias(matched, line.feed_line_before(), rest_of_line)
             || source_annotation::is_annotation(matched, line)
+            || ((shell_value::is_lookup(matched, rest_of_line)
+                || source_types::is_type_or_pattern(matched, preceding, rest_of_line)
+                || source_syntax::is_source_name(matched, preceding, rest_of_line, |text| {
+                    assignment_flagged(text, suppress_samples, documentation_sample_context)
+                }))
+                && !literal_below::holds_literal_below(
+                    &format!("{matched}{rest_of_line}"),
+                    line.below(),
+                ))
             || typed_parameter::is_typed_parameter(matched, rest_of_line)
             || self_named_value::is_self_named(matched, rest_of_line)
             || (!continued && status_value::is_status_value(matched))
+            || (!continued
+                && number_token::is_number_token(matched, line.line_before(), rest_of_line))
             || result_pass::is_result_pass(matched)
             || finding_location::is_finding_location(matched, preceding, rest_of_line)
+            || search_hit_location::is_search_hit_prefix(matched, preceding, rest_of_line)
             || format_placeholder::is_format_placeholder(matched, line)
             || case_label::is_case_outcome(matched, rest_of_line)
             || (!continued && label_sentence::is_sentence_for_label(matched, preceding))
@@ -458,6 +476,7 @@ fn is_sample(
             || assignment_value(matched).is_some_and(|value| {
                 inert_code_expression_regex().is_match(value)
                     || masked_value::is_masked(value)
+                    || (!continued && masked_value::is_bare_mask(value, rest_of_line))
                     || punctuation_value::is_bare_marks(value, line)
             })
             || reference_value::is_reference(matched, line)

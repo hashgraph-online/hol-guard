@@ -37,6 +37,19 @@ pub use unix::restricted::{RestrictedChild, RestrictedOutcome};
 #[cfg(windows)]
 mod windows;
 
+/// Read the current process's SIGTERM disposition without changing it.
+/// An unavailable query is not evidence of a default disposition.
+#[cfg(unix)]
+pub fn termination_signal_is_default() -> bool {
+    let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+    // SAFETY: a null new action queries the disposition without mutation.
+    // The zeroed old-action storage remains valid even if the query fails.
+    unsafe {
+        libc::sigaction(libc::SIGTERM, std::ptr::null(), &mut action) == 0
+            && action.sa_sigaction == libc::SIG_DFL
+    }
+}
+
 #[cfg(unix)]
 pub fn supplementary_groups() -> io::Result<Vec<libc::gid_t>> {
     let count = unsafe { libc::getgroups(0, std::ptr::null_mut()) };
@@ -391,12 +404,17 @@ pub fn process_ceiling(additional: u64) -> io::Result<u64> {
 }
 
 #[cfg(windows)]
+pub use windows::box_layer;
+#[cfg(windows)]
 pub use windows::publish_changes::WorkspaceWrites;
 #[cfg(windows)]
 pub use windows::readonly::{
-    run_readonly_snapshot, BuildRun, GitMetadata, ReadonlySnapshotRun, StagedEnvironment,
-    ENVIRONMENT_FOLDER, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
+    run_readonly_snapshot, run_readonly_snapshot_noted, BuildRun, GitMetadata, NodePreload,
+    ReadonlySnapshotRun, StagedEnvironment, StagedPython, ENVIRONMENT_FOLDER, PYTHON_FOLDER,
+    REFUSAL_FILE, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
 };
+#[cfg(windows)]
+pub use windows::withheld_left::WITHHELD_LEFT;
 #[cfg(windows)]
 pub use windows::AppContainer;
 

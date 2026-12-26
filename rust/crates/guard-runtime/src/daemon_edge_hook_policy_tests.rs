@@ -67,7 +67,7 @@ fn an_older_publisher_refusal_keeps_its_preformatted_reason() {
 #[test]
 fn the_native_daemon_checks_the_path_harness_against_managed_installs() {
     let home = tempfile::tempdir().unwrap();
-    let guard_home = home.path().canonicalize().unwrap();
+    let guard_home = crate::test_paths::real(home.path());
     let store = guard_home.join("guard.db");
     let connection = rusqlite::Connection::open(&store).unwrap();
     connection
@@ -146,6 +146,8 @@ fn permission(reply: &Option<Value>) -> Option<&str> {
 
 #[test]
 fn a_claude_session_can_repair_a_daemon_that_cannot_publish_policy() {
+    let install = tempfile::tempdir().unwrap();
+    crate::codex_hook_bridge::recovery::fake_install(install.path(), "exit 1");
     for command in [
         "hol-guard daemon repair",
         "hol-guard daemon status --json",
@@ -206,6 +208,8 @@ fn a_recovery_command_keeps_a_real_verdict_and_other_harnesses_keep_the_refusal(
 
 #[test]
 fn a_starting_daemon_names_the_start_on_a_refusal_without_a_verdict() {
+    let install = tempfile::tempdir().unwrap();
+    crate::codex_hook_bridge::recovery::fake_install(install.path(), "exit 1");
     let reply = prepare_refusal(
         "cursor",
         "PreToolUse",

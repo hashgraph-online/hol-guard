@@ -90,6 +90,13 @@ pub(in crate::agent_network_local) fn pending_sends(state: &State, network_id: &
         .collect()
 }
 
+fn audit_target(envelope: &AgentNetworkCiphertextEnvelopeV1) -> Result<String, &'static str> {
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(&envelope.ciphertext)
+        .map_err(|_| "network_context_ciphertext_invalid")?;
+    Ok(hex::encode(Sha256::digest(bytes)))
+}
+
 pub(in crate::agent_network_local) fn cancel_unsent(
     home: &Path,
     digest: &str,
@@ -106,6 +113,8 @@ pub(in crate::agent_network_local) fn cancel_unsent(
     // Keep the spent binding so replay cannot recreate the approval. The journal
     // rejects a stale writer if another process started transport first.
     entry.phase = Phase::Stale;
+    let target = audit_target(&entry.envelope)?;
+    super::super::delivery::audit_event(&mut state, "context_send", &target, "cancelled");
     save(home, &state)
 }
 
@@ -235,9 +244,18 @@ fn approve_context_envelope_enabled(
         return Err("network_context_dispatch_quota");
     }
     let response = json!({"binding":entry.binding,"status":dispatch_status(&entry)});
+    let target = audit_target(&entry.envelope)?;
+    super::super::delivery::audit_event(&mut state, "context_send", &target, "approved");
     state.context_dispatches.push(entry);
     save(home, &state)?;
     Ok(response)
+}
+
+fn delivery_error((status, _): (u16, Value)) -> &'static str {
+    match status {
+        429 => "network_context_rate_limited",
+        _ => "network_context_delivery_pending",
+    }
 }
 
 pub(crate) fn dispatch_context(
@@ -252,7 +270,7 @@ pub(crate) fn dispatch_context(
         binding,
         |grant, entry| {
             super::membership_outbox::retained_ciphertext_receipt(home, grant, &entry.envelope)
-                .map_err(|_| "network_context_delivery_pending")
+                .map_err(delivery_error)
         },
         |grant, entry| {
             super::membership_outbox::send_retained_ciphertext(
@@ -261,7 +279,7 @@ pub(crate) fn dispatch_context(
                 &entry.recipient_uaid,
                 &entry.envelope,
             )
-            .map_err(|_| "network_context_delivery_pending")
+            .map_err(delivery_error)
         },
     )
 }

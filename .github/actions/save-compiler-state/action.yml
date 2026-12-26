@@ -1,0 +1,43 @@
+name: Save main's compiler state
+description: Upload one finished build's state for pull requests. Only main's warm workflow may save.
+inputs:
+  family:
+    description: Which build the state belongs to.
+    required: true
+  directory:
+    description: Cargo profile directory that holds the state.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Pack the compiler state
+      id: pack
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      shell: bash
+      env:
+        FAMILY: ${{ inputs.family }}
+        DIRECTORY: ${{ inputs.directory }}
+        # macOS tar would otherwise add its own metadata files.
+        COPYFILE_DISABLE: '1'
+      run: |
+        python=$(command -v python || command -v python3)
+        "$python" scripts/ci/compiler_state.py trim --directory "$DIRECTORY" --family "$FAMILY" >> "$GITHUB_OUTPUT"
+        mkdir -p "$RUNNER_TEMP/saved-compiler-state"
+        if grep -q '^saved=true' "$GITHUB_OUTPUT"; then
+          # Cargo compares file times, so keep them exact. One job may save two states.
+          tar --format=posix -cf - -C "$DIRECTORY" .fingerprint build deps incremental source-ids.json |
+            zstd -q -f -T0 -3 -o "$RUNNER_TEMP/saved-compiler-state/state.tar.zst"
+          ls -l "$RUNNER_TEMP/saved-compiler-state"
+        fi
+    - name: Upload the compiler state
+      if: steps.pack.outputs.saved == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ${{ steps.pack.outputs.name }}
+        path: ${{ runner.temp }}/saved-compiler-state/state.tar.zst
+        # The archive is already compressed.
+        compression-level: 0
+        if-no-files-found: error
+        overwrite: true
+        # A newer state usually replaces this one within hours.
+        retention-days: 7

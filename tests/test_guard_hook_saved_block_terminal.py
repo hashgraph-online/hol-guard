@@ -6,10 +6,10 @@ import argparse
 from pathlib import Path
 
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from codex_plugin_scanner.guard.mcp_tool_calls import ToolCallDecision
 from codex_plugin_scanner.guard.models import GuardArtifact
 from codex_plugin_scanner.guard.receipts import build_receipt
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver.legacy_tool_calls import ToolCallDecision
 
 
 def _artifact(tmp_path: Path) -> GuardArtifact:

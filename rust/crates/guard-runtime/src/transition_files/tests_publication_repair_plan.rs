@@ -10,6 +10,7 @@ use super::inspect::sha256_hex;
 use super::publication::Call;
 use super::publication_io::write_private;
 use crate::codex_hook_key;
+use crate::test_paths::absolute;
 
 pub(super) struct Home(pub(super) PathBuf);
 
@@ -30,7 +31,8 @@ impl Home {
     }
 
     pub(super) fn config(&self) -> PathBuf {
-        self.0.join("home/.codex/config.toml")
+        self.0
+            .join(crate::test_paths::native("home/.codex/config.toml"))
     }
 
     pub(super) fn change(&self) -> Value {
@@ -48,7 +50,9 @@ impl Home {
 
     pub(super) fn files(&self) -> Vec<Value> {
         let (_, receipt) = Call::targets(&self.guard(), &self.config().to_string_lossy());
-        let secret = self.guard().join("managed/codex/hook-manifest.key");
+        let secret = self
+            .guard()
+            .join(crate::test_paths::native("managed/codex/hook-manifest.key"));
         let mut files = vec![self.change()];
         for path in [secret, receipt, self.config()] {
             files.push(dependency(&path));
@@ -377,7 +381,7 @@ fn merge(previous: &Value, change: &Value) -> Result<Value, String> {
 }
 
 fn artifact(role: &str, invocation: Option<Value>) -> Value {
-    let mut item = dependency(Path::new("/opt/guard/bin/runtime"));
+    let mut item = dependency(Path::new(&absolute("/opt/guard/bin/runtime")));
     item["artifact_identity"] = json!({ "size": 10, "owner_uid": 0, "role": role });
     if let Some(invocation) = invocation {
         item["invocation_identity"] = invocation;
@@ -387,7 +391,7 @@ fn artifact(role: &str, invocation: Option<Value>) -> Value {
 
 #[test]
 fn two_roles_of_one_artifact_merge_with_the_one_invocation_contract() {
-    let contract = json!({ "path": "/usr/bin/runtime", "mode": 0o755 });
+    let contract = json!({ "path": absolute("/usr/bin/runtime"), "mode": 0o755 });
     let merged = merge(
         &artifact("bridge", None),
         &artifact("launch_runtime", Some(contract.clone())),
@@ -410,6 +414,39 @@ fn different_invocation_contracts_or_bytes_do_not_merge() {
     written["after"] = json!(STANDARD.encode(b"x"));
     let error = merge(&artifact("bridge", None), &written).unwrap_err();
     assert!(error.contains("adapter_preparation_generation_conflict"));
+}
+
+#[test]
+fn legacy_inverse_is_read_only_and_bound_to_the_approved_subject() {
+    let home = Home::new();
+    let files = home.live_files();
+    let verified = home.verify(files.clone());
+    let mut request = json!({
+        "schema":"codex-hook-authority-record.v1",
+        "op":"plan_repair_inverse",
+        "payload":{
+            "home":home.guard(), "config":home.config(), "operation_id":OPERATION,
+            "files":files, "change":files[0], "publication":3.5,
+            "subject":verified["value"]["subject"]
+        }
+    });
+    let ask = |request| crate::codex_hook_authority_record::ask(request).unwrap();
+    let answer = ask(request.clone());
+    let fields = &answer["prepare"];
+    assert_eq!(fields["repair_plan"], verified["value"]["payload"]);
+    assert_eq!(fields["after_manifest"], files[0]["after"]);
+    assert_eq!(fields["before_manifest"], Value::Null);
+    assert_eq!(fields["before_config"], fields["after_config"]);
+    assert_eq!(fields["before_receipt"], fields["after_receipt"]);
+    assert_eq!(fields["repair_publication_monotonic"], 3.5);
+    assert!(fields.get("operation_id").is_none() && fields.get("home").is_none());
+    request["payload"]["subject"] = json!("different");
+    assert_eq!(
+        ask(request)["artifact_error"]["transition"],
+        "authority_repair_authorization_invalid"
+    );
+    assert!(!PathBuf::from(files[0]["path"].as_str().unwrap()).exists());
+    assert!(!super::publication::Call::record_path(&home.guard()).exists());
 }
 
 #[test]

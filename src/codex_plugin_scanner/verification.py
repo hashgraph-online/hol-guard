@@ -14,6 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from .checks.manifest_support import codex_skill_path, safe_manifest_path
+from .deepseek_harness_native import NativeDshValidationError
 from .deepseek_harness_support import dsh_runtime_verify_message, validate_dsh_package
 from .ecosystems.detect import detect_packages
 from .ecosystems.registry import get_default_adapters
@@ -665,7 +666,30 @@ def _verify_deepseek_harness_candidate(candidate: PackageCandidate) -> Verificat
     plugin_dir = candidate.root_path.resolve()
     adapter = next(item for item in get_default_adapters() if item.ecosystem_id == Ecosystem.DEEPSEEK_HARNESS)
     package = adapter.parse(candidate)
-    validation = validate_dsh_package(package)
+    try:
+        validation = validate_dsh_package(package)
+    except NativeDshValidationError:
+        return VerificationResult(
+            verify_pass=False,
+            cases=tuple(
+                VerificationCase(
+                    component,
+                    name,
+                    False,
+                    "Native DeepSeek Harness validation unavailable; no validation decision was returned.",
+                    "unavailable",
+                )
+                for component, name in (
+                    ("manifest", "package.json metadata"),
+                    ("manifest", "dsh.bundle declaration"),
+                    ("assets", "bundle patch path"),
+                    ("runtime", "Cordis apply(ctx) export"),
+                )
+            ),
+            workspace=str(plugin_dir),
+            scope="plugin",
+            plugin_name=package.name,
+        )
     cases = [
         VerificationCase(
             "manifest",

@@ -63,6 +63,40 @@ fn only_literal_awk_program_words_are_simplified() {
 }
 
 #[test]
+fn a_variable_after_the_awk_program_only_names_data() {
+    for command in [
+        r#"awk '{print $1}' "$f""#,
+        r#"awk '{print $1}' $f"#,
+        r#"awk -F: -v n=3 '{print $1, n}' src/$f.ts"#,
+        r#"awk -F , '{print $1}' "src/$f" out.txt"#,
+    ] {
+        assert_eq!(super::without_awk_filters(command), "true", "{command}");
+        assert_eq!(super::without_plain_awk(command), command, "{command}");
+    }
+    for command in [
+        r#"awk "$P" "$f""#,
+        r#"awk $P '{print $1}' f"#,
+        r#"awk -F $s '{print $1}' f"#,
+        r#"awk -v n=$n '{print $1}' f"#,
+        r#"awk -f "$f""#,
+        r#"awk '{print $1}' -f"$f""#,
+        r#"awk '{print $1}' "-$f""#,
+        r#"awk '{print $1}' "$(id)""#,
+        r#"awk '{print $1}' "${f:-x}""#,
+        r#"awk '{print $1}' src/*.ts"#,
+        r#"awk '{system($1)}' "$f""#,
+        r#"awk '{print | "sh"}' "$f""#,
+        r#"awk "{print $1}" "$f""#,
+        // The redirect's target is not the program.
+        r#"awk > out "$P" "$f""#,
+        r#"awk 2> out "$P" "$f""#,
+        r#"awk < in "$P" "$f""#,
+    ] {
+        assert_eq!(super::without_awk_filters(command), command, "{command}");
+    }
+}
+
+#[test]
 fn unquoted_globs_never_make_awk_program_files_inert() {
     // In a working directory containing "-f", "?f" expands to awk's -f
     // option; the next argument is executable program-file content.

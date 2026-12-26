@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, query_one, value_error, StoreError, StoreResult};
+use crate::guard_store_local_cli_history_replay as history_replay;
 use crate::guard_store_local_cli_inventory::{authority_revision, table_exists};
 use crate::guard_store_local_cli_inventory_capabilities::{
     capabilities, capability_map, CAPABILITY_BY_CAUSE,
@@ -30,6 +31,7 @@ pub(crate) fn handles(method: &str) -> bool {
                 | "has_local_cli_block_rules"
                 | "read_local_cli_capabilities"
                 | "note_local_cli_capability_cause"
+                | history_replay::METHOD
         )
 }
 
@@ -42,6 +44,7 @@ pub(crate) fn dispatch(
         _ if command_pack_activation::handles(method) => {
             command_pack_activation::dispatch(connection, method, args)
         }
+        history_replay::METHOD => history_replay::plan(connection, args),
         "read_local_cli_revision" => Ok(Value::from(authority_revision(connection)?)),
         "read_local_cli_surface" => read_surface(connection, args.str("cli_id")?),
         "has_local_cli_block_rules" => Ok(Value::from(has_block_rules(connection)?)),

@@ -11,9 +11,9 @@
 
 use guard_contracts::{
     BrowserActionV2, BrowserCdpCommandV1, BrowserDriverKindV1, BrowserDriverV2, BrowserElementV1,
-    BrowserInputKindV1, BrowserInputV1, BrowserIntentV1, BrowserProfileModeV1,
-    BrowserSensitiveSurfaceV1, BrowserSessionV2, BrowserVerbV1, BROWSER_ACTION_OPERATION_MAX_BYTES,
-    BROWSER_ACTION_V2_VERSION,
+    BrowserInputKindV1, BrowserInputV1, BrowserIntentV1, BrowserPlaceV1, BrowserProfileModeV1,
+    BrowserSecretKindV1, BrowserSensitiveSurfaceV1, BrowserSessionV2, BrowserVerbV1,
+    BROWSER_ACTION_OPERATION_MAX_BYTES, BROWSER_ACTION_V2_VERSION,
 };
 use serde_json::{Map, Value};
 
@@ -125,7 +125,13 @@ pub fn project_browser_action(
         ),
     };
     let (verb, intent) = match (compiled, &cdp) {
-        (Some(operation), _) => (operation.verb, operation.intent),
+        (Some(operation), _) => crate::browser_new_tab::verb_with_arguments(
+            operation.verb,
+            operation.intent,
+            matched.tool_name,
+            arguments.get("action"),
+            first_string(arguments, &operation.pointers.url),
+        ),
         (None, Some(cdp)) => (cdp.verb, browser_verb_intent(cdp.verb)),
         (None, None) => (
             BrowserVerbV1::Other,
@@ -179,6 +185,24 @@ pub fn project_browser_action(
             url,
         )
     });
+    let secret_kind = match &cdp {
+        Some(cdp) => crate::browser_secret_kind::protocol_secret_kind(
+            &format!("{}.{}", cdp.command.domain, cdp.command.method),
+            cdp.url,
+        ),
+        None => crate::browser_secret_kind::browser_secret_kind(
+            intent,
+            &operation,
+            |key| arguments.get(key),
+            url,
+        ),
+    };
+    if matches!(
+        secret_kind,
+        Some(BrowserSecretKindV1::Password | BrowserSecretKindV1::OneTimeCode)
+    ) {
+        flag(BrowserSensitiveSurfaceV1::PasswordField);
+    }
     let intent = if surfaces.is_empty() {
         intent
     } else {
@@ -203,7 +227,11 @@ pub fn project_browser_action(
                     .profile_mode
                     .unwrap_or(BrowserProfileModeV1::Unknown),
             ),
-            place: None,
+            place: matched
+                .driver
+                .cloud_provider
+                .is_some()
+                .then_some(BrowserPlaceV1::Provider),
             read_sites: Vec::new(),
             act_sites: Vec::new(),
         },
@@ -223,6 +251,7 @@ pub fn project_browser_action(
             .cloned()
             .collect(),
         step_kind: step_kind.flatten(),
+        secret_kind,
     }))
 }
 
@@ -313,6 +342,19 @@ fn cdp_params<'a>(
         .find_map(|pointer| arguments.get(pointer).and_then(Value::as_object))
 }
 
+/// Whether a `Page.navigate` to a named address carries the HTTP method of a submitted form. No
+/// driver sends one: the protocol has no such parameter. Guard's page gate adds it to the load it
+/// asks about.
+pub(crate) fn sends_form(method: &str, params: Option<&Map<String, Value>>) -> bool {
+    method == "Page.navigate"
+        && params.is_some_and(|params| {
+            params.get("url").is_some_and(Value::is_string)
+                && params
+                    .get("method")
+                    .is_some_and(|http| http.as_str() != Some("GET"))
+        })
+}
+
 fn cdp_command<'a>(method: Option<&str>, params: Option<&'a Map<String, Value>>) -> CdpCall<'a> {
     let method = method.unwrap_or("");
     let (domain, name) = method.split_once('.').unwrap_or(("", method));
@@ -333,7 +375,11 @@ fn cdp_command<'a>(method: Option<&str>, params: Option<&'a Map<String, Value>>)
             method: bounded(name),
             classified: resolved.classified,
         },
-        verb: resolved.verb,
+        verb: if sends_form(method, params) {
+            BrowserVerbV1::Click
+        } else {
+            resolved.verb
+        },
         url,
     }
 }

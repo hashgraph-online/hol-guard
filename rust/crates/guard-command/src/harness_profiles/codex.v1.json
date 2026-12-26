@@ -29,7 +29,8 @@
       "mechanism": "config-key",
       "name": "sandbox_mode",
       "value": "danger-full-access"
-    }
+    },
+    "coexistence": "switch-documented"
   },
   "builtInTools": [
     {
@@ -50,5 +51,11 @@
         ]
       }
     }
-  ]
+  ],
+  "hookFailure": {
+    "timeout": "fail-open",
+    "crash": "fail-open",
+    "malformed": "unknown",
+    "missing": "fail-open"
+  }
 }

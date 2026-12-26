@@ -7,6 +7,7 @@ fn scope(verb: Verb) -> CallScope {
         verb,
         destination: None,
         origin: Some(SITE.to_owned()),
+        arrived: Vec::new(),
     }
 }
 
@@ -20,6 +21,8 @@ fn command(method: &str) -> CommandFacts {
         params_digest: "ab".repeat(32),
         page_site: Some(SITE.to_owned()),
         input_release: false,
+        error_page: false,
+        moving: None,
     }
 }
 
@@ -263,9 +266,62 @@ fn page_scripts_and_reads_stay_on_the_calls_pages() {
 }
 
 #[test]
+fn a_refused_move_leaves_an_error_page_the_call_may_read() {
+    for method in [
+        "Runtime.evaluate",
+        "Runtime.callFunctionOn",
+        "Accessibility.getFullAXTree",
+    ] {
+        let mut read = command(method);
+        read.page_site = None;
+        assert!(
+            !covers(&scope(Verb::Click), &read),
+            "unknown page: {method}"
+        );
+        read.error_page = true;
+        assert!(covers(&scope(Verb::Click), &read), "error page: {method}");
+    }
+    let mut input = command("Input.dispatchMouseEvent");
+    input.page_site = None;
+    input.error_page = true;
+    assert!(
+        !covers(&scope(Verb::Click), &input),
+        "input stays on the call's site"
+    );
+}
+
+#[test]
 fn a_script_for_new_documents_needs_a_call_in_flight() {
     let mut register = command("Page.addScriptToEvaluateOnNewDocument");
     assert!(!is_setup(&register));
     register.page_site = None;
     assert!(covers(&scope(Verb::Navigate), &register));
+}
+
+#[test]
+fn a_page_on_its_way_belongs_to_the_call_when_both_ends_do() {
+    let elsewhere = "https://elsewhere.example.test";
+    let mut read = command("Runtime.callFunctionOn");
+    read.page_site = None;
+    let mut moving = |from: &str, to: &str| {
+        read.moving = Some((from.to_owned(), to.to_owned()));
+        read.clone()
+    };
+    let same_site = moving(SITE, SITE);
+    let leaving = moving(SITE, elsewhere);
+    let coming = moving(elsewhere, SITE);
+    let click = scope(Verb::Click);
+    assert!(covers(&click, &same_site));
+    assert!(!covers(&click, &leaving));
+    assert!(!covers(&click, &coming));
+    let arrived = CallScope {
+        arrived: vec![elsewhere.to_owned()],
+        ..scope(Verb::Click)
+    };
+    assert!(covers(&arrived, &leaving));
+
+    let mut input = command("Input.dispatchMouseEvent");
+    input.page_site = None;
+    input.moving = Some((SITE.to_owned(), SITE.to_owned()));
+    assert!(!covers(&click, &input), "input waits for a known page");
 }

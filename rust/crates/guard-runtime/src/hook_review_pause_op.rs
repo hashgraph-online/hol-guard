@@ -15,8 +15,14 @@ use crate::guard_store_args::Args;
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_native_review_consume;
 
+#[path = "hook_review_approval_handoff.rs"]
+mod handoff;
+
 pub(crate) const FEATURE: &str = "hook-review-pause-v1";
 pub(crate) const REUSE_FALLBACK_FEATURE: &str = "hook-review-pause-reuse-fallback-v1";
+pub(crate) const CLI_COMMAND: &str = "hook-review-pause";
+pub(crate) const CLI_FEATURE: &str = "native-hook-review-pause-standalone-v1";
+pub(crate) const PENDING_FEATURE: &str = "native-hook-review-pause-pending-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-review-pause-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-review-pause-result.v1";
 
@@ -36,6 +42,7 @@ pub(crate) struct Request {
     pub(crate) retry_peek: bool,
     #[serde(default)]
     pub(crate) include_reuse_fallback: bool,
+    pub(crate) pending_harness: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -79,6 +86,98 @@ impl PauseContinuation {
     }
 }
 
+/// The terminal reply and legacy scalar transports share the renderer's
+/// status markers. A pending grant never enters the accepted-call renderer.
+fn reuse_delivery() -> Value {
+    let mut routes = json!({"pending": {"operation": "kept_for_retry"}});
+    for outcome in ["allowed", "blocked"] {
+        if let Some((_, _, status)) =
+            crate::hook_direct::saved_decision::consume::reuse_fields(outcome)
+        {
+            routes[outcome] = json!({"operation": "review_reuse", "status": status});
+        }
+    }
+    routes
+}
+
+/// Pack the same continuations for checking a legacy peer before a spend.
+/// Each leaf contains the dispositions without and with a reuse candidate.
+pub(crate) fn delivery_plan() -> Value {
+    let mut rows = Vec::new();
+    let mut fallback = std::collections::BTreeSet::new();
+    let mut preferred = std::collections::BTreeSet::new();
+    for saved_decision in [false, true] {
+        for custom_response in [false, true] {
+            for containment_receipt_only in [false, true] {
+                for package_response in [false, true] {
+                    let plan = PauseContinuation {
+                        saved_decision,
+                        custom_response,
+                        containment_receipt_only,
+                        package_response,
+                    };
+                    if plan.action(true) == "reuse" {
+                        fallback.insert(plan.action(false));
+                    } else {
+                        preferred.insert(plan.action(true));
+                    }
+                    rows.push(json!([
+                        [
+                            saved_decision,
+                            custom_response,
+                            containment_receipt_only,
+                            package_response
+                        ],
+                        [plan.action(false), plan.action(true)],
+                    ]));
+                }
+            }
+        }
+    }
+    let mut expired = preferred.clone();
+    expired.insert("expired");
+    let mut terminal = expired.clone();
+    terminal.extend(&fallback);
+    json!({
+        "replies": {
+            "preferred": preferred,
+            "fallback": fallback,
+            "inspect": [null, "blocked"],
+            "expired": {"empty": expired, "reuse": ["pending"]},
+            "terminal": {"empty": terminal, "reuse": ["allowed", "blocked", "pending"]},
+            "early": ["custom_block", "policy_binding", "exact_command_block"],
+            "receipt": {
+                "actions": ["review", "sandbox-required", "block"],
+                "reject": ["continue", "approval_reuse_status"],
+                "decision": "deny",
+                "specific": {"permissionDecision": "deny", "hookEventName": "PreToolUse"}
+            }
+        },
+        "handoff": handoff::project(),
+        "failures": {
+            "binding": {
+                "reason": "HOL Guard could not bind this review to its native policy.",
+                "reason_code": "native_review_policy_binding_invalid"
+            },
+            "completion": {
+                "reason": "HOL Guard could not confirm the native approval completion.",
+                "reason_code": "native_review_reuse_completion_unavailable"
+            }
+        },
+        "steps": {
+            "saved_decision": ["saved"],
+            "custom_response": ["custom"],
+            "reuse": ["reuse"],
+            "containment": ["containment"],
+            "package_response": ["package", "queue"],
+            "queue": ["queue"]
+        },
+        "reuse": reuse_delivery(),
+        "fields": ["saved_decision", "custom_response", "containment_receipt_only", "package_response"],
+        "rows": rows,
+    })
+}
+
 /// Let a read-only reuse lookup also choose the disposition in the same store call.
 pub(crate) fn settle_reuse(connection: &Connection, args: &Args<'_>) -> StoreResult<Value> {
     let invalid = || StoreError::Invalid("native_hook_review_pause_plan_invalid");
@@ -105,10 +204,15 @@ pub(crate) fn settle_reuse(connection: &Connection, args: &Args<'_>) -> StoreRes
         } else {
             "expired"
         };
+        let response = if action == "reuse" {
+            pending_response(args)?
+        } else {
+            Value::Null
+        };
         return Ok(json!({
             "action": action,
             "reuse": (action == "reuse").then_some("pending"),
-            "response": null,
+            "response": response,
         }));
     }
     if select_without_spend {
@@ -127,6 +231,16 @@ pub(crate) fn settle_reuse(connection: &Connection, args: &Args<'_>) -> StoreRes
     Ok(reply)
 }
 
+pub(crate) fn pending_response(args: &Args<'_>) -> StoreResult<Value> {
+    // Earlier clients require a null response even for a pending retry.
+    if !args.flag("render_expired_retry")? {
+        return Ok(Value::Null);
+    }
+    guard_command::hook_responses::fail_closed::kept_for_retry(args.str("harness")?)
+        .map(Value::Object)
+        .map_err(StoreError::Invalid)
+}
+
 pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
     if request.schema != REQUEST_SCHEMA
         || request.request_id.is_empty()
@@ -140,6 +254,16 @@ pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
     }
     let action = disposition(request, request.retry_peek || request.reuse.is_some());
     let mut result = json!({"request_id": request.request_id, "action": action});
+    if let Some(harness) = request.pending_harness.as_deref() {
+        if request.reuse.as_deref() != Some("pending") || harness.is_empty() {
+            return Err("hook_review_pause_payload_invalid".into());
+        }
+        if action == "reuse" {
+            result["response"] = Value::Object(
+                guard_command::hook_responses::fail_closed::kept_for_retry(harness)?,
+            );
+        }
+    }
     if request.include_reuse_fallback && action == "reuse" {
         result["without_reuse"] = json!(disposition(request, false));
     }
@@ -147,6 +271,15 @@ pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
         "schema": RESULT_SCHEMA,
         "result": result,
     }))
+}
+
+pub(crate) fn cli(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    if bytes.len() > 64 * 1024 {
+        return Err("hook_review_pause_payload_invalid".into());
+    }
+    let request = serde_json::from_slice(bytes)
+        .map_err(|_| "hook_review_pause_payload_invalid".to_owned())?;
+    evaluate(&request)
 }
 
 fn disposition(request: &Request, has_reuse: bool) -> &'static str {

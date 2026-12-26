@@ -12,6 +12,7 @@ import pytest
 
 from codex_plugin_scanner.guard import native_policy_snapshot as api
 from codex_plugin_scanner.guard.native_policy_snapshot_business_bridge import validate_business_snapshot_content
+from tests.python_oracles.native_policy_snapshot_storage import _read_v3_snapshot_file
 
 
 def binding(action: str = "block") -> dict[str, object]:
@@ -177,10 +178,10 @@ def test_native_business_builder_preserves_binding_and_cache_authentication(
     snapshot = build(home, binding())
     assert snapshot["business_policy"] == binding()
     plant_cache(home, snapshot)
-    cached = api._read_v3_snapshot_file(cache_path(home), verifier_key=b"k" * 32)
+    cached = _read_v3_snapshot_file(cache_path(home), verifier_key=b"k" * 32)
     assert cached is not None and cached[0] == snapshot
     with pytest.raises(api.NativePolicySnapshotError, match="integrity_invalid"):
-        api._read_v3_snapshot_file(cache_path(home), verifier_key=b"z" * 32)
+        _read_v3_snapshot_file(cache_path(home), verifier_key=b"z" * 32)
 
 
 def test_native_business_content_success_does_not_authenticate_forged_mac(
@@ -194,7 +195,7 @@ def test_native_business_content_success_does_not_authenticate_forged_mac(
     validate_business_snapshot_content(snapshot)
     plant_cache(home, snapshot)
     with pytest.raises(api.NativePolicySnapshotError, match="integrity_invalid"):
-        api._read_v3_snapshot_file(cache_path(home), verifier_key=b"k" * 32)
+        _read_v3_snapshot_file(cache_path(home), verifier_key=b"k" * 32)
 
 
 def test_full_source_identity_and_fixed_expiry_survive_python_bridge(
@@ -327,9 +328,7 @@ def test_business_transport_receives_real_native_ack_without_provider_dispatch(
         )
         assert snapshot["business_policy"] == business
         assert resident_generation >= snapshot["generation"]
-        cached = api._read_v3_snapshot_file(
-            cache_path(home), verifier_key=api.derive_native_policy_verifier_key(b"m" * 32)
-        )
+        cached = _read_v3_snapshot_file(cache_path(home), verifier_key=api.derive_native_policy_verifier_key(b"m" * 32))
         assert cached is not None and cached[0] == snapshot
         # Verify the native-written combined record through both Python
         # readers; a copied MAC formula alone is not cross-runtime evidence.
@@ -343,7 +342,7 @@ def test_business_transport_receives_real_native_ack_without_provider_dispatch(
         verifier = api.derive_native_policy_verifier_key(b"m" * 32)
         control_floor = read_native_control_floor_for_home(home, verifier)
         assert (control_floor is not None) == (controls["health"] == "protected")
-        retained = api._read_v3_snapshot_file(
+        retained = _read_v3_snapshot_file(
             home / NATIVE_RUNTIME_STATE_DIRECTORY / _RUST_SNAPSHOT_STATE_NAME,
             verifier_key=verifier,
             maximum_bytes=POLICY_SNAPSHOT_AUTHORITY_MAX_BYTES,
@@ -371,9 +370,7 @@ def test_business_cache_requires_removal_authority_and_cannot_be_skipped_for_old
     with pytest.raises(api.NativePolicySnapshotError, match="consumer_unavailable"):
         api.native_policy_snapshot_v3(**inputs)
     monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
-    preserved = api._read_v3_snapshot_file(
-        cache_path(home), verifier_key=api.derive_native_policy_verifier_key(b"m" * 32)
-    )
+    preserved = _read_v3_snapshot_file(cache_path(home), verifier_key=api.derive_native_policy_verifier_key(b"m" * 32))
     assert preserved is not None and preserved[0] == first
 
 

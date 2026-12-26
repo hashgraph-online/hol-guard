@@ -32,11 +32,12 @@ fn install_publishes_the_launchers_and_the_hook_together() {
     let events = answer["publish"]["events"].as_array().unwrap();
     assert!(events.iter().all(|event| event.get("written").is_none()));
     let launcher = home.guard().join("bin").join("guard-kimi");
-    assert!(fs::read_to_string(&launcher)
-        .unwrap()
-        .starts_with("#!/opt/python/bin/python3\n"));
+    assert!(super::runs_with(
+        &fs::read_to_string(&launcher).unwrap(),
+        "/opt/python/bin/python3"
+    ));
     let config = fs::read_to_string(home.home().join(".kimi-code/config.toml")).unwrap();
-    assert!(config.contains("'guard hook'"), "{config}");
+    assert!(config.contains(super::QUOTED_HOOK), "{config}");
     let manifest: Value = serde_json::from_str(answer["manifest"].as_str().unwrap()).unwrap();
     assert_eq!(manifest["shim_path"], json!(launcher));
 }

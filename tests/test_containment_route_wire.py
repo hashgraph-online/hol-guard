@@ -290,6 +290,7 @@ def test_macos_and_linux_both_run_every_profile(
         ("native_node_build_output_containment_required", "node-build-output-v1"),
         ("native_node_tool_readonly_containment_required", "node-tool-readonly-v1"),
         ("native_pytest_readonly_containment_required", "pytest-readonly-v2"),
+        ("native_workspace_containment_required", "workspace-contained-v1"),
     ],
 )
 def test_windows_routes_the_profiles_it_has_a_runner_for(
@@ -308,7 +309,7 @@ def test_a_host_without_a_sink_keeps_the_receipt_and_says_so(
 ) -> None:
     home = native_approval_reuse_runtime
     package = _receipt("native_package_test_readonly_containment_required", "package-test-readonly-v1")
-    for host, receipt in (("windows", _WORKSPACE), ("other", _PYTEST), ("other", _WORKSPACE)):
+    for host, receipt in (("other", _PYTEST), ("other", _WORKSPACE)):
         assert _sink(home, monkeypatch, host, receipt) == (None, "platform_has_no_sink"), (host, receipt)
     # A package test re-plans as the runner its script spells, on Windows too.
     assert _sink(home, monkeypatch, "windows", package) == ("package-test-readonly-v1", None)

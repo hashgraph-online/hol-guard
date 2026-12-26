@@ -322,8 +322,9 @@ for (const outcome of ["unchanged", "changed", "created"]) test(`${retry} rechec
   await field.fill("Planning");
   await field.press("Enter");
   if (retry === "Check alpha access" || retry === "Check availability") {
+    const alphaMessage = changed ? "isn’t available for this version of Guard yet" : "couldn’t verify online Clusters access";
     await expect(panel.getByRole("alert")).toContainText(retry === "Check availability"
-      ? "Clusters service is unavailable" : "renew access for this build");
+      ? "Clusters service is unavailable" : alphaMessage);
     await page.evaluate(switchTabs);
     await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
   }
@@ -472,6 +473,10 @@ test("editing a name keeps the profile and checks the original name", async ({ p
   await expect(save).toBeDisabled();
   await field.fill("Studio");
   await expect(save).toBeDisabled();
+  const canReload = () => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await canReload()).toBe(false);
+  await field.fill("River");
+  expect(await canReload()).toBe(true);
   await panel.getByRole("button", { name: "Cancel" }).click();
   await expect(rename).toBeFocused();
   await rename.click();

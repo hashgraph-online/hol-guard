@@ -40,7 +40,7 @@ pub(crate) const VERB: &str = "envelope";
 
 const USAGE: &str = "usage: hol-guard sandbox envelope --guard-home DIR --harness NAME \
 [--strict --linux-runtime DIR] [--check] [--state DIR]... [--config FILE]... \
-[--exec-root DIR]... -- COMMAND [ARG]...";
+[--exec-root DIR]... [--pass-env NAME]... -- COMMAND [ARG]...";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Options {
@@ -52,6 +52,9 @@ struct Options {
     config_files: Vec<PathBuf>,
     /// Directories outside the workspace the harness executes from.
     exec_roots: Vec<PathBuf>,
+    /// Environment variables the command's own configuration declares, kept
+    /// from the launcher's environment beside the fixed few (GSR-T065).
+    pass_env: Vec<String>,
     /// Run in the strict provider's VM (macOS, ADR 0033).
     strict: bool,
     /// The Linux Guard runtime the strict VM shares read-only.
@@ -72,6 +75,22 @@ fn ids(value: &str) -> Result<(u32, u32), String> {
     match parsed {
         Some((uid, gid)) if uid > 0 && gid > 0 => Ok((uid, gid)),
         _ => Err("--host-ids takes UID:GID of a user other than root".into()),
+    }
+}
+
+/// One environment variable name a configuration declares. Guard's own
+/// variables are never passed on this way.
+fn declared_name(value: &str) -> Result<String, String> {
+    let mut characters = value.chars();
+    let named = characters
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && characters.all(|next| next.is_ascii_alphanumeric() || next == '_')
+        && !value.starts_with("HOL_GUARD_");
+    if named {
+        Ok(value.to_owned())
+    } else {
+        Err("--pass-env takes the name of an environment variable".into())
     }
 }
 
@@ -115,6 +134,7 @@ fn parse(argv: &[String]) -> Result<Options, String> {
             "--state" => options.state_dirs.push(PathBuf::from(value)),
             "--config" => options.config_files.push(PathBuf::from(value)),
             "--exec-root" => options.exec_roots.push(PathBuf::from(value)),
+            "--pass-env" => options.pass_env.push(declared_name(&value)?),
             "--linux-runtime" if options.linux_runtime.is_none() => {
                 options.linux_runtime = Some(PathBuf::from(value));
             }

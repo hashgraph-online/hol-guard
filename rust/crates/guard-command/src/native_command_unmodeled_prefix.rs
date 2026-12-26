@@ -95,6 +95,15 @@ const GRAMMARS: &[Grammar] = &[
         duration_operand: false,
     },
     Grammar {
+        prefix: "caffeinate",
+        short_flags: "dimsu",
+        short_values: "tw",
+        long_flags: &[],
+        long_values: &[],
+        numeric_flag: false,
+        duration_operand: false,
+    },
+    Grammar {
         prefix: "nohup",
         short_flags: "",
         short_values: "",
@@ -160,6 +169,11 @@ const GRAMMARS: &[Grammar] = &[
 /// read as one.
 pub(super) fn is_launcher(word: &str) -> bool {
     !word.contains(['/', '\\']) && grammar(&command_basename(word)).is_some()
+}
+
+/// Whether `word` is a launcher under any spelling of its name.
+pub(crate) fn is_named_like_a_launcher(word: &str) -> bool {
+    grammar(&command_basename(word)).is_some()
 }
 
 fn grammar(prefix: &str) -> Option<&'static Grammar> {

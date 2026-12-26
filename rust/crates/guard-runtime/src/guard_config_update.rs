@@ -367,6 +367,10 @@ fn current_config(stored: &Map<String, Value>, managed: Option<&ManagedInput>) -
 #[path = "guard_config_update_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "guard_config_update_browser_team_tests.rs"]
+mod browser_team_tests;
+
 #[cfg(all(test, unix))]
 #[path = "guard_config_assistance_preflight_tests.rs"]
 mod assistance_preflight_tests;

@@ -137,3 +137,70 @@ fn a_request_needs_a_known_kind_and_a_help_argv() {
     let answer = run_command(br#"{"name": "tool", "kind": "executable", "argv": ["/x"]}"#);
     assert_eq!(answer["ok"], json!(false));
 }
+
+#[test]
+fn catalog_presentation_is_an_explicit_wire_opt_in() {
+    let input = json!({"name": "tool", "kind": "executable", "argv": ["tool", "--help"]});
+    let older: Request = serde_json::from_value(input.clone()).unwrap();
+    assert!(!older.catalog_presentation);
+    let current: Request = serde_json::from_value(json!({
+        "name": "tool",
+        "kind": "executable",
+        "argv": ["tool", "--help"],
+        "catalogPresentation": true,
+    }))
+    .unwrap();
+    assert!(current.catalog_presentation);
+    let row = LocalCliCommand {
+        command_id: "--dry-run".to_owned(),
+        name: "--dry-run".to_owned(),
+        usage: "tool --dry-run".to_owned(),
+        description: "Show changes".to_owned(),
+        parent_id: None,
+    };
+    let old = presentation_result(
+        "tool",
+        vec![row.clone()],
+        Status::Ok,
+        older.catalog_presentation,
+    );
+    assert_eq!(
+        old,
+        json!({"ok": true, "result": {"commands": [row.clone()], "status": "ok"}})
+    );
+    let new = presentation_result(
+        "tool",
+        vec![row.clone()],
+        Status::Ok,
+        current.catalog_presentation,
+    );
+    assert_eq!(new["result"]["catalogPresentation"], true);
+    assert_eq!(new["result"]["status"], "ok");
+    assert_eq!(new["result"]["commands"][1], json!(row));
+    assert_eq!(
+        new["result"]["commands"][0]["description"],
+        "Run tool with no subcommand or option."
+    );
+    assert_eq!(new["result"]["commands"][2]["command_id"], "other");
+}
+
+#[test]
+fn static_comment_catalog_never_probes_the_synthetic_target() {
+    let folder = tempfile::tempdir().unwrap();
+    let script = folder.path().join("catalog.py");
+    std::fs::write(
+        &script,
+        "# Commands:\n#   deploy  Deploy example\n#   preview  Preview example\n",
+    )
+    .unwrap();
+    let argv = argv(&["synthetic-python", script.to_str().unwrap(), "--help"]);
+    let (commands, status) = discover("catalog", "script", &argv, &mut |_| {
+        panic!("source-only discovery must never probe")
+    });
+    assert_eq!(status, Status::Ok);
+    assert_eq!(ids(&commands), ["deploy", "preview"]);
+    assert_eq!(commands[0].usage, "deploy");
+    assert_eq!(commands[0].description, "Deploy example");
+    assert_eq!(commands[1].usage, "preview");
+    assert_eq!(commands[1].description, "Preview example");
+}

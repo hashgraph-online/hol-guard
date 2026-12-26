@@ -12,13 +12,27 @@ const SITE_TARGETS = new Set<GuardTemporaryMcpGrantTarget>([
   "site",
   "site-group",
 ]);
-const TARGETS = new Set<GuardTemporaryMcpGrantTarget>(["exact", "category", "server", ...SITE_TARGETS]);
+/** The gate to the user's own browser: open it for this agent session, or for this agent tool. */
+const GATE_SESSION_TARGET: GuardTemporaryMcpGrantTarget = "own-browser-session";
+const GATE_ALWAYS_TARGET: GuardTemporaryMcpGrantTarget = "own-browser";
+const TARGETS = new Set<GuardTemporaryMcpGrantTarget>([
+  "exact",
+  "category",
+  "server",
+  GATE_SESSION_TARGET,
+  GATE_ALWAYS_TARGET,
+  ...SITE_TARGETS,
+]);
 const DURATIONS = new Set<GuardTemporaryMcpGrantDuration>(["once", "15m", "1h", "5h", "session", "always"]);
-/** The durable "Always allow <verb> on <site>" target and the only duration it takes. */
+/** The durable "Always allow <verb> on <site>" target. */
 const DURABLE_TARGET: GuardTemporaryMcpGrantTarget = "site-verb";
 const DURABLE_DURATION: GuardTemporaryMcpGrantDuration = "always";
-/** The native bound on a `session` grant until session-end expiry lands. */
+/** The targets that take only `always`, and the ones that take `session`. */
+const ALWAYS_TARGETS = new Set<GuardTemporaryMcpGrantTarget>([DURABLE_TARGET, GATE_ALWAYS_TARGET]);
+const SESSION_TARGETS = new Set<GuardTemporaryMcpGrantTarget>(["session-site", GATE_SESSION_TARGET]);
+/** The native bounds on a `session` grant: a site, and the gate to the user's own browser. */
 const SESSION_BOUND_MS = 5 * 60 * 60_000;
+const GATE_BOUND_MS = 8 * 60 * 60_000;
 
 export function isSiteGrantTarget(target: GuardTemporaryMcpGrantTarget): boolean {
   return SITE_TARGETS.has(target);
@@ -84,18 +98,20 @@ export function defaultTemporaryMcpTarget(options: TemporaryMcpApprovalOptions):
 }
 
 /**
- * The durations the runtime accepts with `target`: `session` pairs only with `session-site`, and
- * `always` pairs only with `site-verb`, which takes no other duration.
+ * The durations the runtime accepts with `target`: `session` pairs only with `session-site` and the
+ * session gate, which takes no other. `always` pairs only with `site-verb` and the standing gate,
+ * which take no other.
  */
 export function temporaryMcpDurationsFor(
   options: TemporaryMcpApprovalOptions,
   target: GuardTemporaryMcpGrantTarget,
 ): GuardTemporaryMcpGrantDuration[] {
   return options.allowed_durations.filter((duration) => {
-    if (target === DURABLE_TARGET || duration === DURABLE_DURATION) {
-      return target === DURABLE_TARGET && duration === DURABLE_DURATION;
+    if (ALWAYS_TARGETS.has(target) || duration === DURABLE_DURATION) {
+      return ALWAYS_TARGETS.has(target) && duration === DURABLE_DURATION;
     }
-    return duration !== "session" || target === "session-site";
+    if (target === GATE_SESSION_TARGET) return duration === "session";
+    return duration !== "session" || SESSION_TARGETS.has(target);
   });
 }
 
@@ -103,12 +119,15 @@ function fallbackDuration(durations: GuardTemporaryMcpGrantDuration[]): GuardTem
   return durations.includes("once") ? "once" : (durations[0] ?? "once");
 }
 
-/**
- * The card starts on Allow once: a timed grant is sent only after the reviewer picks a longer
- * duration, so the primary Allow button and its shortcut never widen a single approval.
- */
-export function defaultTemporaryMcpDuration(options: TemporaryMcpApprovalOptions): GuardTemporaryMcpGrantDuration {
-  return fallbackDuration(temporaryMcpDurationsFor(options, defaultTemporaryMcpTarget(options)));
+/** The duration that goes with a target the reviewer picks: the one they had when it still fits. */
+export function temporaryMcpDurationForPick(
+  options: TemporaryMcpApprovalOptions | null,
+  target: GuardTemporaryMcpGrantTarget,
+  duration: GuardTemporaryMcpGrantDuration,
+): GuardTemporaryMcpGrantDuration {
+  if (options === null) return "once";
+  const durations = temporaryMcpDurationsFor(options, target);
+  return durations.includes(duration) ? duration : fallbackDuration(durations);
 }
 
 /**
@@ -130,8 +149,9 @@ export function validTemporaryMcpSelection(
 ): { target: GuardTemporaryMcpGrantTarget; duration: GuardTemporaryMcpGrantDuration } {
   if (options === null) return { target: "exact", duration: "once" };
   const pickedTarget = options.allowed_targets.includes(target) ? target : defaultTemporaryMcpTarget(options);
-  const durations = temporaryMcpDurationsFor(options, pickedTarget);
-  return { target: pickedTarget, duration: durations.includes(duration) ? duration : fallbackDuration(durations) };
+  // A longer choice belongs to the target the reviewer picked, never to the one that replaces it.
+  const kept = pickedTarget === target && temporaryMcpDurationsFor(options, pickedTarget).includes(duration);
+  return { target: pickedTarget, duration: kept ? duration : "once" };
 }
 
 export function temporaryMcpTargetLabel(
@@ -145,7 +165,12 @@ export function temporaryMcpTargetLabel(
   if (target === "site-category") return `${browserCapabilityLabel(options.category)} on ${site}`;
   if (target === "site") return `Routine calls on ${site}`;
   if (target === "site-group") return `${site} and its related sites`;
+  if (target === "session-site" && options.category === DELEGATION_CATEGORY) {
+    return `Work handed over on ${site}, this session`;
+  }
   if (target === "session-site") return `${site} in this browser session`;
+  if (target === GATE_SESSION_TARGET) return "Your own browser, this session";
+  if (target === GATE_ALWAYS_TARGET) return "Your own browser, always";
   return `All routine calls from ${options.server_name}`;
 }
 
@@ -154,8 +179,17 @@ export function browserCapabilityLabel(category: string): string {
     browser_navigation: "Navigate",
     browser_inspection: "Inspect",
     browser_interaction: "Interact",
+    [DELEGATION_CATEGORY]: "Hand over work",
   };
   return labels[category] ?? category.replace(/^browser_/, "").replaceAll("_", " ");
+}
+
+/** The category of a call that hands work on a site to the browser tool's own agent. */
+export const DELEGATION_CATEGORY = "browser_privileged";
+
+/** Whether the card opens or reads a page. Its session grant then covers opening and reading only. */
+export function browserCategoryReadsOnly(category: string): boolean {
+  return category === "browser_navigation" || category === "browser_inspection";
 }
 
 /** A plain label for the browser verb a durable allow names. */
@@ -196,6 +230,7 @@ export function temporaryMcpAllowButtonLabel(duration: GuardTemporaryMcpGrantDur
 export function temporaryMcpExpiryLabel(
   duration: GuardTemporaryMcpGrantDuration,
   now: Date = new Date(),
+  target?: GuardTemporaryMcpGrantTarget,
 ): string | null {
   // A durable allow has no expiry: it lasts until the user removes it.
   if (duration === "once" || duration === DURABLE_DURATION) return null;
@@ -203,7 +238,7 @@ export function temporaryMcpExpiryLabel(
     "15m": 15 * 60_000,
     "1h": 60 * 60_000,
     "5h": 5 * 60 * 60_000,
-    session: SESSION_BOUND_MS,
+    session: target === GATE_SESSION_TARGET ? GATE_BOUND_MS : SESSION_BOUND_MS,
   }[duration];
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
@@ -211,18 +246,27 @@ export function temporaryMcpExpiryLabel(
   }).format(new Date(now.getTime() + milliseconds));
 }
 
+function summaryCoverage(options: TemporaryMcpApprovalOptions, target: GuardTemporaryMcpGrantTarget): string {
+  if (target === DURABLE_TARGET) return browserVerbLabel(options.verb);
+  if (target === "session-site" && browserCategoryReadsOnly(options.category)) return "Open and read pages";
+  if (options.category === DELEGATION_CATEGORY) return browserCapabilityLabel(options.category);
+  if (target === "server" || target === "site" || target === "site-group" || target === "session-site") {
+    return "Routine tools";
+  }
+  return browserCapabilityLabel(options.category);
+}
+
 export function temporaryMcpSummary(
   options: TemporaryMcpApprovalOptions,
   target: GuardTemporaryMcpGrantTarget,
   duration: GuardTemporaryMcpGrantDuration,
 ): string {
-  const coverage =
-    target === DURABLE_TARGET
-      ? browserVerbLabel(options.verb)
-      : target === "server" || target === "site" || target === "site-group" || target === "session-site"
-        ? "Routine tools"
-        : browserCapabilityLabel(options.category);
-  return ["Allow", options.server_name, coverage, options.target_label, temporaryMcpDurationLabel(duration)]
+  if (target === GATE_SESSION_TARGET || target === GATE_ALWAYS_TARGET) {
+    // Neither gate takes "once", so with it the button allows this call and files no grant.
+    if (duration === "once") return ["Allow", options.server_name, "This call only"].join(" · ");
+    return ["Allow", options.server_name, "Use your own browser", temporaryMcpDurationLabel(duration)].join(" · ");
+  }
+  return ["Allow", options.server_name, summaryCoverage(options, target), options.target_label, temporaryMcpDurationLabel(duration)]
     .filter(nonEmpty)
     .join(" · ");
 }

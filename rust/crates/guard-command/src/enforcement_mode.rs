@@ -8,8 +8,10 @@
 //! - `enforced` needs a built-in profile for the harness that lists the
 //!   platform and a direct delivery route, a box on the platform, a box
 //!   self-check that passed, a known switch for the harness's own sandbox
-//!   when it has one, and a conformance result for the pair
-//!   ([`QUALIFIED_PAIRS`]).
+//!   when it has one, a hook that cannot fail open without the shell shim or
+//!   the session envelope in force (GSR-T075), and a conformance result for
+//!   the pair ([`ENFORCED_PAIRS`]). Contained entry's default-on list is separate:
+//!   a pair on by default is not enforced until it is listed here too.
 //! - `harness-contained` needs Guard's box to be unavailable and the
 //!   harness's own sandbox to be in force and verified.
 //! - everything else is `advisory`.
@@ -20,9 +22,22 @@
 use guard_contracts::{EnforcementMode, HarnessPlatform};
 use serde::Serialize;
 
-use crate::harness_profile_set;
+use crate::{harness_delivery, harness_profile_set};
 
-pub use crate::contained_entry::QUALIFIED_PAIRS;
+/// The reason code for a harness whose hook fails open and that has neither
+/// the shell shim nor the session envelope in force (GSR-T075, S7).
+pub const HOOK_FAILS_OPEN_REASON: &str = "hook_fails_open_without_shim_or_envelope";
+
+/// Pairs whose conformance run passed (GSB-T171). A pair moves to enforced
+/// only after its escape suite passes, its compatibility corpus meets the
+/// box-induced failure target and its Gauntlet lane runs under effect
+/// enforcement (ADR 0023, rule 6). The live-coverage gaps the Gauntlet
+/// README names (GSB-T176) are still open for every pair, so none is listed.
+///
+/// This list is not contained entry's default-on list
+/// (`contained_entry::DEFAULT_ON_PAIRS`): turning contained entry on by
+/// default for a pair leaves its label where this list puts it (GSR-T019).
+pub const ENFORCED_PAIRS: [(&str, HarnessPlatform); 0] = [];
 
 /// What the box self-check last said for the harness on this host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -44,6 +59,9 @@ pub struct ModeEvidence {
     /// Whether the harness's own sandbox was observed in force. Guard has no
     /// probe for it yet, so every caller passes `false`.
     pub harness_sandbox_verified: bool,
+    /// Whether the session envelope is in force around the harness. No
+    /// caller can observe one yet, so every caller passes `false`.
+    pub envelope_in_force: bool,
 }
 
 /// One pair's mode and every reason it is not enforced.
@@ -79,7 +97,7 @@ pub fn platform_has_box(platform: HarnessPlatform) -> bool {
 /// The mode for `harness` on the host `evidence` describes.
 #[must_use]
 pub fn resolve(harness: &str, evidence: ModeEvidence) -> ModeLabel {
-    resolve_against(harness, evidence, &QUALIFIED_PAIRS)
+    resolve_against(harness, evidence, &ENFORCED_PAIRS)
 }
 
 /// [`resolve`] against a given list of qualified pairs.
@@ -102,6 +120,14 @@ pub(crate) fn resolve_against(
             if profile.own_sandbox.present && profile.own_sandbox.disable_when_guard_boxed.is_none()
             {
                 reasons.push("harness_sandbox_switch_unknown");
+            }
+            // An `unknown` hook failure mode counts as fail-open.
+            let shim = harness_delivery::shim_selection(harness).is_some();
+            if profile.hook_failure_or_unknown().any_fail_open()
+                && !shim
+                && !evidence.envelope_in_force
+            {
+                reasons.push(HOOK_FAILS_OPEN_REASON);
             }
         }
     }
@@ -136,6 +162,18 @@ pub(crate) fn resolve_against(
         mode,
         reasons,
     }
+}
+
+/// The one line the mode report prints when the hook-failure cap holds the
+/// pair back from the Offered rung (GSR-T075), or `None` when it does not.
+#[must_use]
+pub fn rung_cap_line(label: &ModeLabel) -> Option<String> {
+    label.reasons.contains(&HOOK_FAILS_OPEN_REASON).then(|| {
+        format!(
+            "{}: held below the Offered rung because the hook fails open when it fails and neither the shell shim nor the session envelope is in force.",
+            label.harness
+        )
+    })
 }
 
 /// The words a person reads for `mode`.

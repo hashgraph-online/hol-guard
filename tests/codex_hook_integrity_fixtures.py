@@ -11,10 +11,11 @@ import base64
 import os
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
 from codex_plugin_scanner.guard import codex_hook_authority_record as authority
 from codex_plugin_scanner.guard import codex_hook_runtime_trust
 from codex_plugin_scanner.guard.codex_hook_file_integrity import (
@@ -25,15 +26,11 @@ from codex_plugin_scanner.guard.codex_hook_file_integrity import (
 )
 from codex_plugin_scanner.guard.codex_hook_integrity import (
     HOOK_MANIFEST_MAC_ALGORITHM,
-    HookSecretMaterial,
-    _home_text,
-    _hook_key,
-    _hook_key_answer,
     atomic_write_bytes,
+    hook_key_refusal,
     manifest_refusal,
 )
 from codex_plugin_scanner.guard.codex_hook_launch_runtime import isolated_hook_environment, native_launcher_call
-from codex_plugin_scanner.guard.local_authority_integrity import sign_local_authority_payload
 from codex_plugin_scanner.guard.native_caller import frozen_contract_active, hook_python
 from codex_plugin_scanner.guard.native_owned import record_codex_mutation_identities
 from codex_plugin_scanner.guard.native_transition_files import publication
@@ -52,7 +49,7 @@ def load_authenticated_hook_manifest_path(guard_home: Path, path: Path) -> dict[
     check_hook_validation_deadline()
     try:
         answer = authority._call(
-            {"op": "manifest_load", "guard_home": _home_text(guard_home), "path": os.path.abspath(path)}
+            {"op": "manifest_load", "guard_home": os.path.abspath(guard_home), "path": os.path.abspath(path)}
         )
         manifest = answer.get("manifest")
         if not isinstance(manifest, dict):
@@ -105,12 +102,40 @@ def ordinary_hook_writer(guard_home: Path, target: Path, *, actor: str) -> Itera
         yield
 
 
-def load_or_create_hook_secret(guard_home: Path) -> HookSecretMaterial:
+@dataclass(frozen=True, slots=True)
+class HookKeyIdentity:
+    installation_id: str
+    key_id: str
+    fingerprint: str
+    guard_home: Path = field(compare=False)
+
+
+def _hook_key_answer(op: str, guard_home: Path) -> dict[str, object]:
+    try:
+        return authority._call({"op": op, "guard_home": os.path.abspath(guard_home)})
+    except authority.AuthorityRecordRefusedError as exc:
+        raise hook_key_refusal(exc.reason) from exc
+
+
+def _hook_key(op: str, guard_home: Path) -> HookKeyIdentity:
+    answer = _hook_key_answer(op, guard_home)
+    installation, key, fingerprint = (answer[name] for name in ("installation_id", "key_id", "fingerprint"))
+    assert isinstance(installation, str) and installation
+    assert isinstance(key, str) and key
+    assert isinstance(fingerprint, str) and fingerprint
+    return HookKeyIdentity(installation, key, fingerprint, guard_home)
+
+
+def load_hook_secret(guard_home: Path) -> HookKeyIdentity:
+    return _hook_key("key_identity", guard_home)
+
+
+def load_or_create_hook_secret(guard_home: Path) -> HookKeyIdentity:
     with ordinary_hook_writer(guard_home, hook_secret_path(guard_home), actor="codex.authority-key"):
         return _hook_key("key_ensure", guard_home)
 
 
-def sign_hook_manifest(unsigned_manifest: dict[str, object], secret: HookSecretMaterial) -> dict[str, object]:
+def sign_hook_manifest(unsigned_manifest: dict[str, object], secret: HookKeyIdentity) -> dict[str, object]:
     if "authentication" in unsigned_manifest:
         raise ValueError("Unsigned Codex hook manifests must not contain authentication metadata.")
     generated_at = unsigned_manifest.get("generated_at")

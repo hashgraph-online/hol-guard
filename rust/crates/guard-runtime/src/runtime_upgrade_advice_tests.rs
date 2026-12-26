@@ -61,9 +61,9 @@ fn node(directory: &Path, version: &str) -> PathBuf {
 
 #[test]
 fn the_finding_text_names_the_checked_executable() {
-    let path = Path::new("/opt/runtimes/node 25/bin/node");
-    let text = finding("25.2.1", path).describe();
-    assert_eq!(checked_path(&text), Some("/opt/runtimes/node 25/bin/node"));
+    let path = crate::test_paths::absolute("/opt/runtimes/node 25/bin/node");
+    let text = finding("25.2.1", Path::new(&path)).describe();
+    assert_eq!(checked_path(&text), Some(path.as_str()));
     assert_eq!(
         checked_path("Node.js 25.2.1 at node is affected by X"),
         None

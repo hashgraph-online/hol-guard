@@ -36,7 +36,9 @@ def _preflight_capability(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _store() -> GuardStore:
-    return cast("GuardStore", Mock(list_managed_installs=lambda: [{"harness": "codex", "active": True}]))
+    return cast(
+        "GuardStore", Mock(guard_source="default", list_managed_installs=lambda: [{"harness": "codex", "active": True}])
+    )
 
 
 def test_plan_only_runtime_can_preview_but_cannot_remove(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -134,19 +136,31 @@ def test_removal_takes_the_native_plan_after_confirmation(tmp_path: Path, monkey
         assert steps == ["confirmed"]
         return [{"harness": "codex", "active": True}]
 
+    prepared: dict[str, object] = {}
+
     def preflight(
-        ctx: HarnessContext, roster: tuple[str, ...], active: set[str], *, dry_run: bool
+        ctx: HarnessContext, roster: tuple[str, ...], active: set[str], *, dry_run: bool, start: dict[str, str]
     ) -> dict[str, object]:
         assert steps == ["confirmed"]
         assert ctx == context and roster == ("codex", "cursor") and active == {"codex"} and not dry_run
         steps.append("scanned")
-        return {"plans": [ROW]}
+        assert start["source"] == "default"
+        prepared.update(
+            receipt_id="a" * 32,
+            workflow={
+                **start,
+                "stamp": "20261217T000000Z",
+                "targets": [{"harness": "codex", "reasons": ["managed_install"], "hook_count": 0}],
+            },
+        )
+        return prepared
 
     def adapter(
-        ctx: HarnessContext, _store: GuardStore, plans: list[hook_removal.HarnessPlan], **_kwargs: str
+        ctx: HarnessContext, plans: list[hook_removal.HarnessPlan], ledger: dict[str, object]
     ) -> dict[str, object]:
         assert steps == ["confirmed", "scanned"]
         assert ctx == context and [plan.to_dict() for plan in plans] == [ROW]
+        assert ledger is prepared
         steps.append("adapter")
         return {"status": "removed"}
 
@@ -158,13 +172,38 @@ def test_removal_takes_the_native_plan_after_confirmation(tmp_path: Path, monkey
             argparse.Namespace(json=True),
             guard_home=context.guard_home,
             context=context,
-            store=cast("GuardStore", Mock(list_managed_installs=managed_installs)),
+            store=cast("GuardStore", Mock(guard_source="default", list_managed_installs=managed_installs)),
             output_stream=output,
         )
         == 0
     )
     assert steps == ["confirmed", "scanned", "adapter"]
     assert json.loads(output.getvalue()) == {"status": "removed"}
+
+
+@pytest.mark.parametrize("fault", ["repeated", "unknown", "resumed", "wrong_source", "wrong_time", "missing_id"])
+def test_invalid_native_start_never_dispatches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    def preflight(*_args: object, start: dict[str, str], **_kwargs: object) -> dict[str, object]:
+        row = {"harness": "codex", "reasons": ["managed_install"], "hook_count": 0}
+        if fault == "unknown":
+            row["reasons"] = ["hook_scan_unavailable"]
+        workflow: dict[str, object] = {
+            **start,
+            "stamp": "20261217T000000Z",
+            "targets": [row, row] if fault == "repeated" else [row],
+        }
+        if fault == "resumed":
+            workflow["results"] = []
+        if fault == "wrong_source":
+            workflow["source"] = "other"
+        if fault == "wrong_time":
+            workflow["now"] = "1970-01-01T00:00:00Z"
+        return {"workflow": workflow, "receipt_id": "" if fault == "missing_id" else "a" * 32}
+
+    monkeypatch.setattr(hook_removal_preflight, "removal_preflight", preflight)
+    monkeypatch.setattr(hook_removal_workflow, "run_native_workflow", Mock(side_effect=AssertionError))
+    report = hook_removal.remove_all_guard_hooks(context=_context(tmp_path), store=_store())
+    assert report["status"] == "partial" and report["removed_hook_count"] == 0
 
 
 @pytest.mark.parametrize(
@@ -199,7 +238,14 @@ def test_terminal_or_unavailable_preflight_never_calls_an_adapter(
 
 @pytest.mark.parametrize(
     "reply",
-    [{"plans": [ROW], "clean": True}, {"plans": [], "clean": False}, {"plans": [], "clean": 1}, {"plans": []}],
+    [
+        {"plans": []},
+        {"plans": [], "clean": True},
+        {"remaining_harnesses": [ROW], "clean": True},
+        {"remaining_harnesses": [], "clean": False},
+        {"remaining_harnesses": [], "clean": 1},
+        {"remaining_harnesses": [{**ROW, "harness": "unknown"}], "clean": False},
+    ],
 )
 def test_post_state_never_accepts_an_unverified_plan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply: dict[str, object]
@@ -218,15 +264,11 @@ def test_post_state_never_accepts_an_unverified_plan(
 
 
 def test_confirmation_sends_scan_inputs_to_the_native_prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from codex_plugin_scanner.guard import hook_removal_presence
+    from codex_plugin_scanner.guard import hook_removal_presence, hook_removal_sweep
 
-    scan = Mock(return_value=([], None))
-    monkeypatch.setattr(hook_removal, "removal_scan", scan)
-    monkeypatch.setattr(
-        hook_removal,
-        "removal_preflight",
-        lambda *_args, **_kwargs: {"report": {"dry_run": True, "status": "planned", "harnesses": [ROW]}},
-    )
+    scan = Mock(return_value={"remaining_harnesses": [ROW], "clean": False})
+    monkeypatch.setattr(hook_removal, "removal_scan", hook_removal_sweep.removal_scan)
+    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", scan)
     plans: list[dict[str, object]] = []
     monkeypatch.setattr(hook_removal_presence, "require_typed_presence", lambda plan: plans.append(plan))
     context = _context(tmp_path)
@@ -241,3 +283,7 @@ def test_confirmation_sends_scan_inputs_to_the_native_prompt(tmp_path: Path, mon
         }
     ]
     assert hook_removal.removal_post_state(context, _store()) == {"remaining_harnesses": [ROW], "clean": False}
+    scan.assert_called_once()
+    assert scan.call_args.args[0] == "native-hook-removal-post-state-v1"
+    assert scan.call_args.args[2] == {"schema": "hook-removal-sweep.v1", "op": "post-state", "plan": plans[0]}
+    assert scan.call_args.kwargs["allow_bundled_helper"] is True

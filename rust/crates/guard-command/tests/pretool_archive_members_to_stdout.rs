@@ -13,14 +13,23 @@ fn write(path: PathBuf, text: &str) {
 /// A ustar archive of regular files, with no directory entries, as many
 /// packers write one.
 fn tar(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let typed: Vec<_> = entries
+        .iter()
+        .map(|(name, data)| (*name, *data, b'0'))
+        .collect();
+    typed_tar(&typed)
+}
+
+/// A ustar archive whose entries carry their own type, such as a pax header.
+fn typed_tar(entries: &[(&str, &[u8], u8)]) -> Vec<u8> {
     let mut archive = Vec::new();
-    for (name, data) in entries {
+    for (name, data, kind) in entries {
         let mut header = [0_u8; 512];
         header[..name.len()].copy_from_slice(name.as_bytes());
         header[100..107].copy_from_slice(b"0000644");
         header[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
         header[136..147].copy_from_slice(b"00000000000");
-        header[156] = b'0';
+        header[156] = *kind;
         header[257..263].copy_from_slice(b"ustar\0");
         header[263..265].copy_from_slice(b"00");
         header[148..156].copy_from_slice(b"        ");
@@ -60,6 +69,16 @@ fn home() -> (tempfile::TempDir, PathBuf) {
     ]);
     std::fs::create_dir_all(home.join("downloads")).unwrap();
     std::fs::write(home.join("downloads/app.tar"), &packed).unwrap();
+    // As macOS `tar` packs a file: an AppleDouble entry, then a pax header of
+    // extended attributes, one of them raw bytes.
+    let attributes = b"58 LIBARCHIVE.xattr.com.apple.provenance=AQIAvx4VAAAAAAAA\n\
+                       42 SCHILY.xattr.com.apple.provenance=\x01\x02\xbf\xff\n";
+    let packed_on_macos = typed_tar(&[
+        ("._notes.txt", b"\x00\x05\x16\x07apple-double", b'0'),
+        ("PaxHeader/notes.txt", attributes, b'x'),
+        ("notes.txt", b"hi\n", b'0'),
+    ]);
+    std::fs::write(home.join("downloads/mac.tar"), packed_on_macos).unwrap();
     let mut compressed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     std::io::Write::write_all(&mut compressed, &packed).unwrap();
     std::fs::write(home.join("downloads/app.tgz"), compressed.finish().unwrap()).unwrap();
@@ -247,6 +266,8 @@ fn a_member_printed_to_standard_output_proceeds() {
         "tar -xOf ../downloads/app.tar a/one.txt b/two.txt | wc -l",
         "tar -xOf ../downloads/app.tar docs/\u{e9}t\u{e9}.txt",
         "tar -xOf ../downloads/app.tar package.txt/README.md",
+        "tar -xOf ../downloads/mac.tar notes.txt",
+        "bsdtar -xOf ../downloads/mac.tar ./notes.txt | head",
         "unzip -p dist/app.zip docs/notes.txt",
         "unzip -c dist/app.zip docs/notes.txt | head",
         "unzip -pq dist/app.zip docs/notes.txt",

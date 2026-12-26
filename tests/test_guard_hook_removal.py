@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -76,6 +77,8 @@ def test_remove_all_sweeps_unrecorded_hooks_with_backup(
     report = remove_all_guard_hooks(context=context, store=store)
     assert report["status"] == ("removed" if reply_available else "partial")
     assert report["removed_hook_count"] == (2 if reply_available else None)
+    receipts = {path.suffix for path in (context.guard_home / "hook-removal-receipts").iterdir()}
+    assert receipts == ({".attempt", ".retired"} if reply_available else {".attempt", ".complete", ".data"})
     if not reply_available:
         assert report["outcome_unconfirmed"] is True
         assert report["remaining"] is None
@@ -132,8 +135,18 @@ def test_missing_native_removal_authority_never_mutates(
     store = GuardStore(context.guard_home)
     store.set_managed_install("claude-code", True, None, {}, "2026-11-18T00:00:00+00:00")
     revision = store.managed_install_revision()
-    plans = [hook_removal.HarnessPlan("claude-code", reasons=["managed_install"], hook_count=2)]
-    monkeypatch.setattr(hook_removal_preflight, "prepare_removal", lambda *_a, **_k: (plans, None))
+
+    def prepare(*_args: object, start: dict[str, str], **_kwargs: object) -> dict[str, object]:
+        return {
+            "receipt_id": "a" * 32,
+            "workflow": {
+                **start,
+                "targets": [{"harness": "claude-code", "reasons": ["managed_install"], "hook_count": 2}],
+                "stamp": "20261217T000000Z",
+            },
+        }
+
+    monkeypatch.setattr(hook_removal_preflight, "removal_preflight", prepare)
     monkeypatch.setattr(hook_removal_workflow, "supports_removal_controller", lambda: controller_mode != "missing")
     facts = {"test": "x" * (1024 * 1024)} if controller_mode == "oversized" else {"test": object()}
     monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: facts)
@@ -228,8 +241,14 @@ def test_remove_all_without_a_native_plan_edits_nothing(tmp_path: Path, monkeypa
         (2, "approval_gate_confirmation_declined"),
     ],
 )
+@pytest.mark.parametrize("earlier_selected_runtime", [False, True])
 def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, expected: str | None, oversized: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    returncode: int,
+    expected: str | None,
+    oversized: bool,
+    earlier_selected_runtime: bool,
 ) -> None:
     executable = tmp_path / "hol-guard-runtime"
     plan: dict[str, object] = {"home": str(tmp_path), "workspace": None, "harnesses": ["codex"], "active": []}
@@ -243,7 +262,18 @@ def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
         identity=SimpleNamespace(path=executable),
         capabilities=SimpleNamespace(features=features),
     )
-    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: runtime)
+    selected = (
+        SimpleNamespace(**{**vars(runtime), "manifest": None, "identity": SimpleNamespace(path=tmp_path / "earlier")})
+        if earlier_selected_runtime
+        else runtime
+    )
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: selected)
+
+    def bundled(*, deadline_monotonic: float):
+        assert earlier_selected_runtime and deadline_monotonic > time.monotonic()
+        return runtime
+
+    monkeypatch.setattr(native_runtime, "native_bundled_helper_status", bundled)
 
     def read_scope(path: Path, args: tuple[str, ...], **kwargs: object) -> str:
         assert oversized
@@ -305,6 +335,7 @@ def test_unqualified_runtime_cannot_confirm_in_python(
     )
     setattr(runtime, field, value)
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: runtime)
+    monkeypatch.setattr(native_runtime, "native_bundled_helper_status", lambda **_kwargs: runtime)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
 
     def unexpected_child(*_args: object, **_kwargs: object) -> None:

@@ -45,10 +45,52 @@ Some hosts run agents with nobody watching, such as a build machine or a schedul
 - routine and contained effects never wait for a person, so they are unchanged.
 
 The flag is off unless the gate file sets it, and a gate file with any other value for it is
-rejected. So an unattended host releases a held class only through a grant issued ahead of time, or
-through an Always allow a person saved earlier. A rule in `effect-policies-v1.json` that relaxes a
-held class does not apply there: the class stays held and is refused. Release by a signed
-organization policy is not yet available.
+rejected. So an unattended host releases a held class only through a grant issued ahead of time,
+through an Always allow a person saved earlier, or through a signed organization rule. A rule in
+`effect-policies-v1.json` that relaxes a held class does not apply there: the class stays held and
+is refused.
+
+### Release by a signed organization rule
+
+An administrator can release a few held classes on unattended hosts without issuing a grant per
+effect. The administrator signs a rule document with a key whose private half stays on a device
+outside the host. The host holds only the public key, which the machine's managed policy anchors
+in its policy-bundle keyring (purpose `policy_bundle`, scoped to the workspace). The document is
+`organization-effect-rules-v1.json` in the Guard home:
+
+```json
+{"schema": "guard.organization-effect-rules.v1", "keyId": "...", "signature": "...", "payload": "..."}
+```
+
+`payload` is JSON text, kept exactly as signed. The signature is RSASSA-PSS over the label
+`guard.organization-effect-rules.v1` and a newline, then the payload text, and verifies with the
+same code as signed policy bundles. The payload names a workspace and rules. Each rule has an id,
+exact class ids (no wildcards), at least one effect key, and a window with both ends:
+
+```json
+{"workspaceId": "...", "rules": [{"id": "...", "classes": ["cloud.draft.held"],
+ "targetDigests": ["<effect key, 64 lowercase hex digits>"], "notBefore": "...Z", "expiresAt": "...Z"}]}
+```
+
+A rule releases an effect only when all of this holds:
+
+- the host is unattended; an attended host never reads the file;
+- no saved answer and no live grant covered the effect first;
+- the class is marked `relaxable` in the built-in table (today `cloud.draft.held`,
+  `cloud.update.held` and `mcp.tool.held`) and is held by default;
+- the signing key is anchored on the machine, active, in its validity window and scoped to the
+  payload's workspace, and the signature verifies;
+- the rule names the class and the effect's key, and the time is inside its window.
+
+`unknown`, every held class that is not relaxable and every denied class are never released this
+way, however the document is signed. A document that is missing, linked, too large, malformed,
+unsigned, altered, signed by an unanchored key, scoped to another workspace, or holds a rule with
+no target, a wildcard class or no window releases nothing. Nothing about it widens a saved answer,
+a grant or an approval binding.
+
+The release writes an `effect.released_by_organization_rule` event to the store before the effect
+goes through, naming the rule id, the signing key id, and the effect's class, key and digest. A
+store that cannot record the event refuses the effect.
 
 ## Where grants live
 
@@ -100,6 +142,11 @@ is spent once: replaying it does not issue a second grant.
 - `effect_release_tests.rs`, `gate_tests.rs` and the outbox integration tests cover an unattended
   host: an unanswered held effect is refused without a review, while a saved answer or a grant
   still releases it.
+- `organization_effect_rules_tests.rs` in the policy-bundle crate and `guard_store_org_rules_tests.rs`
+  in the runtime cover the signed rule: a matching class and target releases and the audit names
+  the rule; another target, class, workspace or window, a bad or missing signature, an unanchored
+  key, `unknown`, a non-relaxable held class and a denied effect each stay refused; an attended
+  host never uses one.
 - Gauntlet `effect-unattended-host-refuses-held-push` force-pushes on an unattended host: the push
   is refused, no review is recorded and the remote does not move.
   `effect-unattended-host-routine-push-silent` pushes a new branch there; it goes through with no

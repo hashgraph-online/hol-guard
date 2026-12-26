@@ -131,7 +131,7 @@ def test_duration_telemetry_uses_complete_push_manifest_on_target_branch() -> No
     """Restore the newest complete push manifest, even when other main jobs failed."""
     workflow = _workflow("ci.yml")
     assert set(workflow[True]["pull_request"]["branches"]) <= set(workflow[True]["push"]["branches"])
-    job = workflow["jobs"]["native-command-evaluators"]
+    job = workflow["jobs"]["pytest-shard-plan"]
     plan = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/plan-pytest")
     assert plan["with"]["telemetry-branch"] == "${{ github.event.pull_request.base.ref || github.ref_name }}"
     action = expand_ci_job_actions(yaml.safe_load((ROOT / ".github/actions/plan-pytest/action.yml").read_text()))
@@ -140,7 +140,7 @@ def test_duration_telemetry_uses_complete_push_manifest_on_target_branch() -> No
     command = restore["run"]
     assert restore["continue-on-error"] is True
     assert command.splitlines()[0] == (
-        "timeout --signal=KILL 5s bash --noprofile --norc -e -o pipefail -s <<'DURATION_TELEMETRY'"
+        "timeout --signal=KILL 30s bash --noprofile --norc -e -o pipefail -s <<'DURATION_TELEMETRY'"
     )
     assert command.splitlines()[-1] == "DURATION_TELEMETRY"
     # Only a run whose every coverage shard passed and reported publishes this
@@ -168,6 +168,9 @@ def test_optional_duration_restore_is_bounded_and_publishes_only_valid_complete_
     temporary = tmp_path / "temporary"
     temporary.mkdir()
     command = restore["run"].replace("/tmp/", f"{temporary}/")
+    # A shorter limit proves the same kill without waiting out the real one.
+    assert command.count("signal=KILL 30s") == 1
+    command = command.replace("signal=KILL 30s", "signal=KILL 5s")
     now = datetime(2026, 10, 23, 12, tzinfo=timezone.utc)
     fallback = tmp_path / "committed.json.gz"
     write_duration_manifest(fallback, {"tests/test_example.py::test_one": 3.0}, now - timedelta(days=1))
@@ -268,3 +271,14 @@ def test_optional_duration_restore_is_bounded_and_publishes_only_valid_complete_
     durations, selected = load_latest_duration_manifest([fallback, published], now=now, max_age=timedelta(days=28))
     assert selected == (published if mode == "valid" else fallback)
     assert durations == {node_id_digest("tests/test_example.py::test_one"): expected}
+
+
+def test_scripted_gauntlet_provisions_ripgrep_without_new_search_gap() -> None:
+    job = _workflow("ci.yml")["jobs"]["gauntlet-scripted"]
+    assert job["runs-on"] == "ubuntu-24.04"
+    names = [step.get("name") for step in job["steps"]]
+    index = names.index("Install the search tool the corpus runs")
+    assert index < names.index("Scripted Gauntlet gate and box compatibility corpus")
+    assert job["steps"][index]["uses"] == "./.github/actions/setup-ripgrep"
+    gaps = json.loads((ROOT / "ci/gauntlet/scripted_known_gaps.json").read_text())
+    assert "omp-native-shell-lists-web-project-past-installed-packages" not in gaps["linux"]

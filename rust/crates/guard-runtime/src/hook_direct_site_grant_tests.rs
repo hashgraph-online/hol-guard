@@ -152,6 +152,76 @@ fn a_site_grant_answers_a_hook_review_on_its_site() {
 
 #[cfg(unix)]
 #[test]
+fn a_grant_saved_on_another_route_answers_this_agents_hook_review() {
+    let (path, connection) = local_store("site-grant-route");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let bound = binding();
+    let result = review(BROWSER_REVIEW_CODE);
+    let call = Call {
+        payload: navigation("https://docs.example.test/guide/getting-started"),
+        home: home.clone(),
+        workspace: super::super::tests::workspace("site-grant-route"),
+    };
+    // The same session and site, filed under the driver identity of another route.
+    let relayed = |own: &str| {
+        let (driver, _) = own["browser-grant:v2:".len()..].split_once(':').unwrap();
+        own.replace(driver, &"f".repeat(driver.len()))
+    };
+    // A hook that names no launch may drive the user's own browser, so a grant given to
+    // another driver, perhaps in a separate profile, does not answer it.
+    let unlaunched = selectors(&context(&call, &bound), &result);
+    save_grant(&connection, &relayed(&session_site(&unlaunched)));
+    assert_eq!(
+        answer(&context(&call, &bound), &connection, &result, &unlaunched).unwrap(),
+        None,
+        "a call that may be in the user's own browser"
+    );
+    // Once the harness declares a browser Playwright starts in its own profile, the call is
+    // routine and the other route's grant for this session and site answers it. A fresh store
+    // keeps the grant saved above out of the checks below.
+    let (path, connection) = local_store("site-grant-route-launched");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let call = Call {
+        payload: navigation("https://docs.example.test/guide/getting-started"),
+        home: home.clone(),
+        workspace: super::super::tests::workspace("site-grant-route-launched"),
+    };
+    let state = json!({
+        "mcpServers": {"playwright": {"command": "npx", "args": ["@playwright/mcp"]}}
+    });
+    std::fs::write(
+        std::path::Path::new(&home).join(".claude.json"),
+        state.to_string(),
+    )
+    .unwrap();
+    let wanted = selectors(&context(&call, &bound), &result);
+    let own = wanted
+        .iter()
+        .find(|selector| {
+            selector.contains(":session:")
+                && selector
+                    .rsplit_once(":site:")
+                    .is_some_and(|(_, tail)| !tail.contains(':'))
+        })
+        .cloned()
+        .unwrap_or_else(|| panic!("no session-site selector in {wanted:?}"));
+    let relayed = relayed(&own);
+    assert!(!wanted.grant.contains(&relayed));
+    save_grant(&connection, &relayed.replace(":site:", ":category:"));
+    assert_eq!(
+        answer(&context(&call, &bound), &connection, &result, &wanted).unwrap(),
+        None,
+        "another site part is another grant"
+    );
+    save_grant(&connection, &relayed);
+    let answered = answer(&context(&call, &bound), &connection, &result, &wanted)
+        .unwrap()
+        .expect("the other route's grant answers the review");
+    assert_eq!(answered["approval_reuse_status"], json!("accepted"));
+}
+
+#[cfg(unix)]
+#[test]
 fn another_harness_session_is_not_covered_by_the_grant() {
     let (path, connection) = local_store("site-grant-session");
     let home = path.parent().unwrap().to_str().unwrap().to_owned();
@@ -238,6 +308,14 @@ fn a_review_another_layer_raised_is_never_answered_by_a_site_grant() {
     let mut reapproval = review(BROWSER_REVIEW_CODE);
     reapproval.insert("minimum_action".to_owned(), json!("require-reapproval"));
     assert!(selectors(&context(&call, &bound), &reapproval).is_empty());
+    // The shipped unreviewed-tool setting alone raised this one, so it is the browser review still.
+    reapproval.insert(
+        "reason_code".to_owned(),
+        json!("native_browser_reapproval_required"),
+    );
+    assert!(!selectors(&context(&call, &bound), &reapproval).is_empty());
+    reapproval.insert("minimum_action".to_owned(), json!("block"));
+    assert!(selectors(&context(&call, &bound), &reapproval).is_empty());
 }
 
 #[test]
@@ -282,4 +360,48 @@ fn a_review_a_provider_upheld_is_never_answered_by_a_site_grant() {
         vec!["provider-integration-review:synthetic-provider".to_owned()],
     );
     assert!(selectors(&context(&call, &bound), &result).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_saved_site_deny_is_not_a_product_browser_approval() {
+    for (server, label) in [("Claude_Browser", "pane"), ("claude-in-chrome", "chrome")] {
+        let name = format!("product-browser-site-deny-{label}");
+        let (path, connection) = local_store(&name);
+        let home = path.parent().unwrap().to_str().unwrap().to_owned();
+        let bound = binding();
+        let url = "https://docs.example.test/reference/api";
+        let mut payload = navigation(url);
+        payload.insert("permission_mode".into(), json!("default"));
+        payload.insert(
+            "tool_name".into(),
+            json!(format!("mcp__{server}__navigate")),
+        );
+        let call = Call {
+            payload,
+            home,
+            workspace: super::super::tests::workspace(&name),
+        };
+        let context = context(&call, &bound);
+        let result = review(BROWSER_REVIEW_CODE);
+        let wanted = selectors(&context, &result);
+        // Exercise the actual signed store lookup independent of profile
+        // grant eligibility; both site and site-group selectors are derived
+        // from the same destination as the relay's denial.
+        let deny = call_deny_selectors(None, Some(url));
+        assert!(!deny.is_empty());
+        assert!(!denied(&context, &connection, &deny).unwrap());
+        save_deny(&connection, &deny[0]);
+        assert!(denied(&context, &connection, &deny).unwrap());
+        // A product without a verifiable relay must not forward merely
+        // because its own permission mode asks about the destination.
+        assert!(!wanted.relay);
+        for grant in wanted.grant.iter() {
+            save_grant(&connection, grant);
+        }
+        assert_eq!(
+            answer(&context, &connection, &result, &wanted).unwrap(),
+            None
+        );
+    }
 }

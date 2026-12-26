@@ -19,6 +19,15 @@ from codex_plugin_scanner.guard.native_restricted_pytest import restricted_nativ
 from codex_plugin_scanner.guard.runtime.restricted_package_test import KIND_NAMES
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
 
+# What an installed Guard answers Claude Code for an action it lets through under
+# its default setting: the allow is stated only inside the hook output.
+CLAUDE_ALLOW: dict[str, object] = {
+    "continue": True,
+    "policy_action": "warn",
+    "reason_code": "native_policy_warning",
+    "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"},
+}
+
 
 def is_inline_eval(command: Sequence[str]) -> bool:
     return restricted_native("inline_eval", {"command": list(command)}, bool)
@@ -105,10 +114,14 @@ def contained_expectation_reply(fields: object) -> dict[str, str]:
             )
             return {"evidence": "same" if same else "changed"}
         assert role in ("host", "windows_reader")
-        actions = ("allow", "warn") if role == "windows_reader" else ("allow",)
+        action = current.get("policy_action")
+        silent = action == "warn" and (
+            current.get("reason_code") == "native_policy_warning"
+            or (role == "windows_reader" and current.get("decision") == "allow")
+        )
         allowed = (
-            current.get("decision") == "allow"
-            and current.get("policy_action") in actions
+            current.get("decision", current.get("permission_decision")) == "allow"
+            and (action == "allow" or silent)
             and current.get("observe_mode", False) is False
         )
         return {"evidence": "allow" if allowed else "reject"}
@@ -158,7 +171,9 @@ def contained_expectation_reply(fields: object) -> dict[str, str]:
     if role == "package":
         reason, profile = "native_package_test_readonly_containment_required", "package-test-readonly-v1"
     elif role == "capability":
-        if receipt.get("decision") == action == "allow":
+        verdict = receipt.get("decision", receipt.get("permission_decision"))
+        warned = action == "warn" and receipt.get("reason_code") == "native_policy_warning"
+        if verdict == "allow" and (action == "allow" or warned):
             return {"outcome": "accept"}
         if kind != "vitest" and (kind, plan_profile) != ("node_tool", "node-build-output-v1"):
             return {"outcome": "reject"}
@@ -179,12 +194,21 @@ def contained_expectation_reply(fields: object) -> dict[str, str]:
     return {"outcome": "reject"}
 
 
+def git_links_reply(operation: str, fields: dict[str, object], expected: type) -> object:
+    """A finished check of Git's data that found nothing."""
+    if operation == "git_data_links_begin":
+        return {"record": "/invented/note.json", "marker": None, "sentinel": None, "notes": []}
+    assert operation == "git_data_links_settle" and fields["record"] == "/invented/note.json"
+    return {"notes": []}
+
+
 def stub_receipt_routes(monkeypatch: pytest.MonkeyPatch, *, base_plan: bool = False) -> None:
     """Keep mocked workspace launches independent of a running resident."""
     if base_plan:
-        from codex_plugin_scanner.guard.runtime import restricted_workspace
+        from codex_plugin_scanner.guard.runtime import restricted_workspace, restricted_workspace_git_links
 
         monkeypatch.setattr(restricted_workspace, "link_private_caches", lambda *_: None)
+        monkeypatch.setattr(restricted_workspace_git_links, "restricted_native", git_links_reply)
     original = native_restricted_pytest.restricted_native
 
     def native(operation: str, fields: dict[str, object], expected: type) -> object:

@@ -11,6 +11,39 @@ const FOREIGN_METADATA: (i128, i64) = (-1, -1);
 
 type Sample = (String, i128, i64);
 
+pub(crate) const PROBE_COMMAND: &str = "policy-snapshot-resident-probe";
+pub(crate) const PROBE_FEATURE: &str = "native-policy-snapshot-resident-probe-v1";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Probe {
+    guard_home: PathBuf,
+    runtime_identity: Option<String>,
+    confirmation: Option<ResidentConfirmation>,
+}
+
+/// A lost consumer reply can be reconciled against exactly one live generation.
+/// Read-only confirmation is diagnostic. Publication checks again under lock.
+pub(crate) fn probe(input: &[u8]) -> Result<serde_json::Value, String> {
+    let invalid = || "native_policy_snapshot_resident_probe_invalid".to_owned();
+    let request: Probe = serde_json::from_slice(input).map_err(|_| invalid())?;
+    if !request.guard_home.is_absolute() {
+        return Err(invalid());
+    }
+    let state = request.guard_home.join(super::STATE_DIRECTORY);
+    match (request.runtime_identity, request.confirmation) {
+        (Some(identity), None)
+            if identity.len() == 64 && identity.bytes().all(|b| b.is_ascii_hexdigit()) =>
+        {
+            Ok(serde_json::json!({"generation": live_generation(&state, &identity)}))
+        }
+        (None, Some(receipt)) => {
+            Ok(serde_json::json!({"confirmed": receipt.matches(&state, false)}))
+        }
+        _ => Err(invalid()),
+    }
+}
+
 pub(crate) fn live_generation(state: &Path, runtime_identity: &str) -> Option<u64> {
     let scope = state.join(live_scope(runtime_identity)?);
     let candidates = entries(&scope, "generation-")?;
@@ -230,6 +263,32 @@ mod tests {
             directory: metadata(&fs::symlink_metadata(state).unwrap()),
             resident_generation: 7,
         }
+    }
+
+    #[test]
+    fn probe_binds_one_scope_and_rejects_changed_metadata() {
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path().join(super::super::STATE_DIRECTORY);
+        fs::create_dir_all(state.join(SCOPE)).unwrap();
+        let generation = format!("{SCOPE}/generation-7.json");
+        fs::write(state.join(&generation), b"fixture").unwrap();
+        let mut request = serde_json::json!({
+            "guard_home": root.path(),
+            "runtime_identity": "0111222333444555".repeat(4),
+        });
+        let read = |value: &serde_json::Value| probe(&serde_json::to_vec(value).unwrap());
+        assert_eq!(read(&request).unwrap()["generation"], 7);
+        request["confirmation"] = serde_json::json!({
+            "directory": metadata(&fs::symlink_metadata(&state).unwrap()),
+            "observed": [sample(&state, SCOPE), sample(&state, &generation)],
+            "before": [],
+            "resident_generation": 7,
+        });
+        assert!(read(&request).is_err());
+        request.as_object_mut().unwrap().remove("runtime_identity");
+        assert_eq!(read(&request).unwrap()["confirmed"], true);
+        fs::write(state.join(&generation), b"changed after ACK").unwrap();
+        assert_eq!(read(&request).unwrap()["confirmed"], false);
     }
 
     #[test]

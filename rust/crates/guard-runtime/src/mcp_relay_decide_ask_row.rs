@@ -80,6 +80,18 @@ pub(super) fn project(
     if let (Some(page), Some(intent)) = (&request.browser_page, found.browser_intent.as_mut()) {
         page.mark_intent(intent);
     }
+    if let Some(intent) = found.browser_intent.as_mut() {
+        // The names sit in the server's identity, as `build_artifact` files them.
+        let names = artifact
+            .metadata
+            .get("mcp_server_identity")
+            .and_then(|server| server.get("env_keys"))
+            .and_then(Value::as_array);
+        crate::browser_own_gate::file_skips_prompt(
+            intent,
+            names.into_iter().flatten().filter_map(Value::as_str),
+        );
+    }
     Ok(found)
 }
 
@@ -107,6 +119,7 @@ pub(crate) fn scope_intent(
             page_url,
         );
         crate::browser_grant_scope::with_session(&mut scoped, session);
+        crate::browser_own_gate::file_gate(home, harness, &mut scoped);
         scoped
     });
 }
@@ -290,12 +303,14 @@ pub(super) fn scanner_evidence(decision: &Decision) -> Vec<Value> {
 /// The `queue_blocked_approvals` arguments for this one item.
 pub(super) fn args(
     request: &McpRelayDecideRequestV1,
-    item: Map<String, Value>,
+    mut item: Map<String, Value>,
     artifact: &McpToolCallArtifactV1,
     center: &str,
     now: &str,
     redaction_level: &str,
 ) -> Map<String, Value> {
+    let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
+    crate::relay_row_browser_call::name_call(&mut item, &arguments, &artifact.metadata);
     queue_args(
         request,
         item,

@@ -95,7 +95,7 @@ def test_worker_event_route_projects_only_routing_metadata(
         event_name=None,
         guard_home=tmp_path,
         deadline=123.0,
-    ) == ((event, route) if event is not None else (None, None))
+    ) == ((event, route, None) if event is not None else (None, None, None))
 
 
 @pytest.mark.parametrize(
@@ -124,7 +124,7 @@ def test_worker_event_route_omits_oversized_tool_names_but_preserves_routing(
         event_name=None,
         guard_home=tmp_path,
         deadline=None,
-    ) == ("PostToolUse", "hook_review" if forwarded is None else "claude_question")
+    ) == ("PostToolUse", "hook_review" if forwarded is None else "claude_question", None)
 
 
 @pytest.mark.parametrize("standalone_route", ["permission_passthrough", None])
@@ -155,7 +155,7 @@ def test_worker_route_uses_local_rust_when_older_resident_only_supplies_event(
         event_name=None,
         guard_home=tmp_path,
         deadline=123.0,
-    ) == (("copilotPermissionRequest", standalone_route) if standalone_route is not None else (None, None))
+    ) == (("copilotPermissionRequest", standalone_route, None) if standalone_route is not None else (None, None, None))
 
 
 @pytest.mark.parametrize("harness", ["Claude_Code", None])

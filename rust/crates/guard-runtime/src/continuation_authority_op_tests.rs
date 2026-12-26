@@ -160,3 +160,41 @@ fn late_attachment_replays_only_exact_terminal_bindings() {
         }
     }
 }
+
+#[test]
+fn claude_code_review_does_not_inherit_codex_continuation() {
+    use serde_json::json;
+
+    let now = "2026-10-29T01:00:00+00:00";
+    for attached in [false, true] {
+        let facts = json!({
+            "harness": "claude-code",
+            "original_hook_attached": attached,
+            "wait_deadline": "2026-10-29T01:01:00+00:00",
+            "now": now,
+            "session_target_verified": true,
+            "opaque_target_id": "example-session",
+        });
+        let args = json!({"request_id": "example-review", "facts": facts});
+        let offer = super::request_offer(&args).unwrap()["offer"].clone();
+        let fields = super::public::public_offer(&args).unwrap();
+        assert_eq!(fields["capability"], "unsupported");
+        assert_eq!(fields["hookAttached"], false);
+        assert!(fields["waitDeadline"].is_null());
+        assert!(fields["opaqueTargetId"].is_null());
+
+        for (action, cancelled, status, reason) in [
+            ("allow_once", false, "unsupported", "harness_unsupported"),
+            ("allow_once", true, "failed", "continuation_cancelled"),
+            ("block", false, "blocked_not_resumed", "decision_blocked"),
+        ] {
+            let decision = json!({
+                "offer": offer, "action": action, "cancelled": cancelled, "now": now,
+                "evidence_id": "example-evidence",
+            });
+            let result = super::coordinate_store(&decision).unwrap();
+            assert_eq!(result["result"]["status"], status);
+            assert_eq!(result["result"]["reason"], reason);
+        }
+    }
+}

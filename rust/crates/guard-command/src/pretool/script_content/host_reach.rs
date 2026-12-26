@@ -58,22 +58,26 @@ mod fold;
 mod literals;
 #[path = "host_reach_paths.rs"]
 mod paths;
+#[path = "host_reach_places.rs"]
+mod places;
 #[path = "host_reach_shell.rs"]
 mod shell;
 #[path = "host_reach_signals.rs"]
 mod signals;
 
 pub(in crate::pretool) use computed::{
-    python_reaches_host_beyond_dynamic_code, python_reaches_host_beyond_library_text,
+    python_reaches_host_beyond_dynamic_code, python_reaches_host_beyond_library_symbols,
+    python_reaches_host_beyond_library_text,
 };
 #[path = "host_reach_workspace.rs"]
 mod workspace;
 
 use super::{code_line_views, Language};
 use literals::{format_template, literal_value, spec_fill};
+pub(super) use paths::names_shared_temporary;
 use paths::{
     backslashes, imports_beyond_text, literal_reaches, names_a_path_call, path_call_before,
-    root_alone, text_use,
+    root_alone, stripped_dots, text_use,
 };
 use shell::git_config_list_writes;
 use signals::signals_processes;
@@ -144,14 +148,18 @@ const FIELD_READINGS: usize = 256;
 /// constant, or an unknown word), every string constant inside it, and each
 /// constant padded on either side with every fill character the field's
 /// format spec may name. An unknown word is never padded: it can already be
-/// any path, and `{name:{width}}` must not read as one.
+/// any path, and `{name:{width}}` must not read as one. The dots
+/// `name.lstrip('.')` takes off are no value of the field.
 fn field_values(field: &str, reaches: &mut bool) -> Vec<String> {
     let mut nested = false;
     let constants = literals(field, &mut nested);
     *reaches |= nested || names_outside_path(field, true);
     let mut known: Vec<String> = constants
         .into_iter()
-        .filter_map(|constant| constant.value)
+        .filter_map(|constant| {
+            let value = constant.value?;
+            (!stripped_dots(&field[..constant.start], &value)).then_some(value)
+        })
         .collect();
     let padded: Vec<String> = spec_fill(field)
         .into_iter()
@@ -406,6 +414,8 @@ fn entry_partner<'a>(code: &str, found: &'a [Literal], position: usize) -> Optio
 pub(in crate::pretool) struct Graph {
     /// Some source reads docstrings back (`docstrings::read_any`).
     docstrings_read: bool,
+    /// Some source names a docstring reader (`places::docstrings_named`).
+    docstrings_named: bool,
     /// No source may rebind an import function
     /// (`constant_import::unshadowed`).
     imports_unshadowed: bool,
@@ -419,6 +429,7 @@ impl Graph {
     pub(in crate::pretool) fn of<S: AsRef<str>>(sources: &[S]) -> Self {
         Self {
             docstrings_read: super::docstrings::read_any(sources),
+            docstrings_named: places::docstrings_named(sources),
             imports_unshadowed: super::constant_import::unshadowed(sources),
             workspace: Vec::new(),
         }
@@ -434,10 +445,13 @@ impl Graph {
 
     /// Every fact here, as a value two programs share exactly when a source
     /// screens the same in both (`screen_cache`).
-    pub(in crate::pretool) fn facts(&self) -> (bool, bool, Vec<String>) {
+    pub(in crate::pretool) fn facts(&self) -> ([bool; 3], Vec<String>) {
         (
-            self.docstrings_read,
-            self.imports_unshadowed,
+            [
+                self.docstrings_read,
+                self.docstrings_named,
+                self.imports_unshadowed,
+            ],
             self.workspace.clone(),
         )
     }

@@ -65,6 +65,7 @@ fn decide(
         match decide_pass(request, &observations, catalog) {
             Err(Stop::Need(need)) => {
                 let answered = browser_grant_scope::answer(None, guard_home, &need)
+                    .or_else(|| crate::browser_agent_site_grants::answer(None, guard_home, &need))
                     .or_else(|| crate::relay_session_handoff::answer(guard_home, &need))
                     .or_else(|| crate::relay_approved_call::answer(guard_home, &need));
                 let Some(result) = answered else {
@@ -80,6 +81,7 @@ fn decide(
 
 fn is_scope_need(need: &Value) -> bool {
     need.get("kind").and_then(Value::as_str) == Some(browser_grant_scope::NEED_KIND)
+        || crate::browser_agent_site_grants::is_need(need)
         || crate::relay_session_handoff::is_need(need)
         || crate::relay_approved_call::is_need(need)
 }
@@ -171,6 +173,11 @@ fn evaluate_with_catalog(
     catalog: Option<&crate::contributed_mcp_decision_op::Catalog<'_>>,
     guard_home: Option<&Path>,
 ) -> Result<Vec<u8>, String> {
+    // The resident is started without a Guard home, and the ports of Guard's
+    // own approval center are the call's home's.
+    let _guard_home = guard_command::browser_guard_origin::scope_call_guard_home(
+        guard_home.and_then(Path::to_str),
+    );
     // Digest failures are this op's own typed error result, not a transport
     // error (which the resident would redact to invalid-json).
     let digest = match request_digest(request) {

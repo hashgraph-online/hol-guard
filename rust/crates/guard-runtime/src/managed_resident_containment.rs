@@ -214,7 +214,7 @@ pub(super) fn wait_for_generation_containment(
 /// longer exists, or that PID now carries a different start marker. Identity
 /// lookup failures keep the state, because an unreadable executable does not
 /// prove that the resident stopped.
-fn state_resident_exited(state: &ResidentState) -> bool {
+pub(super) fn state_resident_exited(state: &ResidentState) -> bool {
     if crate::resident_state::process_is_definitively_gone(state.process_id).unwrap_or(false) {
         return true;
     }

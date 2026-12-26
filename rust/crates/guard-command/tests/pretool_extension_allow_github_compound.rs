@@ -65,11 +65,19 @@ fn checkouts(label: &str) -> (PathBuf, FixtureCleanup) {
 fn every_permission(
     state: &str,
 ) -> guard_command::native_command_controls::CompiledNativeCommandControls {
+    permissions(state, |_| true)
+}
+
+fn permissions(
+    state: &str,
+    chosen: impl Fn(&str) -> bool,
+) -> guard_command::native_command_controls::CompiledNativeCommandControls {
     let program = guard_command::native_command_program::packaged_command_program().unwrap();
     let controls: Vec<_> = program
         .extensions
         .iter()
         .flat_map(|extension| extension.permissions.iter())
+        .filter(|permission| chosen(&permission.permission_id))
         .map(|permission| {
             json!({"target_kind":"permission", "target_id":permission.permission_id, "state":state})
         })
@@ -108,6 +116,8 @@ fn decide(
 }
 
 const MERGE: &str = "gh pr merge 8232 --repo example-org/storefront-portal --squash";
+/// Names no repository, so Guard asks unless the permission is allowed.
+const OWN_VIEW: &str = "gh pr view 7";
 const VIEW: &str =
     "gh pr view 8232 --repo example-org/storefront-portal --json state,mergedAt,mergeCommit";
 
@@ -139,4 +149,84 @@ fn an_allowed_merge_followed_by_a_read_runs_without_review() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// After `cd <dir>;` a step runs in `<dir>` or, when the `cd` failed, where
+/// the command started. A read that passes in both keeps its own answer
+/// beside a read of the service.
+#[test]
+fn a_read_after_a_cd_beside_an_allowed_view_runs_without_review() {
+    let (root, _cleanup) = checkouts("cd-read-view");
+    let controls = every_permission("enabled");
+    let project = root.join("project");
+    let other = root.join("other");
+    let mut failures = Vec::new();
+    for harness in ["omp", "claude-code", "codex"] {
+        for command in [
+            format!("cd {}; ls; {OWN_VIEW}", other.display()),
+            format!("cd {}; cat tracked.txt; {OWN_VIEW}", other.display()),
+            format!(
+                "cd {} && ls; {OWN_VIEW}; wc -l tracked.txt",
+                other.display()
+            ),
+            format!(
+                "cd {} && head -2 tracked.txt | cat; {OWN_VIEW}",
+                other.display()
+            ),
+        ] {
+            let result = decide(&root, &project, harness, &command, &controls);
+            if result.decision != "allow" {
+                failures.push(format!("{harness}: {command}: {}", result.reason_code));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// A read that passes in only one of the two directories keeps the review.
+#[test]
+fn a_read_after_a_cd_that_passes_in_one_directory_only_keeps_the_review() {
+    let (root, _cleanup) = checkouts("cd-read-one-side");
+    let controls = every_permission("enabled");
+    let project = root.join("project");
+    let other = root.join("other");
+    std::fs::create_dir_all(root.join(".ssh")).unwrap();
+    std::fs::write(root.join(".ssh/id_rsa"), "fixture\n").unwrap();
+    std::os::unix::fs::symlink(root.join(".ssh/id_rsa"), project.join("notes.txt")).unwrap();
+    std::fs::write(other.join("notes.txt"), "fixture\n").unwrap();
+    for command in [
+        format!("cd {}; cat notes.txt; {OWN_VIEW}", other.display()),
+        format!("cd {} && ls; cat notes.txt; {OWN_VIEW}", other.display()),
+        format!("cd {}; cat ../.ssh/id_rsa; {OWN_VIEW}", other.display()),
+        format!(
+            "cd {}; cp tracked.txt ../tracked.txt; {OWN_VIEW}",
+            other.display()
+        ),
+    ] {
+        let result = decide(&root, &project, "omp", &command, &controls);
+        assert_ne!(result.decision, "allow", "{command}");
+    }
+}
+
+/// An edit is not a read, even where both directories hold the file.
+#[test]
+fn an_edit_after_a_cd_is_not_counted_as_a_read() {
+    let (root, _cleanup) = checkouts("cd-edit");
+    let controls = permissions("enabled", |id| id.contains("github"));
+    let project = root.join("project");
+    let other = root.join("other");
+    std::fs::write(project.join("tracked.txt"), "fixture\n").unwrap();
+    let action = |step: &str| {
+        let command = format!("cd {}; {step}; {OWN_VIEW}", other.display());
+        decide(&root, &project, "omp", &command, &controls)
+    };
+    let read = action("sed -n 1,2p tracked.txt");
+    assert_eq!(read.decision, "allow", "{}", read.reason_code);
+    for step in [
+        "sed -i.bak s/a/b/ tracked.txt",
+        "sed -n 1,2p tracked.txt > copy.txt",
+        "touch new.txt",
+    ] {
+        assert_ne!(action(step).decision, "allow", "{step}");
+    }
 }

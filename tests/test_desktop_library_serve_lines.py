@@ -184,6 +184,129 @@ def test_edge_facts_require_negotiation_and_are_scoped_to_the_call(monkeypatch, 
     assert not host.mock_calls
 
 
+def test_oversized_evidence_does_not_release_the_settled_verdict(monkeypatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard import library_calls
+    from codex_plugin_scanner.guard.resident_evidence_dispatch import (
+        HOOK_EVIDENCE_EFFECTS,
+    )
+
+    def run(_home, _request):
+        context = HOOK_EVIDENCE_EFFECTS.get()
+        assert context is not None
+        context[0].extend(
+            [
+                {
+                    "method": "submit_hook_edge_evidence",
+                    "fields": {"receipt": {"decision_id": "small"}},
+                },
+                {
+                    "method": "submit_hook_edge_evidence",
+                    "fields": {"receipt": {"decision_id": "x" * 2048}},
+                },
+            ]
+        )
+        return {"ok": {"policy_action": "allow"}}
+
+    monkeypatch.setattr(library_calls, "run_library_call", run)
+    monkeypatch.setattr(desktop_library_call, "_EVIDENCE_REQUEST_LIMIT_BYTES", 1024)
+    request = _line(4).replace(b"test.call", b"hook.review").replace(b'"call"', b'"accept_hook_evidence":true,"call"')
+    frame, answer = desktop_library_call.answer_line(tmp_path, request).splitlines()
+    assert json.loads(frame)["hook_evidence"]["fields"]["receipt"]["decision_id"] == "small"
+    assert json.loads(answer) == {
+        "id": 4,
+        "error": {
+            "type": "LibraryWorkerError",
+            "message": "evidence_not_admitted",
+            "kind": "library_worker",
+        },
+    }
+
+
+def test_failed_single_reply_still_delivers_pending_work(monkeypatch, tmp_path: Path) -> None:
+    import io
+    from types import SimpleNamespace
+
+    import pytest
+
+    from codex_plugin_scanner.guard import library_calls
+    from codex_plugin_scanner.guard.library_call_deadline import AFTER_LIBRARY_REPLY
+
+    order = []
+
+    def run(_home, _request):
+        actions = AFTER_LIBRARY_REPLY.get()
+        assert actions is not None
+        actions.append(lambda: order.append("delivered"))
+        return {"ok": None}
+
+    def broken(_line):
+        order.append("write")
+        raise BrokenPipeError
+
+    monkeypatch.setattr(library_calls, "run_library_call", run)
+    streams = SimpleNamespace(
+        stdin=SimpleNamespace(buffer=io.BytesIO(_line(1))),
+        stdout=SimpleNamespace(buffer=SimpleNamespace(write=broken)),
+    )
+    monkeypatch.setattr(desktop_library_call, "sys", streams)
+    with pytest.raises(BrokenPipeError):
+        desktop_library_call.run_library_call(tmp_path)
+    assert order == ["write", "delivered"]
+
+
+def test_delayed_pre_submission_cannot_be_overtaken_by_post(monkeypatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.library_call_deadline import AFTER_LIBRARY_REPLY
+
+    pre_written = threading.Event()
+    post_written = threading.Event()
+    order = []
+
+    def answer(_home, request):
+        number = json.loads(request)["id"]
+        actions = AFTER_LIBRARY_REPLY.get()
+        assert actions is not None
+
+        def submit():
+            if number == 1:
+                post_written.wait(timeout=2)
+            order.append(number)
+
+        actions.append(submit)
+        return request
+
+    def read():
+        yield _line(1)
+        assert pre_written.wait(timeout=2)
+        yield _line(2)
+        yield b""
+
+    def write(line):
+        (pre_written if json.loads(line)["id"] == 1 else post_written).set()
+
+    monkeypatch.setattr(desktop_library_call, "answer_line", answer)
+    lines = read()
+    assert desktop_library_call.serve_lines(tmp_path, lambda: next(lines), write) == 0
+    assert post_written.is_set()
+    assert order == [1, 2]
+
+
+def test_older_daemon_receives_reply_before_linked_evidence(monkeypatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard import library_calls
+    from codex_plugin_scanner.guard.resident_evidence_dispatch import dispatch_hook_evidence
+
+    order: list[str] = []
+
+    def review(_store, _args):
+        for event in ("receipt", "activity"):
+            dispatch_hook_evidence("submit_post_tool_activity", {"event": event}, lambda **k: order.append(k["event"]))
+        return "settled"
+
+    monkeypatch.setitem(library_calls.REGISTRY, "hook.review", review)
+    lines = iter([_line(1).replace(b"test.call", b"hook.review"), b""])
+    desktop_library_call.serve_lines(tmp_path, lambda: next(lines), lambda line: order.append(json.loads(line)["ok"]))
+    assert order == ["settled", "receipt", "activity"]
+
+
 def test_evidence_is_framed_only_for_a_daemon_that_accepts_it(monkeypatch, tmp_path: Path) -> None:
     from types import SimpleNamespace
 
@@ -195,7 +318,7 @@ def test_evidence_is_framed_only_for_a_daemon_that_accepts_it(monkeypatch, tmp_p
 
     def review(_store, _args):
         dispatch_hook_evidence(
-            object(), "submit_post_tool_activity", {"event": "PostToolUse"}, lambda **fields: submitted.append(fields)
+            "submit_post_tool_activity", {"event": "PostToolUse"}, lambda **fields: submitted.append(fields)
         )
         return {"answer": {"continue": True}}
 
@@ -235,7 +358,7 @@ def test_evidence_bridge_forwards_a_large_pair_to_the_writer(monkeypatch, tmp_pa
     fields = {"receipt": part, "payload": part, "harness": "codex"}
 
     def review(_store, _args):
-        dispatch_hook_evidence(object(), "submit_post_tool_edge_evidence", fields, lambda **_: None)
+        dispatch_hook_evidence("submit_post_tool_edge_evidence", fields, lambda **_: None)
         return {"answer": {"continue": True}}
 
     monkeypatch.setitem(library_calls.REGISTRY, "hook.review", review)

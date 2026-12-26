@@ -381,34 +381,72 @@ def test_essh_rules_are_inert_until_local_admin_enable(tmp_path: Path) -> None:
         assert disabled.controlling_rule_id is None
 
 
-REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
+# A login that names only a destination opens a shell that can run anything. The
+# hook always stopped these for review; the login rule now names them, and none of
+# the option rules that these spellings switch off matches.
+REMOTE_LOGIN_COMMANDS: tuple[str, ...] = (
+    "echo uptime | ssh -n host.example",
     "ssh host.example",
-    "ssh -G host.example uptime",
-    "ssh -vG host.example uptime",
-    "ssh -vGoProxyCommand='sh -c id' host.example",
-    "ssh -V",
-    "ssh -V host.example uptime",
-    "ssh -Q cipher host.example uptime",
-    "ssh -N host.example uptime",
-    "ssh -O check host.example uptime",
     "ssh -voProxyCommand=none host.example",
-    "ssh -G -oProxyCommand='sh -c id' host.example",
     "ssh -oProxyCommand=none host.example",
-    "ssh -oLocalCommand='sh -c id' host.example",
-    "ssh -oPermitLocalCommand=no -oLocalCommand='sh -c id' host.example",
     "ssh -o StrictHostKeyChecking=accept-new -T git@host.example",
     "ssh -o StrictHostKeyChecking=yes host.example",
     "ssh -o ForwardAgent=no host.example",
     "ssh -o ForwardX11=no -o ForwardX11Trusted=yes host.example",
     "ssh -a -x -T host.example",
-    "ssh -O check host.example",
     "ssh -J jump.example host.example",
-    "ssh-copy-id -n deploy@host.example",
-    "ssh-keygen -F host.example",
-    "ssh-add -l",
-    "sshpass -V",
     "mosh host.example",
-    "echo uptime | ssh -n host.example",
+)
+
+
+def test_plain_remote_logins_match_only_the_login_rule(tmp_path: Path) -> None:
+    login = "command.remote.ssh.interactive-login"
+    assert_reviewed_command_cases(
+        tuple((command, "SSH remote execution command", login) for command in REMOTE_LOGIN_COMMANDS),
+        tmp_path,
+    )
+    for command in REMOTE_LOGIN_COMMANDS:
+        evaluation = real_native_command_evaluation(command, cwd=tmp_path).evaluation
+        assert {owned.match.rule.rule_id for owned in evaluation.matches} == {login}, command
+
+
+# Commands that only report on the client. No rule named them, so they were sent to a
+# sandbox without a network or an agent, or held for review.
+CLIENT_STATUS_COMMANDS: tuple[str, ...] = (
+    "ssh -G host.example uptime",
+    "ssh -vG host.example uptime",
+    "ssh -Q cipher host.example uptime",
+    "ssh -O check host.example uptime",
+    "ssh -O check host.example",
+    "ssh-keygen -F host.example",
+    "ssh-keygen -lf ./key.pub",
+    "ssh-keyscan -T 5 host.example",
+    "ssh-add -l",
+    "ssh-add -L",
+)
+
+
+def test_client_status_commands_name_the_status_rule(tmp_path: Path) -> None:
+    status = "command.remote.ssh.client-status"
+    assert_reviewed_command_cases(
+        tuple((command, "SSH client status command", status) for command in CLIENT_STATUS_COMMANDS),
+        tmp_path,
+    )
+    for command in CLIENT_STATUS_COMMANDS:
+        evaluation = real_native_command_evaluation(command, cwd=tmp_path).evaluation
+        assert {owned.match.rule.rule_id for owned in evaluation.matches} == {status}, command
+
+
+REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
+    "ssh -vGoProxyCommand='sh -c id' host.example",
+    "ssh -V",
+    "ssh -V host.example uptime",
+    "ssh -N host.example uptime",
+    "ssh -G -oProxyCommand='sh -c id' host.example",
+    "ssh -oLocalCommand='sh -c id' host.example",
+    "ssh -oPermitLocalCommand=no -oLocalCommand='sh -c id' host.example",
+    "ssh-copy-id -n deploy@host.example",
+    "sshpass -V",
     "scp -h",
     "scp -vo StrictHostKeyChecking=no source",
     "rsync -av ./out/ host.example:/srv/app/",

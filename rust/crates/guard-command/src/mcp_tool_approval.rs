@@ -24,11 +24,14 @@
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::browser_first_party_drivers::{
+    first_party_server_driver, CLAUDE_BROWSER_PANE_DRIVER_ID,
+};
 use crate::browser_mcp_intent;
 use crate::mcp_tool_risk;
 use guard_contracts::{
-    write_python_default_json, BrowserAutomationIntentV1, McpToolApprovalDigestRequestV1,
-    McpToolApprovalHashRequestV1, McpToolContentDigestRequestV1,
+    write_python_default_json, BrowserAutomationIntentV1, BrowserMcpArtifactV1,
+    McpToolApprovalDigestRequestV1, McpToolApprovalHashRequestV1, McpToolContentDigestRequestV1,
 };
 
 /// Result shared by both paths: persisted hash plus risk categories and the
@@ -217,13 +220,44 @@ fn identity_material(request: &McpToolApprovalHashRequestV1) -> Value {
     Value::Object(map)
 }
 
+/// The tools of Claude's built-in browser that approvals were already saved for when their profile
+/// first named them. Such an approval covers the exact arguments, so it still answers the same
+/// call; reading the tool as a browser action here would bind new approvals differently and make
+/// the saved ones ask again.
+const APPROVED_BEFORE_NAMED: [&str; 9] = [
+    "browser_batch",
+    "preview_list",
+    "preview_logs",
+    "preview_start",
+    "preview_stop",
+    "tabs_close",
+    "tabs_context",
+    "tabs_create",
+    "tabs_select",
+];
+
+fn approved_by_its_arguments(artifact: &BrowserMcpArtifactV1) -> bool {
+    let server = artifact.metadata.get("server_name").and_then(Value::as_str);
+    let pane = server.is_some_and(|server| {
+        first_party_server_driver(&server.to_lowercase()) == Some(CLAUDE_BROWSER_PANE_DRIVER_ID)
+    });
+    let tool = browser_mcp_intent::tool_operation(artifact);
+    pane && APPROVED_BEFORE_NAMED
+        .iter()
+        .any(|named| tool.eq_ignore_ascii_case(named))
+}
+
 /// Resolve content_arguments + content digest + risk categories once —
 /// shared by the digest and token arms of the dispatch.
 fn shared_material(
     request: &McpToolApprovalHashRequestV1,
 ) -> Result<(Value, String, Vec<String>, bool), &'static str> {
-    let intent =
-        browser_mcp_intent::normalize_approval_intent(&request.artifact, &request.arguments)?;
+    let by_arguments = approved_by_its_arguments(&request.artifact);
+    let intent = if by_arguments {
+        None
+    } else {
+        browser_mcp_intent::normalize_approval_intent(&request.artifact, &request.arguments)?
+    };
     let content_arguments = match &intent {
         Some(intent) => {
             let exact_hash =
@@ -237,7 +271,14 @@ fn shared_material(
         "artifact_id": request.artifact_id,
         "config_path": request.config_path,
     }))?;
-    let risk_categories = mcp_tool_risk::evaluate_tool_risk(&request.artifact, &request.arguments)?;
+    // The call's own risks only, so an approval saved for a batch before its parts were opened
+    // still answers it, and without the browser action the profile names since then. The arguments,
+    // and every part with them, are in the content digest.
+    let step = (!by_arguments)
+        .then(|| browser_mcp_intent::browser_risk_facts(&request.artifact, &request.arguments))
+        .flatten();
+    let risk_categories =
+        mcp_tool_risk::evaluate_step_risk(&request.artifact, &request.arguments, step)?;
     Ok((
         content_arguments,
         content_digest,

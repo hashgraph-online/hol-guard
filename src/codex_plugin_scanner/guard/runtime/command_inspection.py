@@ -17,6 +17,7 @@ from codex_plugin_scanner.guard.runtime.command_evaluation import evaluate_comma
 from codex_plugin_scanner.guard.runtime.command_extensions import (
     BUILT_IN_COMMAND_EXTENSION_REGISTRY,
     COMMAND_EXTENSION_SCHEMA_VERSION,
+    CommandSafetyExtensionRegistry,
 )
 from codex_plugin_scanner.guard.runtime.command_model import CanonicalCommand
 from codex_plugin_scanner.guard.runtime.command_model import parse_shell_command as parse_shell_command
@@ -45,11 +46,20 @@ UNAVAILABLE_RECOVERY_COMMANDS = ("hol-guard daemon status", "hol-guard daemon re
 # warming up. A hook keeps the short default; this stays under the CLI's
 # five-second daemon request timeout.
 INSPECTION_NATIVE_TIMEOUT_SECONDS = 3.0
+# The longest command the native engine reads (`MAX_COMMAND_BYTES` in the Rust
+# command model). A shorter limit here refused scripts the hook itself reviews.
+MAX_INSPECTION_COMMAND_BYTES = 32_768
 # Native reason codes that say only that evaluation failed. Any other reason a
 # native block carries is a decision, and inspection reports it as one.
 _NATIVE_FAILURE_REASON_CODES = frozenset(
     {"native_command_evaluation_failed", "native_command_extension_evaluation_failed"}
 )
+
+
+def exceeds_inspection_limit(command: str) -> bool:
+    """Whether ``command`` is longer than the native engine reads."""
+
+    return len(command.encode("utf-8", "surrogatepass")) > MAX_INSPECTION_COMMAND_BYTES
 
 
 def recovery_commands(guard_home: Path | None = None) -> list[str]:
@@ -243,6 +253,7 @@ def inspect_command(
     home_dir: Path | None = None,
     guard_home: Path | None = None,
     extension_control_snapshot: ExtensionControlRuntimeSnapshot | None = None,
+    registry: CommandSafetyExtensionRegistry | None = None,
 ) -> dict[str, object]:
     """Classify one command without executing it or persisting Guard state."""
 
@@ -261,6 +272,7 @@ def inspect_command(
                 extension_control_snapshot=extension_control_snapshot,
                 timeout_seconds=INSPECTION_NATIVE_TIMEOUT_SECONDS,
                 timeout_ceiling_seconds=INSPECTION_NATIVE_TIMEOUT_SECONDS,
+                registry=registry,
             )
             if reviewed is None:
                 return unavailable_command_inspection(command_text, cwd=workspace, home_dir=home)
@@ -300,6 +312,7 @@ def inspect_command(
                     home_dir=home,
                     extension_control_snapshot=reviewed.snapshot,
                     native_extension_evidence=reviewed.payload,
+                    registry=registry,
                 )
             trace: list[dict[str, object]] = [
                 {

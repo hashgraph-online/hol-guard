@@ -150,10 +150,13 @@ fn exercise_offer(mode: &str) {
                 super::super::agents::transition_context(&mut state, package_id, decision, stale)
                     .unwrap_err();
             assert_eq!(error.1["error"], "context_not_current");
+            assert!(state.audit.is_empty());
         }
         super::super::agents::transition_context(&mut state, package_id, decision, Some(digest))
             .unwrap();
         assert_eq!(state.context_proposals[0].state, decision);
+        assert_eq!(state.audit.len(), 1);
+        assert_eq!(state.audit[0].outcome, decision);
     }
     assert_eq!(
         admit_verified_context_enabled(home, package_id, &"0".repeat(64), "reviewed", |_| panic!()),
@@ -164,6 +167,7 @@ fn exercise_offer(mode: &str) {
         Err(RuntimeError::StorageOutcomeUnknown)
     });
     assert!(failed.is_err());
+    assert!(load(home).audit.is_empty());
     assert!(load(home).work.is_empty());
     assert!(
         admit_verified_context_enabled(home, package_id, digest, "other", |_| panic!()).is_err()
@@ -179,6 +183,15 @@ fn exercise_offer(mode: &str) {
     })
     .unwrap();
     let restored = load(home);
+    assert_eq!(restored.audit.len(), 1);
+    assert_eq!(restored.audit[0].action, "context_review");
+    assert_eq!(restored.audit[0].outcome, "admitted");
+    assert_eq!(
+        restored.audit[0].target_digest,
+        hex::encode(Sha256::digest(format!(
+            "hol-agent-network-audit-target|v1|{digest}"
+        )))
+    );
     assert_eq!(restored.work.len(), 1);
     let work = &restored.work[0];
     assert_eq!(work.state, "awaiting_approval");

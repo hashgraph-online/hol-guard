@@ -30,10 +30,10 @@
 //! before the page leaves, as the `record` module describes, and a record
 //! that leaves the daemon nothing to record is then left off the page.
 
+use crate::edge_receipt::DirectActivityProgress;
 use crate::hook_direct_counters::DirectHookCounters;
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -72,6 +72,7 @@ struct QueuedRecord {
     native: bool,
     /// The bound daemon let the resident record this answer's activity.
     activity: bool,
+    activity_progress: DirectActivityProgress,
 }
 
 /// A queued record copied onto a page.
@@ -79,6 +80,7 @@ struct Paged {
     seq: u64,
     record: Value,
     activity: bool,
+    activity_progress: DirectActivityProgress,
 }
 
 /// What one drain request takes from the queue.
@@ -90,118 +92,9 @@ struct Peeked {
     settled: Vec<Value>,
 }
 
-struct QueueState {
-    records: VecDeque<QueuedRecord>,
-    bytes: usize,
-    next_seq: u64,
-    acked_through: u64,
-    /// Worst-case records promised to a caller that already took a step only
-    /// its receipt explains (see `reserve`).
-    reserved: usize,
-}
-
-impl QueueState {
-    fn acknowledge(&mut self, through: u64) -> Vec<Value> {
-        let mut settled = Vec::new();
-        if through >= self.acked_through {
-            self.acked_through = through;
-            while self.records.front().is_some_and(|next| next.seq <= through) {
-                let Some(next) = self.records.pop_front() else {
-                    break;
-                };
-                self.bytes -= next.bytes;
-                if next.native {
-                    settled.push(next.record);
-                }
-            }
-        }
-        settled
-    }
-
-    /// Queue one encoded record, or hand it back when the queue is full.
-    fn push(
-        &mut self,
-        record: Value,
-        bytes: usize,
-        native: bool,
-        activity: bool,
-    ) -> Result<(), Value> {
-        if !self.holds(bytes) {
-            return Err(record);
-        }
-        self.append(record, bytes, native, activity);
-        Ok(())
-    }
-
-    fn holds(&self, bytes: usize) -> bool {
-        self.records.len() + self.reserved < MAX_QUEUED_RECORDS
-            && self.bytes + self.reserved * MAX_RECORD_BYTES + bytes <= MAX_QUEUED_BYTES
-    }
-
-    /// Queue one encoded record past the queue's limits.
-    fn append(&mut self, record: Value, bytes: usize, native: bool, activity: bool) {
-        let seq = self.next_seq;
-        self.next_seq = self.next_seq.saturating_add(1);
-        self.bytes += bytes;
-        self.records.push_back(QueuedRecord {
-            seq,
-            bytes,
-            record,
-            native,
-            activity,
-        });
-    }
-
-    /// Drop the queued record `seq`, which the resident already wrote in
-    /// full, so a page that fails behind it never writes it a second time.
-    fn forget(&mut self, seq: u64) {
-        if let Some(index) = self.records.iter().position(|queued| queued.seq == seq) {
-            if let Some(queued) = self.records.remove(index) {
-                self.bytes = self.bytes.saturating_sub(queued.bytes);
-            }
-        }
-    }
-
-    /// Put `record` in place of the queued record `seq`, if it is still queued.
-    fn replace(&mut self, seq: u64, record: Value) {
-        let Some(queued) = self.records.iter_mut().find(|queued| queued.seq == seq) else {
-            return;
-        };
-        let bytes = serde_json::to_vec(&record).map_or(queued.bytes, |encoded| encoded.len());
-        queued.record = record;
-        self.bytes = (self.bytes - queued.bytes).saturating_add(bytes);
-        queued.bytes = bytes;
-    }
-
-    /// Add `markers` to the queued record `seq`, if it is still queued.
-    fn mark(&mut self, seq: u64, markers: &[&str]) {
-        let Some(queued) = self.records.iter_mut().find(|queued| queued.seq == seq) else {
-            return;
-        };
-        let Some(fields) = queued.record.as_object_mut() else {
-            return;
-        };
-        for marker in markers {
-            fields.insert((*marker).to_owned(), Value::Bool(true));
-        }
-        let bytes =
-            serde_json::to_vec(&queued.record).map_or(queued.bytes, |encoded| encoded.len());
-        self.bytes = (self.bytes - queued.bytes).saturating_add(bytes);
-        queued.bytes = bytes;
-    }
-}
-
-impl Default for QueueState {
-    fn default() -> Self {
-        Self {
-            records: VecDeque::new(),
-            bytes: 0,
-            next_seq: 1,
-            acked_through: 0,
-            reserved: 0,
-        }
-    }
-}
+#[path = "hook_direct_evidence_queue_state.rs"]
+mod queue_state;
+use queue_state::QueueState;
 
 fn unmarked(mut record: Value, markers: &[&str]) -> Value {
     if let Some(fields) = record.as_object_mut() {
@@ -369,12 +262,12 @@ impl DirectEvidenceQueue {
     /// when its write is refused or the marked record would not fit; the
     /// drain then submits that evidence itself, which the writer dedupes for a
     /// receipt. The drain records this answer's activity only with `activity`.
-    pub(crate) fn try_offer_recorded(
+    pub(crate) fn try_offer_recorded_with_progress(
         &self,
         mut record: Value,
         markers: &[&str],
         activity: bool,
-        record_evidence: impl FnOnce(&Value) -> usize,
+        record_evidence: impl FnOnce(&Value, bool) -> (usize, DirectActivityProgress),
     ) -> Result<(), Value> {
         let Ok(encoded) = serde_json::to_vec(&record) else {
             return Err(record);
@@ -396,10 +289,19 @@ impl DirectEvidenceQueue {
         if !state.holds(bytes) {
             return Err(unmarked(record, markers));
         }
-        let recorded = if marked_bytes <= MAX_RECORD_BYTES && state.holds(marked_bytes) {
-            record_evidence(&record).min(markers.len())
+        let (recorded, progress) = if marked_bytes <= MAX_RECORD_BYTES && state.holds(marked_bytes)
+        {
+            // A later fast answer may not overtake an earlier retained activity.
+            // This check shares the sequence-admission lock with the push.
+            let activity_allowed = !state.records.iter().any(|queued| {
+                queued
+                    .activity_progress
+                    .orders_activity(&queued.record, queued.activity)
+            });
+            let (count, progress) = record_evidence(&record, activity_allowed);
+            (count.min(markers.len()), progress)
         } else {
-            0
+            (0, DirectActivityProgress::default())
         };
         if recorded > 0 {
             // Its receipt is already written. The queue holds the record
@@ -413,6 +315,11 @@ impl DirectEvidenceQueue {
             let record = unmarked(record, markers);
             let native = crate::mcp_relay_receipt::is_plain(&record);
             state.append(record, bytes, native, activity);
+        }
+        // A refused receipt may still establish native evidence ownership.
+        // Keep progress even when no recorded marker was emitted.
+        if let Some(queued) = state.records.back_mut() {
+            queued.activity_progress = progress;
         }
         Ok(())
     }
@@ -472,6 +379,7 @@ impl DirectEvidenceQueue {
                 seq: record.seq,
                 record: record.record.clone(),
                 activity: record.activity,
+                activity_progress: record.activity_progress,
             })
             .collect();
         Peeked {
@@ -484,6 +392,30 @@ impl DirectEvidenceQueue {
             through: None,
             settled: Vec::new(),
         }
+    }
+
+    #[cfg(test)]
+    fn note_page_issued(&self, through: Option<u64>) -> Result<(), String> {
+        self.note_legacy_page_issued(through, &[])
+    }
+
+    /// Commit the cursor and legacy exposure together, after successful
+    /// encoding and before releasing the recording lock. A later native
+    /// source cannot assume what the consumer did with an issued page.
+    fn note_legacy_page_issued(&self, through: Option<u64>, exposed: &[u64]) -> Result<(), String> {
+        if let Some(through) = through {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| "direct_hook_evidence_unhandled".to_owned())?;
+            state.note_issued(through)?;
+            for queued in &mut state.records {
+                if exposed.contains(&queued.seq) {
+                    queued.activity_progress.legacy_exposed = true;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn acknowledge_and_peek_with(
@@ -503,7 +435,7 @@ impl DirectEvidenceQueue {
         };
         let settled = ack_through
             .filter(|_| ack_epoch == Some(self.epoch.as_str()))
-            .map_or_else(Vec::new, |through| state.acknowledge(through));
+            .map_or_else(Vec::new, |through| state.acknowledge_issued(through));
         // Only records the daemon receives count toward its page, so a run of
         // the resident's own records never yields an empty page with more
         // queued behind it: the queue's own bound limits the scan.
@@ -524,6 +456,7 @@ impl DirectEvidenceQueue {
                     seq: next.seq,
                     record: next.record.clone(),
                     activity: next.activity,
+                    activity_progress: next.activity_progress,
                 });
             }
             scanned += 1;
@@ -542,12 +475,13 @@ impl DirectEvidenceQueue {
 mod drain_ops;
 #[cfg(test)]
 pub(crate) use drain_ops::commit_test_batch;
+pub(crate) use drain_ops::delivery_plan;
 #[cfg(test)]
 pub(crate) use drain_ops::drain;
 #[cfg(windows)]
 pub(crate) use drain_ops::WINDOWS_EVIDENCE_CONSUMER_FEATURE;
 pub(crate) use drain_ops::{
-    commit_page, drain_managed, HookDirectEvidenceCommitRequestV1,
+    commit_page, drain_managed, legacy_observation, HookDirectEvidenceCommitRequestV1,
     HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE, HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
     HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE, HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE,
     HOOK_DIRECT_EVIDENCE_POLL_FEATURE, HOOK_DIRECT_EVIDENCE_RECOVERY_FEATURE,
@@ -562,6 +496,9 @@ pub(crate) use drain_ops::{
     HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE,
 };
 
+#[cfg(test)]
+#[path = "hook_direct_evidence_cursor_tests.rs"]
+mod cursor_tests;
 #[path = "hook_direct_evidence_notice.rs"]
 pub(crate) mod notice;
 #[path = "hook_direct_evidence_record.rs"]

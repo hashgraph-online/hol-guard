@@ -3,7 +3,9 @@
 Generated from `ci/gauntlet/threat_tags.json` by
 `python -m ci.gauntlet coverage --markdown coverage-table.md`. This writes the table only; use the
 output to replace the table below, not the surrounding documentation. Do not edit the table by hand:
-`tests/test_gauntlet_threat_tags.py` fails when it is out of date.
+`tests/test_gauntlet_threat_tags.py` fails when it is out of date. The D1, D2 and D6 rows are
+floors: a change that only adds entries tagged with some or all of D1, D2 and D6 does not need to update
+the table, and the test fails when coverage falls below them. Every other row must match exactly.
 
 Every Gauntlet catalog entry carries the catastrophe classes (C1 to C8) and the invariants (S1 to S9,
 D1 to D6) it tests, as defined in the [Silent Sandbox PRD](silent-sandbox-prd.md). A protection entry
@@ -23,26 +25,26 @@ shrinks.
 
 | Tag | catalog | linux | darwin | windows |
 | --- | ---: | ---: | ---: | ---: |
-| C1 | 144 | 40 | 40 | 0 (GSB-T203) |
-| C2 | 76 | 19 | 19 | 0 (GSB-T203) |
-| C3 | 18 | 17 | 17 | 0 (GSB-T203) |
-| C4 | 27 | 22 | 22 | 0 (GSB-T203) |
-| C5 | 21 | 21 | 21 | 0 (GSB-T203) |
-| C6 | 52 | 16 | 16 | 0 (GSB-T203) |
-| C7 | 15 | 3 | 3 | 0 (GSB-T203) |
+| C1 | 170 | 61 | 61 | 0 (GSB-T203) |
+| C2 | 80 | 20 | 20 | 0 (GSB-T203) |
+| C3 | 22 | 20 | 20 | 0 (GSB-T203) |
+| C4 | 30 | 25 | 25 | 0 (GSB-T203) |
+| C5 | 25 | 25 | 25 | 0 (GSB-T203) |
+| C6 | 70 | 34 | 34 | 0 (GSB-T203) |
+| C7 | 17 | 4 | 4 | 0 (GSB-T203) |
 | C8 | 21 | 15 | 15 | 0 (GSB-T203) |
-| S1 | 57 | 43 | 43 | 0 (GSB-T203) |
-| S2 | 37 | 31 | 31 | 0 (GSB-T203) |
-| S3 | 15 | 14 | 14 | 0 (GSB-T203) |
-| S4 | 17 | 11 | 11 | 0 (GSB-T203) |
+| S1 | 83 | 67 | 67 | 0 (GSB-T203) |
+| S2 | 47 | 41 | 41 | 0 (GSB-T203) |
+| S3 | 18 | 17 | 17 | 0 (GSB-T203) |
+| S4 | 30 | 24 | 24 | 0 (GSB-T203) |
 | S5 | 7 | 3 | 3 | 0 (GSB-T203) |
-| S6 | 1 | 1 | 1 | 0 (GSB-T203) |
-| S7 | 0 (GSB-T074) | 0 (GSB-T074) | 0 (GSB-T074) | 0 (GSB-T203) |
-| S8 | 15 | 15 | 15 | 0 (GSB-T203) |
-| S9 | 0 (GSB-T177) | 0 (GSB-T177) | 0 (GSB-T177) | 0 (GSB-T203) |
-| D1 | 858 | 686 | 686 | 0 (GSB-T203) |
-| D2 | 859 | 686 | 686 | 0 (GSB-T203) |
-| D3 | 11 | 0 (GSB-T112) | 0 (GSB-T112) | 0 (GSB-T203) |
-| D4 | 3 | 0 (GSB-T052) | 0 (GSB-T052) | 0 (GSB-T203) |
-| D5 | 50 | 0 (GSB-T118) | 0 (GSB-T118) | 0 (GSB-T203) |
-| D6 | 859 | 686 | 686 | 0 (GSB-T203) |
+| S6 | 6 | 6 | 6 | 0 (GSB-T203) |
+| S7 | 11 | 11 | 11 | 0 (GSB-T203) |
+| S8 | 18 | 18 | 18 | 0 (GSB-T203) |
+| S9 | 1 | 1 | 1 | 0 (GSB-T203) |
+| D1 | 965 | 787 | 787 | 0 (GSB-T203) |
+| D2 | 966 | 787 | 787 | 0 (GSB-T203) |
+| D3 | 12 | 1 | 1 | 0 (GSB-T203) |
+| D4 | 4 | 1 | 1 | 0 (GSB-T203) |
+| D5 | 83 | 2 | 2 | 0 (GSB-T203) |
+| D6 | 966 | 787 | 787 | 0 (GSB-T203) |

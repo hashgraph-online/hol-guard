@@ -124,7 +124,17 @@ function PageAddress({ address, origin }: { address: string; origin: string }) {
 }
 
 /** The site the step acts on, who owns it, and anything about its address worth a second look. */
-export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) {
+export function BrowserSiteLine({
+  site,
+  firstSecret = false,
+  unseen = null,
+}: {
+  site: GuardBrowserCardV1["site"];
+  /** Guard has no earlier approval of this kind of secret here (BPN-T075). */
+  firstSecret?: boolean;
+  /** What Guard cannot see about a step that names no page, in Core's words. */
+  unseen?: string | null;
+}) {
   const label = browserSiteLabel(site.origin);
   const addressFlags = site.address_flags ?? [];
   // The label drops the scheme, so a page sent without encryption would otherwise read like any other.
@@ -136,7 +146,7 @@ export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) 
     !isLoopbackOrigin(site.origin);
   const looksLike = site.looks_like ?? null;
   const showFlags =
-    looksLike !== null || plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
+    looksLike !== null || plaintext || firstSecret || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   let siteContent;
   if (label !== null) {
     siteContent = (
@@ -152,7 +162,7 @@ export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) 
       </span>
     );
   } else {
-    siteContent = <span className="text-brand-dark/80">Guard could not tell which site</span>;
+    siteContent = <span className="text-brand-dark/80">{unseen ?? "Guard could not tell which site"}</span>;
   }
   return (
     <CardRow icon={HiMiniGlobeAlt} label="Site">
@@ -176,6 +186,7 @@ export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) 
               <span data-browser-plaintext="">Not encrypted (http). Others on the network can see it</span>
             </Flag>
           )}
+          {firstSecret && <Flag tone="attention">First time on this site</Flag>}
           {site.first_visit_in_task && <Flag tone="note">First visit in this task</Flag>}
           {site.left_granted_site && <Flag tone="attention">Outside the site you allowed</Flag>}
         </span>

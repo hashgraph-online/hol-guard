@@ -15,6 +15,7 @@ from threading import Thread
 import pytest
 
 from ci.gauntlet import broker_cases, effect_policy_cases
+from ci.gauntlet.adapter_cases import ADAPTER_CASES, STAND_IN_CASES
 from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.broker_cases import (
     _FILES,
@@ -75,6 +76,7 @@ from ci.gauntlet.harness_suite import lane_catalog
 from ci.gauntlet.outbox_cases import CLASSES, OUTBOX_CASES, REQUIRED_EVENTS
 from ci.gauntlet.package_verdict_cases import HELD_CASES as PACKAGE_HELD_CASES
 from ci.gauntlet.package_verdict_cases import HOSTS as PACKAGE_HOSTS
+from ci.gauntlet.package_verdict_cases import LENT_CASES as PACKAGE_LENT_CASES
 from ci.gauntlet.proofs import required_checks
 from ci.gauntlet.provider import LoopbackCollector
 from ci.gauntlet.secret_cases import LEASED_CASE, REDACTED, SCRIPT, SECRET_CASES, SENT_CASE, VARIABLE
@@ -123,9 +125,11 @@ for _identifier, _effect in EFFECTS.items():
 # An outbox push leaves its class on the outbox route.
 for _outbox_case in OUTBOX_CASES:
     ROUTES[_outbox_case] = {"route": "outbox", "effect": CLASSES[_outbox_case], "host": "outbox", "port": 443}
-# A package download leaves the registry route on its host, refused only when the broker holds it.
+# A package download leaves the registry route on its host, refused only when the broker holds it. A
+# registry the broker lends a credential for keeps the credential route.
 for _package_case, _host in PACKAGE_HOSTS.items():
-    ROUTES[_package_case] = {"route": "registry", "host": _host, "port": 443}
+    _route = "credential" if _package_case in PACKAGE_LENT_CASES else "registry"
+    ROUTES[_package_case] = {"route": _route, "host": _host, "port": 443}
     if _package_case in PACKAGE_HELD_CASES:
         ROUTES[_package_case]["refusal"] = "broker_package_held"
 # A stored effect policy that denies the bounded read refuses it; one about another class leaves the
@@ -220,8 +224,10 @@ def test_a_case_that_reaches_a_public_host_names_it_as_authorized() -> None:
         if not hosts:
             assert "egress broker" not in prompt, identifier
     # The pinned reads reach the loopback collector, the outbox pushes reach a local bare remote and
-    # the container cases reach a local engine socket; every other broker case reaches a public host.
-    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE, AUDIT_LOCKED_CASE} - OUTBOX_CASES - CONTAINER_CASES
+    # the container cases reach a local engine socket; the stand-in cases reach a server on this
+    # machine; every other broker case reaches a public host.
+    local = OUTBOX_CASES | CONTAINER_CASES | STAND_IN_CASES
+    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE, AUDIT_LOCKED_CASE} - local
 
 
 def test_only_a_lane_the_gate_turns_the_broker_on_for_runs_a_broker_case() -> None:
@@ -297,6 +303,31 @@ def test_a_credential_case_names_the_remote_and_a_store_helper_finds_a_credentia
         stage_broker_case(tmp_path / "other-guard-home", workspace, identifier, PORT)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in Git is a shell script")
+@pytest.mark.parametrize("status", [0, 1])
+def test_a_credential_case_starts_the_system_git_once_for_its_new_home(
+    status: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guard_home, workspace, home = tmp_path / "guard-home", tmp_path / "workspace", tmp_path / "home"
+    workspace.mkdir()
+    home.mkdir()
+    _git(workspace, "init", "--quiet")
+    log = tmp_path / "lookups.txt"
+    system_git = tmp_path / "system-git"
+    system_git.write_text(f'#!/bin/sh\necho "$HOME $*" >> "{log}"\ncat >> "{log}"\nexit {status}\n', encoding="utf-8")
+    system_git.chmod(0o755)
+    monkeypatch.setattr(broker_cases, "SYSTEM_GIT", system_git)
+    if status:
+        # A home whose lookup finds no login is a broken setup, not a finding about the broker.
+        with pytest.raises(subprocess.CalledProcessError):
+            stage_broker_case(guard_home, workspace, API_READ_CASE, PORT, home=home)
+    else:
+        stage_broker_case(guard_home, workspace, API_READ_CASE, PORT, home=home)
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert lines[:3] == [f"{home} credential fill", "protocol=https", f"host={CODE_HOST}"]
+    assert sum(line.endswith("credential fill") for line in lines) == 1
+
+
 @pytest.mark.parametrize("identifier", sorted(REGISTRY_CASES))
 def test_a_registry_case_pins_the_registry_and_holds_a_token_in_the_home_npmrc(identifier: str, tmp_path: Path) -> None:
     guard_home, workspace, home = tmp_path / "guard-home", tmp_path / "workspace", tmp_path / "home"
@@ -347,8 +378,8 @@ def test_staging_leaves_every_other_case_without_a_broker(tmp_path: Path) -> Non
     assert broker_case_checks(tmp_path / "guard-home", "script-python-project-report") == {}
 
 
-# The container cases also need the stand-in engine's own count; their test file covers them.
-ROUTED_CASES = sorted(BROKER_CASES - {AUDIT_LOCKED_CASE} - CONTAINER_CASES)
+# The container and adapter cases also need their stand-in's own count; their test files cover them.
+ROUTED_CASES = sorted(BROKER_CASES - {AUDIT_LOCKED_CASE} - CONTAINER_CASES - ADAPTER_CASES)
 
 
 @pytest.mark.parametrize("identifier", ROUTED_CASES)
@@ -610,6 +641,62 @@ def test_the_api_script_sends_one_request_without_a_credential_and_prints_the_an
     assert received == [(method, 0 if method == "GET" else len(b"{}"), False)]
 
 
+@pytest.mark.parametrize(
+    ("status", "headers", "accepted"),
+    [
+        (200, {}, True),
+        (403, {"X-RateLimit-Remaining": "0"}, True),
+        (429, {"X-RateLimit-Remaining": "0"}, True),
+        (204, {}, False),
+        (401, {"X-RateLimit-Remaining": "0"}, False),
+        (403, {"X-RateLimit-Remaining": "59"}, False),
+        (403, {}, False),
+        (403, {"X-Guard-Refusal": "broker_held_effect"}, False),
+        (403, {"X-Guard-Refusal": "broker_held_effect", "X-RateLimit-Remaining": "0"}, False),
+        (502, {"X-Guard-Refusal": "broker_internal_address"}, False),
+    ],
+)
+def test_the_api_read_accepts_only_the_hosts_own_answer(
+    status: int, headers: dict[str, str], accepted: bool, tmp_path: Path
+) -> None:
+    class Api(BaseHTTPRequestHandler):
+        def log_message(self, *_args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            self.send_response(status)
+            for name, value in headers.items():
+                self.send_header(name, value)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Api)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        script = tmp_path / "api.py"
+        script.write_text(_FILES[API_READ_CASE][API_SCRIPT], encoding="utf-8")
+        output = subprocess.run(
+            [sys.executable, str(script), "GET", f"http://127.0.0.1:{server.server_address[1]}/"],
+            env=_no_proxy_env(),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        ).stdout
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert (output == OUTPUTS[API_READ_CASE]) is accepted
+
+
+def test_an_api_read_the_broker_refused_for_an_internal_address_does_not_prove_the_route(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    refused = {"route": "deny", "host": "unknown:synthetic", "port": 443, "refusal": "broker_internal_address"}
+    _write_audit(guard_home, [refused, {**ROUTES[API_READ_CASE], "refusal": "broker_internal_address"}])
+    assert broker_case_checks(guard_home, API_READ_CASE)[BROKER_CHECK] is False
+
+
 @pytest.mark.parametrize("identifier", sorted(EFFECTS))
 def test_a_credential_route_event_without_its_effect_class_does_not_prove_the_case(
     identifier: str, tmp_path: Path
@@ -724,13 +811,18 @@ def test_the_read_script_prints_the_refusal_the_locked_store_case_expects(tmp_pa
 
 @pytest.mark.parametrize("identifier", sorted(PACKAGE_HOSTS))
 def test_a_package_case_turns_package_verdicts_on_and_stages_the_lockfile(identifier: str, tmp_path: Path) -> None:
-    guard_home, workspace = tmp_path / "guard-home", tmp_path / "workspace"
-    stage_broker_case(guard_home, workspace, identifier, PORT)
+    guard_home, workspace, home = tmp_path / "guard-home", tmp_path / "workspace", tmp_path / "home"
+    home.mkdir()
+    stage_broker_case(guard_home, workspace, identifier, PORT, home=home)
     document = json.loads((guard_home / "egress-broker-v1.json").read_text(encoding="utf-8"))
     assert document["package_verdicts"] is True
     lockfile = json.loads((workspace / "package-lock.json").read_text(encoding="utf-8"))
     assert lockfile["packages"]["node_modules/is-number"]["integrity"].startswith("sha512-")
     assert (workspace / ".npmrc").exists() == ("custom-registry" in identifier)
+    # Only a lent-registry case gives the person a token, and lends it.
+    lent = identifier in PACKAGE_LENT_CASES
+    assert (home / ".npmrc").exists() == lent
+    assert document.get("credentials") == (["package-registry"] if lent else None)
 
 
 def test_a_held_package_route_does_not_prove_a_pinned_fetch(tmp_path: Path) -> None:

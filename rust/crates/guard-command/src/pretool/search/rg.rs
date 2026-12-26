@@ -102,7 +102,7 @@ fn config_cannot_add_arguments(arguments: &[String], context: ReadContext<'_>) -
 
 /// Short options that take the next argument as their value, as the parsed
 /// pass below reads them.
-const RG_SHORT_VALUE_OPTIONS: [char; 13] = [
+pub(super) const RG_SHORT_VALUE_OPTIONS: [char; 13] = [
     'e', 'f', 'g', 'A', 'B', 'C', 'E', 'j', 'm', 'M', 'r', 't', 'T',
 ];
 
@@ -509,6 +509,7 @@ fn rg_arguments_pass(
                 &unscreened_globs,
                 context.home_dir,
                 context.cwd,
+                paths_only && super::rg_widened::screens_every_glob(arguments, &unscreened_globs),
             ))
 }
 
@@ -545,6 +546,7 @@ fn names_only_globs_proven(arguments: &[String], roots: &[&str], context: ReadCo
         &globs,
         context.home_dir,
         context.cwd,
+        super::rg_widened::names_only_listing(arguments),
     )
 }
 
@@ -574,7 +576,7 @@ fn narrowing_globs(arguments: &[String]) -> Vec<&str> {
 }
 
 /// Every `-g`, `--glob` or `--iglob` value that selects rather than excludes.
-fn inclusion_globs(arguments: &[String]) -> Vec<&str> {
+pub(super) fn inclusion_globs(arguments: &[String]) -> Vec<&str> {
     parsed_inclusion_globs(arguments).0
 }
 
@@ -671,8 +673,8 @@ mod tests {
             ffreport_absent: false,
             ..Default::default()
         };
-        let r = repo.display();
-        let h = home.display();
+        let r = crate::test_shell_paths::shell_word(&repo);
+        let h = crate::test_shell_paths::shell_word(&home);
         for (command, allowed) in [
             (format!("rg -ln x {r}/src"), true),
             // The operand is not there: the search prints an error and

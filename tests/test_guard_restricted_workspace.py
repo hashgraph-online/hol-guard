@@ -33,6 +33,14 @@ def receipt(**changes: object) -> dict[str, object]:
     return value | changes
 
 
+LINUX: dict[str, object] = {
+    "backend": "linux-bubblewrap",
+    "backend_executable": "/usr/bin/bwrap",
+    "executable": "/bin/bash",
+    "command": ["/bin/bash", "--posix", "-c", COMMAND],
+}
+
+
 def plan(workspace: Path, text: str = COMMAND, **changes: object) -> dict[str, object]:
     value: dict[str, object] = {
         "profile_version": "workspace-contained-v1",
@@ -354,7 +362,7 @@ def test_adapters_map_the_workspace_reason_to_its_profile(
 
 def test_linux_runs_in_an_overlay_and_applies_only_after_exit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(workspace_sink, "_host_backend", lambda: "linux-bubblewrap")
-    linux_plan = plan(tmp_path, backend="linux-bubblewrap", backend_executable="/usr/bin/bwrap")
+    linux_plan = plan(tmp_path, **LINUX)
     calls: list[tuple[str, dict[str, object]]] = []
     order: list[str] = []
 
@@ -391,9 +399,34 @@ def test_linux_runs_in_an_overlay_and_applies_only_after_exit(monkeypatch: pytes
     assert calls[2][1]["upper"] == argv_fields["upper"]
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["/bin/sh", "-c", COMMAND],
+        ["/bin/bash", "-c", COMMAND],
+        ["/bin/dash", "--posix", "-c", COMMAND],
+        ["/bin/bash", "--posix", "-c", COMMAND, "x"],
+        [COMMAND],
+        [],
+    ],
+)
+def test_a_linux_plan_with_another_shell_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: list[str]
+) -> None:
+    monkeypatch.setattr(workspace_sink, "_host_backend", lambda: "linux-bubblewrap")
+    monkeypatch.setattr(workspace_sink, "grant_script_roots", lambda *args: [])
+    monkeypatch.setattr(workspace_sink, "read_grants_valid", lambda *args, **kwargs: True)
+    root = tmp_path.resolve()
+    for shell in ("/bin/bash", "/usr/bin/bash"):
+        good = plan(root, **{**LINUX, "command": [shell, "--posix", "-c", COMMAND]})
+        assert workspace_sink._validated_plan(good, COMMAND, root) is good
+    with pytest.raises(RestrictedPytestError):
+        workspace_sink._validated_plan(plan(root, **{**LINUX, "command": command}), COMMAND, root)
+
+
 def test_a_denied_overlay_change_fails_the_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(workspace_sink, "_host_backend", lambda: "linux-bubblewrap")
-    linux_plan = plan(tmp_path, backend="linux-bubblewrap", backend_executable="/usr/bin/bwrap")
+    linux_plan = plan(tmp_path, **LINUX)
     roots: list[Path] = []
 
     def fake_native(operation: str, fields: dict[str, object], expected: object) -> object:
@@ -424,7 +457,7 @@ LINKED = {"common": "/repo/.git", "admin": "/repo/.git/worktrees/report"}
 
 def test_a_linked_worktree_overlays_the_shared_git_directory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(workspace_sink, "_host_backend", lambda: "linux-bubblewrap")
-    linux_plan = plan(tmp_path, backend="linux-bubblewrap", backend_executable="/usr/bin/bwrap", linked_git=LINKED)
+    linux_plan = plan(tmp_path, **LINUX, linked_git=LINKED)
     calls: dict[str, dict[str, object]] = {}
 
     def fake_native(operation: str, fields: dict[str, object], expected: object) -> object:
@@ -537,69 +570,66 @@ def test_a_cd_below_a_sibling_root_without_a_workspace_receipt_never_runs_there(
     assert ran == []
 
 
-def test_read_grants_need_a_launched_single_canonical_script(tmp_path: Path) -> None:
-    """The words the grant is read against come from native authority.
+def test_a_plan_reads_exactly_the_outside_files_native_authority_names(tmp_path: Path) -> None:
+    """A script beside its data, a shell script and a home skill helper all run.
 
-    `;`, `>` and `|` end the word that names the script even with no space in
-    front of them, and `#` spells a directory rather than starting a comment.
+    Python once admitted a single Python or Node file, so a plan native
+    authority drew for any of these was refused at launch.
     """
-
-    from codex_plugin_scanner.guard.runtime.restricted_workspace_grants import read_grants_valid
 
     root = tmp_path.resolve()
-    upper = root / "Build.JS"
-    good = root / "good.py"
-    upper.write_text("x")
-    good.write_text("x")
-    assert read_grants_valid([str(upper)], f"node {upper}")
-    assert not read_grants_valid([str(good)], f"python3 {root}/other/good.py")
-    assert not read_grants_valid([str(good), str(upper)], f"node {upper}; python3 {good}")
-    assert read_grants_valid([str(good)], f"python3 {good};echo ok")
-    assert read_grants_valid([str(good)], f"python3 {good}|head")
-    assert read_grants_valid([str(good)], f"python3 {good}>out.log")
-    hashed = root / "run#2"
-    hashed.mkdir()
-    (hashed / "good.py").write_text("x")
-    assert read_grants_valid([str(hashed / "good.py")], f"python3 {hashed}/good.py")
-    assert not read_grants_valid([str(good)], f"python3 {good}#x")
+    workspace = root / "home" / "projects" / "app"
+    skill = root / "home" / ".agents" / "skills" / "review" / "scripts" / "check.sh"
+    scratch = root / "scratch"
+    for folder in (workspace, skill.parent, scratch):
+        folder.mkdir(parents=True)
+    script, data, listing, other = (scratch / name for name in ("count.py", "rows.json", "listing.sh", "other.json"))
+    script.write_text("import json, sys\nprint(len(json.load(open(sys.argv[1]))))\n", encoding="utf-8")
+    data.write_text("[1, 2, 3]\n", encoding="utf-8")
+    other.write_text("[]\n", encoding="utf-8")
+    listing.write_text("ls\n", encoding="utf-8")
+    skill.write_text("echo checked\n", encoding="utf-8")
+
+    def accepted(text: str, roots: list[str]) -> bool:
+        try:
+            workspace_sink._validated_plan(
+                plan(workspace, text, read_only_roots=roots), text, workspace, home=root / "home"
+            )
+        except RestrictedPytestError:
+            return False
+        return True
+
+    counted = f"python3 {script} {data}"
+    assert accepted(counted, [str(script), str(data)])
+    assert accepted(f"bash {listing}", [str(listing)])
+    assert accepted(f"bash {skill}", [str(skill)])
+    for roots in (
+        [str(script)],
+        [str(script), str(other)],
+        [str(script), str(data), str(other)],
+        [str(scratch)],
+    ):
+        assert not accepted(counted, roots), roots
+    assert not accepted(f"bash {listing}", [str(skill)])
 
 
-def test_a_grant_is_read_against_the_words_that_admitted_the_run(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("answer", [None, [], ["/scratch/other.py"], "/scratch/good.py", ["/scratch/good.py", 7]])
+def test_a_read_grant_native_authority_did_not_name_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: object
 ) -> None:
-    """Python once lexed the command a second time to find the script it names.
-
-    Native authority read that same text when it drew the plan this grant
-    belongs to. Two readings of one command can part on where a word ends, and
-    a grant admitted against the reading that did not draw the plan is a read
-    root nothing authorized.
-    """
-
     from codex_plugin_scanner.guard.runtime.restricted_workspace_grants import read_grants_valid
 
-    good = tmp_path.resolve() / "good.py"
-    good.write_text("x")
-    asked: list[str] = []
+    asked: list[tuple[str, dict[str, object]]] = []
 
-    def answer(operation: str, fields: dict[str, object], expected: object) -> list[str]:
-        if operation == "contained_expectation":
-            return contained_expectation_reply(fields)
-        assert operation == "command_absolute_words", operation
-        asked.append(str(fields["command_text"]))
-        return [str(good)]
+    def reply(operation: str, fields: dict[str, object], expected: object) -> object:
+        # The transport compares exact types, so both real replies are named.
+        assert expected == (list, type(None))
+        asked.append((operation, fields))
+        return answer
 
-    monkeypatch.setattr(native, "restricted_native", answer)
-    assert read_grants_valid([str(good)], f"python3 {good};echo ok")
-    assert asked == [f"python3 {good};echo ok"]
-
-
-def test_an_answer_that_is_not_words_admits_no_grant(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """A reply that is not a list of words is no reading, so it refuses loudly."""
-
-    from codex_plugin_scanner.guard.runtime.restricted_workspace_grants import read_grants_valid
-
-    good = tmp_path.resolve() / "good.py"
-    good.write_text("x")
-    monkeypatch.setattr(native, "restricted_native", lambda *args, **kwargs: [str(good), 7])
-    with pytest.raises(RestrictedPytestError, match=r"Invalid restricted execution request\."):
-        read_grants_valid([str(good)], f"python3 {good}")
+    monkeypatch.setattr(native, "restricted_native", reply)
+    text = "python3 /scratch/good.py"
+    assert not read_grants_valid(["/scratch/good.py"], text, workspace=tmp_path, home=tmp_path / "home")
+    assert asked == [
+        ("workspace_script_reads", {"command_text": text, "workspace": tmp_path, "home": tmp_path / "home"})
+    ]

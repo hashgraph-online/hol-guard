@@ -2,41 +2,17 @@
 
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use super::publication_watch;
+pub(super) use crate::hook_workspace_convergence::RegistrationReceipt;
 use crate::hook_workspace_convergence::{
-    self, Convergence, Preparation, Step, MAX_PUBLICATION_WAIT,
+    self, registration_step, Convergence, Preparation, Registration, RegistrationStep, Step,
+    MAX_PUBLICATION_WAIT,
 };
 
 pub(super) const VERSION: u64 = 2;
-
-/// The current publisher's receipt for one workspace. Its scope is one
-/// convergence, so the daemon keeps no second pending-workspace registry.
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct RegistrationReceipt {
-    publisher: String,
-    workspace: String,
-}
-
-impl RegistrationReceipt {
-    fn valid(&self) -> bool {
-        !self.workspace.is_empty()
-            && self.publisher.len() == 32
-            && self
-                .publisher
-                .bytes()
-                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields, untagged)]
-enum Registration {
-    Registered { receipt: RegistrationReceipt },
-    Required { receipt: () },
-}
 
 pub(super) fn ready(reply: &Map<String, Value>) -> bool {
     let Some(facts) = reply.get("workspace_preparation") else {
@@ -46,23 +22,34 @@ pub(super) fn ready(reply: &Map<String, Value>) -> bool {
     Preparation::deserialize(facts).is_ok_and(|facts| facts.ready())
 }
 
+/// Why a readiness check did not find the workspace prepared.
+#[derive(Debug, PartialEq)]
+pub(super) enum Unready {
+    /// The publisher answered: the last error it reported, and how long it
+    /// has been failing.
+    Refused(Option<String>, Option<Duration>),
+    Unanswered,
+}
+
 /// Drive a cold workspace publication using small observations from the
 /// worker. A previous worker handles the whole wait in its first reply.
 pub(super) fn converge(
     deadline: Instant,
     mut call: impl FnMut(Value, Duration, Option<&RegistrationReceipt>) -> Option<Map<String, Value>>,
-) -> bool {
+) -> Result<(), Unready> {
     let first_budget = deadline.saturating_duration_since(Instant::now());
     if first_budget.is_zero() {
-        return false;
+        return Err(Unready::Unanswered);
     }
     let Some(reply) = call(json!({"action": "begin"}), first_budget, None) else {
-        return false;
+        return Err(Unready::Unanswered);
     };
     match drive(deadline, reply, false, call) {
-        Outcome::Ready => true,
-        Outcome::Legacy(reply) => Instant::now() < deadline && ready(&reply),
-        Outcome::Refused(_) | Outcome::Unanswered => false,
+        Outcome::Ready => Ok(()),
+        Outcome::Legacy(reply) if Instant::now() < deadline && ready(&reply) => Ok(()),
+        Outcome::Refused(progress, failing) => Err(Unready::Refused(progress.last_error, failing)),
+        // A previous worker does not say why it is not ready.
+        Outcome::Legacy(_) | Outcome::Unanswered => Err(Unready::Unanswered),
     }
 }
 
@@ -79,8 +66,9 @@ pub(super) fn prepare_hook(
         Outcome::Legacy(reply) => Some(HookPreparation {
             reply,
             observed_workspace_policy: false,
+            failing: None,
         }),
-        Outcome::Refused(progress) => Some(HookPreparation::refused(progress)),
+        Outcome::Refused(progress, failing) => Some(HookPreparation::refused(progress, failing)),
         Outcome::Unanswered => None,
     }
 }
@@ -88,6 +76,7 @@ pub(super) fn prepare_hook(
 pub(super) struct HookPreparation {
     pub(super) reply: Map<String, Value>,
     pub(super) observed_workspace_policy: bool,
+    pub(super) failing: Option<Duration>,
 }
 
 impl HookPreparation {
@@ -95,10 +84,11 @@ impl HookPreparation {
         Self {
             reply: Map::new(),
             observed_workspace_policy: true,
+            failing: None,
         }
     }
 
-    fn refused(progress: Convergence) -> Self {
+    fn refused(progress: Convergence, failing: Option<Duration>) -> Self {
         let last_error = progress
             .last_error
             .filter(|error| error.chars().take(129).count() <= 128);
@@ -115,6 +105,7 @@ impl HookPreparation {
                 }),
             )]),
             observed_workspace_policy: false,
+            failing,
         }
     }
 }
@@ -122,7 +113,7 @@ impl HookPreparation {
 enum Outcome {
     Ready,
     Legacy(Map<String, Value>),
-    Refused(Convergence),
+    Refused(Convergence, Option<Duration>),
     Unanswered,
 }
 
@@ -141,7 +132,8 @@ fn drive(
     let deadline = deadline.min(
         Instant::now() + Duration::from_millis(progress.remaining_ms).min(MAX_PUBLICATION_WAIT),
     );
-    let mut action = "begin";
+    let mut after_begin = true;
+    let mut expected = None;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         let Some(facts) = reply
@@ -151,45 +143,47 @@ fn drive(
             return Outcome::Unanswered;
         };
         if progress.closed {
-            return Outcome::Refused(progress);
+            return Outcome::Refused(progress, publication_watch::failing(&reply));
         }
-        let registration = match reply.get("workspace_registration") {
-            None => None, // An older worker handles registration on each step.
-            Some(value) => match Registration::deserialize(value) {
-                Ok(Registration::Registered { receipt }) if receipt.valid() => Some(receipt),
-                Ok(Registration::Required { receipt: () }) => None,
-                _ => return Outcome::Unanswered,
-            },
+        let Ok(observed) = reply
+            .get("workspace_registration")
+            .map(Registration::deserialize)
+            .transpose()
+        else {
+            return Outcome::Unanswered;
         };
-        let step = if registration.is_none() && reply.contains_key("workspace_registration") {
-            // A worker replacement or workspace change invalidated the receipt.
-            // Only the daemon can ask for another registration.
-            if action == "begin" || remaining.is_zero() {
-                return Outcome::Refused(progress);
+        let step = match registration_step(observed, expected.as_ref(), after_begin, remaining) {
+            Err(_) => return Outcome::Unanswered,
+            Ok(RegistrationStep::Refuse) => {
+                return Outcome::Refused(progress, publication_watch::failing(&reply))
             }
-            action = "begin";
-            json!({"action": action})
-        } else {
-            match hook_workspace_convergence::select(
-                &facts,
-                &progress,
-                remaining,
-                action == "begin",
-                allow_late_ready,
-            ) {
-                Step::Ready => return Outcome::Ready,
-                Step::Refuse => return Outcome::Refused(progress),
-                Step::Wait { wait_ms } => {
-                    action = "wait";
-                    json!({"action": action, "wait_ms": wait_ms})
-                }
-                Step::Retry { wait_ms } => {
-                    action = "retry";
-                    json!({"action": action, "wait_ms": wait_ms})
+            Ok(RegistrationStep::Begin) => {
+                expected = None;
+                after_begin = true;
+                json!({"action": "begin"})
+            }
+            Ok(RegistrationStep::Continue(receipt)) => {
+                expected = receipt;
+                let step = hook_workspace_convergence::select(
+                    &facts,
+                    &progress,
+                    remaining,
+                    after_begin,
+                    allow_late_ready,
+                );
+                match step {
+                    Step::Ready => return Outcome::Ready,
+                    Step::Refuse => {
+                        return Outcome::Refused(progress, publication_watch::failing(&reply))
+                    }
+                    Step::Wait { .. } | Step::Retry { .. } => {
+                        after_begin = false;
+                        json!(step)
+                    }
                 }
             }
         };
-        let Some(next) = call(step, remaining, registration.as_ref()) else {
+        let Some(next) = call(step, remaining, expected.as_ref()) else {
             return Outcome::Unanswered;
         };
         let Some(next_progress) = next
@@ -204,9 +198,20 @@ fn drive(
 }
 
 #[cfg(test)]
+#[path = "daemon_edge_workspace_preparation_lock_tests.rs"]
+mod lock_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn converge(
+        deadline: Instant,
+        call: impl FnMut(Value, Duration, Option<&RegistrationReceipt>) -> Option<Map<String, Value>>,
+    ) -> bool {
+        super::converge(deadline, call).is_ok()
+    }
 
     #[test]
     fn a_snapshot_covers_only_settled_workspaces_and_proven_fileless_overlays() {
@@ -300,6 +305,27 @@ mod tests {
     }
 
     #[test]
+    fn a_ready_reply_cannot_drop_or_replace_the_wait_receipt() {
+        let first = json!({"publisher": "a".repeat(32), "workspace": "/first"});
+        let changed = json!({"publisher": "a".repeat(32), "workspace": "/second"});
+        for stale in [
+            observation(true, false, None, 0),
+            registration_observation(changed, true),
+        ] {
+            let mut replies = [registration_observation(first.clone(), false), stale].into_iter();
+            let mut actions = Vec::new();
+            assert!(!converge(
+                Instant::now() + Duration::from_secs(3),
+                |step, _, _| {
+                    actions.push(step["action"].clone());
+                    replies.next()
+                }
+            ));
+            assert_eq!(actions, ["begin", "wait", "begin"]);
+        }
+    }
+
+    #[test]
     fn only_the_daemon_restarts_registration_after_a_publisher_change() {
         let first =
             json!({"publisher": "0123456789abcdef0123456789abcdef", "workspace": "/workspace"});
@@ -368,6 +394,14 @@ mod tests {
         .as_object()
         .unwrap()
         .clone();
+        let contract: Value =
+            serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
+        for key in ["reason", "reason_code"] {
+            assert_eq!(
+                contract["library_refusals"]["prepare"][key],
+                refusal["fail_safe"][key]
+            );
+        }
         for (last_observation, expected) in [
             (observation(true, false, None, 0), Map::new()),
             (

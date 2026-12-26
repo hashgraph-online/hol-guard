@@ -24,13 +24,19 @@ mod host_name;
 #[cfg(windows)]
 mod known_folders;
 #[cfg(windows)]
+mod null_device;
+#[cfg(windows)]
 mod owner;
 #[cfg(windows)]
 mod path_forms;
 #[cfg(windows)]
+mod private_desktop;
+#[cfg(windows)]
 mod registry;
 #[cfg(windows)]
 mod secure_storage;
+#[cfg(windows)]
+mod socket_io;
 #[cfg(windows)]
 mod trusted_directories;
 #[cfg(all(test, windows))]
@@ -47,7 +53,7 @@ pub use windows::{
     InheritWindow, ResourceLimits, CHILD_TREE_CREATION_FLAGS,
 };
 #[cfg(windows)]
-pub use windows::{spawn_owned_browser_child, ManagedChild};
+pub use windows::{spawn_owned_browser_child, ManagedChild, OwnedBrowserChild};
 
 #[cfg(windows)]
 pub use windows::{
@@ -66,6 +72,8 @@ pub use windows::{
 
 #[cfg(windows)]
 pub use boot_environment::{boot_identifier, tick_count_ms};
+#[cfg(windows)]
+pub use socket_io::cancel_socket_io;
 
 #[cfg(windows)]
 pub use console_input::with_raw_console_input;
@@ -87,6 +95,9 @@ pub use trusted_directories::{
 };
 
 #[cfg(windows)]
+pub use null_device::low_privilege_container_opens_null_device;
+
+#[cfg(windows)]
 pub use owner::{
     closed_to_replacement, create_owner_only_directory, owned_by_current_user,
     owned_exactly_by_current_user, writable_only_by_trusted,
@@ -99,6 +110,15 @@ pub use windows::{
 
 #[cfg(windows)]
 pub use path_forms::{long_path_name, short_path_name};
+
+#[cfg(windows)]
+pub use private_desktop::{private_desktop_available, PrivateDesktop};
+
+/// Only Windows starts contained commands on a private desktop.
+#[cfg(not(windows))]
+pub fn private_desktop_available() -> bool {
+    false
+}
 
 #[cfg(windows)]
 pub use registry::{read_machine_registry_string, MachineRegistryString};

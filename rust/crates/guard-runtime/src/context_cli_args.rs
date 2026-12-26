@@ -34,7 +34,7 @@ const SUBCOMMANDS: [(&str, &str); 13] = [
     ("start", "Start the saved, explicitly enabled runtime after native verification"),
     ("off", "Cancel context work and persist opt-out; retain Guard approvals"),
     ("usage", "Show model usage per AI tool, read from each tool's own records on this computer"),
-    ("lean", "Pick when Codex sums up older turns in a long session (on --limit N, off or status)"),
+    ("lean", "Make Codex sum up older turns of a long session sooner (on, off or status)"),
     ("jobs", "List built-in engine setup progress without starting CIGAR"),
     ("job", "Inspect one setup job"),
     ("switch", "Prepare a replacement while preserving the current running or off state; commit separately"),
@@ -68,9 +68,11 @@ fn help() -> String {
 
 fn lean_help() -> String {
     "usage: hol-guard context lean [-h] [--limit LIMIT] [{on,off,status}]\n\n\
-     Sets Codex's model_auto_compact_token_limit to the size you pick. A smaller chat is not a \
-     cheaper one: after each summary Codex reads again, at full price, the files it had already \
-     read, so this can raise the bill. Guard sets no size of its own.\n\n\
+     Sets Codex's model_auto_compact_token_limit. Unless you pick a size, Guard takes 60,000, or \
+     more when your own recent chats already hold a lot at the start or right after a summary. \
+     Every request sends the whole chat again, so a long chat costs less when Codex sums up \
+     older turns sooner. After a summary Codex knows those turns only from the summary. Short chats do not \
+     change. Guard never turns this on by itself.\n\n\
      options:\n  --limit LIMIT  with on: sum up once a session passes this many tokens \
      (10,000 to 10,000,000)\n"
         .to_owned()

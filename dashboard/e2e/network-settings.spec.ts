@@ -100,7 +100,7 @@ for (const width of [375, 1280]) {
     if (mobile) await page.keyboard.press("Escape");
     expect(remote).toEqual([]);
     await scope.getByText("Browse Clusters").press("Enter");
-    await expect(page.getByRole("heading", { name: "Who do you want to work with?" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Work together in Clusters" })).toBeVisible();
     await expect(page).toHaveURL(/\/clusters(\?|$)/);
     await expect(scope.getByText("Browse Clusters")).toHaveAttribute("aria-current", "location");
     await expect(page.getByRole("button", { name: "Join a Cluster", exact: true })).toBeInViewport({ ratio: 1 });
@@ -241,7 +241,7 @@ for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old 
   await page.getByRole("list", { name: "Local Clusters" }).getByRole("button", { name: "Design" }).click();
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
-  await page.getByLabel("CIGAR project", { exact: true }).selectOption("scope");
+  await page.getByLabel("Save to project", { exact: true }).selectOption("scope");
   const admit = page.getByRole("button", { name: "Add to Work for review" });
   await expect(admit).toBeDisabled();
   const review = page.getByRole("button", { name: "Review request" });
@@ -306,7 +306,7 @@ test("Cluster overview isolates memberships and clears unavailable peers", async
   await expect(groups.getByRole("button", { name: "Design · alpha" })).toBeVisible();
   await expect(groups.getByRole("button", { name: "Design · beta" })).toBeVisible();
   await expect(groups).not.toContainText("Local key epoch");
-  await expect(page.getByRole("heading", { name: "Who do you want to work with?" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Work together in Clusters" })).toHaveCount(0);
   await expect(groups.getByRole("listitem").filter({ hasText: "beta" })).toContainText("Keys need an update");
   membership = "offline";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -333,7 +333,7 @@ test("Cluster overview isolates memberships and clears unavailable peers", async
   await expect(swarm).toContainText("Agent records unavailable");
   await expect(swarm).not.toContainText("Planner");
   offline = false;
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await swarm.getByRole("button", { name: "Retry app list" }).click();
   await expect(swarm).toContainText("agent-1");
   expect(writes).toEqual([]);
   await page.getByRole("button", { name: "All Clusters" }).click();

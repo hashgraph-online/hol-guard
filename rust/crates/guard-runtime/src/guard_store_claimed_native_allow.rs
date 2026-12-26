@@ -312,7 +312,11 @@ pub(crate) fn finish_review(
     if !args.flag("claim_saved_approval")? || !crate::native_admitted_call::accepted(status) {
         return Ok(json!("unchanged"));
     }
-    settle_review_outcome(connection, guard_home, args)
+    let outcome = settle_review_outcome(connection, guard_home, args)?;
+    if outcome == "pending" && args.flag("render_expired_retry")? {
+        return crate::hook_review_pause_op::pending_response(args);
+    }
+    Ok(outcome)
 }
 
 /// Normalize the raw hook payload used by the daemon retry adapter into the

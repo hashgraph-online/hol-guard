@@ -8,13 +8,13 @@
 //! prepares; the projection used to treat it as such a chain and the command
 //! fell through to a block.
 //!
-//! The `cd` is taken only when its target is proved to be the directory the
-//! hook reports. Every check on the raw text, such as which local modules
+//! Here the `cd` is taken only when its target is proved to be the directory
+//! the hook reports. Every check on the raw text, such as which local modules
 //! the program imports and what its relative paths reach, reads paths from
-//! that directory, so a `cd` anywhere else would make them read the wrong
-//! place.
+//! that directory. `subfolder` takes a `cd` into a folder of the workspace by
+//! reading them from there.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -37,7 +37,7 @@ fn after_cd(text: &str) -> Option<&str> {
 
 /// The directory a leading `cd <one word> && ` names, without its quotes, and
 /// the text after it.
-fn split_cd(text: &str) -> Option<(&str, &str)> {
+pub(super) fn split_cd(text: &str) -> Option<(&str, &str)> {
     let rest = text.strip_prefix("cd ")?.trim_start_matches(' ');
     let (word, word_end) = match rest.chars().next()? {
         quote @ ('\'' | '"') => {
@@ -98,9 +98,14 @@ fn plain(word: &str) -> bool {
 /// Whether the leading `cd` of `projected` is proved to enter the directory
 /// the hook reports.
 pub(super) fn enters_cwd(projected: &str, context: PathContext<'_>) -> bool {
-    let Some(cwd) = context.cwd.and_then(|cwd| std::fs::canonicalize(cwd).ok()) else {
-        return false;
-    };
+    context
+        .cwd
+        .and_then(|cwd| crate::runtime_read_paths::canonicalize_text(cwd.as_ref()).ok())
+        .is_some_and(|cwd| verified_target(projected, context) == Some(cwd))
+}
+
+/// The directory the leading `cd` of `projected` is proved to enter.
+pub(super) fn verified_target(projected: &str, context: PathContext<'_>) -> Option<PathBuf> {
     crate::parse_command(&crate::CommandModelRequestV1 {
         command: projected.to_owned(),
         dialect: "posix".to_owned(),
@@ -110,7 +115,7 @@ pub(super) fn enters_cwd(projected: &str, context: PathContext<'_>) -> bool {
     .ok()
     .filter(|model| model.confidence == "exact")
     .and_then(|model| crate::pretool::segment_proof::verified_leading_cd_target(&model, context))
-    .is_some_and(|target| Path::new(&target) == cwd)
+    .map(PathBuf::from)
 }
 
 #[cfg(test)]
@@ -127,7 +132,7 @@ mod tests {
             .join(format!("python-after-cd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("project/sub")).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = crate::runtime_read_paths::canonicalize_text(&root).unwrap();
         let ws = root.join("project");
         let cwd = ws.to_str().unwrap();
         let context = PathContext {

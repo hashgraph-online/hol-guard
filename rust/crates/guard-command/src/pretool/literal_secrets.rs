@@ -1,7 +1,5 @@
 //! File-tool writes that put a live credential into a file.
 //!
-//! Review credentials before an ordinary edit can put them into source or notes.
-//!
 //! A credential is recognised by its own shape (a private key body, a JWT, a
 //! vendor token prefix, credentials inside a URL, an `otpauth` secret) or by
 //! a random-looking value placed next to a credential name
@@ -21,6 +19,8 @@ mod address;
 mod bare;
 #[path = "literal_secret_code.rs"]
 mod code;
+#[path = "literal_secret_field_key.rs"]
+mod field_key;
 #[path = "literal_secret_letters.rs"]
 mod letters;
 #[path = "literal_secret_oauth.rs"]
@@ -165,7 +165,11 @@ fn git_signing_key_id(name: &str, value: &str) -> bool {
 
 /// Whether `text` holds a credential that looks real.
 pub(super) fn holds_literal_secret(text: &str) -> bool {
-    let text = match text.char_indices().nth(SCAN_LIMIT) {
+    holds_literal_secret_up_to(text, SCAN_LIMIT)
+}
+
+pub(super) fn holds_literal_secret_up_to(text: &str, limit: usize) -> bool {
+    let text = match text.char_indices().nth(limit) {
         Some((end, _)) => &text[..end],
         None => text,
     };
@@ -273,7 +277,7 @@ fn holds_spelled_secret(text: &str) -> bool {
             && !NOT_A_SECRET_NAME.is_match(&found["k"])
             && value.is_some_and(|value| {
                 let (name, value) = (&found["k"], value.as_str());
-                (looks_random(value) || address::generated_address(name, value))
+                (field_key::looks_random(name, value) || address::generated_address(name, value))
                     && !(git_signing_key_id(name, value)
                         || address::identifier(text, whole.range(), name, value)
                         || address::identity_address(name, value))

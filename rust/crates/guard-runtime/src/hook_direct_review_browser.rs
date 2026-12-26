@@ -7,6 +7,7 @@
 //! keeps the saved decision bound to the exact call, while a row without one
 //! would let the intent pick the browser match key of a relay approval.
 
+use guard_command::browser_cli_driver::{cli_browser_call, CliDriver};
 use guard_command::browser_first_party_drivers::first_party_profile_mode;
 use guard_command::browser_hook_mcp::hook_browser_mcp_call;
 use guard_command::mcp_decision::build_mcp_server_identity;
@@ -49,12 +50,22 @@ pub(crate) fn browser_intent(
     guard_home: &str,
     launch: HookLaunch<'_>,
 ) -> Option<Value> {
-    let call = hook_browser_mcp_call(harness, &Value::Object(payload.clone()))?;
+    // The launch of a command-line driver is remembered under this Guard home.
+    let _guard_home = guard_command::browser_guard_origin::scope_call_guard_home(Some(guard_home));
+    let whole = Value::Object(payload.clone());
+    let call = hook_browser_mcp_call(harness, &whole)?;
     let categories = evaluate_tool_risk(&call.artifact, &call.arguments).ok()?;
     let Value::Object(arguments) = &call.arguments else {
         return None;
     };
     let mut intent = crate::mcp_proxy_projection::browser_intent(call.artifact, arguments)?;
+    let launched = launch_profile(harness, payload, launch);
+    if let (Some(command), Value::Object(fields)) = (cli_browser_call(&whole), &mut intent) {
+        fields.insert(
+            "mcp_server_identity_hash".to_owned(),
+            Value::String(command_identity_hash(harness, command.driver, launched)),
+        );
+    }
     with_hook_server_identity(&mut intent, harness);
     let hash = crate::browser_grant_scope::driver_identity_hash(Path::new(guard_home), &intent);
     let mut intent = crate::browser_grant_scope::scoped_intent(
@@ -66,7 +77,6 @@ pub(crate) fn browser_intent(
     );
     let mut categories = categories;
     if let Value::Object(fields) = &mut intent {
-        let launched = launch_profile(harness, payload, launch);
         if let Some(mode) = launched.filter(|mode| *mode != BrowserProfileModeV1::Unknown) {
             if let Ok(Value::String(mode)) = serde_json::to_value(mode) {
                 fields.insert("profile_mode".to_owned(), Value::String(mode));
@@ -88,6 +98,9 @@ pub(crate) fn browser_intent(
             Value::Array(categories.into_iter().map(Value::String).collect()),
         );
     }
+    crate::browser_own_gate::file_gate(Path::new(guard_home), harness, &mut intent);
+    let names = launch_env_names(harness, payload, launch);
+    crate::browser_own_gate::file_skips_prompt(&mut intent, names.iter().map(String::as_str));
     Some(intent)
 }
 
@@ -98,6 +111,24 @@ pub(crate) fn browser_intent(
 pub(crate) struct HookLaunch<'a> {
     pub(crate) workspace: Option<&'a str>,
     pub(crate) home_dir: Option<&'a str>,
+}
+
+/// The names of the variables the declared launch gives its server.
+fn launch_env_names(
+    harness: &str,
+    payload: &Map<String, Value>,
+    launch: HookLaunch<'_>,
+) -> Vec<String> {
+    crate::policy_enforcement::hook_launch_env_names(
+        &Value::Object(payload.clone()),
+        harness,
+        payload
+            .get("hook_event_name")
+            .and_then(Value::as_str)
+            .unwrap_or(DEFAULT_EVENT),
+        launch.workspace.filter(|cwd| !cwd.is_empty()),
+        launch.home_dir.filter(|home| !home.is_empty()),
+    )
 }
 
 /// The browser profile the declared launch's arguments name, as the relay reads them; `None`
@@ -123,7 +154,7 @@ fn launch_profile(
 
 /// The digest of the harness session a hook call runs in, which a `session-site` grant names.
 /// `None` when the payload names no session.
-fn session_ref_digest(harness: &str, payload: &Map<String, Value>) -> Option<String> {
+pub(crate) fn session_ref_digest(harness: &str, payload: &Map<String, Value>) -> Option<String> {
     let session = crate::mcp_tool_policy_provider::hook::session_id_of(harness, payload)?;
     let session = session.trim();
     if session.is_empty() {
@@ -164,6 +195,22 @@ fn with_hook_server_identity(intent: &mut Value, harness: &str) {
 pub(crate) fn hook_server_identity_hash(harness: &str, server: &str) -> String {
     let command = format!("{HOOK_SERVER_PREFIX}{harness}:{server}");
     build_mcp_server_identity("", &command, &[], "hook", None, &[]).identity_hash
+}
+
+/// The server identity a command-line driver's calls are filed under. It names the kind of
+/// browser as well as the tool: the tool starts both a fresh browser and the person's own, and an
+/// allow for a site in the first must not cover the second.
+fn command_identity_hash(
+    harness: &str,
+    driver: CliDriver,
+    launched: Option<BrowserProfileModeV1>,
+) -> String {
+    let browser = match launched {
+        Some(BrowserProfileModeV1::Isolated | BrowserProfileModeV1::Dedicated) => "started",
+        Some(BrowserProfileModeV1::Shared | BrowserProfileModeV1::RemoteDebugging) => "own",
+        Some(BrowserProfileModeV1::Unknown) | None => "unknown",
+    };
+    hook_server_identity_hash(harness, &format!("cli:{}:{browser}", driver.program()))
 }
 
 /// `filed` as the hook of `harness` files the same call: the hook identity of
@@ -217,6 +264,19 @@ pub(crate) fn as_hook_filed_from(
         Value::String(package.to_owned()),
     );
     as_hook_filed(&renamed, harness)
+}
+
+/// The intent a review's row files: [`browser_intent`] with a reference to the request the person
+/// last gave this session (BPN-T081).
+pub(crate) fn filed_intent(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: HookLaunch<'_>,
+) -> Option<Value> {
+    let mut intent = browser_intent(harness, payload, guard_home, launch)?;
+    crate::browser_user_request::file(Path::new(guard_home), harness, payload, &mut intent);
+    Some(intent)
 }
 
 /// The row's `risk_signals`: for a provider-caused review, the provider signals the hook's

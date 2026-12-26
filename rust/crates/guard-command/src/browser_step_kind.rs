@@ -56,9 +56,9 @@ const ELEMENT_NAME_KEYS: [&str; 3] = ["element", "selector", "label"];
 /// Longest element name Guard reads, in bytes. A longer one is cut at a character boundary.
 const ELEMENT_NAME_MAX_BYTES: usize = 512;
 /// Most fields of one fill Guard reads.
-const FIELDS_MAX: usize = 64;
+pub(crate) const FIELDS_MAX: usize = 64;
 /// Interactions that only point at an element and never take a step on it.
-const POINTING_OPERATIONS: [&str; 3] = ["hover", "focus", "scroll"];
+pub(crate) const POINTING_OPERATIONS: [&str; 3] = ["hover", "focus", "scroll"];
 
 /// Word sequences that name each kind, checked in this order: the first kind that matches wins.
 /// A security-setting phrase comes before the plain delete and sign-in words it contains.
@@ -155,7 +155,7 @@ const CONSENT_SEGMENTS: [&str; 4] = ["authorize", "consent", "device", "activate
 const CONSENT_QUERY_NAMES: [&str; 2] = ["user_code", "response_type"];
 
 /// Field names and kinds that hold payment details.
-const PAYMENT_FIELD_WORDS: &[&[&str]] = &[
+pub(crate) const PAYMENT_FIELD_WORDS: &[&[&str]] = &[
     &["card", "number"],
     &["cardnumber"],
     &["cc", "number"],
@@ -218,6 +218,39 @@ pub fn name_step_kind(name: &str) -> Option<BrowserStepKindV1> {
         .map(|(kind, _)| *kind)
 }
 
+/// Most words a task may put between two words of a phrase, as in "place an express order".
+const TASK_GAP_WORDS: usize = 3;
+
+/// Whether free text of any length, such as a task handed to another agent, names a high-stakes
+/// step or a payment field. A task is a sentence, so a phrase counts with a few words inside it.
+pub fn text_names_step(text: &str) -> bool {
+    let words = split_words(text);
+    let named = |phrases: &[&[&str]]| phrases.iter().any(|phrase| words_near(&words, phrase));
+    named(PAYMENT_FIELD_WORDS) || PHRASES.iter().any(|(_, phrases)| named(phrases))
+}
+
+/// Whether `phrase` appears in order in `words`, each word close behind the one before it.
+fn words_near(words: &[String], phrase: &[&str]) -> bool {
+    let Some((first, rest)) = phrase.split_first() else {
+        return false;
+    };
+    (0..words.len())
+        .filter(|at| words[*at] == *first)
+        .any(|at| {
+            let mut next = at + 1;
+            rest.iter().all(|part| {
+                let near = words.iter().skip(next).take(TASK_GAP_WORDS + 1);
+                match near.into_iter().position(|word| word == part) {
+                    Some(gap) => {
+                        next += gap + 1;
+                        true
+                    }
+                    None => false,
+                }
+            })
+        })
+}
+
 /// Whether a fill's field list names a payment field by its name or kind.
 fn fields_hold_payment(fields: Option<&Value>) -> bool {
     let Some(Value::Array(fields)) = fields else {
@@ -253,15 +286,19 @@ fn consent_address(url: &str) -> bool {
 
 /// Lowercase ASCII words, split on anything that is not a letter or digit, with camel case
 /// split too (`deleteButton` is `delete button`).
-fn words(text: &str) -> Vec<String> {
+pub(crate) fn words(text: &str) -> Vec<String> {
     let mut end = text.len().min(ELEMENT_NAME_MAX_BYTES);
     while !text.is_char_boundary(end) {
         end -= 1;
     }
+    split_words(&text[..end])
+}
+
+fn split_words(text: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut current = String::new();
     let mut previous_lower = false;
-    for character in text[..end].chars() {
+    for character in text.chars() {
         if character.is_ascii_alphanumeric() {
             if character.is_ascii_uppercase() && previous_lower && !current.is_empty() {
                 words.push(std::mem::take(&mut current));
@@ -282,7 +319,7 @@ fn words(text: &str) -> Vec<String> {
 }
 
 /// Whether any phrase appears as consecutive words.
-fn words_match(words: &[String], phrases: &[&[&str]]) -> bool {
+pub(crate) fn words_match(words: &[String], phrases: &[&[&str]]) -> bool {
     phrases.iter().any(|phrase| {
         words.windows(phrase.len()).any(|window| {
             window

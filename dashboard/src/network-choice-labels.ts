@@ -1,3 +1,7 @@
+export function isDeviceRef(ref?: string | null): ref is string {
+  return typeof ref === "string" && /^device:[a-f0-9]{64}$/.test(ref);
+}
+
 export function sectionCopy(tab: string, inNetwork: boolean) {
   if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
   if (tab === "agents") return ["Your agents", "Choose an app or manage the agents you’ve added."];
@@ -8,7 +12,7 @@ export function sectionCopy(tab: string, inNetwork: boolean) {
     return ["Work requests", detail];
   }
   if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
-  return ["Local audit", "Receipts contain decisions and digests without conversation content."];
+  return ["Decisions on this device", "History covers all your Clusters on this device. Use references to match decisions about the same agent or shared note. Message contents stay private."];
 }
 
 // Compare what a person sees, keeping the original names and routing IDs intact.

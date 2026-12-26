@@ -174,6 +174,17 @@ pub(super) fn header_paths(input: &str) -> Option<Vec<&str>> {
     Some(paths)
 }
 
+/// The files an Oh My Pi hashline edit names, in order, for a caller outside
+/// the evaluator such as the undo journal. Empty when a header is not plain.
+#[must_use]
+pub fn edit_file_paths(input: &str) -> Vec<String> {
+    header_paths(input)
+        .unwrap_or_default()
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
 fn header_path(line: &str) -> Option<(&str, bool)> {
     let body = line.strip_prefix('[')?.strip_suffix(']')?;
     // Oh My Pi trims the whole header body with JavaScript's `trim` before it

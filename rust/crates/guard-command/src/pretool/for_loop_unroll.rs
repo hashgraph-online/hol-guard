@@ -19,13 +19,16 @@ mod conditional;
 pub(super) mod counted;
 #[path = "for_loop_unroll_home.rs"]
 mod home;
+#[path = "for_loop_unroll_parameter.rs"]
+mod parameter;
 #[path = "for_loop_unroll_seq.rs"]
 mod seq;
 #[path = "for_loop_unroll_words.rs"]
 mod words;
 
+pub(super) use body::capture::kept_name;
 use body::{
-    body_items, rebinds, redirect_tail, references_are_quoted, references_stand_alone,
+    body_items_after, rebinds, redirect_tail, references_are_quoted, references_stand_alone,
     unquote_whole_references,
 };
 use words::{parent_mark, safe_value, spaced_value};
@@ -75,13 +78,14 @@ pub(super) fn unroll_at(command: &str, home_dir: Option<&str>) -> Option<String>
 
 /// Where a loop stands in the command it was read from.
 #[derive(Clone, Copy, PartialEq)]
-enum Place {
+enum Place<'k> {
     /// The loop is the whole command, with at most a filter or redirect after
     /// `done`.
     Alone,
     /// The loop starts one item of a longer command list. `gated` says the
     /// item follows `&&` or `||`, so the loop may not run at all.
-    InList { gated: bool },
+    /// `kept` names what the list kept a command's output in before the loop.
+    InList { gated: bool, kept: &'k [String] },
 }
 
 /// A loop that opens the text, written out, and the text after its `done`,
@@ -99,14 +103,15 @@ pub(super) fn unroll_in_list<'a>(
     command: &'a str,
     home_dir: Option<&str>,
     gated: bool,
+    kept: &[String],
 ) -> Option<(String, &'a str)> {
-    unrolled(command, home_dir, Place::InList { gated })
+    unrolled(command, home_dir, Place::InList { gated, kept })
 }
 
 fn unrolled<'a>(
     command: &'a str,
     home_dir: Option<&str>,
-    place: Place,
+    place: Place<'_>,
 ) -> Option<(String, &'a str)> {
     let home = home_dir.and_then(home::header_home);
     if command
@@ -128,18 +133,22 @@ fn unrolled<'a>(
     }
     let rest = rest.trim_start_matches([' ', '\t', '\n', ';']);
     let rest = keyword(rest, "do")?;
+    let kept = match place {
+        Place::Alone => &[],
+        Place::InList { kept, .. } => kept,
+    };
     // A body with `$((n+6))` is read once per word, with the value of that
     // pass written in, so each pass's items are the work that pass runs.
-    let (items, after, passes) = match arithmetic::evaluated_bodies(rest, name, &words)? {
+    let (items, after, passes) = match parameter::evaluated_bodies(rest, name, &words)? {
         None => {
-            let (items, _, after) = body_items(rest, name, &["done"])?;
+            let (items, _, after) = body_items_after(rest, name, &["done"], kept)?;
             (items, after, None)
         }
         Some(bodies) => {
             let mut passes = Vec::with_capacity(bodies.len());
             let mut after = None;
             for body in &bodies {
-                let (items, _, tail) = body_items(body, name, &["done"])?;
+                let (items, _, tail) = body_items_after(body, name, &["done"], kept)?;
                 // The text after `done` must be the loop's own, untouched.
                 let tail = rest
                     .strip_suffix(tail)
@@ -175,7 +184,7 @@ fn unrolled<'a>(
             };
             (piped, tail, "")
         }
-        Place::InList { gated } => {
+        Place::InList { gated, .. } => {
             let rest = after.trim_start_matches([' ', '\t']);
             let joined = rest.starts_with("&&") || rest.starts_with("||");
             if !(rest.is_empty()
@@ -187,8 +196,15 @@ fn unrolled<'a>(
             let last_negated = items
                 .last()
                 .is_some_and(|(text, _)| text.trim_start().starts_with('!'));
-            let changes_state =
-                !prefix.is_empty() || items.iter().any(|(text, _)| item_changes_state(text));
+            // Every evaluated pass, not just the first, may name its own
+            // command.
+            let changes_state = !prefix.is_empty()
+                || passes
+                    .iter()
+                    .flatten()
+                    .chain(std::iter::once(&items))
+                    .flatten()
+                    .any(|(text, _)| item_changes_state(text));
             if (joined && last_negated) || (gated && changes_state) {
                 return None;
             }

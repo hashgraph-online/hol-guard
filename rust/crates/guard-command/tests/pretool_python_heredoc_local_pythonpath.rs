@@ -42,6 +42,66 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
         "SEEN = open('/etc/passwd').read()\n",
     )
     .unwrap();
+    // A library whose text mentions code run from a string, as `re.compile`
+    // and `builtins` do in most real packages, and one that reaches out.
+    std::fs::create_dir_all(project.join("src/lib")).unwrap();
+    std::fs::write(
+        project.join("src/lib/__init__.py"),
+        "import builtins\nimport re\nWORD = re.compile(r'[a-z]+')\nOPEN = builtins.open\n",
+    )
+    .unwrap();
+    // A library whose operator and escape tables hold symbols that read as
+    // paths, one that opens a system file, one that reads the home directory
+    // and one that stops a process.
+    std::fs::create_dir_all(project.join("src/lexer")).unwrap();
+    std::fs::write(
+        project.join("src/lexer/__init__.py"),
+        concat!(
+            "\"\"\"Tokens of the template language.\"\"\"\n",
+            "OPERATORS = {'+': 'add', '/': 'div', '~': 'tilde'}\n",
+            "ESCAPES = {'\\\\\\\\': '\\\\', '\\\\\"': '\"'}\n",
+            "print(OPERATORS.__doc__)\n",
+        ),
+    )
+    .unwrap();
+    // A library whose documentation and patterns only look like paths.
+    std::fs::write(
+        project.join("src/template.py"),
+        concat!(
+            "import re\nESCAPED = re.compile(r'\\\\[nt]')\n",
+            "class Node:\n    def __init__(self, old):\n        self.__dict__.update(old)\n",
+            "def split(name):\n    \"\"\"Refuse '..' in a name, as ../x has.\"\"\"\n",
+            "    if '..' in name:\n        raise ValueError(name)\n    return name.split('.')\n",
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("src/manual.py"),
+        "\"\"\"Notes are in ../../notes.txt\"\"\"\ndef go():\n    return open(__doc__.split()[-1])\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("src/names.py"),
+        "def hosts():\n    return open('/etc/hosts').read()\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("src/homes.py"),
+        "import os\ndef notes():\n    return open(os.path.expanduser('~/notes')).read()\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("src/stopper.py"),
+        "import os\ndef stop(pid):\n    os.kill(pid, 15)\n",
+    )
+    .unwrap();
+    std::fs::write(project.join("src/watch.py"), "import psutil\n").unwrap();
+    // A library that loads a module by a name it is given, as registries do.
+    std::fs::write(
+        project.join("lazy.py"),
+        "from importlib import import_module\ndef load(name):\n    return import_module(name)\n",
+    )
+    .unwrap();
     std::fs::write(project.join("vendor.zip"), b"PK\x05\x06").unwrap();
     fixture::git(&root, &project, &["init", "--quiet", "-b", "main"]);
     let root = fixture::canonical_spelling(&root);
@@ -74,7 +134,10 @@ fn a_fed_program_behind_a_workspace_pythonpath_runs_in_the_workspace_sandbox() {
         "PYTHONPATH=.:src python3 -c \"import json; print(json.dumps(1))\"",
     ] {
         let (action, reason) = outcome(&root, command);
-        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        assert!(
+            fixture::contained_here(&action, &reason),
+            "{command}: {action} {reason}"
+        );
     }
 }
 
@@ -117,7 +180,10 @@ fn an_absolute_pythonpath_inside_the_workspace_runs_in_the_workspace_sandbox() {
         format!("PYTHONPATH={project}/src:. python3 <<'EOF'\nimport json\nprint(1)\nEOF"),
     ] {
         let (action, reason) = outcome(&root, &command);
-        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        assert!(
+            fixture::contained_here(&action, &reason),
+            "{command}: {action} {reason}"
+        );
     }
 }
 
@@ -165,7 +231,10 @@ fn a_pythonpath_that_keeps_the_inherited_value_runs_in_the_workspace_sandbox() {
         // Name the exported variables, so a PYTHONPATH in the environment
         // running the tests cannot change the verdict.
         let (action, reason) = outcome_with_exported(&root, &command, &["GIT_CONFIG_NOSYSTEM"]);
-        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        assert!(
+            fixture::contained_here(&action, &reason),
+            "{command}: {action} {reason}"
+        );
     }
 }
 
@@ -230,10 +299,9 @@ fn an_exported_inherited_pythonpath_gets_the_verdict_of_an_unset_one() {
         "PYTHONPATH=${PYTHONPATH}:src python3 -c 'import pkg; print(pkg.X)'",
     ] {
         let unset = outcome_with_exported(&root, command, &["GIT_CONFIG_NOSYSTEM"]);
-        assert_eq!(
-            (unset.0.as_str(), unset.1.as_str()),
-            CONTAINED,
-            "unset: {command}"
+        assert!(
+            fixture::contained_here(&unset.0, &unset.1),
+            "unset: {command}: {unset:?}"
         );
         let (action, reason) =
             outcome_with_exported(&root, command, &["GIT_CONFIG_NOSYSTEM", "PYTHONPATH"]);
@@ -276,6 +344,103 @@ fn a_relative_pythonpath_that_links_out_of_the_workspace_keeps_its_review() {
         "PYTHONPATH=broken python3 -c 'print(1)'",
     ] {
         let (action, reason) = outcome(&root, command);
+        assert_ne!(action, "sandbox-required", "{command}: {reason}");
+        assert_ne!(action, "allow", "{command}: {reason}");
+    }
+}
+
+/// `python -c 'import lib'` runs in the workspace sandbox when the library
+/// only mentions code run from a string; so does the fed spelling, alone and
+/// beside plain readers.
+#[test]
+fn a_fed_program_importing_a_library_that_mentions_dynamic_code_is_contained() {
+    let (root, _cleanup) = checkout("library");
+    for command in [
+        "PYTHONPATH=src python3 -c 'import lib; print(lib.WORD)'",
+        "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nprint(lib.WORD)\nEOF",
+        "PYTHONPATH=src python3 -O - <<'EOF'\nimport lib\nprint(lib.WORD)\nEOF",
+        "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nprint(lib.WORD)\nEOF\ngit diff --check",
+        "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF",
+        "test -f src/lib/__init__.py && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF",
+        "ls && python3 - <<'EOF'\nimport lazy\nprint(lazy.load)\nEOF",
+        "python3 - <<'EOF'\nimport lazy\nEOF\ngit status --short",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert!(
+            fixture::contained_here(&action, &reason),
+            "{command}: {action} {reason}"
+        );
+    }
+}
+
+/// What a library does still counts, and so does the program's own text.
+#[test]
+fn a_fed_program_that_reaches_the_host_keeps_its_review_beside_readers() {
+    let (root, _cleanup) = checkout("library-review");
+    for command in [
+        "PYTHONPATH=src python3 - <<'EOF'\nimport watch\nEOF",
+        "PYTHONPATH=src python3 - <<'EOF'\nimport watch\nEOF\ngit diff --check",
+        "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport probe\nEOF",
+        "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nexec(open('x.txt').read())\nEOF",
+        "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\ngit push",
+        // Readers on both sides of the program keep their review.
+        "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\ngit diff --check",
+        "ls && python3 - <<'EOF'\nimport importlib\nimportlib.import_module(input())\nEOF",
+        "python3 - <<'EOF'\nimport lazy\nEOF\nbash run.sh",
+        "ls src > src/lib/new.py && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF",
+        "PYTHONPATH=/opt/lib python3 - <<'EOF'\nimport lib\nEOF\nls src",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_ne!(action, "sandbox-required", "{command}: {reason}");
+        assert_ne!(action, "allow", "{command}: {reason}");
+    }
+}
+
+/// A symbol in a library's table that reads as a path (`'~': 'tilde'`), or a
+/// `'..'` its documentation mentions, held the fed program while its `python -c` spelling ran in the read-only sandbox, so a check of
+/// a lexer or a parser in the checkout stopped for review. The fed spelling
+/// now gets the verdict of the `-c` spelling.
+#[test]
+fn a_fed_program_importing_a_library_with_path_like_symbols_is_judged_as_python_c() {
+    let (root, _cleanup) = checkout("path-like-symbols");
+    for library in [
+        "import lexer\nprint(lexer.OPERATORS)",
+        "import template\nprint(template.split('a.b'))",
+    ] {
+        let body = format!("import sys\nsys.path.insert(0, 'src')\n{library}");
+        let inline = format!("python3 -c \"{body}\"");
+        let (action, reason) = outcome(&root, &inline);
+        assert_eq!(action, "sandbox-required", "{inline}: {reason}");
+        for command in [
+            format!("python3 - <<'EOF'\n{body}\nEOF"),
+            format!("python3 << 'EOF'\n{body}\nEOF"),
+        ] {
+            let judged = outcome(&root, &command);
+            assert_eq!(judged, (action.clone(), reason.clone()), "{command}");
+        }
+    }
+}
+
+/// A module that opens a system file, stops a process or uses a host module
+/// keeps the review, and so does a path the program's own text names.
+#[test]
+fn a_fed_program_whose_library_acts_past_the_workspace_keeps_its_review() {
+    let (root, _cleanup) = checkout("path-like-symbols-review");
+    for body in [
+        "import names\nprint(names.hosts())",
+        "import homes\nprint(homes.notes())",
+        "import manual\nprint(manual.go().read())",
+        "import probe",
+        "import stopper\nstopper.stop(4242)",
+        "import watch",
+        "import lexer\nprint(open('/etc/passwd').read())",
+        "import lexer, os\nprint(os.listdir('../..'))",
+        "import lexer, os\nos.kill(4242, 15)",
+        "import lexer\nexec(open('x.txt').read())",
+    ] {
+        let command =
+            format!("python3 - <<'EOF'\nimport sys\nsys.path.insert(0, 'src')\n{body}\nEOF");
+        let (action, reason) = outcome(&root, &command);
         assert_ne!(action, "sandbox-required", "{command}: {reason}");
         assert_ne!(action, "allow", "{command}: {reason}");
     }

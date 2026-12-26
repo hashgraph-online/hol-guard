@@ -6,7 +6,7 @@ use std::thread::{self, JoinHandle};
 
 use crate::policy_store::PolicySnapshotStore;
 
-use super::super::MAX_IDLE_POLL;
+use super::super::{IDLE_MULTIPLIER, MAX_IDLE_POLL};
 use super::POLL;
 
 pub(crate) struct EvidenceWorker {
@@ -32,7 +32,7 @@ pub(crate) fn start_native_consumer(
                 wait = if consumer.tick(&worker_store) {
                     POLL
                 } else {
-                    (wait * 2).min(MAX_IDLE_POLL)
+                    (wait * IDLE_MULTIPLIER).min(MAX_IDLE_POLL)
                 };
                 thread::park_timeout(wait);
             }

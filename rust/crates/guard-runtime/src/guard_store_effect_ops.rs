@@ -24,6 +24,7 @@ use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_effect_presence as presence;
 use crate::guard_store_effect_reviews as reviews;
 use crate::guard_store_mission_grants as grants;
+use crate::guard_store_org_rules as organization;
 use crate::hook_evidence_store_gate::{hold_storage_gate, StorageGateHold};
 use crate::policy_integrity_resolver::{resolve_integrity_state, PolicyIntegrityMaterial};
 
@@ -47,6 +48,10 @@ pub(crate) fn material(guard_home: &Path) -> Option<PolicyIntegrityMaterial> {
 pub(crate) struct StoreRelease {
     guard_home: PathBuf,
     unattended: bool,
+    /// The anchored keys and the time an organization rule is checked at, in
+    /// place of the machine's own keys and the clock.
+    #[cfg(test)]
+    pinned: Option<(Vec<guard_policy_bundle::keys::Key>, f64)>,
     /// The Allow once answers spent on releases not yet settled, by digest.
     spent: Mutex<HashMap<String, PendingSettlement>>,
 }
@@ -62,6 +67,8 @@ impl StoreRelease {
         Self {
             guard_home: guard_home.to_path_buf(),
             unattended: false,
+            #[cfg(test)]
+            pinned: None,
             spent: Mutex::default(),
         }
     }
@@ -70,6 +77,46 @@ impl StoreRelease {
     pub(crate) fn with_unattended(mut self, unattended: bool) -> Self {
         self.unattended = unattended;
         self
+    }
+
+    /// This releaser checking organization rules against `keys` at `now`.
+    #[cfg(test)]
+    pub(crate) fn pinned(mut self, keys: Vec<guard_policy_bundle::keys::Key>, now: f64) -> Self {
+        self.pinned = Some((keys, now));
+        self
+    }
+
+    fn released_by_rule(&self, connection: &Connection, effect: &HeldEffect) -> bool {
+        #[cfg(test)]
+        if let Some((keys, now)) = &self.pinned {
+            return self.rule_covers(connection, effect, keys, *now);
+        }
+        let Some(now) = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|elapsed| elapsed.as_secs_f64())
+        else {
+            return false;
+        };
+        self.rule_covers(connection, effect, &organization::anchored_keys(), now)
+    }
+
+    fn rule_covers(
+        &self,
+        connection: &Connection,
+        effect: &HeldEffect,
+        keys: &[guard_policy_bundle::keys::Key],
+        now: f64,
+    ) -> bool {
+        organization::released_by_rule(
+            connection,
+            &self.guard_home,
+            keys,
+            &effect.binding,
+            effect.tier,
+            now,
+        )
+        .is_some()
     }
 
     fn connect(&self) -> Option<(StorageGateHold, Connection)> {
@@ -111,10 +158,16 @@ impl EffectRelease for StoreRelease {
         }
         // A grant issued ahead of time releases a held crossing on its exact
         // class and target (GSB-T124). A denied effect never reaches here.
-        match grants::consume(&connection, &self.guard_home, &effect.binding) {
-            Some(_) => Release::Grant,
-            None => Release::Ask,
+        if grants::consume(&connection, &self.guard_home, &effect.binding).is_some() {
+            return Release::Grant;
         }
+        // On an unattended host only, an organization rule an administrator
+        // signed outside this host may name the class and target (GSR-T077).
+        // An attended host never consults one: a person answers there.
+        if self.unattended && self.released_by_rule(&connection, effect) {
+            return Release::Rule;
+        }
+        Release::Ask
     }
 
     fn ask(&self, effect: &HeldEffect) {

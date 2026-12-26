@@ -272,7 +272,7 @@ class AdapterSession:
         self.workspace.mkdir(mode=0o700)
         self.store = GuardStore(self.guard_home)
         self.daemon = GuardDaemonServer(self.store, host="127.0.0.1", port=0)
-        self._route_tracker = RequestRouteTracker(self.daemon._server.hook_worker)
+        self._route_tracker: RequestRouteTracker | None = None
         self.runtime = runtime
         self.readiness_ms = 0.0
         self._connection: HTTPConnection | None = None
@@ -289,7 +289,7 @@ class AdapterSession:
                 stats = self.daemon.hook_capacity()
                 counters = {
                     name: value
-                    for name in ("active", "active_limit", "queued", "queued_limit", "expired", "cancelled")
+                    for name in ("active", "limit", "queued", "queued_limit", "expired", "cancelled")
                     if type(value := stats.get(name)) is int and 0 <= value <= 2**31 - 1
                 }
                 print(
@@ -311,10 +311,13 @@ class AdapterSession:
         # and timing a second publication on slower runners.
         self.daemon._server.hook_worker.policy_snapshot_publisher.register_workspace(self.workspace)
         self.daemon.start()
-        self._connection = HTTPConnection("127.0.0.1", self.daemon.port, timeout=5)
-        self._owner_thread_id = threading.get_ident()
         started = time.perf_counter()
         deadline = time.monotonic() + (MAX_READINESS_P95_MS / 1_000.0)
+        # The running daemon reviews hooks with its own worker, not the one the
+        # harness hands out before start, so the tracker must wait for it.
+        self._route_tracker = RequestRouteTracker(self.daemon._server.hook_worker)
+        self._connection = HTTPConnection("127.0.0.1", self.daemon.port, timeout=5)
+        self._owner_thread_id = threading.get_ident()
         prepared = None
         while True:
             prepared = self.daemon._server.hook_worker.prepare_workspace_policy(
@@ -339,8 +342,11 @@ class AdapterSession:
         size_class: str,
         request_payload: Mapping[str, object] | None = None,
     ) -> Observation:
+        tracker = self._route_tracker
+        if tracker is None:
+            raise RuntimeError("native_installed_slo_failed: adapter session is not started")
         enclosing_started = time.perf_counter()
-        request, token = self._route_tracker.begin(request_payload or payload(event, size_class))
+        request, token = tracker.begin(request_payload or payload(event, size_class))
         started = time.perf_counter()
         try:
             response = _request(
@@ -353,7 +359,7 @@ class AdapterSession:
             )
             elapsed_ms = (time.perf_counter() - started) * 1_000.0
         finally:
-            route = self._route_tracker.finish(token)
+            route = tracker.finish(token)
         allowed = is_allowed(event, response)
         overloaded = _is_explicit_capacity_response(response)
         enclosing_ms = (time.perf_counter() - enclosing_started) * 1_000.0

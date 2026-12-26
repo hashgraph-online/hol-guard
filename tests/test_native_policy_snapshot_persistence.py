@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import pytest
@@ -221,9 +222,9 @@ def test_publisher_process_restart_reuses_cached_payload(
         second_publisher.close()
 
 
-@pytest.mark.parametrize("use_native_deadline", [False, True])
+@pytest.mark.parametrize("renewal_receipt", ["publish", "standalone", "unavailable"])
 def test_renewal_materializes_higher_generation_before_expiry(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, use_native_deadline: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, renewal_receipt: str
 ) -> None:
     guard_home = tmp_path / "guard-home"
     store = GuardStore(guard_home)
@@ -231,17 +232,24 @@ def test_renewal_materializes_higher_generation_before_expiry(
     monkeypatch.setattr(store, "_policy_integrity_secret_material", lambda *, create: (master, "master-id"))
     clock = _DeterministicClock()
     calls: list[bytes] = []
+    renewal_plans: list[tuple[object, int]] = []
     native_publish = publisher_api._publish_snapshot_v3
     due_at_ms = int(clock.wall * 1_000) + 25_000
 
     def publish(**kwargs: Any) -> tuple[dict[str, object], int]:
         receipt = kwargs.pop("renewal_receipt")
         result = native_publish(**kwargs)
-        if use_native_deadline:
+        if renewal_receipt == "publish":
             receipt(due_at_ms)
         return result
 
+    def plan(snapshot: dict[str, object], *, observed_at_ms: int, stop_event: Event) -> int | None:
+        assert not stop_event.is_set()
+        renewal_plans.append((snapshot["generation"], observed_at_ms))
+        return due_at_ms if renewal_receipt == "standalone" else None
+
     monkeypatch.setattr(publisher_api, "_publish_snapshot_v3", publish)
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_policy_snapshot_publication.plan_publication_renewal", plan)
 
     def client_request(**kwargs: object) -> bytes:
         payload = kwargs["payload"]
@@ -265,10 +273,13 @@ def test_renewal_materializes_higher_generation_before_expiry(
         assert due is not None
         assert due < clock.monotonic + 24 * 60 * 60
         expected_native_due = clock.monotonic + due_at_ms / 1_000 - clock.wall
-        if use_native_deadline:
-            assert due == pytest.approx(expected_native_due, abs=0.001, rel=0)
+        if renewal_receipt == "unavailable":
+            assert due == clock.monotonic + 1.0
         else:
-            assert abs(due - expected_native_due) > 1
+            assert due == pytest.approx(expected_native_due, abs=0.001, rel=0)
+        assert renewal_plans == (
+            [] if renewal_receipt == "publish" else [(first["generation"], int(clock.wall * 1_000))]
+        )
 
         clock.monotonic = due + 0.001
         clock.wall += 1.0

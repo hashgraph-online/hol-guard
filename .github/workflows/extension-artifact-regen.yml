@@ -27,6 +27,7 @@ on:
       - scripts/build_native_command_program.py
       - scripts/prepare_extension_contribution.py
       - scripts/export_extension_directory.py
+      - scripts/extension_directory_operations.py
       - scripts/render_command_extension_directory.py
       - scripts/extension_artifact_bundle.py
       - scripts/publish_extension_snapshot.py

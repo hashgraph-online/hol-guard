@@ -7,9 +7,13 @@ from unittest.mock import Mock
 
 import pytest
 
+from codex_plugin_scanner.guard.native_policy_publisher_transitions import publisher_transitions
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
+from codex_plugin_scanner.guard.native_policy_snapshot_workspace_readiness import _MonitoredReadiness
 from codex_plugin_scanner.guard.routes import hook_calls
 from codex_plugin_scanner.guard.store import GuardStore
+
+from .test_native_policy_workspace_pending_readiness import _covered
 
 
 def test_hook_readiness_returns_publisher_facts_to_the_native_edge(monkeypatch, tmp_path: Path) -> None:
@@ -44,6 +48,7 @@ def test_hook_readiness_runs_one_step_requested_by_the_native_edge(monkeypatch, 
         current_workspace_readiness_binding=Mock(return_value={"direct_lane_proof": proof}),
         last_error="native_policy_snapshot_resident_changed",
         resident_failure_streak=lambda: 2,
+        failing_ms=lambda: 90_000,
     )
     worker = SimpleNamespace(
         _publish_native_policy=True,
@@ -75,6 +80,10 @@ def test_hook_readiness_runs_one_step_requested_by_the_native_edge(monkeypatch, 
     assert result["direct_lane_proof"] == proof
     assert result["workspace_convergence"]["last_error"] == "native_policy_snapshot_resident_changed"
     assert result["workspace_convergence"]["resident_failure_streak"] == 2
+    # Beside the convergence facts: a daemon of a previous version refuses
+    # fields it does not know inside them.
+    assert result["policy_failing_ms"] == 90_000
+    assert "policy_failing_ms" not in result["workspace_convergence"]
     publisher.register_workspace.assert_called_once_with(workspace, deadline=100.3)
     publisher.start.assert_called_once_with()
     assert publisher.nudge_retry.call_count == (0 if action == "wait" else 1)
@@ -207,6 +216,8 @@ def test_versioned_hook_prepare_observes_the_home_and_records_only_the_final_ref
 
 
 def test_hook_prepare_reads_existing_workspace_coverage_in_grace(monkeypatch, tmp_path: Path) -> None:
+    # This fixture seeds an already deferred workspace without running registration.
+    assert publisher_transitions() is not None
     store = GuardStore(tmp_path / "guard-home")
     publisher = NativePolicySnapshotPublisher(store=store)
     worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
@@ -227,7 +238,8 @@ def test_hook_prepare_reads_existing_workspace_coverage_in_grace(monkeypatch, tm
         publisher._workspace_paths.update({settled, deferred, pending})
         publisher._pending_workspace_paths.update({deferred, pending})
         publisher._deferred_workspace_paths.add(deferred)
-        publisher._deferred_workspace_readiness[deferred] = frozenset({"acknowledged_snapshot"})
+        publisher._deferred_workspace_readiness[deferred] = _MonitoredReadiness(_covered(deferred))
+        publisher._input_fingerprint = publisher._current_input_fingerprint()
     args = {"remaining_seconds": 0, "workspace_preparation_version": 2, "workspace_convergence": {"action": "begin"}}
     cases = ((None, True), (settled, True), (deferred, True), (pending, False), (unknown, False))
     try:
@@ -370,6 +382,15 @@ def test_hook_review_refuses_unresolved_legacy_runtime_harness(monkeypatch, tmp_
     )
 
     assert result["fail_safe"]["reason_code"] == "daemon_worker_exception"
+    worker.review_http_payload.assert_not_called()
+
+
+def test_review_worker_failure_marker_requires_daemon_negotiation(monkeypatch) -> None:
+    worker = SimpleNamespace(review_http_payload=Mock())
+    monkeypatch.setattr(hook_calls, "_server", lambda *_args: SimpleNamespace(hook_worker=worker))
+    args = {"runtime_harness": False, "payload": {"accept_worker_failure": True}}
+    assert hook_calls.hook_review(Mock(), args)["fail_safe"]["reason_code"] == "daemon_worker_exception"
+    assert hook_calls.hook_review(Mock(), {**args, "accept_worker_failure": True}) == {"worker_failed": True}
     worker.review_http_payload.assert_not_called()
 
 

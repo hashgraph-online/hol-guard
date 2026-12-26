@@ -421,6 +421,7 @@ pub(crate) fn sweep_after_maintenance(guard_home: &Path) {
     let _ = native_runtime::prune_stale_runtime_dirs(guard_home, now);
     let _ = native_runtime::prune_stale_fingerprint_cache(guard_home, now);
     let _ = native_runtime::prune_stale_daemon_lifecycle(guard_home, now);
+    crate::browser_live::drop_expired_history(guard_home);
 }
 
 /// `st_mtime` as Python reads it: seconds since the epoch, negative before

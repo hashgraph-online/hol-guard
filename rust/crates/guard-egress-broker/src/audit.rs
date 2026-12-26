@@ -44,6 +44,12 @@ pub struct Event {
     /// call's connections with the files it changed through it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub journal: Option<String>,
+    /// Microseconds the broker spent on the request itself, from the moment
+    /// it held the request head to the moment it was ready to reach the
+    /// destination (GSR-T059). Time spent connecting to the destination and
+    /// carrying bytes is not included. A duration only: it names nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup_us: Option<u64>,
 }
 
 impl Event {
@@ -203,6 +209,7 @@ pub fn event(
         effect: None,
         phase: None,
         journal: None,
+        setup_us: None,
     }
 }
 

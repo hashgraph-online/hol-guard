@@ -79,6 +79,9 @@ pub struct ApprovalResolutionPlanBrowserIntentV1 {
     /// The high-stakes step kind the filed intent named (PRD B3), bound into the saved allow.
     #[serde(default)]
     pub step_kind: Option<String>,
+    /// The kind of secret the filed intent named (PRD B4), bound into the saved allow.
+    #[serde(default)]
+    pub secret_kind: Option<String>,
 }
 
 /// The stored approval request, narrowed to the fields the plan reads.

@@ -471,6 +471,40 @@ fn an_oversized_direct_lane_is_dropped_from_the_push() {
 }
 
 #[test]
+fn direct_lane_observations_bind_only_an_unambiguous_proof() {
+    let root = home("observed-lane");
+    let input = json!({"path": root.join("config.toml"), "stat": null});
+    let lane = json!({
+        "workspaces": [root, root, "relative", ""],
+        "inputs": [
+            input,
+            {"path": root.join("guard.db-wal"), "stat": null},
+            {"path": root.join("native-runtime/command-control-authority.v1.json"), "stat": null}
+        ]
+    });
+    let mut settings = settings(Some(lane));
+    settings["normalize_direct_lane"] = true.into();
+    let (answer, pushes) = run_with(&settings, &request(&root), |envelope| {
+        ack(envelope, "accepted", None)
+    });
+    assert!(answer["published"].is_object());
+    assert_eq!(
+        pushes[0]["request"]["direct_lane"],
+        json!({
+            "workspaces": [root],
+            "inputs": [input]
+        })
+    );
+
+    settings["direct_lane"]["inputs"] = json!([input, input]);
+    let (answer, pushes) = run_with(&settings, &request(&root), |envelope| {
+        ack(envelope, "accepted", None)
+    });
+    assert!(answer["published"].is_object());
+    assert!(pushes[0]["request"].get("direct_lane").is_none());
+}
+
+#[test]
 fn a_business_publication_provisions_the_key_after_materializing() {
     let root = home("business");
     let key_path = runtime_directory(&root).join(VERIFIER_KEY_FILE_NAME);
@@ -493,3 +527,6 @@ fn an_unknown_settings_schema_is_refused() {
     input.extend(serde_json::to_vec(&request(&root)).unwrap());
     assert_eq!(run(input.as_slice(), Vec::new()), Err(ERROR.to_owned()));
 }
+
+#[path = "policy_snapshot_publish_hook_observations_tests.rs"]
+mod hook_observations;

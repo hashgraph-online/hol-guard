@@ -8,7 +8,7 @@
 //! `hookSpecificOutput.additionalContext` to the model: Claude Code and Codex
 //! always, Pi and oh-my-pi when their Guard extension says it passes it on.
 use crate::context_assistance_engine::{project_context_on, quick_excerpts};
-use crate::context_assistance_prompt_files::{named, phrases, project_root};
+use crate::context_assistance_prompt_files::{named, phrases, project_root, worked_in};
 use crate::context_assistance_prompt_words::marked_terms;
 use crate::context_assistance_savings as savings;
 use crate::policy_store::PolicySnapshotStore;
@@ -41,11 +41,15 @@ mod lookup;
 mod map;
 #[path = "context_assistance_prompt_names.rs"]
 mod names;
+#[path = "context_assistance_prompt_new_files.rs"]
+mod new_files;
 #[path = "context_assistance_prompt_posttool.rs"]
 mod posttool;
 #[path = "context_assistance_prompt_pretool.rs"]
 mod pretool;
 pub(crate) use pretool::{handoff_event, uses_handoff as uses_pretool_handoff};
+#[path = "context_assistance_prompt_recap.rs"]
+mod recap;
 #[path = "context_assistance_prompt_response.rs"]
 mod response;
 use response::{add_context, allowed, context_len, kimi_message, open_slot, takes_context};
@@ -289,6 +293,7 @@ fn harness_response_inner(
         }
         let staged = handoff.then(pretool::staging_response);
         let slot = !handoff && envelope.recording_only && open_slot(&mut response);
+        let lost = recap::lost(&response, envelope, harness, store, started);
         let before = context_len(staged.as_ref().unwrap_or(&response));
         let session = prompt_session(envelope, harness, store);
         let seen_before = session.as_ref().map(seen::earlier).unwrap_or_default();
@@ -298,6 +303,7 @@ fn harness_response_inner(
             attach(target, envelope, harness, store, started, shown);
             fit_note(target, harness, before, (session_ref, &seen_before), shown);
             end_note(target, harness, before, session_ref);
+            new_files::name_new_files(target, envelope, harness, before);
         };
         if let Some(mut staged) = staged {
             let ((), spans) = seen::capture_for_delivery(|| run_pipeline(&mut staged, &mut shown));
@@ -324,6 +330,7 @@ fn harness_response_inner(
             return Some(response);
         }
         run_pipeline(&mut response, &mut shown);
+        recap::hand_back(&mut response, lost.as_ref(), harness, store);
         let added = context_len(&response).saturating_sub(before);
         savings::noted(
             store.guard_home(),
@@ -344,7 +351,6 @@ fn harness_response_inner(
     Some(response)
 }
 
-/// Whether the person turned CIGAR off for this app on the Protect screen.
 /// Adds CIGAR's pointers for a finished Claude Code or Codex tool call: where
 /// a searched name is defined, or where a failing test and the code it calls
 /// are. Both show a `PostToolUse` hook's `additionalContext` to the model.
@@ -508,7 +514,7 @@ fn attach(
         .flatten()
         .filter(|_| context_on());
     if let Some(changed) = &changed {
-        add_context(response, &changed.text);
+        changed.attach(response, shown);
     }
     let chores_by = Instant::now() + left() / 3;
     if chores::added(response, &root, prompt, &context_on, chores_by) && changed.is_none() {
@@ -531,7 +537,8 @@ fn attach(
         changes::used::add_tests(response, at, changed, &earlier, budget, context_on, shown);
         return;
     }
-    let searched = changes::grep::walk(home, &root, prompt, (&words, &quoted), budget, &context_on);
+    let at = (&*root, Path::new(cwd));
+    let searched = changes::grep::walk(home, at, prompt, (&words, &quoted), budget, &context_on);
     let found = searched.found(&words);
     let held = held_names(prompt, &words, &searched.spelled);
     if found.is_empty() {
@@ -541,8 +548,7 @@ fn attach(
     if wait < MIN_WAIT {
         return;
     }
-    let deadline = Instant::now() + wait;
-    let home = store.guard_home();
+    let (deadline, home) = (Instant::now() + wait, store.guard_home());
     // The map of where the request's code is comes first, from the matched
     // files CIGAR would accept, and a stub's old body. Project context is
     // checked again after the read and Git, so a stop meanwhile sends nothing.
@@ -587,6 +593,7 @@ fn attach(
         found: found.clone(),
         earlier: earlier.clone(),
         names: held.clone(),
+        folders: worked_in(prompt, &root, Path::new(cwd)),
     };
     let until = deadline + HOOK_MARGIN / 2;
     // CIGAR still starting, busy with another prompt, or still loading the

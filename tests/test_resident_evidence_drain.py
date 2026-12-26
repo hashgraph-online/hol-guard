@@ -103,6 +103,19 @@ def test_resident_drain_shutdown_uses_the_remaining_budget_for_another_batch(
     assert drain.records == 2
 
 
+def test_expiry_cannot_complete_an_unfinished_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [0.0]
+    monkeypatch.setattr(resident_evidence_drain, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    def client(**_kwargs):
+        clock[0] = 1.0
+        return _batch(record_count=1, more=True)
+
+    drain = ResidentEvidenceDrain(_host(tmp_path), transport=lambda: (tmp_path / "runtime", client))
+    assert not drain.stop(timeout_seconds=1.0)
+    assert drain.records == 1
+
+
 def test_resident_drain_does_not_record_page_contents_in_python(tmp_path: Path) -> None:
     received: list[object] = []
 
@@ -302,8 +315,8 @@ def test_older_drain_peer_still_uses_the_existing_writer_recovery(tmp_path: Path
 
 
 def test_page_decoder_is_independent_of_route_counters() -> None:
-    assert _decode_batch(_batch(record_count=0)) == (1, 0, False, False)
-    assert _decode_batch(_batch(record_count=0, counters={"by_harness": "bad"})) == (1, 0, False, False)
+    for output in (_batch(record_count=0), _batch(record_count=0, counters={"by_harness": "bad"})):
+        assert _decode_batch(output) == (1, 0, False, False, json.loads(output))
 
 
 def test_resident_drain_backs_off_while_idle_and_returns_to_base_after_records(tmp_path: Path) -> None:

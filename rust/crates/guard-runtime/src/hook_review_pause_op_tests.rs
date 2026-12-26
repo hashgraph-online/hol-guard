@@ -1,8 +1,15 @@
-use super::{evaluate, render_response, Request};
+use super::{cli, evaluate, render_response, Request};
 use crate::guard_store_native_review_consume_tests::{call, settle_home};
 use guard_command::hook_responses::Object;
 use rusqlite::Connection;
 use serde_json::{json, Value};
+
+#[test]
+fn packaged_delivery_matches_pause_precedence() {
+    let contract: Value =
+        serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
+    assert_eq!(contract["review_pause_delivery"], super::delivery_plan());
+}
 
 fn base_request() -> Request {
     Request {
@@ -18,12 +25,66 @@ fn base_request() -> Request {
         package_response: false,
         retry_peek: false,
         include_reuse_fallback: false,
+        pending_harness: None,
     }
 }
 
 fn action(request: Request) -> String {
     let value: Value = serde_json::from_slice(&evaluate(&request).unwrap()).unwrap();
     value["result"]["action"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn standalone_pending_plan_preserves_saved_and_custom_precedence() {
+    let mut actions = Vec::new();
+    for saved in [false, true] {
+        for custom in [false, true] {
+            let request = json!({
+                "schema": "guard-hook-review-pause-request.v1",
+                "request_id": "pending-retry",
+                "custom_blocked": false,
+                "policy_binding_valid": true,
+                "exact_command_blocked": false,
+                "saved_decision": saved,
+                "custom_response": custom,
+                "reuse": "pending",
+                "containment_receipt_only": false,
+                "package_response": false,
+                "retry_peek": true,
+            });
+            let output: Value =
+                serde_json::from_slice(&cli(request.to_string().as_bytes()).unwrap()).unwrap();
+            assert_eq!(output["result"]["request_id"], "pending-retry");
+            assert!(output["result"].get("response").is_none());
+            let mut rendered = request;
+            rendered["pending_harness"] = json!("pi");
+            let with_deny: Value =
+                serde_json::from_slice(&cli(rendered.to_string().as_bytes()).unwrap()).unwrap();
+            assert_eq!(with_deny["result"]["action"], output["result"]["action"]);
+            if saved || custom {
+                assert!(with_deny["result"].get("response").is_none());
+            } else {
+                assert_eq!(
+                    with_deny["result"]["response"],
+                    json!(
+                        guard_command::hook_responses::fail_closed::kept_for_retry("pi").unwrap()
+                    )
+                );
+            }
+            rendered["reuse"] = json!("allowed");
+            assert!(cli(rendered.to_string().as_bytes()).is_err());
+            actions.push(output["result"]["action"].clone());
+        }
+    }
+    assert_eq!(
+        json!(actions),
+        json!([
+            "reuse",
+            "custom_response",
+            "saved_decision",
+            "saved_decision"
+        ])
+    );
 }
 
 #[test]
@@ -93,6 +154,18 @@ fn a_store_peek_can_choose_the_pause_without_spending_or_taking_the_write_lock()
                 "response": null,
             })
         );
+        args["render_expired_retry"] = json!(true);
+        let rendered = effect(&args);
+        assert_eq!(rendered["status"], "ok", "{rendered}");
+        if block || saved {
+            assert_eq!(rendered["payload"], expired["payload"]);
+        } else {
+            let deny = &rendered["payload"]["response"];
+            assert_eq!(deny["policy_action"], "block");
+            assert_eq!(deny["reason_code"], "native_review_approval_kept_for_retry");
+            assert_eq!(effect(&args)["payload"], rendered["payload"]);
+        }
+        args.as_object_mut().unwrap().remove("render_expired_retry");
         args["terminal_selection"] = json!({"terminal_review": {}});
         let invalid = effect(&args);
         assert_eq!(invalid["status"], "error", "{invalid}");

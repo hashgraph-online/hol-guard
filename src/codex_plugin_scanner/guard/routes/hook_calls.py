@@ -68,13 +68,12 @@ def _payload(args: Mapping[str, Any]) -> dict[str, object]:
     return dict(payload) if isinstance(payload, dict) else {}
 
 
-def _review_fail_safe(reason_code: str) -> dict[str, object]:
-    return {
-        "fail_safe": {
-            "reason": "HOL Guard could not complete local hook review safely.",
-            "reason_code": reason_code,
-        }
-    }
+def _review_fail_safe(args: Mapping[str, Any]) -> dict[str, object]:
+    if args.get("accept_worker_failure") is True:
+        return {"worker_failed": True}
+    from ..hook_review.hook_fail_closed import LIBRARY_REFUSALS
+
+    return {"fail_safe": dict(LIBRARY_REFUSALS["review"]["fail_safe"])}
 
 
 def hook_warm(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
@@ -109,7 +108,7 @@ def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
         # empty success. A valid step may report observed ACKs within grace.
         proof_version = args.get("readiness_proof_version")
         supports_proof = type(proof_version) is int and proof_version == 1
-        return workspace_readiness_step(
+        observed = workspace_readiness_step(
             worker,
             workspace,
             step,
@@ -118,12 +117,24 @@ def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
             allow_late_ready=True,
             registration_probe=args.get("workspace_registration_probe"),
             registration=args.get("workspace_registration"),
-        ) or {"workspace_convergence": None}
+        )
+        return _with_failing_time(worker, observed) or {"workspace_convergence": None}
     prepared = worker.prepare_workspace_policy(workspace, deadline=deadline)
     return _hook_prepare_refusal(worker) if prepared is None else {}
 
 
+def _with_failing_time(worker: HookWorker, observed: dict[str, object]) -> dict[str, object]:
+    """Tell the daemon when the publisher's latest fault began, so it can tell
+    one lasting fault from short ones that recovered in between."""
+
+    read = getattr(getattr(worker, "policy_snapshot_publisher", None), "failing_ms", None)
+    failing_ms = read() if observed and callable(read) else None
+    return observed if type(failing_ms) is not int else {**observed, "policy_failing_ms": failing_ms}
+
+
 def _hook_prepare_refusal(worker: HookWorker) -> dict[str, object]:
+    from ..hook_review.hook_fail_closed import LIBRARY_REFUSALS
+
     worker.metrics.record_route("native_fail_safe")
     publisher = getattr(worker, "policy_snapshot_publisher", None)
     last_error = getattr(publisher, "last_error", None)
@@ -131,9 +142,7 @@ def _hook_prepare_refusal(worker: HookWorker) -> dict[str, object]:
     streak = read_streak() if callable(read_streak) else 0
     return {
         "fail_safe": {
-            "reason": "HOL Guard could not prepare the native policy safely. "
-            "This is usually temporary. Retry this action.",
-            "reason_code": "native_policy_not_ready",
+            **LIBRARY_REFUSALS["prepare"],
             "policy_failure": {
                 "last_error": last_error if isinstance(last_error, str) and len(last_error) <= 128 else None,
                 "resident_failure_streak": min(max(0, streak), 1_000_000) if type(streak) is int else 0,
@@ -156,14 +165,14 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     preparation_version = args.get("workspace_preparation_version")
     native_preparation = type(preparation_version) is int and preparation_version == 1
     deadline = time.monotonic() + WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS
+    caller_deadline = LIBRARY_CALL_DEADLINE.get()
+    if caller_deadline is not None:
+        deadline = min(deadline, caller_deadline)
     try:
         if type(preparation_version) is int and preparation_version == 2:
             from ..hook_review.hook_worker_readiness import workspace_readiness_step
 
-            caller_deadline = LIBRARY_CALL_DEADLINE.get()
-            if caller_deadline is not None:
-                deadline = min(deadline, caller_deadline)
-            return workspace_readiness_step(
+            observed = workspace_readiness_step(
                 server.hook_worker,
                 Path(workspace),
                 args.get("workspace_convergence"),
@@ -172,6 +181,7 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
                 registration_probe=args.get("workspace_registration_probe"),
                 registration=args.get("workspace_registration"),
             )
+            return _with_failing_time(server.hook_worker, observed)
         if native_preparation:
             return server.hook_worker.workspace_readiness_facts(
                 Path(workspace), deadline=deadline, include_proof=supports_proof
@@ -211,12 +221,12 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
             query, guard_home=Path(guard_home) if guard_home else store.guard_home, deadline=deadline
         )
         if projected_harness is None or "runtime_harness" not in projected_harness:
-            return _review_fail_safe("daemon_worker_exception")
+            return _review_fail_safe(args)
         runtime_harness = projected_harness["runtime_harness"]
     if runtime_harness is not None and (
         not isinstance(runtime_harness, str) or not runtime_harness or runtime_harness != runtime_harness.strip()
     ):
-        return _review_fail_safe("daemon_worker_exception")
+        return _review_fail_safe(args)
     default_harness = _text(args.get("harness")) or ""
     with sqlite_operation_deadline(deadline) if deadline is not None else nullcontext():
         try:
@@ -250,7 +260,7 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
                 return {"answer": unavailable}
             # The resident renderer is unavailable too. Keep the daemon's
             # existing fixed refusal as the last fail-closed response.
-            return _review_fail_safe("daemon_worker_exception")
+            return _review_fail_safe(args)
     return {"answer": answer if isinstance(answer, dict) else None}
 
 
@@ -451,14 +461,7 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
             fresh_review=reviewed_response,
             original_review_input=original_review_input,
         )
-    admission_handled = result.pop("review_admission_handled", False)
-    if (
-        admission_handled is not True
-        and result.get("completed") is True
-        and result.get("action") == "allow"
-        and reviewed_payload is not None
-        and reviewed_response is not None
-    ):
+    if reviewed_payload is not None and reviewed_response is not None:
         from ..native_hook_review_binding import admit_accepted_call
 
         admit_accepted_call(
@@ -467,7 +470,9 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
             payload=reviewed_payload,
             response=reviewed_response,
             relay_launch=relay_launch,
+            live_result=result,
         )
+    result.pop("review_admission_handled", None)
     return {"status": 200 if result.get("completed") is True else 409, "body": dict(result), "no_store": False}
 
 

@@ -9,6 +9,7 @@ fn request(root: &Path, query: &str) -> Request {
         found: vec!["src/cart.ts".into()],
         earlier: Vec::new(),
         names: Vec::new(),
+        folders: Vec::new(),
     }
 }
 
@@ -361,4 +362,18 @@ fn plain_words_point_at_documents_but_not_at_code() {
         &words(&["password", "count"])
     ));
     assert!(document("brand/Voice.MD") && document("data/rows.tsv") && !document("src/app.ts"));
+}
+
+/// Two sessions of one project can send the same words from two folders. The
+/// second must not be handed what was kept for the first one's folder.
+#[test]
+fn a_lookup_is_shared_only_by_prompts_that_work_in_the_same_folder() {
+    let root = Path::new("project");
+    let asks = |folder: &str| {
+        let mut request = request(root, "Work in src/ and fix the cart");
+        request.folders = vec![folder.to_owned()];
+        asked(&request)
+    };
+    assert_eq!(asks("web/src"), asks("web/src"));
+    assert_ne!(asks("web/src"), asks("api/src"));
 }

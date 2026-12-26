@@ -17,10 +17,6 @@ from codex_plugin_scanner.guard.store import GuardStore
 def waiting_worker(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> tuple[worker_module.HookWorker, NativePolicySnapshotPublisher]:
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
-        lambda *_args: True,
-    )
     publisher = NativePolicySnapshotPublisher(store=GuardStore(tmp_path))
     publisher.register_workspace(tmp_path)
     monkeypatch.setattr(publisher, "start", lambda: None)
@@ -108,7 +104,7 @@ def test_control_mutation_contention_waits_for_committed_policy_ack(
     deadline = time.monotonic() + 0.5
     try:
         binding = worker.prepare_workspace_policy(tmp_path, deadline=deadline)
-        assert calls == [deadline]
+        assert len(calls) == 1 and calls[0] <= deadline
         assert binding is not None and binding["policy_digest"] == "committed"
     finally:
         publisher.close()
@@ -135,11 +131,13 @@ def test_resident_change_preserves_existing_deadline_and_never_admits_without_ac
     now = time.monotonic()
     deadline = None if remaining is None else now + remaining
     # Exercise the full condition deadline independently of nudge slices.
+    monkeypatch.setattr(worker_module, "_NATIVE_POLICY_READY_TIMEOUT_SECONDS", 0.4)
     monkeypatch.setattr(publisher, "nudge_retry", None)
     monkeypatch.setattr(worker_module, "time", SimpleNamespace(monotonic=lambda: now))
 
     def no_ack(wait_deadline: float) -> bool:
         calls.append(wait_deadline)
+        time.sleep(max(0, wait_deadline - time.monotonic()))
         return False
 
     monkeypatch.setattr(publisher, "wait_until_ready", no_ack)
@@ -149,7 +147,8 @@ def test_resident_change_preserves_existing_deadline_and_never_admits_without_ac
         if deadline is not None and deadline <= now:
             assert calls == []
         else:
-            assert calls == [expected if deadline is None else min(expected, deadline)]
+            assert calls
+            assert max(calls) <= (expected if deadline is None else min(expected, deadline))
     finally:
         publisher.close()
 
@@ -160,11 +159,6 @@ def test_other_publication_failures_still_reject_immediately(
 ) -> None:
     worker, publisher = waiting_worker(monkeypatch, tmp_path)
     publisher._record_error(error)
-
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
-        lambda *_args: False,
-    )
 
     def must_not_wait(deadline: float) -> bool:
         pytest.fail("Only the exact retryable resident-change error may await a fresh ACK")

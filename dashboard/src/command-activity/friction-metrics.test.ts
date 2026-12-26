@@ -31,6 +31,11 @@ function report(overrides: Record<string, unknown> = {}): Record<string, unknown
         denials: { capturedRuns: 8, boxInducedFailures: 1, boxInducedFailureRate: 0.125 },
       },
       askFamilies: [{ family: "synthetic-family", asks: 3 }],
+      byRung: {
+        sandboxOff: { toolCalls: 900, asks: 3, asksPerThousandToolCalls: 3.3 },
+        sandboxOn: { toolCalls: 300, asks: 0, asksPerThousandToolCalls: 0 },
+        rungs: [{ rung: 0, toolCalls: 900, asks: 3, asksPerThousandToolCalls: 3.3 }],
+      },
     },
     ...overrides,
   };
@@ -43,6 +48,9 @@ assert(metrics.reissueRoundTrips === 4, "summary re-issues");
 assert(metrics.harnesses.length === 2, "excluded and malformed harness rows are dropped");
 assert(metrics.harnesses[0]?.harness === "harness-a", "first harness kept");
 assert(metrics.containedRuns.boxInducedFailureRate === 0.125, "box-induced rate");
+assert(metrics.byRung?.sandboxOff.asksPerThousandToolCalls === 3.3, "sandbox-off rate");
+assert(metrics.byRung?.sandboxOn.toolCalls === 300, "sandbox-on calls");
+assert(!("rungs" in (metrics.byRung ?? {})), "per-rung rows are not carried to the panel");
 assert(!("askFamilies" in metrics), "rule families are not carried to the panel");
 
 for (const bad of [
@@ -73,6 +81,7 @@ const nullRates = normalizeFrictionMetrics(
     },
   }),
 );
+assert(nullRates.byRung === null, "an older daemon without the split reads as none");
 assert(nullRates.asksPerThousandToolCalls === null, "no tool calls leaves the rate empty");
 assert(nullRates.reissueRoundTrips === 0, "an older daemon without re-issues reads as zero");
 assert(formatRunDuration(nullRates.containedRuns.p50Ms) === "–", "no runs, no duration");

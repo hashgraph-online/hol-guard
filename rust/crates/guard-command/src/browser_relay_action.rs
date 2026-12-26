@@ -51,6 +51,8 @@ pub struct RelayCommand<'a> {
     pub destination: Option<&'a str>,
     /// The tracked origin of a command that is not URL-bearing.
     pub site: Option<&'a str>,
+    /// The page load sends a form (`params.method` is not `GET`), so it acts on its destination.
+    pub sends_form: bool,
 }
 
 /// Session facts the relay passes in.
@@ -89,6 +91,9 @@ pub fn relay_action(command: &RelayCommand<'_>, context: &RelayContext<'_>) -> B
     let mut params = Map::new();
     if let (true, Some(url)) = (command.url_bearing, command.destination) {
         params.insert("url".to_owned(), Value::String(url.to_owned()));
+    }
+    if command.sends_form {
+        params.insert("method".to_owned(), Value::String("POST".to_owned()));
     }
     let mut arguments = Map::new();
     arguments.insert(
@@ -178,6 +183,7 @@ fn relay_driver() -> CompiledBrowserDriverV1 {
         tools,
         volatile_fields: Vec::new(),
         page_probe: None,
+        cloud_provider: None,
     }
 }
 

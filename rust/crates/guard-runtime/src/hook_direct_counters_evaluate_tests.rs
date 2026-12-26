@@ -56,6 +56,7 @@ fn a_request_the_daemon_sends_is_not_counted_as_a_harness_direct_answer() {
         emergency_safe_only: false,
         lifecycle_only: false,
         include_worker_route: true,
+        include_worker_continuation: false,
         via_daemon,
         payload: payload.clone(),
     };
@@ -99,6 +100,7 @@ fn a_contained_sinks_receipt_only_question_is_not_a_harness_direct_answer() {
             emergency_safe_only: false,
             lifecycle_only: false,
             include_worker_route: false,
+            include_worker_continuation: false,
             via_daemon: false,
             payload,
         }

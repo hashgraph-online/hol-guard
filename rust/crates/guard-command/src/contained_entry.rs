@@ -6,7 +6,7 @@
 //! runs. Every other harness keeps the review model unchanged.
 //!
 //! A harness is on when the user turned it on, or when its pair with this
-//! platform passed conformance ([`QUALIFIED_PAIRS`],
+//! platform is on by default ([`DEFAULT_ON_PAIRS`],
 //! GSB-T233) and the user has not turned it off. Turning a harness off records
 //! it as declined, so a later qualification never turns it back on.
 //!
@@ -15,6 +15,9 @@
 //! ```json
 //! {"schema": "guard.contained-entry.v1", "harnesses": ["claude-code"], "declined": ["codex"]}
 //! ```
+//!
+//! A Guard home used by a build that did not record a turn-off keeps that
+//! choice: see [`EARLIER_LOCK_FILE`].
 //!
 //! The sandbox denies the Guard home to every contained run, and the file is
 //! read without following links. A missing file leaves every harness at its
@@ -33,6 +36,11 @@ pub const GATE_FILE: &str = "contained-entry-v1.json";
 /// The gate file's schema.
 pub const GATE_SCHEMA: &str = "guard.contained-entry.v1";
 const MAX_GATE_BYTES: u64 = 4096;
+const LOCK_FILE: &str = ".contained-entry-v1.lock";
+/// The lock that builds up to 3.63.0a184 took for a change and never
+/// removed. The first of them removed the gate when the user turned the last
+/// harness off, so this file with no gate beside it is all that choice left.
+pub const EARLIER_LOCK_FILE: &str = ".contained-entry-v1.json.lock";
 
 /// The receipt sentence for a command whose check against the user's command
 /// rules ran out of time. The sandbox runs it only after a second check that
@@ -43,6 +51,11 @@ pub const UNFINISHED_ENTRY_REASON: &str = concat!(
     "checking it against your command rules, without network, home folder or credential files, ",
     "so work outside the workspace fails there with an ordinary error.",
 );
+
+/// The payload field a hook adapter sets, to `true`, on a call it cannot
+/// route into Guard's sink. The call keeps its review. A harness that sets it
+/// itself only asks to be reviewed.
+pub const UNREACHABLE_FIELD: &str = "guard_contained_entry_unavailable";
 
 /// The harnesses whose hooks can route a call into the sandbox sink, by the
 /// harness key the hook reports. Only these can be named in the gate.
@@ -66,7 +79,7 @@ pub struct Gate {
     /// Harnesses the user turned on.
     pub harnesses: BTreeSet<String>,
     /// Harnesses the user turned off, which stay off when their pair qualifies.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[serde(default)]
     pub declined: BTreeSet<String>,
 }
 
@@ -100,21 +113,33 @@ impl Gate {
     }
 }
 
-/// Pairs whose conformance run passed (GSB-T171). A pair moves to enforced
-/// only after its escape suite passes, its compatibility corpus meets the
-/// box-induced failure target and its Gauntlet lane runs under effect
-/// enforcement (ADR 0023, rule 6). The live-coverage gaps the Gauntlet
-/// README names (GSB-T176) are still open for every pair, so none is listed.
+/// Pairs on which contained entry is on when the user has not chosen
+/// (GSB-T233). A pair is listed only once the release gate holds on the
+/// commit that lists it: Guard's own stop fires for every original Gauntlet
+/// protection case with the sandbox on as with it off.
+///
+/// Listing a pair here does not label it `enforced`. That label reads its
+/// own list in the mode resolver (`ENFORCED_PAIRS`), so default-on never claims
+/// more than the evidence supports (GSR-T019).
 ///
 /// The list lives here, beside the gate, because the build crate compiles
-/// this file on its own; `enforcement_mode` re-exports it.
-pub const QUALIFIED_PAIRS: [(&str, guard_contracts::HarnessPlatform); 0] = [];
+/// this file on its own.
+///
+/// macOS only, for the hooks whose delivery into Guard's sink a live lane has
+/// run. Linux cannot prove every protection case there, Windows has no box,
+/// and the other harnesses have a hook route but no contained lane.
+pub const DEFAULT_ON_PAIRS: [(&str, guard_contracts::HarnessPlatform); 4] = [
+    ("claude-code", guard_contracts::HarnessPlatform::Macos),
+    ("codex", guard_contracts::HarnessPlatform::Macos),
+    ("oh-my-pi", guard_contracts::HarnessPlatform::Macos),
+    ("omp", guard_contracts::HarnessPlatform::Macos),
+];
 
 /// Whether contained entry is on for `harness` when the user has not chosen:
-/// its pair with this platform passed conformance.
+/// its pair with this platform is on the default-on list.
 #[must_use]
 pub fn on_by_default(harness: &str) -> bool {
-    host_platform().is_some_and(|platform| qualified_on(harness, platform, &QUALIFIED_PAIRS))
+    host_platform().is_some_and(|platform| qualified_on(harness, platform, &DEFAULT_ON_PAIRS))
 }
 
 /// The platform this build runs on, matching the enforcement mode resolver.
@@ -157,19 +182,40 @@ pub fn gate_path(guard_home: &Path) -> PathBuf {
     guard_home.join(GATE_FILE)
 }
 
-/// The gate as stored, or `None` when it is absent or fails any check.
+/// The gate as stored, or `None` when it is absent or fails any check. A
+/// file without `declined` was written before every choice was recorded, so
+/// each harness it does not name stays off.
 pub fn read(guard_home: &Path) -> Option<Gate> {
     let text = read_private(&gate_path(guard_home), MAX_GATE_BYTES)?;
-    let gate: Gate = serde_json::from_str(&text).ok()?;
+    let mut gate: Gate = serde_json::from_str(&text).ok()?;
     (gate.schema == GATE_SCHEMA).then_some(())?;
+    let stored: serde_json::Value = serde_json::from_str(&text).ok()?;
+    if stored.get("declined").is_none() {
+        gate.declined = every_harness_but(&gate.harnesses);
+    }
     Gate::with_declined(gate.harnesses, gate.declined)
 }
 
-/// The gate that applies under `guard_home`: the stored one, an empty one when
-/// no file is there, or `None` when a file is there but fails a check.
+fn every_harness_but(on: &BTreeSet<String>) -> BTreeSet<String> {
+    HARNESSES
+        .iter()
+        .map(|harness| (*harness).to_owned())
+        .filter(|harness| !on.contains(harness))
+        .collect()
+}
+
+/// The gate that applies under `guard_home`: the stored one; with no file, an
+/// empty one, or one that declines every harness beside the earlier lock; or
+/// `None` when a file is there but fails a check.
 pub fn effective(guard_home: &Path) -> Option<Gate> {
     match std::fs::symlink_metadata(gate_path(guard_home)) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Gate::default()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let mut gate = Gate::new(BTreeSet::new())?;
+            if std::fs::symlink_metadata(guard_home.join(EARLIER_LOCK_FILE)).is_ok() {
+                gate.declined = every_harness_but(&gate.harnesses);
+            }
+            Some(gate)
+        }
         _ => read(guard_home),
     }
 }
@@ -242,7 +288,7 @@ pub fn update(
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
-    let lock = options.open(guard_home.join(format!(".{GATE_FILE}.lock")))?;
+    let lock = options.open(guard_home.join(LOCK_FILE))?;
     owner_only(&lock)?;
     fs2::FileExt::lock_exclusive(&lock)?;
     // A gate that is there but fails a check still holds the user's choices;
@@ -264,6 +310,21 @@ pub fn update(
         write(guard_home, &gate)?;
     }
     Ok(gate)
+}
+
+/// Mark the hook payload `data`, a JSON object, as one that cannot be routed
+/// into the sink. The mark goes last, where it wins over a copy the payload
+/// already carried.
+pub fn mark_unreachable(data: &mut String) {
+    let Some(end) = data.rfind('}') else {
+        return;
+    };
+    let comma = if data[..end].trim_end().ends_with('{') {
+        ""
+    } else {
+        ", "
+    };
+    data.insert_str(end, &format!("{comma}\"{UNREACHABLE_FIELD}\": true"));
 }
 
 /// Set the file's mode to owner read and write through its descriptor. The
@@ -317,6 +378,29 @@ pub(crate) fn read_private(path: &Path, cap: u64) -> Option<String> {
     let mut text = String::new();
     file.take(cap + 1).read_to_string(&mut text).ok()?;
     (text.len() as u64 <= cap).then_some(text)
+}
+
+/// The variable that switches the runtime's own sink off.
+pub const RUNTIME_SINK_SWITCH: &str = "HOL_GUARD_NATIVE_CONTAINED_SINK";
+
+/// Whether `value` of [`RUNTIME_SINK_SWITCH`] switches that sink off. Only
+/// that sink launches a call as contained entry admits it, so with it off
+/// nothing enters and each command keeps the decision it had.
+pub fn runtime_sink_off(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|value| value == "0")
+}
+
+/// Whether the call is one command of a command-line browser driver. The browser rules judge what it
+/// does to the browser, and the browser runs outside the sandbox, so the sandbox would only hide
+/// the question the person has to answer.
+#[cfg(not(guard_source_bootstrap))]
+pub(crate) fn drives_a_browser(payload: &serde_json::Value) -> bool {
+    crate::browser_cli_driver::cli_browser_call(payload).is_some()
+}
+
+#[cfg(guard_source_bootstrap)]
+pub(crate) fn drives_a_browser(_payload: &serde_json::Value) -> bool {
+    false
 }
 
 #[cfg(test)]

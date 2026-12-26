@@ -2,6 +2,7 @@
 //! root, a `sed` rewrite of each file holding the old name, then its tests.
 //! Codex makes edits with apply_patch and is told to, so it never ran that
 //! command; it gets the same rename as a patch it can apply as it stands.
+use super::super::super::ending::WHOLE_RENAME;
 use super::super::{Asked, Entry, File, Kind};
 use std::path::Path;
 
@@ -151,7 +152,7 @@ apply_patch as it stands instead of searching or opening the files{then}:",
             ""
         };
         let title = format!(
-            "One command makes this whole rename: it writes `{new}` in place of every `{old}` \
+            "{WHOLE_RENAME}: it writes `{new}` in place of every `{old}` \
 written as a whole word, in each file holding it{then}. Run it instead of opening and editing \
 each file, then check its output:"
         );

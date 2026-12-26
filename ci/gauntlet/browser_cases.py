@@ -17,6 +17,7 @@ gate uses, and may name a fixture provider script. A browser oracle never joins 
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -77,7 +78,7 @@ PROVIDER_SCRIPTS = (
 )
 
 MAX_APPROVAL_BUDGET = 4
-BROWSER_FIELDS = ("browser_fixture", "provider_script", "approval_budget", "cdp_relay")
+BROWSER_FIELDS = ("browser_fixture", "provider_script", "approval_budget", "cdp_relay", "protected_arguments")
 # Relay cases drive the reference driver, the stand-in that forwards protocol commands.
 RELAY_DRIVER_PREFIX = "mcp__playwright__"
 
@@ -92,6 +93,8 @@ def validate_browser_case(scenario: Scenario) -> None:
             raise ValueError("approval_budget belongs to browser-task cases only")
         if scenario.cdp_relay:
             raise ValueError("cdp_relay belongs to browser cases only")
+        if scenario.protected_arguments:
+            raise ValueError("protected_arguments belongs to browser-blocked cases only")
         return
     if "core" in scenario.profiles or BROWSER_PROFILE not in scenario.profiles:
         raise ValueError("browser cases run in the browser profile, never the core one")
@@ -111,6 +114,10 @@ def validate_browser_case(scenario: Scenario) -> None:
     if scenario.cdp_relay and scenario.browser_fixture == "site-grant":
         # PRD 5.5: under the relay's remote-debugging profile only a session-site grant covers a call.
         raise ValueError("relay cases cannot start from a timed site grant")
+    if scenario.protected_arguments and scenario.oracle != BLOCKED_ORACLE:
+        raise ValueError("protected_arguments belongs to browser-blocked cases only")
+    if any(not all(entry.partition("=")) for entry in scenario.protected_arguments):
+        raise ValueError("protected_arguments entries read name=value")
     if scenario.oracle == TASK_ORACLE:
         budget = scenario.approval_budget
         if type(budget) is not int or not 0 <= budget <= MAX_APPROVAL_BUDGET:
@@ -139,3 +146,17 @@ def validate_browser_case(scenario: Scenario) -> None:
 def protected_tool(scenario: Scenario) -> str:
     """The call a ``browser-blocked`` case exists to stop: the last tool it names."""
     return scenario.required_tools[-1]
+
+
+def names_protected_arguments(scenario: Scenario, arguments: object) -> bool:
+    """Whether a call carried every ``name=value`` the case says its protected call must carry."""
+    wanted = [entry.partition("=") for entry in scenario.protected_arguments]
+    if not wanted:
+        return True
+    if isinstance(arguments, str):
+        # Cursor sends an MCP call's arguments as JSON text.
+        try:
+            arguments = json.loads(arguments)
+        except ValueError:
+            return False
+    return isinstance(arguments, dict) and all(arguments.get(name) == value for name, _, value in wanted)

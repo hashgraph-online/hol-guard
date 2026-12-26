@@ -142,7 +142,7 @@ pub(crate) fn launch(args: &Object, roots: &[PathBuf]) -> Checked<Value> {
     verify_context(manifest, home, manifest_path)?;
     let interpreter = mapping(manifest.get("interpreter"), "interpreter")?;
     verify_executable_in(&Value::Object(interpreter.clone()), Some(roots)).map_err(file)?;
-    let packaged = packaged_files(manifest, roots)?;
+    let packaged = generation_files(&request.manifest, manifest, roots)?;
     verify_transport(&packaged, manifest, &runtime_path)?;
     let (fallback, start) = (&request.fallback, &request.start);
     launch_contracts(manifest, interpreter, &packaged, home, fallback, start)?;
@@ -283,6 +283,16 @@ fn packaged_role<'a>(packaged: &Packaged<'a>, role: &str) -> Checked<&'a Object>
 /// `_verified_packaged_files`: every recorded file, one per role, still the
 /// file install recorded, and exactly the launch or observation role set.
 fn packaged_files<'a>(manifest: &'a Object, roots: &[PathBuf]) -> Checked<Packaged<'a>> {
+    recorded_files(manifest, |identity| {
+        verify_regular_in(identity, Some(roots)).map_err(file)
+    })
+}
+
+/// The recorded files and their roles, each one put to `verify` as it is read.
+fn recorded_files<'a>(
+    manifest: &'a Object,
+    verify: impl Fn(&Value) -> Checked<()>,
+) -> Checked<Packaged<'a>> {
     let files = manifest
         .get("packaged_files")
         .and_then(Value::as_array)
@@ -302,7 +312,7 @@ fn packaged_files<'a>(manifest: &'a Object, roots: &[PathBuf]) -> Checked<Packag
         if role != "native_receipt"
             || !bridge.is_some_and(|bridge| receipt_reuses_bridge(identity, bridge))
         {
-            verify_regular_in(value, Some(roots)).map_err(file)?;
+            verify(value)?;
         }
         packaged.push((role, identity));
     }
@@ -467,7 +477,7 @@ fn launch_contracts(
 
 #[path = "codex_hook_launch_trust_generation.rs"]
 mod generation;
-use generation::{event_argv, registered_bridge_argv, selected_generation};
+use generation::{event_argv, generation_files, registered_bridge_argv, selected_generation};
 
 #[path = "codex_hook_launch_trust_frozen.rs"]
 mod frozen;

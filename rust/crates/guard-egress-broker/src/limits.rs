@@ -58,7 +58,8 @@ impl Read for Deadline<'_> {
         }
         self.stream.set_read_timeout(Some(left.min(self.idle)))?;
         let mut stream = self.stream;
-        stream.read(buffer)
+        // Waiting for the box to send is the client's time, not the broker's.
+        crate::request_clock::waiting(|| stream.read(buffer))
     }
 }
 

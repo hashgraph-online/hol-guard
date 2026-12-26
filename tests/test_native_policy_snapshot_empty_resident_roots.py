@@ -9,9 +9,12 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import native_policy_snapshot_harness_postures as posture
+from codex_plugin_scanner.guard.codex_hook_launch_runtime import BoundedHookProcessResult
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.store import GuardStore
+
+from .native_resident_confirmation_support import resident_confirmed
 
 
 @pytest.fixture
@@ -34,9 +37,14 @@ def generation(publisher, value: int = 7) -> Path:
 
 def confirm(publisher, before, acknowledged: int = 7):
     observed = publisher._current_resident_fingerprint()
-    return observed, publisher._confirm_resident_fingerprint(
-        before, observed, acknowledged, publisher._resident_directory_fingerprint()
+    accepted = resident_confirmed(
+        publisher.guard_home,
+        before=before,
+        observed=observed,
+        resident_generation=acknowledged,
+        directory=publisher._resident_directory_fingerprint(),
     )
+    return observed, observed if accepted else None
 
 
 def test_first_generation_after_contained_stop_is_accepted_in_one_publication(publisher):
@@ -57,12 +65,12 @@ def test_native_posture_commit_passes_resident_observations(publisher, monkeypat
         "resident_generation": 7,
     }
 
-    def native(_path: Path, args: tuple[str, ...], *, input_text: str, **_kwargs: object) -> str:
+    def native(_path: Path, args: tuple[str, ...], *, input_text: str, **_kwargs: object) -> BoundedHookProcessResult:
         assert args == ("policy-snapshot-commit-postures", "--stdin")
         assert json.loads(input_text)["resident_confirmation"] == json.loads(json.dumps(observations))
-        return '{"resident_changed":true}'
+        return BoundedHookProcessResult(0, '{"resident_changed":true}', False, False)
 
-    monkeypatch.setattr(posture, "_run_native_process", native)
+    monkeypatch.setattr(posture, "_run_native_process_result", native)
     with pytest.raises(NativePolicySnapshotError, match=r"^native_policy_snapshot_resident_changed$"):
         posture.commit_native_harness_postures(
             publisher.guard_home / "runtime",
@@ -103,7 +111,9 @@ def test_empty_root_case_still_rechecks_generation_after_ack(publisher):
     observed = publisher._current_resident_fingerprint()
     directory = publisher._resident_directory_fingerprint()
     path.write_text('{"changed-after-ack":true}', encoding="utf-8")
-    assert publisher._confirm_resident_fingerprint(before, observed, 7, directory) is None
+    assert not resident_confirmed(
+        publisher.guard_home, before=before, observed=observed, resident_generation=7, directory=directory
+    )
 
 
 def test_empty_root_case_still_rechecks_runtime_directory_after_ack(publisher):
@@ -117,7 +127,9 @@ def test_empty_root_case_still_rechecks_runtime_directory_after_ack(publisher):
     assert directory is not None
     os.utime(state, ns=(metadata.st_atime_ns, directory[0] + 1_000_000_000))
     assert publisher._resident_directory_fingerprint() != directory
-    assert publisher._confirm_resident_fingerprint(before, observed, 7, directory) is None
+    assert not resident_confirmed(
+        publisher.guard_home, before=before, observed=observed, resident_generation=7, directory=directory
+    )
 
 
 def test_empty_root_case_cannot_change_scope(publisher):

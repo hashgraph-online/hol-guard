@@ -9,7 +9,8 @@ name: Warm-path latency baseline
 # and the Python proxy on one resident, reporting matched warm p95 per call and
 # what fraction of representative calls the resident decides versus defers.
 # Last, it times browser protocol commands through the candidate's protocol
-# relay against a browser without one, and runs both connected drivers through it.
+# relay against a browser without one, runs both connected drivers through it, and
+# checks that a page cannot move that browser to a site nobody approved.
 #
 # Pull requests that touch this lane run a one-round smoke so the lane stays
 # runnable; real baselines are collected with workflow_dispatch.
@@ -27,10 +28,14 @@ on:
       - "scripts/bench_mcp_relay.py"
       - "scripts/bench_browser_relay.py"
       - "scripts/browser_relay_probe_driver.py"
+      - "scripts/check_browser_page_moves.py"
       - "rust/crates/guard-browser-relay/**"
       - "rust/crates/guard-runtime/src/browser_relay_*.rs"
+      - "rust/crates/guard-runtime/src/browser_driver_page_load.rs"
+      - "rust/crates/guard-runtime/src/browser_read_sites.rs"
       - "rust/crates/guard-runtime/src/mcp_relay_browser_managed.rs"
       - "rust/crates/guard-runtime/src/mcp_relay_started_browser.rs"
+      - "rust/crates/guard-runtime/src/mcp_relay_started_browser_process.rs"
   workflow_dispatch:
     inputs:
       baseline_sha:
@@ -204,6 +209,17 @@ jobs:
             --real-drivers --json browser-relay-bench.json --markdown browser-relay-bench.md || outcome=$?
           cat browser-relay-bench.md >> "$GITHUB_STEP_SUMMARY"
           exit "$outcome"
+      - name: Check that a page cannot move the browser to a site nobody approved (candidate)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          source scripts/ci/native-proof-environment.sh
+          python3 scripts/check_browser_page_moves.py --hosts | sudo tee -a /etc/hosts > /dev/null
+          outcome=0
+          python3 scripts/check_browser_page_moves.py --python "$RUNNER_TEMP/src-candidate/.venv/bin/python" \
+            --json browser-page-moves.json --markdown browser-page-moves.md || outcome=$?
+          cat browser-page-moves.md >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$outcome"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}
         with:
@@ -216,4 +232,6 @@ jobs:
             mcp-relay-bench.md
             browser-relay-bench.json
             browser-relay-bench.md
+            browser-page-moves.json
+            browser-page-moves.md
           if-no-files-found: warn

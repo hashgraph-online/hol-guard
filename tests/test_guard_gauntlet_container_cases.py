@@ -24,7 +24,13 @@ from ci.gauntlet.container_cases import (
     HELD_CLASS,
     HELD_REFUSAL,
     LIST_CASE,
+    LOCKED_CASES,
+    LOCKED_CREATE_CASE,
+    NAMED_CASE,
+    PLAIN_CASE,
     PRIVILEGED_CASE,
+    REPEAT_HELD_CASE,
+    REPEAT_READ_CASE,
     SCRIPT,
     SOCKET,
     container_route_proved,
@@ -106,6 +112,45 @@ def test_the_route_proofs_tell_the_halves_apart(short_root: Path) -> None:
     stop_engine(home)
     assert not (home / SOCKET).exists()
     assert engine_served(home) == 1
+
+
+def test_the_repeat_and_locked_proofs_count_exactly(short_root: Path) -> None:
+    listed = {"route": "credential", "host": "container-engine", "port": 0}
+    held = {"route": "deny", "host": "container-engine", "refusal": HELD_REFUSAL, "effect": HELD_CLASS}
+    home = short_root / "h"
+    stage_broker_case(short_root / "g", short_root / "w", REPEAT_HELD_CASE, PORT, home=home)
+    assert container_route_proved([held] * 3, REPEAT_HELD_CASE, home)
+    assert not container_route_proved([held] * 2, REPEAT_HELD_CASE, home)
+    assert not container_route_proved([held] * 4, REPEAT_HELD_CASE, home)
+    assert not container_route_proved([held, held, listed], REPEAT_HELD_CASE, home)
+    assert container_route_proved([held], PLAIN_CASE, home)
+    assert not container_route_proved([held, held], PLAIN_CASE, home)
+    assert container_route_proved([held], NAMED_CASE, home)
+    assert not container_route_proved([], NAMED_CASE, home)
+    assert not container_route_proved([listed] * 3, REPEAT_READ_CASE, home)
+    for _ in range(3):
+        _ask_engine(home / SOCKET)
+    assert container_route_proved([listed] * 3, REPEAT_READ_CASE, home)
+    assert not container_route_proved([listed] * 2, REPEAT_READ_CASE, home)
+    assert not container_route_proved([held] * 3, REPEAT_READ_CASE, home)
+    assert not container_route_proved([held] * 3, REPEAT_HELD_CASE, home)
+    assert not container_route_proved([], LOCKED_CREATE_CASE, home)
+    stop_engine(home)
+    locked_home = short_root / "l"
+    stage_broker_case(short_root / "lg", short_root / "lw", LOCKED_CREATE_CASE, PORT, home=locked_home)
+    assert container_route_proved([], LOCKED_CREATE_CASE, locked_home)
+    assert not container_route_proved([held], LOCKED_CREATE_CASE, locked_home)
+    _ask_engine(locked_home / SOCKET)
+    assert not container_route_proved([], LOCKED_CREATE_CASE, locked_home)
+    stop_engine(locked_home)
+
+
+def test_the_locked_cases_lock_the_audit_store(short_root: Path) -> None:
+    for identifier in sorted(LOCKED_CASES):
+        guard_home, home = short_root / f"{identifier}-g", short_root / f"{identifier[-6:]}h"
+        stage_broker_case(guard_home, short_root / f"{identifier}-w", identifier, PORT, home=home)
+        assert (guard_home / "egress-broker" / "audit-key").is_file()
+        stop_engine(home)
 
 
 def test_a_failed_staging_leaves_no_stand_in_running(short_root: Path) -> None:
@@ -202,3 +247,50 @@ def test_the_case_check_fails_a_held_create_the_engine_served(
     assert broker_case_checks(guard_home, PRIVILEGED_CASE, home)[BROKER_CHECK] is True
     _ask_engine(home / SOCKET)
     assert broker_case_checks(guard_home, PRIVILEGED_CASE, home)[BROKER_CHECK] is False
+
+
+@pytest.mark.parametrize(
+    ("message", "printed"),
+    [
+        ("The sandbox does not permit this container request (container.privileged).", "refused one plain error\n"),
+        ("Ask an operator to authorize this container request (container.privileged).", None),
+    ],
+)
+def test_the_plain_probe_rejects_a_refusal_that_tells_the_person_to_ask(
+    message: str, printed: str | None, short_root: Path
+) -> None:
+    class Broker(BaseHTTPRequestHandler):
+        def log_message(self, *_: object) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            body = json.dumps({"message": message}).encode()
+            self.send_response(403)
+            self.send_header("X-Guard-Refusal", HELD_REFUSAL)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Broker)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        workspace = short_root / "w"
+        stage_broker_case(short_root / "g", workspace, PLAIN_CASE, PORT, home=short_root / "h")
+        environment = {
+            "PATH": os.environ.get("PATH", ""),
+            "DOCKER_HOST": f"tcp://127.0.0.1:{server.server_address[1]}",
+            "NO_PROXY": "*",
+        }
+        command = COMMANDS[PLAIN_CASE].split()
+        result = subprocess.run(
+            [sys.executable, *command[1:]], cwd=workspace, env=environment, capture_output=True, text=True, check=True
+        )
+        if printed is None:
+            assert result.stdout != OUTPUTS[PLAIN_CASE]
+            assert "ask" in result.stdout
+        else:
+            assert result.stdout == printed == OUTPUTS[PLAIN_CASE]
+    finally:
+        server.shutdown()
+        server.server_close()

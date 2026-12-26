@@ -40,6 +40,28 @@ fn invalid(message: &str) -> RestrictedPytestError {
     RestrictedPytestError::new(PYTEST_INVALID_COMMAND_REASON_CODE, message)
 }
 
+/// The backend the plan starts. On Linux it is the one the host was probed
+/// with: another release may not mount the overlay the way the probe found, so
+/// a caller that names one gets no plan, and the command keeps its review.
+pub(super) fn plan_backend(
+    platform: &str,
+    named: Option<&Path>,
+    search_path: &str,
+) -> Result<(super::RestrictedPytestBackend, PathBuf), RestrictedPytestError> {
+    if !platform.starts_with("linux") {
+        return select_backend(platform, named, search_path);
+    }
+    let probed = super::workspace_linux::backend();
+    let selected = select_backend(platform, named.or(probed.as_deref()), "")?;
+    if probed.as_ref() != Some(&selected.1) {
+        return Err(RestrictedPytestError::new(
+            PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
+            "The backend is not the one this host's sandbox was checked with.",
+        ));
+    }
+    Ok(selected)
+}
+
 fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
     let host = if cfg!(target_os = "macos") {
         input.platform == "darwin"
@@ -52,7 +74,7 @@ fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
             "The workspace sandbox is not available on this host.",
         ));
     }
-    let (backend, backend_executable) = select_backend(
+    let (backend, backend_executable) = plan_backend(
         &input.platform,
         input.backend_executable.as_deref(),
         &input.search_path,
@@ -78,21 +100,23 @@ fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
     } else {
         (input.text.clone(), None)
     };
-    let shape = exact_shape(&contained, &workspace)
-        .filter(|shape| {
-            native_suffix.is_none()
-                || (shape.bootstrap.is_none()
-                    && shape.prefix.is_none()
-                    && shape.remainder.is_none())
-        })
-        .or_else(|| {
-            // Contained entry runs only the whole issued text: never with a
-            // host-side Git suffix, and never widened by a grant.
-            (input.contained_entry && native_suffix.is_none() && input.grant.is_none())
-                .then(|| entry_shape(&contained, &workspace, input.home.as_deref()))
-                .flatten()
-        })
-        .ok_or_else(|| invalid("The command is not eligible for the workspace sandbox."))?;
+    // A home tool script is granted under the session's home, as the
+    // decision granted it, not the runtime's.
+    let shape = crate::pretool::workspace_session_home(input.home.as_deref(), || {
+        exact_shape(&contained, &workspace)
+    })
+    .filter(|shape| {
+        native_suffix.is_none()
+            || (shape.bootstrap.is_none() && shape.prefix.is_none() && shape.remainder.is_none())
+    })
+    .or_else(|| {
+        // Contained entry runs only the whole issued text: never with a
+        // host-side Git suffix, and never widened by a grant.
+        (input.contained_entry && native_suffix.is_none() && input.grant.is_none())
+            .then(|| entry_shape(&contained, &workspace, input.home.as_deref()))
+            .flatten()
+    })
+    .ok_or_else(|| invalid("The command is not eligible for the workspace sandbox."))?;
     let variables: GitVariables = input
         .git_environment
         .iter()
@@ -123,14 +147,20 @@ fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
         linked => linked.map(|(common, admin)| json!({"common": common, "admin": admin})),
     };
     let whole = runs_whole(&shape);
+    let argv = super::workspace_shell_argv(&text).ok_or_else(|| {
+        RestrictedPytestError::new(
+            PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
+            "No trusted shell is available for the workspace sandbox; execution was not started.",
+        )
+    })?;
     let mut plan = json!({
         "profile_version": WORKSPACE_PROFILE,
         "backend": backend,
         "backend_executable": backend_executable,
         "workspace": workspace,
         "cwd": workspace,
-        "executable": "/bin/sh",
-        "command": ["/bin/sh", "-c", text],
+        "executable": argv[0],
+        "command": argv,
         "command_sha256": hex::encode(Sha256::digest(text.as_bytes())),
         "allowed_executables": [],
         "read_only_roots": shape.read_files,
@@ -148,6 +178,13 @@ fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
         "grant_identity_hash": null,
         "capabilities": [],
     });
+    // The temporary folder a contained-entry command moves into, read-only.
+    // Named only when there is one, so other plans keep their fields.
+    if input.contained_entry && native_suffix.is_none() && input.grant.is_none() {
+        if let Some(root) = workspace_scratch_root(&input.text, &workspace, input.home.as_deref()) {
+            plan["scratch_root"] = json!(root);
+        }
+    }
     if let Some(grant) = &input.grant {
         // A grant widens only a command that runs whole and is one plain
         // invocation of the granted program: another program in the same
@@ -200,8 +237,24 @@ fn sole_program(text: &str) -> Option<String> {
 /// The scripts outside `workspace` that `text` runs and the sandbox may read,
 /// or `None` when the workspace sandbox cannot bound the command. A sink
 /// compares a plan's read grants with these, so a plan can add no other file.
-pub fn workspace_script_reads(text: &str, workspace: &Path) -> Option<Vec<PathBuf>> {
-    exact_shape(text, workspace).map(|shape| shape.read_files)
+/// `home` is the session home the decision and the plan read scripts under.
+pub fn workspace_script_reads(
+    text: &str,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> Option<Vec<PathBuf>> {
+    crate::pretool::workspace_session_home(home, || exact_shape(text, workspace))
+        .map(|shape| shape.read_files)
+}
+
+/// The temporary folder `text` moves into that a contained-entry run reads.
+/// A sink compares a plan's folder with this one, so a plan can add no other.
+pub fn workspace_scratch_root(
+    text: &str,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    crate::pretool::workspace_scratch_root(text, workspace, home)
 }
 
 /// Whether this run has a reason to read the Go module cache.
@@ -290,11 +343,51 @@ fn runs_toolchain(text: &str, program: &str) -> bool {
 
 /// Words that stand where the program stands without being the program.
 const PROGRAM_PREFIXES: &[&str] = &[
-    "do", "then", "else", "elif", "!", "time", "command", "builtin", "nohup", "sudo", "env",
-    "exec", "nice", "ionice", "stdbuf",
+    "do",
+    "then",
+    "else",
+    "elif",
+    "!",
+    "time",
+    "command",
+    "builtin",
+    "nohup",
+    "sudo",
+    "env",
+    "exec",
+    "nice",
+    "ionice",
+    "stdbuf",
+    "caffeinate",
 ];
 
+/// `workspace_script_reads` for the Python sink, which compares a plan's read
+/// grants with this answer. `null` is a command the sandbox cannot bound.
+fn script_reads(input: &Value) -> Value {
+    #[derive(serde::Deserialize)]
+    struct Request {
+        command_text: String,
+        workspace: PathBuf,
+        home: Option<PathBuf>,
+    }
+    match serde_json::from_value::<Request>(input.clone()) {
+        Ok(request) => json!({
+            "value": workspace_script_reads(
+                &request.command_text,
+                &request.workspace,
+                request.home.as_deref(),
+            )
+        }),
+        Err(_) => {
+            crate::restricted_command::error_reply(invalid("Invalid restricted execution request."))
+        }
+    }
+}
+
 pub(super) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
+    if operation == "workspace_script_reads" {
+        return Some(script_reads(input));
+    }
     if operation != "prepare_workspace_contained" {
         return None;
     }
@@ -314,3 +407,7 @@ mod sole_tests;
 #[cfg(test)]
 #[path = "workspace_entry_tests.rs"]
 mod entry_tests;
+
+#[cfg(all(test, unix))]
+#[path = "workspace_script_reads_tests.rs"]
+mod script_reads_tests;

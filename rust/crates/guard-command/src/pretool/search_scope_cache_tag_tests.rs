@@ -74,6 +74,22 @@ impl Fixture {
     }
 
     fn glob(&self, harness: &str, pattern: &str, path: &Path) -> String {
+        self.glob_from(&self.workspace, harness, pattern, path)
+    }
+
+    fn glob_from(&self, cwd: &Path, harness: &str, pattern: &str, path: &Path) -> String {
+        self.decide_from(cwd, harness, pattern, path, None)
+            .minimum_action
+    }
+
+    fn decide_from(
+        &self,
+        cwd: &Path,
+        harness: &str,
+        pattern: &str,
+        path: &Path,
+        deadline: Option<std::time::Instant>,
+    ) -> guard_contracts::PreToolResultV1 {
         let env = GuardExecutionEnvironmentV1 {
             home: Some(self.home.to_string_lossy().into_owned()),
             path: UNIX_PATH.to_owned(),
@@ -89,18 +105,17 @@ impl Fixture {
                 "hook_event_name": "PreToolUse",
                 "tool_name": "Glob",
                 "tool_input": {"pattern": pattern, "path": path.to_string_lossy()},
-                "cwd": self.workspace.to_string_lossy(),
+                "cwd": cwd.to_string_lossy(),
             }),
             Some(&controls),
-            None,
+            deadline,
             crate::pretool::PathContext {
                 home_dir: self.home.to_str(),
-                cwd: self.workspace.to_str(),
+                cwd: cwd.to_str(),
                 ..Default::default()
             },
             Some(&env),
         )
-        .minimum_action
     }
 }
 
@@ -117,7 +132,7 @@ fn spec_tag() -> Vec<u8> {
 }
 
 fn tagged(directory: &Path) -> bool {
-    tagged_cache_directory(directory, directory.parent().unwrap(), None)
+    tagged_cache_directory(directory, directory.parent().unwrap(), None, None)
 }
 
 #[test]
@@ -282,3 +297,137 @@ fn a_tag_past_the_bounded_listing_still_marks_the_cache() {
     fs::write(target.join("CACHEDIR.TAG"), spec_tag()).unwrap();
     assert!(tagged(&target));
 }
+
+/// npm, pnpm and Yarn tag nothing, so a project's installed dependencies
+/// held the walk past its budget and a `Glob` of the project's own sources
+/// went to review. A `node_modules` folder beside a `package.json` is passed
+/// over like a tagged cache.
+#[test]
+fn a_glob_over_an_installed_project_passes_over_its_dependencies() {
+    let fixture = Fixture::new("installed");
+    fs::write(fixture.service.join("package.json"), "{}\n").unwrap();
+    let modules = fixture.build_directory("node_modules", None);
+    assert!(tagged(&modules));
+    for harness in ["claude-code", "qoder"] {
+        for pattern in ["**/README.md", "**/*.rs", "src/*.rs", "**/*readme*"] {
+            assert_eq!(
+                fixture.glob(harness, pattern, &fixture.service),
+                "allow",
+                "{harness} {pattern}"
+            );
+        }
+    }
+}
+
+/// Only the folder a package manager fills counts: the exact name, a real
+/// folder, and a regular `package.json` beside it.
+#[test]
+fn only_a_node_modules_folder_beside_a_package_manifest_is_passed_over() {
+    let fixture = Fixture::new("dependencies");
+    let modules = fixture.service.join("node_modules");
+    fs::create_dir_all(&modules).unwrap();
+    assert!(!tagged(&modules));
+    fs::create_dir_all(fixture.service.join("package.json")).unwrap();
+    assert!(!tagged(&modules));
+    fs::remove_dir_all(fixture.service.join("package.json")).unwrap();
+    fs::write(fixture.root.join("package.json"), "{}\n").unwrap();
+    symlink(
+        fixture.root.join("package.json"),
+        fixture.service.join("package.json"),
+    )
+    .unwrap();
+    assert!(!tagged(&modules));
+    fs::remove_file(fixture.service.join("package.json")).unwrap();
+    fs::write(fixture.service.join("package.json"), "{}\n").unwrap();
+    assert!(tagged(&modules));
+    let renamed = fixture.service.join("Node_Modules");
+    fs::create_dir_all(&renamed).unwrap();
+    assert!(!tagged(&renamed));
+}
+
+/// Without a manifest beside it, or with a link below it that leaves the
+/// project for a folder, the dependency folder is walked like any other and
+/// the listing keeps its review.
+#[test]
+fn dependencies_without_a_manifest_or_with_a_link_out_are_walked() {
+    let fixture = Fixture::new("unproven");
+    let modules = fixture.build_directory("node_modules", None);
+    for harness in ["claude-code", "qoder"] {
+        assert_ne!(
+            fixture.glob(harness, "**/README.md", &fixture.service),
+            "allow",
+            "{harness} no manifest"
+        );
+    }
+    fs::write(fixture.service.join("package.json"), "{}\n").unwrap();
+    let keys = fixture.home.join(".ssh");
+    fs::create_dir_all(&keys).unwrap();
+    fs::write(keys.join("id_ed25519"), "not a key\n").unwrap();
+    symlink(&keys, modules.join("debug").join("keys")).unwrap();
+    assert!(!tagged(&modules));
+    for harness in ["claude-code", "qoder"] {
+        assert_ne!(
+            fixture.glob(harness, "**/README.md", &fixture.service),
+            "allow",
+            "{harness} link out"
+        );
+    }
+}
+
+/// The link scan reads the walk's clock, so a dependency folder it cannot
+/// finish before the walk's stop time is walked like any other folder
+/// instead of holding the hook past its deadline.
+#[test]
+fn the_scan_stops_at_the_walks_deadline() {
+    let fixture = Fixture::new("deadline");
+    fs::write(fixture.service.join("package.json"), "{}\n").unwrap();
+    let modules = fixture.build_directory("node_modules", None);
+    let parent = modules.parent().unwrap();
+    assert!(tagged_cache_directory(&modules, parent, None, None));
+    let expired = Some(std::time::Instant::now());
+    assert!(!tagged_cache_directory(&modules, parent, None, expired));
+}
+
+#[test]
+fn implicit_dependency_cache_defers_sensitive_links_to_the_glob_walk() {
+    let fixture = Fixture::new("dependency-link-screen");
+    fs::write(fixture.service.join("package.json"), "{}\n").unwrap();
+    let modules = fixture.service.join("node_modules");
+    fs::create_dir_all(&modules).unwrap();
+    let inert_target = fixture.service.join("kubeconfig.synthetic");
+    fs::write(&inert_target, "synthetic fixture\n").unwrap();
+    symlink(
+        fixture.service.join("README.md"),
+        modules.join("kubeconfig.link"),
+    )
+    .unwrap();
+    symlink(&inert_target, modules.join("selected-note.txt")).unwrap();
+    assert!(super::super::search_scope_walk::sensitive_scope_file(
+        &modules.join("kubeconfig.link"),
+        fixture.home.to_str(),
+    ));
+    assert!(super::super::search_scope_walk::sensitive_scope_file(
+        &inert_target,
+        fixture.home.to_str(),
+    ));
+    assert!(!tagged(&modules));
+    for harness in ["claude-code", "qoder"] {
+        for pattern in ["**/kubeconfig.link", "**/selected-note.txt"] {
+            assert_ne!(
+                fixture.glob(harness, pattern, &fixture.service),
+                "allow",
+                "{harness} {pattern}"
+            );
+        }
+        assert_eq!(
+            fixture.glob(harness, "**/README.md", &fixture.service),
+            "allow",
+            "{harness} unselected"
+        );
+    }
+    fs::write(modules.join("CACHEDIR.TAG"), spec_tag()).unwrap();
+    assert!(tagged(&modules));
+}
+
+#[path = "search_scope_cache_tag_borrowed_tests.rs"]
+mod borrowed;

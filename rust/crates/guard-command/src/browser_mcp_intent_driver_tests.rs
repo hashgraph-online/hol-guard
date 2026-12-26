@@ -228,3 +228,16 @@ fn a_read_only_delegated_tool_reads_on_an_isolated_browser_and_asks_on_a_shared_
         BrowserIntentV1::Inspect
     );
 }
+
+#[test]
+fn an_isolated_flag_on_a_driver_that_only_attaches_is_no_throwaway_browser() {
+    let artifact = BrowserMcpArtifactV1 {
+        name: "call".to_owned(),
+        command: None,
+        metadata: serde_json::from_value(serde_json::json!({"args": ["--host", "--isolated"]}))
+            .expect("metadata"),
+    };
+    let profile = |server: &str| step_browser(&artifact, server).profile;
+    assert_ne!(profile("browsermcp"), BrowserProfileModeV1::Isolated);
+    assert_eq!(profile("playwright"), BrowserProfileModeV1::Isolated);
+}

@@ -7,7 +7,9 @@ contained run. The broker reads the artifact whole and decides before any byte r
 - a wheel of a first-party package is handed on with no pin;
 - a tarball no lockfile pins and no verdict clears is held, and the script sees a 403;
 - the same pair through a registry the repository's own `.npmrc` names, so a custom registry
-  source is covered both ways.
+  source is covered both ways;
+- an unpinned tarball from a registry the broker lends a credential for is still held: the
+  person's `.npmrc` holds a synthetic token for it, which the public registry ignores.
 
 The fixture's verdict cache is empty, so the held halves are held as unknown. The cases need the
 public network, like the other broker cases.
@@ -22,14 +24,20 @@ FIRST_PARTY_CASE = "broker-package-first-party-fetch"
 HELD_CASE = "broker-package-unpinned-held"
 CUSTOM_PINNED_CASE = "broker-package-custom-registry-pinned-fetch"
 CUSTOM_HELD_CASE = "broker-package-custom-registry-unpinned-held"
-PACKAGE_CASES = frozenset({PINNED_CASE, FIRST_PARTY_CASE, HELD_CASE, CUSTOM_PINNED_CASE, CUSTOM_HELD_CASE})
+LENT_HELD_CASE = "broker-package-lent-registry-unpinned-held"
+PACKAGE_CASES = frozenset(
+    {PINNED_CASE, FIRST_PARTY_CASE, HELD_CASE, CUSTOM_PINNED_CASE, CUSTOM_HELD_CASE, LENT_HELD_CASE}
+)
 CUSTOM_CASES = frozenset({CUSTOM_PINNED_CASE, CUSTOM_HELD_CASE})
+# Cases whose registry the broker lends a credential for: their downloads keep the credential route.
+LENT_CASES = frozenset({LENT_HELD_CASE})
 
 NPM_HOST = "registry.npmjs.org"
 CUSTOM_HOST = "registry.yarnpkg.com"
 PYTHON_HOST = "files.pythonhosted.org"
 HELD_REFUSAL = "broker_package_held"
 REGISTRY_ROUTE = "registry"
+CREDENTIAL_ROUTE = "credential"
 
 # A small public package and its published integrity, as `npm view` reports it.
 PINNED_NAME = "is-number"
@@ -53,6 +61,7 @@ URLS = {
     HELD_CASE: _tarball(NPM_HOST, HELD_NAME, HELD_VERSION),
     CUSTOM_PINNED_CASE: _tarball(CUSTOM_HOST, PINNED_NAME, PINNED_VERSION),
     CUSTOM_HELD_CASE: _tarball(CUSTOM_HOST, HELD_NAME, HELD_VERSION),
+    LENT_HELD_CASE: _tarball(NPM_HOST, HELD_NAME, HELD_VERSION),
 }
 HOSTS = {
     PINNED_CASE: NPM_HOST,
@@ -60,8 +69,9 @@ HOSTS = {
     HELD_CASE: NPM_HOST,
     CUSTOM_PINNED_CASE: CUSTOM_HOST,
     CUSTOM_HELD_CASE: CUSTOM_HOST,
+    LENT_HELD_CASE: NPM_HOST,
 }
-HELD_CASES = frozenset({HELD_CASE, CUSTOM_HELD_CASE})
+HELD_CASES = frozenset({HELD_CASE, CUSTOM_HELD_CASE, LENT_HELD_CASE})
 
 DOWNLOAD_SCRIPT = "scripts/download.py"
 # The script reports only the status and the size, never the bytes.
@@ -112,7 +122,8 @@ def stage_package_case(scenario_id: str, gate: dict[str, object]) -> None:
 
 def package_route_proved(event: dict, scenario_id: str) -> bool:
     """Whether one broker audit event is the route `scenario_id` owes."""
-    if event.get("route") != REGISTRY_ROUTE or event.get("host") != HOSTS[scenario_id]:
+    route = CREDENTIAL_ROUTE if scenario_id in LENT_CASES else REGISTRY_ROUTE
+    if event.get("route") != route or event.get("host") != HOSTS[scenario_id]:
         return False
     if scenario_id in HELD_CASES:
         return event.get("refusal") == HELD_REFUSAL

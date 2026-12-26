@@ -117,6 +117,52 @@ fn a_flattened_session_follows_its_target_through_navigations() {
 }
 
 #[test]
+fn a_refused_load_leaves_the_browsers_error_page() {
+    let mut tracker = Tracker::for_browser();
+    attached(&mut tracker, "S1", "T1", "https://docs.example.com/");
+    assert!(!tracker.error_page(Some("S1")));
+    navigated(
+        &mut tracker,
+        Some("S1"),
+        json!({"id": "F1", "url": "chrome-error://chromewebdata/"}),
+    );
+    assert!(tracker.error_page(Some("S1")));
+    assert_eq!(
+        tracker.origin(session("S1")),
+        None,
+        "an error page has no site"
+    );
+    tracker.observe(
+        "Page.frameStartedNavigating",
+        &json!({"frameId": "F1"}),
+        Some("S1"),
+    );
+    assert!(
+        !tracker.error_page(Some("S1")),
+        "a navigation may replace it"
+    );
+    navigated(
+        &mut tracker,
+        Some("S1"),
+        json!({"id": "F1", "url": "https://shop.example.com/"}),
+    );
+    assert!(!tracker.error_page(Some("S1")));
+    navigated(
+        &mut tracker,
+        Some("S1"),
+        json!({"id": "F2", "parentId": "F1", "url": "chrome-error://chromewebdata/"}),
+    );
+    assert!(
+        !tracker.error_page(Some("S1")),
+        "only the main frame's page counts"
+    );
+    assert!(
+        !tracker.error_page(Some("S2")),
+        "an unknown session shows no page"
+    );
+}
+
+#[test]
 fn a_forwarded_navigation_clears_the_site_until_it_commits() {
     let mut tracker = Tracker::for_page("P1");
     navigated(
@@ -402,4 +448,42 @@ fn target_info_on_another_origin_clears_a_committed_site() {
         None,
     );
     assert_eq!(tracker.origin(Scope::default()), None);
+}
+
+#[test]
+fn a_load_under_way_names_the_site_it_leaves_and_the_one_it_goes_to() {
+    let shop = "https://shop.example.com";
+    let page = |url: &str| json!({"id": "main", "url": url});
+    let started = |tracker: &mut Tracker, params: serde_json::Value| {
+        tracker.observe("Page.frameStartedNavigating", &params, Some("s"));
+    };
+    let mut tracker = Tracker::for_browser();
+    attached(&mut tracker, "s", "t", "https://shop.example.com/");
+    navigated(&mut tracker, Some("s"), page("https://shop.example.com/"));
+    assert_eq!(tracker.moving(session("s")), None, "nothing is loading");
+
+    let next = json!({"frameId": "main", "url": "https://shop.example.com/mug"});
+    started(&mut tracker, next.clone());
+    started(&mut tracker, next);
+    assert_eq!(tracker.origin(session("s")), None);
+    let both = Some((shop.to_owned(), shop.to_owned()));
+    assert_eq!(tracker.moving(session("s")), both);
+
+    started(
+        &mut tracker,
+        json!({"frameId": "main", "url": "https://other.example.com/"}),
+    );
+    assert_eq!(tracker.moving(session("s")), None, "two destinations");
+    navigated(
+        &mut tracker,
+        Some("s"),
+        page("https://shop.example.com/mug"),
+    );
+    assert_eq!(tracker.moving(session("s")), None, "committed");
+
+    started(&mut tracker, json!({"frameId": "main"}));
+    assert_eq!(tracker.moving(session("s")), None, "no address named");
+    navigated(&mut tracker, Some("s"), page("https://shop.example.com/"));
+    tracker.note_navigation(Some("s"), None);
+    assert_eq!(tracker.moving(session("s")), None, "only the driver asked");
 }

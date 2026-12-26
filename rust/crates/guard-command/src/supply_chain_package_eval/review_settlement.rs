@@ -13,7 +13,8 @@ use super::*;
 /// Transport-only key the settlement rides under in an evaluation reply. It
 /// is not part of the evaluation view.
 pub const REVIEW_SETTLEMENT_KEY: &str = "review_settlement";
-const DEFAULT_BLOCK_MESSAGE: &str = "HOL Guard blocked this package install.";
+/// Denial when no usable package finding accompanies a block.
+pub const DEFAULT_BLOCK_MESSAGE: &str = "HOL Guard blocked this package install.";
 
 impl PackageEvalResult {
     /// `{"action": ..., "reason": ...}` for this verdict:

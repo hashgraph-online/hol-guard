@@ -34,10 +34,8 @@ def capture(context, config, plan, tmp_path):
     return path, digest
 
 
-def test_private_request_roundtrip_preserves_exact_review_and_changes_nothing(inverse, tmp_path, monkeypatch):  # noqa: F811
-    from codex_plugin_scanner.guard import codex_hook_repair_request as review_request
+def test_private_request_roundtrip_preserves_exact_review_and_changes_nothing(inverse, tmp_path):  # noqa: F811
     from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
-    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 
     context, config, manifest, _, plan = inverse
     before = participant_digests(context, config, manifest)
@@ -53,16 +51,9 @@ def test_private_request_roundtrip_preserves_exact_review_and_changes_nothing(in
             inverse_spec=_hook_manifest_spec(context),
         )
 
-    if runtime_offers("codex-hook-inverse-request-rebuild-v1"):
-
-        def legacy_inverse(*_args, **_kwargs):
-            pytest.fail("the launcher advertised native inverse reconstruction")
-
-        monkeypatch.setattr(review_request, "prepare_authenticated_hook_publication_inverse", legacy_inverse)
-        monkeypatch.setattr(review_request, "bind_codex_publication_inverse_verification", legacy_inverse)
-        with pytest.raises(CodexHookIntegrityError) as refused:
-            load()
-        assert refused.value.reason == "codex_hook_transaction_owner_missing"
+    with pytest.raises(CodexHookIntegrityError) as refused:
+        load()
+    assert refused.value.reason == "codex_hook_transaction_owner_missing"
 
     with codex_install_transaction(context.guard_home, config, actor=PUBLICATION_INVERSE_ACTION):
         loaded = load()
@@ -131,8 +122,8 @@ def test_inverse_request_cannot_be_loaded_as_missing_authority_repair(inverse, t
 
 @pytest.mark.parametrize("change", ["target", "predecessor", "expired", "purpose"])
 def test_mac_valid_request_cannot_change_live_inverse_or_replay_expired_review(inverse, tmp_path, change):  # noqa: F811
-    from codex_plugin_scanner.guard.codex_hook_integrity import load_hook_secret
-    from codex_plugin_scanner.guard.local_authority_integrity import sign_local_authority_payload
+    from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
+    from tests.codex_hook_integrity_fixtures import load_hook_secret
     from tests.codex_hook_paths_support import canonical_manifest_bytes
 
     context, config, manifest, _, plan = inverse

@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
+import { guardIsUnreachable } from "../home-runtime-error";
+import { usePageRead } from "../page-read";
 import { WorkspacePageHeader } from "../workspace-page-header";
 import {
   BROWSER_DRIVER_CONTRIBUTE_HREF,
@@ -11,37 +13,42 @@ import { BrowserProtectionApiError, fetchBrowserArea, type BrowserAreaData } fro
 import { BrowserHero, BrowserSettingsAction, DensityControl } from "./browser-area-chrome";
 import { BrowserChangePanel, useBrowserChange, type ChangeRequest } from "./browser-area-change";
 import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserAreaDensity } from "./browser-area-model";
+import { withRouteStatus } from "./browser-area-routes";
+import { RoutesSection } from "./browser-area-routes-section";
 import { ConnectionsSection } from "./browser-area-connections-section";
 import { AskAgainStatus, ExpiredAsksSection, useAskAgain } from "./browser-area-asks";
+import { ForgetDeviceSection, HistorySection } from "./browser-area-history-section";
 import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
+import { LiveStripSection, useLiveStrip } from "./browser-area-live-strip";
+import { UnlistedToolsSection } from "./browser-area-unlisted-section";
 import { SitesSection } from "./browser-area-site-sections";
 
-type Load = { kind: "loading" } | { kind: "error"; code: string } | { kind: "ready"; data: BrowserAreaData };
+type Load = { kind: "loading" } | { kind: "error"; code: string; unreachable: boolean } | { kind: "ready"; data: BrowserAreaData };
 
 /**
- * The Browser page of the Protection Center, for daily use: live sessions and their profile
- * posture, live grants, and what Guard remembers per site. Setup (providers, driver profiles) is
- * in Settings > Browser. Every change goes through a daemon preview and a one-use proof; the
- * density only changes what is shown.
+ * The Browser page of the Protection Center, for daily use: live activity with Pause and Stop,
+ * sessions and their profile posture, live grants, and what Guard remembers per site. Setup
+ * (providers, driver profiles, the ask limit) is in Settings > Browser. Pause, Continue and Stop
+ * act at once; every other change goes through a daemon preview and a one-use proof. The density
+ * only changes what is shown.
  */
 export function BrowserAreaWorkspace() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
-  const [attempt, setAttempt] = useState(0);
   const [density, setDensity] = useState<BrowserAreaDensity>("simple");
-  const reload = useCallback(() => setAttempt((value) => value + 1), []);
+  const showLoading = useCallback(() => setLoad({ kind: "loading" }), []);
+  const { fresh, again } = usePageRead(fetchBrowserArea, showLoading, (answer) => setLoad(
+    "value" in answer
+      ? { kind: "ready", data: answer.value }
+      : {
+          kind: "error",
+          code: answer.error instanceof BrowserProtectionApiError ? answer.error.code : "browser_request_failed",
+          unreachable: answer.error instanceof Error && guardIsUnreachable(answer.error.message),
+        },
+  ));
+  const reload = useCallback(() => { void fresh(); }, [fresh]);
   const change = useBrowserChange(reload);
   const asks = useAskAgain(reload);
-
-  useEffect(() => {
-    let live = true;
-    fetchBrowserArea().then(
-      (data) => live && setLoad({ kind: "ready", data }),
-      (error: unknown) => live && setLoad({ kind: "error", code: error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed" }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [attempt]);
+  const strip = useLiveStrip(reload);
 
   const { start } = change;
   const onChange = useCallback((request: ChangeRequest) => void start(request), [start]);
@@ -65,23 +72,26 @@ export function BrowserAreaWorkspace() {
       />
       <BrowserChangePanel change={change} />
       <AskAgainStatus announcement={asks.announcement} />
+      <LiveStripSection state={strip} busy={change.busy} onChange={onChange} />
       {load.kind === "loading" ? (
         <ExtensionsLoadingState label="Loading browser protection" />
       ) : load.kind === "error" ? (
-        <ExtensionsLoadError title="Guard could not load browser protection" detail={browserErrorMessage(load.code)} reference={load.code} onRetry={reload} />
+        <ExtensionsLoadError title="Guard could not load browser protection" detail={browserErrorMessage(load.code)} reference={load.code} unreachable={load.unreachable} onRetry={again} />
       ) : (
         <>
-          <BrowserHero summary={browserHeroSummary(load.data)} />
+          <BrowserHero summary={withRouteStatus(browserHeroSummary(load.data), load.data.routes)} />
           <div className="flex justify-end">
             <DensityControl density={density} onSelect={setDensity} />
           </div>
           <div className="space-y-10">
+            <RoutesSection read={load.data.routes} density={density} />
             <SessionsSection sessions={load.data.sessions} density={density} />
             <ConnectionsSection
               connections={load.data.connections}
               loadError={load.data.connectionsError}
               density={density}
             />
+            <UnlistedToolsSection tools={load.data.unlistedTools} status={load.data.unlistedStatus} />
             <ExpiredAsksSection
               asks={load.data.expiredAsks}
               density={density}
@@ -97,6 +107,12 @@ export function BrowserAreaWorkspace() {
               busy={change.busy}
               onChange={onChange}
             />
+            {load.data.history === null && load.data.historyError === null ? null : (
+              <>
+                <HistorySection history={load.data.history} loadError={load.data.historyError} busy={change.busy} onChange={onChange} />
+                <ForgetDeviceSection busy={change.busy} onChange={onChange} />
+              </>
+            )}
           </div>
         </>
       )}
