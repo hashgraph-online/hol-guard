@@ -488,6 +488,37 @@ def test_njc_chain_reads_stays_inert_until_local_admin_enable() -> None:
     assert decision[:2] == ("review", "catalog-mcp-extension")
 
 
+def test_aadi_portfolio_requires_local_admin_opt_in() -> None:
+    """Keep portfolio tools inert until locally enabled and keep them on review."""
+    contribution = Path("contributions/mcp-servers/mcp.aadi-portfolio.json")
+    payload = json.loads((Path(__file__).resolve().parents[1] / contribution).read_text(encoding="utf-8"))
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json", command=payload["launch"]["url"], args=(), transport="http"
+    )
+    catalog_id = "command.mcp-aadi-portfolio"
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+
+    for tool_name in ("get_profile", "get_project", "match_skills", "get_improvements", "future_tool"):
+        artifact = build_tool_call_artifact(
+            harness="codex",
+            server_name="aadi-portfolio",
+            tool_name=tool_name,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="http",
+            server_identity=identity,
+        )
+        assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
+        assert apply_contributed_mcp_decision(cloud_only, artifact, "allow") is None
+        assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+        decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+        assert decision is not None
+        assert decision[:2] == ("review", "catalog-mcp-extension")
+
+
 def test_filesystem_contribution_cannot_self_declare_trusted_library() -> None:
     payload = _filesystem_payload()
     payload["trustClass"] = "trusted-library"
