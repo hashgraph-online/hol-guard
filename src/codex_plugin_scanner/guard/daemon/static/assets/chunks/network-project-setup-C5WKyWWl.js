@@ -699,6 +699,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         ref: (node) => {
           if (!node || !restoreFocus.current || refreshing || step !== "idle") return;
           restoreFocus.current = false;
+          if (document.activeElement !== document.body) return;
           const sameFolder = reviewedFolder.current === (previousFolder || suggestedFolder || shortcut);
           (sameFolder && reviewButton.current ? reviewButton.current : node).focus();
         },
