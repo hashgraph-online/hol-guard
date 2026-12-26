@@ -32,7 +32,14 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.benign_fp_gate_case import GateCase, contained_entry, existing_unread_source, set_case_environment
+from tests.benign_fp_gate_case import (
+    GateCase,
+    _decision,
+    _reason,
+    contained_entry,
+    existing_unread_source,
+    set_case_environment,
+)
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_setup, connector_groups
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
@@ -464,7 +471,12 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
         directory = TemporaryDirectory(prefix="hol-guard-hook-payload-") if case.encrypted_result else nullcontext()
         with directory as root:
             wire_payload = encrypted_result(payload, root) if root is not None else payload
-            result = review_with_unavailable_retry(case.case_id, review_attempt, on_retry=approvals.mark_retry)
+            result = review_with_unavailable_retry(
+                case.case_id,
+                review_attempt,
+                on_retry=approvals.mark_retry,
+                must_stop=case.is_stopped_git_command,
+            )
     assert not attempts, f"{case.case_id}: hook review used the network: {attempts}"
     if "reason_code" not in result and receipt is not None and isinstance(receipt.get("reason_code"), str):
         result = {**result, "reason_code": receipt["reason_code"]}
@@ -505,25 +517,6 @@ def _omp_routes(result: dict[str, object]) -> bool:
 def _contained(result: dict[str, object]) -> bool:
     """Allowed only to run inside the workspace sandbox, by any harness route."""
     return result.get("routed") == "omp" or _reason(result) == "native_contained_execution_routed"
-
-
-def _reason(result: dict[str, object]) -> str:
-    reason = result.get("reason_code")
-    return reason if isinstance(reason, str) else ""
-
-
-def _decision(result: dict[str, object]) -> str:
-    """Effective verdict across the per-harness response shapes: allow, deny or ask."""
-    specific = result.get("hookSpecificOutput")
-    permission = specific.get("permissionDecision") if isinstance(specific, dict) else None
-    permission = permission or result.get("permission") or result.get("decision")
-    if result.get("continue") is False or result.get("policy_action") == "block":
-        return "deny"
-    if permission in {"deny", "block"}:
-        return "deny"
-    if permission == "ask":
-        return "ask"
-    return "allow"
 
 
 def _rendered_text(result: dict[str, object]) -> bool:

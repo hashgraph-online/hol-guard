@@ -118,11 +118,13 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
     if (!hasProjects || connecting) return;
     const controller = new AbortController();
     let timer: number | undefined;
+    let revision = 0;
     async function check() {
+      const request = ++revision;
       const started = Date.now();
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
       const sessions = await listContextAgentSessions(signal).catch(() => []);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || request !== revision) return;
       const ids = new Set<string>();
       let next = 30_000;
       for (const session of sessions) {
@@ -133,10 +135,17 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
         next = Math.min(next, remaining);
       }
       setAuthorized(ids);
-      if (ids.size) timer = window.setTimeout(() => { if (!document.hidden) void check(); }, next);
+      timer = window.setTimeout(() => { if (!document.hidden) void check(); }, next);
     }
+    function resume() {
+      if (document.hidden) return;
+      window.clearTimeout(timer);
+      void check();
+    }
+    document.addEventListener("visibilitychange", resume);
     void check();
     return () => {
+      document.removeEventListener("visibilitychange", resume);
       controller.abort();
       window.clearTimeout(timer);
       setAuthorized(new Set());

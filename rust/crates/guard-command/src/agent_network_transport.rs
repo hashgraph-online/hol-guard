@@ -69,6 +69,7 @@ pub fn is_uuid(value: &str) -> bool {
 pub enum BrokerResponse {
     Accepted(Vec<u8>),
     Refused(u16),
+    EnrollmentUnavailable,
     Unavailable,
 }
 
