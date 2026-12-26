@@ -310,6 +310,7 @@
       "src/native_command_program_compile.rs",
       "src/native_command_program_dispatch.rs",
       "src/native_command_program_evaluation.rs",
+      "src/native_command_program_extension_names.rs",
       "src/native_command_program_memo.rs",
       "src/native_command_program_observations.rs",
       "src/native_command_program_pack_cache.rs",

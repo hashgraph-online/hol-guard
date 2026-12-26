@@ -8,12 +8,13 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use super::cline::{runtime, state_text, write_file};
 use super::{path_text, proxy_launch, Ctx, Failure, Step};
 use crate::claude_direct_browsers::{self as direct, PROXY};
 use crate::claude_mcp_commands::{
-    self as commands, plain, plain_name, text, Commands, Entry, Stopped,
+    self as commands, guards_variable, plain, plain_name, text, Commands, Entry, Stopped,
 };
 use crate::hook_env_stamp::set_member;
 use crate::pyjson::{self, PyVal};
@@ -64,6 +65,7 @@ pub(super) fn restore(ctx: &Ctx) -> Vec<String> {
             continue;
         }
         let done = saved(ctx, &name)
+            .map(|original| given_back(&current, &original))
             .or_else(|| unwrapped(&current))
             .ok_or_else(|| runtime("its original launch is unknown"))
             .and_then(|original| replace(ctx, &name, &current, &original));
@@ -105,7 +107,7 @@ fn reason(failure: Failure) -> String {
 fn connect(ctx: &Ctx, name: &str, current: &Entry) -> Step<bool> {
     let (original, refresh) = if is_relayed(current) {
         match saved(ctx, name) {
-            Some(original) => (original, true),
+            Some(original) => (given_back(current, &original), true),
             None => return Ok(false),
         }
     } else if plain(current).is_some_and(|entry| direct::starts_browser(&entry)) {
@@ -113,6 +115,9 @@ fn connect(ctx: &Ctx, name: &str, current: &Entry) -> Step<bool> {
     } else {
         return Ok(false);
     };
+    if !plain_name(name) {
+        return Err(runtime(Stopped::Name.words()));
+    }
     let launch = relay_entry(ctx, name, &original)?;
     let mut wanted = current.clone();
     for (key, value) in launch {
@@ -132,7 +137,11 @@ fn connect(ctx: &Ctx, name: &str, current: &Entry) -> Step<bool> {
         return Ok(false);
     }
     if !refresh {
-        let backup = json!({"name": name, "entry": text(&original)});
+        let backup = json!({
+            "name": name,
+            "settings": path_text(&state_path(ctx)),
+            "entry": text(&original),
+        });
         write_file(
             &backup_path(ctx, name),
             backup.to_string().as_bytes(),
@@ -211,9 +220,14 @@ fn servers(ctx: &Ctx) -> Vec<(String, Entry)> {
     commands::servers(&state_path(ctx))
 }
 
+/// One file per server of one settings file: two setups of Claude Code may share a Guard folder
+/// and name their servers alike.
 fn backup_path(ctx: &Ctx, name: &str) -> PathBuf {
+    let of = format!("{}\n{name}", path_text(&state_path(ctx)));
+    let of = format!("{:x}", Sha256::digest(of.as_bytes()));
     let root = ctx.guard_home.join("managed").join("claude-code");
-    root.join("mcp-backups").join(format!("{name}.json"))
+    root.join("mcp-backups")
+        .join(format!("{name}-{}.json", &of[..16]))
 }
 
 /// The launch the person had before Guard's.
@@ -222,10 +236,62 @@ fn saved(ctx: &Ctx, name: &str) -> Option<Entry> {
         return None;
     }
     let backup: Value = serde_json::from_str(&state_text(&backup_path(ctx, name))?).ok()?;
+    let settings = path_text(&state_path(ctx));
+    if backup["name"] != json!(name) || backup["settings"] != json!(settings) {
+        return None;
+    }
     match pyjson::parse(backup.get("entry")?.as_str()?).ok()? {
         PyVal::Dict(entry) => Some(entry),
         _ => None,
     }
+}
+
+/// `original` with what the person changed on the connected entry since: Guard's own fields and
+/// variables go, everything else is as it is now.
+fn given_back(current: &Entry, original: &Entry) -> Entry {
+    let env = |entry: &Entry| match member(entry, "env") {
+        Some(PyVal::Dict(env)) => env.clone(),
+        _ => Vec::new(),
+    };
+    let (now, before) = (env(current), env(original));
+    let mut variables: Entry = before
+        .iter()
+        .filter_map(|(key, value)| {
+            let value = if guards_variable(key) {
+                value
+            } else {
+                member(&now, key)?
+            };
+            Some((key.clone(), value.clone()))
+        })
+        .collect();
+    for (key, value) in now {
+        if !guards_variable(&key) && member(&before, &key).is_none() {
+            variables.push((key, value));
+        }
+    }
+    let mut entry = Entry::new();
+    for (key, value) in original {
+        let value = match key.as_str() {
+            "command" | "args" | "type" => value.clone(),
+            "env" if matches!(value, PyVal::Dict(_)) => PyVal::Dict(std::mem::take(&mut variables)),
+            _ => match member(current, key) {
+                Some(value) => value.clone(),
+                None => continue,
+            },
+        };
+        entry.push((key.clone(), value));
+    }
+    for (key, value) in current {
+        let guards = matches!(key.as_str(), "command" | "args" | "type" | "env");
+        if !guards && member(original, key).is_none() {
+            entry.push((key.clone(), value.clone()));
+        }
+    }
+    if !variables.is_empty() {
+        set_member(&mut entry, "env", PyVal::Dict(variables));
+    }
+    entry
 }
 
 /// The wrapped launch read out of the relay's own arguments.
@@ -237,7 +303,7 @@ fn unwrapped(current: &Entry) -> Option<Entry> {
     let args = relay.args.into_iter().map(PyVal::Str).collect();
     set_member(&mut entry, "args", PyVal::List(args));
     if let Some((_, PyVal::Dict(env))) = entry.iter_mut().find(|(key, _)| key == "env") {
-        env.retain(|(key, _)| relay.server_env_keys.contains(key));
+        env.retain(|(key, _)| relay.server_env_keys.contains(key) || !guards_variable(key));
     }
     Some(entry)
 }

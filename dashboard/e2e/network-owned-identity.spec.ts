@@ -13,7 +13,7 @@ for (const devicePicker of [true, false]) test(`Swarm opens the agent picker wit
   await page.getByRole("button", { name: "Add an agent" }).click();
   if (devicePicker) {
     await expect(page).toHaveURL(/\/clusters\/alpha(?:[?#]|$)/);
-    await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Choose your agents" })).toBeFocused();
     await expect(page.getByRole("button", { name: "Register or link a cloud identity" })).toBeVisible();
   } else {
     await expect(page.getByRole("heading", { name: "Add an agent to a Cluster" })).toBeFocused();

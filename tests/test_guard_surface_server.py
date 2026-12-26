@@ -978,6 +978,7 @@ class TestGuardSurfaceServer:
         daemon.start()
 
         try:
+            assert daemon.wait_for_hook_worker()
             hook_request = urllib.request.Request(
                 (
                     f"http://127.0.0.1:{daemon.port}/v1/hooks/claude-code?"
@@ -1133,6 +1134,7 @@ class TestGuardSurfaceServer:
         daemon.start()
 
         try:
+            assert daemon.wait_for_hook_worker()
             pretool_request = urllib.request.Request(
                 (
                     f"http://127.0.0.1:{daemon.port}/v1/hooks/claude-code?"
@@ -1450,6 +1452,7 @@ class TestGuardSurfaceServer:
         daemon.start()
 
         try:
+            assert daemon.wait_for_hook_worker()
             request = urllib.request.Request(
                 (
                     f"http://127.0.0.1:{daemon.port}/v1/hooks/claude-code?"
@@ -2021,6 +2024,7 @@ class TestGuardSurfaceServer:
         daemon.start()
 
         try:
+            assert daemon.wait_for_hook_worker()
             hook_request = urllib.request.Request(
                 (
                     f"http://127.0.0.1:{daemon.port}/v1/hooks/claude-code?"
@@ -2059,6 +2063,7 @@ class TestGuardSurfaceServer:
         daemon.start()
 
         try:
+            assert daemon.wait_for_hook_worker()
             hook_request = urllib.request.Request(
                 (
                     f"http://127.0.0.1:{daemon.port}/v1/hooks/claude-code?"
@@ -2098,6 +2103,7 @@ class TestGuardSurfaceServer:
         daemon.start()
 
         try:
+            assert daemon.wait_for_hook_worker()
             hook_request = urllib.request.Request(
                 (
                     f"http://127.0.0.1:{daemon.port}/v1/hooks/claude-code?"

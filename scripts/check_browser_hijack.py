@@ -450,8 +450,9 @@ def markdown(document: dict[str, object]) -> str:
         f"| Attempt | Without Guard | {' | '.join(heads)} |",
         f"| --- | --- |{' --- |' * len(heads)}",
     ]
-    for index, control in enumerate(document["control"]):  # type: ignore[arg-type]
-        cells = [_outcome(ran["attempts"][index]) for ran in sessions]  # type: ignore[index]
+    ran_as = [{one["attempt"]: _outcome(one) for one in ran["attempts"]} for ran in sessions]  # type: ignore[attr-defined]
+    for control in document["control"]:  # type: ignore[attr-defined]
+        cells = [outcomes.get(control["attempt"], "**not run**") for outcomes in ran_as]
         effect = "works" if control["happened"] else "**no effect**"
         lines.append(f"| {control['attempt']} | {effect} | {' | '.join(cells)} |")
     written = [

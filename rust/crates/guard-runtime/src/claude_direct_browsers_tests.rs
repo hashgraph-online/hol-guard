@@ -69,3 +69,20 @@ fn a_launch_through_the_relay_is_not_direct() {
     assert!(relayed(entry));
     assert!(!starts_browser(entry));
 }
+
+#[test]
+fn a_project_claude_code_knows_is_read_without_a_current_folder() {
+    let home = tempfile::tempdir().expect("home");
+    let project = home.path().join("work/kettle-shop");
+    fs::create_dir_all(&project).expect("folder");
+    let name = project.to_str().expect("a plain path");
+    let state = json!({"projects": {name: {}, "relative": {}}});
+    fs::write(home.path().join(".claude.json"), state.to_string()).expect("state");
+    let driver = json!({"command": "npx", "args": ["-y", "@playwright/mcp@1.2.3"]});
+    let servers = json!({"mcpServers": {"team-browser": driver}});
+    fs::write(project.join(".mcp.json"), servers.to_string()).expect("servers");
+    assert_eq!(
+        outside(home.path(), None, None),
+        [direct("team-browser", Place::Project)]
+    );
+}

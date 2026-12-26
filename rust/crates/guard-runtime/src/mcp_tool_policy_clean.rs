@@ -17,7 +17,7 @@ use crate::mcp_tool_policy_decision::Current;
 use crate::mcp_tool_policy_grants::risks_allow_grant;
 
 const ORDINARY: &str = "browser_interaction";
-const CLEAN: &str =
+pub(crate) const CLEAN: &str =
     "An ordinary step in a throw-away browser, in a session that has read nothing private.";
 
 pub(super) fn keep_quiet(

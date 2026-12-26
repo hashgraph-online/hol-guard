@@ -5,7 +5,7 @@
 //! press is checked where it lands: one script looks at the element under the pointer just before
 //! the browser gets the press. The button must send a form on the bound site that goes to that same
 //! site and holds the value Guard typed. It must read as a sign-in, and the form may hold no other
-//! text than one user name.
+//! text than one user name. A hidden field that names another step, such as a deletion, stops it.
 //!
 //! A press that fails the check is not sent and the armed state ends, so the next try asks the
 //! person. A fill serves one press.
@@ -30,8 +30,8 @@ pub(crate) const NOT_THE_FORM: &str =
 is asked";
 
 /// Reads the button under a point and the form it sends. It is a function of the site, the typed
-/// value and the point. The answer is `no`, or a JSON object with the button's words and the text
-/// fields of the form. Names a page can plant on a form (`<input name=action>`) are not read.
+/// value and the point. The answer is `no`, or a JSON object with the button's words, the text
+/// fields of the form, and the names and short values of its hidden fields. Names a page can plant on a form (`<input name=action>`) are not read.
 const PRESSED: &str = "((site,value,x,y)=>{if(location.origin!==site)return 'no';\
 let e=document.elementFromPoint(x,y);\
 while(e&&e.shadowRoot){const i=e.shadowRoot.elementFromPoint(x,y);if(!i||i===e)break;e=i}\
@@ -41,17 +41,18 @@ const f=b.form;const at=(n,a)=>Element.prototype.getAttribute.call(n,a);\
 const to=at(b,'formaction')||at(f,'action')||'';\
 let u;try{u=new URL(to,to?document.baseURI:location.href)}catch{return 'no'}\
 if(u.origin!==site)return 'no';\
-let held=0,other=0;const texts=[];\
+let held=0,other=0;const texts=[],hidden=[];\
 for(const i of b.getRootNode().querySelectorAll('input,textarea,select')){\
 if(i.form!==f||!i.value)continue;\
 if(i.type==='password'){if(i.value===value)held++;else other++}\
 else if(i.localName==='textarea'||\
 ['text','email','tel','url','search','number','date','datetime-local','month','week','time']\
 .includes(i.type))texts.push(i.value);\
-else if(i.type==='file')other++}\
+else if(i.type==='file')other++;\
+else if(i.type==='hidden')hidden.push(at(i,'name')||'',i.value.length>64?'':i.value)}\
 if(held!==1||other)return 'no';\
 const name=(b.localName==='input'?b.value:b.innerText)||at(b,'aria-label')||at(b,'alt')||'';\
-return JSON.stringify({name:name.trim(),texts})})";
+return JSON.stringify({name:name.trim(),texts,hidden,to:u.pathname})})";
 
 /// How the runtime reads what the page shows.
 #[derive(Clone, Copy)]
@@ -60,6 +61,8 @@ pub struct SignInWords {
     pub button: fn(&str) -> bool,
     /// Whether a text is a plain user name.
     pub user_name: fn(&str) -> bool,
+    /// Whether a text names a step that is not a sign-in.
+    pub other_step: fn(&str) -> bool,
 }
 
 /// A saved password Guard typed.
@@ -123,6 +126,7 @@ impl SignIns {
         };
         let words = *words;
         if TOUCH_EVENTS.contains(&command.method.as_str()) {
+            self.typed.clear();
             return Press::Refused;
         }
         let text = |key| command.params.get(key).and_then(Value::as_str);
@@ -138,6 +142,8 @@ impl SignIns {
         let (Some(place), Some("left"), Some(x), Some(y)) =
             (place, text("button"), point("x"), point("y"))
         else {
+            // The held press was not the one that was allowed, so no later one is quiet either.
+            self.typed.clear();
             return Press::Refused;
         };
         let typed = self.typed.remove(place);
@@ -170,5 +176,12 @@ pub(crate) fn signs_in(answer: Option<&str>, words: SignInWords) -> bool {
                 .iter()
                 .all(|text| text.as_str().is_some_and(words.user_name))
     });
-    named && plain
+    let steps = shown["hidden"].as_array().is_some_and(|hidden| {
+        let other = |text: &Value| text.as_str().is_none_or(words.other_step);
+        !hidden.iter().any(other)
+    });
+    let goes_to_a_step = shown["to"]
+        .as_str()
+        .is_none_or(|path| path.split('/').any(words.other_step));
+    named && plain && steps && !goes_to_a_step
 }

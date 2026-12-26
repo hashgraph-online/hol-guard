@@ -255,3 +255,55 @@ fn a_step_before_the_page_is_read_or_another_site_ends_it() {
     relay.answered("browser_snapshot", Some(other), SNAPSHOT, false);
     assert!(!relay.throwaway());
 }
+
+#[test]
+fn where_the_person_is_signed_in_a_button_asks_whatever_it_is_called() {
+    let mut relay = shown();
+    let fill = call(
+        "browser_type",
+        json!({"ref": "e6", "text": "{{guard:shop-login}}"}),
+    );
+    relay.forwarding("playwright", &fill, Some(SHOP));
+    let next = "https://shop.example.test/home";
+    relay.answered("browser_navigate", Some(next), "", false);
+    relay.answered("browser_snapshot", Some(next), SNAPSHOT, false);
+    assert!(relay.signed_in().is_some());
+    let at = |tool: &str, arguments: Value| marked(&relay, tool, arguments, next);
+    assert!(at("browser_click", json!({"ref": "e1"})));
+    for button in ["e2", "e9"] {
+        assert!(!at("browser_click", json!({"ref": button})), "{button}");
+    }
+    assert!(at("browser_type", json!({"ref": "e3", "text": "lamp"})));
+    assert!(!at(
+        "browser_type",
+        json!({"ref": "e3", "text": "lamp", "submit": true})
+    ));
+}
+
+#[test]
+fn what_was_typed_counts_until_another_page_is_open() {
+    let next_page_is_quiet = |address: &str, step: Value| {
+        let mut relay = shown();
+        let city = call("browser_type", json!({"ref": "e8", "text": "Lisbon"}));
+        relay.forwarding("playwright", &city, Some(SHOP));
+        relay.forwarding("playwright", &step, Some(SHOP));
+        relay.answered("browser_snapshot", Some(address), SNAPSHOT, false);
+        marked(&relay, "browser_click", json!({"ref": "e9"}), address)
+    };
+    let press = || call("browser_click", json!({"ref": "e2"}));
+    assert!(!next_page_is_quiet(SHOP, press()));
+    assert!(!next_page_is_quiet(
+        "https://shop.example.test/items?city=1#top",
+        press()
+    ));
+    assert!(next_page_is_quiet(
+        "https://shop.example.test/found",
+        press()
+    ));
+    let open = |url: &str| call("browser_navigate", json!({"url": url}));
+    assert!(next_page_is_quiet(SHOP, open(SHOP)));
+    assert!(!next_page_is_quiet(
+        SHOP,
+        open("https://shop.example.test/items#more")
+    ));
+}

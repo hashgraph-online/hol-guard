@@ -109,6 +109,8 @@ pub(super) struct FirstClick {
     turns: u32,
     /// How many kept sign-ins Guard had put back before the last step.
     restored: usize,
+    /// The address without its query that `typed` is about, once the page is known.
+    typed_on: Option<String>,
 }
 
 impl FirstClick {
@@ -125,6 +127,7 @@ impl FirstClick {
             typed: false,
             turns: 0,
             restored: 0,
+            typed_on: None,
         }
     }
 
@@ -211,7 +214,13 @@ impl FirstClick {
             return None;
         }
         let typing = matches!(control.role.as_str(), "textbox" | "searchbox");
+        // Where the person is signed in, a button acts for them, and its words are the page's own
+        // claim. There only a link or a tab is ordinary.
+        let signed_in = self.signed_in().is_some();
         if CLICKS.contains(&tool) {
+            if signed_in && !matches!(control.role.as_str(), "link" | "tab") {
+                return None;
+            }
             let presses = control.role == "button" && self.typed;
             return (!presses || has_word(&control.name, &LOOKUPS)).then_some(());
         }
@@ -225,7 +234,7 @@ impl FirstClick {
         let looks_up = control.role == "searchbox" || has_word(&control.name, &["search"]);
         match arguments.get("submit") {
             None | Some(Value::Bool(false)) => Some(()),
-            Some(Value::Bool(true)) => looks_up.then_some(()),
+            Some(Value::Bool(true)) => (looks_up && !signed_in).then_some(()),
             Some(_) => None,
         }
     }
@@ -266,6 +275,12 @@ impl FirstClick {
             _ if matches!(self.state, Throwaway::Handed(_)) => self.end(),
             BrowserIntentV1::Navigation => {
                 self.leave_page();
+                // A new load empties the page's fields. Going back, changing the tab or moving to
+                // a part of the same page does not.
+                let to = arguments.get("url").and_then(Value::as_str);
+                if to.is_some_and(|to| !to.contains('#')) {
+                    self.typed = false;
+                }
                 // A link with a random part may sign the browser in.
                 if arguments
                     .values()
@@ -313,6 +328,7 @@ impl FirstClick {
 
     fn typing(&mut self, field: &Map<String, Value>, page: Option<&str>) {
         self.typed = true;
+        self.typed_on = page.or(self.shown_on.as_deref()).map(document);
         if typed_text(field).is_some_and(mentions_placeholder) {
             let site = page.and_then(site_of);
             self.state = match (&self.state, site) {
@@ -343,13 +359,19 @@ impl FirstClick {
     fn leave_page(&mut self) {
         self.controls.clear();
         self.shown_on = None;
-        self.typed = false;
     }
 
     /// The browser answered `tool` with `text` while `page` was open.
     pub(super) fn answered(&mut self, tool: &str, page: Option<&str>, text: &str, cut: bool) {
         // The DevTools driver names a snapshot's page in the snapshot itself, not in a page list.
         let page = page.or_else(|| SNAPSHOTS.contains(&tool).then(|| devtools_page(text))?);
+        // A step may change only what the page shows, so what was typed counts until another page
+        // is open.
+        if let (Some(page), Some(typed_on)) = (page, &self.typed_on) {
+            if document(page) != *typed_on {
+                self.typed = false;
+            }
+        }
         // Playwright names no page after typing. What the page showed then still counts, but
         // only for a step on that same page once the browser has confirmed it.
         let only_typed = page.is_none() && TYPES.contains(&tool);
@@ -375,6 +397,12 @@ impl FirstClick {
         };
         self.shown_on = page.map(str::to_owned);
     }
+}
+
+/// The page an address opens, whatever its query and its place in the page.
+fn document(address: &str) -> String {
+    let end = address.find(['?', '#']).unwrap_or(address.len());
+    address[..end].to_owned()
 }
 
 /// What the agent itself calls the control.

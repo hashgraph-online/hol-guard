@@ -5,7 +5,7 @@
 //! and status name it instead of calling the browser protected.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
@@ -13,6 +13,8 @@ use crate::browser_driver_connect::DRIVERS;
 
 /// A settings file larger than this is not read.
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// In how many of Claude Code's known projects the project's own file is looked for.
+const MAX_PROJECTS: usize = 500;
 /// The proxy word every launch through the relay carries.
 pub(crate) const PROXY: &str = "claude-code-mcp-proxy";
 
@@ -88,13 +90,23 @@ fn collect(found: &mut BTreeSet<Direct>, servers: Option<&Value>, place: Place) 
 pub(crate) fn outside(home: &Path, config: Option<&Path>, cwd: Option<&Path>) -> Vec<Direct> {
     let config = config.filter(|folder| !folder.as_os_str().is_empty());
     let mut found = BTreeSet::new();
+    let mut projects: BTreeSet<PathBuf> = cwd
+        .into_iter()
+        .flat_map(Path::ancestors)
+        .map(Path::to_path_buf)
+        .collect();
     if let Some(state) = object(&config.unwrap_or(home).join(".claude.json")) {
         let folders = state.get("projects").and_then(Value::as_object);
-        for folder in folders.into_iter().flat_map(Map::values) {
+        for (at, (path, folder)) in folders.into_iter().flatten().enumerate() {
             collect(&mut found, folder.get("mcpServers"), Place::Folder);
+            // Guard's background service has no folder of its own. Claude Code keeps a list of
+            // the projects it was used in, and each of them may start a browser.
+            if at < MAX_PROJECTS {
+                projects.insert(PathBuf::from(path));
+            }
         }
     }
-    for dir in cwd.into_iter().flat_map(Path::ancestors) {
+    for dir in projects.iter().filter(|dir| dir.is_absolute()) {
         if let Some(project) = object(&dir.join(".mcp.json")) {
             collect(&mut found, project.get("mcpServers"), Place::Project);
         }

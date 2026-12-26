@@ -101,6 +101,8 @@ pub(crate) struct Status {
     pub(crate) routes: Vec<Route>,
     /// Browser servers Claude Code starts outside Guard's connection. Only the hooks see them.
     pub(crate) direct: Vec<Direct>,
+    /// Whether Guard's hooks stand in Claude Code for the tools of those servers.
+    pub(crate) direct_checked: bool,
 }
 
 impl Status {
@@ -120,6 +122,12 @@ impl Status {
                     .map(Path::new),
                 environment.variables.get("PWD").map(Path::new),
             ),
+            direct_checked: hooks::gap(
+                environment,
+                "claude-code",
+                &ANY_BROWSER_TOOLS.map(str::to_owned),
+            )
+            .is_none(),
         }
     }
 
@@ -132,6 +140,7 @@ impl Status {
         });
         if !self.direct.is_empty() {
             status["starts_directly"] = json!(claude_direct_browsers::named(&self.direct));
+            status["starts_directly_checked"] = json!(self.direct_checked);
         }
         status
     }
@@ -140,9 +149,16 @@ impl Status {
         self.routes.iter().any(|route| route.state == state)
     }
 
+    /// Whether Claude Code starts a browser server that neither the relay nor a hook sees.
+    pub(crate) fn has_open_direct(&self) -> bool {
+        !self.direct.is_empty() && !self.direct_checked
+    }
+
     /// `on` only when Guard runs, has answered a browser and no other route is open.
     pub(crate) fn word(&self) -> &'static str {
-        if self.routes.is_empty() {
+        if self.has_open_direct() {
+            "attention"
+        } else if self.routes.is_empty() {
             if self.unreadable.is_some() {
                 "attention"
             } else {

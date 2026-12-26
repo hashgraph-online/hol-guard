@@ -12,6 +12,8 @@ use flate2::read::ZlibDecoder;
 /// How much compressed data is opened in one file.
 const MAX_OPENED: u64 = 64 * 1024 * 1024;
 const MAX_STREAMS: usize = 20_000;
+/// How much is read in search of the words before a stream, over all streams.
+const MAX_WORDS: usize = 64 * 1024 * 1024;
 
 /// Names that run, send, open or carry something, and the one that hides the rest.
 const ACTIVE: &[&[u8]] = &[
@@ -43,6 +45,8 @@ pub(crate) fn is_plain(content: &[u8]) -> bool {
     let mut packed = 0;
     let mut streams = 0;
     let mut from = 0;
+    let mut words_left = MAX_WORDS;
+    let (mut object, mut searched) = (None, 0);
     while let Some(at) = find(&content[from..], b"stream").map(|at| from + at) {
         from = at + b"stream".len();
         if content[..at].ends_with(b"end") {
@@ -52,7 +56,21 @@ pub(crate) fn is_plain(content: &[u8]) -> bool {
         if streams > MAX_STREAMS {
             return false;
         }
-        let holds_objects = match dictionary(&content[..at]) {
+        // Only what is new since the last stream is searched, so the whole search is one pass.
+        let start = searched.max(2) - 2;
+        if let Some(found) = content[start..at]
+            .windows(3)
+            .rposition(|word| word == b"obj")
+        {
+            object = Some(start + found + 3);
+        }
+        searched = at;
+        let words = object.map(|object| &content[object..at]);
+        let Some(left_over) = words_left.checked_sub(words.map_or(0, <[u8]>::len)) else {
+            return false;
+        };
+        words_left = left_over;
+        let holds_objects = match words {
             Some(words) if has_name(words, PACKED) => {
                 if !opens(words) {
                     return false;
@@ -88,10 +106,10 @@ fn inflate(data: &[u8], left: &mut u64) -> Opened {
         return Opened::Not;
     }
     let mut inner = Vec::new();
-    let read = ZlibDecoder::new(data)
-        .take(*left + 1)
-        .read_to_end(&mut inner);
-    let opened = inner.len() as u64;
+    let mut decoder = ZlibDecoder::new(data);
+    let read = (&mut decoder).take(*left + 1).read_to_end(&mut inner);
+    // A stream can be long and open to nothing, so what was read counts too.
+    let opened = decoder.total_in().max(inner.len() as u64);
     if opened > *left {
         return Opened::TooMuch;
     }
@@ -108,12 +126,6 @@ fn inflate(data: &[u8], left: &mut u64) -> Opened {
 fn data(rest: &[u8]) -> &[u8] {
     let rest = rest.strip_prefix(b"\r").unwrap_or(rest);
     rest.strip_prefix(b"\n").unwrap_or(rest)
-}
-
-/// The words between the last `obj` and the stream.
-fn dictionary(before: &[u8]) -> Option<&[u8]> {
-    let start = before.windows(3).rposition(|word| word == b"obj")?;
-    Some(&before[start + 3..])
 }
 
 /// Whether packed objects are stored as they are or in the one compression this module opens.

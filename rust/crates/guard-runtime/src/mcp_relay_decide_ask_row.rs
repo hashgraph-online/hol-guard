@@ -75,7 +75,7 @@ pub(super) fn project(
         (
             request.browser_page.as_ref().map(|page| page.url.as_str()),
             request.noise_session.as_deref(),
-            request.cwd.as_deref().map(Path::new),
+            request.workspace.as_deref().map(Path::new),
         ),
     );
     if let (Some(page), Some(intent)) = (&request.browser_page, found.browser_intent.as_mut()) {

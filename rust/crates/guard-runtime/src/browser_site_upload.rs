@@ -25,7 +25,12 @@ pub(crate) fn mark(intent: &mut Value, arguments: &Map<String, Value>, workspace
         return;
     }
     let home = crate::vault_path_browse::user_home_dir();
-    if uploads_ordinary_files(arguments, workspace, home.as_deref()) {
+    if uploads_ordinary_files(
+        arguments,
+        workspace,
+        home.as_deref(),
+        guard_browser_relay::is_whole_picture,
+    ) {
         fields.insert(UPLOAD_FILES.to_owned(), Value::from(ORDINARY));
     }
 }

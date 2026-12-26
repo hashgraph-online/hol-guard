@@ -167,6 +167,7 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
                     crate::browser_leak::clean::started("claude-code", session);
                 }
                 if let Some(session) = named_session(request, SESSION_KEYS[0]) {
+                    crate::browser_leak::clean::went_on("claude-code", session);
                     crate::context_assistance_prompt::seen::restarted("claude-code", session);
                 }
                 warm = Some(if store.admit_direct_binding().is_err() {

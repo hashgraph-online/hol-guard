@@ -41,6 +41,10 @@ impl Status {
                     .filter(|route| route.state == State::NotProtected)
                     .map(|route| harness_name(&route.harness))
                     .collect();
+                if self.has_open_direct() {
+                    tools.insert(0, harness_name("claude-code"));
+                }
+                tools.sort();
                 tools.dedup();
                 if tools.is_empty() {
                     let what = self.unreadable.unwrap_or("records");
@@ -103,8 +107,13 @@ pub(super) fn lines(status: &Status) -> Vec<String> {
     }
     if !status.direct.is_empty() {
         lines.push(format!(
-            "Claude Code starts these browser servers itself: {}. Guard's hooks check them.",
-            claude_direct_browsers::named(&status.direct)
+            "Claude Code starts these browser servers itself: {}. {}",
+            claude_direct_browsers::named(&status.direct),
+            if status.direct_checked {
+                "Guard's hooks check them."
+            } else {
+                "Nothing checks them while Guard's hooks are off."
+            }
         ));
     }
     lines

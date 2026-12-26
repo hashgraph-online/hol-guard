@@ -61,6 +61,60 @@ fn a_file_with_secrets_ends_it_and_an_ordinary_one_does_not() {
 }
 
 #[test]
+fn a_command_that_spells_a_secret_file_another_way_ends_it_too() {
+    let read = |command: &str| {
+        reads_a_secret(&json!({"cwd": "/work/shop", "tool_input": {"command": command}}))
+    };
+    for command in [
+        r#"cat ".e"nv"#,
+        r"cat .e\nv",
+        "cat '.e''nv'",
+        "cat .en*",
+        "cat .e?v",
+        "cat .[e]nv",
+        "cat {.e,x}nv",
+        r"cat $'\x2eenv'",
+        r#"sh -c "cat .env""#,
+    ] {
+        assert!(read(command), "{command}");
+    }
+    for command in [
+        r#"grep -rn "price.*[0-9]" src"#,
+        "find src -name '*.rs' -exec wc -l {} ;",
+        "{ cat README.md; }",
+        r#"git commit -m "Say what's new""#,
+    ] {
+        assert!(!read(command), "{command}");
+    }
+}
+
+#[test]
+fn a_session_that_goes_on_after_a_restart_is_no_longer_clean() {
+    let holds = |harness: &str, id: &str| {
+        let key = hook::session_key(harness, &json!({ "session_id": id })).unwrap();
+        with_session(&key, |session| session.clean.holds_on("shop.test"))
+    };
+    for (id, name, source) in [
+        ("clean-then-resumed", "SessionStart", "resume"),
+        ("clean-then-compacted", "SessionStart", "compact"),
+        ("clean-then-cleared", "session_start", "clear"),
+        ("clean-then-shortened", "PostCompaction", "auto"),
+    ] {
+        started("codex", id);
+        assert!(holds("codex", id));
+        on_lifecycle_event(
+            "codex",
+            name,
+            &event(json!({"session_id": id, "source": source})),
+        );
+        assert!(!holds("codex", id), "{name} {source}");
+    }
+    started("claude-code", "clean-then-warm");
+    went_on("claude-code", "clean-then-warm");
+    assert!(!holds("claude-code", "clean-then-warm"));
+}
+
+#[test]
 fn a_fetched_page_of_the_network_ends_it_and_other_pages_do_not() {
     for (number, page, holds) in [
         (0, "https://docs.example.com/plan", true),
