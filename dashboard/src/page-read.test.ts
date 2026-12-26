@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 
-import { createPageRead, PAGE_READ_LIMIT_MS, type PageAnswer } from "./page-read";
+import { createPageRead, PAGE_READ_LIMIT_MS, readUntilAnswered, type PageAnswer } from "./page-read";
 
-type Pending = { resolve: (value: string) => void; reject: (error: Error) => void };
+type Pending = { signal: AbortSignal; resolve: (value: string) => void; reject: (error: Error) => void };
 
 function harness() {
   const reads: Pending[] = [];
   const shown: PageAnswer<string>[] = [];
   let clock = 0;
   const page = createPageRead<string>(
-    () => new Promise((resolve, reject) => reads.push({ resolve, reject })),
+    (signal) => new Promise((resolve, reject) => reads.push({ signal, resolve, reject })),
     (answer) => shown.push(answer),
     () => clock,
   );
@@ -80,4 +80,56 @@ function harness() {
   assert.deepEqual(shown, []);
 }
 
+{
+  const { page, reads, advance } = harness();
+  void page.again();
+  void page.again();
+  assert.equal(reads[0].signal.aborted, false, "a read that is only slow goes on");
+  advance(PAGE_READ_LIMIT_MS);
+  void page.again();
+  assert.equal(reads[0].signal.aborted, true, "a hung read is cancelled when another one replaces it");
+  void page.fresh();
+  assert.equal(reads[1].signal.aborted, true);
+  page.close();
+  assert.equal(reads[2].signal.aborted, true, "leaving the page cancels what is still open");
+}
+
 console.log("page-read.test.ts: all assertions passed");
+
+{
+  const { page, reads } = harness();
+  const failed = page.fresh();
+  reads[0].reject(new Error("Guard is still starting"));
+  assert.equal(await failed, false, "a failed read is not an answer");
+  const answered = page.fresh();
+  reads[1].resolve("now");
+  assert.equal(await answered, true);
+}
+
+{
+  const answers = [false, "throws", true];
+  const waits: number[] = [];
+  let reads = 0;
+  await new Promise<void>((done) => {
+    readUntilAnswered(async () => {
+      const answer = answers[reads];
+      reads += 1;
+      if (answer === "throws") throw new Error("lost");
+      if (answer === true) setTimeout(done, 5);
+      return answer === true;
+    }, (task, ms) => {
+      waits.push(ms);
+      return setTimeout(task, 0);
+    });
+  });
+  assert.equal(reads, 3, "the read after an outage is repeated until it is answered, and then stops");
+  assert.ok(waits.length === 2 && waits[1] >= waits[0], "failed reads wait longer each time");
+}
+
+{
+  let reads = 0;
+  const stop = readUntilAnswered(async () => { reads += 1; return false; }, (task) => setTimeout(task, 0));
+  stop();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(reads, 1, "a page that was left stops reading");
+}

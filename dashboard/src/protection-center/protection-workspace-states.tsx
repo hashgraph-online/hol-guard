@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { HiMiniArrowPath } from "react-icons/hi2";
 
+import { useGuardAwayNoticeShown } from "../guard-away-context";
 import { guardIsUnreachable } from "../home-runtime-error";
 import { ServiceRecoveryPanel } from "../service-recovery-panel";
 import { retryStatus, useAutomaticRetry, type AutomaticRetry } from "../use-automatic-retry";
@@ -53,6 +54,7 @@ export function ExtensionsLoadError(props: ExtensionsLoadErrorProps) {
     setStuck(false);
   }, [notOpenYet]);
   const starting = notOpenYet && !stuck;
+  const alreadyShown = useGuardAwayNoticeShown();
   const retry = useAutomaticRetry(async () => {
     await onRetry();
     // Judged only once Guard has answered: a try still under way may be the one that opens the list.
@@ -60,6 +62,7 @@ export function ExtensionsLoadError(props: ExtensionsLoadErrorProps) {
     const since = startingSince.current;
     if (since !== null && Date.now() - since >= STARTING_LIMIT_MS) setStuck(true);
   }, { soon: starting });
+  if (alreadyShown) return null;
   if (props.unreachable || guardIsUnreachable(props.detail)) {
     return (
       <div className="w-full" data-testid="extensions-load-error">

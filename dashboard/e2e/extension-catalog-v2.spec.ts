@@ -136,6 +136,11 @@ test("Extensions retries by itself when Guard answers with an error", async ({ p
   await expect(page.getByRole("button", { name: /^Git/ })).toBeVisible({ timeout: 20_000 });
 });
 
+/** Guard's own status answers as soon as it runs, before the extension list does. */
+function readsStatus(route: Route): boolean {
+  return new URL(route.request().url()).pathname.endsWith("/v1/runtime");
+}
+
 test("Extensions opens by itself soon after Guard starts, with nothing to press", async ({ page }) => {
   test.setTimeout(90_000);
   let phase: "away" | "starting" | "ready" = "away";
@@ -143,7 +148,7 @@ test("Extensions opens by itself soon after Guard starts, with nothing to press"
   await failWhile(page, () => phase !== "ready", (route) => (
     phase === "away"
       ? route.abort()
-      : route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "catalog_read_model_unavailable" }) })
+      : readsStatus(route) ? route.fallback() : route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "catalog_read_model_unavailable" }) })
   ));
   await page.goto(`/extensions?guardDaemon=${DAEMON_ORIGIN}`);
   // Long enough away that the page is on its longest wait.
@@ -186,11 +191,13 @@ test("Extensions keeps one retry schedule while Guard switches between no answer
   test.setTimeout(60_000);
   let answers = false;
   await mount(page);
-  await failWhile(page, () => true, (route) => (
-    answers
+  // Guard's status answers throughout, so the list's own card and schedule are the ones on screen.
+  await failWhile(page, () => true, (route) => {
+    if (readsStatus(route)) return route.fallback();
+    return answers
       ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "catalog_read_preparation_failed" }) })
-      : route.abort()
-  ));
+      : route.abort();
+  });
   await page.goto(`/extensions?guardDaemon=${DAEMON_ORIGIN}`);
   await expect(page.getByRole("heading", { name: "Reconnecting to Guard" })).toBeVisible();
   answers = true;

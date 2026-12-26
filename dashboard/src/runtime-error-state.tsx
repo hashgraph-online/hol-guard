@@ -69,11 +69,11 @@ function SessionLostState({ onReconnectSession }: Pick<RuntimeErrorActions, "onR
  * Guard's local state: either this window lost its signed session, or the
  * local service stopped answering. Both recover on their own first.
  */
-export function RuntimeErrorState(props: RuntimeErrorActions & { message: string }) {
+export function RuntimeErrorState(props: RuntimeErrorActions & { message: string; note?: string }) {
   if (runtimeErrorKind(props.message) === "session") {
     return <SessionLostState onReconnectSession={props.onReconnectSession} />;
   }
-  return <ServiceRecoveryPanel onRetryConnection={props.onRefreshRuntime} />;
+  return <ServiceRecoveryPanel note={props.note} onRetryConnection={props.onRefreshRuntime} />;
 }
 
 /**
