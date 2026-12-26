@@ -226,8 +226,13 @@ fn a_new_session_wakes_project_context_only_when_it_is_on() {
         crate::guard_config_load::context_assistance_from_source(home.path(), &source).unwrap();
     assert!(settings.effective.features.agent_context);
     service.configure(settings).unwrap();
+    let before = lock(&service.state).unwrap().generation;
     service.warm_prompt_lane(home.path());
-    assert!(lock(&service.state).unwrap().woke.is_some());
+    let state = lock(&service.state).unwrap();
+    // Only a started check can change the generation here: it does so when this
+    // computer's own policy differs, and clears the wake mark with it.
+    assert!(state.woke.is_some() || state.generation != before);
+    drop(state);
     assert_eq!(
         service.status().unwrap()["requested_enabled"],
         true,
