@@ -64,7 +64,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const [pairing, setPairing] = useState(false);
   const [agentForm, setAgentForm] = useState(emptyAgentForm);
   useNetworkDraft(!!name || Object.entries(emptyAgentForm).some(([key, value]) => agentForm[key as keyof typeof agentForm] !== value));
-  const [section, setSection] = useState<{ route: string; project?: ContextWorkspaceScope; inviteSetup?: boolean; owner?: number; suggestion?: ApprovedSuggestion; tab: 'swarm' | 'activity' | 'agents' | 'context' | 'work' | 'policies' | 'audit' }>();
+  const [section, setSection] = useState<{ route: string; manageApp?: string; project?: ContextWorkspaceScope; inviteSetup?: boolean; owner?: number; suggestion?: ApprovedSuggestion; tab: 'swarm' | 'activity' | 'agents' | 'context' | 'work' | 'policies' | 'audit' }>();
   const route = props.route ?? '/clusters';
   const uncertain = useSyncExternalStore(subscribeSetup, () => unconfirmedSetup.has(route), () => false);
   let routeNetworkId: string | null = null;
@@ -102,7 +102,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
   const canEnroll = status?.enrollment_available;
   const localPicker = status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(selectedNetwork?.device_enrollment_ref);
-  const showAgents = useCallback((target: string) => setSection({ route: target, tab: "agents" }), []);
+  const showAgents = useCallback((target: string, manageApp?: string) => setSection({ route: target, tab: "agents", manageApp }), []);
   const openAgentPicker = useClusterAgentPicker(route, !!routeNetworkId && props.alphaEligible && props.enabled, activeTab === "agents" && canAdd, workspaceNode, props.onNavigate, showAgents);
   // Swarm's generic Add has no session to register. Use the same local picker as Overview.
   const destinations = props.enrollmentAgent === "" && route === "/clusters" && !section && !statusUnavailable
@@ -464,6 +464,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           <NetworkEnrollmentPanel inactive={statusUnavailable} key={enrollmentScope} suggestion={props.cloudProfile?.display_name ?? undefined} initialAgent={route === "/clusters" ? props.enrollmentAgent : undefined} scope={routeNetworkId ?? undefined} status={status}
             continueMessaging={inviteSetup ? reviewClusterRequest : undefined} continueLabel={inviteSetup ? "Return to join request" : undefined}
             selection={!inviteSetup && selectedNetwork ? { choose: openContext, setup: () => props.onNavigate("/cigar?section=runtime"), apps: props.localApps, failed: rosterState === "failed",
+              manageApp: section?.route === route ? section.manageApp : undefined,
               openConversation: () => setSection({ route, tab: "swarm" }),
               roster: rosterState === "ready" ? roster : undefined, refresh: () => setRosterRevision(v => v + 1) } : undefined}
             checks={props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp }} onNavigate={props.onNavigate} />

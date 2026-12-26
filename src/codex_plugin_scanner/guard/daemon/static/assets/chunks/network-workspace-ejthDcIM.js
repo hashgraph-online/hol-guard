@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-U8NgEkrw.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-BykxqFpQ.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-BuTzTr1q.js","assets/chunks/selection-settings-B7vP8lUo.js","assets/chunks/index-CJapioCL.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-C9wuVtlE.js","assets/chunks/connect-guard-cloud-button-hNfKwsxV.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-DZJLjVXS.js","assets/chunks/network-thread-xhrFXpC8.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-U8NgEkrw.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-BykxqFpQ.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-Ct-f9kon.js","assets/chunks/selection-settings-B7vP8lUo.js","assets/chunks/index-CJapioCL.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-C9wuVtlE.js","assets/chunks/connect-guard-cloud-button-hNfKwsxV.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-DZJLjVXS.js","assets/chunks/network-thread-DEELHzhH.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, n as harnessDisplayName, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, p as updateAgentNetworkWork, q as fetchWithGuardAuth, s as ask, l as listContextWorkspaces, t as normalizeHarnessSlug, v as isConnectableAppHarness, C as ContextAssistanceApiError, w as listContextAgentSessions, x as registerAgentNetworkAgent, y as lazyWorkspace, S as SettingsSaveProofModal, z as prepareAgentNetworkContext, D as submitAgentNetworkHookEffect, E as AgentNetworkContextApprovalStaleError, F as fetchSettings, G as previewAgentNetworkContext, I as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, J as createAgentNetworkJoinRequest, K as connectAgentNetworkRelay, L as prepareAgentNetworkInvite, M as applyAgentNetworkMembershipUpdate, N as refreshAgentNetworkKeys, O as listAgentNetworkMembershipUpdates, P as clusterDevices, Q as removeClusterDevice, a as HiMiniCommandLine, R as fetchAgentNetworkStatus, U as fetchAgentNetworkContextProposals, V as fetchAgentNetworkAgents, W as fetchAgentNetworkAudit, X as fetchAgentNetworkRecovery, Y as NetworkUnavailable, Z as WorkspacePageHeader, $ as HiMiniBeaker, a0 as SectionLabel, a1 as acknowledgeAgentNetworkRecovery, a2 as createAgentNetwork, a3 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-hNfKwsxV.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QSejsdJy.js";
@@ -171,7 +171,7 @@ function useClusterAgentPicker(route, isCluster, canFocus, workspace, navigate, 
       navigate(`${target}?${PICKER_INTENT}=1`);
       return;
     }
-    showAgents(route);
+    showAgents(route, app);
     setFocus({ route, app });
   }, [navigate, route, showAgents]);
 }
@@ -840,14 +840,15 @@ function projectSessions(sessions, started) {
   }
   return { ids, next };
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BuTzTr1q.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BuTzTr1q.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Ct-f9kon.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Ct-f9kon.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 const starterApps = ["grok-bot", "muse-cloud", "codex"];
 const starterNames = "Grok Bot, Muse and Codex";
 function confirmsLocalApp(roster, network, receipt) {
   return !!roster?.some((a) => a.network_id === network && a.state === "local" && a.provider === receipt.app && a.agent_id === receipt.id);
 }
-function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, openConversation }) {
+function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, openConversation, manageApp }) {
+  const requested2 = reactExports.useRef(manageApp);
   const [connecting, setConnecting] = reactExports.useState();
   const [recent, setRecent] = reactExports.useState();
   const [ended, setEnded] = reactExports.useState();
@@ -916,11 +917,25 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
     projectRead.current = controller;
     setChecking(true);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12e3)]);
-    void listContextWorkspaces(signal).then((scopes) => {
+    async function readProjects() {
+      try {
+        return await listContextWorkspaces(signal);
+      } catch (error) {
+        if (!(error instanceof ContextAssistanceApiError) || !["native_context_assistance_busy", "native_context_assistance_unavailable"].includes(error.code)) throw error;
+        await new Promise((resolve) => window.setTimeout(resolve, 1e3));
+        signal.throwIfAborted();
+        return listContextWorkspaces(signal);
+      }
+    }
+    void readProjects().then((scopes) => {
       if (controller.signal.aborted) return;
       const eligible = scopes.filter((scope) => scope.app !== "dashboard" && !scope.revoked && scope.network_context_admission === true);
       setProjects(eligible);
-      setConnecting((id) => eligible.some((scope) => scope.scope_id === id) ? id : void 0);
+      const target = requested2.current;
+      requested2.current = void 0;
+      const saved = target ? scopes.filter((s) => !s.revoked && (normalizeHarnessSlug(s.app) ?? s.app) === target) : [];
+      const single = saved.length === 1 && saved[0].network_context_admission ? saved[0].scope_id : void 0;
+      setConnecting((id) => id ? eligible.find((scope) => scope.scope_id === id)?.scope_id : single);
     }).catch((error) => {
       if (controller.signal.aborted) return;
       const off = error instanceof ContextAssistanceApiError && error.code === "native_context_assistance_disabled";
@@ -3146,7 +3161,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BuTzTr1q.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Ct-f9kon.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
 function NetworkContextPanel({ initialProject, suggestion, setup, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
@@ -5069,7 +5084,7 @@ function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manag
     ] }, current.agent_id + ":" + current.fingerprint_prefix))
   ] });
 }
-const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-xhrFXpC8.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-DEELHzhH.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
@@ -5143,7 +5158,7 @@ function NetworkWorkspace(props) {
   const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
   const canEnroll = status?.enrollment_available;
   const localPicker = status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(selectedNetwork?.device_enrollment_ref);
-  const showAgents = reactExports.useCallback((target) => setSection({ route: target, tab: "agents" }), []);
+  const showAgents = reactExports.useCallback((target, manageApp) => setSection({ route: target, tab: "agents", manageApp }), []);
   const openAgentPicker = useClusterAgentPicker(route, !!routeNetworkId && props.alphaEligible && props.enabled, activeTab === "agents" && canAdd, workspaceNode, props.onNavigate, showAgents);
   const destinations = props.enrollmentAgent === "" && route === "/clusters" && !section && !statusUnavailable && props.alphaEligible && props.enabled ? agentDestinations(status) : [];
   const onlyDestination = destinations.length === 1 ? destinations[0].network_id : void 0;
@@ -5560,6 +5575,7 @@ function NetworkWorkspace(props) {
             setup: () => props.onNavigate("/cigar?section=runtime"),
             apps: props.localApps,
             failed: rosterState === "failed",
+            manageApp: section?.route === route ? section.manageApp : void 0,
             openConversation: () => setSection({ route, tab: "swarm" }),
             roster: rosterState === "ready" ? roster : void 0,
             refresh: () => setRosterRevision((v) => v + 1)

@@ -1,6 +1,6 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, F as fetchSettings, l as listContextWorkspaces, a4 as controlContextAssistance, ce as manageContextWorkspace, cd as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-B7vP8lUo.js";
-import { s as setupClusterTeam } from "./network-workspace-B1ISV8dk.js";
+import { s as setupClusterTeam } from "./network-workspace-ejthDcIM.js";
 import { C as CloudConnector } from "./network-cloud-connector-C9wuVtlE.js";
 import "./index-CJapioCL.js";
 import "./workspace-model-BB4u2Iu2.js";

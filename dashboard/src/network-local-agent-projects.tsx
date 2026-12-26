@@ -15,6 +15,7 @@ const ProjectSetup = lazy(() => import("./network-project-setup"));
 const ProjectConnection = lazy(() => import("./network-project-setup").then(m => ({ default: m.ProjectConnection })));
 
 export type LocalSelection = {
+  manageApp?: string;
   openConversation?: () => void;
   choose: (scope: ContextWorkspaceScope, note?: ApprovedSuggestion) => void; setup: () => void; refresh: () => void;
   roster?: AgentNetworkAgent[]; apps?: LocalApps; failed?: boolean;
@@ -28,9 +29,10 @@ function confirmsLocalApp(roster: AgentNetworkAgent[] | undefined, network: stri
     && a.provider === receipt.app && a.agent_id === receipt.id);
 }
 
-export function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, openConversation }: LocalSelection & {
+export function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, openConversation, manageApp }: LocalSelection & {
   network: string; device: string; detected?: string[]; nativeSetup?: boolean;
 }) {
+  const requested = useRef(manageApp);
   const [connecting, setConnecting] = useState<string>();
   // Keep only review references while the person connects a second app.
   const [recent, setRecent] = useState<{ scopeId: string; note: ApprovedSuggestion }>();
@@ -97,12 +99,28 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
     projectRead.current = controller;
     setChecking(true);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
-    void listContextWorkspaces(signal).then(scopes => {
+    async function readProjects() {
+      try {
+        return await listContextWorkspaces(signal);
+      } catch (error) {
+        if (!(error instanceof ContextAssistanceApiError) ||
+            !["native_context_assistance_busy", "native_context_assistance_unavailable"].includes(error.code)) throw error;
+        // Let the local service finish starting. Only retry the list, never a grant.
+        await new Promise(resolve => window.setTimeout(resolve, 1000));
+        signal.throwIfAborted();
+        return listContextWorkspaces(signal);
+      }
+    }
+    void readProjects().then(scopes => {
       if (controller.signal.aborted) return;
       const eligible = scopes.filter(scope =>
         scope.app !== "dashboard" && !scope.revoked && scope.network_context_admission === true);
       setProjects(eligible);
-      setConnecting(id => eligible.some(scope => scope.scope_id === id) ? id : undefined);
+      const target = requested.current;
+      requested.current = undefined;
+      const saved = target ? scopes.filter(s => !s.revoked && (normalizeHarnessSlug(s.app) ?? s.app) === target) : [];
+      const single = saved.length === 1 && saved[0].network_context_admission ? saved[0].scope_id : undefined;
+      setConnecting(id => id ? eligible.find(scope => scope.scope_id === id)?.scope_id : single);
     }).catch(error => {
       if (controller.signal.aborted) return;
       // A new installation has no running context service yet. Allow setup
