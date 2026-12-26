@@ -33,10 +33,6 @@ function confirmsLocalApp(roster: AgentNetworkAgent[] | undefined, network: stri
 export function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, openConversation, manageApp, onManageOpened }: LocalSelection & {
   network: string; device: string; detected?: string[]; nativeSetup?: boolean;
 }) {
-  const requested = useRef(manageApp);
-  useEffect(() => {
-    if (manageApp) onManageOpened?.();
-  }, [manageApp, onManageOpened]);
   const [connecting, setConnecting] = useState<string>();
   // Keep only review references while the person connects a second app.
   const [recent, setRecent] = useState<{ scopeId: string; note: ApprovedSuggestion }>();
@@ -121,11 +117,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       const eligible = scopes.filter(scope =>
         scope.app !== "dashboard" && !scope.revoked && scope.network_context_admission === true);
       setProjects(eligible);
-      const target = requested.current;
-      requested.current = undefined;
-      const saved = target ? eligible.filter(s => (normalizeHarnessSlug(s.app) ?? s.app) === target) : [];
-      const single = saved.length === 1 ? saved[0].scope_id : undefined;
-      setConnecting(id => id ? eligible.find(scope => scope.scope_id === id)?.scope_id : single);
+      setConnecting(id => eligible.some(scope => scope.scope_id === id) ? id : undefined);
     }).catch(error => {
       if (controller.signal.aborted) return;
       // A new installation has no running context service yet. Allow setup
@@ -144,6 +136,12 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       projectRead.current?.abort();
     };
   }, [loadProjects]);
+  useEffect(() => {
+    if (!manageApp || !projects || checking || !roster) return;
+    const matches = projects.filter(s => (normalizeHarnessSlug(s.app) ?? s.app) === manageApp);
+    if (matches.length === 1) setConnecting(matches[0].scope_id);
+    onManageOpened?.();
+  }, [manageApp, projects, checking, roster, onManageOpened]);
   const foldersInUse = new Set(projects?.filter(p => attached.has(normalizeHarnessSlug(p.app) ?? p.app)).map(p => p.workspace));
   const hasProjects = foldersInUse.size > 0;
   useEffect(() => {

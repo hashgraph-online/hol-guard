@@ -1,6 +1,6 @@
 import { r as reactExports, l as listContextWorkspaces, x as listContextAgentSessions, G as fetchSettings, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, S as SettingsSaveProofModal } from "../guard-dashboard.js";
 import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-CO82sSGK.js";
-import { p as projectSessions, l as localName } from "./network-workspace-BG7YWrq7.js";
+import { p as projectSessions, l as localName } from "./network-workspace-DcVLFN9v.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CESzA_6P.js";
