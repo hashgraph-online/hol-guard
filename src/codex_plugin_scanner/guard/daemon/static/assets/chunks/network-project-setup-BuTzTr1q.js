@@ -1,6 +1,6 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, F as fetchSettings, l as listContextWorkspaces, a4 as controlContextAssistance, ce as manageContextWorkspace, cd as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-B7vP8lUo.js";
-import { s as setupClusterTeam } from "./network-workspace-BPUxw6XB.js";
+import { s as setupClusterTeam } from "./network-workspace-B1ISV8dk.js";
 import { C as CloudConnector } from "./network-cloud-connector-C9wuVtlE.js";
 import "./index-CJapioCL.js";
 import "./workspace-model-BB4u2Iu2.js";
@@ -405,6 +405,11 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     try {
       const scopes = await listContextWorkspaces(signal);
       if (signal.aborted) return;
+      if (team && scopes.some((s) => s.workspace === folder && team.apps.includes(s.app))) {
+        setHelp("One of these agents has used this folder. Choose another folder or set up the remaining agents individually.");
+        setStep("idle");
+        return;
+      }
       const active = scopes.find((s) => s.workspace === folder && s.app === app && !s.revoked);
       if (active && !sending) {
         setHelp("This app already has access to that folder. Check its permissions in CIGAR before connecting.");

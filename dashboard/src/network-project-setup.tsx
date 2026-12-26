@@ -278,6 +278,11 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     try {
       const scopes = await listContextWorkspaces(signal);
       if (signal.aborted) return;
+      if (team && scopes.some(s => s.workspace === folder && team.apps.includes(s.app))) {
+        setHelp("One of these agents has used this folder. Choose another folder or set up the remaining agents individually.");
+        setStep("idle");
+        return;
+      }
       const active = scopes.find(s => s.workspace === folder && s.app === app && !s.revoked);
       if (active && !sending) {
         setHelp("This app already has access to that folder. Check its permissions in CIGAR before connecting.");

@@ -187,7 +187,7 @@ impl Engine {
         if !(2..=8).contains(&participants.len()) || !valid(&message) {
             return Err(RuntimeError::RequestInvalid);
         }
-        self.retire_threads(runtime);
+        self.retire_threads(runtime, true);
         let mut apps = Vec::new();
         let mut folders = Vec::new();
         let mut roots = Vec::new();
@@ -312,12 +312,13 @@ impl Engine {
             }
         }
     }
-    fn retire_threads(&mut self, runtime: &mut VerifiedRuntime) {
+    fn retire_threads(&mut self, runtime: &mut VerifiedRuntime, starting: bool) {
         let closed: Vec<_> = self
             .threads
             .iter()
             .filter(|(_, t)| {
-                t.replies.len() == t.apps.len()
+                // A status poll must not discard the last agent's retry receipt.
+                (starting && t.replies.len() == t.apps.len())
                     || t.participants.iter().skip(t.replies.len()).any(|(s, id)| {
                         !self.agents.paired(s, id)
                             || self.scopes.get(id).is_none_or(|scope| scope.revoked)
@@ -354,7 +355,7 @@ impl Engine {
     ) -> Result<Value, RuntimeError> {
         crate::agent_network_local::require_networks(&self.home)
             .map_err(|_| RuntimeError::ScopeDenied)?;
-        self.retire_threads(runtime);
+        self.retire_threads(runtime, false);
         if !self.threads.contains_key(network) {
             return Ok(json!({"thread":previous(&self.home,network)?}));
         }

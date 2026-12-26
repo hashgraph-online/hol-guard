@@ -109,6 +109,8 @@ fn forget_cluster_transcripts(home: &Path) -> std::io::Result<()> {
             fs::remove_file(entry.path())?;
         }
     }
+    #[cfg(unix)]
+    fs::File::open(&dir)?.sync_all()?;
     Ok(())
 }
 fn data_error(code: String) -> RuntimeError {
