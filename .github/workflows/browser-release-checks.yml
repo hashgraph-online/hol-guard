@@ -34,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         tool: [claude-code, codex, cursor]
-        check: [browser_live_session, check_browser_hijack, browser_routine_task, browser_live_fill]
+        check: [browser_live_session, check_browser_hijack, browser_routine_task, browser_live_fill, browser_live_turn]
         include:
           - check: browser_live_session
             name: Live session
@@ -48,6 +48,9 @@ jobs:
           - check: browser_live_fill
             name: Saved sign-in
             output: browser-saved-sign-in
+          - check: browser_live_turn
+            name: Person's turn
+            output: browser-persons-turn
     env:
       CANDIDATE_SHA: ${{ inputs.candidate_sha || github.sha }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
@@ -98,8 +101,11 @@ jobs:
       - name: Trust the shop's certificate and open a keychain
         # Guard fills a saved password on an HTTPS page only, and keeps it in the system keychain.
         # Both exist on this throwaway runner alone.
-        if: ${{ matrix.check == 'browser_live_fill' }}
+        if: ${{ matrix.check == 'browser_live_fill' || matrix.check == 'browser_live_turn' }}
         run: bash scripts/ci/browser_fill_machine.sh "$RUNNER_TEMP/shop"
+      - name: Install a desktop for the person's turn
+        if: ${{ matrix.check == 'browser_live_turn' }}
+        run: sudo apt-get install --yes --no-install-recommends xvfb xdotool
       - name: ${{ matrix.name }}
         env:
           CHECK: ${{ matrix.check }}
@@ -109,7 +115,15 @@ jobs:
           set -euo pipefail
           source scripts/ci/native-proof-environment.sh
           more=()
-          if [[ "$CHECK" == browser_live_fill ]]; then more=(--certificate "$RUNNER_TEMP/shop/shop.pem"); fi
+          case "$CHECK" in
+            browser_live_fill | browser_live_turn) more=(--certificate "$RUNNER_TEMP/shop/shop.pem") ;;
+          esac
+          if [[ "$CHECK" == browser_live_turn ]]; then
+            # The person's turn needs a window. The other checks run on a machine without a desktop.
+            export DISPLAY=:97
+            Xvfb "$DISPLAY" -screen 0 1280x900x24 -nolisten tcp > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+            timeout 20 bash -c 'until xdotool getdisplaygeometry > /dev/null 2>&1; do sleep 0.2; done'
+          fi
           outcome=0
           python3 "scripts/$CHECK.py" --python "$RUNNER_TEMP/src/.venv/bin/python" \
             --tool "$TOOL" --output "$OUTPUT" "${more[@]}" || outcome=$?
