@@ -246,6 +246,50 @@ def test_marketplace_scan_reviews_plugin_and_repository_skills_once(tmp_path, ho
     assert result.score <= min((plugin.score for plugin in result.plugin_results), default=100)
 
 
+def test_nested_marketplace_reports_declared_plugin_skills_once(tmp_path):
+    (tmp_path / ".claude-plugin").mkdir()
+    (tmp_path / ".claude-plugin/plugin.json").write_text(
+        '{"name":"host","version":"1.0.0","description":"Demo"}', encoding="utf-8"
+    )
+    market = tmp_path / "market"
+    materialize_malicious_skill_plugin(market / "plugins/demo")
+    entry = {
+        "name": "demo",
+        "source": {"source": "local", "path": "./plugins/demo"},
+        "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+        "category": "Developer",
+    }
+    (market / ".agents/plugins").mkdir(parents=True)
+    (market / ".agents/plugins/marketplace.json").write_text(
+        json.dumps({"name": "m", "plugins": [entry]}), encoding="utf-8"
+    )
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+
+    (plugin,) = result.plugin_results
+    paths = _risky_skill_paths(plugin)
+    assert paths == _risky_skill_paths(result)
+    assert paths and all(path.startswith("market/plugins/demo/") for path in paths)
+    assert "Other Skills" not in {category.name for category in plugin.categories}
+
+
+@pytest.mark.parametrize("limit", ["MAX_REVIEWED_SKILLS", "MAX_SCAN_ENTRIES", "MAX_SCAN_DEPTH"])
+def test_skill_review_reports_when_a_scan_limit_stops_it(tmp_path, monkeypatch, limit):
+    (tmp_path / ".claude-plugin").mkdir()
+    (tmp_path / ".claude-plugin/plugin.json").write_text(
+        '{"name":"demo","version":"1.0.0","description":"Demo"}', encoding="utf-8"
+    )
+    for name in ("one", "two"):
+        (tmp_path / "skills" / name).mkdir(parents=True)
+        (tmp_path / "skills" / name / "SKILL.md").write_text("Say hello.\n", encoding="utf-8")
+    monkeypatch.setattr(f"codex_plugin_scanner.scanner_support.{limit}", 1)
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+
+    checks = [check for category in result.categories if category.name == "Other Skills" for check in category.checks]
+    assert [check.completed for check in checks] == [False]
+
+
 def test_scan_reports_an_other_skill_it_cannot_read(tmp_path):
     manifest = tmp_path / ".claude-plugin/plugin.json"
     manifest.parent.mkdir()

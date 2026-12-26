@@ -17,7 +17,7 @@ from .checks.best_practices import (
 from .checks.code_quality import run_code_quality_checks
 from .checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
 from .checks.operational_security import run_operational_security_checks
-from .checks.security import run_security_checks
+from .checks.security import MAX_SCAN_DEPTH, MAX_SCAN_ENTRIES, run_security_checks
 from .checks.skill_security import review_skill_files
 from .dependency_declarations import dependency_evidence
 from .models import (
@@ -40,6 +40,8 @@ from .scanner_integration_projection import (
 from .scanner_integration_projection import (
     build_skill_integration_results as build_skill_integration_results,
 )
+
+MAX_REVIEWED_SKILLS = 5_000
 
 
 def collect_repository_findings(categories: Iterable[CategoryResult]) -> tuple[Finding, ...]:
@@ -66,12 +68,24 @@ def score_categories(categories: tuple[CategoryResult, ...]) -> int:
 def review_remaining_skills(scan_root: Path, result: ScanResult) -> ScanResult:
     """Add findings for skills in a plugin or marketplace folder that no package check reported."""
     roots = {
-        package.root_path for package in result.packages if package.ecosystem not in {"agent-plugins", "mcp", "skill"}
+        Path(package.root_path)
+        for package in result.packages
+        if package.ecosystem not in {"agent-plugins", "mcp", "skill"}
     }
     if result.marketplace_file:
-        roots.add(str(scan_root))
-    plugins = tuple(_review_skill_roots(scan_root, {plugin.plugin_dir}, plugin) for plugin in result.plugin_results)
-    reviewed = _review_skill_roots(scan_root, roots, replace(result, plugin_results=plugins))
+        roots.add(scan_root)
+    skill_files, unreadable, stopped = _find_skill_files(roots)
+    reviews: dict[Path, tuple[tuple[Finding, ...], bool]] = {path: ((), False) for path in unreadable}
+    for path in skill_files:
+        reviews[path] = review_skill_files(scan_root, (path,))
+
+    plugins = tuple(
+        _add_skill_reviews(
+            plugin, [review for path, review in reviews.items() if path.is_relative_to(plugin.plugin_dir)], stopped
+        )
+        for plugin in result.plugin_results
+    )
+    reviewed = _add_skill_reviews(replace(result, plugin_results=plugins), list(reviews.values()), stopped)
     if plugins == result.plugin_results or result.score > min(plugin.score for plugin in result.plugin_results):
         return reviewed
     # Keep the repository score at or below its lowest plugin where the scan already did.
@@ -79,18 +93,39 @@ def review_remaining_skills(scan_root: Path, result: ScanResult) -> ScanResult:
     return replace(reviewed, score=score, grade=get_grade(score))
 
 
-def _review_skill_roots(scan_root: Path, roots: set[str], result: ScanResult) -> ScanResult:
-    unreadable: list[OSError] = []
-    skill_files: set[Path] = set()
-    for root in roots:
-        for current, dirs, names in os.walk(root, onerror=unreadable.append):
-            dirs[:] = [name for name in dirs if name not in SECURITY_SCAN_EXCLUDED_DIRS]
-            path = Path(current, "SKILL.md")
+def _find_skill_files(roots: set[Path]) -> tuple[list[Path], list[Path], bool]:
+    """Return skill files, folders that could not be read, and whether a scan limit stopped the search."""
+    skill_files: list[Path] = []
+    errors: list[OSError] = []
+    seen: set[str] = set()
+    entries = 0
+    stopped = False
+    for root in sorted(roots):
+        for current, dirs, names in os.walk(root, onerror=errors.append):
+            entries += len(dirs) + len(names)
+            if entries > MAX_SCAN_ENTRIES or len(skill_files) >= MAX_REVIEWED_SKILLS:
+                return skill_files, [Path(error.filename) for error in errors], True
+            folder = Path(current)
+            if current in seen:
+                dirs.clear()
+                continue
+            seen.add(current)
+            dirs[:] = sorted(name for name in dirs if name not in SECURITY_SCAN_EXCLUDED_DIRS)
+            if dirs and len(folder.relative_to(root).parts) >= MAX_SCAN_DEPTH:
+                dirs.clear()
+                stopped = True
+            path = folder / "SKILL.md"
             if "SKILL.md" in names and not path.is_symlink():
-                skill_files.add(path)
-    findings, completed = review_skill_files(scan_root, tuple(sorted(skill_files)))
-    findings = tuple(finding for finding in findings if finding not in result.findings)
-    completed = completed and not unreadable
+                skill_files.append(path)
+    return skill_files, [Path(error.filename) for error in errors], stopped
+
+
+def _add_skill_reviews(
+    result: ScanResult, reviews: list[tuple[tuple[Finding, ...], bool]], stopped: bool
+) -> ScanResult:
+    known = set(result.findings)
+    findings = tuple(finding for found, _ in reviews for finding in found if finding not in known)
+    completed = not stopped and all(done for _, done in reviews)
     if completed and not findings:
         return result
     check = CheckResult(
@@ -98,7 +133,7 @@ def _review_skill_roots(scan_root: Path, roots: set[str], result: ScanResult) ->
         passed=False,
         points=0,
         max_points=5 if findings else 0,
-        message="Review the flagged skill instructions." if completed else "Some skills could not be read safely.",
+        message="Review the flagged skill instructions." if completed else "Some skills could not be reviewed.",
         findings=findings,
         completed=completed,
     )

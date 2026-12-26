@@ -457,7 +457,24 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 integrations.extend(codex_integrations)
                 if codex_repo_result.trust_report is not None:
                     codex_trust_reports.append(codex_repo_result.trust_report)
-                plugin_results.extend(codex_repo_result.plugin_results)
+                plugin_results.extend(
+                    replace(
+                        plugin,
+                        categories=tuple(
+                            replace(
+                                category,
+                                checks=_maybe_rebase_checks(
+                                    category.checks, package_root, scan_root_resolved, needs_rebase
+                                ),
+                            )
+                            for category in plugin.categories
+                        ),
+                        findings=tuple(
+                            _rebase_finding(finding, package_root, scan_root_resolved) for finding in plugin.findings
+                        ),
+                    )
+                    for plugin in codex_repo_result.plugin_results
+                )
                 skipped_targets.extend(codex_repo_result.skipped_targets)
                 processed_packages.append(package)
                 continue
