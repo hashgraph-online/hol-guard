@@ -281,7 +281,7 @@ fn where_the_person_is_signed_in_a_button_asks_whatever_it_is_called() {
 }
 
 #[test]
-fn what_was_typed_counts_until_another_page_is_open() {
+fn what_was_typed_counts_on_its_own_host_only() {
     let next_page_is_quiet = |address: &str, step: Value| {
         let mut relay = shown();
         let city = call("browser_type", json!({"ref": "e8", "text": "Lisbon"}));
@@ -296,14 +296,34 @@ fn what_was_typed_counts_until_another_page_is_open() {
         "https://shop.example.test/items?city=1#top",
         press()
     ));
-    assert!(next_page_is_quiet(
+    // A page can give itself another path and keep its fields. Another host it cannot.
+    assert!(!next_page_is_quiet(
         "https://shop.example.test/found",
         press()
     ));
-    let open = |url: &str| call("browser_navigate", json!({"url": url}));
-    assert!(next_page_is_quiet(SHOP, open(SHOP)));
-    assert!(!next_page_is_quiet(
-        SHOP,
-        open("https://shop.example.test/items#more")
+    assert!(next_page_is_quiet(
+        "https://help.shop.example.test/found",
+        press()
     ));
+}
+
+#[test]
+fn opening_an_address_does_not_forget_what_was_typed() {
+    // The address may only start a download, and the page with the typed text stays open.
+    for (tool, arguments) in [
+        ("browser_navigate", json!({"url": SHOP})),
+        (
+            "browser_navigate",
+            json!({"url": "https://shop.example.test/list.pdf"}),
+        ),
+        ("browser_navigate_back", json!({})),
+    ] {
+        let mut relay = shown();
+        let city = call("browser_type", json!({"ref": "e8", "text": "Lisbon"}));
+        relay.forwarding("playwright", &city, Some(SHOP));
+        relay.forwarding("playwright", &call(tool, arguments), Some(SHOP));
+        relay.answered("browser_snapshot", Some(SHOP), SNAPSHOT, false);
+        let press = marked(&relay, "browser_click", json!({"ref": "e9"}), SHOP);
+        assert!(!press, "{tool}");
+    }
 }

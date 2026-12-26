@@ -130,6 +130,15 @@ impl Status {
         }
     }
 
+    /// The same status for one AI tool only.
+    pub(crate) fn only(mut self, harness: &str) -> Self {
+        self.routes.retain(|route| route.harness == harness);
+        if harness != "claude-code" {
+            self.direct.clear();
+        }
+        self
+    }
+
     pub(crate) fn to_json(&self) -> Value {
         let mut status = json!({
             "state": self.word(),

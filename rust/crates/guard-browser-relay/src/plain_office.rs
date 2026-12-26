@@ -228,11 +228,16 @@ fn links_are_plain(text: &str) -> bool {
         })
 }
 
+/// How many attributes one tag may have. Office writes a few dozen, most of them on the tag that
+/// names a part's namespaces.
+const MAX_ATTRIBUTES: usize = 256;
+
 /// The attributes of one opening tag, without their prefixes. `None` when it is not well formed.
 fn attributes(tag: &str) -> Option<Vec<(&str, &str)>> {
     let space = |letter: char| letter.is_ascii_whitespace();
     let mut rest = &tag[tag.find(|letter| space(letter) || matches!(letter, '/' | '>'))?..];
     let mut found: Vec<(&str, &str)> = Vec::new();
+    let mut names = HashSet::new();
     loop {
         let next = rest.trim_start_matches(space);
         if let Some(after) = next.strip_prefix("/>").or_else(|| next.strip_prefix('>')) {
@@ -252,7 +257,7 @@ fn attributes(tag: &str) -> Option<Vec<(&str, &str)>> {
         let (value, after) = after[1..].split_once(quote)?;
         let odd =
             name.is_empty() || name.contains(|letter| space(letter) || "'\"/>".contains(letter));
-        if odd || found.iter().any(|(seen, _)| *seen == name) {
+        if odd || found.len() == MAX_ATTRIBUTES || !names.insert(name) {
             return None;
         }
         found.push((name, value));

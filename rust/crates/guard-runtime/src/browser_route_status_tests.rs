@@ -370,6 +370,15 @@ fn a_browser_claude_code_starts_past_guard_is_named() {
     assert_eq!(read()["state"], "attention");
     let shown = super::render(&Status::read(&home.environment(), &guard_home, true));
     assert!(!shown.contains("hooks check them."), "{shown}");
+
+    // Asked about another AI tool, what Claude Code starts is not part of the answer.
+    let only = |harness: &str| {
+        let status = Status::read(&home.environment(), &guard_home, true).only(harness);
+        status.to_json()
+    };
+    assert_eq!(only("claude-code")["state"], "attention");
+    assert_eq!(only("codex")["state"], "none");
+    assert_eq!(only("codex").get("starts_directly"), None);
     assert!(
         shown.contains("does not protect the browser in Claude Code"),
         "{shown}"

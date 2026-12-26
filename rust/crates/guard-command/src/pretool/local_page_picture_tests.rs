@@ -44,6 +44,8 @@ fn a_picture_of_a_local_page_is_proven_through_every_launcher() {
             "screenshot --full-page --viewport-size=1280,720 http://127.0.0.1:4173/a shots/a.png",
             "screenshot --wait-for-timeout 500 --browser firefox http://localhost:3000 home.jpg",
             "pdf http://localhost:4173/report shots/report.pdf",
+            "screenshot --wait-for-selector '[data-ready]' http://localhost:4173/ shots/home.png",
+            "screenshot --wait-for-selector=\"[data-ready]\" http://localhost:4173/ shots/home.png",
         ] {
             let command = format!("{launch} {words}");
             assert!(proven(&home, &command), "{command}");
@@ -74,6 +76,8 @@ fn another_page_another_place_or_a_saved_sign_in_is_not_proven() {
             "screenshot --proxy-server=http://proxy.example.test http://localhost:4173/ a.png",
             "screenshot --lang=* http://localhost:4173/ shots/home.png",
             "screenshot --wait-for-selector [a-z] http://localhost:4173/ shots/home.png",
+            "screenshot --wait-for-selector ''[a-z]'' http://localhost:4173/ shots/home.png",
+            "screenshot --lang '[a-z]' --device [a-z] http://localhost:4173/ shots/home.png",
             "screenshot --device i?hone http://localhost:4173/ shots/home.png",
             "screenshot --lang {en,de} http://localhost:4173/ shots/home.png",
             "codegen http://localhost:4173/",
