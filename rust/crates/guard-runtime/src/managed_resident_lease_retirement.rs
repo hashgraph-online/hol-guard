@@ -152,10 +152,11 @@ fn client_exits_by(process_id: u32, deadline: Instant) -> bool {
         if client_has_exited(process_id) {
             return true;
         }
-        if Instant::now() >= until {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
             return false;
         }
-        std::thread::sleep(CLIENT_EXIT_POLL);
+        std::thread::sleep(CLIENT_EXIT_POLL.min(left));
     }
 }
 
