@@ -8,6 +8,7 @@ from codex_plugin_scanner.models import ScanOptions, Severity
 from codex_plugin_scanner.path_support import DEFAULT_SAFE_READ_LIMIT_BYTES
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.scanner import scan_plugin
+from codex_plugin_scanner.scanner_support import _find_skill_files
 from tests.skill_fixture_support import materialize_malicious_skill_plugin, symlink_or_skip
 
 
@@ -297,6 +298,17 @@ def test_skill_review_reports_when_a_scan_limit_stops_it(tmp_path, monkeypatch, 
 
     checks = [check for category in result.categories if category.name == "Other Skills" for check in category.checks]
     assert [check.completed for check in checks] == ([] if complete else [False])
+
+
+def test_find_skill_files_counts_each_folder_once_and_ignores_linked_folders(tmp_path, monkeypatch):
+    plugin = tmp_path / "plugins"
+    plugin.mkdir()
+    (plugin / "SKILL.md").write_text("Say hello.\n", encoding="utf-8")
+    (plugin / "linked").symlink_to(tmp_path, target_is_directory=True)
+    monkeypatch.setattr("codex_plugin_scanner.scanner_support.MAX_SCAN_ENTRIES", 3)
+    monkeypatch.setattr("codex_plugin_scanner.scanner_support.MAX_SCAN_DEPTH", 1)
+
+    assert _find_skill_files({tmp_path, plugin}) == ([plugin / "SKILL.md"], [], False)
 
 
 def test_unread_folder_marks_only_the_plugin_that_contains_it(tmp_path, monkeypatch):

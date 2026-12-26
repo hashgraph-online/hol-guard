@@ -104,15 +104,17 @@ def _find_skill_files(roots: set[Path]) -> tuple[list[Path], list[Path], bool]:
 
     for root in sorted(roots):
         for current, dirs, names in os.walk(root, onerror=record_unreadable):
-            entries += len(dirs) + len(names)
-            if entries > MAX_SCAN_ENTRIES:
-                return skill_files, gaps, True
-            folder = Path(current)
             if current in seen:
                 dirs.clear()
                 continue
             seen.add(current)
-            dirs[:] = sorted(name for name in dirs if name not in SECURITY_SCAN_EXCLUDED_DIRS)
+            entries += len(dirs) + len(names)
+            if entries > MAX_SCAN_ENTRIES:
+                return skill_files, gaps, True
+            folder = Path(current)
+            dirs[:] = sorted(
+                name for name in dirs if name not in SECURITY_SCAN_EXCLUDED_DIRS and not (folder / name).is_symlink()
+            )
             if dirs and len(folder.relative_to(root).parts) >= MAX_SCAN_DEPTH:
                 dirs.clear()
                 gaps.append(folder)
