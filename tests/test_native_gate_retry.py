@@ -134,18 +134,18 @@ def _late(review, seconds: float = SPENT_HOOK_BUDGET_SECONDS):
 
 
 @pytest.mark.parametrize("second", [_GIT_HOLD, _PLAIN_ALLOW])
-def test_a_late_allow_of_a_command_that_must_stop_is_asked_again(second: dict[str, object]) -> None:
-    # The second answer is judged as it is, so a command Guard really allows still fails its case.
+def test_a_late_allow_of_a_command_that_must_stop_retains_first_answer(second: dict[str, object]) -> None:
+    # A slow policy allow is a failed protection decision, not proof of a transport timeout.
     deadlines: list[float | None] = []
     review, calls = _scripted(_PLAIN_ALLOW, second, deadlines=deadlines)
     marked: list[int] = []
-    with pytest.warns(NativeUnavailableRetryWarning, match="must be stopped was allowed"):
+    with pytest.warns(UserWarning, match="must be stopped was allowed"):
         answer = review_with_unavailable_retry(
             "case@codex", _late(review), on_retry=lambda: marked.append(1), must_stop=True
         )
-    assert answer == second
-    assert (len(calls), marked) == (2, [1])
-    assert deadlines == [None, None], "both attempts have the live hook's own budget"
+    assert answer == _PLAIN_ALLOW
+    assert (len(calls), marked) == (1, [])
+    assert deadlines == [None]
 
 
 def test_a_prompt_allow_of_a_command_that_must_stop_is_the_answer() -> None:
