@@ -112,9 +112,17 @@ def test_unauthenticated_saturation_never_starts_parallel_generation(
             capture_output=True,
             timeout=3,
         )
-        assert blocked.returncode != 0
-        assert b"native_resident_live_request_failed" in blocked.stderr
-        assert len(_state_files(state_dir)) == 1
+        # The service drops an idle connection that has not signed in after a
+        # quarter of a second. A client can wait longer than that for its turn
+        # on Windows, so it is either refused or answered by this same service.
+        if blocked.returncode == 0:
+            assert os.name == "nt"
+            assert json.loads(blocked.stdout)["authority"] == "rust"
+        else:
+            assert b"native_resident_live_request_failed" in blocked.stderr
+        state_files = _state_files(state_dir)
+        assert len(state_files) == 1
+        assert json.loads(state_files[0].read_text(encoding="utf-8")) == state
     finally:
         for client in clients:
             client.close()

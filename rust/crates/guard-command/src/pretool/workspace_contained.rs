@@ -45,6 +45,8 @@ pub(in crate::pretool) mod climb_cd;
 mod compiled;
 #[path = "workspace_contained_credential_names.rs"]
 mod credential_names;
+#[path = "workspace_contained_credential_words.rs"]
+mod credential_words;
 #[path = "workspace_contained_cwd.rs"]
 mod cwd;
 #[path = "workspace_contained_entry.rs"]
@@ -694,7 +696,14 @@ pub(super) fn convert(
     payload: &Value,
     command_text: Option<&str>,
 ) {
-    let keyword_only = sensitive::keyword_only(result, model, context, payload);
+    // A program proven to open no credential only mentions the word, whatever
+    // the workspace holds beside it.
+    let only_mentions = command_text.zip(context.cwd).is_some_and(|(text, cwd)| {
+        sensitive::only_mentions(result, model, context, payload, text, || {
+            workspace_admissible(Path::new(cwd), context.home_dir.map(Path::new))
+        })
+    });
+    let keyword_only = only_mentions || sensitive::keyword_only(result, model, context, payload);
     if !(host_eligible(harness, event, payload) || windows_eligible(harness, event))
         || !matches!(
             result.action.action_type,
@@ -972,7 +981,10 @@ pub(super) fn convert(
     ) {
         return;
     }
-    if sensitive_review && !sensitive::workspace_holds_no_readable_credential_file(&workspace) {
+    if sensitive_review
+        && !only_mentions
+        && !sensitive::workspace_holds_no_readable_credential_file(&workspace)
+    {
         return;
     }
     if launch::outside(shaped, &workspace, context, execution_environment) {

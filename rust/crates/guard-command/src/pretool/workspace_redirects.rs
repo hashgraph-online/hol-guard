@@ -446,16 +446,17 @@ fn contained_here(
     // such as a test building `http://:password@host/`, runs in the sandbox,
     // which withholds every credential path, once the workspace holds no
     // credential-named file the sandbox would leave readable. The walk covers
-    // the admitted workspace only, so a program run after a `cd` elsewhere,
-    // whose files the walk never saw, keeps its review.
+    // the admitted workspace only, so after a `cd` elsewhere, whose files the
+    // walk never saw, only a program proven to open no credential from the
+    // folder it enters runs there.
     let keyword_only = !environment_only
-        && !entered
         && crate::pretool::workspace_contained::sensitive::reviewed_read(
             &raw,
             command,
             context,
             &reviewed_payload,
             &workspace,
+            !entered,
         );
     if (raw.action.sensitive_target || !raw_reviewed) && !environment_only && !keyword_only {
         return None;

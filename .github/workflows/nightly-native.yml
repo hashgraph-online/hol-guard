@@ -331,9 +331,29 @@ jobs:
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "45"
+      # The command programs expect tools where a Mac keeps them. setup-python unpacks Python into
+      # the runner's tool cache, which other accounts can write, so Guard reviews a program kept
+      # there. The image's own Homebrew Python is used instead.
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        if: ${{ runner.os != 'macOS' || matrix.part.name != 'command-programs' }}
         with:
           python-version: "3.12"
+      - name: Provide the programs the Mac command tests run
+        if: ${{ runner.os == 'macOS' && matrix.part.name == 'command-programs' }}
+        run: |
+          set -euo pipefail
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          command -v rg >/dev/null || brew install ripgrep
+          python="$(command -v python3)"
+          case "$python" in
+            /opt/homebrew/*) "$python" --version ;;
+            *) brew install python3 ;;
+          esac
+          # Homebrew keeps the plain `python` name in a folder of its own.
+          plain="$(brew --prefix python3)/libexec/bin"
+          "$plain/python" --version
+          echo "$plain" >> "$GITHUB_PATH"
+          rg --version | head -n 1
       # The nightly saves no cache, so a family of its own would never exist.
       - uses: ./.github/actions/setup-rust
       - name: Test this part of the native workspace on this platform
@@ -1905,8 +1925,8 @@ jobs:
 
   native-windows-evaluators:
     runs-on: windows-latest
-    # The whole job, with a cold Windows release build of both binaries, takes 15-25 minutes.
-    timeout-minutes: 40
+    # The cold Windows release build of both binaries alone takes about 40 minutes.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:

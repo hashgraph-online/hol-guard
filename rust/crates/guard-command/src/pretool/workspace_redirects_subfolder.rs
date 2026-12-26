@@ -123,6 +123,7 @@ pub(in crate::pretool) fn contained(
             inside,
             &program_payload,
             &root,
+            true,
         )
     {
         return None;
