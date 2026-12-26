@@ -7,11 +7,12 @@ use serde_json::{Map, Value};
 
 use super::paths::{lexically_inside, package_path_inside, read_inside, Read};
 use super::url::url_problem;
-use super::{declared_version, Effect, Report, MCP_SCHEMA};
+use super::{declared_version, Effect, Report, SpecVersion};
 
 /// The MCP servers a client would load from `mcp.json`, by name.
-pub(super) fn mcp_servers(root: &Path, report: &mut Report) -> Vec<String> {
+pub(super) fn mcp_servers(root: &Path, report: &mut Report, spec: SpecVersion) -> Vec<String> {
     const PATH: &str = "mcp.json";
+    let mcp_schema = spec.mcp_schema();
     let disable = |report: &mut Report, code, section, message: &str| {
         report.error(code, PATH, section, Effect::DisableMcp, message);
     };
@@ -70,14 +71,14 @@ pub(super) fn mcp_servers(root: &Path, report: &mut Report) -> Vec<String> {
         }
     }
     match document.get("$schema") {
-        Some(Value::String(schema)) if schema == MCP_SCHEMA => {}
+        Some(Value::String(schema)) if schema == mcp_schema => {}
         Some(Value::String(schema)) if declared_version(schema, "mcp.schema.json").is_some() => {
             disabled = true;
             disable(
                 report,
                 "mcp_version_mismatch",
                 "10.1",
-                &format!("mcp.json must target the same Agent Plugins version as plugin.json: {MCP_SCHEMA}."),
+                &format!("mcp.json must target the same Agent Plugins version as plugin.json: {mcp_schema}."),
             );
         }
         _ => {
@@ -86,7 +87,7 @@ pub(super) fn mcp_servers(root: &Path, report: &mut Report) -> Vec<String> {
                 report,
                 "mcp_schema_invalid",
                 "7.2.1",
-                &format!("mcp.json needs `\"$schema\": \"{MCP_SCHEMA}\"`."),
+                &format!("mcp.json needs `\"$schema\": \"{mcp_schema}\"`."),
             );
         }
     }
@@ -105,14 +106,20 @@ pub(super) fn mcp_servers(root: &Path, report: &mut Report) -> Vec<String> {
     let mut loaded = Vec::new();
     for (name, entry) in entries {
         let path = format!("{PATH}#/mcpServers/{name}");
-        if server_valid(root, &path, entry, report) {
+        if server_valid(root, &path, entry, report, spec) {
             loaded.push(name.clone());
         }
     }
     loaded
 }
 
-fn server_valid(root: &Path, path: &str, entry: &Value, report: &mut Report) -> bool {
+fn server_valid(
+    root: &Path,
+    path: &str,
+    entry: &Value,
+    report: &mut Report,
+    spec: SpecVersion,
+) -> bool {
     let skip = |report: &mut Report, code, section, message: String| {
         report.error(code, path, section, Effect::SkipServer, message);
         false
@@ -138,12 +145,27 @@ fn server_valid(root: &Path, path: &str, entry: &Value, report: &mut Report) -> 
             )
         }
     };
-    if let Some(key) = entry.keys().find(|key| !allowed.contains(&key.as_str())) {
+    if let Some(key) = entry.keys().find(|key| {
+        !(allowed.contains(&key.as_str())
+            || spec == SpecVersion::V1_1 && key.as_str() == "extensions")
+    }) {
         return skip(
             report,
             "mcp_server_field_invalid",
             "7.2.1",
             format!("`{key}` is not a field of a `{kind}` server."),
+        );
+    }
+    if entry.get("extensions").is_some_and(|extensions| {
+        !extensions
+            .as_object()
+            .is_some_and(|entries| entries.values().all(Value::is_object))
+    }) {
+        return skip(
+            report,
+            "mcp_server_extensions_invalid",
+            "8.1",
+            "`extensions` must be an object with an object value for each namespace.".into(),
         );
     }
     if kind == "stdio" {

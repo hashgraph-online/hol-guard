@@ -37,6 +37,7 @@ on:
       - '.github/actions/ci-job-windows-native-runtime/**'
       - '.github/actions/ci-job-windows-native-tests/**'
       - '.github/actions/ci-job-rust-workspace/**'
+      - 'scripts/ci/windows_native_test_suites.py'
       - 'scripts/ci/windows_native_tests.py'
       - 'scripts/release/workspace_opt_profile.py'
       - 'scripts/ci/rust_test_archive_inputs.py'

@@ -434,6 +434,9 @@ fn warm_hook_worker(reads: &Arc<NativeReads>, port: u16, pid: u32, home: &Path) 
                 std::time::Duration::from_secs(60),
             );
             super::reads::set_hook_worker_warming(false);
+            if warmed.is_ok() {
+                super::library::start_evidence_writer(&config);
+            }
             let outcome = match warmed {
                 Ok(_) => "ok",
                 Err(super::library::CallError::NoAnswer) => "timeout",

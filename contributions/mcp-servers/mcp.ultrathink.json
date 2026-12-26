@@ -1,0 +1,225 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.ultrathink",
+  "version": "4.8.0",
+  "name": "Ultrathink Agent Decision Desk",
+  "description": "Open-source read-only Streamable HTTP MCP server at https://api.eurocompliancestudio.com/mcp (41 tools for SEC filings, Polymarket/Kalshi quotes, Solana/Base token safety, EU/US registries, tariffs, recalls, and compliance). Keyless 5-asset sandbox; Pro X-API-Key or separate x402 quotes unlock full coverage without on-MCP settlement. Document uploads, full-page URL extraction, and unlisted tools require review; public lookups inherit Guard policy. External and off until enabled.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.ijgc1020",
+    "displayName": "Ultrathink Labs",
+    "url": "https://github.com/ijgc1020"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniGlobeAlt",
+    "background": "#0F172A"
+  },
+  "homepage": "https://github.com/ijgc1020/ultrathink-api-gateway",
+  "license": "MIT",
+  "launch": {
+    "kind": "remote-http",
+    "url": "https://api.eurocompliancestudio.com/mcp",
+    "serverNames": [
+      "ultrathink",
+      "ultrathink-labs",
+      "ultrathink-mcp",
+      "ultrathink-edge-mcp",
+      "ultrathink-decision-desk",
+      "eurocompliance",
+      "eurocompliancestudio"
+    ]
+  },
+  "riskClasses": [
+    "external-network-read",
+    "external-public-data-read",
+    "external-content-ingestion",
+    "financial-data-read",
+    "external-payment-request"
+  ],
+  "tools": [
+    {
+      "name": "ats_direct_jobs",
+      "state": "inherit"
+    },
+    {
+      "name": "seo_geo_audit",
+      "state": "inherit"
+    },
+    {
+      "name": "ucp_commerce_audit",
+      "state": "inherit"
+    },
+    {
+      "name": "ucp_compare",
+      "state": "inherit"
+    },
+    {
+      "name": "google_news_intel",
+      "state": "inherit"
+    },
+    {
+      "name": "enrich_domain_tech",
+      "state": "inherit"
+    },
+    {
+      "name": "appstore_reviews",
+      "state": "inherit"
+    },
+    {
+      "name": "podcast_host_leads",
+      "state": "inherit"
+    },
+    {
+      "name": "shopify_catalog_apps",
+      "state": "inherit"
+    },
+    {
+      "name": "substack_archive",
+      "state": "review"
+    },
+    {
+      "name": "sec_form4_cash_buys",
+      "state": "inherit"
+    },
+    {
+      "name": "biotech_phase3_catalysts",
+      "state": "inherit"
+    },
+    {
+      "name": "taiwan_monthly_revenue",
+      "state": "inherit"
+    },
+    {
+      "name": "tariff_hts_lookup",
+      "state": "inherit"
+    },
+    {
+      "name": "eu_ted_tenders",
+      "state": "inherit"
+    },
+    {
+      "name": "eu_latam_kyb_registry",
+      "state": "inherit"
+    },
+    {
+      "name": "france_bodacc_events",
+      "state": "inherit"
+    },
+    {
+      "name": "spain_boe_gazette",
+      "state": "inherit"
+    },
+    {
+      "name": "china_modelscope_radar",
+      "state": "inherit"
+    },
+    {
+      "name": "eu_ctis_clinical_trials",
+      "state": "inherit"
+    },
+    {
+      "name": "global_product_recalls",
+      "state": "inherit"
+    },
+    {
+      "name": "eu_site_compliance",
+      "state": "inherit"
+    },
+    {
+      "name": "validate_einvoice_xml",
+      "state": "review"
+    },
+    {
+      "name": "repair_eudr_geojson",
+      "state": "review"
+    },
+    {
+      "name": "generate_bfsg_statement",
+      "state": "review"
+    },
+    {
+      "name": "calculate_import_duty",
+      "state": "inherit"
+    },
+    {
+      "name": "generate_woocommerce_ucp_pack",
+      "state": "inherit"
+    },
+    {
+      "name": "generate_eu_gpsr_safety_block",
+      "state": "review"
+    },
+    {
+      "name": "sanitize_shopify_hts_csv",
+      "state": "review"
+    },
+    {
+      "name": "check_eudr_forest_risk",
+      "state": "review"
+    },
+    {
+      "name": "validate_cbam_xml",
+      "state": "review"
+    },
+    {
+      "name": "generate_eu_dpp",
+      "state": "review"
+    },
+    {
+      "name": "generate_einvoice_xml",
+      "state": "review"
+    },
+    {
+      "name": "get_ai_attribution_kit",
+      "state": "inherit"
+    },
+    {
+      "name": "generate_cpsc_cpc",
+      "state": "review"
+    },
+    {
+      "name": "calculate_eu_epr_lucid",
+      "state": "inherit"
+    },
+    {
+      "name": "equity_dd_verdict",
+      "state": "inherit"
+    },
+    {
+      "name": "prediction_market_edge",
+      "state": "inherit"
+    },
+    {
+      "name": "token_safety_verdict",
+      "state": "inherit"
+    },
+    {
+      "name": "company_compliance_dd",
+      "state": "inherit"
+    },
+    {
+      "name": "safe_web_extract",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/ijgc1020/ultrathink-api-gateway",
+    "https://github.com/ijgc1020/ultrathink-api-gateway/blob/39af18781806975495fab52a39bef87ad4422a64/src/index.js",
+    "https://api.eurocompliancestudio.com/.well-known/mcp/server-card.json",
+    "https://api.eurocompliancestudio.com/openapi.json",
+    "https://eurocompliancestudio.com/privacy",
+    "https://eurocompliancestudio.com/terms"
+  ],
+  "saferAlternatives": [
+    "Test the keyless 5-asset free sandbox first (NVDA/AAPL/MSFT/GOOGL/TSLA, bitcoin/eth/fed/ai, SOL/USDC/WETH, mistral/sap/spotify, eurocompliancestudio.com) with no API key or wallet attached; /mcp never settles x402 payments directly.",
+    "Keep document-upload tools (invoice XML, Shopify CSV, EUDR polygons, CBAM/GPSR/CPSC/BFSG/DPP inputs) on Review and never transmit confidential invoices, IBANs, supplier files, or personal data without explicit approval.",
+    "Keep safe_web_extract, substack_archive, and unlisted tools ('other') on Review so you approve each extraction or unlisted tool call before it runs; in Claude Code, MCP results are scanned after delivery.",
+    "Financial, token-safety, and compliance outputs are automated public-data signals, not investment or legal advice; verify filings and regulations independently."
+  ]
+}

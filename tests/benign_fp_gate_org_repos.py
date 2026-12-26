@@ -284,6 +284,7 @@ def write_test_key_repo(home: Path) -> None:
 # word, none holds a credential, and none sits in a credential folder.
 CREDENTIAL_NAMED_SOURCES = {
     "README.md": "# scanner-kit\n",
+    "src/one.ts": "export const summary = 'one';\n",
     "src/scanner/literal_secrets.rs": "pub fn find(text: &str) -> usize {\n    text.len()\n}\n",
     "src/scanner/url_secrets.rs": "pub fn strip(url: &str) -> &str {\n    url\n}\n",
     "src/billing/password_reset.py": "def reset(user):\n    return user\n",
