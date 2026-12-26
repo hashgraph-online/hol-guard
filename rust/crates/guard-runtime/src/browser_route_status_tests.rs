@@ -342,3 +342,22 @@ fn the_operation_reads_only_the_guard_home_that_was_checked() {
     assert_eq!(status["routes"][0]["driver"], PANE);
     assert!(super::dispatch(&args, "/another/home").is_err());
 }
+
+#[test]
+fn a_browser_claude_code_starts_past_guard_is_named() {
+    let home = Home::new().claude_with_guard();
+    let guard_home = home.path().join(".hol-guard");
+    let read = || Status::read(&home.environment(), &guard_home, true).to_json();
+    assert_eq!(read().get("starts_directly"), None);
+
+    home.write(
+        ".claude.json",
+        &json!({"projects": {"/work/example": {"mcpServers": {
+            "playwright": {"command": "npx", "args": ["@playwright/mcp@latest"]},
+            "notes": {"command": "notes-server"},
+        }}}}),
+    );
+    let named = read()["starts_directly"].as_str().unwrap().to_owned();
+    assert!(named.starts_with("playwright ("), "{named}");
+    assert!(!named.contains("notes"), "{named}");
+}

@@ -269,6 +269,11 @@ assert(
 assert(durableSiteGrantFields(temporaryMcpApprovalOptions(siteRequest)) === null, "no durable offer, no site grant");
 assert(durableSiteGrantFields(null) === null, "no options, no site grant");
 assert(temporaryMcpTargetLabel("site-verb", durableOptions) === "Click on docs.example.test, always", "site-verb names verb and site");
+assert(
+  temporaryMcpTargetLabel("site-verb", { ...durableOptions, verb: "upload" }) ===
+    "Upload ordinary files on docs.example.test, always",
+  "a standing upload answer says that it covers ordinary files",
+);
 assert(temporaryMcpAllowButtonLabel("always") === "Always allow", "durable CTA says Always allow");
 assert(temporaryMcpExpiryLabel("always") === null, "a durable allow has no expiry preview");
 assert(
