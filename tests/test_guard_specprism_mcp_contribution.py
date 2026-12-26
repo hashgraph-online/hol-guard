@@ -8,6 +8,7 @@ from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_i
 from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 
 from . import mcp_policy_catalog_fixture
+from .local_cli_native_fixture import native_local_cli_grant_resident  # noqa: F401
 from .mcp_extension_driver import apply_contributed_mcp_decision
 from .test_guard_mcp_server_grants import _AuthorityStore, _layer
 
