@@ -15,18 +15,20 @@ export function useReportOpenPolicyWork(open: boolean): void {
 
 type ShownPolicy = {
   readonly catalog: { readonly catalog_digest: string };
-  readonly effective: Pick<EffectiveExtensionControls, "revision" | "catalog_digest" | "health" | "global_lockdown">;
+  readonly effective: Pick<EffectiveExtensionControls, "revision" | "catalog_digest" | "health" | "global_lockdown" | "layers">;
 };
 
 /**
  * Whether a newer read leaves the policy an open edit or review was based on as
- * it is. An editor starts over when any of these change, so an answer that
- * changes one has to wait until that work is saved or discarded.
+ * it is. An editor starts over when most of these change, and a save is built from
+ * the layers, where a managed update moves nothing else. An answer that changes
+ * one has to wait until that work is saved or discarded.
  */
 export function samePolicyBase(shown: ShownPolicy, next: ShownPolicy): boolean {
   return shown.catalog.catalog_digest === next.catalog.catalog_digest
     && shown.effective.revision === next.effective.revision
     && shown.effective.catalog_digest === next.effective.catalog_digest
     && shown.effective.health === next.effective.health
-    && shown.effective.global_lockdown === next.effective.global_lockdown;
+    && shown.effective.global_lockdown === next.effective.global_lockdown
+    && JSON.stringify(shown.effective.layers) === JSON.stringify(next.effective.layers);
 }

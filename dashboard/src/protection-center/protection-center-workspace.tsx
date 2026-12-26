@@ -86,7 +86,6 @@ export function ProtectionCenterWorkspace(props: {
   const loadInFlightRef = useRef<Promise<EffectiveExtensionControls | null> | null>(null);
   const loadStartedAtRef = useRef(0);
   const answerOrderRef = useRef(createAnswerOrder());
-  const refreshOrderRef = useRef(createAnswerOrder());
   const unsettledRef = useRef(false);
   const catalogRef = useRef<CatalogReadModel | null>(null);
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
@@ -242,14 +241,13 @@ export function ProtectionCenterWorkspace(props: {
     forgetHungReads();
     if (loadInFlightRef.current !== null) return;
     const mayShow = answerOrderRef.current.begin();
-    const isNewest = refreshOrderRef.current.begin();
     const read = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls).catch(() => null);
     const shown = shownRef.current;
-    // An older answer must not clear the notice after a newer one had to wait.
-    if (read === null || shown.kind !== "ready" || !isNewest()) return;
+    // Counted even if it has to wait below, so no older answer is shown after it.
+    if (read === null || shown.kind !== "ready" || !mayShow()) return;
     const workIsOpen = reviewingRef.current || openWorkRef.current > 0;
     if (workIsOpen && !samePolicyBase(shown, read)) return;
-    if (mayShow()) show(read);
+    show(read);
   }, [forgetHungReads, show]);
   const refreshProtection = useCallback((): Promise<void> => {
     if (refreshInFlightRef.current !== null) return refreshInFlightRef.current;
