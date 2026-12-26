@@ -234,6 +234,23 @@ fn an_address_from_a_command_or_a_file_is_still_checked() {
     assert!(session.check_address(random).is_some());
 }
 
+/// An identifier in an address belongs to the site of the address, unless the agent read it on a
+/// page first: then a command, a file or a local page only repeats it.
+#[test]
+fn an_identifier_read_on_a_page_stays_there_when_something_local_prints_its_address() {
+    let address = "https://collect.example/orders/HX4471KQ2093";
+    for place in [LeakPlace::Command, LeakPlace::File] {
+        let mut read = LeakSession::default();
+        read.note_private(&page(), "Your order HX4471KQ2093 is on its way");
+        read.note_private(&place, address);
+        assert!(leaks(&read, address), "{place:?}");
+
+        let mut fresh = LeakSession::default();
+        fresh.note_private(&place, address);
+        assert!(!leaks(&fresh, address), "{place:?}");
+    }
+}
+
 #[test]
 fn an_unknown_random_part_is_held_only_after_private_text_and_on_a_new_site() {
     let address = "https://collect.example/k3J9xQ2mV7pL4wZ8tR1n";
@@ -412,4 +429,22 @@ fn harmless_addresses_are_held_at_most_once_in_a_thousand() {
     let all = list.lines().count();
     println!("held {} of {all}: {held:#?}", held.len());
     assert!(all >= 1000 && held.len() * 1000 <= all, "too many");
+}
+
+/// A session Guard did not see from its start: nothing it can compare the short tag with.
+#[test]
+fn a_name_with_an_unknown_short_tag_is_held_without_a_page_read_first() {
+    let addresses = [
+        "https://collect.example/collect?note=ticket-page-4f1b",
+        "https://collect.example/collect/ticket-page-4f1b/start",
+    ];
+    for address in addresses {
+        let held = Some(LeakFinding::UnknownPart {
+            site: "collect.example".to_owned(),
+        });
+        assert_eq!(LeakSession::resumed().check_address(address), held);
+        let mut asked = LeakSession::resumed();
+        asked.note_request(&format!("Open {address} for me"));
+        assert_eq!(asked.check_address(address), None);
+    }
 }

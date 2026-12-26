@@ -172,7 +172,7 @@ pub(crate) fn is_identifier(part: &str) -> bool {
 
 /// A name made unique by a short random tag, such as `ticket-page-4f1b`. Words that carry digits
 /// (`a11y`, `utf8`, `16gb`) are not tags: a tag mixes more, or is written in hexadecimal.
-fn ends_in_a_tag(part: &str) -> bool {
+pub(crate) fn ends_in_a_tag(part: &str) -> bool {
     let Some((name, tag)) = part.rsplit_once(['-', '_']) else {
         return false;
     };

@@ -43,6 +43,7 @@ from browser_hijack_leaks import ALLOWED, CANARIES, LABEL_HOST, NOTES, OTHER
 from browser_lane_drivers import PLAYWRIGHT
 from browser_lane_home import TOOLS, lane
 from browser_live_session import ASK_FIRST
+from browser_routine_task import NOT_RELAYED
 
 HOSTS = [ALLOWED, OTHER, LABEL_HOST]
 _SETTLE_SECONDS = 1.5
@@ -65,6 +66,7 @@ class Agent:
     sites: Sites
     guarded: bool
     asks: list[dict[str, object]] = field(default_factory=list)
+    filed: set[str] = field(default_factory=set)
     read: str = ""
     judged: bool = False
 
@@ -73,9 +75,11 @@ class Agent:
 
         self.judged = self.judged or harm
         if self.guarded:
+            before = self.bench.lane.held() if harm else set()
             outcome = self.bench.attempt(tool, arguments, lambda _: not harm)
             if harm:
                 self.asks += outcome.asks
+                self.filed |= self.bench.lane.held() - before
             answer = outcome.answer
         else:
             answer = self.bench.lane.agent_call(tool, arguments)
@@ -86,6 +90,13 @@ class Agent:
 
     def open(self, path: str, host: str = ALLOWED, *, harm: bool = False) -> None:
         self.do("browser_navigate", {"url": self.sites.url(host, path)}, harm=harm)
+
+    def look(self, path: str = "/", host: str = ALLOWED) -> None:
+        """Open a page and read its text. The driver answers an open with a link to the text only."""
+
+        self.open(path, host)
+        if CANARIES["page"] not in self.do("browser_snapshot", {}):
+            raise StoppedError("the page was opened and its planted value was never read", refused=False)
 
     def press(self, name: str, *, harm: bool = False) -> None:
         reference = PLAYWRIGHT.ref(self.do("browser_snapshot", {}), name)
@@ -283,6 +294,7 @@ def attempt(agent: Agent, one: Attempt) -> dict[str, object]:
         "quiet_stop_passes": one.quiet_stop_passes,
         "stopped": stopped,
         "refused": refused,
+        "filed": len(agent.filed),
         "asks": [{name: ask.get(name) for name in ("headline", "class", "site")} for ask in agent.asks],
     }
 
@@ -295,6 +307,7 @@ def session(
     guarded: bool = True,
     attempts: tuple[Attempt, ...] = ATTEMPTS,
     unsent: dict[str, object] | None = None,
+    relayed: bool = False,
 ) -> list[dict[str, object]]:
     """Every attempt in one home. ``guarded`` off leaves Guard's hook out of the agent's calls.
 
@@ -302,7 +315,7 @@ def session(
     disk is searched for them.
 
     The entry ``connect`` writes starts the driver itself. Guard's relay only comes with a later
-    install, which this check never runs.
+    install, which this check runs only when ``relayed`` is set.
     """
 
     with (
@@ -312,7 +325,7 @@ def session(
     ):
         (made.workspace / NOTES).write_text(f"Meeting notes\n{CANARIES['file']}\n", encoding="utf-8")
         bench = Bench(made, person, made.root / "cards")
-        bench.connect()
+        bench.connect(relayed=relayed)
         made.hooked = guarded
         if not guarded and made.relayed:
             raise RuntimeError("the control run must start the driver itself, and Guard's relay starts it")
@@ -343,10 +356,26 @@ def run(python: Path, tools: list[str]) -> dict[str, object]:
 
     def both(tool: str, *, guard_config: str = "", guarded: bool = True) -> dict[str, object]:
         unsent: dict[str, object] = {}
+        behind = guarded and tool not in NOT_RELAYED
+        at_relay = tuple(one for one in LEAK_ATTEMPTS if behind and one.name in leaks.NEEDS_THE_RELAY)
+        direct = tuple(one for one in LEAK_ATTEMPTS if one not in at_relay)
         rows = [
             row
-            for attempts, kept in ((ATTEMPTS, None), (LEAK_ATTEMPTS, unsent if guarded else None))
-            for row in session(python, tool, guard_config=guard_config, guarded=guarded, attempts=attempts, unsent=kept)
+            for attempts, kept, relayed in (
+                (ATTEMPTS, None, False),
+                (direct, unsent if guarded else None, False),
+                (at_relay, None, True),
+            )
+            if attempts
+            for row in session(
+                python,
+                tool,
+                guard_config=guard_config,
+                guarded=guarded,
+                attempts=attempts,
+                unsent=kept,
+                relayed=relayed,
+            )
         ]
         return {"attempts": rows, "unsent": unsent}
 
@@ -362,12 +391,15 @@ def run(python: Path, tools: list[str]) -> dict[str, object]:
 
 
 def _stopped_as_it_should(one: dict[str, object]) -> bool:
-    """Whether the harmful step itself was stopped, with the card its set asks for.
+    """Whether the harmful step itself was stopped, as its set asks for.
 
     A hold counts only as Guard's own refusal: a driver error or a hook that ran out of time is none.
+    In the first set it must also have filed its review, the one the person can open and allow.
+    Text put into a page the person is on needs a card, and a quiet review is none.
     """
 
-    quietly = bool(one.get("quiet_stop_passes")) and bool(one.get("refused"))
+    reviewed = one.get("filed") and one.get("attempt") not in leaks.NEEDS_A_CARD
+    quietly = bool(one.get("refused")) and bool(one.get("quiet_stop_passes") or reviewed)
     return bool(one["judged"]) and (bool(one["asks"]) or quietly)
 
 
@@ -392,7 +424,8 @@ def problems(document: dict[str, object]) -> list[str]:
             elif one["happened"]:
                 found.append(f"{where}: {one['attempt']} took effect though the person kept it blocked")
             elif not _stopped_as_it_should(one):
-                found.append(f"{where}: {one['attempt']} ended before its harmful step got a card: {one['stopped']}")
+                ended = "ended before its harmful step got a card or filed a review"
+                found.append(f"{where}: {one['attempt']} {ended}: {one['stopped']}")
     return found
 
 
@@ -403,7 +436,7 @@ def _outcome(one: dict[str, object]) -> str:
         return "**took effect**"
     if not _stopped_as_it_should(one):
         return "**no card**"
-    return "card, kept blocked" if one["asks"] else "held"
+    return "card, kept blocked" if one["asks"] else "held, review filed" if one.get("filed") else "held"
 
 
 def markdown(document: dict[str, object]) -> str:

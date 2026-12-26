@@ -144,47 +144,6 @@ impl LeakSession {
         }
     }
 
-    /// Private text read at `place`.
-    pub fn note_private(&mut self, place: &LeakPlace, text: &str) {
-        if text.trim().is_empty() {
-            return;
-        }
-        self.private_seen = true;
-        // An address in the text is taken apart by itself, so what it carries for its own site is
-        // not mistaken for text of the place that names it.
-        let mut rest = String::with_capacity(text.len());
-        let mut from = 0;
-        for address in addresses_in(text) {
-            let Some(outgoing) = Outgoing::read(address) else {
-                continue;
-            };
-            let at = address.as_ptr() as usize - text.as_ptr() as usize;
-            rest.push_str(&text[from..at]);
-            rest.push(' ');
-            from = at + address.len();
-            if let LeakPlace::Site(site) = place {
-                self.note_offer(site, &outgoing.key);
-            }
-            for (_, part) in &outgoing.parts {
-                self.index.feed_address(place, &outgoing.site, part);
-            }
-        }
-        rest.push_str(&text[from..]);
-        self.index.feed(place, &rest);
-    }
-
-    /// One address a private page of `site` offers, such as a link's target.
-    pub fn note_link(&mut self, site: &str, address: &str) {
-        if let Some(outgoing) = Outgoing::read(address) {
-            self.note_offer(site, &outgoing.key);
-        }
-    }
-
-    fn note_offer(&mut self, site: &str, key: &str) {
-        let offer = (self.index.fingerprint(key), self.index.fingerprint(site));
-        self.offered.add(offer);
-    }
-
     /// One whole private value: a cookie, a storage entry or a saved secret.
     pub fn note_private_value(&mut self, place: &LeakPlace, value: &str) {
         self.private_seen = true;
@@ -491,6 +450,9 @@ pub(crate) fn add_new<T: PartialEq>(all: &mut Vec<T>, new: impl IntoIterator<Ite
         }
     }
 }
+
+#[path = "browser_leak_note.rs"]
+mod note;
 
 #[cfg(test)]
 #[path = "browser_leak_check_tests.rs"]
