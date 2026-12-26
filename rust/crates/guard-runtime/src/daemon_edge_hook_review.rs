@@ -535,7 +535,7 @@ impl Hook<'_> {
                 "workspace_policy_observed": prepared.observed_workspace_policy,
                 // Evidence of an earlier hook still waits in this daemon. The
                 // resident must not record this one directly ahead of it.
-                "evidence_pending": self.evidence_unsent(),
+                "evidence_pending": self.reads.evidence_unsent(),
                 "accept_worker_failure": true,
             }),
             expires,

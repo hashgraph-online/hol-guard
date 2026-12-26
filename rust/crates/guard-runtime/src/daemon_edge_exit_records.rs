@@ -231,25 +231,25 @@ mod tests {
     fn an_exit_that_leaves_evidence_unsent_says_so_in_the_log() {
         let home = tempfile::tempdir().unwrap();
         let handshake = serde_json::json!({
-            "schema": super::super::HANDSHAKE_SCHEMA,
+            "schema": super::super::super::reads::HANDSHAKE_SCHEMA,
             "auth_token": "exit-test-value",
             "guard_home": home.path(),
             "store_path": home.path().join("guard.db"),
             "source": "default",
             "busy_timeout_ms": 2000,
         });
-        let config =
-            super::super::ReadConfig::from_line(&serde_json::to_vec(&handshake).unwrap()).unwrap();
-        let stuck = super::super::super::library::EvidenceDispatch::stuck();
-        assert!(config.evidence_dispatch.set(stuck).is_ok());
         let reads = NativeReads::new(None);
+        reads.accept_handshake(&serde_json::to_vec(&handshake).unwrap());
+        let log = home.path().join("logs/daemon.log");
+        let logged = || std::fs::read_to_string(&log).unwrap_or_default();
         report_unsent(&reads);
-        assert!(!home.path().join("logs").exists());
-        *reads.config.write().unwrap() = Some(Arc::new(config));
+        assert!(!logged().contains("daemon_evidence_unsent"));
+        let stuck = super::super::super::library::EvidenceDispatch::stuck();
+        let config = reads.config().unwrap();
+        assert!(config.evidence_dispatch.set(stuck).is_ok());
         drain_settled(&reads);
-        let log = std::fs::read_to_string(home.path().join("logs/daemon.log")).unwrap();
-        assert!(log.contains("daemon_evidence_unsent"));
-        assert!(log.contains("exit_deadline"));
+        assert!(logged().contains("daemon_evidence_unsent"));
+        assert!(logged().contains("exit_deadline"));
     }
 
     #[test]
