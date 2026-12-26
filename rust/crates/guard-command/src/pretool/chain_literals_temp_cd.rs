@@ -408,12 +408,30 @@ fn written_data(chars: &[char], heredoc: &ShellHeredoc) -> bool {
     }
 }
 
-/// Whether the command holds a word that opens a compound command, whose
-/// output the shell may pipe as a whole, or an `exec` that redirects the shell.
+/// Whether the command might send a plain `cat`'s output anywhere but its own:
+/// it holds a word that opens a compound command, whose output the shell may
+/// redirect as a whole, or one that can redirect the shell itself, or it runs a
+/// name only the shell can expand. Quotes and backslashes are dropped first and
+/// redirections end a word, so `'exec'>run.sh` reads as `exec`.
 fn redirects_a_group(chars: &[char]) -> bool {
     let text: String = chars.iter().collect();
-    text.split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')'))
-        .any(|word| matches!(word, "{" | "do" | "then" | "else" | "case" | "exec"))
+    let text = text.replace("\\\n", "").replace(['\'', '"', '\\'], "");
+    let opens = |word: &str| {
+        matches!(
+            word,
+            "{" | "do" | "then" | "else" | "case" | "coproc" | "exec" | "eval" | "source" | "."
+        )
+    };
+    text.split(|c: char| matches!(c, '\n' | ';' | '&' | '|' | '(' | ')' | '`'))
+        .any(|command| {
+            let mut words = command
+                .split(|c: char| c.is_whitespace() || matches!(c, '<' | '>'))
+                .filter(|word| !word.is_empty());
+            words.clone().any(opens)
+                || words
+                    .find(|word| !word.contains('='))
+                    .is_some_and(|word| word.contains('$'))
+        })
 }
 
 /// A path spelled with letters, digits, `.`, `_`, `-` and `/` only, so the

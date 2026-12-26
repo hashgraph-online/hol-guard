@@ -30,8 +30,7 @@ fn repository_fixture(name: &str) -> (std::path::PathBuf, std::path::PathBuf, st
     let repository = root.join("repository");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&repository).unwrap();
-    let [root, home, repository] =
-        [root, home, repository].map(|folder| std::fs::canonicalize(folder).unwrap());
+    let [root, home, repository] = [root, home, repository].map(canonical_spelling);
     assert!(std::process::Command::new("git")
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
