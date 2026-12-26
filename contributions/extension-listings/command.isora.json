@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "guard.extension-listing.v3",
+  "extensionId": "command.isora",
+  "tagline": "Reviews Isora dependency repair and isolation planning commands.",
+  "summary": "Isora diagnoses Python dependency conflicts, proposes repairs, and partitions incompatible requirements into separate environments.",
+  "category": "specialized-tools",
+  "icon": {
+    "url": "https://lmwmason.github.io/Isora/assets/favicon.svg",
+    "alt": "Isora icon"
+  },
+  "documentationUrl": "https://lmwmason.github.io/Isora/",
+  "upstream": {
+    "name": "Isora",
+    "url": "https://github.com/lmwmason/Isora"
+  },
+  "contributors": [
+    {
+      "githubId": "149868756",
+      "githubLogin": "lmwmason",
+      "roles": [
+        "author",
+        "maintainer"
+      ],
+      "profile": {
+        "description": "Maintains Isora, a Python dependency resolution and isolation tool.",
+        "website": "https://lmwmason.github.io/Isora/",
+        "x": "https://x.com/MuwonL28096",
+        "linkedin": "https://www.linkedin.com/in/muwon-lee/"
+      }
+    }
+  ],
+  "limitations": [
+    "Coverage is limited to the reviewed Isora forms and the surrounding Guard policy."
+  ],
+  "originalContributions": []
+}
