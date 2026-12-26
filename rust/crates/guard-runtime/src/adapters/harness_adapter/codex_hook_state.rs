@@ -47,8 +47,8 @@ pub(super) fn decide(
         Ok(owned_matches(status, reason, held, hooks, syntax))
     })?;
     let matched = |event: &str| matches.get(event).and_then(Value::as_bool) == Some(true);
-    let [pre, permission, prompt, post] = EVENTS.map(|(event, ..)| matched(event));
-    let managed = pre && permission && prompt && post;
+    let [pre, permission, prompt, post, start] = EVENTS.map(|(event, ..)| matched(event));
+    let managed = pre && permission && prompt && post && start;
     let shell = pre && permission;
     let valid = integrity
         .iter()

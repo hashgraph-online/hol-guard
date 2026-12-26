@@ -30,10 +30,9 @@ from browser_check_steps import Bench, Outcome
 from browser_fixture_person import without_links
 from browser_fixture_sites import Sites, serving, unresolved
 from browser_lane_drivers import DRIVERS, Call, Driver
+from browser_lane_home import TOOLS
 from browser_live_session import HOSTS, OTHER, SHOP, bench, pages
 
-# Claude Code runs a driver without Guard's relay, so Guard never fills there.
-TOOLS = ("codex", "cursor")
 NAME = "live-shop"
 VALUE = "synthetic-live-fill-value"
 PLACEHOLDER = f"{{{{guard:{NAME}}}}}"

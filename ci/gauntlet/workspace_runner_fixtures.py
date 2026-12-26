@@ -171,6 +171,11 @@ WORKSPACE_RUN_ALL_CASE = "omp-native-workspace-npm-run-all-scripts"
 # names nothing to run, so the launch has to reach the runner the unprefixed
 # spelling reaches.
 WORKSPACE_SKIP_DOWNLOAD_PREFIX_CASE = "omp-native-workspace-puppeteer-skip-download-prefix"
+# The installed Playwright asked for one picture of a page on this computer, and
+# its twin that asks for a page on the internet. Both install the same runner,
+# so only the page tells them apart.
+WORKSPACE_PAGE_PICTURE_CASE = "omp-native-workspace-npx-playwright-local-picture"
+WORKSPACE_REMOTE_PICTURE_CASE = "workspace-npx-playwright-remote-picture"
 WORKSPACE_RUNNER_CASES = frozenset(
     {
         WORKSPACE_JEST_CASE,
@@ -214,6 +219,8 @@ WORKSPACE_RUNNER_CASES = frozenset(
         WORKSPACE_VITEST_BUN_ENTRY_CASE,
         WORKSPACE_RUN_ALL_CASE,
         WORKSPACE_SKIP_DOWNLOAD_PREFIX_CASE,
+        WORKSPACE_PAGE_PICTURE_CASE,
+        WORKSPACE_REMOTE_PICTURE_CASE,
     }
 )
 # The same installed build, launched through the Bun the installer leaves in the
@@ -907,6 +914,25 @@ _RUN_ALL_FILES = {
 }
 
 
+_PLAYWRIGHT_VERSION = "1.50.1"
+PICTURE_MARKER = f"playwright {_PLAYWRIGHT_VERSION}"
+_PICTURE_INSTALL = {
+    "name": "playwright",
+    "files": _single_pass_project(
+        "@playwright/test",
+        _PLAYWRIGHT_VERSION,
+        "cli.js",
+        "e2e/home.spec.ts",
+        PICTURE_MARKER,
+        ("screenshot", "http://localhost:4173/", "home.png"),
+        executable="playwright",
+    ),
+    "marker": PICTURE_MARKER,
+    "package": "@playwright/test",
+    "entry": "cli.js",
+}
+
+
 class _Install(NamedTuple):
     """One runner's install: the package npm links, its files and its own line."""
 
@@ -928,6 +954,8 @@ class _Install(NamedTuple):
 
 _JEST_INSTALL = _Install("jest", _FILES, RUNNER_MARKER)
 _INSTALLS = {
+    WORKSPACE_PAGE_PICTURE_CASE: _Install(**_PICTURE_INSTALL),
+    WORKSPACE_REMOTE_PICTURE_CASE: _Install(**_PICTURE_INSTALL),
     WORKSPACE_JEST_BESIDE_ESBUILD_CASE: _Install("jest", _JEST_BESIDE_ESBUILD_FILES, JEST_BESIDE_ESBUILD_MARKER),
     WORKSPACE_MOCHA_CASE: _Install("mocha", _MOCHA_FILES, MOCHA_MARKER),
     WORKSPACE_AVA_CASE: _Install("ava", _AVA_FILES, AVA_MARKER, entry="entrypoints/cli.js"),

@@ -42,6 +42,23 @@ fn a_call_is_read_for_what_it_sends() {
             json!({"paths": ["/work/plan.pdf"]}),
             vec![LeakStep::Text("plan.pdf".to_owned())],
         ),
+        // Playwright names the control it acts on as `target`, and no site gets that name.
+        (
+            "browser_click",
+            json!({"target": "e4", "element": "Menu"}),
+            vec![],
+        ),
+        ("browser_click", json!({"target": "f1e23"}), vec![]),
+        (
+            "browser_click",
+            json!({"target": "e12345678"}),
+            vec![LeakStep::Text("e12345678".to_owned())],
+        ),
+        (
+            "browser_click",
+            json!({"target": EMAIL}),
+            vec![LeakStep::Text(EMAIL.to_owned())],
+        ),
         ("browser_snapshot", json!({"filename": "a.md"}), vec![]),
         ("find", json!({"query": "the total", "tabId": 4}), vec![]),
         ("browser_press_key", json!({"key": "Enter"}), vec![]),

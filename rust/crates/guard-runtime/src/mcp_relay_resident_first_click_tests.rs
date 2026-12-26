@@ -73,6 +73,9 @@ fn typed_text_must_be_plain_and_go_into_an_ordinary_field() {
     assert!(!typed("e8", "Lisbon", true));
     assert!(!typed("e6", "Lisbon", false));
     assert!(!typed("e3", "Zk3vQ9xT7mB2nR8wL5cY1dH4", false));
+    // A name with a tag may come from a file or a command, however ordinary it reads.
+    assert!(typed("e8", "utf8 lamps under 16gb", false));
+    assert!(!typed("e8", "open dana-4f1b, please", false));
 }
 
 #[test]

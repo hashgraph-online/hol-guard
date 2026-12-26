@@ -36,7 +36,7 @@ pub(super) const HOOK_UNAVAILABLE: &str = "codex_authoritative_hook_unavailable"
 pub(super) const NATIVE_HOOK_COMMAND: &str = "codex-hook-bridge";
 
 /// `(event, matcher, status message, long timeout)` in registration order.
-pub(super) const EVENTS: [(&str, Option<&str>, &str, bool); 4] = [
+pub(super) const EVENTS: [(&str, Option<&str>, &str, bool); 5] = [
     (
         "PreToolUse",
         Some(TOOL_MATCHER),
@@ -56,6 +56,8 @@ pub(super) const EVENTS: [(&str, Option<&str>, &str, bool); 4] = [
         "HOL Guard checking tool result",
         true,
     ),
+    // A session Guard saw begin has read nothing private yet. A resumed one may have.
+    ("SessionStart", Some("startup"), "HOL Guard starting", false),
 ];
 
 pub(super) fn dispatch(
@@ -294,7 +296,8 @@ pub(super) fn argv(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
         .set("PreToolUse", int(long))
         .set("PermissionRequest", int(HOOK_TIMEOUT_SECONDS))
         .set("UserPromptSubmit", int(HOOK_TIMEOUT_SECONDS))
-        .set("PostToolUse", int(long));
+        .set("PostToolUse", int(long))
+        .set("SessionStart", int(HOOK_TIMEOUT_SECONDS));
     let mut config = Doc::default();
     config
         .set(

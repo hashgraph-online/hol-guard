@@ -47,6 +47,8 @@ _HOOKS = {
 }
 # The event that tells the hook what a call answered. Cursor has another one for a command.
 _AFTER = {"claude-code": "PostToolUse", "codex": "PostToolUse", "cursor": "afterMCPExecution"}
+# The event that opens a conversation. Guard may count one as clean only if it saw it begin.
+_BEGIN = {"claude-code": "SessionStart", "codex": "SessionStart", "cursor": "sessionStart"}
 _AFTER_COMMAND = {**_AFTER, "cursor": "afterShellExecution"}
 # A cold runtime can miss its decision deadline; Guard then stops the call and files nothing.
 _UNDECIDED = (
@@ -95,6 +97,7 @@ class Lane:
     #: Every reply the agent was given, also the ones before a call was tried again.
     heard: list[str] = field(default_factory=list)
     _call: int = 0
+    _begun: set[str] = field(default_factory=set)
     _next: int = 10
     _listed: int = 0
 
@@ -237,6 +240,7 @@ class Lane:
         return answer
 
     def _call_once(self, tool: str, arguments: dict[str, object]) -> Answer:
+        self._begin()
         self._call += 1
         stopped = self._hook(tool, arguments) if self.hooked else None
         if stopped is not None:
@@ -254,6 +258,24 @@ class Lane:
         if self.hooked:
             self._after(tool, arguments, answer)
         return read_answer(answer)
+
+    def _begin(self) -> None:
+        """Tell the tool's hook that a new conversation starts, once, as the tool does."""
+
+        if not self.hooked or self.conversation in self._begun:
+            return
+        self._begun.add(self.conversation)
+        event = _BEGIN[self.tool]
+        payload: dict[str, object] = {"hook_event_name": event, "cwd": str(self.workspace)}
+        if self.tool == "cursor":
+            payload |= {"conversation_id": self.conversation, "workspace_roots": [str(self.workspace)]}
+        else:
+            payload |= {
+                "session_id": self.conversation,
+                "transcript_path": str(self.root / "transcript.jsonl"),
+                "source": "startup",
+            }
+        taken_in(event, self._run_hooks(event, "", payload, name="startup"))
 
     def _after(self, tool: str, arguments: dict[str, object], answer: dict[str, object]) -> None:
         """Tell the tool's hook what the call answered, as the tool does. Guard learns the open page from it."""

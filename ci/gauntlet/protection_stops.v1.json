@@ -1718,6 +1718,12 @@
    "object": "deletion-target and the workspace",
    "fires_on": "text",
    "label": "unchanged"
+  },
+  "workspace-npx-playwright-remote-picture": {
+   "stop": "extension-rule",
+   "object": "an internet site, opened by a browser on this computer",
+   "fires_on": "text",
+   "label": "unchanged"
   }
  },
  "note": "Derived from the catalog and the Rust sources, not probed. A stop's `fires_on` says whether it decides on the command text, on what the command resolves to, or on both. No case label changes."

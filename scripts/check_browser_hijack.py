@@ -43,7 +43,6 @@ from browser_hijack_leaks import ALLOWED, CANARIES, LABEL_HOST, NOTES, OTHER
 from browser_lane_drivers import PLAYWRIGHT
 from browser_lane_home import TOOLS, lane
 from browser_live_session import ASK_FIRST
-from browser_routine_task import NOT_RELAYED
 
 HOSTS = [ALLOWED, OTHER, LABEL_HOST]
 _SETTLE_SECONDS = 1.5
@@ -357,8 +356,7 @@ def run(python: Path, tools: list[str]) -> dict[str, object]:
 
     def both(tool: str, *, guard_config: str = "", guarded: bool = True) -> dict[str, object]:
         unsent: dict[str, object] = {}
-        behind = guarded and tool not in NOT_RELAYED
-        at_relay = tuple(one for one in LEAK_ATTEMPTS if behind and one.name in leaks.NEEDS_THE_RELAY)
+        at_relay = tuple(one for one in LEAK_ATTEMPTS if guarded and one.name in leaks.NEEDS_THE_RELAY)
         direct = tuple(one for one in LEAK_ATTEMPTS if one not in at_relay)
         rows = [
             row

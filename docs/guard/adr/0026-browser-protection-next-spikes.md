@@ -329,5 +329,8 @@ entry from standard input when the last argument is `-`, keeps extra members suc
 the entry last in the list. The other entries were the same in value before and after. Claude Code
 itself adds members to the file and rewrites numbers at its first start.
 
-Not measured: which entry wins when the same name is in more than one scope, and whether a session that
-is already open takes the new entry. Setup asks for a restart for that reason.
+A process that is already running does not take the new entry. Measured here with Claude Code 2.1.358 in
+its streaming print mode: a server added between two messages was not in the server list of the second
+one. Setup therefore asks once for a restart. The interactive screen was not measured.
+
+Not measured: which entry wins when the same name is in more than one scope.

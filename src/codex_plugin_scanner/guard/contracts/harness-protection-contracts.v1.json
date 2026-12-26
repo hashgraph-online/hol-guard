@@ -163,6 +163,25 @@
             "Native post-tool observation does not prove model-visible output replacement."
           ],
           "source_reference": "src/codex_plugin_scanner/guard/codex_harness_client.py:_post_tool_hook_group"
+        },
+        {
+          "event": "SessionStart",
+          "transport": "native_hook",
+          "mode": "observe",
+          "surface": "foreground",
+          "failure_behavior": "observe_only",
+          "claim": {
+            "state": "observe_only"
+          },
+          "declared_actions": [
+            "observe"
+          ],
+          "error_behavior": "A failed session hook is recorded and cannot stop the session. Guard then treats the session as one that has already read private text, so no browser step becomes quieter.",
+          "mandatory_compatibility": "Codex must invoke the managed SessionStart hook when a new session starts.",
+          "known_blind_spots": [
+            "The hook covers new sessions only. A resumed, cleared or compacted session does not count as clean."
+          ],
+          "source_reference": "rust/crates/guard-runtime/src/adapters/harness_adapter/codex.rs:EVENTS"
         }
       ]
     },

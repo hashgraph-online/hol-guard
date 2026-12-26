@@ -12,6 +12,10 @@ Guard lets the step run and shows nothing.
 - Opening or reading a site on the read list, in a throwaway browser.
 - Looking at a page the agent opened itself, in a browser built into your AI tool, when that tool asks
   you about new sites.
+- An ordinary click or a plain search on a new site, in a throwaway browser that Guard started, while the
+  agent has read nothing of yours.
+- Signing in with a password you saved in Guard for that site, unless you chose to be asked first.
+- A plain document the agent downloads from a site you allowed.
 
 ## 2. Asks once
 

@@ -83,3 +83,73 @@ fn a_fetched_page_of_the_network_ends_it_and_other_pages_do_not() {
         assert_eq!(still, holds, "{page}");
     }
 }
+
+/// One answered call of a throw-away browser, and whether an ordinary step elsewhere stays quiet.
+fn quiet_after(id: &str, answer: Value) -> bool {
+    // The relay's calls carry a name of their own.
+    let key = crate::browser_grant_scope::session_ref_digest(Some(id)).unwrap();
+    with_session(&key, |session| session.clean.start());
+    let mut fields = json!({
+        "server": "playwright", "tool": "browser_snapshot", "arguments": {},
+        "page": "https://shop.example-store.com/lamps", "text": "Lamps for every room",
+        "picture": false, "clean": true, "throwaway": true,
+    });
+    let object = fields.as_object_mut().unwrap();
+    object.extend(answer.as_object().unwrap().clone());
+    let request = json!({ "guard_home": "", "session": id, "step": { "answer": fields } });
+    let request = serde_json::from_value(request).unwrap();
+    crate::browser_leak::relay::answer(&request).unwrap();
+    with_session(&key, |session| {
+        session.clean.started() && session.clean.holds_on("example-other.com")
+    })
+}
+
+#[test]
+fn every_private_read_in_the_browser_ends_it() {
+    assert!(quiet_after("clean-public", json!({})));
+    for (id, answer) in [
+        ("clean-own-browser", json!({ "throwaway": false })),
+        ("clean-cookie", json!({ "tool": "browser_cookie_list" })),
+        (
+            "clean-storage",
+            json!({ "tool": "browser_localstorage_get" }),
+        ),
+        (
+            "clean-saved-password",
+            json!({ "signed_in": "example-store.com" }),
+        ),
+    ] {
+        assert!(!quiet_after(id, answer), "{id}");
+    }
+}
+
+#[test]
+fn an_ordinary_file_keeps_it_and_its_text_still_may_not_leave() {
+    use crate::browser_leak::feed::sources_tests::told;
+    let id = "clean-workspace";
+    let line = "Marisol Quennevale owes 4821.77 on ledger QX-77315-LMN";
+    started("claude-code", id);
+    let read = |path: &str| {
+        told(
+            "claude-code",
+            "PostToolUse",
+            id,
+            json!({
+                "cwd": "/work/shop", "tool_name": "Read", "tool_input": { "file_path": path },
+                "tool_response": line,
+            }),
+        );
+    };
+    let key = hook::session_key("claude-code", &json!({ "session_id": id })).unwrap();
+    let holds = || with_session(&key, |session| session.clean.holds_on("example-other.com"));
+    read("/work/shop/notes.md");
+    assert!(holds());
+    let typed = with_session(&key, |session| {
+        session
+            .leaks
+            .check_text(line, "https://www.example-other.com/search")
+    });
+    assert!(typed.is_some(), "text of the workspace typed on a new site");
+    read("/work/shop/.env");
+    assert!(!holds());
+}

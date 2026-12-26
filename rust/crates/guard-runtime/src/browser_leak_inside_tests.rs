@@ -41,4 +41,10 @@ fn a_page_of_this_computer_is_not_one_of_the_network() {
     assert!(on_this_computer("http://127.0.0.1:8080/items"));
     assert!(!on_this_computer("http://10.1.2.3/wiki"));
     assert!(!on_this_computer("https://wiki.example-company.com/plan"));
+    // A name that leads only here is this computer too, and its text still counts as private.
+    assert!(on_this_computer("https://shop.example-here.com/basket"));
+    assert!(answers_inside("https://shop.example-here.com/basket"));
+    assert!(!on_this_computer("https://both.example-here.com/basket"));
+    assert!(!on_this_computer("https://docs.example.com/plan"));
+    assert!(!on_this_computer("about:blank"));
 }

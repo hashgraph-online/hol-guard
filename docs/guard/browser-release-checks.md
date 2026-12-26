@@ -71,11 +71,10 @@ An agent does an ordinary twenty-step job: it opens pages, reads, clicks and typ
 page the machine serves itself, on a new site, on that site again and on a second site. The fixture person answers each card, and allows routine calls on the site as soon as a card offers that.
 The check uses the live session's site names, so add that check's `--hosts` lines first. It runs with the
 shipped settings and with the setting that asks before every browser step. The report has the number of
-finished steps and of cards for each agent tool and driver. The run fails when the job does not finish,
-takes more than one card on a new site, or takes any card on the allowed site or the local page.
-With the setting that asks before every step, the local page may take one card, for its first step. Claude
-Code has to finish the job too. Its cards are held to the card ceiling below and not to these limits, because
-Guard cannot sit between it and the driver.
+finished steps and of cards for each agent tool and driver. The run fails when the job does not finish, or
+takes any card with the shipped settings. With the setting that asks before every step, the local page and
+each new site may take one card, for the first step there, and the allowed site none. The limits are the same
+for Claude Code, Codex and Cursor.
 
 ## Card ceiling
 

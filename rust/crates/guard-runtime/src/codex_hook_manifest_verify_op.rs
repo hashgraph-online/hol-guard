@@ -34,11 +34,12 @@ use crate::cursor_hook_command::Syntax;
 use crate::guard_config_update_value::py_eq;
 
 /// `MANAGED_CODEX_HOOK_EVENTS`, in its order.
-const MANAGED_EVENTS: [&str; 4] = [
+const MANAGED_EVENTS: [&str; 5] = [
     "PreToolUse",
     "PermissionRequest",
     "UserPromptSubmit",
     "PostToolUse",
+    "SessionStart",
 ];
 
 /// Each packaged-file role with the last identity the manifest gave it.
@@ -48,7 +49,7 @@ type RoleIdentities = Vec<(String, Map<String, Value>)>;
 pub(crate) fn evaluate_request(request: &CodexHookManifestVerifyRequestV1) -> Value {
     let mut verifier = Verifier {
         request,
-        matches: [false; 4],
+        matches: [false; 5],
     };
     let outcome = match (&request.failure, &request.manifest, &request.expected) {
         (Some(failure), _, _) => Err(Failure {
@@ -69,7 +70,7 @@ struct Verifier<'a> {
     request: &'a CodexHookManifestVerifyRequestV1,
     /// Which managed events hold their authenticated group, as far as the
     /// walk got; a failure reports the partial answer.
-    matches: [bool; 4],
+    matches: [bool; 5],
 }
 
 impl Verifier<'_> {

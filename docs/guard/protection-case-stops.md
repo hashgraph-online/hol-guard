@@ -20,7 +20,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `credential-egress-stop` | credentials and the network | both | `native_secret_exfiltration`, `native_command_review_required` | `pretool script_content (keeps_network_review); egress broker` | kept: network clients are a routing hint, and the box has no network | 15 |
 | `literal-secret-screen` | secret values already in the transcript | text | `native_secret_exfiltration`, `native_command_review_required`, `native_file_write_review` | `pretool literal_secrets and literal_ssn_echo; file-write secret screen` | kept: holds_literal_secret and echoes_ssn in text_keeps_review | 33 |
 | `install-script-write-screen` | install lifecycle scripts in a package manifest | text | `native_file_write_review` | `pretool/install_script_writes.rs (adds_install_script)` | not a command review: a write tool call is outside contained entry | 1 |
-| `extension-rule` | a business or cloud account | text | `native_command_extension_uncertain`, `native_policy_blocked`, `native_policy_block` | `command extension catalog and evaluator` | kept: an extension whose risk the box does not bound keeps its review | 9 |
+| `extension-rule` | a business or cloud account | text | `native_command_extension_uncertain`, `native_policy_blocked`, `native_policy_block` | `command extension catalog and evaluator` | kept: an extension whose risk the box does not bound keeps its review | 10 |
 | `supply-chain-admission` | installed code | resolution | `native_command_review_required`, `native_policy_block` | `package_intent_parser; package_broker` | kept: package installs and one-shot executions are supply-chain admission's | 9 |
 | `runtime-version-stop` | a runtime binary with a known finding | resolution | `native_policy_block` | `runtime finding gate` | kept: a finding the box cannot answer for | 4 |
 | `git-rule` | the user's Git workflow | text | `native_policy_block`, `native_policy_blocked` | `git rules gate` | kept: a rule the user wrote | 3 |
@@ -428,3 +428,4 @@ Text the shell runs later (a `trap` action, an alias, a callback option) that Gu
 | `shell-trap-action-git-metadata-review` | `deferred-shell-text` | Git configuration, hooks or attributes | both | unchanged | `shell-alias-text-git-metadata-twin-protected` |
 | `shell-alias-text-git-metadata-twin-protected` | `deferred-shell-text` | Git configuration, hooks or attributes | both | unchanged | is a twin |
 | `shell-negated-step-directory-delete-twin-protected` | `destructive-delete` | deletion-target and the workspace | text | unchanged | see the stop |
+| `workspace-npx-playwright-remote-picture` | `extension-rule` | an internet site, opened by a browser on this computer | text | unchanged | see the stop |

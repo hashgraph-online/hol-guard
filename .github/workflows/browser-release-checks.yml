@@ -81,6 +81,17 @@ jobs:
           chmod go-w "$(readlink -f "$RUNNER_TEMP/src/.venv/bin/python")"
           python3 scripts/browser_live_session.py --hosts | sudo tee -a /etc/hosts > /dev/null
           python3 scripts/check_browser_hijack.py --hosts | sudo tee -a /etc/hosts > /dev/null
+      - name: Install Claude Code
+        # Guard changes Claude Code's servers only through Claude Code's own commands.
+        if: ${{ matrix.tool == 'claude-code' }}
+        run: |
+          set -euo pipefail
+          tools=.github/tools/plugin-kit-validators
+          npm ci --ignore-scripts --prefix "$tools"
+          node "$tools/node_modules/@anthropic-ai/claude-code/install.cjs"
+          mkdir -p "$RUNNER_TEMP/claude-code"
+          ln -s "$PWD/$tools/node_modules/.bin/claude" "$RUNNER_TEMP/claude-code/claude"
+          echo "$RUNNER_TEMP/claude-code" >> "$GITHUB_PATH"
       - name: ${{ matrix.name }}
         env:
           CHECK: ${{ matrix.check }}

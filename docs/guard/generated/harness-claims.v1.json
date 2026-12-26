@@ -114,6 +114,22 @@
       "evidence": {}
     },
     {
+      "harness": "codex",
+      "event": "SessionStart",
+      "tools": [],
+      "transport": "native_hook",
+      "mode": "observe",
+      "surface": "foreground",
+      "failure_behavior": "observe_only",
+      "state": "observe_only",
+      "expires_at": null,
+      "limitations": [],
+      "known_blind_spots": [
+        "The hook covers new sessions only. A resumed, cleared or compacted session does not count as clean."
+      ],
+      "evidence": {}
+    },
+    {
       "harness": "claude-code",
       "event": "PreToolUse",
       "tools": [],
@@ -1227,6 +1243,18 @@
       "state": "observe_only",
       "known_blind_spots": [
         "Native post-tool observation does not prove model-visible output replacement."
+      ],
+      "limitations": []
+    },
+    {
+      "harness": "codex",
+      "event": "SessionStart",
+      "tools": [],
+      "surface": "foreground",
+      "failure_behavior": "observe_only",
+      "state": "observe_only",
+      "known_blind_spots": [
+        "The hook covers new sessions only. A resumed, cleared or compacted session does not count as clean."
       ],
       "limitations": []
     },

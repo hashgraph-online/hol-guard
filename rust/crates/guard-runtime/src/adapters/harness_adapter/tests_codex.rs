@@ -163,9 +163,11 @@ fn groups_register_every_event_with_one_bound_handler() {
             "PermissionRequest",
             "PostToolUse",
             "PreToolUse",
+            "SessionStart",
             "UserPromptSubmit"
         ]
     );
+    assert_eq!(groups["SessionStart"]["matcher"], "startup");
     assert_eq!(groups["PostToolUse"]["matcher"], "Bash|Read|mcp__.*");
     assert!(groups["UserPromptSubmit"].get("matcher").is_none());
     let bindings: Value = serde_json::from_str(answer["bindings"].as_str().unwrap()).unwrap();
