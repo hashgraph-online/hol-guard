@@ -6,7 +6,7 @@ import { isConnectableAppHarness } from "./apps/harness-setup-target";
 import { SUPPORTED_APP_SLUGS } from "./apps/app-catalog";
 import { CONNECTABLE_APPS } from "./context-assistance/connectable-apps";
 import { ActionButton, Badge } from "./approval-center-primitives";
-import { ContextAssistanceApiError } from "./context-assistance/api";
+import { ContextAssistanceApiError, waitForStatusRetry } from "./context-assistance/api";
 import { listContextAgentSessions, listContextWorkspaces, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { projectSessions } from "./network-project-sessions";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
@@ -15,6 +15,8 @@ const ProjectSetup = lazy(() => import("./network-project-setup"));
 const ProjectConnection = lazy(() => import("./network-project-setup").then(m => ({ default: m.ProjectConnection })));
 
 export type LocalSelection = {
+  manageApp?: string;
+  onManageOpened?: () => void;
   openConversation?: () => void;
   choose: (scope: ContextWorkspaceScope, note?: ApprovedSuggestion) => void; setup: () => void; refresh: () => void;
   roster?: AgentNetworkAgent[]; apps?: LocalApps; failed?: boolean;
@@ -28,7 +30,7 @@ function confirmsLocalApp(roster: AgentNetworkAgent[] | undefined, network: stri
     && a.provider === receipt.app && a.agent_id === receipt.id);
 }
 
-export function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, openConversation }: LocalSelection & {
+export function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, openConversation, manageApp, onManageOpened }: LocalSelection & {
   network: string; device: string; detected?: string[]; nativeSetup?: boolean;
 }) {
   const [connecting, setConnecting] = useState<string>();
@@ -97,7 +99,20 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
     projectRead.current = controller;
     setChecking(true);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
-    void listContextWorkspaces(signal).then(scopes => {
+    async function readProjects() {
+      try {
+        return await listContextWorkspaces(signal);
+      } catch (error) {
+        if (!(error instanceof ContextAssistanceApiError) ||
+            !["native_context_assistance_busy", "native_context_assistance_unavailable",
+              "native_context_assistance_context_busy", "native_context_assistance_runtime_not_verified"].includes(error.code)) throw error;
+        // Let the local service finish starting. Only retry the list, never a grant.
+        await waitForStatusRetry(signal);
+        signal.throwIfAborted();
+        return listContextWorkspaces(signal);
+      }
+    }
+    void readProjects().then(scopes => {
       if (controller.signal.aborted) return;
       const eligible = scopes.filter(scope =>
         scope.app !== "dashboard" && !scope.revoked && scope.network_context_admission === true);
@@ -121,6 +136,12 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       projectRead.current?.abort();
     };
   }, [loadProjects]);
+  useEffect(() => {
+    if (!manageApp || !projects || checking || !roster) return;
+    const matches = projects.filter(s => (normalizeHarnessSlug(s.app) ?? s.app) === manageApp);
+    if (matches.length === 1) setConnecting(matches[0].scope_id);
+    onManageOpened?.();
+  }, [manageApp, projects, checking, roster, onManageOpened]);
   const foldersInUse = new Set(projects?.filter(p => attached.has(normalizeHarnessSlug(p.app) ?? p.app)).map(p => p.workspace));
   const hasProjects = foldersInUse.size > 0;
   useEffect(() => {
