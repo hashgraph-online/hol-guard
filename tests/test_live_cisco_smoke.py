@@ -12,7 +12,8 @@ import pytest
 
 from codex_plugin_scanner.integrations import cisco_mcp_scanner
 from codex_plugin_scanner.integrations.cisco_skill_scanner import CiscoIntegrationStatus
-from codex_plugin_scanner.models import ScanOptions
+from codex_plugin_scanner.models import ScanOptions, ScanResult
+from codex_plugin_scanner.reporting import format_sarif
 from codex_plugin_scanner.scanner import scan_plugin
 from scripts.scanner_calibration import run_calibration
 
@@ -79,6 +80,10 @@ with os.fdopen(fd, "w", encoding="utf-8") as output:
     (finding,) = [f for f in report.findings if f.rule_id == "CISCO-MCP-CREDENTIAL-HARVESTING"]
     if case == "second":
         assert finding.review_gap is not None and finding.review_gap.value == "credential-destination"
+        scan = ScanResult(score=0, grade="F", categories=(), timestamp="", plugin_dir=str(tmp_path), findings=(finding,))
+        run = json.loads(format_sarif(scan))["runs"][0]
+        assert run["tool"]["driver"]["rules"][0]["shortDescription"]["text"] == "Review credential handling"
+        assert run["results"][0]["properties"]["reviewGap"] == "credential-destination"
     else:
         assert finding.review_gap is None
     if case in {"read", "failed", "encoded", "argument", "selector", "native"}:

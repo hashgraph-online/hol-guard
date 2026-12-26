@@ -495,6 +495,11 @@ def format_sarif(result: ScanResult) -> str:
             continue
         finding = result.findings[ordinal]
         has_gap = finding.rule_id in rules_with_gaps
+        review_title = (
+            "Review credential handling"
+            if finding.rule_id == "CISCO-MCP-CREDENTIAL-HARVESTING"
+            else "Review child process arguments"
+        )
         confidence = "low" if has_gap else ("high", "medium")[precision]
         docs_url = get_rule_docs_url(finding.rule_id)
         generic_help = "See each result for the review reason and next step."
@@ -506,7 +511,7 @@ def format_sarif(result: ScanResult) -> str:
             {
                 "id": finding.rule_id,
                 "name": finding.rule_id if has_gap else finding.title,
-                "shortDescription": {"text": "Review child process arguments" if has_gap else finding.title},
+                "shortDescription": {"text": review_title if has_gap else finding.title},
                 "fullDescription": {"text": generic_help if has_gap else finding.description},
                 "helpUri": docs_url,
                 "help": {"text": "\n\n".join(help_lines)},
