@@ -1,9 +1,11 @@
 """Static security checks for local skill instructions and their report output."""
 
 import json
+import os
 
 import pytest
 
+from codex_plugin_scanner.checks.skill_security import review_skill_files
 from codex_plugin_scanner.models import ScanOptions, Severity
 from codex_plugin_scanner.path_support import DEFAULT_SAFE_READ_LIMIT_BYTES
 from codex_plugin_scanner.reporting import build_json_payload
@@ -304,11 +306,30 @@ def test_find_skill_files_counts_each_folder_once_and_ignores_linked_folders(tmp
     plugin = tmp_path / "plugins"
     plugin.mkdir()
     (plugin / "SKILL.md").write_text("Say hello.\n", encoding="utf-8")
-    (plugin / "linked").symlink_to(tmp_path, target_is_directory=True)
+    try:
+        (plugin / "linked").symlink_to(tmp_path, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("directory symlinks are unavailable")
     monkeypatch.setattr("codex_plugin_scanner.scanner_support.MAX_SCAN_ENTRIES", 3)
     monkeypatch.setattr("codex_plugin_scanner.scanner_support.MAX_SCAN_DEPTH", 1)
 
     assert _find_skill_files({tmp_path, plugin}) == ([plugin / "SKILL.md"], [], False)
+
+
+@pytest.mark.skipif(os.name == "nt" or getattr(os, "geteuid", lambda: 0)() == 0, reason="needs POSIX permissions")
+def test_find_skill_files_records_entries_it_cannot_inspect(tmp_path):
+    folder = tmp_path / "plugin"
+    (folder / "inner").mkdir(parents=True)
+    (folder / "SKILL.md").write_text("Say hello.\n", encoding="utf-8")
+    folder.chmod(0o444)
+    try:
+        skill_files, gaps, stopped = _find_skill_files({folder})
+        reviewed = review_skill_files(tmp_path, tuple(skill_files))
+    finally:
+        folder.chmod(0o755)
+
+    assert (skill_files, gaps, stopped) == ([folder / "SKILL.md"], [folder / "inner"], False)
+    assert reviewed == ((), False)
 
 
 def test_unread_folder_marks_only_the_plugin_that_contains_it(tmp_path, monkeypatch):

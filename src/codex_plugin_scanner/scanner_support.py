@@ -113,13 +113,14 @@ def _find_skill_files(roots: set[Path]) -> tuple[list[Path], list[Path], bool]:
                 return skill_files, gaps, True
             folder = Path(current)
             dirs[:] = sorted(
-                name for name in dirs if name not in SECURITY_SCAN_EXCLUDED_DIRS and not (folder / name).is_symlink()
+                name for name in dirs if name not in SECURITY_SCAN_EXCLUDED_DIRS and not os.path.islink(folder / name)
             )
             if dirs and len(folder.relative_to(root).parts) >= MAX_SCAN_DEPTH:
                 dirs.clear()
                 gaps.append(folder)
+            # islink treats an entry it cannot inspect as not a link, so the later read records it as incomplete.
             path = folder / "SKILL.md"
-            if "SKILL.md" in names and not path.is_symlink():
+            if "SKILL.md" in names and not os.path.islink(path):
                 if len(skill_files) >= MAX_REVIEWED_SKILLS:
                     return skill_files, gaps, True
                 skill_files.append(path)
