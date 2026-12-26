@@ -9932,6 +9932,7 @@ function ProtectionCenterWorkspace(props) {
   const loadInFlightRef = reactExports.useRef(null);
   const loadStartedAtRef = reactExports.useRef(0);
   const answerOrderRef = reactExports.useRef(createAnswerOrder());
+  const refreshOrderRef = reactExports.useRef(createAnswerOrder());
   const unsettledRef = reactExports.useRef(false);
   const catalogRef = reactExports.useRef(null);
   const refreshInFlightRef = reactExports.useRef(null);
@@ -10064,9 +10065,10 @@ function ProtectionCenterWorkspace(props) {
     forgetHungReads();
     if (loadInFlightRef.current !== null) return;
     const mayShow = answerOrderRef.current.begin();
+    const isNewest = refreshOrderRef.current.begin();
     const read = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls).catch(() => null);
     const shown = shownRef.current;
-    if (read === null || shown.kind !== "ready") return;
+    if (read === null || shown.kind !== "ready" || !isNewest()) return;
     const workIsOpen = reviewingRef.current || openWorkRef.current > 0;
     if (workIsOpen && !samePolicyBase(shown, read)) return;
     if (mayShow()) show(read);
@@ -10096,8 +10098,12 @@ function ProtectionCenterWorkspace(props) {
   }, [busy]);
   const requestChange = reactExports.useCallback((change) => {
     setMutationError(null);
-    void resolveApprovalGate({ failClosed: true }).then(() => setPending(change)).catch(() => setMutationError("Guard could not load local approval settings. Check the local connection and try again."));
-  }, [resolveApprovalGate]);
+    const done = reportOpenWork();
+    void resolveApprovalGate({ failClosed: true }).then(() => {
+      reviewingRef.current = true;
+      setPending(change);
+    }).catch(() => setMutationError("Guard could not load local approval settings. Check the local connection and try again.")).finally(done);
+  }, [reportOpenWork, resolveApprovalGate]);
   const handleRequestExtensionChange = reactExports.useCallback((extension, enabled) => {
     requestChange({ extension: { extension_id: extension.extension_id, name: extension.name }, enabled });
   }, [requestChange]);

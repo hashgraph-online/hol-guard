@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import {
   DAEMON_ORIGIN,
@@ -432,8 +432,8 @@ test("a daemon that cannot prepare its catalog still lists extensions and edits 
   await expect(page.getByRole("radio", { name: "Block" })).toHaveAttribute("aria-checked", "true");
 });
 
-test("a background refresh waits for an open change instead of replacing it", async ({ page }) => {
-  test.setTimeout(90_000);
+/** Shows the reduced list, then lets Guard come back on a newer policy than the page is showing. */
+async function recoverOnNewerPolicy(page: Page) {
   let recovered = false;
   let newerReads = 0;
   await mount(page);
@@ -445,7 +445,6 @@ test("a background refresh waits for an open change instead of replacing it", as
       body: JSON.stringify({ error: "catalog_read_preparation_failed" }),
     });
   });
-  // Guard comes back on a newer policy than the one the open change was made on.
   await page.route("**/v1/extension-controls/effective**", async (route) => {
     if (!recovered) return route.fallback();
     newerReads += 1;
@@ -453,18 +452,47 @@ test("a background refresh waits for an open change instead of replacing it", as
   });
   await page.goto(`/extensions?guardDaemon=${DAEMON_ORIGIN}`);
   await page.getByRole("button", { name: /^Git/ }).click();
+  return async () => {
+    recovered = true;
+    // An answer that was shown would clear the notice, and with it the reads.
+    await expect.poll(() => newerReads, { timeout: 40_000 }).toBeGreaterThanOrEqual(2);
+  };
+}
+
+test("a background refresh waits for an open change instead of replacing it", async ({ page }) => {
+  test.setTimeout(90_000);
+  const recover = await recoverOnNewerPolicy(page);
   await page.getByRole("tab", { name: "Permissions" }).click();
   const quickApply = page.getByRole("group", { name: "Quick apply to 1 changeable settings" });
   await quickApply.getByRole("button", { name: "Deny all" }).click();
   await expect(page.getByText("1 unsaved setting change.")).toBeVisible();
 
-  recovered = true;
-  await expect.poll(() => newerReads, { timeout: 40_000 }).toBeGreaterThanOrEqual(2);
+  await recover();
   await expect(page.getByText("1 unsaved setting change.")).toBeVisible();
   await expect(page.getByRole("radio", { name: "Block" })).toHaveAttribute("aria-checked", "true");
 
   // With nothing open the page catches up by itself.
   await page.getByRole("button", { name: "Reset changes" }).click();
+  await expect(page.getByTestId("catalog-preparation-degraded")).toHaveCount(0, { timeout: 25_000 });
+});
+
+test("a background refresh waits for a review that is still opening", async ({ page }) => {
+  test.setTimeout(90_000);
+  const recover = await recoverOnNewerPolicy(page);
+  const availability = page.getByTestId("extension-availability-switch");
+  await expect(availability).toBeEnabled();
+  let answerSettings = () => {};
+  const held = new Promise<void>((resolve) => { answerSettings = resolve; });
+  await page.route("**/v1/settings**", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await availability.click();
+
+  await recover();
+  await expect(page.getByTestId("catalog-preparation-degraded")).toBeVisible();
+  answerSettings();
+  await page.getByRole("button", { name: "Close review" }).click();
   await expect(page.getByTestId("catalog-preparation-degraded")).toHaveCount(0, { timeout: 25_000 });
 });
 

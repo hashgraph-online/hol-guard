@@ -86,6 +86,7 @@ export function ProtectionCenterWorkspace(props: {
   const loadInFlightRef = useRef<Promise<EffectiveExtensionControls | null> | null>(null);
   const loadStartedAtRef = useRef(0);
   const answerOrderRef = useRef(createAnswerOrder());
+  const refreshOrderRef = useRef(createAnswerOrder());
   const unsettledRef = useRef(false);
   const catalogRef = useRef<CatalogReadModel | null>(null);
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
@@ -241,9 +242,11 @@ export function ProtectionCenterWorkspace(props: {
     forgetHungReads();
     if (loadInFlightRef.current !== null) return;
     const mayShow = answerOrderRef.current.begin();
+    const isNewest = refreshOrderRef.current.begin();
     const read = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls).catch(() => null);
     const shown = shownRef.current;
-    if (read === null || shown.kind !== "ready") return;
+    // An older answer must not clear the notice after a newer one had to wait.
+    if (read === null || shown.kind !== "ready" || !isNewest()) return;
     const workIsOpen = reviewingRef.current || openWorkRef.current > 0;
     if (workIsOpen && !samePolicyBase(shown, read)) return;
     if (mayShow()) show(read);
@@ -270,10 +273,13 @@ export function ProtectionCenterWorkspace(props: {
 
   const requestChange = useCallback((change: ProtectionPendingChange) => {
     setMutationError(null);
+    // The review starts with the click, not once its dialog can open.
+    const done = reportOpenWork();
     void resolveApprovalGate({ failClosed: true })
-      .then(() => setPending(change))
-      .catch(() => setMutationError("Guard could not load local approval settings. Check the local connection and try again."));
-  }, [resolveApprovalGate]);
+      .then(() => { reviewingRef.current = true; setPending(change); })
+      .catch(() => setMutationError("Guard could not load local approval settings. Check the local connection and try again."))
+      .finally(done);
+  }, [reportOpenWork, resolveApprovalGate]);
 
   const handleRequestExtensionChange = useCallback((extension: ExtensionCatalogSummary, enabled: boolean) => {
     requestChange({ extension: { extension_id: extension.extension_id, name: extension.name }, enabled });
