@@ -5,9 +5,9 @@
 //! the hook judges its imports and the paths it opens from there.
 
 use super::{
-    admissible, carried_python_setting, commands, directories_follow_the_plan, entered, items, lex,
-    listed, one_copy_runs, python_resolved, sandboxed_part, settings, split_in, word, Action,
-    Chain, Item, Link, Program, Reading, Run, Stderr, Step, MAX_STEPS,
+    admissible, carried_python_setting, commands, directories_follow_the_plan, items, lex, listed,
+    one_copy_runs, python_resolved, sandboxed_part, settings, split_in, word, Action, Chain, Item,
+    Link, Program, Reading, Run, Stderr, Step, MAX_STEPS,
 };
 use std::path::{Path, PathBuf};
 
@@ -278,6 +278,11 @@ fn parts(command: &str) -> Option<Parts<'_>> {
     let rest = &command[start..];
     let (heredoc, link) = match last_joiner(&opening[..opening.find("<<")?]) {
         Some((at, link, width)) => {
+            // The joiner is taken off already; a `;` in front of it is a
+            // second one, which the shell refuses.
+            if opening[..at].trim_end().ends_with(';') {
+                return None;
+            }
             let [head] = standing_lines(&opening[..at])?[..] else {
                 return None;
             };
@@ -336,18 +341,21 @@ pub(super) fn among_steps(
     if steps.len() != before + after || steps.len() >= MAX_STEPS {
         return None;
     }
-    // A chain rooted outside the session's folder is planned from its own
-    // root, but the shell starts in the session's folder. Its first step has
-    // to be a `cd` that goes to the planned folder from there too.
+    // A chain rooted outside the session's folder starts at its own root, but
+    // the shell in the session's folder. A `cd` has to come first there.
     let session = std::fs::canonicalize(workspace).ok()?;
-    if root != python_resolved(&session, session.clone()) {
-        let Action::Enter { directory, .. } = &steps.first()?.action else {
-            return None;
-        };
-        let entered = first_cd_from(&parts.before, &session)?;
-        if *directory != python_resolved(&entered, entered.clone()) {
-            return None;
-        }
+    if root != python_resolved(&session, session.clone())
+        && !matches!(steps.first()?.action, Action::Enter { .. })
+    {
+        return None;
+    }
+    // The hook has read the code every program loads from the files as they
+    // are now. The first of two programs could write what the second loads.
+    if steps.iter().any(|step| match &step.action {
+        Action::Run(run) => !matches!(run.program, Program::Reader { .. }),
+        _ => false,
+    }) {
+        return None;
     }
     let cwd = steps[..before]
         .iter()
@@ -367,6 +375,11 @@ pub(super) fn among_steps(
         return None;
     }
     let run = python_run(settings::heredoc_argv(parts.heredoc)?, cwd)?;
+    // Python calls a program fed to it `-`, and one it is given as a word
+    // `-c`. A program that looks at its own name could tell the two apart.
+    if matches!(&run.program, Program::Python { source, .. } if source.contains("argv")) {
+        return None;
+    }
     steps.insert(
         before,
         Step {
@@ -377,16 +390,6 @@ pub(super) fn among_steps(
     let ends = vec![steps.len(); steps.len()];
     let chain = Chain { root, steps };
     (directories_follow_the_plan(&chain.steps, &ends) && one_copy_runs(&chain)).then_some(chain)
-}
-
-/// The folder the `cd` that starts `list` enters from `session`.
-fn first_cd_from(list: &str, session: &Path) -> Option<PathBuf> {
-    let (tokens, _) = lex(list).ok()?;
-    let [name, target] = commands(&tokens)?.first()?.1 else {
-        return None;
-    };
-    (word(name) == "cd").then_some(())?;
-    entered(session, word(target))
 }
 
 /// Whether a command of `list` starts with `find`, or `list` is not read.

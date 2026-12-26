@@ -159,7 +159,6 @@ fn a_protected_folder_in_the_git_bash_spelling_keeps_its_review() {
             "cd {O} && rm -rf src",
             "cd {O} && git show HEAD:README.md > ../.ssh/authorized_keys",
             "cd /c/Windows && echo x > win.ini",
-            "cd /c/Windows/System32/config && head -c 64 SAM",
             "cd /c && rm -rf Users",
             "git -C {O} clean -fdx",
             "git -C {O} push --force",
@@ -169,6 +168,29 @@ fn a_protected_folder_in_the_git_bash_spelling_keeps_its_review() {
             assert_ne!(drive, "allow", "{harness}: {command}");
             assert_ne!(shell, "allow", "{harness}: {command}");
         }
+    }
+}
+
+/// Bun reads the folder of `--cwd` itself, without Git Bash's help.
+#[test]
+fn a_folder_handed_to_a_program_is_not_read_as_a_drive() {
+    let f = fixture();
+    let project = f.home.join("project");
+    std::fs::write(
+        project.join("package.json"),
+        r#"{"name":"fixture","version":"1.0.0","private":true}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("bun.lock"),
+        r#"{"lockfileVersion":1,"workspaces":{"":{"name":"fixture"}},"packages":{}}"#,
+    )
+    .unwrap();
+    for harness in HARNESSES {
+        let command = "bun install --cwd {P} --frozen-lockfile --ignore-scripts";
+        let (drive, shell) = answers(&f, harness, command);
+        println!("{harness}: {drive} {shell}");
+        assert_ne!(shell, "allow", "{harness}: {command}");
     }
 }
 

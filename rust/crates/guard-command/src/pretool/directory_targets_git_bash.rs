@@ -97,6 +97,37 @@ mod tests {
         );
     }
 
+    /// Only the shell reads `/c/work` as a drive. A program handed it as an
+    /// option takes it as it stands, and so does a `cd` where the letter names
+    /// a real folder.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_option_keeps_the_spelling_and_proves_nothing() {
+        use crate::pretool::{directory_targets, PathContext};
+        let temp = tempfile::Builder::new().prefix("drive").tempdir().unwrap();
+        let home = std::fs::canonicalize(temp.path()).unwrap();
+        let home = home
+            .to_str()
+            .unwrap()
+            .trim_start_matches(r"\\?\")
+            .to_owned();
+        std::fs::create_dir_all(format!(r"{home}\app\web")).unwrap();
+        let app = format!(r"{home}\app");
+        let context = PathContext::for_session(Some(&home), Some(&app), None);
+        let (drive, below) = app.split_once(':').unwrap();
+        let below = below.replace('\\', "/");
+        let spelled = format!("/{}{below}/web", drive.to_ascii_lowercase());
+        assert!(directory_targets::verified_cwd_target(&spelled, context).is_some());
+        assert_eq!(
+            directory_targets::verified_option_target(&spelled, context),
+            None
+        );
+        assert_eq!(
+            directory_targets::verified_option_target(&format!("{below}/web"), context),
+            None
+        );
+    }
+
     #[cfg(windows)]
     #[test]
     fn a_drive_reading_needs_a_folder_on_a_drive_to_compare_with() {

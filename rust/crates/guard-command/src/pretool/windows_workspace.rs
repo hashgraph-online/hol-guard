@@ -521,9 +521,10 @@ fn listed(
             roots.push(root);
         }
     }
-    roots
-        .into_iter()
-        .find_map(|root| rooted(&items, &root, home, reading, need_run, globbed))
+    roots.into_iter().find_map(|root| {
+        let folders = (root.as_path(), workspace.as_path());
+        rooted(&items, folders, home, reading, need_run, globbed)
+    })
 }
 
 /// The word [`saved_status`] puts in place of `NAME=$?`. A command that
@@ -898,9 +899,10 @@ fn leaves_root_unchanged(action: &Action) -> bool {
     )
 }
 
+/// `items` as a chain rooted at `root`, for a shell that starts in `session`.
 fn rooted(
     items: &[Item<'_>],
-    root: &Path,
+    (root, session): (&Path, &Path),
     home: Option<&str>,
     reading: Reading,
     need_run: bool,
@@ -952,8 +954,15 @@ fn rooted(
             }
             Action::SaveStatus
         } else if first == "cd" {
-            let (directory, announce) = enter(tokens, &current, previous.as_deref(), root)?;
-            previous = Some(std::mem::replace(&mut current, directory.clone()));
+            // The plan starts at its root, the shell in the session's folder:
+            // the first `cd` leaves that one, and `cd -` goes back to it.
+            let left = match &previous {
+                None => session.to_path_buf(),
+                Some(_) => current.clone(),
+            };
+            let (directory, announce) = enter(tokens, &left, previous.as_deref(), root)?;
+            current.clone_from(&directory);
+            previous = Some(left);
             Action::Enter {
                 directory: python_resolved(&directory, directory.clone()),
                 announce,
@@ -1174,9 +1183,15 @@ fn reader(tokens: &[Token], current: &Path) -> Option<Host> {
 }
 
 /// The existing directory the shell's `cd <target>` enters from `current`.
+/// On Windows a target that starts with a separator and names no drive is one
+/// folder to Git Bash and another to Windows, so it is not read.
 fn entered(current: &Path, target: &str) -> Option<PathBuf> {
     let target = crate::pretool::directory_targets::git_bash::drive_reading(target, Some(current));
-    std::fs::canonicalize(current.join(&*target)).ok()
+    let named = Path::new(&*target);
+    if named.has_root() && !named.is_absolute() {
+        return None;
+    }
+    std::fs::canonicalize(current.join(named)).ok()
 }
 
 /// The directory a `cd` step moves to, which must stay inside `root`, and

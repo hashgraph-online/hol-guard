@@ -46,6 +46,29 @@ fn fixture() -> Fixture {
     }
 }
 
+/// The plan of another project starts in that project, the shell in the
+/// session's folder: both `cd -` and a relative first `cd` go by the shell.
+#[test]
+fn a_cd_in_another_projects_list_is_read_from_the_session_folder() {
+    let fixture = fixture();
+    let other = spelled(&fixture.other);
+    fs::create_dir_all(fixture.other.join("tools")).unwrap();
+    let jest = "node node_modules/jest/bin/jest.js";
+    assert!(chain(&fixture, &format!("cd {other} && {jest}")).is_some());
+    assert!(chain(
+        &fixture,
+        &format!("cd {other} && cd tools && cd - && {jest}")
+    )
+    .is_some());
+    for command in [
+        format!("cd {other} && cd - && {jest}"),
+        format!("cd {other} && {jest}; cd -"),
+        format!("cd tools && cd {other} && {jest}"),
+    ] {
+        assert!(chain(&fixture, &command).is_none(), "{command}");
+    }
+}
+
 fn chain(fixture: &Fixture, command: &str) -> Option<Chain> {
     split(command, &fixture.app, fixture.home.to_str())
 }

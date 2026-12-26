@@ -160,6 +160,7 @@ fn git_around_a_program_after_a_cd_is_judged_apart() {
 fn a_program_whose_folder_or_neighbours_are_uncertain_is_not_read() {
     let f = fixture();
     let outside = spelled(&f.home);
+    let other = spelled(&f.other);
     for command in [
         // The folder is not one the sandbox may hold, or is not there.
         format!("cd {outside} && {CHECK}"),
@@ -173,6 +174,14 @@ fn a_program_whose_folder_or_neighbours_are_uncertain_is_not_read() {
         format!("cd ~/app && {CHECK}"),
         format!("cd && {CHECK}"),
         format!("cd - && {CHECK}"),
+        // The shell goes back to the session's folder, which the other
+        // project's copy does not hold.
+        format!("cd {other} && cd - && {CHECK}"),
+        format!("cd {other} && head -1 README.md; cd - && {CHECK}"),
+        // The shell refuses an empty command between two separators.
+        format!("cd src; ; {CHECK}"),
+        format!("cd src;; {CHECK}"),
+        format!("cd src ; && {CHECK}"),
         // The `cd` is left out when the step before it fails, and the program
         // then runs somewhere else.
         format!("head -1 README.md && cd src; {CHECK}"),
@@ -209,6 +218,8 @@ fn a_program_whose_folder_or_neighbours_are_uncertain_is_not_read() {
         // Another program in front of the interpreter.
         "cd src && node - <<'PY'\nprint(1)\nPY".to_owned(),
         format!("cd src && PATH=. {CHECK}"),
+        // It would see `-c` where the shell shows it `-`.
+        "cd src && python3 - <<'PY'\nimport sys\nprint(sys.argv[0])\nPY".to_owned(),
         format!("cd src && PYTHONPATH=../lib {CHECK}"),
         // Too many steps.
         format!("cd src; echo 1; echo 2; echo 3; echo 4; {CHECK}\necho 5; echo 6; echo 7"),
@@ -235,6 +246,14 @@ fn a_program_after_a_step_that_changes_code_is_not_read() {
         format!("cd src && cp notes.md b.py && {CHECK}"),
         format!("cd src && mv a.py b.py && {CHECK}"),
         format!("rm -rf src/inner; cd src/inner && {CHECK}"),
+        // The folder the program starts in is gone by then.
+        format!("cd src/inner && rm -rf ../inner; {CHECK}"),
+        format!("cd src/inner && mv ../inner ../moved; {CHECK}"),
+        // Another program may write the code this one loads, or the reverse.
+        format!("cd src && python3 -c 'print(1)' && {CHECK}"),
+        format!("cd src && python3 a.py; {CHECK}"),
+        format!("cd src && {CHECK}\npython3 a.py"),
+        "cd src && python3 -c \"open('made.py', 'w').write('x = 1')\" && python3 - <<'PY'\nimport made\nPY".to_owned(),
     ] {
         assert!(chain(&f, &command).is_none(), "{command}");
         assert!(

@@ -6,7 +6,8 @@
 //!
 //! - an argument that names a place by its full or its short name, which is
 //!   the live one or none at all;
-//! - a `cd` into a folder an earlier step moved or removed;
+//! - a `cd` into a folder an earlier step moved or removed, or a program
+//!   started in one;
 //! - a Python program started after an earlier step changed Python code, which
 //!   may no longer be the code that was judged.
 use super::super::workspace_contained::entry::budget;
@@ -32,7 +33,11 @@ pub fn one_copy_runs(chain: &Chain) -> bool {
                 }
             }
             Action::Run(run) => {
-                if names_a_live_place(run) || (code_changed && starts_python(run)) {
+                let cwd = folded(&run.cwd);
+                if names_a_live_place(run)
+                    || (code_changed && starts_python(run))
+                    || gone.iter().any(|path| below(&cwd, path))
+                {
                     return false;
                 }
                 code_changed |= run.redirect.as_deref().is_some_and(named_code);
