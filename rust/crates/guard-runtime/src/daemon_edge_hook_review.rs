@@ -471,6 +471,9 @@ impl Hook<'_> {
             Err(()) => return fail(REFERENCE_REASON, REFERENCE_CODE),
         };
 
+        // Before a slot is taken, so a waiting result holds no capacity.
+        library::wait_for_evidence(self.config, &event, remaining());
+
         let client = client_key(&payload, workspace.as_deref());
         let admitted = scheduler
             .reserve_bytes(bytes, expires)
@@ -533,9 +536,6 @@ impl Hook<'_> {
                 "guard_home_effective": guard_home,
                 "remaining_seconds": remaining(),
                 "workspace_policy_observed": prepared.observed_workspace_policy,
-                // Evidence of an earlier hook still waits in this daemon. The
-                // resident must not record this one directly ahead of it.
-                "evidence_pending": self.reads.evidence_unsent(),
                 "accept_worker_failure": true,
             }),
             expires,

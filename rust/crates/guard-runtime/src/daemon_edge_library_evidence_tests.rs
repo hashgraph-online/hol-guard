@@ -15,33 +15,40 @@ pub(super) fn library() -> (Arc<Resident>, mpsc::Receiver<super::super::Queued>)
     (resident, requests)
 }
 
-impl Work {
-    fn submission(self) -> Submission {
-        match self {
-            Self::Submit(submission) => submission,
-            Self::StartWriter => panic!("expected evidence"),
-        }
-    }
-}
-
 #[test]
-fn starting_the_writer_never_counts_as_pending_evidence() {
-    let (queue, calls) = mpsc::sync_channel(1);
+fn a_later_hook_waits_only_for_evidence_admitted_before_it() {
+    let (queue, calls) = mpsc::sync_channel(2);
     let dispatch = Dispatch {
         queue,
         bytes: Arc::default(),
+        progress: Arc::default(),
     };
-    dispatch.start_writer();
-    assert!(!dispatch.has_pending());
-    assert!(matches!(calls.try_recv(), Ok(Work::StartWriter)));
-    // A full queue already holds evidence that starts the writer.
-    assert!(dispatch
-        .queue_call(b"", b"x", &Weak::new(), DISPATCH_TIMEOUT)
-        .is_ok());
-    dispatch.start_writer();
-    assert!(dispatch.has_pending());
-    assert!(matches!(calls.try_recv(), Ok(Work::Submit(_))));
-    assert!(calls.try_recv().is_err());
+    let admit = || dispatch.queue_call(b"", b"x", &Weak::new(), DISPATCH_TIMEOUT);
+    assert!(dispatch.progress.wait(Duration::ZERO));
+    admit().unwrap();
+    assert!(!dispatch.progress.wait(Duration::from_millis(5)));
+    thread::scope(|scope| {
+        let (waiting, ready) = mpsc::channel();
+        let waiter = scope.spawn({
+            let dispatch = &dispatch;
+            move || {
+                waiting.send(()).unwrap();
+                dispatch.progress.wait(Duration::from_secs(30))
+            }
+        });
+        ready.recv().unwrap();
+        calls.recv().unwrap();
+        dispatch.progress.finish();
+        assert!(waiter.join().unwrap());
+    });
+    // One admitted afterwards holds only hooks that come after it.
+    admit().unwrap();
+    assert!(!dispatch.progress.wait(Duration::ZERO));
+    // A refused submission is not waited for.
+    dispatch.progress.finish();
+    dispatch.bytes.store(MAX_QUEUED_BYTES, Ordering::SeqCst);
+    assert!(admit().is_err());
+    assert!(dispatch.progress.wait(Duration::ZERO));
 }
 
 #[test]
@@ -50,6 +57,7 @@ fn settled_edges_leave_the_last_queue_slot_for_pending_evidence() {
     let dispatch = Dispatch {
         queue,
         bytes: Arc::default(),
+        progress: Arc::default(),
     };
     for line in [
         r#"{"hook_evidence":{"edge":"pre","fields":{"receipt_recorded":true,"activity_recorded":false,"activity":null,"receipt":{}}}}"#,
@@ -72,7 +80,7 @@ fn settled_edges_leave_the_last_queue_slot_for_pending_evidence() {
             DISPATCH_TIMEOUT
         ) == Ok(true)
     );
-    let call = calls.try_recv().unwrap().submission().body;
+    let call = calls.try_recv().unwrap().body;
     assert_eq!(dispatch.bytes.load(Ordering::SeqCst), call.len());
     let envelope: serde_json::Value =
         serde_json::from_slice(&[&b"{"[..], &call[..]].concat()).unwrap();
@@ -153,6 +161,7 @@ fn accepted_evidence_stays_in_order_when_the_library_is_replaced() {
     let dispatch = config.evidence_dispatch.get_or_init(|| Dispatch {
         queue,
         bytes: Arc::default(),
+        progress: Arc::default(),
     });
     let settle = |resident: &Arc<Resident>| {
         let call = super::super::call_body("hook.review", &json!({})).unwrap();
@@ -173,14 +182,8 @@ fn accepted_evidence_stays_in_order_when_the_library_is_replaced() {
 
     let replacement = super::super::start_resident(&config).unwrap();
     settle(&replacement);
-    let oldest = calls
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap()
-        .submission();
-    let newest = calls
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap()
-        .submission();
+    let oldest = calls.recv_timeout(Duration::from_secs(5)).unwrap();
+    let newest = calls.recv_timeout(Duration::from_secs(5)).unwrap();
     replacement.stop();
 
     assert!(oldest.origin.upgrade().is_none());
@@ -203,6 +206,7 @@ fn full_queue_refuses_only_the_paired_library_reply() {
     let dispatch = Dispatch {
         queue,
         bytes: Arc::default(),
+        progress: Arc::default(),
     };
     let pending = br#"{"hook_evidence":{"method":"submit_hook_edge_evidence","fields":{"receipt":{"decision_id":"first"}}}}
 "#;
@@ -256,7 +260,7 @@ fn full_queue_refuses_only_the_paired_library_reply() {
     );
     resident.stop();
     assert_eq!(dispatch.bytes.load(Ordering::SeqCst), size);
-    let admitted = calls.try_recv().unwrap().submission();
+    let admitted = calls.try_recv().unwrap();
     assert!(String::from_utf8(admitted.body).unwrap().contains("first"));
     assert!(calls.try_recv().is_err());
 }
@@ -267,6 +271,7 @@ fn disconnected_or_oversized_frames_report_refusal_without_charging_bytes() {
     let dispatch = Dispatch {
         queue,
         bytes: Arc::default(),
+        progress: Arc::default(),
     };
     drop(calls);
     let frame = br#"{"hook_evidence":{"method":"submit_hook_edge_evidence","fields":{}}}
@@ -289,6 +294,7 @@ fn forwards_a_pair_that_needs_the_writers_split_submission() {
     let dispatch = Dispatch {
         queue,
         bytes: Arc::new(AtomicUsize::new(0)),
+        progress: Arc::default(),
     };
     let part = "x".repeat(3 * 1024 * 1024);
     let frame = format!(
@@ -298,7 +304,26 @@ fn forwards_a_pair_that_needs_the_writers_split_submission() {
         dispatch.take_frame(frame.as_bytes(), &Weak::new(), DISPATCH_TIMEOUT),
         Ok(true)
     );
-    let call = calls.try_recv().unwrap().submission().body;
+    let call = calls.try_recv().unwrap().body;
     assert!(call.starts_with(CALL_PREFIX));
     assert!(call.len() > crate::hook_evidence_writer_op::MAX_REQUEST_BYTES);
+}
+
+#[test]
+fn only_a_tool_result_waits_for_earlier_evidence() {
+    for event in ["PostToolUse", "PostToolUseFailure"] {
+        assert_eq!(evidence_wait(event, 30.0), Some(EVIDENCE_WAIT));
+        assert_eq!(evidence_wait(event, 0.5), Some(Duration::from_millis(250)));
+        for unusable in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+            assert_eq!(evidence_wait(event, unusable), Some(Duration::ZERO));
+        }
+    }
+    for event in [
+        "PreToolUse",
+        "PermissionRequest",
+        "UserPromptSubmit",
+        "Stop",
+    ] {
+        assert_eq!(evidence_wait(event, 30.0), None);
+    }
 }

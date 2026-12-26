@@ -240,9 +240,10 @@ fn retire_current(guard_home: &str) {
 
 /// Starts the resident's evidence writer behind the library's own start.
 pub(super) fn start_evidence_writer(config: &ReadConfig) {
-    if let Some(dispatch) = config.evidence_dispatch.get() {
-        dispatch.start_writer();
-    }
+    evidence::start_writer(
+        &config.guard_home().to_string_lossy(),
+        config.store_source(),
+    );
 }
 
 pub(super) fn has_pending_evidence(config: &ReadConfig) -> bool {
@@ -250,6 +251,14 @@ pub(super) fn has_pending_evidence(config: &ReadConfig) -> bool {
         .evidence_dispatch
         .get()
         .is_some_and(EvidenceDispatch::has_pending)
+}
+
+/// Holds a tool's result until evidence queued before it reached the writer,
+/// so the resident cannot record the result ahead of the tool's start.
+pub(super) fn wait_for_evidence(config: &ReadConfig, event: &str, remaining: f64) {
+    if let Some(dispatch) = config.evidence_dispatch.get() {
+        dispatch.hold_result(event, remaining);
+    }
 }
 
 /// Runs `call` with `args` in the resident library process, whose state

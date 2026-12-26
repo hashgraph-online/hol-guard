@@ -418,34 +418,3 @@ def test_hook_review_keeps_the_fixed_fail_safe_when_resident_unavailable_rendere
             "reason_code": "daemon_worker_exception",
         }
     }
-
-
-@pytest.mark.parametrize(("sent", "seen"), [(True, True), (False, False), (None, False), ("yes", False)])
-def test_hook_review_carries_the_daemons_pending_evidence_for_one_review(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sent: object, seen: bool
-) -> None:
-    from codex_plugin_scanner.guard.library_call_deadline import EVIDENCE_PENDING
-
-    observed: list[bool] = []
-
-    def review(**_kwargs: object) -> dict[str, object]:
-        observed.append(EVIDENCE_PENDING.get())
-        return {"continue": True}
-
-    server = SimpleNamespace(hook_worker=SimpleNamespace(review_http_payload=review), home_dir=tmp_path / "home")
-    monkeypatch.setattr(hook_calls, "_server", lambda *_args: server)
-
-    result = hook_calls.hook_review(
-        SimpleNamespace(guard_home=tmp_path / "guard-home"),
-        {
-            "payload": {"hook_event_name": "PreToolUse"},
-            "harness": "codex",
-            "workspace": str(tmp_path / "workspace"),
-            "remaining_seconds": 2,
-            "evidence_pending": sent,
-        },
-    )
-
-    assert result == {"answer": {"continue": True}}
-    assert observed == [seen]
-    assert EVIDENCE_PENDING.get() is False

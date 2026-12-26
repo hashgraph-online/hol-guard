@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..hook_server_registry import SERVERS as _SERVERS
 from ..hook_server_registry import SERVERS_LOCK as _SERVERS_LOCK
-from ..library_call_deadline import EVIDENCE_PENDING, LIBRARY_CALL_DEADLINE
+from ..library_call_deadline import LIBRARY_CALL_DEADLINE
 from ..native_hook_availability import native_runtime_harness_query
 from ..store import GuardStore
 from .codex_live_prepared import apply_store_effects as _codex_live_store_effects
@@ -228,7 +228,6 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
     ):
         return _review_fail_safe(args)
     default_harness = _text(args.get("harness")) or ""
-    pending = EVIDENCE_PENDING.set(args.get("evidence_pending") is True)
     with sqlite_operation_deadline(deadline) if deadline is not None else nullcontext():
         try:
             answer = server.hook_worker.review_http_payload(
@@ -262,8 +261,6 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
             # The resident renderer is unavailable too. Keep the daemon's
             # existing fixed refusal as the last fail-closed response.
             return _review_fail_safe(args)
-        finally:
-            EVIDENCE_PENDING.reset(pending)
     return {"answer": answer if isinstance(answer, dict) else None}
 
 

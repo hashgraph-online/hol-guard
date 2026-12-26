@@ -1,7 +1,7 @@
 //! Ordered evidence from settled hooks, independent of their response waiters.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, Weak};
+use std::sync::{mpsc, Arc, Condvar, Mutex, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -23,14 +23,38 @@ const CALL_PREFIX: &[u8] = b"\"call\":\"hook.dispatch_evidence\",\"args\":";
 
 #[derive(Clone)]
 pub(in crate::daemon_edge) struct Dispatch {
-    queue: mpsc::SyncSender<Work>,
+    queue: mpsc::SyncSender<Submission>,
     bytes: Arc<AtomicUsize>,
+    progress: Arc<Progress>,
 }
 
-enum Work {
-    /// Start the resident's writer ahead of the first submission.
-    StartWriter,
-    Submit(Submission),
+/// How many submissions were admitted, and how many of those have finished.
+#[derive(Default)]
+struct Progress {
+    counts: Mutex<(u64, u64)>,
+    finished: Condvar,
+}
+
+impl Progress {
+    fn admit(&self) {
+        self.counts.lock().unwrap_or_else(PoisonError::into_inner).0 += 1;
+    }
+
+    fn finish(&self) {
+        self.counts.lock().unwrap_or_else(PoisonError::into_inner).1 += 1;
+        self.finished.notify_all();
+    }
+
+    /// Waits for the submissions admitted before this call, not later ones.
+    fn wait(&self, limit: Duration) -> bool {
+        let counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
+        let admitted = counts.0;
+        let (counts, _) = self
+            .finished
+            .wait_timeout_while(counts, limit, |counts| counts.1 < admitted)
+            .unwrap_or_else(PoisonError::into_inner);
+        counts.1 >= admitted
+    }
 }
 
 struct Submission {
@@ -42,17 +66,15 @@ struct Submission {
 
 impl Dispatch {
     pub(in crate::daemon_edge) fn start(guard_home: &str, source: &str) -> Self {
-        let (queue, calls) = mpsc::sync_channel::<Work>(MAX_PENDING);
+        let (queue, calls) = mpsc::sync_channel::<Submission>(MAX_PENDING);
         let bytes = Arc::new(AtomicUsize::new(0));
         let draining_bytes = Arc::clone(&bytes);
+        let progress = Arc::new(Progress::default());
+        let draining = Arc::clone(&progress);
         let guard_home = guard_home.to_owned();
         let mut writer = writer::Writer::new(&guard_home, source);
         thread::spawn(move || {
-            for work in calls {
-                let Work::Submit(submission) = work else {
-                    writer.start();
-                    continue;
-                };
+            for submission in calls {
                 let size = submission.body.len();
                 let timeout = submission.fallback_timeout;
                 dispatch_call(&mut writer, submission.body, timeout, |call| {
@@ -61,9 +83,14 @@ impl Dispatch {
                     }
                 });
                 draining_bytes.fetch_sub(size, Ordering::SeqCst);
+                draining.finish();
             }
         });
-        Self { queue, bytes }
+        Self {
+            queue,
+            bytes,
+            progress,
+        }
     }
 
     /// A queue that never empties, for tests of a shutdown.
@@ -72,13 +99,14 @@ impl Dispatch {
         Self {
             queue: mpsc::sync_channel(1).0,
             bytes: Arc::new(AtomicUsize::new(1)),
+            progress: Arc::default(),
         }
     }
 
-    /// Queued like a submission, so it can never overtake or repeat one. It
-    /// holds no evidence, so neither a hook nor a shutdown waits for it.
-    pub(super) fn start_writer(&self) {
-        let _ = self.queue.try_send(Work::StartWriter);
+    /// Holds a tool's result behind evidence already admitted here. False
+    /// when the wait ran out with that evidence still on its way.
+    pub(super) fn hold_result(&self, event: &str, remaining: f64) -> bool {
+        evidence_wait(event, remaining).is_none_or(|limit| self.progress.wait(limit))
     }
 
     pub(in crate::daemon_edge) fn has_pending(&self) -> bool {
@@ -133,13 +161,33 @@ impl Dispatch {
                 origin: origin.clone(),
                 fallback_timeout,
             };
-            if self.queue.try_send(Work::Submit(submission)).is_ok() {
+            if self.queue.try_send(submission).is_ok() {
+                self.progress.admit();
                 return Ok(());
             }
         }
         self.bytes.fetch_sub(size, Ordering::SeqCst);
         Err(())
     }
+}
+
+/// How long a tool's result waits for evidence queued before it. Past this
+/// the result is reviewed anyway: an unpaired record beats a late answer.
+const EVIDENCE_WAIT: Duration = Duration::from_secs(1);
+
+/// Only a tool's result follows a record it must not overtake. It keeps at
+/// least half of its deadline for the review itself.
+fn evidence_wait(event: &str, remaining: f64) -> Option<Duration> {
+    let half = Duration::try_from_secs_f64(remaining / 2.0).unwrap_or_default();
+    event
+        .starts_with("PostToolUse")
+        .then(|| EVIDENCE_WAIT.min(half))
+}
+
+/// Starts the resident's writer apart from the queue, so a slow start holds
+/// back no evidence.
+pub(super) fn start_writer(guard_home: &str, source: &str) {
+    writer::Writer::new(guard_home, source).start();
 }
 
 /// No caller-visible authorization can be released if its evidence failed
