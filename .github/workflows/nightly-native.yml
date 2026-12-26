@@ -707,6 +707,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     # The Windows builder tests alone take about 52 minutes on hosted runners.
     timeout-minutes: ${{ matrix.os == 'windows-2022' && 180 || 150 }}
+    env:
+      # The build settings of ci.yml. Full optimization took two hours on a Mac.
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     defaults:
       run:
         shell: bash
@@ -925,6 +929,10 @@ jobs:
             deployment_target: '11.0'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
+    env:
+      # The optimization settings of the published wheels.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -973,6 +981,10 @@ jobs:
     name: Linux static native wheel build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      # The optimization settings of the published wheels.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1284,6 +1296,10 @@ jobs:
     name: Windows native wheel build
     runs-on: windows-latest
     timeout-minutes: 75
+    env:
+      # The optimization settings of the published wheels.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
