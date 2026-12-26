@@ -60,7 +60,7 @@ impl Store {
         let private_root = crate::resident_state::private_root_for_state_base(&state).ok()?;
         let directory = state.join(DIRECTORY);
         for level in [&state, &directory] {
-            crate::resident_state::ensure_private_directory_under(level, &private_root, false)
+            crate::resident_state::ensure_private_directory_under(level, &private_root, true)
                 .ok()?;
         }
         Some(Self {

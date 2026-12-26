@@ -632,7 +632,7 @@ fn tsx_workspace() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let bin = directory.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let node = bin.join("node.exe");
-    std::fs::write(&node, b"MZ fixture").unwrap();
+    std::fs::write(&node, b"MZ fixture --experimental-test-isolation").unwrap();
     std::fs::OpenOptions::new()
         .write(true)
         .open(&node)
@@ -704,6 +704,58 @@ fn a_planned_tsx_test_run_imports_the_staged_loader() {
     );
     assert_eq!(arguments[5..], ["--test", "a.test.ts"], "{arguments:?}");
     assert!(launch.build.is_some_and(|build| build.outputs.is_empty()));
+}
+
+#[test]
+fn a_node_test_run_reads_its_files_from_the_private_copy() {
+    let (directory, workspace, bin) = tsx_workspace();
+    let app = workspace.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(app.join("a.test.js"), "").unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let outside = canonical(elsewhere.path()).unwrap().join("outside.test.js");
+    std::fs::write(&outside, "").unwrap();
+    let text = |path: &Path| path.to_string_lossy().into_owned();
+    let node = text(&bin.join("node.exe"));
+    let launch = |node: &str, words: &[&str]| {
+        let command: Vec<String> = [node, "--test"]
+            .iter()
+            .chain(words)
+            .map(|word| (*word).to_owned())
+            .collect();
+        parse(&test_launch(
+            &workspace,
+            crate::windows_node_test::NODE_TEST_PROFILE,
+            &command,
+        ))
+    };
+    // A file spelled from the drive is read from the copy, not the live tree.
+    let started = launch(&node, &[&text(&app.join("a.test.js"))]).unwrap();
+    let last = Path::new(started.arguments.last().unwrap());
+    assert!(!last.is_absolute(), "{last:?}");
+    assert!(last.ends_with("app/a.test.js"), "{last:?}");
+    assert!(launch(&node, &["--test-isolation=none", "app/a.test.js"]).is_ok());
+    let import = format!("--import={}", text(&app.join("a.test.js")));
+    for words in [
+        &[text(&outside).as_str()][..],
+        &[import.as_str(), "app/a.test.js"],
+        &["--test-isolation=process", "app/a.test.js"],
+        &["--experimental-test-isolation=process", "app/a.test.js"],
+    ] {
+        assert!(launch(&node, words).is_err(), "{words:?}");
+    }
+    // A Node without the option would refuse to start.
+    let old = directory.path().join("old");
+    std::fs::create_dir_all(&old).unwrap();
+    let old = old.join("node.exe");
+    std::fs::write(&old, b"MZ fixture").unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&old)
+        .unwrap()
+        .set_len(crate::windows_node_build::MINIMUM_RUNTIME_BYTES)
+        .unwrap();
+    assert!(launch(&text(&old), &["app/a.test.js"]).is_err());
 }
 
 #[test]

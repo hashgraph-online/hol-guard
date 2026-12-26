@@ -14,7 +14,7 @@ fn git(dir: &Path, args: &[&str]) {
 #[test]
 fn workspace_remotes_pin_code_hosts_and_outside_repositories() {
     let root = tempfile::tempdir().unwrap();
-    let root = root.path().canonicalize().unwrap();
+    let root = crate::test_paths::real(root.path());
     let workspace = root.join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
     git(&root, &["init", "-q", "--bare", "outside.git"]);
@@ -63,10 +63,12 @@ fn workspace_remotes_pin_code_hosts_and_outside_repositories() {
         &hosts
     )
     .is_none());
-    let local = pin(outside.to_str().unwrap(), &workspace, &hosts).unwrap();
-    assert_eq!(local, PinnedRemote::local(&outside).unwrap());
-    let file = format!("file://{}", outside.display());
-    assert_eq!(pin(&file, &workspace, &hosts).unwrap(), local);
+    let local = PinnedRemote::local(&outside).unwrap();
+    let file = url::Url::from_file_path(&outside).unwrap();
+    assert_eq!(pin(file.as_str(), &workspace, &hosts).unwrap(), local);
+    // A plain path is read as one only where paths start at `/`.
+    let plain = pin(outside.to_str().unwrap(), &workspace, &hosts);
+    assert_eq!(plain, cfg!(unix).then_some(local));
     // Inside the workspace the box writes the repository itself.
     assert!(pin(
         workspace.join("inside.git").to_str().unwrap(),
@@ -103,7 +105,7 @@ fn a_session_outbox_names_its_local_remotes() {
         return;
     };
     let root = tempfile::tempdir().unwrap();
-    let root = root.path().canonicalize().unwrap();
+    let root = crate::test_paths::real(root.path());
     let workspace = root.join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
     git(&root, &["init", "-q", "--bare", "outside.git"]);

@@ -75,6 +75,13 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
     python_path = plan.get("python_path")
     if python_path is not None and not isinstance(python_path, str):
         raise _reject("Invalid workspace sandbox plan.")
+    # Settings the command put in front of a Python run. The runner checks each
+    # against the planner's own rule and sets it for that run alone.
+    settings: list[str] = []
+    for name, value in _expect_mapping(plan.get("environment", {})).items():
+        if not isinstance(name, str) or not isinstance(value, str):
+            raise _reject("Invalid workspace sandbox plan.")
+        settings += ["--setting", f"{name}={value}"]
     return [
         str(plan["backend_executable"]),
         "contained-readonly-windows",
@@ -87,6 +94,7 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
         "--timeout-seconds",
         str(timeout_seconds),
         *(["--python-path", python_path] if python_path is not None else []),
+        *settings,
         "--",
         *command,
     ]
@@ -136,13 +144,6 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
             raise _reject("Invalid workspace sandbox plan.")
         timeout_seconds = min(timeout_seconds, bound)
     argv = _run_argv(plan, timeout_seconds)
-    # Settings the command put in front of a Python run; the planner admits
-    # only presentation and locale names, which the runner passes through.
-    settings: dict[str, str] = {}
-    for name, value in _expect_mapping(plan.get("environment", {})).items():
-        if not isinstance(name, str) or not isinstance(value, str):
-            raise _reject("Invalid workspace sandbox plan.")
-        settings[name] = value
     filtered = output_filter(step.get("output"))
     stderr = step.get("stderr")
     if stderr not in {"keep", "merge", "discard"}:
@@ -178,7 +179,7 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
         with bounded_output(filtered), quiet:
             exit_code = _run_backend_process(
                 argv,
-                env={**os.environ, **settings},
+                env=dict(os.environ),
                 timeout_seconds=timeout_seconds + _STAGING_GRACE_SECONDS,
                 cwd=Path(str(plan["cwd"])),
                 merge_stderr=merge,

@@ -71,6 +71,7 @@ pub(super) fn launch(
         environment_interpreter: Some(environment_interpreter),
         workspace_writes: false,
         python_path,
+        settings: Vec::new(),
         cargo: None,
         go: None,
     })

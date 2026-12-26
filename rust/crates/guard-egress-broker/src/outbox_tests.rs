@@ -3,6 +3,12 @@ use std::path::Path;
 use super::*;
 use crate::outbox_wire::{read_push, write_pkt};
 
+/// A repository path that is absolute here: Windows needs a drive for that.
+fn local_repository(name: &str) -> PinnedRemote {
+    let root = if cfg!(windows) { "C:" } else { "" };
+    PinnedRemote::local(Path::new(&format!("{root}/srv/example/{name}"))).unwrap()
+}
+
 fn outbox(remotes: Vec<PinnedRemote>) -> Outbox {
     Outbox::new(
         OutboxConfig {
@@ -18,7 +24,7 @@ fn outbox(remotes: Vec<PinnedRemote>) -> Outbox {
 #[test]
 fn a_code_host_path_is_pinned_only_when_configured() {
     let pinned = PinnedRemote::https("git.example.test", "/example-org/app").unwrap();
-    let local = PinnedRemote::local(Path::new("/srv/example/app.git")).unwrap();
+    let local = local_repository("app.git");
     let outbox = outbox(vec![pinned.clone(), local.clone()]);
     let (named, is_pinned) = outbox
         .https("GIT.example.test", "/example-org/app.git")
@@ -71,7 +77,7 @@ fn the_effect_key_ignores_the_payload_and_the_digest_does_not() {
     let other = read_push(&other_body).unwrap();
     let (other_key, _, _) = effect(PushClass::Force, &remote, &other, &"a".repeat(64)).unwrap();
     assert_ne!(key, other_key);
-    let local = PinnedRemote::local(Path::new("/srv/example/app.git")).unwrap();
+    let local = local_repository("app.git");
     let (local_key, _, _) = effect(PushClass::Force, &local, &push, &"a".repeat(64)).unwrap();
     assert_ne!(key, local_key);
 }

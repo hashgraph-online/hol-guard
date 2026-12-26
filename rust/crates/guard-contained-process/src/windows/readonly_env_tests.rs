@@ -99,7 +99,7 @@ fn stages_an_outside_environment_beside_the_snapshot() {
         max_entries: 100,
         max_bytes: 1024 * 1024,
         output_cap: 64 * 1024,
-        deadline: Instant::now() + Duration::from_secs(60),
+        time_limit: Duration::from_secs(60),
         cancel: &cancel,
         job_limits: guard_runtime_windows_process::ResourceLimits {
             active_processes: Some(8),

@@ -61,7 +61,7 @@ fn a_binding_names_a_runtime_and_a_workspace_or_neither() {
 
 #[test]
 fn an_absent_runtime_is_refused_by_name() {
-    let workspace = fs::canonicalize(std::env::temp_dir()).unwrap();
+    let workspace = crate::test_paths::real(std::env::temp_dir());
     let missing = workspace.join("inverse-pinned-absent-runtime");
     let answer = ask(
         "publication_inverse_bind",

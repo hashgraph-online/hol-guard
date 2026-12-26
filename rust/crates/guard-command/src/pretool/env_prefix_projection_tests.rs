@@ -334,8 +334,7 @@ fn only_plain_data_settings_are_data_the_read_only_profiles_drop() {
     ] {
         let reviewed =
             project_reviewed(command, Default::default()).unwrap_or_else(|| panic!("{command}"));
-        // Without the restricted launchers no setting is dropped.
-        assert_eq!(reviewed.data_only, cfg!(unix), "{command}");
+        assert!(reviewed.data_only, "{command}");
     }
     for command in [
         // An expansion, a search path, a temporary directory the profile
@@ -347,9 +346,13 @@ fn only_plain_data_settings_are_data_the_read_only_profiles_drop() {
         "REPORT_DIR=out NODE_PATH=/ws/node_modules vitest run",
         "REPORT_DIR=-r vitest run",
     ] {
-        assert!(
-            !project_reviewed(command, Default::default())
+        // `/ws/.venv` is no folder of its own on Windows, where the setting is
+        // plain data that the read-only profile drops.
+        let dropped = cfg!(windows) && command.contains("VIRTUAL_ENV=/ws/");
+        assert_eq!(
+            project_reviewed(command, Default::default())
                 .is_some_and(|reviewed| reviewed.data_only),
+            dropped,
             "{command}"
         );
     }

@@ -128,12 +128,12 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("created_directory",),
             ),
         ),
-        # Box layer: undo record, copy-back and restore.
+        # Box layer: undo record, copy-back and restore; a run's time limit.
         Target("guard-undo-journal", ("-p", "guard-undo-journal", "--lib"), (("write_ahead", "--nocapture"),)),
         Target(
             "guard-contained-process",
             ("-p", "guard-contained-process", "--lib"),
-            (("box_layer", "withheld_left", "--nocapture"),),
+            (("box_layer", "withheld_left", "time_limit", "--nocapture"),),
         ),
         Target("guard-browser-relay", ("-p", "guard-browser-relay", "--lib"), ((),)),
     ),

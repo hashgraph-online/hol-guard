@@ -32,6 +32,9 @@ pub(super) fn contained(
     ) {
         return None;
     }
+    if timed_program_needs_withheld(command, context) {
+        return None;
+    }
     let argv = crate::python_heredoc_eval::python_heredoc_argv(command)?;
     let inline = crate::python_heredoc_eval::posix_command(&argv);
     let inline_payload = payload_with_command(payload, command, &inline);
@@ -40,4 +43,18 @@ pub(super) fn contained(
     }
     let result = evaluate(&inline_payload);
     (result.minimum_action == "sandbox-required" && result.reason_code == EVAL).then_some(result)
+}
+
+/// Whether a Python program fed on standard input behind `timeout` needs what
+/// the sandbox withholds, read as it runs without the wrapper: the scans read
+/// no wrapper, so `timeout 5s` would hide what a module it imports opens.
+pub(super) fn timed_program_needs_withheld(
+    command: &str,
+    context: crate::pretool::PathContext<'_>,
+) -> bool {
+    if !command.contains("<<") {
+        return false;
+    }
+    let peeled = crate::native_command_controls::without_python_timeouts(command);
+    peeled != command && super::super::script_content::fed::text_needs_withheld(&peeled, context)
 }

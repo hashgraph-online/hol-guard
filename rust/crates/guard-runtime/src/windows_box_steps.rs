@@ -236,7 +236,7 @@ impl Steps<'_> {
             }
         }
         let copy = self.layer.inside(self.root).ok_or_else(invalid)?;
-        let ended = with_settings(&plan["environment"], || prepared.run_on(self.root, &copy))?;
+        let ended = prepared.run_on(self.root, &copy);
         let ended = match ended {
             Ok(ended) => ended,
             // The list may be asked about again: nothing of it has run.
@@ -372,28 +372,6 @@ fn writable(entry: &Path, found: &std::fs::Metadata) -> io::Result<()> {
     #[allow(clippy::permissions_set_readonly_false)]
     permissions.set_readonly(false);
     std::fs::set_permissions(entry, permissions)
-}
-
-/// The settings a command put in front of a run, for that run only.
-fn with_settings<T>(settings: &Value, run: impl FnOnce() -> T) -> Result<T, Refusal> {
-    let mut before = Vec::new();
-    if !settings.is_null() {
-        for (name, value) in settings.as_object().ok_or_else(invalid)? {
-            let value = value.as_str().ok_or_else(invalid)?;
-            before.push((name, value, std::env::var_os(name)));
-        }
-    }
-    for (name, value, _) in &before {
-        std::env::set_var(name, value);
-    }
-    let result = run();
-    for (name, _, earlier) in before {
-        match earlier {
-            Some(earlier) => std::env::set_var(name, earlier),
-            None => std::env::remove_var(name),
-        }
-    }
-    Ok(result)
 }
 
 fn path(step: &Value, name: &str) -> Result<PathBuf, Refusal> {

@@ -297,7 +297,8 @@ fn spelled(path: &Path) -> PathBuf {
 }
 
 /// Whether `path` lies under `/proc` or `/dev`, where what it names can
-/// depend on the process reading it (`/proc/self/cwd`, `/dev/fd/3`).
+/// depend on the process reading it (`/proc/self/cwd`, `/dev/fd/3`). A folder
+/// on a Windows drive, such as `C:/dev/app`, is an ordinary one.
 fn process_relative(path: &Path) -> bool {
     let mut components = path.components();
     matches!(components.next(), Some(Component::RootDir))

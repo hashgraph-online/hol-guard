@@ -40,7 +40,7 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const REPARSE_POINT: u32 = 0x400;
 const MAX_ACTIVATION_ENTRIES: usize = 20_000;
@@ -72,7 +72,9 @@ pub struct ReadonlySnapshotRun<'a> {
     pub max_entries: usize,
     pub max_bytes: usize,
     pub output_cap: usize,
-    pub deadline: Instant,
+    /// How long the program may run. The clock starts with the program:
+    /// making its private copy takes longer than a short limit allows.
+    pub time_limit: Duration,
     pub cancel: &'a AtomicBool,
     pub job_limits: guard_runtime_windows_process::ResourceLimits,
     pub build: Option<BuildRun<'a>>,
@@ -207,6 +209,19 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     run_readonly_snapshot_noted(run, &std::cell::Cell::new(false))
 }
 
+/// The temporary folder by its long name, in the plain `C:\\...` spelling; the
+/// folder as the system names it when that spelling does not exist.
+fn long_temporary_folder() -> PathBuf {
+    let named = std::env::temp_dir();
+    fs::canonicalize(&named)
+        .ok()
+        .and_then(|path| {
+            let plain = path.to_str()?.strip_prefix(r"\\?\")?.to_owned();
+            (plain.as_bytes().get(1) == Some(&b':')).then(|| PathBuf::from(plain))
+        })
+        .unwrap_or(named)
+}
+
 /// [`run_readonly_snapshot`], which also sets `started` once the program may
 /// have run, so a caller can tell a launch that failed from a run that did.
 pub fn run_readonly_snapshot_noted(
@@ -222,9 +237,11 @@ pub fn run_readonly_snapshot_noted(
     if !cwd.as_os_str().is_empty() {
         bound_fs::relative_components(&cwd)?;
     }
+    // The long name of the temporary folder: a program inside the container
+    // may not look up a short (8.3) one, and Cargo then cannot start rustc.
     let staging = tempfile::Builder::new()
         .prefix("hol-guard-readonly-")
-        .tempdir()?;
+        .tempdir_in(long_temporary_folder())?;
     let snapshot = staging.path().join("workspace");
     let home = staging.path().join("home");
     let temp = staging.path().join("tmp");
@@ -429,7 +446,7 @@ pub fn run_readonly_snapshot_noted(
         command,
         &[],
         run.output_cap,
-        run.deadline,
+        Instant::now() + run.time_limit,
         run.cancel,
         Isolation {
             app_container: Some(container),
@@ -748,6 +765,9 @@ pub use python::{StagedPython, PYTHON_FOLDER};
 #[cfg(test)]
 #[path = "readonly_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "readonly_time_limit_tests.rs"]
+mod time_limit_tests;
 #[cfg(test)]
 #[path = "readonly_winsock_tests.rs"]
 mod winsock_tests;
