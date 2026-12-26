@@ -274,7 +274,7 @@ fn a_click_names_the_site_and_what_is_clicked() {
     for server in SERVERS {
         let desk = Desk::new(server);
         let unknown = filed(&desk, "computer", &click("ref_1"));
-        assert_eq!(unknown.get("target_origin"), None, "{server}");
+        assert_eq!(unknown["target_origin"], Value::Null, "{server}");
         desk.open(SHOP);
         let find = json!({"query": "buttons", "tabId": 7});
         assert!(desk.quiet("find", find.clone()));
@@ -299,8 +299,8 @@ fn a_click_names_the_site_and_what_is_clicked() {
         // A bare position on the picture says nothing about what is under it.
         let position = json!({"action": "left_click", "coordinate": [3, 4], "tabId": 7});
         assert_eq!(
-            filed(&desk, "computer", &position).get("target_origin"),
-            None
+            filed(&desk, "computer", &position)["target_origin"],
+            Value::Null
         );
     }
 }

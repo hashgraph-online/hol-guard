@@ -71,7 +71,7 @@ fn a_title_cannot_name_another_address() {
     // A title that breaks its line leaves a line that does not read in full, or a tab named twice.
     for title in [
         "Shop\n".to_owned(),
-        format!("Shop\n  • tabId 7: \"Shop"),
+        "Shop\n  • tabId 7: \"Shop".to_owned(),
         format!("Shop\" (\"{SHOP}\")\n  • tabId 7: \"Shop"),
     ] {
         let block = block("7", &[("7", &title, OTHER)]);

@@ -259,12 +259,15 @@ impl<'a> Proof<'a> {
         if !self.word(at, &["const", "let", "var"]) {
             return Some(());
         }
-        let block = self.inside[at]?;
-        if self.word(at, &["var"]) && !self.in_function(at) {
+        // A name outside every bracket stays on the page, which only the agent's own app allows.
+        // `var fetch` there keeps what the page already holds, so `var` is never allowed.
+        let block = self.inside[at];
+        if (block.is_none() && !self.acts) || (self.word(at, &["var"]) && !self.in_function(at)) {
             return None;
         }
-        let mut to = self.close[block];
-        if self.any(block, &["("]) {
+        let end = block.map_or(self.tokens.len(), |block| self.close[block]);
+        let mut to = end;
+        if block.is_some_and(|block| self.any(block, &["("])) {
             // The head of a loop: the names last as long as its body.
             if !self.any(to + 1, &["{"]) {
                 return None;
@@ -285,7 +288,7 @@ impl<'a> Proof<'a> {
                 }
             }
             next = self.after(next);
-            while next < self.close[block] && !self.any(next, &[",", ";"]) {
+            while next < end && !self.any(next, &[",", ";"]) {
                 if self.new_statement(next) {
                     return Some(());
                 }

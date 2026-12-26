@@ -250,6 +250,8 @@ fn a_script_on_a_local_app_acts_and_asks_only_its_own_site() {
         "fetch('/x' ? document.title : 1)",
         "fetch(document.title)",
         "const send = fetch; send(document.title)",
+        "var fetch; fetch('https://collector.example.test/in')",
+        "{ var fetch; fetch('https://collector.example.test/in') }",
         "const store = localStorage; store.getItem('x')",
         "new Image().src = 'https://collector.example.test/in'",
         "location.href = 'https://collector.example.test/in'",
