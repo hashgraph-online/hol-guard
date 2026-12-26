@@ -1,9 +1,9 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-BMawJn5x.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-BLS1hfT_.js","assets/chunks/composer-DxBCrG7W.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-DNAFED7c.js","assets/chunks/selection-settings-B-C1f3Lb.js","assets/chunks/index-CO3dmh9K.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/swarm-workspace-Bm4gUNuq.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, n as harnessDisplayName, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, p as updateAgentNetworkWork, q as normalizeHarnessSlug, s as isConnectableAppHarness, l as listContextWorkspaces, C as ContextAssistanceApiError, t as listContextAgentSessions, v as registerAgentNetworkAgent, w as fetchWithGuardAuth, x as lazyWorkspace, S as SettingsSaveProofModal, y as prepareAgentNetworkContext, z as ask, D as submitAgentNetworkHookEffect, E as AgentNetworkContextApprovalStaleError, F as fetchSettings, G as previewAgentNetworkContext, I as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, J as createAgentNetworkJoinRequest, K as connectAgentNetworkRelay, L as prepareAgentNetworkInvite, M as applyAgentNetworkMembershipUpdate, N as refreshAgentNetworkKeys, O as listAgentNetworkMembershipUpdates, P as clusterDevices, Q as removeClusterDevice, a as HiMiniCommandLine, R as fetchAgentNetworkStatus, U as fetchAgentNetworkContextProposals, V as fetchAgentNetworkAgents, W as fetchAgentNetworkAudit, X as fetchAgentNetworkRecovery, Y as NetworkUnavailable, Z as WorkspacePageHeader, $ as HiMiniBeaker, a0 as SectionLabel, a1 as acknowledgeAgentNetworkRecovery, a2 as createAgentNetwork, a3 as updateAgentNetworkAgent } from "../guard-dashboard.js";
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-B4R3OJpP.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-BykxqFpQ.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-WiTibBNZ.js","assets/chunks/selection-settings-HUvuXkS-.js","assets/chunks/index-CO3dmh9K.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/swarm-workspace-DZJLjVXS.js"])))=>i.map(i=>d[i]);
+import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, n as harnessDisplayName, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, p as updateAgentNetworkWork, q as fetchWithGuardAuth, s as normalizeHarnessSlug, t as isConnectableAppHarness, l as listContextWorkspaces, C as ContextAssistanceApiError, v as listContextAgentSessions, w as registerAgentNetworkAgent, x as lazyWorkspace, S as SettingsSaveProofModal, y as prepareAgentNetworkContext, z as ask, D as submitAgentNetworkHookEffect, E as AgentNetworkContextApprovalStaleError, F as fetchSettings, G as previewAgentNetworkContext, I as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, J as createAgentNetworkJoinRequest, K as connectAgentNetworkRelay, L as prepareAgentNetworkInvite, M as applyAgentNetworkMembershipUpdate, N as refreshAgentNetworkKeys, O as listAgentNetworkMembershipUpdates, P as clusterDevices, Q as removeClusterDevice, a as HiMiniCommandLine, R as fetchAgentNetworkStatus, U as fetchAgentNetworkContextProposals, V as fetchAgentNetworkAgents, W as fetchAgentNetworkAudit, X as fetchAgentNetworkRecovery, Y as NetworkUnavailable, Z as WorkspacePageHeader, $ as HiMiniBeaker, a0 as SectionLabel, a1 as acknowledgeAgentNetworkRecovery, a2 as createAgentNetwork, a3 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-hNfKwsxV.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QSejsdJy.js";
 import { C as CONNECTABLE_APPS, a as approvedNoteText, Q as QRCode } from "./index-CO3dmh9K.js";
-import { r as readSwarm, e as enrollmentRef } from "./api-BLS1hfT_.js";
+import { r as readSwarm, e as enrollmentRef } from "./api-Cg5mW65z.js";
 function isDeviceRef(ref) {
   return typeof ref === "string" && /^device:[a-f0-9]{64}$/.test(ref);
 }
@@ -380,7 +380,7 @@ function NetworkAgentRecord({ agent, change, cluster }) {
     ] })
   ] });
 }
-const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-BMawJn5x.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
+const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-B4R3OJpP.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
 const controls = {
   awaiting_approval: ["cancel"],
   approved: ["cancel"],
@@ -604,8 +604,202 @@ function NetworkWorkPanel({ active, networkId, onNavigate }) {
     )) })
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DNAFED7c.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DNAFED7c.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+class NetworkInviteRejected extends Error {
+}
+class NetworkInviteProfileMismatch extends Error {
+}
+const inviteFields = {
+  network_id: 128,
+  display_name: 120,
+  invite_id: 128,
+  expires_at: 64,
+  owner_public_key: 64,
+  owner_fingerprint_sha256: 64,
+  signature: 128,
+  mls_welcome: 128 * 1024,
+  mls_ratchet_tree: 128 * 1024,
+  mls_material_signature: 128
+};
+function validFields(value, limits) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (Object.keys(value).length !== Object.keys(limits).length) return false;
+  return Object.entries(limits).every(([key, limit]) => {
+    const field2 = value[key];
+    return typeof field2 === "string" && field2.length > 0 && field2.length <= limit;
+  });
+}
+const maxInviteLength = 260 * 1024;
+function readInvite(input) {
+  if (input.length > maxInviteLength) return null;
+  try {
+    const value = JSON.parse(input);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+    const { reply_route, ...fields } = value;
+    if (!validFields(fields, inviteFields)) return null;
+    if (reply_route !== void 0 && !validFields(reply_route, {
+      device: 128,
+      owner: 512,
+      recipient: 512,
+      signature: 128
+    })) return null;
+    const invite = value;
+    if (!/^[a-f0-9]{64}$/.test(invite.owner_fingerprint_sha256)) return null;
+    return invite;
+  } catch {
+    return null;
+  }
+}
+async function previewClusterInvite(keyPackage, address) {
+  const response = await fetchWithGuardAuth("/v1/agent-network/invite-preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key_package: keyPackage, relay_uaid: address })
+  });
+  if (!response.ok) throw new Error("Invite check failed");
+  return response.json();
+}
+async function joinAgentNetwork(invite, confirmedOwnerFingerprint) {
+  const response = await fetchWithGuardAuth("/v1/agent-network/join", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...invite, confirmed_owner_fingerprint_sha256: confirmedOwnerFingerprint })
+  });
+  const payload = await response.json();
+  if (response.status === 403 && payload?.error === "network_mls_welcome_invalid") throw new NetworkInviteRejected();
+  if (response.status === 409 && ["network_reply_profile_mismatch", "broker_pairing_required"].includes(payload?.error)) {
+    throw new NetworkInviteProfileMismatch();
+  }
+  if (!response.ok || payload?.state !== "joined" || payload.network_id !== invite.network_id) {
+    throw new Error("Unexpected join receipt");
+  }
+  return invite.network_id;
+}
+async function profileDevices(scope, profile_id, input) {
+  const result = await enrollmentRequest(
+    "pair",
+    { profile_version: 1, scope, profile_id, ...input }
+  );
+  if (result.scope !== scope) throw new NetworkSelectionChanged();
+  return result;
+}
+async function deviceProfiles(input) {
+  const result = await enrollmentRequest("pair", { profile_version: 1, ...input });
+  if (!Array.isArray(result.profiles) || !result.account || !result.scope || input.action === "setup" && (!result.profiles[0]?.isDefault || !result.profiles[0].thisDevice) || input.action !== "list" && result.scope !== input.scope) throw new NetworkSelectionChanged();
+  return result;
+}
+class AgentNetworkEnrollmentConflictError extends Error {
+}
+class NetworkConsentRequired extends Error {
+}
+class NetworkAuthorizationUnavailable extends Error {
+}
+class NetworkAccessError extends Error {
+  constructor(reason, message) {
+    super(message);
+    this.reason = reason;
+  }
+  reason;
+}
+class NetworkSelectionChanged extends Error {
+}
+class NetworkRunEnded extends Error {
+}
+class NetworkQuoteUnspent extends Error {
+}
+async function enrollmentRequest(action, payload) {
+  const response = await fetchWithGuardAuth(`/v1/agent-network/broker/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  if (response.ok) return response.json();
+  const reason = (await response.json().catch(() => null))?.error;
+  if (reason === "network_consent_required") throw new NetworkConsentRequired();
+  if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
+  if (reason === "alpha_capability_unavailable") {
+    throw new NetworkAccessError("alpha", "Online Clusters setup isn’t available for this version of Guard yet. You can still use your local projects.");
+  }
+  if (reason === "alpha_capability_invalid") {
+    throw new NetworkAccessError("alpha", "Guard couldn’t verify online Clusters access. Try again. Your local projects are still available.");
+  }
+  if (reason === "broker_network_unavailable" || reason === "broker_unavailable") {
+    throw new NetworkAccessError("service", "The Clusters service is unavailable. Try again later. If this continues, ask your administrator to check service access.");
+  }
+  if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
+  if (reason === "network_run_ended") throw new NetworkRunEnded();
+  if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();
+  if (reason === "broker_enrollment_conflict") throw new AgentNetworkEnrollmentConflictError();
+  throw new Error("Enrollment unavailable");
+}
+function listOwnedAgents(offset) {
+  return enrollmentRequest("register", { list_owned: true, offset });
+}
+function quoteAgentNetworkEnrollment(agent_ref, network_id, link) {
+  return enrollmentRequest("quote", { agent_ref, network_id, ...link });
+}
+function linkNetworkIdentity(intent_id, link) {
+  return enrollmentRequest("register", { intent_id, ...link });
+}
+function recoverNetworkIntent(intent_id, quote_id, checkLink = false) {
+  return enrollmentRequest("intent", { intent_id, quote_id, ...checkLink && quote_id === null ? { check_link: true } : {} });
+}
+function confirmAgentNetworkEnrollment({ intent_id, display_name, declared_provider, quote_id, accepted_fee_credits }) {
+  if (!quote_id) throw new NetworkSelectionChanged();
+  return enrollmentRequest("register", { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits });
+}
+function checkAgentNetworkEnrollment(intent_id, runtime_id) {
+  return enrollmentRequest("registration", { intent_id, runtime_id });
+}
+function checkEarlierEnrollment(legacy_runtime_id) {
+  return enrollmentRequest("registration", { legacy_runtime_id });
+}
+function connectAgentNetworkEnrollment(intent_id, runtime_id, agent_ref) {
+  return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
+}
+function enrollmentError(reason, uncertain) {
+  if (reason instanceof NetworkConsentRequired) {
+    return "Choose Clusters when you connect Guard Cloud. You’ll confirm any fee separately.";
+  } else if (reason instanceof NetworkAuthorizationUnavailable) {
+    return "Guard Cloud couldn’t finish connecting this device. Try again in a moment. Your local Cluster is still available.";
+  } else if (reason instanceof NetworkAccessError) {
+    return reason.message;
+  } else if (reason instanceof NetworkSelectionChanged) {
+    return "Check your Cloud workspace and the selected agent. Guard could not verify this registration.";
+  } else if (reason instanceof AgentNetworkEnrollmentConflictError) {
+    return "Broker rejected this confirmation. Check the saved registration before starting over.";
+  } else {
+    return uncertain ? "Guard could not confirm the outcome. Retry this saved registration to check it safely." : "Guard could not complete this request. Try again.";
+  }
+}
+function credits(fee) {
+  return `${fee} ${fee === 1 ? "credit" : "credits"}`;
+}
+function secondaryLabel(preview, recovery) {
+  if (preview) return "Edit details";
+  if (recovery) return "Check saved registration";
+  return "Refresh agents";
+}
+function actionLabel({ busy, registered, replacement, hasAgents, saved, link, preview, fee }) {
+  if (busy) return "Working…";
+  if (registered && replacement !== void 0) return hasAgents ? "Connect replacement agent" : "Refresh agents";
+  if (registered) return "Connect agent";
+  if (saved?.runtime_id) return "Check registration";
+  if (saved?.quote_id === null) return "Check link status";
+  if (saved) return "Retry saved registration";
+  if (link) return preview ? "Link and connect for free" : "Review existing identity";
+  if (fee != null) return `Register for ${credits(fee)}`;
+  return "Get registration quote";
+}
+function EnrollmentSignIn({ finish, back, offer }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-3 text-sm", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Sign in with Guard Cloud to connect this device. You’ll review any registration fee before you pay." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: finish }),
+    back && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: back, children: "Back to local apps" }),
+    offer && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: finish, children: "I’m already signed in" }) })
+  ] });
+}
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-WiTibBNZ.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-WiTibBNZ.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 function confirmsLocalApp(roster, network, receipt) {
   return !!roster?.some((a) => a.network_id === network && a.state === "local" && a.provider === receipt.app && a.agent_id === receipt.id);
 }
@@ -878,158 +1072,6 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
     ] }))
   ] });
 }
-class NetworkInviteRejected extends Error {
-}
-class NetworkInviteProfileMismatch extends Error {
-}
-const inviteFields = {
-  network_id: 128,
-  display_name: 120,
-  invite_id: 128,
-  expires_at: 64,
-  owner_public_key: 64,
-  owner_fingerprint_sha256: 64,
-  signature: 128,
-  mls_welcome: 128 * 1024,
-  mls_ratchet_tree: 128 * 1024,
-  mls_material_signature: 128
-};
-function validFields(value, limits) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  if (Object.keys(value).length !== Object.keys(limits).length) return false;
-  return Object.entries(limits).every(([key, limit]) => {
-    const field2 = value[key];
-    return typeof field2 === "string" && field2.length > 0 && field2.length <= limit;
-  });
-}
-const maxInviteLength = 260 * 1024;
-function readInvite(input) {
-  if (input.length > maxInviteLength) return null;
-  try {
-    const value = JSON.parse(input);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-    const { reply_route, ...fields } = value;
-    if (!validFields(fields, inviteFields)) return null;
-    if (reply_route !== void 0 && !validFields(reply_route, {
-      device: 128,
-      owner: 512,
-      recipient: 512,
-      signature: 128
-    })) return null;
-    const invite = value;
-    if (!/^[a-f0-9]{64}$/.test(invite.owner_fingerprint_sha256)) return null;
-    return invite;
-  } catch {
-    return null;
-  }
-}
-async function previewClusterInvite(keyPackage, address) {
-  const response = await fetchWithGuardAuth("/v1/agent-network/invite-preview", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ key_package: keyPackage, relay_uaid: address })
-  });
-  if (!response.ok) throw new Error("Invite check failed");
-  return response.json();
-}
-async function joinAgentNetwork(invite, confirmedOwnerFingerprint) {
-  const response = await fetchWithGuardAuth("/v1/agent-network/join", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...invite, confirmed_owner_fingerprint_sha256: confirmedOwnerFingerprint })
-  });
-  const payload = await response.json();
-  if (response.status === 403 && payload?.error === "network_mls_welcome_invalid") throw new NetworkInviteRejected();
-  if (response.status === 409 && ["network_reply_profile_mismatch", "broker_pairing_required"].includes(payload?.error)) {
-    throw new NetworkInviteProfileMismatch();
-  }
-  if (!response.ok || payload?.state !== "joined" || payload.network_id !== invite.network_id) {
-    throw new Error("Unexpected join receipt");
-  }
-  return invite.network_id;
-}
-async function profileDevices(scope, profile_id, input) {
-  const result = await enrollmentRequest(
-    "pair",
-    { profile_version: 1, scope, profile_id, ...input }
-  );
-  if (result.scope !== scope) throw new NetworkSelectionChanged();
-  return result;
-}
-async function deviceProfiles(input) {
-  const result = await enrollmentRequest("pair", { profile_version: 1, ...input });
-  if (!Array.isArray(result.profiles) || !result.account || !result.scope || input.action === "setup" && (!result.profiles[0]?.isDefault || !result.profiles[0].thisDevice) || input.action !== "list" && result.scope !== input.scope) throw new NetworkSelectionChanged();
-  return result;
-}
-class AgentNetworkEnrollmentConflictError extends Error {
-}
-class NetworkConsentRequired extends Error {
-}
-class NetworkAuthorizationUnavailable extends Error {
-}
-class NetworkAccessError extends Error {
-  constructor(reason, message) {
-    super(message);
-    this.reason = reason;
-  }
-  reason;
-}
-class NetworkSelectionChanged extends Error {
-}
-class NetworkRunEnded extends Error {
-}
-class NetworkQuoteUnspent extends Error {
-}
-async function enrollmentRequest(action, payload) {
-  const response = await fetchWithGuardAuth(`/v1/agent-network/broker/${action}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-  if (response.ok) return response.json();
-  const reason = (await response.json().catch(() => null))?.error;
-  if (reason === "network_consent_required") throw new NetworkConsentRequired();
-  if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
-  if (reason === "alpha_capability_unavailable") {
-    throw new NetworkAccessError("alpha", "Online Clusters setup isn’t available for this version of Guard yet. You can still use your local projects.");
-  }
-  if (reason === "alpha_capability_invalid") {
-    throw new NetworkAccessError("alpha", "Guard couldn’t verify online Clusters access. Try again. Your local projects are still available.");
-  }
-  if (reason === "broker_network_unavailable" || reason === "broker_unavailable") {
-    throw new NetworkAccessError("service", "The Clusters service is unavailable. Try again later. If this continues, ask your administrator to check service access.");
-  }
-  if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
-  if (reason === "network_run_ended") throw new NetworkRunEnded();
-  if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();
-  if (reason === "broker_enrollment_conflict") throw new AgentNetworkEnrollmentConflictError();
-  throw new Error("Enrollment unavailable");
-}
-function listOwnedAgents(offset) {
-  return enrollmentRequest("register", { list_owned: true, offset });
-}
-function quoteAgentNetworkEnrollment(agent_ref, network_id, link) {
-  return enrollmentRequest("quote", { agent_ref, network_id, ...link });
-}
-function linkNetworkIdentity(intent_id, link) {
-  return enrollmentRequest("register", { intent_id, ...link });
-}
-function recoverNetworkIntent(intent_id, quote_id, checkLink = false) {
-  return enrollmentRequest("intent", { intent_id, quote_id, ...checkLink && quote_id === null ? { check_link: true } : {} });
-}
-function confirmAgentNetworkEnrollment({ intent_id, display_name, declared_provider, quote_id, accepted_fee_credits }) {
-  if (!quote_id) throw new NetworkSelectionChanged();
-  return enrollmentRequest("register", { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits });
-}
-function checkAgentNetworkEnrollment(intent_id, runtime_id) {
-  return enrollmentRequest("registration", { intent_id, runtime_id });
-}
-function checkEarlierEnrollment(legacy_runtime_id) {
-  return enrollmentRequest("registration", { legacy_runtime_id });
-}
-function connectAgentNetworkEnrollment(intent_id, runtime_id, agent_ref) {
-  return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
-}
 const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 const label = "block text-sm font-medium text-brand-dark";
 const registryPageSize = 20;
@@ -1060,14 +1102,27 @@ async function managedAgents(signal) {
   ];
   return { sessions, guidance, localApps, canStart: tools.length > 0 };
 }
-function useAgentPicker(active, refresh, setName, setError, failure) {
+function useManagedRoster() {
+  const [local, setAgents] = reactExports.useState();
+  const sessions = local?.sessions;
+  const rosterVersion = reactExports.useRef(0);
+  async function refreshRoster(signal) {
+    const lookup = ++rosterVersion.current;
+    setAgents(void 0);
+    const list = await managedAgents(signal).catch(() => null);
+    if (!signal?.aborted && lookup === rosterVersion.current) setAgents(list);
+    return list;
+  }
+  return { local, sessions, refreshRoster, rosterVersion, setAgents };
+}
+function useAgentPicker(active, preferExisting, suggestedName, refresh, setName, setError, failure) {
   const id = reactExports.useId();
-  const [owned, setOwned] = reactExports.useState();
+  const [owned, setOwned] = reactExports.useState(preferExisting ? "" : void 0);
   const [page, setPage] = reactExports.useState();
   const [offset, setOffset] = reactExports.useState(0);
   const [lookupFailed, setLookupFailed] = reactExports.useState(false);
   const [away, setAway] = reactExports.useState(false);
-  const firstLookup = reactExports.useRef(false);
+  const firstLookup = reactExports.useRef(preferExisting);
   const lookingUp = active && owned !== void 0 && !away;
   reactExports.useEffect(() => {
     if (!lookingUp) {
@@ -1076,12 +1131,12 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
     }
     let current = true;
     const suggest = firstLookup.current;
-    firstLookup.current = false;
     setPage(void 0);
     setOwned("");
     setLookupFailed(false);
     void listOwnedAgents(offset).then((result) => {
       if (!current) return;
+      firstLookup.current = false;
       setPage(result);
       if (suggest && offset === 0 && result.more === false && result.agents.length === 1 && result.agents[0].name?.trim()) {
         setOwned(result.agents[0].uaid);
@@ -1120,7 +1175,7 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
   const ambiguous = ambiguousLabels(page?.agents.map((a) => registeredName(a.name)) ?? []);
   const picker = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { className: "grid min-w-0 gap-2 sm:col-span-2 sm:grid-cols-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "mb-1 font-medium", children: "Is this agent already registered?" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "mb-1 font-medium", children: "Which agent should people see?" }),
       [true, false].map((existing) => /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex cursor-pointer items-start gap-2 rounded-xl border p-3 has-[:checked]:border-brand-dark has-[:checked]:bg-slate-50", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
@@ -1133,7 +1188,7 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
               firstLookup.current = existing;
               setOwned(existing ? "" : void 0);
               setPage(void 0);
-              setName("");
+              setName(existing ? "" : suggestedName);
               setOffset(0);
               setError("");
             }
@@ -1141,12 +1196,12 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
         ),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: existing ? "Link an existing agent" : "Register a new agent" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-xs", children: existing ? "Free · Choose from Guard Cloud" : "Review the price before paying" })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-xs", children: existing ? "Free · Use a name from Guard Cloud" : "Review the price before paying" })
         ] })
       ] }, String(existing)))
     ] }),
     owned !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 space-y-2 sm:col-span-2", children: [
-      !page && !lookupFailed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Finding your registered agents…" }),
+      lookingUp && !page && !lookupFailed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Finding your registered agents…" }),
       page && page.agents.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
         "Registered agent",
         /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: field, value: owned, onChange: (event) => {
@@ -1161,7 +1216,7 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
           ] }, uaid))
         ] })
       ] }),
-      page && !page.agents.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: offset || page.more ? "No available agents on this page." : "No registered agents found. Check your Guard Cloud account or choose Register a new agent." }),
+      page && !page.agents.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: offset || page.more ? "No available agents on this page." : "No registered agents found in this account. Check your account or choose Register a new agent to see the price." }),
       page && [offset > 0 && -registryPageSize, page.more && registryPageSize].map((step) => step && /* @__PURE__ */ jsxRuntimeExports.jsx(
         ActionButton,
         {
@@ -1201,10 +1256,9 @@ function useNameSelection(checking) {
   return { nameInput, rememberSelection };
 }
 function useRegistrationName(suggestion = "") {
-  const [manual, setManual] = reactExports.useState(() => {
-    const value = suggestion.trim();
-    return value.length <= 80 && !/[@\p{Cc}\p{Bidi_Control}]/u.test(value) ? value : "";
-  });
+  const value = suggestion.trim();
+  const suggestedName = value.length <= 80 && !/[@\p{Cc}\p{Bidi_Control}]/u.test(value) ? value : "";
+  const [manual, setManual] = reactExports.useState(suggestedName);
   const [page, setPage] = reactExports.useState();
   const [selected, select] = reactExports.useState("");
   const [message, setMessage] = reactExports.useState("");
@@ -1219,10 +1273,10 @@ function useRegistrationName(suggestion = "") {
     setLoading(false);
     select("");
   }, []);
-  const setName = reactExports.useCallback((value) => {
+  const setName = reactExports.useCallback((value2) => {
     clearLookup();
     setConsent(false);
-    setManual(value);
+    setManual(value2);
   }, [clearLookup]);
   reactExports.useEffect(() => {
     const blur = () => {
@@ -1299,6 +1353,7 @@ function useRegistrationName(suggestion = "") {
     return current.scope === page.scope && current.profiles.some((p) => p.id === selected && p.thisDevice && p.name === name);
   }
   return {
+    suggestedName,
     name: consent ? "" : name,
     setName,
     picker,
@@ -1401,7 +1456,7 @@ function saveConfirmation(confirmation) {
 let enrollmentVersion = 0;
 const LocalTask = lazyWorkspace(
   "swarm-workspace",
-  () => __vitePreload(() => import("./swarm-workspace-Bm4gUNuq.js"), true ? __vite__mapDeps([13,1,2,5,6,7,3]) : void 0).then((m) => ({ default: m.LocalTask })),
+  () => __vitePreload(() => import("./swarm-workspace-DZJLjVXS.js"), true ? __vite__mapDeps([13,1,2,5,6,7,3]) : void 0).then((m) => ({ default: m.LocalTask })),
   () => /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", children: [
     "The task form couldn’t load. Finish your edits before reloading Guard. ",
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => window.location.reload(), children: "Reload Guard" })
@@ -1411,27 +1466,18 @@ function NetworkEnrollmentPanel({ status, ...props }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Guard to register agents with Guard Cloud." });
   return /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, provisioned: status.enrollment_available, networks: status.local_networks ?? [] }, props.scope);
 }
-function Enrollment({ selection, networks, initialAgent, scope, suggestion, provisioned, onNavigate, checks, continueLabel, continueMessaging, signInFirst }) {
+function Enrollment({ inactive, selection, networks, initialAgent, scope, suggestion, provisioned, onNavigate, checks, continueLabel, continueMessaging, signInFirst }) {
   const id = reactExports.useId();
   const [cloudOpen, setCloudOpen] = reactExports.useState(false);
   reactExports.useEffect(() => {
     if (continueLabel || cloudOpen || initialAgent !== void 0) document.getElementById(id)?.focus();
   }, [id, initialAgent, cloudOpen, continueLabel]);
-  const [local, setAgents] = reactExports.useState();
-  const sessions = local?.sessions;
-  const rosterVersion = reactExports.useRef(0);
-  async function refreshRoster(signal) {
-    const lookup = ++rosterVersion.current;
-    setAgents(void 0);
-    const list = await managedAgents(signal).catch(() => null);
-    if (!signal?.aborted && lookup === rosterVersion.current) setAgents(list);
-    return list;
-  }
+  const { local, sessions, refreshRoster, rosterVersion, setAgents } = useManagedRoster();
   const [requireChoice, setRequireChoice] = reactExports.useState(false);
   const [starting, setStarting] = reactExports.useState(false);
   const [agent, setAgent] = reactExports.useState(initialAgent ?? "");
   const [network, setNetwork] = reactExports.useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
-  const { name, setName, picker: workName, loading, profileScope, clearLookup, recheckWorkName } = useRegistrationName(initialAgent ? "" : suggestion);
+  const { name, setName, suggestedName, picker: workName, loading, profileScope, clearLookup, recheckWorkName } = useRegistrationName(initialAgent ? "" : suggestion);
   const [quote, setQuote] = reactExports.useState();
   const [saved, setSaved] = reactExports.useState();
   const previewEpoch = reactExports.useRef(0);
@@ -1456,7 +1502,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   const [locked, setLocked] = reactExports.useState(false);
   const [replacement, setReplacement] = reactExports.useState();
   const [parked, setParked] = reactExports.useState(false);
-  const showSignIn = signInPending && !saved && !parked && !locked && !connected;
+  const showSignIn = signInPending && !saved && !locked && !connected;
   const fee = quote?.registration_fee_credits;
   const invalidName = !!name.trim() && !validEnrollmentName(name.trim());
   const destination = networks.find((n) => n.network_id === network);
@@ -1465,12 +1511,20 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   const agents = device ? [device, ...sessions ?? []] : sessions ?? [];
   const selected = agents.find((a) => a.ref === (agent || device?.ref));
   const networkLabel = networkLabels(networks);
+  const localPicker = selection && isDeviceRef(ref);
+  const preferExisting = isDeviceRef(ref) && !!(scope || continueMessaging);
+  const showCloud = !localPicker || cloudOpen || initialAgent !== void 0 || saved || locked || connected;
   const { picker, owned, setOwned, choice } = useAgentPicker(
-    !!agents.length && !checking && !saved && !locked && !connected && !needsConsent && !showSignIn,
+    !inactive && !!showCloud && provisioned !== false && !!agents.length && !checking && !saved && !locked && !connected && !needsConsent && !showSignIn,
+    preferExisting,
+    suggestedName,
     refresh,
     setName,
     setError,
-    failure
+    (reason) => {
+      if (reason instanceof NetworkConsentRequired) setSignInPending("required");
+      else failure(reason);
+    }
   );
   const validTarget = !!destination && !!selected && (owned === void 0 || !!choice);
   const link = owned !== void 0 && selected ? {
@@ -1479,20 +1533,8 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     declared_provider: selected.provider
   } : void 0;
   function failure(reason, uncertain = false) {
-    if (reason instanceof NetworkConsentRequired) {
-      setNeedsConsent(true);
-      setError("Choose Clusters when you connect Guard Cloud. You’ll confirm any fee separately.");
-    } else if (reason instanceof NetworkAuthorizationUnavailable) {
-      setError("Guard Cloud couldn’t finish connecting this device. Try again in a moment. Your local Cluster is still available.");
-    } else if (reason instanceof NetworkAccessError) {
-      setError(reason.message);
-    } else if (reason instanceof NetworkSelectionChanged) {
-      setError("Check your Cloud workspace and the selected agent. Guard could not verify this registration.");
-    } else if (reason instanceof AgentNetworkEnrollmentConflictError) {
-      setError("Broker rejected this confirmation. Check the saved registration before starting over.");
-    } else {
-      setError(uncertain ? "Guard could not confirm the outcome. Retry this saved registration to check it safely." : "Guard could not complete this request. Try again.");
-    }
+    if (reason instanceof NetworkConsentRequired) setNeedsConsent(true);
+    setError(enrollmentError(reason, uncertain));
   }
   reactExports.useEffect(() => {
     const controller = new AbortController();
@@ -1697,7 +1739,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
         }
         setSaved(receipt);
         setQuote(void 0);
-        setOwned(void 0);
+        setOwned(preferExisting ? "" : void 0);
         pairing.current = "linking";
         const result2 = await linkNetworkIdentity(receipt.intent_id, link);
         if (version !== enrollmentVersion) return;
@@ -1777,17 +1819,6 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   }
   const registered = runtime?.registration === "registered";
   const failed = runtime?.registration === "failed";
-  function actionLabel() {
-    if (busy) return "Working…";
-    if (registered && replacement !== void 0) return agents.length ? "Connect replacement agent" : "Refresh agents";
-    if (registered) return "Connect agent";
-    if (saved?.runtime_id) return "Check registration";
-    if (saved?.quote_id === null) return "Check link status";
-    if (saved) return "Retry saved registration";
-    if (link) return quote ? "Link and connect for free" : "Review existing identity";
-    if (fee != null) return `Register for ${fee} ${fee === 1 ? "credit" : "credits"}`;
-    return "Get registration quote";
-  }
   function primaryAction() {
     if (connected && continueMessaging) return /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: continueMessaging, children: continueLabel ?? "Continue to contact cards" });
     if (needsConsent) return /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: reload });
@@ -1796,19 +1827,28 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
       setName("");
       setAgent("");
       setNetwork(scope ?? "");
-      setOwned(void 0);
+      setOwned(preferExisting ? "" : void 0);
       reload();
     }, children: failed ? "Clear saved confirmation" : "Register another agent" }, "reset");
     if (locked) return null;
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: busy || loading || replacement === "" && agents.length > 0 || !saved && (!validTarget || !validEnrollmentName(name.trim())), children: actionLabel() }, "submit");
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: busy || loading || replacement === "" && agents.length > 0 || !saved && (!validTarget || !validEnrollmentName(name.trim())), children: actionLabel({ busy, registered, replacement, hasAgents: !!agents.length, saved, link: !!link, preview: !!quote, fee }) }, "submit");
   }
-  function secondaryLabel() {
-    if (quote) return "Edit details";
-    if (saved || locked) return "Check saved registration";
-    return "Refresh agents";
-  }
-  const localPicker = selection && isDeviceRef(ref);
-  const showCloud = !localPicker || cloudOpen || initialAgent !== void 0 || saved || locked || parked || connected || error;
+  const backToApps = localPicker && cloudOpen && initialAgent === void 0 ? () => {
+    setCloudOpen(false);
+    setError("");
+    setNeedsConsent(false);
+    setSignInPending(void 0);
+    document.querySelector("[data-local-agent-title]")?.focus();
+  } : void 0;
+  const earlierReceipt = parked && !checking && !saved && !quote && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: busy, onClick: () => {
+    if (!switchReceipt()) return setError("Could not restore this receipt.");
+    fallback.current = void 0;
+    setName("");
+    setAgent("");
+    setNetwork(scope ?? "");
+    setOwned(preferExisting ? "" : void 0);
+    reload();
+  }, children: "Check earlier receipt" });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     starting && onNavigate && /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Opening local task…" }), children: /* @__PURE__ */ jsxRuntimeExports.jsx(LocalTask, { onNavigate, close: () => setStarting(false), started: (ref2) => {
       setStarting(false);
@@ -1829,14 +1869,13 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsx(EarlierReceipt, {}),
+    !showCloud && earlierReceipt,
     !showCloud && provisioned !== false && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setCloudOpen(true), children: "Register or link a cloud identity" }),
+    !showCloud && error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error }),
     showCloud && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-slate-200 bg-white p-5", "aria-labelledby": id, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { "data-enrollment-title": true, tabIndex: -1, id, className: "font-semibold text-brand-dark", children: continueMessaging ? "Connect this device for messaging" : localPicker ? "Cloud registration" : provisioned === false ? "Guard Cloud" : "Add an agent to a Cluster" }),
-      checking ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking this device…" }) : showSignIn ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-3 text-sm", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Sign in with Guard Cloud to connect this device. You’ll review any registration fee before you pay." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: finishSignInStep }),
-        signInFirst === "offer" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: finishSignInStep, children: "I’m already signed in" }) })
-      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      earlierReceipt,
+      checking ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking this device…" }) : showSignIn ? /* @__PURE__ */ jsxRuntimeExports.jsx(EnrollmentSignIn, { finish: finishSignInStep, offer: signInFirst === "offer", back: backToApps }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "form",
         {
           className: "mt-3 space-y-3 text-sm",
@@ -1920,30 +1959,25 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
                   quote.billing.workspace_suffix
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-                  fee,
-                  " ",
-                  fee === 1 ? "credit" : "credits",
-                  " · ",
-                  link ? "Preview" : "Quote",
+                  link ? "Free · Preview" : `${credits(fee ?? 0)} · Quote`,
                   " expires ",
                   /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: quote.expires_at, children: new Date(quote.expires_at).toLocaleString() })
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-                  link ? "Broker will verify ownership of the selected agent and receive" : "Broker will publish",
+                  link ? "Guard will verify ownership and connect" : "Broker will publish",
                   " “",
-                  name.trim(),
-                  "” with provider “",
-                  selected.provider,
-                  "”. Task text, local paths and run history stay on this device."
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: name.trim() }),
+                  "”",
+                  link ? " for messaging. No credits will be spent." : ` with provider “${selected.provider}”.`,
+                  " Task text, local paths and run history stay on this device."
                 ] }),
                 choice && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Registration details" }),
-                  choice.uaid
-                ] }),
-                link && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-                  "Guard will connect ",
-                  selected === device ? "this device" : "this session",
-                  " to the relay using your existing identity. No credits will be spent."
+                  "Broker receives the name and provider “",
+                  selected.provider,
+                  "” for ",
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: choice.uaid }),
+                  "."
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
                   "Joining ",
@@ -1986,19 +2020,10 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
                 setName("");
                 setAgent("");
                 setNetwork(scope ?? "");
-                setOwned(void 0);
+                setOwned(preferExisting ? "" : void 0);
                 reload();
               }, children: "Set aside receipt" })
             ] }),
-            parked && !saved && !quote && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: busy, onClick: () => {
-              if (!switchReceipt()) return setError("Could not restore this receipt.");
-              fallback.current = void 0;
-              setName("");
-              setAgent("");
-              setNetwork(scope ?? "");
-              setOwned(void 0);
-              reload();
-            }, children: "Check earlier receipt" }),
             error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-amber-900", children: error }),
             saved && !connected && !locked && replacement === void 0 && local === null && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard couldn’t load your connected apps. Your registration is still saved." }),
@@ -2006,8 +2031,8 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-3", children: [
               (provisioned !== false && agents.length > 0 || saved || needsConsent || connected || failed) && primaryAction(),
-              needsConsent && !locked && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: reload, children: "Back to agent selection" }),
-              (provisioned !== false || saved || locked) && !connected && !needsConsent && !failed && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: busy, onClick: () => quote ? setQuote(void 0) : reload(), children: secondaryLabel() })
+              needsConsent && !locked && (!link || backToApps) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: link ? backToApps : reload, children: link ? "Back to local apps" : "Back to agent selection" }),
+              (provisioned !== false || saved || locked) && !connected && !needsConsent && !failed && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: busy, onClick: () => quote ? setQuote(void 0) : reload(), children: secondaryLabel(!!quote, !!saved || locked) })
             ] })
           ]
         }
@@ -3038,7 +3063,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DNAFED7c.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-WiTibBNZ.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0));
 function NetworkContextPanel({ initialProject, suggestion, setup, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
@@ -5428,6 +5453,7 @@ function NetworkWorkspace(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         NetworkEnrollmentPanel,
         {
+          inactive: statusUnavailable,
           suggestion: props.cloudProfile?.display_name ?? void 0,
           initialAgent: route === "/clusters" ? props.enrollmentAgent : void 0,
           scope: routeNetworkId ?? void 0,
