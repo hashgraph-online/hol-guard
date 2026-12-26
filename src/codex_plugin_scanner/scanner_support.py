@@ -65,13 +65,23 @@ def score_categories(categories: tuple[CategoryResult, ...]) -> int:
 
 def review_remaining_skills(scan_root: Path, result: ScanResult) -> ScanResult:
     """Add findings for skills in a plugin or marketplace folder that no package check reported."""
-    unreadable: list[OSError] = []
-    skill_files: set[Path] = set()
     roots = {
         package.root_path for package in result.packages if package.ecosystem not in {"agent-plugins", "mcp", "skill"}
     }
     if result.marketplace_file:
         roots.add(str(scan_root))
+    plugins = tuple(_review_skill_roots(scan_root, {plugin.plugin_dir}, plugin) for plugin in result.plugin_results)
+    reviewed = _review_skill_roots(scan_root, roots, replace(result, plugin_results=plugins))
+    if plugins == result.plugin_results or result.score > min(plugin.score for plugin in result.plugin_results):
+        return reviewed
+    # Keep the repository score at or below its lowest plugin where the scan already did.
+    score = min(reviewed.score, *(plugin.score for plugin in plugins))
+    return replace(reviewed, score=score, grade=get_grade(score))
+
+
+def _review_skill_roots(scan_root: Path, roots: set[str], result: ScanResult) -> ScanResult:
+    unreadable: list[OSError] = []
+    skill_files: set[Path] = set()
     for root in roots:
         for current, dirs, names in os.walk(root, onerror=unreadable.append):
             dirs[:] = [name for name in dirs if name not in SECURITY_SCAN_EXCLUDED_DIRS]
@@ -81,7 +91,7 @@ def review_remaining_skills(scan_root: Path, result: ScanResult) -> ScanResult:
     findings, completed = review_skill_files(scan_root, tuple(sorted(skill_files)))
     findings = tuple(finding for finding in findings if finding not in result.findings)
     completed = completed and not unreadable
-    if not findings and (completed or any(not check.completed for item in result.categories for check in item.checks)):
+    if completed and not findings:
         return result
     check = CheckResult(
         name="No risky instructions in other skills",

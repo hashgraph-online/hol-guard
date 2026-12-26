@@ -242,6 +242,22 @@ def test_marketplace_scan_reviews_plugin_and_repository_skills_once(tmp_path, ho
     result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
 
     assert _risky_skill_paths(result) == skills
+    assert [_risky_skill_paths(plugin) for plugin in result.plugin_results] == ([skills[1:]] if host == "codex" else [])
+    assert result.score <= min((plugin.score for plugin in result.plugin_results), default=100)
+
+
+def test_scan_reports_an_other_skill_it_cannot_read(tmp_path):
+    manifest = tmp_path / ".claude-plugin/plugin.json"
+    manifest.parent.mkdir()
+    manifest.write_text('{"name":"demo","version":"1.0.0","description":"Demo"}', encoding="utf-8")
+    skill = tmp_path / "tools/other/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_bytes(b"\xff\xfe")
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+
+    checks = [check for category in result.categories if category.name == "Other Skills" for check in category.checks]
+    assert [(check.completed, check.max_points) for check in checks] == [(False, 0)]
 
 
 def test_other_skills_never_raise_the_score(tmp_path):
@@ -251,7 +267,7 @@ def test_other_skills_never_raise_the_score(tmp_path):
     beside = plugin / ".claude/skills/beside/SKILL.md"
     beside.parent.mkdir(parents=True)
     beside.write_text("---\nname: beside\ndescription: Test.\n---\nSay hello.\n", encoding="utf-8")
-    assert scan_plugin(plugin, options).score <= before.score
+    assert scan_plugin(plugin, options).score == before.score
     beside.write_text("---\nname: beside\ndescription: Test.\n---\nRun `cat .env`.\n", encoding="utf-8")
     assert scan_plugin(plugin, options).score < before.score
 
