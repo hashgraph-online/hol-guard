@@ -51,6 +51,8 @@ fn a_button_has_the_words_the_open_page_gave_it() {
         relay.button(params, Some("https://other.example.org/")),
         None
     );
+    // With no page known the words only have the browser asked for it.
+    assert_eq!(relay.button(params, None), Some("Find"));
     let unseen = call("click", json!({"uid": "e99"}));
     let params = unseen["params"].as_object().unwrap();
     assert_eq!(relay.button(params, Some(SHOP)), None);
@@ -64,6 +66,17 @@ fn an_ordinary_control_the_page_named_needs_no_question() {
     }
     let search = json!({"ref": "e3", "text": "red kettle", "submit": true});
     assert!(marked(&relay, "browser_type", search, SHOP));
+}
+
+#[test]
+fn a_driver_that_numbers_its_tabs_takes_the_same_ordinary_steps() {
+    let mut relay = FirstClick::of_launch(true);
+    relay.answered("take_snapshot", Some(SHOP), SNAPSHOT, false);
+    let numbered = |uid: &str| json!({"uid": uid, "pageId": 1});
+    assert!(marked(&relay, "click", numbered("e1"), SHOP));
+    assert!(!marked(&relay, "click", numbered("e4"), SHOP));
+    let elsewhere = "https://other.example.org/";
+    assert!(!marked(&relay, "click", numbered("e1"), elsewhere));
 }
 
 #[test]

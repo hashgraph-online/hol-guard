@@ -31,8 +31,11 @@ const POINTS: [&str; 5] = [
     "browser_drag",
     "drag",
 ];
-/// The arguments an ordinary step may have. Any other one asks.
-const PLAIN_ARGUMENTS: [&str; 7] = ["element", "ref", "target", "uid", "text", "value", "submit"];
+/// The arguments an ordinary step may have. Any other one asks. A call that names a tab other than
+/// the selected one has no known page (`mcp_relay_browser_page.rs`), so `pageId` opens no other tab.
+const PLAIN_ARGUMENTS: [&str; 8] = [
+    "element", "ref", "target", "uid", "text", "value", "submit", "pageId",
+];
 const REFERENCES: [&str; 3] = ["ref", "target", "uid"];
 /// The roles of a control a person clicks on. A picture inside a button is not one: the button's
 /// own name would be missing.
@@ -243,8 +246,10 @@ impl FirstClick {
     }
 
     /// The words of the control a call is aimed at on `page`, when the page itself showed them.
+    /// Without a known page they only have the browser asked for it, as in [`Self::note`].
     pub(super) fn button(&self, params: &Map<String, Value>, page: Option<&str>) -> Option<&str> {
-        page.filter(|page| self.shown_on.as_deref() == Some(page))?;
+        page.or(self.shown_on.as_deref())
+            .filter(|page| self.shown_on.as_deref() == Some(page))?;
         let control = self.control(params.get("arguments")?.as_object()?)?;
         Some(control.name.as_str())
     }

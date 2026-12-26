@@ -80,6 +80,12 @@ try {
   assert.equal((await fetchBrowserProtectionApi("/v1/browser/routes")).status, 200);
   assert.equal((await fetchBrowserProtectionApi("/v1/browser/holds")).status, 200);
   assert.equal((await fetchBrowserProtectionApi("/v1/browser/holds/wrong", { method: "POST" })).status, 200);
+  assert.equal((await fetchBrowserProtectionApi("/v1/browser/secrets")).status, 200);
+  assert.equal((await fetchBrowserProtectionApi("/v1/browser/secrets/remove", { method: "POST" })).status, 200);
+  assert.equal((await fetchBrowserProtectionApi("/v1/browser/signed-in")).status, 200);
+  assert.equal((await fetchBrowserProtectionApi("/v1/browser/signed-in/forget", { method: "POST" })).status, 200);
+  await assert.rejects(fetchBrowserProtectionApi("/v1/browser/signed-in/x"), /Invalid browser protection API path/);
+  await assert.rejects(fetchBrowserProtectionApi("/v1/browser/secrets/x"), /Invalid browser protection API path/);
   await assert.rejects(fetchBrowserProtectionApi("/v1/browser/holds/x"), /Invalid browser protection API path/);
   await assert.rejects(fetchBrowserProtectionApi("/v1/browser/routes/x"), /Invalid browser protection API path/);
 } finally {
