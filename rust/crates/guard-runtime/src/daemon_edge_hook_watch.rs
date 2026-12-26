@@ -1,11 +1,10 @@
-//! Whether a tool call goes on although the daemon could not review it.
+//! Historical Watch no-verdict selector retained as a test-only reference.
 //!
-//! In Watch Guard only records what an app does, so a reviewed call goes on
-//! whatever the review found, and a hook bridge whose daemon never answered
-//! lets the call go on too (`hook_watch_posture`). A daemon that answers, but
-//! only to say it is still starting or ran out of time, reached no verdict
-//! either. A refusal there stops an app Guard was told not to stop, and the
-//! agent spends its next turns on retries.
+//! A live daemon no longer uses this selector: its transport does not prove
+//! whether a failed reply was missing or malformed, or bind a shared bridge
+//! override to the effective app. Its existing negative inputs stay tested
+//! here until a fully bound route is available. The live route independently
+//! verifies that none of these uncertain replies starts a call.
 
 use std::path::Path;
 

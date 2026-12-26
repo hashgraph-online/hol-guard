@@ -39,6 +39,7 @@ mod lifecycle;
 mod managed;
 #[path = "daemon_edge_hook_readiness.rs"]
 mod readiness;
+#[cfg(test)]
 #[path = "daemon_edge_hook_watch.rs"]
 mod watch;
 use envelopes::{
@@ -364,13 +365,12 @@ impl Hook<'_> {
         // verdict, so the user retries instead of repairing a healthy daemon.
         let starting = self.reads.starting();
         let own_home = Path::new(&self.config.guard_home);
-        let unless_watched = |code: &str, refused: Value| {
-            watch::unless_watched(own_home, &reply_harness, &payload, (code, refused))
-        };
+        // Without a bound serving-app identity and typed transient failure,
+        // a live daemon's no-verdict answer keeps its original refusal. The
+        // hook bridges' separate no-daemon Watch behavior is unchanged.
         let fail = |reason: &str, code: &str| {
             let reason = startup_reason(starting, reason, code);
-            let refused = fail_safe(&reply_harness, &reply_event, reason, code);
-            unless_watched(code, refused)
+            fail_safe(&reply_harness, &reply_event, reason, code)
         };
         let unavailable = || fail(WORKER_UNAVAILABLE_REASON, WORKER_UNAVAILABLE_CODE);
         let over_capacity = |code: &str| fail(&capacity_reason(code, own_home, &self.home()), code);
@@ -503,9 +503,8 @@ impl Hook<'_> {
             if policy_wait_outlived_deadline(refused, remaining()) {
                 return over_capacity(hook_scheduler::DEADLINE_EXHAUSTED);
             }
-            let reply = prepare_refusal(&reply_harness, &reply_event, refused, &payload, starting);
-            let code = watch::passing_code(refused);
-            return reply.map_or_else(unavailable, |reply| unless_watched(code, reply));
+            return prepare_refusal(&reply_harness, &reply_event, refused, &payload, starting)
+                .unwrap_or_else(unavailable);
         }
         if let Some(answer) = self.lifecycle(&reply_harness, &event, &payload, expires) {
             permit.release();

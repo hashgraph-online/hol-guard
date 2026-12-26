@@ -128,6 +128,7 @@ fn resident_is_down(last_error: Option<&str>, streak: u64) -> bool {
 /// Whether waiting is expected to clear this failure: the publisher failed
 /// with nothing, or with an error this module knows to pass. Any other error
 /// may take a repair, also one that is new here or not safe to repeat.
+#[cfg(test)]
 pub(crate) fn clears_by_waiting(state: &Map<String, Value>) -> bool {
     let (last_error, streak) = failure(state);
     let unnamed = match state.get("last_error") {

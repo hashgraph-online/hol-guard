@@ -292,8 +292,8 @@ fn hook(tool: &str, input: Value) -> Map<String, Value> {
 
 /// The route itself, with a daemon library that never answers.
 #[test]
-fn the_hook_route_lets_a_watched_app_go_on_and_refuses_a_protected_one() {
-    let answer = |home: &Home, harness: &str| {
+fn the_live_hook_route_retains_refusal_for_watch_and_protected_apps() {
+    let answer = |home: &Home, route: &str, query: &str| {
         let config = ReadConfig::from_line(
             &serde_json::to_vec(&json!({
                 "schema": super::super::super::HANDSHAKE_SCHEMA,
@@ -307,15 +307,15 @@ fn the_hook_route_lets_a_watched_app_go_on_and_refuses_a_protected_one() {
         )
         .unwrap();
         let reads = NativeReads::new(None);
-        let query = format!("runtime-harness={harness}");
+        let path = format!("/v1/hooks/{route}");
         let hook = Hook {
             config: &config,
             reads: &reads,
             port: 0,
             daemon_pid: 0,
-            path: "/v1/hooks/claude-code",
-            query: &query,
-            harness: "claude-code",
+            path: &path,
+            query,
+            harness: route,
         };
         let payload: Map<String, Value> = json!({
             "hook_event_name": "PreToolUse",
@@ -329,11 +329,57 @@ fn the_hook_route_lets_a_watched_app_go_on_and_refuses_a_protected_one() {
         .clone();
         hook.runtime(payload, None, Duration::ZERO)
     };
+    // The actual pre-tool fail-safe envelope is a block, never merely
+    // nonempty. Scheduler timing may select any known no-verdict code.
+    let assert_refusal = |refused: &Value, label: &str| {
+        assert_eq!(refused["policy_action"], "block", "{label}: {refused}");
+        assert!(
+            refused["reason_code"]
+                .as_str()
+                .is_some_and(|code| super::STARTUP_TRANSIENT_CODES.contains(&code)),
+            "{label}: {refused}"
+        );
+        if refused.get("decision").is_some() {
+            assert_eq!(refused["decision"], "deny", "{label}: {refused}");
+            assert!(
+                refused["reason"]
+                    .as_str()
+                    .is_some_and(|reason| !reason.is_empty()),
+                "{label}: {refused}"
+            );
+        } else {
+            let output = &refused["hookSpecificOutput"];
+            assert_eq!(output["hookEventName"], "PreToolUse", "{label}: {refused}");
+            assert_eq!(output["permissionDecision"], "deny", "{label}: {refused}");
+            assert!(
+                output["permissionDecisionReason"]
+                    .as_str()
+                    .is_some_and(|reason| !reason.is_empty()),
+                "{label}: {refused}"
+            );
+        }
+    };
     let watched = watched();
-    assert_eq!(answer(&watched, "claude-code"), json!({}));
-    assert_ne!(answer(&watched, "cursor"), json!({}));
+    for query in [
+        "",
+        "runtime-harness=claude-code",
+        "runtime-harness=claude",
+        "runtime-harness=cursor",
+        "runtime-harness=pi",
+        "runtime-harness=cursor&runtime-harness=claude-code",
+        "runtime-harness=unknown",
+        "runtime-harness=",
+    ] {
+        assert_refusal(&answer(&watched, "claude-code", query), query);
+    }
+    assert_refusal(&answer(&watched, "codex", "runtime-harness=codex"), "codex");
     let apps = [("claude-code", "protected")];
-    let refused = answer(&home(&apps, &apps), "claude-code");
+    let refused = answer(
+        &home(&apps, &apps),
+        "claude-code",
+        "runtime-harness=claude-code",
+    );
+    assert_refusal(&refused, "protected");
     assert_eq!(
         refused["hookSpecificOutput"]["permissionDecision"], "deny",
         "{refused}"
