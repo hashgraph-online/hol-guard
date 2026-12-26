@@ -114,6 +114,7 @@ fn the_uv_fix_follows_the_command_that_named_the_package() {
             "uv pip install",
         ),
         ("uv add pip", "uv add"),
+        ("uv --cache-dir run pip install example", "uv pip install"),
         ("uv add example", "uv add"),
     ] {
         let request = json!({"packageManager": "uv", "redactedCommand": command});
@@ -123,4 +124,22 @@ fn the_uv_fix_follows_the_command_that_named_the_package() {
             "{command}"
         );
     }
+}
+
+#[test]
+fn the_uv_fix_matches_requested_packages_not_other_words() {
+    let fix_for = |name: &str, command: &str| {
+        fix(
+            json!({"packageManager": "uv", "redactedCommand": command}),
+            json!({"ecosystem": "pypi", "name": name, "recommendedFixVersion": "2.0"}),
+        )
+    };
+    assert_eq!(
+        fix_for("uv", "uv pip install uv ; uv add example").as_deref(),
+        Some("uv pip install uv==2.0")
+    );
+    assert_eq!(
+        fix_for("foo-bar", "uv add foo__bar ; uv pip install example").as_deref(),
+        Some("uv add foo-bar==2.0")
+    );
 }

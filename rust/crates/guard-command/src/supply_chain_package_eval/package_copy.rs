@@ -1,4 +1,9 @@
+use super::uv_sync_install_set::normalize_python_name;
 use super::*;
+use crate::package_intent_common::{
+    collect_package_specs_with, python_target, UV_ADD_VALUE_OPTIONS, UV_PIP_INSTALL_VALUE_OPTIONS,
+};
+use crate::package_manager_command::strip_package_manager_global_options;
 
 /// `_normalize_package_user_copy` (:1507-1524).
 // supply_chain_package_eval.py:1507-1524
@@ -103,42 +108,43 @@ pub(super) fn package_display_name(package: &Map<String, Value>) -> String {
 /// any `uv pip install` decides.
 pub(super) fn uses_uv_pip_install(package: &Map<String, Value>) -> bool {
     let command = optional_string(package.get("redactedCommand")).unwrap_or_default();
-    let name = python_name(&optional_string(package.get("name")).unwrap_or_default());
-    let commands: Vec<Vec<&str>> = command
-        .split(" ; ")
-        .map(|part| part.split_whitespace().collect())
-        .collect();
-    let naming: Vec<&Vec<&str>> = commands
+    let name = normalize_python_name(&optional_string(package.get("name")).unwrap_or_default());
+    let installs: Vec<(bool, Vec<String>)> = command.split(" ; ").filter_map(uv_install).collect();
+    let mut naming = installs
         .iter()
-        .filter(|words| words.iter().any(|word| python_name(word) == name))
-        .collect();
-    if naming.is_empty() {
-        commands.iter().any(|words| is_uv_pip_install(words))
+        .filter(|(_, names)| names.contains(&name))
+        .peekable();
+    if naming.peek().is_none() {
+        installs
+            .iter()
+            .any(|(into_environment, _)| *into_environment)
     } else {
-        naming.into_iter().all(|words| is_uv_pip_install(words))
+        naming.all(|(into_environment, _)| *into_environment)
     }
 }
 
-/// `uv pip install`, with any of uv's own options before `pip`.
-fn is_uv_pip_install(words: &[&str]) -> bool {
-    let subcommand = words
+/// One `uv pip install` (`true`) or `uv add` (`false`) and the packages it
+/// names, read the way the package intent parser reads them.
+fn uv_install(command: &str) -> Option<(bool, Vec<String>)> {
+    let tokens = crate::command_launcher_floors::shlex_split(command).ok()?;
+    let words = strip_package_manager_global_options(&tokens);
+    let (into_environment, specs) = match words.get(1).map(String::as_str)? {
+        "add" => (
+            false,
+            collect_package_specs_with(&words[2..], UV_ADD_VALUE_OPTIONS),
+        ),
+        "pip" if words.get(2).is_some_and(|word| word == "install") => (
+            true,
+            collect_package_specs_with(&words[3..], UV_PIP_INSTALL_VALUE_OPTIONS),
+        ),
+        _ => return None,
+    };
+    let names = specs
         .iter()
-        .position(|word| matches!(*word, "pip" | "add" | "sync" | "run" | "tool"));
-    words.first() == Some(&"uv")
-        && subcommand.is_some_and(|at| words[at..].starts_with(&["pip", "install"]))
-}
-
-/// The normalized project name a Python requirement starts with.
-fn python_name(requirement: &str) -> String {
-    requirement
-        .trim_matches(['\'', '"'])
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-        .map(|c| match c {
-            '_' | '.' => '-',
-            other => other.to_ascii_lowercase(),
-        })
-        .collect()
+        .filter_map(|spec| python_target(spec, false, None, Vec::new()).package_name)
+        .map(|name| normalize_python_name(&name))
+        .collect();
+    Some((into_environment, names))
 }
 
 /// `_package_install_target` (:4980-4986).
