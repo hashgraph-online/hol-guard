@@ -36,6 +36,7 @@ import { protectionCenterLoadError } from "./copy/protection-copy";
 import { ProtectionAuthorityNotice } from "./components/protection-authority-notice";
 import { effectiveStatusKey } from "./effective-status-key";
 import { ExtensionsOverview } from "./extensions-overview";
+import { OpenPolicyWorkContext, samePolicyBase } from "./open-policy-work";
 import { pushExtensionHistory, replaceExtensionHistory } from "./extension-navigation";
 import {
   ExtensionsLoadError,
@@ -90,6 +91,25 @@ export function ProtectionCenterWorkspace(props: {
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
   const refreshStartedAtRef = useRef(0);
   const localClis = useLocalCliCatalog();
+  const shownRef = useRef(state);
+  shownRef.current = state;
+  const reviewingRef = useRef(false);
+  reviewingRef.current = pending !== null || busy || recoveryBusy;
+  const openWorkRef = useRef(0);
+  const reportOpenWork = useCallback(() => {
+    openWorkRef.current += 1;
+    return () => { openWorkRef.current -= 1; };
+  }, []);
+  const show = useCallback((read: { catalog: CatalogReadModel; effective: EffectiveExtensionControls; consistent: boolean }) => {
+    // An unchanged catalog keeps its model (and loaded details); effective state always refreshes.
+    const catalog = reusableCatalogModel(catalogRef.current, read.catalog);
+    catalogRef.current = catalog;
+    // A pair that never agreed still renders. The daemon refuses a mutation
+    // carrying the wrong catalog digest, so the list is shown with a notice
+    // rather than withheld behind a retry the user cannot win.
+    unsettledRef.current = !read.consistent;
+    setState({ kind: "ready", catalog, effective: read.effective, unsettled: !read.consistent });
+  }, []);
   const startLoad = useCallback((): Promise<EffectiveExtensionControls | null> => {
     const mayShow = answerOrderRef.current.begin();
     const startedAt = Date.now();
@@ -99,19 +119,10 @@ export function ProtectionCenterWorkspace(props: {
       // so an applied change's confirmation toast survives the reload, and the
       // error card, which runs the automatic retries.
       try {
-        const { catalog: fresh, effective, consistent } = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls);
+        const read = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls);
         // A read that hung and was replaced may still answer after the newer one.
-        if (!mayShow()) return effective;
-        // An unchanged catalog keeps its model (and loaded details); effective state always refreshes.
-        const previous = catalogRef.current;
-        const catalog = reusableCatalogModel(previous, fresh);
-        catalogRef.current = catalog;
-        // A pair that never agreed still renders. The daemon refuses a mutation
-        // carrying the wrong catalog digest, so the list is shown with a notice
-        // rather than withheld behind a retry the user cannot win.
-        unsettledRef.current = !consistent;
-        setState({ kind: "ready", catalog, effective, unsettled: !consistent });
-        return effective;
+        if (mayShow()) show(read);
+        return read.effective;
       } catch (error) {
         // A hung read that was replaced says nothing about the newer one.
         if (loadStartedAtRef.current !== startedAt) return null;
@@ -128,7 +139,7 @@ export function ProtectionCenterWorkspace(props: {
       () => { if (loadInFlightRef.current === request) loadInFlightRef.current = null; },
     );
     return request;
-  }, []);
+  }, [show]);
   // Callers share a read already in flight. One that must see state newer
   // than an event it just observed (a refusal on stale grounds) asks for a
   // fresh read: a read that started before that event cannot vouch for it, so
@@ -223,6 +234,21 @@ export function ProtectionCenterWorkspace(props: {
     // One outage fails both reads, so one card brings both back.
     return Promise.all([load(), localClisMissing ? retryLocalClis() : null]);
   }, [forgetHungReads, load, localClisMissing, retryLocalClis]);
+  // Nobody asked for this read, so it never gets in the way of one somebody did. A save
+  // cannot join it and be handed the policy from before the save, and its answer is dropped
+  // when it would change what an open edit or review is based on. The next try looks again.
+  const refreshReducedList = useCallback(async (): Promise<void> => {
+    forgetHungReads();
+    if (loadInFlightRef.current !== null) return;
+    const mayShow = answerOrderRef.current.begin();
+    const read = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls).catch(() => null);
+    const shown = shownRef.current;
+    // Counted even if it has to wait below, so no older answer is shown after it.
+    if (read === null || shown.kind !== "ready" || !mayShow()) return;
+    const workIsOpen = reviewingRef.current || openWorkRef.current > 0;
+    if (workIsOpen && !samePolicyBase(shown, read)) return;
+    show(read);
+  }, [forgetHungReads, show]);
   const refreshProtection = useCallback((): Promise<void> => {
     if (refreshInFlightRef.current !== null) return refreshInFlightRef.current;
     refreshStartedAtRef.current = Date.now();
@@ -245,10 +271,13 @@ export function ProtectionCenterWorkspace(props: {
 
   const requestChange = useCallback((change: ProtectionPendingChange) => {
     setMutationError(null);
+    // The review starts with the click, not once its dialog can open.
+    const done = reportOpenWork();
     void resolveApprovalGate({ failClosed: true })
-      .then(() => setPending(change))
-      .catch(() => setMutationError("Guard could not load local approval settings. Check the local connection and try again."));
-  }, [resolveApprovalGate]);
+      .then(() => { reviewingRef.current = true; setPending(change); })
+      .catch(() => setMutationError("Guard could not load local approval settings. Check the local connection and try again."))
+      .finally(done);
+  }, [reportOpenWork, resolveApprovalGate]);
 
   const handleRequestExtensionChange = useCallback((extension: ExtensionCatalogSummary, enabled: boolean) => {
     requestChange({ extension: { extension_id: extension.extension_id, name: extension.name }, enabled });
@@ -419,6 +448,7 @@ export function ProtectionCenterWorkspace(props: {
   const catalogDegraded = state.kind === "ready" && state.catalog.degraded === CATALOG_PREPARATION_FAILED;
 
   return (
+    <OpenPolicyWorkContext.Provider value={reportOpenWork}>
     <div className="w-full" data-testid="extensions-workspace">
       {state.kind === "loading" ? <ExtensionsLoadingState label="Loading Extensions" /> : null}
       {state.kind === "error" && loadError ? (
@@ -441,6 +471,8 @@ export function ProtectionCenterWorkspace(props: {
           onOpenApprovalSettings={handleOpenApprovalSettings}
         />
       ) : null}
+      {/* Both notices below end when Guard has caught up, so the page looks again by itself. */}
+      {(catalogDegraded || dataUnsettled) && !pending && !busy && !recoveryBusy ? <RefreshWhileShown run={refreshReducedList} /> : null}
       {catalogDegraded ? (
         <p
           role="status"
@@ -559,5 +591,6 @@ export function ProtectionCenterWorkspace(props: {
         />
       ) : null}
     </div>
+    </OpenPolicyWorkContext.Provider>
   );
 }

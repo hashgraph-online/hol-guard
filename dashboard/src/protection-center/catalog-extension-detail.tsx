@@ -8,7 +8,7 @@ import { ExtensionsLoadError, ExtensionsLoadingState } from "./protection-worksp
 
 type DetailState =
   | { kind: "loading"; key: string }
-  | { kind: "ready"; key: string; extension: ExtensionCatalogItem }
+  | { kind: "ready"; key: string; page: string; extension: ExtensionCatalogItem }
   | { kind: "error"; key: string; message: string; stale: boolean };
 
 /**
@@ -21,21 +21,29 @@ export function CatalogExtensionDetail(props: Omit<ComponentProps<typeof Protect
 }) {
   const { readModel, summary, ...detailProps } = props;
   const key = `${readModel.catalog_digest}|${summary.extension_id}|${summary.content_revision ?? ""}`;
+  const page = `${readModel.catalog_digest}|${summary.extension_id}`;
   const [state, setState] = useState<DetailState>({ kind: "loading", key });
   const extensionId = summary.extension_id;
   // `key` names what is read, so a new content revision reads again.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const read = useCallback(() => readModel.detail(extensionId), [extensionId, key, readModel]);
   // The error card runs the automatic retries, so it stays up while its own retry reads.
-  const showLoading = () => setState((current) => (current.kind === "error" && current.key === key ? current : { kind: "loading", key }));
+  // Details already on screen stay too: the list is read again on its own after Guard
+  // recovers, and unmounting the page then would drop changes that are not saved yet.
+  const showLoading = () => setState((current) => (
+    (current.kind === "error" && current.key === key) || (current.kind === "ready" && current.page === page)
+      ? current
+      : { kind: "loading", key }
+  ));
   const { again } = usePageRead(read, showLoading, (answer) => {
     if ("value" in answer) {
-      setState({ kind: "ready", key, extension: answer.value });
+      setState({ kind: "ready", key, page, extension: answer.value });
       return;
     }
     const { error } = answer;
     const stale = error instanceof ExtensionControlApiError && error.code === CATALOG_SNAPSHOT_EXPIRED;
-    setState({ kind: "error", key, stale, message: error instanceof Error ? error.message : "Extension details are unavailable" });
+    const message = error instanceof Error ? error.message : "Extension details are unavailable";
+    setState((current) => (current.kind === "ready" && current.page === page ? current : { kind: "error", key, stale, message }));
   });
   const { onRefresh } = detailProps;
   const stale = state.kind === "error" && state.stale;
@@ -46,7 +54,8 @@ export function CatalogExtensionDetail(props: Omit<ComponentProps<typeof Protect
     await again();
   }, [again, onRefresh, stale]);
 
-  if (state.key !== key || state.kind === "loading") return <ExtensionsLoadingState label="Loading extension" />;
+  const current = state.kind === "ready" ? state.page === page : state.key === key;
+  if (!current || state.kind === "loading") return <ExtensionsLoadingState label="Loading extension" />;
   if (state.kind === "error") {
     return <ExtensionsLoadError title="Extension details unavailable" detail={state.message} onRetry={retry} />;
   }

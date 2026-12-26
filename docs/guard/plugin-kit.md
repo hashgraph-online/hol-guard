@@ -10,7 +10,7 @@ The Kit runs inside the HOL Guard native runtime. It reads only the folder you n
 | :--- | :--- | :--- |
 | `hol-guard plugin check [path] [--strict]` | Detects the plugin, lists its skills, MCP servers, commands and agents, and reports problems. `--strict` fails on warnings too. | 0 passed, 1 failed, 2 could not run |
 | `hol-guard plugin package [path] [--out DIR] [--runtimes a,b] [--force] [--strict]` | Runs `check`, then writes one folder per runtime. Writes nothing when the check fails. Refuses a non-empty output folder unless `--force`, which first removes the files the previous package recorded in its `hol.provenance.json` and leaves every other file alone. The output folder may not be the repository root or overlap a folder the Kit reads, and a path through a symlink is refused. A runtime named in `--runtimes` that cannot load the plugin is an error; runtimes listed in `hol.json` are packaged where supported. | 0 packaged, 1 check failed, 2 could not run |
-| `hol-guard plugin check [path] --spec agent-plugins-1.0` | Checks the folder against the Agent Plugins 1.0.0 spec instead of runtime loaders. Each finding names the spec section and whether a client would reject the whole plugin or only one component. | 0 conforms, 1 does not, 2 could not run |
+| `hol-guard plugin check [path] --spec agent-plugins-1.1` | Checks static Agent Plugins 1.1.0 package configuration. Use `agent-plugins-1.0` for a 1.0.0 package. Findings identify the spec section and which part of the package a client would reject or skip. | 0 passes checks, 1 fails checks, 2 could not run |
 | `hol-guard plugin convert [path] --to RUNTIME [--out DIR] [--force]` | Writes one runtime's package, such as `agent-plugins`, `codex` or `gemini-cli`. An `agent-plugins` package is checked against the spec after it is written. | 0 converted, 1 check failed, 2 could not run |
 | `hol-guard plugin links [path]` | Prints the install command for each runtime the repository already supports, and what is left to list it everywhere. | 0, or 2 could not run |
 | `hol-guard plugin card [path] [--slug OWNER/NAME]` | Prints a draft plugin card as JSON: what the manifests declare the plugin can do, the programs it starts, the hosts it connects to and the environment variables it reads by name. | 0, or 2 could not run |
@@ -79,9 +79,13 @@ exclude_paths = ["distributions/*"]
 
 `out` is relative to the repository and cannot leave it. The Kit skips `dist/` and any folder holding `hol.provenance.json`, so a package is never read back as source.
 
-## Agent Plugins 1.0
+## Agent Plugins
 
 `hol-guard plugin convert --to agent-plugins` writes `plugin.json` and `mcp.json` in the Agent Plugins 1.0.0 layout. Each server gets its `type`, and runtime root placeholders such as `${CLAUDE_PLUGIN_ROOT}` become `${PLUGIN_ROOT}`. Environment variables, headers and servers that the spec cannot express portably are left out, and the output says which. `hol-guard plugin check --spec agent-plugins-1.0` then confirms the result, or checks a package you wrote by hand.
+
+Use `hol-guard plugin check --spec agent-plugins-1.1` for a package that declares 1.1.0. The check validates manifest metadata, MCP configuration and portable hook declarations locally. It checks bundled executable paths and reports how many handlers each event declares after validation. Installation, subprocess behavior and MCP connections require separate verification.
+
+Scanner reports list the declared hook events, the types of input those events can receive, and whether their commands use a bundled executable or the host's executable search. Release comparisons can report changes to those declarations. Reports omit command names and argument values and keep the handler behavior review open.
 
 ## List the plugin
 

@@ -1,0 +1,121 @@
+"""The Windows native test selections.
+
+This list lives apart from `windows_native_tests.py` because that file names the
+compiler state pull requests build from. Choosing another test to run changes no
+compiler setting, so it must not throw that state away.
+"""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+
+class Target(NamedTuple):
+    """One test executable, and the arguments of each time it runs."""
+
+    name: str
+    build: tuple[str, ...]
+    runs: tuple[tuple[str, ...], ...]
+
+
+SUITES: dict[str, tuple[Target, ...]] = {
+    "runtime": (
+        Target(
+            "hol-guard-runtime",
+            ("-p", "hol-guard-runtime", "--lib"),
+            (
+                # Hook-workspace ownership boundaries.
+                ("directory_trust::hook_workspace_windows_tests", "--nocapture"),
+                # Encrypted secret initialization and reads.
+                (
+                    "--exact",
+                    "encrypted_secret_store::tests::parallel_secret_initialization_uses_the_same_key",
+                    "encrypted_secret_store::tests::legacy_keystream_fallback",
+                    "encrypted_secret_store::entries::windows_tests::"
+                    "windows_authenticated_vault_read_does_not_create_or_repair_state",
+                ),
+                (
+                    "--exact",
+                    "agent_network_local::journal::tests::inherited_journal_is_protected_without_replacing_ciphertext",
+                    "agent_network_local::journal::tests::journal_repair_refuses_multiple_links",
+                ),
+                # Workspace publication readiness.
+                ("windows_workspace_readiness", "--nocapture"),
+                (
+                    "--exact",
+                    "policy_snapshot_publish::tests::changed_posture_retires_the_sidecar_generation_before_push",
+                ),
+                # Hook posture sidecar upgrade.
+                (
+                    "--exact",
+                    "hook_watch_posture::tests::commits_postures_only_for_the_persisted_ack",
+                    "hook_watch_posture::tests::reads_the_signed_postures_from_an_inherited_windows_sidecar",
+                    "hook_watch_posture::tests::vault::binds_the_acked_snapshot_to_the_current_vault_key",
+                    "hook_watch_posture::tests::resident_confirmation::"
+                    "refuses_to_persist_postures_after_resident_replacement",
+                ),
+                # Hook removal progress recovery.
+                (
+                    "--exact",
+                    "hook_removal_sweep::progress::receipt::tests::"
+                    "occupied_backup_root_skips_and_acknowledged_finish_retires_only_receipt_data",
+                ),
+                # Browser protocol relay.
+                (
+                    "browser_relay",
+                    "mcp_relay_started_browser",
+                    "mcp_relay_browser",
+                    "secret_store_platform",
+                    "browser_secret",
+                ),
+                # Workspace box: one copy for the whole list, one copy-back, undo.
+                ("windows_box", "--nocapture"),
+                # A per-user Python started from a private copy.
+                ("windows_readonly::python", "--nocapture"),
+                # A hook program that is missing, damaged or stopped still stops the call.
+                ("claude_hook_fail_closed", "--nocapture"),
+            ),
+        ),
+    ),
+    "command": (
+        Target(
+            "guard-command-integration",
+            ("-p", "guard-command", "--test", "integration"),
+            (
+                # Compound command routing.
+                ("pretool_windows_compound_shapes", "--nocapture"),
+                # Heredoc workspace spelling.
+                ("pretool_python_heredoc_workspace_path", "--nocapture"),
+                # Browser launch rows and the shipped command source fixtures.
+                ("browser_launch_gate_rows", "portable_command_source_fixtures"),
+                # Review kept where the container cannot start.
+                ("pretool_windows_container_probe", "--nocapture"),
+                # A complete per-user Python is contained; a look-alike keeps its review.
+                ("pretool_windows_user_python_base", "--nocapture"),
+                # An unproven list enters the box whole, or keeps its review.
+                ("pretool_windows_contained_entry", "--nocapture"),
+                # Absolute paths the box layer cannot move.
+                ("box_layer_paths", "--nocapture"),
+            ),
+        ),
+        # Restricted test launch budget and pipe merge, private desktop probe, and
+        # first use of a new private directory by several callers at once.
+        Target(
+            "guard-runtime-windows-process",
+            ("-p", "guard-runtime-windows-process", "--lib"),
+            (
+                ("restricted_output_launch", "--nocapture"),
+                ("private_desktop", "--nocapture"),
+                ("created_directory",),
+            ),
+        ),
+        # Box layer: undo record, copy-back and restore; a run's time limit.
+        Target("guard-undo-journal", ("-p", "guard-undo-journal", "--lib"), (("write_ahead", "--nocapture"),)),
+        Target(
+            "guard-contained-process",
+            ("-p", "guard-contained-process", "--lib"),
+            (("box_layer", "withheld_left", "time_limit", "--nocapture"),),
+        ),
+        Target("guard-browser-relay", ("-p", "guard-browser-relay", "--lib"), ((),)),
+    ),
+}

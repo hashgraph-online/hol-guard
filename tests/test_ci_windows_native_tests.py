@@ -157,6 +157,7 @@ def test_only_trusted_main_runs_save_executables_and_they_are_optimized() -> Non
         "env.CARGO_PROFILE_RELEASE_LTO",
         "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS",
         "'scripts/ci/windows_native_tests.py'",
+        "'scripts/ci/windows_native_test_suites.py'",
         "'scripts/ci/rust_test_archive_inputs.py'",
         "'scripts/ci/native_cache_environment.py'",
         f"'.github/actions/{ACTION}/action.yml'",
