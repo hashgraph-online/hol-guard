@@ -131,9 +131,9 @@ def ordered_activity(db: Path, expected: tuple[RequestHandle, ...]) -> tuple[Act
                 for name, query in _RELATED_READS
             )
             requests = [dict(entry) for entry in related[0][1] if dict(entry).get("kind") == "request"]
-            require(len(requests) == 1, "request_order_or_identity")
+            require(len(requests) == 1, f"request_order_or_identity found={found}")
             request = requests[0]
-            require(request.get("harness") == row["harness"], "request_order_or_identity")
+            require(request.get("harness") == row["harness"], f"request_order_or_identity found={found}")
             receipt_id = row["receipt_id"]
             if receipt_id is not None:
                 related += tuple(
@@ -158,7 +158,7 @@ def ordered_activity(db: Path, expected: tuple[RequestHandle, ...]) -> tuple[Act
         all(row[2:6] == ("claude-code", "post_success", "confirmed_success", "post_hook") for row in rows),
         f"unconfirmed_or_wrong_activity found={found}",
     )
-    require(tuple((row.key_id, row.digest) for row in rows) == expected, "request_order_or_identity")
+    require(tuple((row.key_id, row.digest) for row in rows) == expected, f"request_order_or_identity found={found}")
     times = [datetime.fromisoformat(row.occurred_at.replace("Z", "+00:00")) for row in rows]
     require(all(value.utcoffset() == timezone.utc.utcoffset(None) for value in times), "non_utc_timestamp")
     require(all(left < right for left, right in pairwise(times)), "timestamp_order")

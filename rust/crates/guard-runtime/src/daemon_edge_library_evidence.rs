@@ -36,8 +36,13 @@ struct Progress {
 }
 
 impl Progress {
-    fn admit(&self) {
-        self.counts.lock().unwrap_or_else(PoisonError::into_inner).0 += 1;
+    /// Publishes and counts one submission in a single step, so no wait can
+    /// see it finished but not admitted.
+    fn admit(&self, publish: impl FnOnce() -> bool) -> bool {
+        let mut counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
+        let published = publish();
+        counts.0 += u64::from(published);
+        published
     }
 
     fn finish(&self) {
@@ -161,8 +166,10 @@ impl Dispatch {
                 origin: origin.clone(),
                 fallback_timeout,
             };
-            if self.queue.try_send(submission).is_ok() {
-                self.progress.admit();
+            if self
+                .progress
+                .admit(|| self.queue.try_send(submission).is_ok())
+            {
                 return Ok(());
             }
         }
@@ -196,6 +203,35 @@ pub(super) fn refusal_line(id: u64) -> Vec<u8> {
     format!(
         "{{\"id\":{id},\"error\":{{\"kind\":\"library_worker\",\"type\":\"LibraryWorkerError\",\"message\":\"evidence_not_admitted\"}}}}\n"
     ).into_bytes()
+}
+
+fn effect(call: &[u8]) -> Option<serde_json::Value> {
+    let body = call.strip_prefix(CALL_PREFIX)?.strip_suffix(b"}\n")?;
+    crate::strict_json_value(body).ok()
+}
+
+// Keep the original effect format for each part. If no owner is reachable,
+// the library can take that part alone without resending the other one.
+fn split_post_tool(call: &[u8]) -> Option<[Vec<u8>; 2]> {
+    let mut effect = effect(call)?;
+    if effect["method"] != "submit_post_tool_edge_evidence" {
+        return None;
+    }
+    let fields = effect.get_mut("fields")?.as_object_mut()?;
+    if !fields.get("payload")?.is_object() || !fields.get("receipt")?.is_object() {
+        return None;
+    }
+    let harness = fields.get("harness")?.as_str()?;
+    let receipt = super::call_body(
+        "hook.dispatch_evidence",
+        &serde_json::json!({
+            "method": "submit_post_tool_edge_evidence",
+            "fields": {"harness": harness, "receipt": fields.get("receipt")?, "payload": null},
+        }),
+    )?;
+    fields.insert("receipt".to_owned(), serde_json::Value::Null);
+    let activity = super::call_body("hook.dispatch_evidence", &effect)?;
+    Some([receipt, activity])
 }
 
 // Both parts stay in the original queue slot. Never put a split item back
