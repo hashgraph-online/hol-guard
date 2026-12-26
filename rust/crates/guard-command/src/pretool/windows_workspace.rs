@@ -921,6 +921,7 @@ fn rooted(
     // the first step inside it.
     let mut groups: Vec<(Option<Directories>, usize)> = Vec::new();
     let mut runs = 0usize;
+    let mut only_echoes = true;
     for item in items {
         let (link, tokens) = match *item {
             Item::Open { subshell } => {
@@ -956,13 +957,10 @@ fn rooted(
         } else if first == "cd" {
             // The plan starts at its root, the shell in the session's folder:
             // the first `cd` leaves that one, and `cd -` goes back to it. A step
-            // before it ran in the session's folder, not where it was planned.
-            if previous.is_none()
-                && root != session
-                && !steps
-                    .iter()
-                    .all(|step: &Step| matches!(step.action, Action::Print { .. }))
-            {
+            // before it ran in the session's folder, not where it was planned,
+            // and only what `echo` prints is the same in both. A filter or a
+            // `find` that matched nothing is planned as a print too.
+            if previous.is_none() && root != session && !only_echoes {
                 return None;
             }
             let left = match &previous {
@@ -1049,6 +1047,7 @@ fn rooted(
         if globbed && !globs::patterns_match_nothing(tokens, &action, &steps, &current) {
             return None;
         }
+        only_echoes &= first == "echo";
         steps.push(Step { link, action });
         scope_ends.push(None);
     }

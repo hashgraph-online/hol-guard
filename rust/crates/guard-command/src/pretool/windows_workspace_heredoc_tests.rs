@@ -288,12 +288,8 @@ fn a_relative_first_cd_is_read_from_the_session_folder() {
         // Only the folder the plan starts in holds this one.
         format!("cd inner/.. && head -1 '{other}/README.md' && {CHECK}"),
     ] {
-        if let Some(plan) = read(&command) {
-            let (_, _, folder) = program(&plan);
-            assert!(
-                spelled(&plan.root.join(folder)).starts_with(&spelled(&f.app)),
-                "{command}: planned below another project"
-            );
-        }
+        assert!(read(&command).is_none(), "{command}");
     }
+    let own = read(&format!("cd inner && ls && {CHECK}")).expect("a folder of the session's own");
+    assert_eq!(program(&own).2, "inner");
 }

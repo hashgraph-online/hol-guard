@@ -60,6 +60,14 @@ fn a_cd_in_another_projects_list_is_read_from_the_session_folder() {
         &format!("cd '{other}' && cd tools && cd - && {jest}")
     )
     .is_some());
+    // Nothing to remove there, so the walk is planned as a print.
+    let walk = "find . -type d -name __pycache__ -exec rm -rf {} +";
+    let empty = chain(&fixture, &format!("cd '{other}' && {walk}; {jest}"))
+        .expect("a walk that finds none is read beside a run");
+    assert!(empty
+        .steps
+        .iter()
+        .any(|step| matches!(step.action, Action::Print { .. })));
     let printed = format!("echo start; cd '{other}' && {jest}");
     assert!(chain(&fixture, &printed).is_some());
     for command in [
@@ -67,6 +75,7 @@ fn a_cd_in_another_projects_list_is_read_from_the_session_folder() {
         // the other project would start it there instead.
         format!("{jest}; cd '{other}' && {jest}"),
         format!("ls; cd '{other}' && {jest}"),
+        format!("{walk}; cd '{other}' && {jest}"),
         format!("cd '{other}' && cd - && {jest}"),
         format!("cd '{other}' && {jest}; cd -"),
         format!("cd tools && cd '{other}' && {jest}"),
