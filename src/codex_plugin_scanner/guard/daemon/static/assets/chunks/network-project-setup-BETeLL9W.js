@@ -254,6 +254,8 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   const request = reactExports.useRef(null);
   const requestedFolder = reactExports.useRef(void 0);
   const restoreFocus = reactExports.useRef(false);
+  const reviewButton = reactExports.useRef(null);
+  const reviewedFolder = reactExports.useRef(void 0);
   const [gate, setGate] = reactExports.useState(null);
   const [step, setStep] = reactExports.useState("idle");
   const [revokedId, setRevokedId] = reactExports.useState("");
@@ -282,6 +284,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   }
   async function start(folder) {
     requestedFolder.current = folder;
+    reviewedFolder.current = folder;
     setExtraSlot(false);
     setStep("checking");
     setHelp("");
@@ -529,7 +532,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   if (step === "checking") setupLabel = "Checking project access…";
   else if (existing) setupLabel = "Resume setup for " + name;
   else if (sending) setupLabel = "Choose a folder for sending";
-  else if ((previousFolder || suggestedFolder || shortcut) && !help) setupLabel = "Choose a different folder";
+  else if ((previousFolder || suggestedFolder || shortcut) && !help) setupLabel = "Choose a different folder for " + name;
   if (step === "unknown") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t confirm project access. Check the project list before trying again." }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: refreshing, onClick: () => void save(), children: "Refresh projects" }),
@@ -652,7 +655,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         "? Choose permissions again before connecting."
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-medium", children: /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: shortcut }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { disabled: refreshing || step !== "idle", onClick: () => void start(shortcut), children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { ref: reviewButton, disabled: refreshing || step !== "idle", onClick: () => void start(shortcut), children: [
         "Review access for ",
         name
       ] }),
@@ -670,7 +673,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         "."
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-medium", children: /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: previousFolder }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { autoFocus: true, disabled: refreshing || step !== "idle", onClick: () => void start(previousFolder), children: "Review new permissions" })
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { ref: reviewButton, autoFocus: true, disabled: refreshing || step !== "idle", onClick: () => void start(previousFolder), children: "Review new permissions" })
     ] }) : suggestedFolder && !help && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-2 space-y-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
         "Use the same folder as your other app? You choose permissions separately for ",
@@ -678,7 +681,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         "."
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-medium", children: /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: suggestedFolder }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { autoFocus: additional, disabled: refreshing || step !== "idle", onClick: () => void start(suggestedFolder), children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { ref: reviewButton, autoFocus: additional, disabled: refreshing || step !== "idle", onClick: () => void start(suggestedFolder), children: [
         "Review this folder for ",
         name
       ] })
@@ -690,10 +693,10 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         disabled: refreshing || step !== "idle",
         onClick: () => void start(),
         ref: (node) => {
-          if (node && restoreFocus.current) {
-            restoreFocus.current = false;
-            node.focus();
-          }
+          if (!node || !restoreFocus.current || refreshing || step !== "idle") return;
+          restoreFocus.current = false;
+          const sameFolder = reviewedFolder.current === (previousFolder || suggestedFolder || shortcut);
+          (sameFolder && reviewButton.current ? reviewButton.current : node).focus();
         },
         children: setupLabel
       }

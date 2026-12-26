@@ -131,6 +131,8 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   const request = useRef<AbortController | null>(null);
   const requestedFolder = useRef<string | undefined>(undefined);
   const restoreFocus = useRef(false);
+  const reviewButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const reviewedFolder = useRef<string | undefined>(undefined);
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [step, setStep] = useState<"idle" | "checking" | "pick" | "review" | "proof" | "approving" | "saving" | "unknown" | "revoked">("idle");
   const [revokedId, setRevokedId] = useState("");
@@ -160,6 +162,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
 
   async function start(folder?: string) {
     requestedFolder.current = folder;
+    reviewedFolder.current = folder;
     setExtraSlot(false);
     setStep("checking");
     setHelp("");
@@ -386,7 +389,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   if (step === "checking") setupLabel = "Checking project access…";
   else if (existing) setupLabel = "Resume setup for " + name;
   else if (sending) setupLabel = "Choose a folder for sending";
-  else if ((previousFolder || suggestedFolder || shortcut) && !help) setupLabel = "Choose a different folder";
+  else if ((previousFolder || suggestedFolder || shortcut) && !help) setupLabel = "Choose a different folder for " + name;
   if (step === "unknown") return <div>
     <p role="alert">Couldn’t confirm project access. Check the project list before trying again.</p>
     <ActionButton disabled={refreshing} onClick={() => void save()}>Refresh projects</ActionButton>
@@ -445,7 +448,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     {shortcut && !help && <div className="my-2 space-y-2">
       <p>Reopen a recent project for {name}? Choose permissions again before connecting.</p>
       <p className="break-all font-medium"><bdi>{shortcut}</bdi></p>
-      <ActionButton disabled={refreshing || step !== "idle"} onClick={() => void start(shortcut)}>Review access for {name}</ActionButton>
+      <ActionButton ref={reviewButton} disabled={refreshing || step !== "idle"} onClick={() => void start(shortcut)}>Review access for {name}</ActionButton>
       <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setRecent(forgetProject(shortcut))}>Remove from recent projects</ActionButton>
     </div>}
     {existing && !help && <p>Project notes are off. You may need to approve this folder again after restarting them.</p>}
@@ -453,16 +456,21 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     {previousFolder && !help ? <div className="my-2 space-y-2">
       <p role="status">Access ended. Choose new permissions to reconnect {name}.</p>
       <p className="break-all font-medium"><bdi>{previousFolder}</bdi></p>
-      <ActionButton autoFocus disabled={refreshing || step !== "idle"} onClick={() => void start(previousFolder)}>Review new permissions</ActionButton>
+      <ActionButton ref={reviewButton} autoFocus disabled={refreshing || step !== "idle"} onClick={() => void start(previousFolder)}>Review new permissions</ActionButton>
     </div> : suggestedFolder && !help && <div className="my-2 space-y-2">
       <p>Use the same folder as your other app? You choose permissions separately for {name}.</p>
       <p className="break-all font-medium"><bdi>{suggestedFolder}</bdi></p>
-      <ActionButton autoFocus={additional} disabled={refreshing || step !== "idle"} onClick={() => void start(suggestedFolder)}>
+      <ActionButton ref={reviewButton} autoFocus={additional} disabled={refreshing || step !== "idle"} onClick={() => void start(suggestedFolder)}>
         Review this folder for {name}
       </ActionButton>
     </div>}
     <ActionButton variant="outline" disabled={refreshing || step !== "idle"} onClick={() => void start()}
-      ref={node => { if (node && restoreFocus.current) { restoreFocus.current = false; node.focus(); } }}>
+      ref={node => {
+        if (!node || !restoreFocus.current || refreshing || step !== "idle") return;
+        restoreFocus.current = false;
+        const sameFolder = reviewedFolder.current === (previousFolder || suggestedFolder || shortcut);
+        (sameFolder && reviewButton.current ? reviewButton.current : node).focus();
+      }}>
       {setupLabel}
     </ActionButton>
     {additional && <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setExpanded(false)}>Cancel</ActionButton>}
