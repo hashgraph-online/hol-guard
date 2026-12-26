@@ -242,6 +242,12 @@ _ALWAYS_TOOLS = {"read", "glob", "grep", "eval", "task", "wait", "todo", "todo_w
 _ALWAYS_REVIEW_TOOLS = {"harness_browser", "harness_browser_action", "open_url", "visit_url"}
 
 
+def _stopped_git_read(case: GateCase) -> bool:
+    """Whether this case is a Git command that must not simply run."""
+    command = str(case.tool_input.get("command", ""))
+    return case.expect in {"not_allow", "review", "block"} and "git" in command.split()
+
+
 def _always_expected(case: GateCase) -> bool:
     return case.tool in _ALWAYS_TOOLS or (case.fix_area == "git" and case.expect == "allow")
 
@@ -446,7 +452,12 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
         directory = TemporaryDirectory(prefix="hol-guard-hook-payload-") if case.encrypted_result else nullcontext()
         with directory as root:
             wire_payload = encrypted_result(payload, root) if root is not None else payload
-            result = review_with_unavailable_retry(case.case_id, review_attempt, on_retry=approvals.mark_retry)
+            result = review_with_unavailable_retry(
+                case.case_id,
+                review_attempt,
+                on_retry=approvals.mark_retry,
+                must_stop=_stopped_git_read(case),
+            )
     assert not attempts, f"{case.case_id}: hook review used the network: {attempts}"
     if "reason_code" not in result and receipt is not None and isinstance(receipt.get("reason_code"), str):
         result = {**result, "reason_code": receipt["reason_code"]}

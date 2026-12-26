@@ -13,8 +13,10 @@ from tests.native_gate_retry import (
     EXTENSION_TIMEOUT_REASON,
     GIT_CONTEXT_REASONS,
     HINTED_DAEMON_BUDGET_SECONDS,
+    PLAIN_ALLOW_REASON,
     PROBE_DAEMON_REVIEWED_REASONS,
     REVIEW_DEADLINE_REASON,
+    SPENT_HOOK_BUDGET_SECONDS,
     UNAVAILABLE_REASON,
     NativeUnavailableRetryWarning,
     RetryApprovals,
@@ -117,6 +119,46 @@ def test_a_git_context_hold_on_both_attempts_is_the_answer(reason: str) -> None:
     with pytest.warns(NativeUnavailableRetryWarning, match="re-running once"):
         assert review_with_unavailable_retry("case", review) == held
     assert len(calls) == 2
+
+
+_PLAIN_ALLOW = {"policy_action": "warn", "reason_code": PLAIN_ALLOW_REASON}
+_GIT_HOLD = {"decision": "deny", "reason_code": "native_git_execution_context_review"}
+
+
+def _late(review, seconds: float = SPENT_HOOK_BUDGET_SECONDS):
+    def slow(deadline: float | None) -> dict[str, object]:
+        time.sleep(seconds)
+        return review(deadline)
+
+    return slow
+
+
+@pytest.mark.parametrize("second", [_GIT_HOLD, _PLAIN_ALLOW])
+def test_a_late_allow_of_a_command_that_must_stop_is_asked_again(second: dict[str, object]) -> None:
+    # The second answer is judged as it is, so a command Guard really allows still fails its case.
+    deadlines: list[float | None] = []
+    review, calls = _scripted(_PLAIN_ALLOW, second, deadlines=deadlines)
+    marked: list[int] = []
+    with pytest.warns(NativeUnavailableRetryWarning, match="must be stopped was allowed"):
+        answer = review_with_unavailable_retry(
+            "case@codex", _late(review), on_retry=lambda: marked.append(1), must_stop=True
+        )
+    assert answer == second
+    assert (len(calls), marked) == (2, [1])
+    assert deadlines[0] is None and deadlines[1] is not None
+
+
+def test_a_prompt_allow_of_a_command_that_must_stop_is_the_answer() -> None:
+    review, calls = _scripted(_PLAIN_ALLOW, _GIT_HOLD)
+    assert review_with_unavailable_retry("case@codex", review, must_stop=True) == _PLAIN_ALLOW
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(("first", "must_stop"), [(_PLAIN_ALLOW, False), (_ALLOW, True)])
+def test_no_other_late_allow_is_asked_again(first: dict[str, object], must_stop: bool) -> None:
+    review, calls = _scripted(first, _GIT_HOLD)
+    assert review_with_unavailable_retry("case@codex", _late(review), must_stop=must_stop) == first
+    assert len(calls) == 1
 
 
 def test_unavailable_then_answered_uses_the_second_result() -> None:
