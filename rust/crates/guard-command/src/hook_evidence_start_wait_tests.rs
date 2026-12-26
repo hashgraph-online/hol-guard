@@ -19,10 +19,12 @@ fn submit_post(writer: &RuntimeHookEvidenceWriter) {
     ));
 }
 
-fn wait_for_a_lookup(store: &StubStore) {
+/// Returns once the finish is waiting: a second look means the first one came
+/// back empty.
+fn wait_until_waiting(store: &StubStore) {
     let deadline = Instant::now() + Duration::from_secs(5);
-    while store.calls().is_empty() {
-        assert!(Instant::now() < deadline, "the writer never looked");
+    while store.calls().len() < 2 {
+        assert!(Instant::now() < deadline, "the writer never looked again");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -38,7 +40,7 @@ fn recorded(calls: &[StoreCall]) -> usize {
 fn a_start_stored_after_its_finish_still_pairs() {
     let (store, writer) = fixture(false);
     submit_post(&writer);
-    wait_for_a_lookup(&store);
+    wait_until_waiting(&store);
     store.set_previous(stored_row("allowed_unconfirmed"));
 
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -63,7 +65,7 @@ fn a_start_stored_after_its_finish_still_pairs() {
 fn a_stop_decides_an_unpaired_finish_without_sitting_the_wait_out() {
     let (store, writer) = fixture(false);
     submit_post(&writer);
-    wait_for_a_lookup(&store);
+    wait_until_waiting(&store);
 
     let begun = Instant::now();
     assert!(writer.stop(5.0), "writer drained");
@@ -77,7 +79,7 @@ fn a_stop_decides_an_unpaired_finish_without_sitting_the_wait_out() {
 fn records_behind_a_waiting_finish_keep_moving() {
     let (store, writer) = fixture(false);
     submit_post(&writer);
-    wait_for_a_lookup(&store);
+    wait_until_waiting(&store);
     assert!(writer.submit_native_decision_receipt(&receipt("decision-1")));
 
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -93,7 +95,7 @@ fn records_behind_a_waiting_finish_keep_moving() {
 fn a_stop_keeps_the_pause_after_a_failed_look() {
     let (store, writer) = fixture(false);
     submit_post(&writer);
-    wait_for_a_lookup(&store);
+    wait_until_waiting(&store);
 
     // Three failures pause for 50, 100 and 200 ms. Without those pauses a
     // store that is briefly unreadable would use up every attempt at once.

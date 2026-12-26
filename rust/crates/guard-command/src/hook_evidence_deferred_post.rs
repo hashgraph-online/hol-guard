@@ -51,7 +51,7 @@ impl StartWaits {
             last_look: false,
         });
         wait.tries = wait.tries.saturating_add(1);
-        wait.look_at = now + pause(wait.tries);
+        wait.look_at = (now + pause(wait.tries)).min(wait.until);
         wait.last_look = stopping;
     }
 
@@ -195,6 +195,14 @@ mod tests {
         assert_eq!(waits.look_at("post", true), None, "a stop looks at once");
         assert!(waits.may_wait("post", now + START_WAIT / 2));
         assert!(!waits.may_wait("post", now + START_WAIT));
+
+        let late = now + START_WAIT - Duration::from_millis(1);
+        waits.defer("post".to_owned(), late, false, pause);
+        assert_eq!(
+            waits.look_at("post", false),
+            Some(now + START_WAIT),
+            "a pause never outlasts the wait"
+        );
 
         waits.defer("post".to_owned(), now, true, pause);
         assert!(!waits.may_wait("post", now), "a stop allows one more look");
