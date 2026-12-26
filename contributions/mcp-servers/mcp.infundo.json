@@ -29,7 +29,7 @@
   "tools": [
     {
       "name": "search_tool",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "execute_tool",
@@ -50,7 +50,7 @@
     "https://github.com/hawfinchtechnologies/mcp-infundo/blob/main/docs/THREAT_MODEL.md"
   ],
   "saferAlternatives": [
-    "Call search_tool first instead of exposing full downstream tool lists; keep execute_tool and refresh_tools on Review because they dispatch to or restart downstream MCP child processes.",
+    "Keep search_tool, execute_tool, and refresh_tools on Review: search_tool returns downstream tool descriptions and schemas that can expose private metadata, and execute_tool/refresh_tools dispatch to or restart downstream MCP child processes.",
     "Configure MCP_ALLOWED_COMMANDS with canonical paths, keep MCP_MAX_RISK_LEVEL at readonly unless writes are needed, and pin schema hashes with MCP_REQUIRE_SCHEMA_HASH=1."
   ]
 }

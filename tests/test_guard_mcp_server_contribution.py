@@ -1338,7 +1338,7 @@ def test_dockside_device_local_grant_takes_precedence(tmp_path: Path) -> None:
 
 
 def test_infundo_contribution_is_external_opt_in_and_gates_execution() -> None:
-    """Keep mcp-infundo external and opt-in, with search_tool inherited and execute/refresh on review."""
+    """Keep mcp-infundo external and opt-in, with search_tool, execute_tool, and refresh_tools on review."""
     manifest = _FILESYSTEM.with_name("mcp.infundo.json")
     payload = json.loads(manifest.read_text(encoding="utf-8"))
     validate_mcp_contribution(payload, filename=manifest.name)
@@ -1353,19 +1353,19 @@ def test_infundo_contribution_is_external_opt_in_and_gates_execution() -> None:
     assert len(declared) == len(payload["tools"])
     assert "allow" not in declared.values()
     assert declared == {
-        "search_tool": "inherit",
+        "search_tool": "review",
         "execute_tool": "review",
         "refresh_tools": "review",
         "other": "review",
     }
-    assert mcp_tool_state(payload, "search_tool") == "inherit"
+    assert mcp_tool_state(payload, "search_tool") == "review"
     assert mcp_tool_state(payload, "execute_tool") == "review"
     assert mcp_tool_state(payload, "refresh_tools") == "review"
     assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
 
 
 def test_infundo_defaults_are_inert_until_local_enablement() -> None:
-    """Review execute_tool and refresh_tools only after a local admin enables command.mcp-infundo."""
+    """Review search_tool, execute_tool, and refresh_tools only after a local admin enables command.mcp-infundo."""
     catalog_id = "command.mcp-infundo"
     disabled = _AuthorityStore()
     cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
@@ -1390,12 +1390,8 @@ def test_infundo_defaults_are_inert_until_local_enablement() -> None:
         assert apply_contributed_mcp_decision(cloud_only, artifact, "allow") is None
         assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
         decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
-        if name == "search_tool":
-            assert decision is None
-            assert apply_contributed_mcp_decision(enabled, artifact, "review") is None
-        else:
-            assert decision is not None
-            assert decision[:2] == ("review", "catalog-mcp-extension")
+        assert decision is not None
+        assert decision[:2] == ("review", "catalog-mcp-extension")
 
 
 def test_infundo_device_local_grant_takes_precedence(tmp_path: Path) -> None:
