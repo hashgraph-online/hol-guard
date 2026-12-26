@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.bowyer",
+  "version": "1.0.0",
+  "name": "Bowyer MCP",
+  "description": "Local stdio memory server shipped inside Bowyer (`bowyer mcp`), reviewed against Bowyer 0.2.3. Read tools (recall, read_session, and legacy search_sessions/search_notes) search notes and past AI coding sessions stored in Bowyer's local library.db and inherit Guard policy. Note writes and deletes (save_note, legacy delete_note) and unknown tools require review. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.pablosensei",
+    "displayName": "PabloSensei",
+    "url": "https://github.com/PabloSensei"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCube",
+    "background": "#C2410C"
+  },
+  "homepage": "https://github.com/PabloSensei/bowyer",
+  "license": "GPL-3.0-or-later",
+  "launch": {
+    "kind": "direct-command",
+    "command": "bowyer"
+  },
+  "riskClasses": [
+    "local-data-access",
+    "local-sqlite-write"
+  ],
+  "tools": [
+    { "name": "recall", "state": "inherit" },
+    { "name": "read_session", "state": "inherit" },
+    { "name": "save_note", "state": "review" },
+    { "name": "search_sessions", "state": "inherit" },
+    { "name": "search_notes", "state": "inherit" },
+    { "name": "delete_note", "state": "review" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://github.com/PabloSensei/bowyer",
+    "https://github.com/PabloSensei/bowyer/blob/main/crates/core/mcp/src/lib.rs"
+  ],
+  "saferAlternatives": [
+    "By default recall and read_session stay scoped to the current working folder; passing all_projects: true lets the agent read other projects' sessions and notes indexed in library.db.",
+    "read_session can fetch transcripts from SSH hosts configured in Bowyer if given a remote session key; ensure sensitive secrets stay out of past transcripts.",
+    "recall caches extracted session digests in Bowyer's local library.db, and memory can be disabled globally or per project from the Bowyer window with immediate effect.",
+    "Keep save_note and legacy delete_note on Review so project notes in library.db cannot be modified or removed without approval."
+  ]
+}
