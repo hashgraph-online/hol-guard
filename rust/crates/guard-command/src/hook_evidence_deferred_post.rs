@@ -6,6 +6,7 @@
 //! the worker there owns queueing, batching and the journal, while this is one
 //! decision about how a post observation may touch a stored pre-hook row.
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -21,30 +22,57 @@ const START_WAIT: Duration = Duration::from_secs(10);
 
 /// One finished call waiting for its start. It stays journaled and queued
 /// meanwhile, so a stop or a crash loses nothing.
-pub(crate) struct StartWait {
+struct StartWait {
     until: Instant,
-    pub(crate) tries: u32,
-    last_pass: bool,
+    look_at: Instant,
+    tries: u32,
+    last_look: bool,
 }
 
-impl StartWait {
-    pub(crate) fn begin(now: Instant) -> Self {
-        Self {
+/// The finished calls waiting for their starts, by record id.
+#[derive(Default)]
+pub(crate) struct StartWaits(HashMap<String, StartWait>);
+
+impl StartWaits {
+    /// Puts the next look for `record_id`'s start off by `pause(looks so far)`.
+    /// A stop does not sit the wait out: it lets the records queued behind this
+    /// one go first, then the next look decides.
+    pub(crate) fn defer(
+        &mut self,
+        record_id: String,
+        now: Instant,
+        stopping: bool,
+        pause: impl Fn(u32) -> Duration,
+    ) {
+        let wait = self.0.entry(record_id).or_insert_with(|| StartWait {
             until: now + START_WAIT,
+            look_at: now,
             tries: 0,
-            last_pass: false,
-        }
+            last_look: false,
+        });
+        wait.tries = wait.tries.saturating_add(1);
+        wait.look_at = now + pause(wait.tries);
+        wait.last_look = stopping;
     }
 
-    /// Whether the next lookup is the last. A stop does not sit the wait out:
-    /// it lets the records queued behind this one go first, then decides.
-    pub(crate) fn is_over(&self, now: Instant) -> bool {
-        self.last_pass || now >= self.until
+    /// When the next look is due. A stop looks at once. This never covers a
+    /// failed write: its own pause is kept apart and always holds.
+    pub(crate) fn look_at(&self, record_id: &str, stopping: bool) -> Option<Instant> {
+        self.0
+            .get(record_id)
+            .filter(|_| !stopping)
+            .map(|wait| wait.look_at)
     }
 
-    pub(crate) fn defer(&mut self, stopping: bool) {
-        self.tries = self.tries.saturating_add(1);
-        self.last_pass = stopping;
+    /// Whether the call may still wait after the next look.
+    pub(crate) fn may_wait(&self, record_id: &str, now: Instant) -> bool {
+        self.0
+            .get(record_id)
+            .is_none_or(|wait| !wait.last_look && now < wait.until)
+    }
+
+    pub(crate) fn settle(&mut self, record_id: &str) {
+        self.0.remove(record_id);
     }
 }
 
@@ -154,12 +182,24 @@ mod tests {
     #[test]
     fn a_wait_for_a_start_is_bounded() {
         let now = Instant::now();
-        let mut wait = StartWait::begin(now);
-        wait.defer(false);
-        assert!(!wait.is_over(now + START_WAIT / 2));
-        assert!(wait.is_over(now + START_WAIT));
+        let pause = |tries| Duration::from_secs(u64::from(tries));
+        let mut waits = StartWaits::default();
+        assert!(waits.may_wait("post", now));
+        assert_eq!(waits.look_at("post", false), None);
 
-        wait.defer(true);
-        assert!(wait.is_over(now), "a stop allows one more look");
+        waits.defer("post".to_owned(), now, false, pause);
+        assert_eq!(
+            waits.look_at("post", false),
+            Some(now + Duration::from_secs(1))
+        );
+        assert_eq!(waits.look_at("post", true), None, "a stop looks at once");
+        assert!(waits.may_wait("post", now + START_WAIT / 2));
+        assert!(!waits.may_wait("post", now + START_WAIT));
+
+        waits.defer("post".to_owned(), now, true, pause);
+        assert!(!waits.may_wait("post", now), "a stop allows one more look");
+
+        waits.settle("post");
+        assert!(waits.may_wait("post", now));
     }
 }

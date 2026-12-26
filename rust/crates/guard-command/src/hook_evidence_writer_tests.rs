@@ -54,6 +54,8 @@ struct StubStoreState {
     pre_replay: bool,
     /// The row the lookup finds, if a pre-hook event already stored one.
     previous: Option<Map<String, Value>>,
+    /// How many of the next lookups fail.
+    failing_lookups: u32,
 }
 
 struct StubStore {
@@ -96,6 +98,7 @@ impl StubStore {
                 calls: Vec::new(),
                 pre_replay,
                 previous: None,
+                failing_lookups: 0,
             }),
             receipt_behaviour: ReceiptBehaviour::Accept,
         })
@@ -131,6 +134,7 @@ impl StubStore {
                 calls: Vec::new(),
                 pre_replay: false,
                 previous: None,
+                failing_lookups: 0,
             }),
             receipt_behaviour,
         })
@@ -258,7 +262,12 @@ impl EvidenceStoreApi for StubStore {
         correlation: &CorrelationHandle,
     ) -> Result<Option<Map<String, Value>>, io::Error> {
         self.push(StoreCall::ActivityLookup(correlation.digest.clone()));
-        Ok(self.state.lock().expect("state").previous.clone())
+        let mut state = self.state.lock().expect("state");
+        if state.failing_lookups > 0 {
+            state.failing_lookups -= 1;
+            return Err(io::Error::other("the store cannot be read"));
+        }
+        Ok(state.previous.clone())
     }
 
     fn transition_command_activity(&self, current: &Map<String, Value>) -> Result<bool, io::Error> {

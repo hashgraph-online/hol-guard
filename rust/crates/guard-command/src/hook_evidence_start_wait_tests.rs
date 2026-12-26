@@ -88,3 +88,20 @@ fn records_behind_a_waiting_finish_keep_moving() {
     assert_eq!(recorded(&store.calls()), 0, "the finish is still waiting");
     assert!(writer.stop(5.0), "writer drained");
 }
+
+#[test]
+fn a_stop_keeps_the_pause_after_a_failed_look() {
+    let (store, writer) = fixture(false);
+    submit_post(&writer);
+    wait_for_a_lookup(&store);
+
+    // Three failures pause for 50, 100 and 200 ms. Without those pauses a
+    // store that is briefly unreadable would use up every attempt at once.
+    let begun = Instant::now();
+    store.state.lock().expect("state").failing_lookups = 3;
+    assert!(writer.stop(5.0), "writer drained");
+    assert!(begun.elapsed() >= Duration::from_millis(350));
+
+    let calls = store.calls();
+    assert_eq!(recorded(&calls), 1, "{calls:?}");
+}

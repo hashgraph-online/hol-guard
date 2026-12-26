@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::hook_evidence_deferred_post::{persist_deferred_post_hook_command_activity, StartWait};
+use crate::hook_evidence_deferred_post::{persist_deferred_post_hook_command_activity, StartWaits};
 use crate::local_supply_chain::utc_now_iso;
 use guard_contracts::{is_guard_action, write_canonical_json_with_limit};
 
@@ -65,12 +65,16 @@ fn retry_backoff(attempt: u32) -> Duration {
         .min(RETRY_BACKOFF_CAP)
 }
 
-/// Whether `record` may be written now: it never failed, or its backoff is
-/// over. A stop does not sit out the pause between two looks for a start.
-fn is_due(state: &EvidenceState, record: &EvidenceRecord, now: Instant) -> bool {
+/// When `record` may be written, if it has to wait: for the backoff of a failed
+/// write, or for the next look for its start.
+fn due_at(state: &EvidenceState, record: &EvidenceRecord) -> Option<Instant> {
     let record_id = record.record_id();
-    state.retry_at.get(&record_id).is_none_or(|at| *at <= now)
-        || (state.stopping && state.start_waits.contains_key(&record_id))
+    let look = state.start_waits.look_at(&record_id, state.stopping);
+    state.retry_at.get(&record_id).copied().max(look)
+}
+
+fn is_due(state: &EvidenceState, record: &EvidenceRecord, now: Instant) -> bool {
+    due_at(state, record).is_none_or(|at| at <= now)
 }
 
 // ---------------------------------------------------------------------------
@@ -1011,8 +1015,8 @@ struct EvidenceState {
     /// `record_id` → when a record whose write failed may be tried again.
     /// Records that are not due yet stay queued while the rest move on.
     retry_at: HashMap<String, Instant>,
-    /// `record_id` → a finished call waiting for its start to be stored.
-    start_waits: HashMap<String, StartWait>,
+    /// Finished calls waiting for their starts to be stored.
+    start_waits: StartWaits,
     /// `_in_flight`.
     in_flight: bool,
     /// `_stopping`.
@@ -1533,7 +1537,7 @@ impl EvidenceWorker {
                         state.retry_attempts.remove(&record.record_id());
                         state.retry_at.remove(&record.record_id());
                         state.retry_refusals.remove(&record.record_id());
-                        state.start_waits.remove(&record.record_id());
+                        state.start_waits.settle(&record.record_id());
                         if record.is_receipt() {
                             state.receipt_processed += 1;
                         }
@@ -1545,27 +1549,20 @@ impl EvidenceWorker {
                         state.retry_attempts.remove(&record.record_id());
                         state.retry_at.remove(&record.record_id());
                         state.retry_refusals.remove(&record.record_id());
-                        state.start_waits.remove(&record.record_id());
+                        state.start_waits.settle(&record.record_id());
                         if record.is_receipt() {
                             state.receipt_deduped += 1;
                         }
                         settled.push(record.record_id());
                     }
                     PersistOutcome::AwaitStart => {
-                        let record_id = record.record_id();
-                        let now = Instant::now();
                         let stopping = state.stopping;
-                        let wait = state
-                            .start_waits
-                            .entry(record_id.clone())
-                            .or_insert_with(|| StartWait::begin(now));
-                        wait.defer(stopping);
-                        let pause = if stopping {
-                            Duration::ZERO
-                        } else {
-                            retry_backoff(wait.tries)
-                        };
-                        state.retry_at.insert(record_id, now + pause);
+                        state.start_waits.defer(
+                            record.record_id(),
+                            Instant::now(),
+                            stopping,
+                            retry_backoff,
+                        );
                         state.queued_bytes += record.payload_bytes();
                         state.records.push_back(record.clone());
                     }
@@ -1600,7 +1597,7 @@ impl EvidenceWorker {
                             state.retry_attempts.remove(&record_id);
                             state.retry_at.remove(&record_id);
                             state.retry_refusals.remove(&record_id);
-                            state.start_waits.remove(&record_id);
+                            state.start_waits.settle(&record_id);
                             state.dropped += 1;
                             if record.is_receipt() {
                                 state.receipt_dropped += 1;
@@ -1659,7 +1656,7 @@ impl EvidenceWorker {
             let mut wake = state
                 .records
                 .iter()
-                .filter_map(|record| state.retry_at.get(&record.record_id()).copied())
+                .filter_map(|record| due_at(&state, record))
                 .min()
                 .unwrap_or(now);
             if let Some(deadline) = state.drain_deadline.filter(|_| state.stopping) {
@@ -1718,8 +1715,7 @@ impl EvidenceWorker {
         state.records.len() < self.max_records / 2
             && state
                 .start_waits
-                .get(&record.record_id())
-                .is_none_or(|wait| !wait.is_over(Instant::now()))
+                .may_wait(&record.record_id(), Instant::now())
     }
 
     /// `_persist_command_activity` (:410-455) under `sqlite_timeout_override`.
