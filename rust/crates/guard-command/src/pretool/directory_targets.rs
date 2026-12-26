@@ -5,6 +5,8 @@
 //! proved only when every backslash in its segment survives the shell, and
 //! only in the exact spelling of its canonical path.
 
+#[path = "directory_targets_git_bash.rs"]
+pub(crate) mod git_bash;
 #[path = "directory_targets_home_variable.rs"]
 pub(crate) mod home_variable;
 #[path = "directory_targets_notes.rs"]
@@ -81,6 +83,7 @@ fn verified_cwd_target_with(
         }
         None => value,
     };
+    let value = &*git_bash::drive_reading(value, context.cwd.map(std::path::Path::new));
     // A checkout named for its service (`~/Code/token-service`) trips the
     // name screen on its own folder; that screen is settled once the target
     // resolves, against the path with the folder renamed, on every host.

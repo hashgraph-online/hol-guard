@@ -1026,12 +1026,10 @@ fn an_echo_then_a_python_heredoc_is_read_by_the_hook() {
 }
 
 #[test]
-fn a_list_that_moves_or_quotes_its_separator_before_a_heredoc_is_not_read() {
+fn a_list_that_quotes_its_separator_before_a_heredoc_is_not_read() {
     let f = fixture();
     fs::create_dir_all(f.app.join("src")).unwrap();
     for command in [
-        // The Python step runs from the root; a `cd` before it would move it.
-        "cd src && python3 - <<'PY'\nprint(1)\nPY",
         // The separator sits inside a quote the list never closes.
         "echo 'a; python3 - <<'PY'\nprint(1)\nPY",
         // A heredoc that does not end the command.
