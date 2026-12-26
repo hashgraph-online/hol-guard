@@ -99,7 +99,7 @@ fn an_allowed_checkout_runs_from_a_repository_that_keeps_its_hooks_inside_itself
     for harness in HARNESSES {
         for command in CHECKOUTS {
             let result = decide(&root, harness, command, &controls);
-            if result.decision != "allow" {
+            if !fixture::runs_git_steps(&result) {
                 failures.push(format!(
                     "{harness}: {command}: {} {} {}",
                     result.decision, result.reason_code, result.reason
@@ -121,7 +121,7 @@ fn the_same_checkouts_allow_without_a_hooks_configuration() {
     for harness in HARNESSES {
         for command in CHECKOUTS {
             let result = decide(&root, harness, command, &controls);
-            if result.decision != "allow" {
+            if !fixture::runs_git_steps(&result) {
                 failures.push(format!(
                     "{harness}: {command}: {} {}",
                     result.decision, result.reason_code

@@ -761,6 +761,53 @@ fn a_python_heredoc_is_one_python_run_from_the_workspace() {
 }
 
 #[test]
+fn a_python_heredoc_carries_the_harmless_settings_in_front_of_it() {
+    let fixture = fixture();
+    for (settings, carried) in [
+        ("PYTHONHASHSEED=0", vec![("PYTHONHASHSEED", "0")]),
+        (
+            "PYTHONHASHSEED=random PORT=3000",
+            vec![("PYTHONHASHSEED", "random"), ("PORT", "3000")],
+        ),
+        ("SAMPLE_MODE=quick", vec![("SAMPLE_MODE", "quick")]),
+        // Quotes around a plain value change nothing.
+        ("SAMPLE_MODE=\"quick\"", vec![("SAMPLE_MODE", "quick")]),
+        (
+            "PYTHONHASHSEED='0' TZ=UTC timeout 30",
+            vec![("PYTHONHASHSEED", "0"), ("TZ", "UTC")],
+        ),
+        // The last value of a repeated name is the one the shell hands on.
+        ("TZ=UTC TZ=Europe/Paris", vec![("TZ", "Europe/Paris")]),
+        ("PYTHONPATH=src PYTHONPATH=lib", vec![("PYTHONPATH", "lib")]),
+    ] {
+        let command = format!("{settings} python3 - <<'PY'\nprint(1)\nPY");
+        let read = chain(&fixture, &command).unwrap_or_else(|| panic!("not read: {command}"));
+        let carried: Vec<_> = carried
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect();
+        assert_eq!(python(&read.steps[0]).3, carried, "{command}");
+    }
+    for settings in [
+        "PYTHONHASHSEED=x",
+        "PYTHONSTARTUP=a.py",
+        "PATH=src",
+        "TEMP=src",
+        "SAMPLE_MODE=/etc/hosts",
+        "SAMPLE_MODE=../up",
+        "TZ=UTC tz=UTC",
+        "SAMPLE_MODE=\"$HOME\"",
+        "SAMPLE_MODE=\"a b\"",
+        "SAMPLE_MODE=\"qu\"ick",
+        "PYTHONSTARTUP=\"a.py\"",
+        "PYTHONPATH=\"../lib\"",
+    ] {
+        let command = format!("{settings} python3 - <<'PY'\nprint(1)\nPY");
+        assert_eq!(chain(&fixture, &command), None, "{command}");
+    }
+}
+
+#[test]
 fn a_python_heredoc_with_other_settings_or_flags_is_not_read() {
     let fixture = fixture();
     for command in [

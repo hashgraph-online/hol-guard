@@ -20,7 +20,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(crate) const PROFILE: &str = "python-eval-readonly-v1";
 pub(crate) const NODE_PROFILE: &str = "node-eval-readonly-v1";
@@ -304,6 +304,8 @@ struct Launch {
     /// A workspace-contained Python launch's import path: one folder of the
     /// private copy, relative to the run's directory.
     python_path: Option<PathBuf>,
+    /// The settings the command put in front of that Python launch.
+    settings: python_settings::Settings,
     /// A workspace-contained cargo launch: the toolchain copied beside the
     /// snapshot, and the environment the run starts with.
     cargo: Option<cargo::CargoLaunch>,
@@ -365,6 +367,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     let (mut profile, mut workspace, mut cwd, mut timeout) = (None, None, None, None);
     let mut python_path = None;
     let mut outputs = Vec::new();
+    let mut settings = python_settings::Settings::new();
     for pair in options.chunks(2) {
         let [name, value] = pair else {
             return Err(invalid());
@@ -377,6 +380,10 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             "--python-path" => &mut python_path,
             "--output" => {
                 outputs.push(PathBuf::from(value));
+                continue;
+            }
+            "--setting" => {
+                python_settings::add(&mut settings, value).ok_or_else(invalid)?;
                 continue;
             }
             _ => return Err(invalid()),
@@ -430,6 +437,11 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         }
         Some(_) => return Err(invalid()),
     };
+    // Settings the command put in front of the interpreter belong to a
+    // workspace-contained Python run alone.
+    if !(settings.is_empty() || workspace_writes && python_name(executable)) {
+        return Err(invalid());
+    }
     if pytest {
         return pytest::launch(workspace, cwd, timeout, executable, rest, python_path);
     }
@@ -455,6 +467,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             environment_interpreter: None,
             workspace_writes: false,
             python_path: None,
+            settings: Vec::new(),
             cargo: None,
             go: None,
             python: None,
@@ -480,6 +493,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             environment_interpreter: None,
             workspace_writes: false,
             python_path: None,
+            settings: Vec::new(),
             cargo: None,
             go: None,
         });
@@ -506,6 +520,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             environment_interpreter: None,
             workspace_writes,
             python_path,
+            settings,
             cargo: None,
             go: None,
         });
@@ -540,7 +555,10 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     // A tsx test run names no entry: Node imports tsx's installed loader from
     // the staged copy, then runs the paths that follow as its own test runner.
     let tsx_test = profile == Some(crate::windows_node_test::PROFILE);
+    // `node --test` names no entry either: Node is its own test runner.
+    let node_test = profile == Some(crate::windows_node_test::NODE_TEST_PROFILE);
     let (lead, tail): (Vec<OsString>, &[String]) = match &rest[runtime..] {
+        words @ [flag, ..] if node_test && flag == "--test" => (Vec::new(), words),
         [flag, loader, tail @ ..] if tsx_test && flag == "--import" => {
             let loader = crate::windows_node_test::tsx_loader_import(loader).ok_or_else(invalid)?;
             let import = relative_import(&stage(&loader)?).ok_or_else(invalid)?;
@@ -566,11 +584,22 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     // otherwise. A child started under the LPAC token never reports back, so
     // the run waits out its deadline. Running the files in the one process
     // keeps the same token, snapshot and loader.
-    if tsx_test && tail.iter().any(|word| word == "--test") {
-        arguments.push("--experimental-test-isolation=none".into());
+    let test_run = (tsx_test || node_test) && tail.iter().any(|word| word == "--test");
+    if test_run {
+        if !crate::windows_node_test::runs_in_one_process(&executable, tail) {
+            return Err(invalid());
+        }
+        arguments.push(crate::windows_node_test::ONE_PROCESS.into());
     }
     arguments.extend(lead);
-    arguments.extend(tail.iter().map(OsString::from));
+    for word in tail {
+        arguments.push(if test_run {
+            crate::windows_node_test::staged_test_word(word, &workspace, relative_cwd)
+                .ok_or_else(invalid)?
+        } else {
+            word.into()
+        });
+    }
     Ok(Launch {
         workspace,
         cwd,
@@ -588,6 +617,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         environment_interpreter: None,
         workspace_writes,
         python_path: None,
+        settings: Vec::new(),
         cargo: None,
         go: None,
         python: None,
@@ -817,6 +847,7 @@ fn capture(
     if let Some(path) = &launch.python_path {
         environment.push(("PYTHONPATH".into(), path.into()));
     }
+    python_settings::apply(&mut environment, &launch.settings);
     // A virtual environment is an installed tree, not a source checkout, so a
     // run that copies one needs the budget a staged dependency gets.
     let (max_entries, max_bytes) = match launch.environment {
@@ -953,7 +984,7 @@ fn capture(
         max_entries,
         max_bytes,
         output_cap: OUTPUT_CAP,
-        deadline: Instant::now() + launch.timeout,
+        time_limit: launch.timeout,
         cancel: &cancel,
         job_limits: guard_runtime_windows_process::ResourceLimits {
             cpu_user_seconds: Some(launch.timeout.as_secs()),
@@ -1031,6 +1062,8 @@ mod import_folder;
 mod pytest;
 #[path = "windows_readonly_python.rs"]
 pub(crate) mod python;
+#[path = "windows_readonly_python_settings.rs"]
+pub(crate) mod python_settings;
 
 #[cfg(test)]
 #[path = "windows_readonly_tests.rs"]

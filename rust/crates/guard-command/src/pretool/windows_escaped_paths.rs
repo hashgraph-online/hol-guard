@@ -13,6 +13,10 @@
 //! checked the same way. Anything this scan cannot resolve to one
 //! entry (no working folder, an option value, a home or variable prefix, a
 //! quote) keeps the review.
+//!
+//! `\~/notes` differs the other way round: Git Bash opens the entry named `~`
+//! in the working folder, while the proofs see a path at the drive's root. That
+//! entry must be missing too.
 
 use std::path::Path;
 
@@ -88,6 +92,14 @@ fn every_escaped_word(text: &str, mut each: impl FnMut(&[char], &[char]) -> bool
                 word_start = index;
                 continue;
             }
+            '\\' if index == word_start && chars.get(index + 1) == Some(&'~') => {
+                if !each(&[], &chars[index + 1..word_end(&chars, index)]) {
+                    return false;
+                }
+                index = word_end(&chars, index);
+                word_start = index;
+                continue;
+            }
             '\\' if quoted_escape(&chars, index) => index += 1,
             _ => {}
         }
@@ -130,10 +142,18 @@ fn word_end(chars: &[char], mut index: usize) -> usize {
 }
 
 fn first_entry_missing(prefix: &[char], rest: &[char], cwd: Option<&str>) -> bool {
+    // Only the entry named by the first part of `\~/notes` is looked up, so a
+    // second backslash, or a folder this process cannot resolve, stays unknown.
+    if prefix.is_empty() {
+        return rest.first() == Some(&'~')
+            && !rest.contains(&'\\')
+            && cwd.is_some_and(|cwd| {
+                let name: String = rest.iter().take_while(|value| **value != '/').collect();
+                Path::new(cwd).is_absolute() && missing(&Path::new(cwd).join(name))
+            });
+    }
     let prefix: String = prefix.iter().collect();
-    if prefix.is_empty()
-        || prefix.starts_with(['-', '~'])
-        || prefix.contains(['=', '$', '`', '\'', '"', '\\', '*', '?'])
+    if prefix.starts_with(['-', '~']) || prefix.contains(['=', '$', '`', '\'', '"', '\\', '*', '?'])
     {
         return false;
     }
@@ -151,8 +171,12 @@ fn first_entry_missing(prefix: &[char], rest: &[char], cwd: Option<&str>) -> boo
             None => return false,
         }
     };
+    missing(&resolved)
+}
+
+fn missing(path: &Path) -> bool {
     matches!(
-        std::fs::symlink_metadata(resolved),
+        std::fs::symlink_metadata(path),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound
     )
 }
@@ -237,6 +261,21 @@ mod tests {
             assert!(!native_spellings_absent(text, cwd), "{text}");
         }
         assert!(!native_spellings_absent(r"ls app/items/\[slug\]", None));
+    }
+
+    #[test]
+    fn an_escaped_tilde_holds_only_while_the_folder_has_no_such_entry() {
+        let root = tree();
+        let cwd = root.path().to_str();
+        let escaped = r"rg -n x \~/notes";
+        assert!(escapes_hold(escaped, cwd, || true));
+        assert!(!escapes_hold(escaped, cwd, || false));
+        assert!(!escapes_hold(escaped, None, || true));
+        assert!(!escapes_hold(escaped, Some("~/project"), || true));
+        assert!(!escapes_hold(r"rg -n x \~/a\b", cwd, || true));
+        assert!(escapes_hold(r"rg -n '\~/notes' docs", cwd, || false));
+        std::fs::create_dir(root.path().join("~")).unwrap();
+        assert!(!escapes_hold(escaped, cwd, || true));
     }
 
     #[test]

@@ -93,7 +93,7 @@ fn ran(launch: &Launch) -> (Option<i32>, String) {
     eprintln!("contained run took {:?}", started.elapsed());
     let text = [output.stdout, output.stderr].concat();
     (
-        output.exit_code.map(|code| code as i32),
+        output.exit_code,
         String::from_utf8_lossy(&text).into_owned(),
     )
 }

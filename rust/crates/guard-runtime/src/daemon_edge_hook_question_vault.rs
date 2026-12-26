@@ -182,6 +182,9 @@ mod tests {
     #[test]
     fn finalization_preserves_the_generation_recovered_by_a_reader() {
         let home = tempfile::tempdir().unwrap();
+        #[cfg(windows)]
+        crate::resident_state::protect_windows_private_path(home.path(), true, home.path())
+            .unwrap();
         let state = |generation, pending| {
             json!({
                 "version": POLICY_INTEGRITY_CONTROL_VERSION,

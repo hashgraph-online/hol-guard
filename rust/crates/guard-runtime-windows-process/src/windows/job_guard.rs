@@ -1,12 +1,15 @@
 use super::*;
 use std::time::{Duration, Instant};
+use winapi::um::jobapi::IsProcessInJob;
 use winapi::um::jobapi2::{QueryInformationJobObject, SetInformationJobObject};
 use winapi::um::processthreadsapi::{GetProcessId, GetProcessIdOfThread, ResumeThread};
 use winapi::um::winnt::{
-    JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
-    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
+    JobObjectExtendedLimitInformation, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+    JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOB_OBJECT_LIMIT_PROCESS_TIME,
+    PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZE,
 };
 
 /// Native JobObject guarantees, not aliases for POSIX RLIMIT_CPU/RLIMIT_AS.
@@ -146,7 +149,9 @@ impl ChildJobGuard {
 
     /// Terminate every member, then observe root and job quiescence by deadline.
     pub fn terminate_and_wait(&mut self, deadline: Instant) -> io::Result<()> {
+        let mut members = Vec::new();
         if let Some(job) = &self.job {
+            members = job_members(job);
             process_lifecycle::terminate_job(job)?;
         } else if process_lifecycle::process_is_running(&self.process)?
             && unsafe { TerminateProcess(self.process.as_raw_handle() as HANDLE, 1) } == FALSE
@@ -194,6 +199,24 @@ impl ChildJobGuard {
                 );
             }
         }
+        // Windows takes a process off the job's count before it closes that
+        // process's files, so an empty job can still hold files open.
+        for member in &members {
+            let millis = process_lifecycle::duration_to_wait_millis(
+                deadline.saturating_duration_since(Instant::now()),
+            );
+            match unsafe { WaitForSingleObject(member.as_raw_handle() as HANDLE, millis) } {
+                WAIT_OBJECT_0 => {}
+                WAIT_TIMEOUT => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "job member reap deadline",
+                    ))
+                }
+                WAIT_FAILED => return Err(io::Error::last_os_error()),
+                _ => return Err(io::Error::other("unexpected job member reap result")),
+            }
+        }
         if Instant::now() >= deadline {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
@@ -202,6 +225,45 @@ impl ChildJobGuard {
         }
         Ok(())
     }
+}
+
+/// The most members one job is asked to name.
+const MAX_LISTED_MEMBERS: usize = 1024;
+
+/// Handles to the processes in `job`, to wait on after they are ended. One
+/// that is already gone, or that Windows will not open, is left to the job's
+/// own count.
+fn job_members(job: &OwnedHandle) -> Vec<OwnedHandle> {
+    let job = job.as_raw_handle() as HANDLE;
+    // Pointer-sized words keep the list aligned. The struct holds one id.
+    let words = size_of::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() / size_of::<usize>();
+    let mut buffer = vec![0usize; words + MAX_LISTED_MEMBERS - 1];
+    // A job with more members than fit still fills the list; the count says
+    // how many ids were written.
+    unsafe {
+        QueryInformationJobObject(
+            job,
+            JobObjectBasicProcessIdList,
+            buffer.as_mut_ptr().cast(),
+            (buffer.len() * size_of::<usize>()) as DWORD,
+            null_mut(),
+        )
+    };
+    let list = buffer.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>();
+    let listed = unsafe { (*list).NumberOfProcessIdsInList } as usize;
+    buffer[words - 1..]
+        .iter()
+        .take(listed)
+        .filter_map(|id| u32::try_from(*id).ok())
+        .filter_map(|id| open_process(id, SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION).ok())
+        .filter(|process| {
+            // An id can be reused once its process ends.
+            let mut member = FALSE;
+            let asked =
+                unsafe { IsProcessInJob(process.as_raw_handle() as HANDLE, job, &mut member) };
+            asked != FALSE && member != FALSE
+        })
+        .collect()
 }
 
 impl Drop for ChildJobGuard {

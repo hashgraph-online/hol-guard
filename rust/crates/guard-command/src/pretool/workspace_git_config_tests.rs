@@ -125,7 +125,7 @@ fn scratch(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("home")).unwrap();
     std::fs::create_dir_all(root.join("repo/app")).unwrap();
-    root.canonicalize().unwrap()
+    crate::runtime_read_paths::canonicalize_text(&root).unwrap()
 }
 
 #[cfg(unix)]
@@ -419,7 +419,7 @@ fn repository_hooks_below_home_are_read_like_global_ones() {
     let (home, repo) = (root.join("home"), root.join("repo"));
     std::fs::create_dir_all(repo.join(".git")).unwrap();
     std::fs::create_dir_all(home.join("empty-hooks")).unwrap();
-    let absolute = format!("{}/empty-hooks", home.display());
+    let absolute = format!("{}/empty-hooks", crate::test_shell_paths::shell_word(&home));
     for value in ["~/empty-hooks", "~/missing/hooks", absolute.as_str()] {
         let text = format!("[core]\n\thooksPath = {value}\n");
         std::fs::write(repo.join(".git/config"), text).unwrap();
@@ -429,7 +429,8 @@ fn repository_hooks_below_home_are_read_like_global_ones() {
             "{value}"
         );
     }
-    let inside = format!("[core]\n\thooksPath = {}/.hooks\n", repo.display());
+    let spelled = crate::test_shell_paths::shell_word(&repo);
+    let inside = format!("[core]\n\thooksPath = {spelled}/.hooks\n");
     std::fs::write(repo.join(".git/config"), inside).unwrap();
     assert_eq!(
         workspace_write_denials(&repo, Some(&home)),

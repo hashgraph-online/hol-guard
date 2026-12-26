@@ -577,7 +577,9 @@ pub(super) fn normalized_haystack(value: &str) -> String {
 /// Whether `command` runs `rm -rf` on the filesystem root, a system
 /// directory, a home or a direct child of one.
 pub(crate) fn removes_a_root(command: &str) -> bool {
-    root_removal::removes_a_root(&normalized_haystack(command))
+    root_removal::removes_a_root(&normalized_haystack(
+        &root_removal::without_find_terminator(command),
+    ))
 }
 
 /// Floors no extension permission can settle: Guard self-protection, secret
@@ -1180,7 +1182,7 @@ fn pathspec_magic_path(value: &str) -> &str {
 
 pub(crate) fn destructive_command(value: &str) -> bool {
     let lowered = normalized_haystack(value);
-    if root_removal::removes_a_root(&lowered) {
+    if removes_a_root(value) {
         return true;
     }
     let basename_tokens: Vec<&str> = lowered

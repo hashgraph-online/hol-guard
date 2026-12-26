@@ -43,7 +43,7 @@ fn run_with(
         max_entries: 100,
         max_bytes: 1024 * 1024,
         output_cap: 64 * 1024,
-        deadline: Instant::now() + Duration::from_secs(90),
+        time_limit: Duration::from_secs(90),
         cancel: &cancel,
         job_limits: guard_runtime_windows_process::ResourceLimits {
             active_processes: Some(8),

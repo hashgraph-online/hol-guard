@@ -562,6 +562,8 @@ pub mod shell_secret_reads;
 mod shell_structure;
 mod shell_template_reads;
 pub mod source_cli;
+#[cfg(test)]
+mod test_shell_paths;
 pub mod tool_action_identity;
 #[cfg(test)]
 mod tool_action_identity_tests;

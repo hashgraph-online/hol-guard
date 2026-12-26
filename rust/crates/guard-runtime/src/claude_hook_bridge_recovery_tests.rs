@@ -6,6 +6,8 @@ fn launcher(value: Value) -> Map<String, Value> {
     value.as_object().unwrap().clone()
 }
 
+// `/guard home` is absolute only on POSIX; the test below names Windows paths.
+#[cfg(unix)]
 #[test]
 fn an_interpreter_recovers_the_guard_home_and_home_the_hook_names() {
     let root = std::env::temp_dir();
@@ -20,6 +22,27 @@ fn an_interpreter_recovers_the_guard_home_and_home_the_hook_names() {
     assert_eq!(command[..3], ["/usr/bin/python3", "-I", "-c"]);
     assert!(command[3].contains("native_daemon_manage import schedule_guard_daemon_recovery"));
     assert!(command[3].contains("Path('/guard home'),home_dir=Path('/user home')"));
+    assert_eq!(command.len(), 4);
+}
+
+#[cfg(windows)]
+#[test]
+fn an_interpreter_recovers_the_windows_folders_the_hook_names() {
+    let root = std::env::temp_dir();
+    let command = launcher_recovery(
+        r"C:\guard home\daemon-state.json",
+        "guard-home=C%3A%5Cguard+home&home=C%3A%5Cuser%20home",
+        &launcher(
+            json!({"executable": r"C:\py\python.exe", "package_root": root.to_str().unwrap()}),
+        ),
+    )
+    .unwrap();
+    assert_eq!(command[..3], [r"C:\py\python.exe", "-I", "-c"]);
+    assert!(
+        command[3].contains(r"Path('C:\\guard home'),home_dir=Path('C:\\user home')"),
+        "{}",
+        command[3]
+    );
     assert_eq!(command.len(), 4);
 }
 

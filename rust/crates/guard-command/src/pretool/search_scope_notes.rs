@@ -38,7 +38,18 @@ pub(in crate::pretool) fn note_tree_proven(
             // Bash keeps every slash after `~/`, so `~//notes` is `$HOME/notes`.
             // An absolute remainder would replace `home` in `Path::join` and
             // the proof would inspect a different directory than the shell reads.
-            Some(home) => Path::new(home).join(below.trim_start_matches('/')),
+            Some(home) => {
+                let below = Path::new(below.trim_start_matches('/'));
+                // On Windows a drive or a leading `\` replaces `home` too.
+                if below.has_root()
+                    || below
+                        .components()
+                        .any(|part| matches!(part, Component::Prefix(_)))
+                {
+                    return false;
+                }
+                Path::new(home).join(below)
+            }
             None => return false,
         },
         (None, true, _) => typed.to_path_buf(),
