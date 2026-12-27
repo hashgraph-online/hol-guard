@@ -122,8 +122,8 @@ class ResidentEvidenceDrain:
         shutdown = deadline_monotonic is not None
         attempted = self._consumer_attempt() if shutdown else None
         requires_consumer_proof = consumer is not None or attempted is not None
-        if shutdown:
-            self._consumer_quiesced = False if requires_consumer_proof else None
+        if shutdown and requires_consumer_proof:
+            self._consumer_quiesced = False
         if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
             return False, None
         transport = self._transport()
@@ -213,6 +213,9 @@ class ResidentEvidenceDrain:
             },
             separators=(",", ":"),
         ).encode("utf-8")
+        if shutdown:
+            # Once sent, even an unbound flush needs a confirmed page.
+            self._consumer_quiesced = False
         try:
             output = client(
                 executable=executable,
@@ -249,18 +252,23 @@ class ResidentEvidenceDrain:
                 self._recover_writer_store(decoded, fatal, deadline_monotonic, health_handoff, native_health, check)
             self._apply_legacy_health_reply(decoded, ack, check)
         next_wait_seconds = None
+        status = decoded.get("consumer")
         if native_observation:
             observed = decoded.get("observation")
             if not isinstance(observed, dict) or not self._apply_observation(observed):
                 self.failures += 1
-            elif native_poll:
+                return more, None
+            if native_poll:
                 wait = observed.get("next_wait_seconds")
                 if isinstance(wait, float) and 0 <= wait <= max(_IDLE_INTERVAL_MAX_SECONDS, self._interval_seconds):
                     next_wait_seconds = wait
+            if requires_consumer_proof:
+                return more, next_wait_seconds
+            source = "page"
+            counted = observed.get("quiesced") is not False
         else:
             sources = _RETIREMENT["source"][int(attempted is not None)][int(consumer is not None)]
             source = sources[int("consumer" in decoded)]
-            status = decoded.get("consumer")
             epoch = decoded.get("epoch")
             if source == "consumer":
                 counted = isinstance(status, dict) and self._observe_native_totals(
@@ -277,15 +285,16 @@ class ResidentEvidenceDrain:
                     same_epoch = previous is not None and previous["epoch"] == epoch
                     nonzero = previous is not None and any(cast(dict[str, int], previous["totals"]).values())
                     counted = _RETIREMENT["omitted_totals"][int(same_epoch)][int(nonzero)]
-            if shutdown and source in _RETIREMENT["proof"]:
-                facts = {
-                    "counted": counted,
-                    "quiet": isinstance(status, dict) and status.get("quiesced") is True,
-                    "legacy_quiet": decoded.get("legacy_quiesced") is True,
-                    "complete": not more,
-                    "healthy": not failed and decoded.get("store_fatal") is None,
-                }
-                self._consumer_quiesced = all(facts[name] for name in _RETIREMENT["proof"][source])
+        if shutdown:
+            facts = {
+                "counted": counted,
+                "unopposed": "legacy_quiesced" not in decoded or decoded["legacy_quiesced"] is True,
+                "quiet": isinstance(status, dict) and status.get("quiesced") is True,
+                "legacy_quiet": decoded.get("legacy_quiesced") is True,
+                "complete": not more,
+                "healthy": not failed and decoded.get("store_fatal") is None,
+            }
+            self._consumer_quiesced = all(facts[name] for name in _RETIREMENT["proof"][source])
         return more, next_wait_seconds
 
     def _apply_health_transition(

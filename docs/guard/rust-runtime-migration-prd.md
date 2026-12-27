@@ -228,6 +228,8 @@ For earlier evidence consumers, reconcile changed cumulative counters with the s
 
 Rust must check the retiring writer's totals, pending repair and acknowledgement before confirming a sealed queue. A missing total after nonzero activity in the same epoch cannot prove retirement. A final batch that reports more work remains incomplete at expiry.
 
+For a flush without a registered consumer, Rust must also check producers and reservations outside the last page. A missing reply, failed page or live producer keeps the flush pending within the shutdown budget. A clean page confirms only that flush and cannot certify retirement of a published consumer.
+
 Use one resident capability snapshot per evidence batch. Rust supplies separate recovery plans for polling and shutdown. Never combine capabilities from different generations to authorize a repair, drop a pending acknowledgement or claim quiescence. The packaged polling limits must match the native scheduler.
 
 Apply the Rust evidence plan both when a worker receives an edge and after a deferred claim passes its final policy check. An unsuccessful containment rewrite must deliver its receipt once, including on the framed transport. A prompt or completed tool must never create a pre-tool activity at settlement.
