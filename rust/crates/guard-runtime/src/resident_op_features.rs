@@ -50,6 +50,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::resident_hook_edge_envelope::BASH_FEATURE,
     crate::hook_worker_route::FEATURE,
     crate::local_cli_hook_grant_plan::FEATURE,
+    crate::workspace_command_binding::FEATURE,
     crate::hook_worker_route::CONTINUATION_FEATURE,
     "codex-repair-authorize-claim-v1",
     crate::hook_protection_admission_op::FEATURE,

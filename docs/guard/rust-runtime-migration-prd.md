@@ -58,6 +58,8 @@ Ship the frozen command forwarder and workspace grants together with the remaini
 
 Keep workspace publication and Windows receipt retirement in the same PR. Rust defines each command, frame limit and response type. Both callers must stop on a lost response without replaying a write. Compute the remaining publication budget after process startup.
 
+Both workspace launchers must use the same Rust command check for shell arguments, digest, bootstrap prefix and publish suffix. Keep the native executable trust check on the host. Reject scratch roots on launchers that cannot pin them. A missing verifier must stop the launch before any host steps run.
+
 Include frozen Cursor launches in the single migration PR. Use the native launch order, environment names and time budget even when an older runtime omits the plan. Reject a conflicting plan before starting a child. A synchronous call can borrow the verified executable. A launcher that outlives extraction needs a persistent copy verified by the running runtime.
 
 Bind each frozen Cursor reply to the exit status defined by Rust. Reject duplicate fields and contradictory permissions before forwarding stdout. Preserve empty observer replies and return the prepared fallback on transport failure.

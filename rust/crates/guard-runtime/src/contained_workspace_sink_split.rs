@@ -30,16 +30,8 @@ const GIT_LOCATION: [&str; 7] = [
     "GIT_WORK_TREE",
 ];
 
-/// The checks `command` runs before `&& suffix`, as the command crate split
-/// it.
-pub(super) fn checks<'a>(command: &'a str, suffix: &str) -> Option<&'a str> {
-    if suffix.is_empty() {
-        return None;
-    }
-    let head = command.trim().strip_suffix(suffix)?.trim_end();
-    let checks = head.strip_suffix("&&")?.trim_end();
-    (!checks.is_empty()).then_some(checks)
-}
+#[cfg(test)]
+use crate::workspace_command_binding::checks;
 
 /// Run the Git steps after the contained checks, once the resident proves
 /// them again on their own: the checks may have changed the repository, so

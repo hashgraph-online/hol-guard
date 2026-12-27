@@ -1668,6 +1668,7 @@ mod windows_workspace_read;
 mod workspace_assessment_sync;
 mod workspace_audit_batch_metadata;
 mod workspace_audit_sync;
+mod workspace_command_binding;
 mod workspace_findings_carry;
 mod workspace_fix;
 mod workspace_fix_diff;

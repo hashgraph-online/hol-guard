@@ -1,7 +1,7 @@
 //! The workspace sandbox plan, admitted only when it runs exactly the
 //! authorized command.
 
-use sha2::{Digest, Sha256};
+use crate::workspace_command_binding::{bind, Binding};
 
 use crate::contained_workspace_grant_plan::ExpectedGrant;
 
@@ -64,61 +64,25 @@ pub(super) fn validated_plan(
     let scripts = crate::contained_workspace_grant_plan::grant_script_roots(&plan, grant)
         .ok_or_else(|| Failure::invalid(INVALID_PLAN))?;
     let mismatch = || Failure::invalid(PLAN_MISMATCH);
-    let suffix = match &plan["native_suffix"] {
-        Value::Null if !publish => None,
-        Value::String(suffix) if publish => Some(suffix.clone()),
-        _ => return Err(mismatch()),
-    };
-    let command = match &suffix {
-        Some(suffix) if plan["prefix_command"].is_null() && plan["bootstrap_git"].is_null() => {
-            super::split::checks(command, suffix).ok_or_else(mismatch)?
-        }
-        Some(_) => return Err(mismatch()),
-        None => command,
-    };
-    let argv: Vec<String> = match &plan["command"] {
-        Value::Array(items) => items
-            .iter()
-            .map(|item| item.as_str().map(str::to_owned))
-            .collect::<Option<_>>()
-            .ok_or_else(mismatch)?,
-        _ => return Err(mismatch()),
-    };
-    let script =
-        guard_command::restricted_pytest::workspace_shell_script(&argv).ok_or_else(mismatch)?;
-    let bootstrap = match plan.remove("bootstrap_git") {
-        Some(Value::Null) | None => None,
-        Some(value) => Some(value),
-    };
-    let prefix = match &plan["prefix_command"] {
-        Value::Null => None,
-        Value::String(prefix)
-            if bootstrap.is_some()
-                && command.starts_with(prefix.as_str())
-                && prefix.chars().count() + script.chars().count() < command.chars().count() =>
-        {
-            Some(prefix.clone())
-        }
-        _ => return Err(mismatch()),
-    };
+    let Binding {
+        command,
+        argv,
+        prefix,
+        suffix,
+    } = bind(&plan, command, publish, HOST_BACKEND.ok_or_else(mismatch)?).ok_or_else(mismatch)?;
+    // The shared command check knows all supported spellings. The native
+    // sink additionally requires the executable trusted on this host.
+    guard_command::restricted_pytest::workspace_shell_script(&argv).ok_or_else(mismatch)?;
+    let bootstrap = plan
+        .remove("bootstrap_git")
+        .filter(|value| !value.is_null());
     // Taken before the grants are derived again below, so what the screens
     // read there is no older than what is pinned here.
     let mut pinned_reads = pin(&plan["read_only_roots"]);
     pinned_reads.extend(pin(&json!([scratch_root])));
-    let script_bound = if bootstrap.is_none() {
-        script == command
-    } else {
-        command.ends_with(script)
-    };
-    let backend = plan["backend"].as_str();
-    if HOST_BACKEND.is_none()
-        || backend != HOST_BACKEND
-        || plan["command_sha256"].as_str() != Some(hex::encode(Sha256::digest(script)).as_str())
-        || !script_bound
-        || plan["workspace"]
-            .as_str()
-            .is_none_or(|text| py_normal(text) != workspace)
-        || plan["allowed_executables"] != json!([])
+    if plan["workspace"]
+        .as_str()
+        .is_none_or(|text| py_normal(text) != workspace)
         || !read_grants_match(&scripts, command, workspace, home)
         || !scratch_matches(scratch_root.as_ref(), command, workspace, home)
         || !(plan["linked_git"].is_null() || linked_git(&plan["linked_git"]))

@@ -11,7 +11,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Finish the source and wheel inventory. At `90027fa042`, 42 Guard Python paths containing `hook` cover 11,829 lines. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
-- [ ] Retire the Python grant transport with the contained launcher.
+- [ ] Retire the Python grant transport with the contained launcher. Verify the shared Rust command check on both runtime selections, including publish chains, altered digests, wrong shells and scratch roots. Keep the grant recheck immediately before launch.
 - [ ] Retire the Python job holder entry point after updating stored launchers and the integrity manifest. Repeat the installed Windows owner-loss check after retirement.
 - [ ] Make evidence admission durable across refusal, process death and restart. An accepted frame currently lives in the process queue. Post-tool evidence can still be lost.
 
@@ -36,6 +36,10 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Push the combined candidate to the existing PR. Batch review fixes, rerun affected checks, verify hosted checks and review threads on the final commit, then verify the merged result.
 
 ### Earlier checkpoints
+
+- [x] At `90027fa042`, verify retirement on the installed macOS wheel. The publisher without a consumer and both daemon workers withdrew their acknowledgements in under 0.1 seconds each. Both workers had a consumer, including the worker without an activity writer. Both confirmed quiescence with zero drain failures.
+- [x] Remove a disposable environment variable while the installed publisher collects observations. The current publisher became ready on the next capture and stopped cleanly. The forced older binary stayed alive but reported `native_command_control_authority_not_current` both with and without the interruption. Both runtime selections left a live writer's acknowledgement intact and withdrew it after owner exit.
+- [x] On the same wheel, verify the normal upgrade from 3.62.0 and uninstall, eight repair checks, 14 recovery cases and session refresh. Both archives excluded retired modules. The Windows jobs at `0219a147f4` passed all three installed checks on each runtime, including descendant retirement after owner loss.
 
 - [x] On the installed macOS arm64 wheel at `90027fa042`, restore a refused journal and submit the receipt twice. The earlier wheel suppressed both retries and stored nothing. The new writer persisted one decision and suppressed one duplicate. Process death before the append remains open.
 - [x] Check the 12 structured delivery cases against the packaged table. Both runtime selections withheld output for Pi and OMP on the tested workspaces, including expired requests. With a variable removed during legacy Cursor environment capture, a read returned denial and the observer returned an empty response. The managed descriptor launch also passed.

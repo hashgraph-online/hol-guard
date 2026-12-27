@@ -141,28 +141,7 @@ const SANDBOX_UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
 const PLAN_MISMATCH: &str = "The workspace sandbox plan does not match the authorized command.";
 const INVALID_PLAN: &str = "Invalid workspace sandbox plan.";
 const READS_CHANGED: &str = "A file the sandbox was to read changed before it started.";
-const PLAN_FIELDS: [&str; 20] = [
-    "profile_version",
-    "backend",
-    "backend_executable",
-    "workspace",
-    "cwd",
-    "executable",
-    "command",
-    "command_sha256",
-    "allowed_executables",
-    "read_only_roots",
-    "exec_roots",
-    "write_denials",
-    "linked_git",
-    "sandbox_path",
-    "bootstrap_git",
-    "prefix_command",
-    "native_suffix",
-    "denied_capabilities",
-    "grant_identity_hash",
-    "capabilities",
-];
+use guard_command::workspace_launch::PLAN_FIELDS;
 /// Preparing a run indexes the trees it may read; on a loaded host that can
 /// outlast a hook's 9 s. Matches `BOOTSTRAP_TIMEOUT`.
 const NATIVE_BUDGET_MILLISECONDS: u64 = 30_000;
@@ -182,9 +161,9 @@ const GIT_SNAPSHOT_NAMES: [&str; 8] = [
     "WINDIR",
 ];
 #[cfg(target_os = "macos")]
-const HOST_BACKEND: Option<&str> = Some("macos-seatbelt");
+const HOST_BACKEND: Option<&str> = Some(guard_command::workspace_launch::MAC_BACKEND);
 #[cfg(target_os = "linux")]
-const HOST_BACKEND: Option<&str> = Some("linux-bubblewrap");
+const HOST_BACKEND: Option<&str> = Some(guard_command::workspace_launch::LINUX_BACKEND);
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 const HOST_BACKEND: Option<&str> = None;
 const HOST_PLATFORM: &str = if cfg!(target_os = "macos") {

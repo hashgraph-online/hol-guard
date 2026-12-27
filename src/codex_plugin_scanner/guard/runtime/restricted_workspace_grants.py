@@ -12,30 +12,27 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-PLAN_FIELDS = frozenset(
-    {
-        "profile_version",
-        "backend",
-        "backend_executable",
-        "workspace",
-        "cwd",
-        "executable",
-        "command",
-        "command_sha256",
-        "allowed_executables",
-        "read_only_roots",
-        "exec_roots",
-        "write_denials",
-        "linked_git",
-        "sandbox_path",
-        "bootstrap_git",
-        "prefix_command",
-        "native_suffix",
-        "denied_capabilities",
-        "grant_identity_hash",
-        "capabilities",
-    }
-)
+from ..native_hook_availability import offline_availability
+
+_WORKSPACE = offline_availability()["resident_transport"]["local_cli"]["workspace"]
+PLAN_FIELDS = frozenset(_WORKSPACE["fields"])
+BACKENDS: dict[str, str] = dict(_WORKSPACE["backends"])
+
+
+def bound_command(plan: dict[str, object], command: str, publish: bool, backend: str | None) -> str | None:
+    """Ask the verified runtime which text the plan binds before reading grants."""
+    from ..mdm.runtime_request import runtime_answer
+
+    result = runtime_answer(
+        _WORKSPACE["feature"],
+        _WORKSPACE["command"],
+        {"plan": plan, "command": command, "publish": publish, "backend": backend},
+        output_limit=16 * 1024 * 1024,
+        timeout_seconds=2.0,
+        allow_bundled_helper=True,
+    )
+    text = result.get("command") if result is not None else None
+    return text if isinstance(text, str) else None
 
 
 def read_grants_valid(value: object, command: str, *, workspace: Path, home: Path | None) -> bool:

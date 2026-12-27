@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import shutil
 import subprocess
@@ -38,17 +37,18 @@ from .restricted_workspace_grant_lookup import (
     link_state_dir,
     require_unchanged,
 )
-from .restricted_workspace_grants import PLAN_FIELDS, ExpectedGrant, grant_script_roots, read_grants_valid
+from .restricted_workspace_grants import (
+    BACKENDS,
+    PLAN_FIELDS,
+    ExpectedGrant,
+    bound_command,
+    grant_script_roots,
+    read_grants_valid,
+)
 
 WORKSPACE_REASON = "native_workspace_containment_required"
 WORKSPACE_PROFILE = "workspace-contained-v1"
 _IDENTITY_KEYS = {"user.name": "NAME", "user.email": "EMAIL"}
-_BACKENDS = {"darwin": "macos-seatbelt", "linux": "linux-bubblewrap"}
-# The words before the text, as the native planner spells them on each backend.
-_SHELLS = {
-    "macos-seatbelt": (["/bin/sh", "-c"],),
-    "linux-bubblewrap": (["/bin/bash", "--posix", "-c"], ["/usr/bin/bash", "--posix", "-c"]),
-}
 # The Linux overlay probe proves this filesystem, so overlays live here too.
 _OVERLAY_PARENT = "/tmp"
 _BOOTSTRAP_SECONDS = 30
@@ -60,22 +60,11 @@ def receipt_matches(receipt: object) -> bool:
 
 
 def _host_backend() -> str | None:
-    return _BACKENDS.get(sys.platform)
+    return BACKENDS.get(sys.platform)
 
 
 def _reject(message: str) -> RestrictedPytestError:
     return RestrictedPytestError(PYTEST_INVALID_COMMAND_REASON_CODE, message)
-
-
-def _checks(command: str, suffix: object) -> str | None:
-    """The checks that `command` runs before `&& suffix`, as Rust split it."""
-    body = command.strip()
-    if not isinstance(suffix, str) or not suffix or not body.endswith(suffix):
-        return None
-    head = body[: len(body) - len(suffix)].rstrip()
-    if not head.endswith("&&"):
-        return None
-    return head[:-2].rstrip() or None
 
 
 def _validated_plan(
@@ -93,34 +82,11 @@ def _validated_plan(
     scripts = grant_script_roots(plan, grant)
     if scripts is None:
         raise _reject("Invalid workspace sandbox plan.")
-    argv = plan["command"]
-    shell, script = (argv[:-1], argv[-1]) if isinstance(argv, list) and argv else ([], None)
-    prefix = plan["prefix_command"]
-    if publish:
-        checks = _checks(command, plan["native_suffix"])
-        if checks is None or prefix is not None or plan["bootstrap_git"] is not None:
-            raise _reject("The workspace sandbox plan does not match the authorized command.")
-        command = checks
-    elif plan["native_suffix"] is not None:
-        raise _reject("The workspace sandbox plan does not match the authorized command.")
+    bound = bound_command(plan, command, publish, _host_backend())
     if (
-        plan["backend"] != _host_backend()
-        or not isinstance(script, str)
-        or shell not in _SHELLS.get(plan["backend"], ())
-        or plan["command_sha256"] != hashlib.sha256(script.encode()).hexdigest()
-        or not (script == command if plan["bootstrap_git"] is None else command.endswith(script))
-        or not (
-            prefix is None
-            or (
-                isinstance(prefix, str)
-                and plan["bootstrap_git"] is not None
-                and command.startswith(prefix)
-                and len(prefix) + len(script) < len(command)
-            )
-        )
+        bound is None
         or Path(str(plan["workspace"])) != workspace.resolve(strict=True)
-        or plan["allowed_executables"] != []
-        or not read_grants_valid(scripts, command, workspace=workspace.resolve(strict=True), home=home)
+        or not read_grants_valid(scripts, bound, workspace=workspace.resolve(strict=True), home=home)
         or not (plan["linked_git"] is None or _linked_git(plan["linked_git"]))
     ):
         raise _reject("The workspace sandbox plan does not match the authorized command.")

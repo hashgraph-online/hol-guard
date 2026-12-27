@@ -172,6 +172,10 @@ pub(crate) fn reply_contract() -> Value {
         "feature": guard_contracts::LOCAL_CLI_HOOK_FEATURE,
         "plan_feature": crate::local_cli_hook_grant_plan::FEATURE,
         "plan_command": crate::local_cli_hook_grant_plan::COMMAND,
+        "workspace": guard_command::workspace_launch::contract(
+            crate::workspace_command_binding::FEATURE,
+            crate::workspace_command_binding::COMMAND,
+        ),
         "request": guard_contracts::LOCAL_CLI_HOOK_REQUEST_SCHEMA,
         "result": guard_contracts::LOCAL_CLI_HOOK_RESULT_SCHEMA,
         "failures": {"changed": GRANT_CHANGED, "blocked": GRANT_BLOCKED},

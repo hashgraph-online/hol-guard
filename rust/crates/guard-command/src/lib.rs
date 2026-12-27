@@ -637,6 +637,7 @@ pub mod redacted_command_tokens;
 pub mod supply_chain_package_eval;
 pub mod target_identities;
 pub mod workspace_inventory;
+pub mod workspace_launch;
 #[cfg(test)]
 mod workspace_path_guard_tests;
 #[cfg(unix)]
