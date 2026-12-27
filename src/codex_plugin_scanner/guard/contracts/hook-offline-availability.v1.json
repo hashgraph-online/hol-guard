@@ -1677,7 +1677,8 @@
     }
   },
   "outage_protocol": {
-    "reply": ["$response", [true], ["$matches", [true], "accept", "stop"], "retry"],
+    "reply": ["$matches", [true], ["$response", [true], "accept", "retry"], ["$identified", [true], "stop", ["$response", [true], "stop", "retry"]]],
+    "watch_fields": [{}, {"PreToolUse": {"watch_continue": true}}],
     "event_overrides": {"copilotPermissionRequest": "PermissionRequest"},
     "activity_owned": [[false, true], [true, true]],
     "renderers": ["resident", "standalone"],

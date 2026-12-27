@@ -28,7 +28,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 - [ ] Repeat the foreground shutdown check against the signed release bundle. Require the bundled runtime path and digest, healthy daemon, and zero exit after SIGINT without forced cleanup.
 - [ ] Verify private handle identity and revocation with the combined package on Windows. The cross-platform pipe tests cover framing and lifetime only.
-- [ ] Verify mismatched events and the earlier standalone renderer. Test long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failures and Watch retirement before sidecar publication.
+- [x] Exercise the standalone Watch handoff with the source adapter and both the 3.62.0 and candidate binaries. Each warned on eligible pre-tool use, blocked ordinary pre-tool use and prompts, and allowed post-tool observation. Repeat in the final wheel.
+- [ ] Verify mismatched events in the final wheel. Test long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failures and Watch retirement before sidecar publication.
 - [ ] Verify writer health, evidence ordering after reply, descriptor cancellation and bounded ACK retirement with and without a consumer. Saturate the delivery queue. Refuse the affected hook reply without releasing its settled verdict, retain admitted frame order and let unrelated replies proceed without waiting.
 - [x] Recheck publisher lifetime after the environment projection fix. At `f61aff68f3`, performance and all 72 native replay shards passed. At `8916db89ac` on macOS, removing a variable during collection left the publisher able to recover and stop. The forced older runtime rejected the current authority both with and without the interruption.
 

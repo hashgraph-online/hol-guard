@@ -206,6 +206,8 @@ Publish the offline worker contract from the same Rust routes that answer live p
 
 Keep outage rendering and evidence delivery in the same cutover PR. Both worker entry points must follow the Rust renderer order and share one deadline across standalone protocol versions. A renderer answering for another event cannot supply a verdict, Watch continuation, activity stamp or structured overlay for the requested event.
 
+Use the same Rust-selected Watch fields for both renderers. Only an eligible pre-tool request may carry the continuation flag. Earlier standalone renderers echo that flag even for prompts and post-tool events. Stop on a conflicting event identity even when the renderer omits its response.
+
 When both renderers fail, use the packaged worker event aliases and denial envelopes without retrying event discovery. Preserve the distinct pre-tool reason code for shell, file and tool aliases. Only a structured destination may need a separate configuration lookup.
 
 Use Rust delivery rules for legacy Watch continuations and outstanding activity. A replacement Watch answer invalidates the original combined response even if the two base answers compare equal. A recorded activity takes precedence over a pending stamp. Numeric values cannot stand in for boolean acknowledgements.
