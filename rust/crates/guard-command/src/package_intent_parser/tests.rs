@@ -68,8 +68,16 @@ fn blood_package_workspace_inputs_and_sources() {
     assert!(update.lockfile_paths.is_empty());
     assert_eq!(update.targets.len(), 2);
     assert_eq!(update.targets[1].package_name.as_deref(), Some("db"));
-    let add = parse("cd app && blood pkg add ../widgets");
+    let add = parse("cd app/src && blood pkg add ../widgets");
     assert_eq!(add.targets[0].package_name.as_deref(), Some("ui.widgets"));
+    let ssh = parse("blood pkg add git@example.org:team/lib.git --path pkg/ui");
+    assert_eq!(ssh.targets[0].requested_specifier, None);
+    assert!(ssh.targets[0].raw_spec.ends_with(" --path pkg/ui"));
+    let unknown = parse("blood pkg add $PACKAGE --name lib");
+    assert_eq!(
+        unknown.targets[0].source_invalid_reason.as_deref(),
+        Some(blood::UNIDENTIFIED)
+    );
     let git = parse("blood pkg add https://example.org/tools.git?mode=demo --branch stable");
     assert_eq!(
         git.targets[0].raw_spec,

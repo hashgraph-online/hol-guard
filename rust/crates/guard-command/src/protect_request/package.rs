@@ -2,6 +2,30 @@
 
 use super::*;
 
+pub(super) fn parse_blood_request(
+    command: &[String],
+    cwd: Option<&std::path::Path>,
+) -> Result<ProtectRequest, ProtectParseError> {
+    let Some(intent) = crate::package_intent_parser::blood::parse(command, cwd, cwd) else {
+        return Ok(parse_custom(command));
+    };
+    let mut request = package_manager_request(command, "blood", &[])?;
+    if !intent.targets.is_empty() {
+        request.targets.clear();
+        for dep in intent.targets {
+            let name = dep.package_name.as_deref().unwrap_or("blood");
+            let mut package = package_target("blood", name)?;
+            package.raw_spec = Some(dep.raw_spec);
+            package.version = dep.requested_specifier;
+            package.source_url = dep.source_url;
+            package.package_url =
+                build_package_url("blood", Some(name), package.version.as_deref());
+            request.targets.push(package);
+        }
+    }
+    Ok(request)
+}
+
 pub(super) fn remaining_positionals(args: &[String]) -> Vec<String> {
     let mut positionals = Vec::new();
     let mut index = 0;

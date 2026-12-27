@@ -192,7 +192,13 @@ pub(super) fn targets_from_artifact(artifact: &GuardArtifact) -> Vec<Map<String,
                     .unwrap_or(Value::Null),
             );
         } else if target["ecosystem"] == "blood" {
-            if let Some(kind) = optional_string(item_map.get("source_revision_kind")) {
+            target.insert(
+                "source_invalid_reason".to_string(),
+                json!(item_map.get("source_invalid_reason")),
+            );
+            if source_url.is_some() {
+                let kind = optional_string(item_map.get("source_revision_kind"))
+                    .unwrap_or_else(|| "default".into());
                 target.insert("source_revision_kind".to_string(), json!(kind));
                 target.insert("range".to_string(), json!(requested));
                 target.insert("version".to_string(), Value::Null);

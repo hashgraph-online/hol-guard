@@ -7,6 +7,27 @@ use serde_json::{json, Value};
 
 use super::*;
 
+#[test]
+fn blood_package_protect_uses_package_operands() {
+    for args in [
+        "add github:example-org/lib@v1 --caps Fs",
+        "update lib",
+        "remove lib",
+    ] {
+        let command: Vec<_> = format!("blood pkg {args}")
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        let request = parse_protect_command(&command).unwrap();
+        assert_eq!(request.package_manager.as_deref(), Some("blood"));
+        assert_eq!(request.targets.len(), 1);
+        assert_eq!(request.targets[0].package_name.as_deref(), Some("lib"));
+        if args.starts_with("add") {
+            assert_eq!(request.targets[0].version.as_deref(), Some("v1"));
+        }
+    }
+}
+
 fn vectors() -> Vec<Value> {
     let mut text = String::new();
     flate2::read::GzDecoder::new(

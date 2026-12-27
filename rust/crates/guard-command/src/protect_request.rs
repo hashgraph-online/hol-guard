@@ -215,10 +215,18 @@ fn first_url(command: &[String]) -> Option<String> {
 
 /// `parse_protect_command`: dispatch on the lower-cased executable name.
 pub fn parse_protect_command(command: &[String]) -> Result<ProtectRequest, ProtectParseError> {
+    parse_protect_command_in(command, None)
+}
+
+pub fn parse_protect_command_in(
+    command: &[String],
+    cwd: Option<&std::path::Path>,
+) -> Result<ProtectRequest, ProtectParseError> {
     let Some(first) = command.first() else {
         return Ok(parse_custom(&[String::new()]));
     };
     match path_name(first).to_lowercase().as_str() {
+        "blood" | "blood.exe" => parse_blood_request(command, cwd),
         "npm" => parse_package_manager(command, "npm"),
         "pnpm" => parse_package_manager(command, "pnpm"),
         "yarn" => parse_package_manager(command, "yarn"),

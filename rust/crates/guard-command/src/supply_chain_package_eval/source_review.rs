@@ -33,6 +33,22 @@ pub(super) fn evaluate_non_registry_sources(
 ) -> Option<PackageEvalResult> {
     if let Some(target) = targets.iter().find(|target| {
         optional_string(target.get("source_invalid_reason")).as_deref()
+            == Some(crate::package_intent_parser::blood::UNIDENTIFIED)
+    }) {
+        let package = heuristic_package_result(
+            target,
+            "block",
+            crate::package_intent_parser::blood::UNIDENTIFIED,
+            "Guard could not identify the Blood package. Specify a literal source and package name.",
+            "high",
+        );
+        let draft = local_block_draft(package, Vec::new());
+        let result = finalize_evaluation(deps, &draft, package_intent_hash, None);
+        persist_evidence(deps, store, artifact, &result, now_value);
+        return Some(result);
+    }
+    if let Some(target) = targets.iter().find(|target| {
+        optional_string(target.get("source_invalid_reason")).as_deref()
             == Some(crate::package_intent_parser::NPM_CONFIG_PACKAGE_UNIDENTIFIED)
     }) {
         let package = heuristic_package_result(

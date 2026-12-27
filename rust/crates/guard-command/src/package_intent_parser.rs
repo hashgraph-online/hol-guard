@@ -50,7 +50,7 @@ mod managers_python;
 use managers_python::*;
 
 #[path = "package_intent_parser/blood.rs"]
-mod blood;
+pub(crate) mod blood;
 #[path = "package_intent_parser/managers_other.rs"]
 mod managers_other;
 use managers_other::*;

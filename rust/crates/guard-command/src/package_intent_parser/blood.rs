@@ -1,8 +1,10 @@
 use super::*;
 
+pub(crate) const UNIDENTIFIED: &str = "blood_package_unidentified";
+
 // Global options can precede pkg. Consume their arguments before identifying
 // the verb so a trace filename or a program argument cannot become a command.
-pub(super) fn parse(
+pub(crate) fn parse(
     tokens: &[String],
     cwd: Option<&Path>,
     workspace: Option<&Path>,
@@ -116,6 +118,7 @@ fn add_target(
     };
     let clean = url.as_deref().unwrap_or(source);
     let mut target = version_target("blood", clean, url.as_deref());
+    target.requested_specifier = None;
     let leaf = path
         .unwrap_or(clean)
         .trim_end_matches(['/', '\\'])
@@ -145,6 +148,24 @@ fn add_target(
         target.requested_specifier = Some(value.to_owned());
         target.source_revision_kind = Some(selector.to_owned());
         target.raw_spec = format!("{clean} --{selector} {value}");
+    }
+    if let Some(folder) = path {
+        target.raw_spec.push_str(" --path ");
+        target.raw_spec.push_str(folder);
+    }
+    if target.package_name.is_none()
+        || [
+            Some(spec),
+            path,
+            name,
+            target.requested_specifier.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|s| s.contains(['$', '`']))
+    {
+        target.package_name = Some("<unresolved>".to_owned());
+        target.source_invalid_reason = Some(UNIDENTIFIED.to_owned());
     }
     target
 }
