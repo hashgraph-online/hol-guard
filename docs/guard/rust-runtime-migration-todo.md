@@ -4,6 +4,8 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
+- [ ] Verify native manifest path derivation for current launchers and the explicit path protocol for prior residents. Check the installed archive for the retired integrity module and compare the launch arguments across both routes.
+
 - [x] Verify the installed queue at `d27acdb07c`. The current resident returned the request ID and rendered answer without a dashboard row. A retry reused the same request. Losing the committed reply blocked the command without repeating the write. The preceding candidate resident returned its original row to the new package. The installed Bash sink also passed the one-time consent and replay check.
 - [ ] Repeat the queue checks on the final build with the last released resident. The preceding candidate used the same command program as the new package.
 

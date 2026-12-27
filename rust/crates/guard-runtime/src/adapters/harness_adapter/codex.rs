@@ -298,13 +298,28 @@ pub(super) fn argv(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
         .set("UserPromptSubmit", int(HOOK_TIMEOUT_SECONDS))
         .set("PostToolUse", int(long))
         .set("SessionStart", int(HOOK_TIMEOUT_SECONDS));
+    // Older clients supply the path explicitly. Resolve the config target
+    // here for new clients, using the same home and cwd as managed install.
+    let manifest = match fields.get("manifest_path") {
+        Some(_) => text(fields, "manifest_path")?.to_owned(),
+        None => {
+            let config = ctx.absolute(Path::new(&codex_spec::spelled(ctx, &config_path(ctx))));
+            if !config.is_absolute() {
+                return Err(Failure::Invalid);
+            }
+            path_text(&crate::codex_hook_paths_op::manifest_path(
+                &runtime_home,
+                &config,
+            ))
+        }
+    };
     let mut config = Doc::default();
     config
         .set(
             "state_path",
             files::path_value(&runtime_home.join("daemon-state.json")),
         )
-        .set("manifest_path", files::text(text(fields, "manifest_path")?))
+        .set("manifest_path", files::text(manifest))
         .set("fallback_command", str_list(&fallback))
         .set("start_command", str_list(&start))
         .set("query", files::text(urlencode(&query)))

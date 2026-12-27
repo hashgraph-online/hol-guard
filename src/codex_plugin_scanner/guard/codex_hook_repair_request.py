@@ -18,8 +18,7 @@ from .codex_hook_authority_record import (
     read_review_request_file,
     rebuild_reviewed_inverse,
 )
-from .codex_hook_file_integrity import hook_validation_deadline
-from .codex_hook_integrity import hook_key_refusal
+from .codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
 from .codex_hook_manifest import (
     CodexHookManifestSpec,
     PreparedCodexHookRepair,
@@ -145,7 +144,7 @@ def _native_artifact_call(request: Callable[[float], dict[str, object] | None], 
     if isinstance(artifact_error, dict):
         raise _exception(artifact_error)
     if isinstance(key_error, str):
-        raise hook_key_refusal(key_error)
+        raise CodexHookIntegrityError.from_reason("key", key_error)
     return answer
 
 

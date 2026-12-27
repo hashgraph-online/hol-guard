@@ -754,10 +754,9 @@
         "path": [
           "src/codex_plugin_scanner/guard/codex_hook_authority_record.py",
           "src/codex_plugin_scanner/guard/codex_hook_file_integrity.py",
-          "src/codex_plugin_scanner/guard/codex_hook_integrity.py",
           "src/codex_plugin_scanner/guard/codex_hook_manifest.py"
         ],
-        "reason": "Codex launch validation and installer operations load the manifest and integrity clients lazily. codex_hook_integrity uses codex_hook_authority_record to request the key identity from the Rust runtime. The native runtime constructs and authenticates recovery, repair request, publication inverse, and runtime transition records directly. The remaining manifest and integrity clients stay in runtime scope even though the bridge imports them on demand."
+        "reason": "The Rust adapter derives the manifest path and authenticates recovery, repair, inverse and transition records. Count the remaining authority record and manifest clients, validation deadlines and interpreter roots in runtime scope."
       },
       {
         "path": "src/codex_plugin_scanner/guard/protection_coverage.py",

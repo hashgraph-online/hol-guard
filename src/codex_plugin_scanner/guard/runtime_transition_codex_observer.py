@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING, cast
 
 from . import codex_hook_runtime_trust
 from .codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
-from .codex_hook_integrity import manifest_refusal
 from .native_daemon_peer import DaemonArtifactBinding
 from .native_owned import _OWNER, _bound
 from .native_process_stop_scope import native_process_stop_requested
@@ -127,7 +126,7 @@ def _observe(
     except CodexHookIntegrityError as exc:
         if exc.message == exc.reason and exc.reason != "codex_hook_transaction_owner_missing":
             # Earlier residents returned only the manifest refusal reason.
-            raise manifest_refusal(exc.reason) from exc
+            raise CodexHookIntegrityError.from_reason("manifest", exc.reason) from exc
         raise
     except OSError as exc:
         raise TransitionError("admission_hook_binding_invalid") from exc

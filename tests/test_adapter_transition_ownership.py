@@ -66,7 +66,7 @@ def test_direct_codex_authority_writer_cannot_mutate_pending_inverse(tmp_path: P
 def test_install_preparation_is_complete_or_explicitly_unavailable(tmp_path: Path, harness: str):
     ctx = context(tmp_path)
     if harness == "codex":
-        from codex_plugin_scanner.guard.codex_hook_integrity import CodexHookIntegrityError
+        from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 
         with pytest.raises(CodexHookIntegrityError) as failure:
             harness_install_ops.prepare_install(harness, ctx)
