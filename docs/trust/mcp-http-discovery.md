@@ -17,7 +17,7 @@ history. Never derive the command from an untrusted pull request.
 plugin-scanner verify . --mcp-discovery "$MCP_ENDPOINT" 2026-07-28 --format json
 ```
 
-For a server using sessions, run the legacy check separately.
+Select the session protocol the server advertises. HTTPS discovery never retries with another version.
 
 ```sh
 plugin-scanner verify . --mcp-discovery "$MCP_ENDPOINT" 2025-11-25 --format json
@@ -30,11 +30,11 @@ November session version supports task listing.
 
 The selected check sends anonymous POST requests to one validated
 public address. It follows no redirects. It runs discovery and requests
-advertised lists, including modern skills or legacy task metadata when
-available. It never calls tools or reads resource contents. Legacy
+advertised lists, including skills or November 2025 task metadata when
+available. It never calls tools or reads resource contents. MCP 2025
 initialization can create a server session. Its identifier stays in
 memory for this check. A timeout closes the stream and allows up to one
-extra second to send a legacy list cancellation.
+extra second to send a session list cancellation.
 
 The check allows 12 seconds, four pages per list and a 256 KiB transcript.
 It supports JSON and single response events over SSE. It stops on

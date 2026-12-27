@@ -32,12 +32,12 @@ def _valid_batch_member(message: dict[str, object], *, session: bool) -> bool:
     if "method" in message:
         if _is_notification(message):
             return True
-        # The existing stdio session loop can answer a bounded ping. The
-        # selected HTTP exchange still declines interactive server requests.
+        # Bound the ID when replying. A ping we skip must not discard
+        # unrelated list responses in the same stdio batch.
         return (
             session
             and message["method"] == "ping"
-            and _valid_legacy_ping_id(message.get("id"))
+            and type(message.get("id")) in (int, str)
             and not {"result", "error"}.intersection(message)
             and isinstance(message.get("params", {}), dict)
         )

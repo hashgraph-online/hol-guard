@@ -153,8 +153,6 @@ def test_march_stdio_batch_keeps_the_message_budget(content_length):
     [
         {"id": None},
         {"id": True},
-        {"id": 2**53},
-        {"id": "x" * 129},
         {"params": []},
         {"params": "not-an-object"},
         {"params": None},
@@ -177,6 +175,25 @@ def test_march_stdio_malformed_or_interactive_batch_request_is_not_answered(chan
     assert session.advance(transcript) == (b"", True)
     with pytest.raises(_DiscoveryValueError, match="Invalid MCP discovery batch member"):
         _parse_mcp_messages(transcript, session=True)
+
+
+@pytest.mark.parametrize("identifier", [2**53, "x" * 129])
+def test_march_stdio_retains_lists_without_echoing_large_ping_ids(identifier):
+    from codex_plugin_scanner.mcp_discovery_frames import _parse_mcp_messages
+    from codex_plugin_scanner.mcp_stdio_protocol import _McpDiscoveryPages
+
+    session = _McpDiscoveryPages("2025-11-25")
+    initialize = _session_frame(_march_initialize(), False)
+    session.advance(initialize)
+    ping = {"jsonrpc": "2.0", "method": "ping", "id": identifier}
+    lists = [
+        {"jsonrpc": "2.0", "id": index, "result": {field: []}}
+        for index, field in enumerate(("tools", "resources", "prompts"), 2)
+    ]
+    transcript = initialize + _session_frame([ping, *lists], False)
+    assert session.advance(transcript) == (b"", True)
+    messages = _parse_mcp_messages(transcript, session=True)
+    assert messages[-3:] == lists
 
 
 @pytest.mark.parametrize("identifier", [2, "fixture-ping"])
