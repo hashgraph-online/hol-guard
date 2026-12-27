@@ -8,7 +8,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 - [x] At `ec809dfbe1`, both Windows installed jobs confirmed that owner loss ends the job holder and its descendant. Keep private grant handle checks separate.
 - [x] At `eef75e46cc`, send a pre-tool request through the installed worker for each registered adapter. All 18 direct routes reached the resident. A direct Paseo request was refused. Paseo delegates to provider hooks, so this does not verify a Paseo installation.
-- [ ] Verify the Rust binding plan on the installed candidate before spending saved approvals. Check absent and changed tokens as well as a stable binding.
+- [x] At `bddeb4318b`, compare the installed approval plan with ten decisions from the current resident. Both 3.62.0 and 3.63.0 issued stable and changed tokens. The plan rejected missing and changed tokens for unleased reviews. The earlier resident lacks `review_bind`, so the installed check uses the token interface shared by both versions.
+- [x] Verify the rebuilt macOS wheel at `bddeb4318b`. All 1,266 Guard modules matched and 31 retired modules were absent. Nine installed checks passed. Both runtime selections passed seven removal checks and the installed publication and refusal checks. The Windows job lifetime check remains a hosted check.
 
 - [x] At `8d2d9dc2fd`, verify queue continuity from 3.62.0 to 3.63.0. Four submissions across the upgrade reused one request ID and left one stored row. The installed upgrade, uninstall and 14 recovery checks passed.
 - [x] Check failure negotiation and workspace refusals on the installed macOS wheel at `eef75e46cc` with both runtime selections. Nested, numeric and string markers returned the full refusal. Only the daemon's boolean marker selected the compact response. Mutating the first refusal left the next response intact.

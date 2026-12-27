@@ -17,7 +17,9 @@ import pytest
 import codex_plugin_scanner
 from codex_plugin_scanner.guard import native_policy_snapshot_business_bridge as business
 from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane_hook_state as hook_state
+from codex_plugin_scanner.guard.hook_review.hook_fail_closed import PAUSE_DELIVERY
 from codex_plugin_scanner.guard.native_hook_availability import native_worker_event_route
+from codex_plugin_scanner.guard.native_hook_review_binding import native_hook_review_binding
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     DIRECT_LANE_OBSERVATIONS_FEATURE,
     direct_lane_binding,
@@ -65,12 +67,36 @@ class _HookFields(TypedDict):
     integrity_key: tuple[bytes, str]
 
 
+def _check_binding_delivery(home: Path) -> None:
+    # Both generations can issue binding tokens. Only the newer one supports
+    # review_bind, so the worker must finish locally with the packaged plan.
+    marker = {"phase": "committed", "epoch": 1}
+    before = native_hook_review_binding(marker, b"policy", 1, home)
+    same = native_hook_review_binding(marker, b"policy", 1, home)
+    changed = native_hook_review_binding(marker, b"policy", 2, home)
+    assert before and same == before and changed and changed != before
+    routes = PAUSE_DELIVERY["handoff"]["binding"]["routes"]
+    for start, end, accepted in (
+        (None, None, False),
+        (None, changed, False),
+        (before, None, False),
+        (before, changed, False),
+        (before, same, True),
+    ):
+        route = routes[1][int(start is not None)]
+        assert route["compare"] is (start is not None)
+        assert route["bound"] is (start is not None)
+        refusal = route["refusal"][int(start == end)]
+        assert refusal == (None if accepted else "native_command_control_fence_unavailable")
+
+
 def test_installed_hook_observations_match_real_current_and_previous_push(tmp_path, monkeypatch):
     package = Path(codex_plugin_scanner.__file__).resolve().parent
     assert sys.prefix != sys.base_prefix and package.is_relative_to(Path(sys.prefix).resolve())
     wheel = Path(os.environ["HOL_GUARD_MCP_INSTALLED_WHEEL"]).resolve()
     with ZipFile(wheel) as archive:
         for filename in (
+            "guard/contracts/hook-fail-closed-envelopes.v1.json",
             "guard/native_hook_availability.py",
             "guard/contracts/hook-offline-availability.v1.json",
             "guard/native_policy_snapshot_direct_lane.py",
@@ -176,6 +202,8 @@ def test_installed_hook_observations_match_real_current_and_previous_push(tmp_pa
             assert pushes and all(binding == expected for binding in pushes)
             # No active evidence drain or hook is advertised by this test.
             assert all(binding["evidence_drain"] is False for binding in pushes)
+            if valid:
+                _check_binding_delivery(home)
         finally:
             close_native_residents(home)
     assert helper_calls and all(path == pinned for path in helper_calls)
