@@ -18,6 +18,8 @@ Use one branch and one PR for all remaining work. Batch review fixes together. T
 
 - [x] Project authority repair modes, harness and surface restrictions, and timeout limits from Rust. Preserve refusal precedence and the lock around inverse capture.
 - [x] Define accepted publication and commit replies in Rust. Only explicit null permits legacy inverse preparation or retirement. A receipt without a marker still supports the intermediate writer. Invalid markers leave the inverse intact. All 13 source integration cases passed with the release runtime from `1817d62ae9`.
+- [x] Check the installed macOS arm64 wheel at `4dd49e29fd`. The packaged contract matched the runtime output and 14 repair cases passed. A separate 3.62.0 installation upgraded to the candidate and uninstalled successfully.
+- [ ] Keep the mixed installation limitation visible. Forcing the 3.62.0 binary to install hooks from the new package failed before all ten repair cases with `codex_hook_hook_probe_missing`. The old binary requires the probe marker retired in #9749. The failed install left the configuration unchanged. Do not count this pairing as verified repair.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
 
 - [x] Move manifest and key diagnostics into the Rust observer and repair request operations. Remove the Python message table and unused publication callbacks. All 50 selected Rust tests and 31 source tests passed, including a missing review key and compatibility with earlier replies.
