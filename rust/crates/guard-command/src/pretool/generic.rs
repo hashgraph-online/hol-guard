@@ -588,7 +588,13 @@ fn judged_in_directory(
                 let judged = contained_publish::rejudge(judged, payload, context, call, evaluate);
                 let judged = windows_host_steps::rejudge(judged, payload, context, evaluate);
                 let judged = windows_note_steps::rejudge(judged, payload, context, call, evaluate);
-                windows_saved_lists::rejudge(judged, payload, context, call, evaluate)
+                windows_saved_lists::rejudge(
+                    judged,
+                    payload,
+                    (context, execution_environment),
+                    call,
+                    evaluate,
+                )
             };
             let settle = |payload: &Value| {
                 substituted_input::rejudge(judge(payload), payload, context, judge)

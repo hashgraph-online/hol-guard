@@ -50,6 +50,7 @@ pub(in crate::pretool) mod written_over;
 /// beside the destructive ones.
 const HANDED: &[&str] = &["cp", "gzip", "ln", "mv", "sed", "tar", "tee"];
 
+pub(in crate::pretool) use paths::may_be_written_over;
 pub(super) use variables::piped_inputs;
 
 /// Whether `model`, about to enter the sandbox, keeps its decision, as it is

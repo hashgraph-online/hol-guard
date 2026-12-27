@@ -131,6 +131,36 @@ const SAVED: [(&str, &str); 12] = [
     ),
 ];
 
+/// A lone program that only reads: without its save it needs no sandbox that
+/// writes, so its other half is judged by the read-only one.
+#[test]
+fn a_reading_program_with_arguments_may_save_its_output() {
+    let _host = answering(true);
+    let bench = Bench::new();
+    for command in [
+        "python3 calc.py data.json > run.log",
+        "python3 calc.py data.json > run.log 2>&1",
+        "python3 calc.py --all data.json > run.log",
+    ] {
+        let verdict = bench.weigh("claude-code", true, command);
+        assert!(bench.sandboxed(command), "{command}: {verdict:?}");
+        for (harness, on) in [("claude-code", false), ("codex", true), ("zcode", true)] {
+            let verdict = bench.weigh(harness, on, command);
+            assert!(asks(&verdict), "{harness} {on}: {command}: {verdict:?}");
+        }
+    }
+    for command in [
+        "python3 key.py data.json > run.log",
+        "python3 calc.py data.json > ../run.log",
+        "python3 calc.py data.json > other.py",
+        "python3 calc.py data.json > AGENTS.md",
+        "python3 calc.py data.json >> run.log",
+    ] {
+        let verdict = bench.weigh("claude-code", true, command);
+        assert!(asks(&verdict), "{command}: {verdict:?}");
+    }
+}
+
 #[test]
 fn a_list_that_saves_a_programs_output_runs_in_the_sandbox() {
     let _host = answering(true);
@@ -266,4 +296,74 @@ fn a_save_into_a_build_folder_is_held_only_beside_cargo() {
         assert_eq!(bench.sandboxed(command), runs, "{command}: {verdict:?}");
         assert!(runs || asks(&verdict), "{command}: {verdict:?}");
     }
+}
+
+/// Running the same list twice finds the log of the first run there. Git
+/// ignores it, so writing over it loses nothing.
+#[test]
+fn a_file_git_ignores_may_be_written_over() {
+    let _host = answering(true);
+    let bench = Bench::new();
+    let put = |name: &str, text: &str| std::fs::write(bench.work.join(name), text).unwrap();
+    put(".gitignore", "*.log\nlogs/\n.env\n.vscode/\nAGENTS.md\n");
+    std::fs::create_dir_all(bench.work.join("logs")).unwrap();
+    std::fs::create_dir_all(bench.work.join(".vscode")).unwrap();
+    for name in ["run.log", "logs/run.txt", "forced.log", "linked.log"] {
+        put(name, "an earlier run\n");
+    }
+    for name in [".env", ".vscode/tasks.json", "AGENTS.md"] {
+        put(name, "{}\n");
+    }
+    let git = |arguments: &[&str]| {
+        let done = std::process::Command::new("git")
+            .current_dir(&bench.work)
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{arguments:?}");
+    };
+    git(&["add", "--force", "forced.log"]);
+    std::fs::hard_link(bench.work.join("linked.log"), bench.home.join("second.txt")).unwrap();
+
+    let held: Vec<_> = [
+        "python3 calc.py > run.log; echo \"rc $?\"",
+        "python3 calc.py > run.log 2>&1; echo \"rc $?\"; tail -3 run.log",
+        "python3 calc.py > ./run.log; echo \"rc $?\"",
+        "python3 calc.py > logs/run.txt; echo \"rc $?\"",
+        "mkdir -p logs && python3 calc.py > logs/run.txt; tail -3 logs/run.txt",
+        "python3 calc.py > run.log",
+        "python3 calc.py data.json > run.log 2>&1",
+    ]
+    .into_iter()
+    .filter(|command| !bench.sandboxed(command))
+    .collect();
+    assert!(held.is_empty(), "{held:#?}");
+
+    let let_through: Vec<_> = [
+        // Not ignored, or ignored and tracked all the same.
+        "python3 calc.py > notes.txt; echo \"rc $?\"",
+        "python3 calc.py > forced.log; echo \"rc $?\"",
+        // Windows opens the tracked file under these names too.
+        "python3 calc.py > FORCED.log; echo \"rc $?\"",
+        "python3 calc.py > Forced.LOG; echo \"rc $?\"",
+        // The same file goes by a name outside the project.
+        "python3 calc.py > linked.log; echo \"rc $?\"",
+        // Ignored, but read by tools outside the sandbox or by an agent.
+        "python3 calc.py > .env; echo \"rc $?\"",
+        "python3 calc.py > .vscode/tasks.json; echo \"rc $?\"",
+        "python3 calc.py > AGENTS.md; echo \"rc $?\"",
+        "python3 calc.py > notes.txt",
+        "python3 calc.py data.json > notes.txt",
+        "python3 calc.py > forced.log",
+        "python3 calc.py data.json > calc.py",
+        "python3 key.py > run.log",
+        "python3 calc.py > AGENTS.md",
+        // A folder is not a file to save to.
+        "python3 calc.py > logs; echo \"rc $?\"",
+    ]
+    .into_iter()
+    .map(|command| (command, bench.weigh("claude-code", true, command)))
+    .filter(|(_, verdict)| !asks(verdict))
+    .collect();
+    assert!(let_through.is_empty(), "{let_through:#?}");
 }

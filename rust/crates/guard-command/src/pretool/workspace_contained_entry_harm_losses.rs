@@ -54,10 +54,33 @@ pub(super) fn has_another_name(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|found| found.is_file() && found.nlink() != 1)
 }
 
-#[cfg(not(unix))]
+/// Anything but one plain file with one name counts as having another here,
+/// so a folder, a link and a file that cannot be asked keep the review.
+#[cfg(windows)]
+pub(super) fn has_another_name(path: &Path) -> bool {
+    !guard_runtime_windows_process::is_single_link_file(path).unwrap_or(false)
+}
+
+#[cfg(not(any(unix, windows)))]
 pub(super) fn has_another_name(_path: &Path) -> bool {
     // It cannot be told here, so the review stays.
     true
+}
+
+/// Whether `path` is spelled the way the disk stores it, from the workspace
+/// down. Windows opens `KEPT.LOG` and a short name as `kept.log`, while Git
+/// answers only for the name it is given: a tracked file would look ignored.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) fn spelled_as_stored(path: &Path, workspace: &Path) -> bool {
+    let (Ok(real), Ok(root)) = (path.canonicalize(), workspace.canonicalize()) else {
+        return false;
+    };
+    let stored = real.strip_prefix(root).ok();
+    // `components` drops a `.` part, and a `..` part matches no stored name.
+    stored.is_some_and(|stored| {
+        path.strip_prefix(workspace)
+            .is_ok_and(|given| given == stored)
+    })
 }
 
 /// Whether `path` is reached below the workspace through a link. What is

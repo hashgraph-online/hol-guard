@@ -3,8 +3,9 @@
 //! `mkdir -p out && python3 calc.py > out/run.log` runs in the workspace
 //! sandbox as the steps the planner reads, and the sandbox writes the file in
 //! its private copy. The list is judged without the save, with the file it
-//! writes in view, and has to earn that sandbox on its own. A lone
-//! program is not read here: it keeps the decision it has.
+//! writes in view, and has to earn that sandbox on its own. A lone program is
+//! read the same way. One that only reads would run without write access; its
+//! save needs the sandbox that writes, as saving to a new file already does.
 
 use super::redirect_projection::project_saved_list;
 use crate::contained_entry;
@@ -13,7 +14,7 @@ use crate::pretool::windows_workspace::{Action, Chain, FileStep, Program};
 use crate::pretool::workspace_contained::host_triggers::is_host_trigger;
 use crate::pretool::workspace_contained::{entry, mark_contained, REASON};
 use crate::pretool::PathContext;
-use guard_contracts::PreToolResultV1;
+use guard_contracts::{GuardExecutionEnvironmentV1, PreToolResultV1};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -23,11 +24,14 @@ const HELD_FOR_ITS_FILE: [&str; 2] = [
     "native_command_redirect_write_review",
 ];
 
+/// The answer for a lone script that only reads.
+const READ_ONLY_SCRIPT: &str = "native_python_eval_readonly_containment_required";
+
 /// The list as a sandboxed run that saves its own output, or `raw` unchanged.
 pub(super) fn rejudge(
     raw: PreToolResultV1,
     payload: &Value,
-    context: PathContext<'_>,
+    (context, execution_environment): (PathContext<'_>, Option<&GuardExecutionEnvironmentV1>),
     (harness, event): (&str, &str),
     evaluate: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
@@ -47,7 +51,14 @@ pub(super) fn rejudge(
     else {
         return raw;
     };
-    if !entry::windows::launch_chain(context, &command).is_some_and(|chain| saves_last(&chain)) {
+    let Some(chain) = entry::windows::launch_chain(context, &command) else {
+        return raw;
+    };
+    let saves = saves_last(&chain, |file| {
+        let operand = file.to_string_lossy().replace('\\', "/");
+        entry::may_be_written_over(&chain.root, &operand, context, execution_environment)
+    });
+    if !saves {
         return raw;
     }
     let Some(plain) = project_saved_list(&command, context).filter(|plain| plain.writes_file)
@@ -64,7 +75,8 @@ pub(super) fn rejudge(
         evaluate(&projected)
     };
     if judged.minimum_action != "sandbox-required"
-        || judged.reason_code != REASON
+        || !(judged.reason_code == REASON
+            || chain.steps.len() == 1 && judged.reason_code == READ_ONLY_SCRIPT)
         || judged.action.sensitive_target
         || !same_evidence(&raw, &judged)
     {
@@ -89,48 +101,48 @@ fn same_evidence(raw: &PreToolResultV1, judged: &PreToolResultV1) -> bool {
         })
 }
 
-/// Whether one program's output is saved and the list only reads and prints
-/// from there on: a program started later could load the file, and what it
-/// holds was never judged. A file that tools outside the sandbox act on, or
-/// that an agent reads as instructions, is not saved to, and neither is one that is there already: the judgement
-/// without the save cannot tell what would be lost. A list that removes that
+/// Whether one program's output is saved and any later step only reads and
+/// prints: a program started later could load the file, and what it holds was
+/// never judged. A file that tools outside the sandbox act on, or
+/// that an agent reads as instructions, is not saved to. One that is there
+/// already is saved to only if `may_be_written_over` finds nothing to lose, as
+/// for the log of an earlier run that Git ignores. A list that removes that
 /// file itself is judged for the removal. A note written by the shell reads as
 /// a print once its redirect is gone, and a moved file may stand where the
 /// save goes, so neither is in such a list.
-pub(super) fn saves_last(chain: &Chain) -> bool {
+fn saves_last(chain: &Chain, may_be_written_over: impl Fn(&Path) -> bool) -> bool {
     let mut saved = false;
     let mut removed: Vec<&Path> = Vec::new();
-    chain.steps.len() > 1
-        && chain.steps.iter().all(|step| match &step.action {
-            Action::Run(run) => {
-                let reads = matches!(run.program, Program::Reader { .. });
-                if saved && (!reads || run.redirect.is_some()) {
-                    return false;
-                }
-                let Some(file) = &run.redirect else {
-                    return true;
-                };
-                saved = true;
-                let free = std::fs::symlink_metadata(file)
-                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-                    || removed.iter().any(|path| file.starts_with(path));
-                let inside = file.strip_prefix(&chain.root);
-                free && inside.is_ok_and(|file| !saved_file_steers_harness(file))
-                    && !is_host_trigger(&file.to_string_lossy().replace('\\', "/"))
+    chain.steps.iter().all(|step| match &step.action {
+        Action::Run(run) => {
+            let reads = matches!(run.program, Program::Reader { .. });
+            if saved && (!reads || run.redirect.is_some()) {
+                return false;
             }
-            Action::Remove { paths, .. } => {
-                removed.extend(paths.iter().map(PathBuf::as_path));
-                !saved
-            }
-            Action::Files(FileStep::Write { .. } | FileStep::Move { .. }) => false,
-            Action::Files(_) | Action::Host(_) => !saved,
-            Action::Enter { .. }
-            | Action::Print { .. }
-            | Action::PrintStatus { .. }
-            | Action::Fail { .. }
-            | Action::SaveStatus
-            | Action::ExitSaved
-            | Action::List { .. } => true,
-        })
-        && saved
+            let Some(file) = &run.redirect else {
+                return true;
+            };
+            saved = true;
+            let free = std::fs::symlink_metadata(file)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                || removed.iter().any(|path| file.starts_with(path));
+            let inside = file.strip_prefix(&chain.root);
+            inside.is_ok_and(|file| {
+                !saved_file_steers_harness(file) && (free || may_be_written_over(file))
+            }) && !is_host_trigger(&file.to_string_lossy().replace('\\', "/"))
+        }
+        Action::Remove { paths, .. } => {
+            removed.extend(paths.iter().map(PathBuf::as_path));
+            !saved
+        }
+        Action::Files(FileStep::Write { .. } | FileStep::Move { .. }) => false,
+        Action::Files(_) | Action::Host(_) => !saved,
+        Action::Enter { .. }
+        | Action::Print { .. }
+        | Action::PrintStatus { .. }
+        | Action::Fail { .. }
+        | Action::SaveStatus
+        | Action::ExitSaved
+        | Action::List { .. } => true,
+    }) && saved
 }

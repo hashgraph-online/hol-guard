@@ -3,7 +3,9 @@
 
 use super::super::Call;
 use super::losses::Losses;
+use crate::pretool::PathContext;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
+use guard_contracts::GuardExecutionEnvironmentV1;
 use std::path::{Path, PathBuf};
 
 /// Where the parts of a command run, and what the box is given beside the
@@ -366,25 +368,61 @@ pub(super) fn loses_work(losses: Losses, call: &Call<'_>, workspace: &Path) -> b
     {
         return true;
     }
-    at_risk.retain(|(folder, operand)| !private_scratch(&folder.join(operand), call, workspace));
+    // The sandbox on Windows does not write to those folders.
+    at_risk.retain(|(folder, operand)| {
+        cfg!(windows) || !private_scratch(&folder.join(operand), call, workspace)
+    });
     at_risk.sort();
     at_risk.dedup();
     match at_risk.as_slice() {
         [] => false,
-        [(folder, operand)] => folder.to_str().is_none_or(|folder| {
-            let context = crate::pretool::PathContext {
-                cwd: Some(folder),
-                ..call.context
-            };
-            super::losses::through_a_link(&Path::new(folder).join(operand), workspace)
-                || !super::super::super::removal::ignored(
-                    context,
-                    call.execution_environment,
-                    operand,
-                )
-        }),
+        [(folder, operand)] => !git_ignores(
+            folder,
+            operand,
+            workspace,
+            call.context,
+            call.execution_environment,
+        ),
         _ => true,
     }
+}
+
+/// Whether Git ignores the one existing file `operand` names in `folder`, by
+/// the very name it is stored under.
+fn git_ignores(
+    folder: &Path,
+    operand: &str,
+    workspace: &Path,
+    context: PathContext<'_>,
+    execution_environment: Option<&GuardExecutionEnvironmentV1>,
+) -> bool {
+    let path = folder.join(operand);
+    let context = PathContext {
+        cwd: folder.to_str(),
+        ..context
+    };
+    context.cwd.is_some()
+        && !super::losses::through_a_link(&path, workspace)
+        && (!cfg!(windows) || super::losses::spelled_as_stored(&path, workspace))
+        && super::super::super::removal::ignored(context, execution_environment, operand)
+}
+
+/// Whether saving to the existing file `operand` names in `workspace` loses
+/// nothing: it has no second name and Git ignores it.
+pub(in crate::pretool) fn may_be_written_over(
+    workspace: &Path,
+    operand: &str,
+    context: PathContext<'_>,
+    execution_environment: Option<&GuardExecutionEnvironmentV1>,
+) -> bool {
+    !super::losses::has_another_name(&workspace.join(operand))
+        && git_ignores(
+            workspace,
+            operand,
+            workspace,
+            context,
+            execution_environment,
+        )
 }
 
 fn private_scratch(path: &Path, call: &Call<'_>, workspace: &Path) -> bool {
