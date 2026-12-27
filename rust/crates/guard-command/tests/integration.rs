@@ -526,6 +526,7 @@ pub mod pretool_windows_agent_root_listing;
 pub mod pretool_windows_compound_shapes;
 pub mod pretool_windows_compound_shapes_git_bash;
 pub mod pretool_windows_compound_shapes_home_globs;
+pub mod pretool_windows_compound_shapes_python_logs;
 pub mod pretool_windows_contained_entry;
 pub mod pretool_windows_contained_entry_saves;
 pub mod pretool_windows_contained_entry_wide;
