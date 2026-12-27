@@ -398,7 +398,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     // reports declares none and leaves the live workspace untouched.
     let workspace_writes = profile == Some(crate::windows_workspace::PROFILE);
     let (build, node, publishes, pytest) = match profile {
-        None => (false, false, false, false),
+        None | Some(PROFILE) => (false, false, false, false),
         Some(NODE_PROFILE) => (false, true, false, false),
         Some(profile) if profile == crate::windows_pytest::PROFILE => (false, false, false, true),
         Some(profile) if profile == crate::windows_node_build::PROFILE => (true, true, true, false),

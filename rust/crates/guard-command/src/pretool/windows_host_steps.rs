@@ -8,7 +8,9 @@
 //! as an allowed command, so the list admits nothing its parts would not
 //! admit separately.
 use super::contained_publish::{allowed, clean_evidence};
-use crate::pretool::windows_workspace::{split_with_hosts, without_hosts, Action};
+use crate::pretool::windows_workspace::{
+    read_only_script, split_with_hosts, without_hosts, Action,
+};
 use crate::pretool::workspace_contained::{mark_contained, REASON};
 use crate::pretool::PathContext;
 use guard_contracts::PreToolResultV1;
@@ -26,6 +28,10 @@ const SANDBOXED: [&str; 5] = [
     "native_pytest_readonly_containment_required",
     "native_vitest_readonly_containment_required",
 ];
+
+/// What a lone Python script that only reads is judged as. It counts only for a
+/// list whose planner starts that script in the read-only sandbox as well.
+const READ_ONLY_SCRIPT: &str = "native_python_eval_readonly_containment_required";
 
 /// The Git execution-context floor: a Git read whose configuration Guard
 /// could not prove unchanged by the steps before it, or could not prove at
@@ -98,7 +104,8 @@ pub(crate) fn rejudge(
         };
         judged(&sandboxed).is_some_and(|first| {
             first.minimum_action == "sandbox-required"
-                && SANDBOXED.contains(&first.reason_code.as_str())
+                && (SANDBOXED.contains(&first.reason_code.as_str())
+                    || first.reason_code == READ_ONLY_SCRIPT && read_only_script(&chain).is_some())
         })
     };
     if !contained

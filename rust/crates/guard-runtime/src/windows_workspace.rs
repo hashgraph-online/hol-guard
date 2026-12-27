@@ -13,7 +13,7 @@ use crate::windows_node_build::{
 };
 use crate::windows_readonly::{canonical, first_on_path, workspace_and_cwd, BACKEND};
 use guard_command::pretool::windows_workspace::{
-    admitted, is_scratch_target, Action, Link, Program, Run, Stderr,
+    admitted, is_scratch_target, Action, Chain, Link, Program, Run, Stderr,
 };
 use guard_command::restricted_command::RestrictedPytestError;
 use serde_json::{json, Value};
@@ -47,15 +47,15 @@ fn node_unavailable() -> RestrictedPytestError {
 
 fn run_plan(
     run: &Run,
-    root: &Path,
+    chain: &Chain,
     backend: &Path,
     node: Option<&Path>,
     bun: Option<&Path>,
     search_path: &str,
 ) -> Result<Value, RestrictedPytestError> {
-    let (workspace, cwd) = workspace_and_cwd(root, &run.cwd)?;
+    let (workspace, cwd) = workspace_and_cwd(&chain.root, &run.cwd)?;
     if let Some(plan) =
-        crate::windows_workspace_python::plan(run, &workspace, &cwd, backend, search_path)
+        crate::windows_workspace_python::plan(run, chain, &workspace, &cwd, backend, search_path)
     {
         return plan;
     }
@@ -136,7 +136,7 @@ fn run_plan(
         } => {
             named = crate::windows_node_test::bun_executable(
                 runtime,
-                canonical(root).as_deref().unwrap_or(root),
+                canonical(&chain.root).as_deref().unwrap_or(&chain.root),
             )
             .ok_or_else(|| error(UNAVAILABLE, "The Bun runtime could not be resolved."))?;
             named.as_path()
@@ -389,7 +389,7 @@ pub(crate) fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             Action::Run(run) => json!({
                 "link": link(step.link),
                 "kind": "run",
-                "plan": run_plan(run, &chain.root, &backend, node.as_deref(), bun.as_deref(), search_path)?,
+                "plan": run_plan(run, &chain, &backend, node.as_deref(), bun.as_deref(), search_path)?,
                 "stderr": stderr(run.stderr),
                 "output": run.output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
                 "redirect": redirect_file(&chain.root, run, text(input, "home"), boxed)?,

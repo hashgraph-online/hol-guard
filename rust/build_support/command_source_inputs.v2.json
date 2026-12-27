@@ -1272,6 +1272,7 @@
       "src/pretool/windows_workspace_order.rs",
       "src/pretool/windows_workspace_package.rs",
       "src/pretool/windows_workspace_pytest_path.rs",
+      "src/pretool/windows_workspace_read_only.rs",
       "src/pretool/windows_workspace_reader.rs",
       "src/pretool/windows_workspace_reader_pattern.rs",
       "src/pretool/windows_workspace_remove.rs",

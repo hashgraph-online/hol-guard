@@ -1258,6 +1258,9 @@ mod npm;
 mod package;
 #[path = "windows_workspace_pytest_path.rs"]
 mod pytest_path;
+#[path = "windows_workspace_read_only.rs"]
+mod read_only_step;
+pub use read_only_step::read_only_script;
 #[path = "windows_workspace_run.rs"]
 mod run_step;
 #[path = "windows_workspace_scratch.rs"]
