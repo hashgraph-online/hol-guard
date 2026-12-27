@@ -39,6 +39,7 @@ export async function connectorStatus(
     session_id?: string;
     waiting?: boolean;
     personal?: boolean;
+    review?: { thread_id: string; text: string };
     progress?: string;
   };
 }
@@ -82,7 +83,9 @@ export function CloudConnector({
   gate,
   disabled,
   onChange,
+  reviewThread,
 }: {
+  reviewThread?: string;
   onChange?: () => void;
   scope: ContextWorkspaceScope;
   name: string;
@@ -93,7 +96,8 @@ export function CloudConnector({
 }) {
   const [link, setLink] = useState<Connection>();
   const [busy, setBusy] = useState(false);
-  const [proof, setProof] = useState<"open" | "personal" | "stop" | { session: string }>();
+  const [proof, setProof] = useState<"open" | "personal" | "stop" | "share" | { session: string }>();
+  const [answer, setAnswer] = useState<string>();
   const [personal, setPersonal] = useState(false);
   const [progress, setProgress] = useState("");
   const [open, setOpen] = useState<boolean>();
@@ -104,7 +108,10 @@ export function CloudConnector({
   const [message, setMessage] = useState("");
   const title = open ? "Stop connection" : "Create private connection";
   const pairTitle = "Send a code to " + name;
-  const actionTitle = typeof proof === "object" ? "Connect " + name : proof === "personal" ? pairTitle : title;
+  let actionTitle = title;
+  if (typeof proof === "object") actionTitle = "Connect " + name;
+  if (proof === "personal") actionTitle = pairTitle;
+  if (proof === "share") actionTitle = "Share reply from " + name;
   useEffect(() => {
     if (busy || proof) return;
     const controller = new AbortController();
@@ -113,6 +120,13 @@ export function CloudConnector({
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
         const result = await connectorStatus(network, device, scope, signal);
+        if (reviewThread) {
+          if (controller.signal.aborted) return;
+          setAnswer(result.review?.thread_id === reviewThread ? result.review.text : undefined);
+          setRetrying(false);
+          if (result.state === "open" && result.personal) timer = window.setTimeout(check, 2000);
+          return;
+        }
         const session = result.session_id
           ? (await listContextAgentSessions(signal)).find(
               (s) => s.session_id === result.session_id && s.expires_in_seconds > 0,
@@ -142,7 +156,7 @@ export function CloudConnector({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [busy, proof, network, device, scope.app, scope.scope_id]);
+  }, [busy, proof, network, device, scope.app, scope.scope_id, reviewThread]);
   function start(action: NonNullable<typeof proof>) {
     if (gate?.enabled) setProof(action);
     else void change(action);
@@ -171,8 +185,13 @@ export function CloudConnector({
                 device_ref: device,
                 app: scope.app,
                 scope_id: scope.scope_id,
-                action: action === "stop" ? "close_connector" :
-                  action === "personal" ? "open_personal_chat" : "open_connector",
+                action: {
+                  stop: "close_connector",
+                  personal: "open_personal_chat",
+                  open: "open_connector",
+                  share: "share_personal_reply",
+                }[action],
+                thread_id: reviewThread,
                 approval_password: credentials?.currentPassword,
                 approval_totp_code: credentials?.totpCode,
               }),
@@ -185,6 +204,10 @@ export function CloudConnector({
         "Guard couldn’t confirm the connection.",
       );
       if (!response.ok) throw new Error();
+      if (action === "share" && result.state === "sharing") {
+        setAnswer(undefined);
+        return;
+      }
       if (action === "stop" && result.state === "closed") {
         setOpen(false);
         setPending(undefined);
@@ -222,6 +245,36 @@ export function CloudConnector({
       setMessage("Clipboard unavailable. Allow clipboard access in this browser and try again.");
     }
   }
+  const confirm = proof && (
+    <SettingsSaveProofModal
+      open
+      mode="verify-save"
+      gate={gate}
+      title={actionTitle}
+      detail={name + " on this Mac"}
+      confirmLabel={actionTitle}
+      pending={busy}
+      error={null}
+      onCancel={() => setProof(undefined)}
+      onConfirm={(credentials) => void change(proof, credentials)}
+    />
+  );
+  if (reviewThread) {
+    if (retrying) return <p role="status">Checking for a reply from {name}…</p>;
+    if (!answer) return null;
+    return (
+      <div className="grid gap-3 rounded-xl border border-blue-200 bg-white p-4">
+        <h5 className="font-semibold" role="status">Review {name}’s reply</h5>
+        <blockquote className="whitespace-pre-wrap break-words" dir="auto">{answer}</blockquote>
+        <p className="text-sm">Check for private details from earlier chats. Share with the group within five minutes or stop the conversation.</p>
+        <ActionButton disabled={disabled || busy} onClick={() => start("share")}>
+          Share reply from {name}
+        </ActionButton>
+        {message && <p role="alert">{message}</p>}
+        {confirm}
+      </div>
+    );
+  }
   return (
     <div className="grid gap-3 rounded-xl border border-blue-200 bg-white p-4 text-sm">
       <h4 className="font-semibold">{name} · Memory on this Mac</h4>
@@ -253,15 +306,18 @@ export function CloudConnector({
             <strong className="font-mono">{pending.slice(-8)}</strong>.
           </p>
           <p>{personal
-            ? "When you send, this chat receives the request, selected note and earlier answers. Guard shares its reply with the group."
+            ? "This chat receives your request, selected note and earlier answers. It can use its history and tools. You’ll review its reply before sharing."
             : "This connector can read the project’s shared notes and any selected files. Other bots with access to the connector may be able to use it."}</p>
           <ActionButton disabled={disabled || busy} onClick={() => start({ session: pending })}>
             Code matches · Connect {name}
           </ActionButton>
         </div>
       )}
-      {open && !pending && !paired && !link && (
+      {open && !pending && !paired && !link && personal && (
         <p role="status">Waiting for {name} to reply with the code…</p>
+      )}
+      {open && !pending && !paired && !link && !personal && (
+        <p role="status">Send the test message in {name}. If you lost the setup details, stop this connection and create a new one.</p>
       )}
       {link && (
         <ol className="list-decimal space-y-3 pl-5">
@@ -308,20 +364,7 @@ export function CloudConnector({
         </details>
       )}
       {message && <p role="status">{message}</p>}
-      {proof && (
-        <SettingsSaveProofModal
-          open
-          mode="verify-save"
-          gate={gate}
-          title={actionTitle}
-          detail={name + " on this Mac"}
-          confirmLabel={actionTitle}
-          pending={busy}
-          error={null}
-          onCancel={() => setProof(undefined)}
-          onConfirm={(credentials) => void change(proof, credentials)}
-        />
-      )}
+      {confirm}
     </div>
   );
 }
@@ -334,6 +377,7 @@ function chatStatus(progress: string, name: string) {
     case "access": return "Check Accessibility and Automation in Mac System Settings → Privacy & Security.";
     case "changed": return "The chat changed. Check the message box before trying again.";
     case "long": return "The answer was too long to share. Try a shorter request.";
+    case "empty": return name + " sent an empty answer. Try asking a more specific question.";
     default: return "No reply confirmed. Check the chat before trying again.";
   }
 }

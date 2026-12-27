@@ -197,6 +197,20 @@ export default function OverviewConversation({
   return (
     <section aria-label="Group conversation" className="space-y-3 rounded-xl bg-white p-4">
       <h4 className="font-semibold">{thread ? "Latest conversation" : "Ask your agents"}</h4>
+      {connection && thread?.requested && !thread.ended && projects
+        .filter((p) => cloud(p) && p.app === thread.next)
+        .map((p) => (
+          <CloudConnector
+            key={thread.thread_id + p.scope_id}
+            reviewThread={thread.thread_id}
+            scope={p}
+            name={name(p.app)}
+            network={network}
+            device={device}
+            gate={connection.approval ?? null}
+            disabled={busy || connection.approval === undefined}
+          />
+        ))}
       {thread && <Transcript thread={thread} network={network} busy={busy} stop={stop} />}
       {error && (
         <p role="alert">

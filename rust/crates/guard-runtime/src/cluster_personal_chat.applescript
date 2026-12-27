@@ -26,6 +26,7 @@ set grok to targetApp is "Grok Bot"
 with timeout of 10 seconds
 try
 tell application "System Events"
+    if not (exists application process targetApp) then return "open"
     set proc to application process targetApp
     set originalPID to unix id of proc
     if POSIX path of (application file of proc as alias) is not "/Applications/" & targetApp & ".app" then return "open"
@@ -60,7 +61,7 @@ tell application "System Events"
         set threadUI to group 6 of group 4 of base
         if name of editor is not "Message" or name of threadUI is not "Chat thread" then return "open"
     end if
-    if modeName is not "pair" then
+    if modeName is not "pair" and not (modeName is "discard" and guardMarker is "") then
         if grok then
             set tailRow to group -2 of last group of group 1 of group 1 of group 1 of main
         else
@@ -78,17 +79,37 @@ tell application "System Events"
         end repeat
         if not fromBot or replyText is "" then return "waiting"
         if modeName is "read" then
+            -- Don't accept a temporary ending while the composer shows a stop control.
+            if grok then
+                if not (exists (first button of group 2 of composer whose description is "Start voice input")) then return "waiting"
+            else
+                repeat with controlButton in (every button of last group of base)
+                    if (name of controlButton as text) starts with "Stop" or (description of controlButton as text) starts with "Stop" then return "waiting"
+                end repeat
+            end if
             if (length of replyText) > 4200 then return "long"
             return "answer " & replyText
         end if
+        set whiteSpace to current application's NSCharacterSet's whitespaceAndNewlineCharacterSet()
+        set trimmed to (current application's NSString's stringWithString:replyText)'s stringByTrimmingCharactersInSet:whiteSpace
         considering case
-            if replyText is not guardMarker then return "changed"
+            if (trimmed as text) is not guardMarker then return "changed"
         end considering
     end if
+    set previous to value of editor as text
+    if modeName is "discard" then
+        if draftText is "" then return "changed"
+        if not ((current application's NSString's stringWithString:previous)'s isEqualToString:draftText) then return "changed"
+        if grok then
+            set value of editor to linefeed
+        else
+            set value of editor to ""
+        end if
+        return "discarded"
+    end if
+    if previous is not "" and not (grok and previous is linefeed) then return "draft"
     if modeName is "check" then return "ready"
     if modeName is not "pair" and modeName is not "send" then return "changed"
-    set previous to value of editor as text
-    if previous is not "" and not (grok and previous is linefeed) then return "draft"
     if draftText is "" then return "empty"
     set value of editor to draftText
     -- Both apps rebuild the composer when a draft appears. Resolve the button anew.
@@ -120,6 +141,7 @@ end tell
 on error errMessage number errNumber
     -- A streaming reply may replace the row while it is read. Never retry a send.
     if modeName is "read" and (errNumber is -1728 or errNumber is -1719) then return "waiting"
+    if errNumber is -1728 or errNumber is -1719 or errMessage is "Prompt unavailable" then return "changed"
     error "Chat unavailable" number errNumber
 end try
 end timeout

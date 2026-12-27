@@ -19,7 +19,15 @@ struct Link {
     session: Mutex<Option<String>>,
     waiting: std::sync::atomic::AtomicBool,
     personal: bool,
+    preview: Mutex<Option<Preview>>,
     progress: Mutex<&'static str>,
+}
+
+// One immutable answer per pairing. Only the local Dashboard can release it.
+struct Preview {
+    thread: String,
+    text: String,
+    approved: bool,
 }
 static LINKS: Mutex<Vec<Arc<Link>>> = Mutex::new(Vec::new());
 
@@ -37,7 +45,11 @@ pub(super) fn setup(
         || scope.len() > 128
         || !matches!(
             action,
-            "open_connector" | "open_personal_chat" | "close_connector" | "connector_status"
+            "open_connector"
+                | "open_personal_chat"
+                | "close_connector"
+                | "connector_status"
+                | "share_personal_reply"
         )
     {
         return None;
@@ -57,9 +69,14 @@ pub(super) fn setup(
         } else {
             "closed"
         };
+        let preview = link.preview.lock().ok()?;
+        let review = preview
+            .as_ref()
+            .filter(|p| !p.approved && state == "open")
+            .map(|p| json!({"thread_id":p.thread,"text":p.text}));
         return Some((
             200,
-            json!({"state":state,"session_id":*link.session.lock().ok()?,
+            json!({"state":state,"session_id":*link.session.lock().ok()?, "review":review,
                 "personal":link.personal,"progress":*link.progress.lock().ok()?,
                 "waiting":link.waiting.load(std::sync::atomic::Ordering::Acquire)}),
         ));
@@ -68,6 +85,18 @@ pub(super) fn setup(
         return Some((status, body));
     }
     let mut links = LINKS.lock().ok()?;
+    if action == "share_personal_reply" {
+        let link = links
+            .iter()
+            .find(|l| l.personal && l.key == key && Arc::strong_count(l) > 1)?;
+        let mut preview = link.preview.lock().ok()?;
+        let pending = preview.as_mut()?;
+        if pending.approved || input.get("thread_id")?.as_str()? != pending.thread {
+            return None;
+        }
+        pending.approved = true;
+        return Some((200, json!({"state":"sharing"})));
+    }
     links.retain(|l| {
         if l.key == key {
             l.stop.store(true, std::sync::atomic::Ordering::Release);
@@ -99,6 +128,7 @@ pub(super) fn setup(
         session: Mutex::new(None),
         waiting: std::sync::atomic::AtomicBool::new(false),
         personal,
+        preview: Mutex::new(None),
         progress: Mutex::new("starting"),
     });
     let worker = link.clone();
@@ -140,6 +170,9 @@ pub(super) fn setup(
             let Some((listener, host, token)) = endpoint else {
                 let outcome =
                     personal::run(&app, &scope, &mut session, &mut ask, &current, &worker);
+                if let Ok(mut preview) = worker.preview.lock() {
+                    *preview = None;
+                }
                 worker
                     .waiting
                     .store(false, std::sync::atomic::Ordering::Release);
@@ -308,7 +341,10 @@ fn rpc(
             } else {
                 return Some(error());
             };
-            let deadline = Instant::now() + Duration::from_secs(20);
+            // Return to the Mac chat check between short waits. Remote MCP
+            // callers keep the standard long-poll interval.
+            let deadline =
+                Instant::now() + Duration::from_secs(if waiting && link.personal { 5 } else { 20 });
             loop {
                 let status = context_mcp::answer(
                     &json!({"op":"call","name":"get_context_status","arguments":{}}),
@@ -319,7 +355,7 @@ fn rpc(
                 // Dashboard Send and two simultaneous waiters can briefly
                 // contend for the resident. Retry only the status lookup.
                 // Never replay a reply, a grant, or a memory write.
-                if waiting && envelope["ok"] != true {
+                if (waiting || name == "reply_cluster_thread") && envelope["ok"] != true {
                     let code = envelope["error"]["code"].as_str().unwrap_or_default();
                     if Instant::now() < deadline
                         && (code.ends_with("_busy")

@@ -1,6 +1,6 @@
-import { r as reactExports, l as listContextWorkspaces, x as listContextAgentSessions, G as fetchSettings, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, S as SettingsSaveProofModal } from "../guard-dashboard.js";
-import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-DvJkqiG6.js";
-import { p as projectSessions, l as localName } from "./network-workspace-BglC4lVQ.js";
+import { r as reactExports, l as listContextWorkspaces, x as listContextAgentSessions, G as fetchSettings, n as harnessDisplayName, j as jsxRuntimeExports, A as ActionButton, s as ask, S as SettingsSaveProofModal } from "../guard-dashboard.js";
+import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-EhpNhXAM.js";
+import { p as projectSessions, l as localName } from "./network-workspace-CMzRKGYq.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CESzA_6P.js";
@@ -430,6 +430,19 @@ function OverviewConversation({
   if (!composing && !thread && !(failed && apps.length >= 2)) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Group conversation", className: "space-y-3 rounded-xl bg-white p-4", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "font-semibold", children: thread ? "Latest conversation" : "Ask your agents" }),
+    connection && thread?.requested && !thread.ended && projects.filter((p) => cloud(p) && p.app === thread.next).map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+      CloudConnector,
+      {
+        reviewThread: thread.thread_id,
+        scope: p,
+        name: name(p.app),
+        network,
+        device,
+        gate: connection.approval ?? null,
+        disabled: busy || connection.approval === void 0
+      },
+      thread.thread_id + p.scope_id
+    )),
     thread && /* @__PURE__ */ jsxRuntimeExports.jsx(Transcript, { thread, network, busy, stop }),
     error && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", children: [
       error,
