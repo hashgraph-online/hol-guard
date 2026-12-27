@@ -58,8 +58,12 @@ impl Page {
         let Ok(Ok((Request::Upgrade(upgrade), _))) = read_head(&mut stream, parse_request) else {
             return;
         };
-        let _ = stream.write_all(&upgrade_response(&upgrade.key));
-        *self.socket.lock().unwrap() = Some(stream.try_clone().unwrap());
+        {
+            // A test may speak as this page right after the answer, so the socket is there first.
+            let mut socket = self.socket.lock().unwrap();
+            let _ = stream.write_all(&upgrade_response(&upgrade.key));
+            *socket = Some(stream.try_clone().unwrap());
+        }
         let mut buf = Vec::new();
         while let Some(Message::Text(text)) = read_message(&mut stream, &mut buf, Sender::Client) {
             let command: Value = serde_json::from_str(&text).unwrap();
