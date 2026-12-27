@@ -14,18 +14,19 @@ pub(super) fn typed(program: &Program) -> bool {
     matches!(program, Program::Python { environment, .. } if environment.is_empty())
 }
 
-/// Whether a list without a heredoc runs such a program.
+/// Whether a list without a heredoc runs Python typed into the command,
+/// whatever its settings and wherever its output goes.
 pub(super) fn any(chain: &Chain) -> bool {
     chain.steps.iter().any(|step| {
         matches!(&step.action, Action::Run(run)
-            if run.redirect.is_none() && typed(&run.program))
+            if matches!(run.program, Program::Python { .. }))
     })
 }
 
 /// Whether such a program is the only one the list starts beside plain
-/// readers. It may write a file another program would load, or create a name a
-/// pattern or a `find` of the list would then reach, and no reading of the
-/// list as it stands now shows that.
+/// readers. It may write a file another program would load, create a name a
+/// pattern or a `find` of the list would then reach, or move the folder a
+/// later `cd` enters, and no reading of the list as it stands now shows that.
 ///
 /// A command that is nothing but the program keeps the route it had, and so
 /// does one with a backslash the shell drops and this reader keeps.
@@ -45,8 +46,13 @@ pub(super) fn stands_alone(
             matches!(&step.action, Action::Run(run) if !matches!(run.program, Program::Reader { .. }))
         })
         .count();
+    // A saved output or a setting in front already had a route of its own.
+    let plain = chain.steps.iter().any(|step| {
+        matches!(&step.action, Action::Run(run)
+            if run.redirect.is_none() && typed(&run.program))
+    });
     programs == 1
-        && commands.len() > 1
+        && (commands.len() > 1 || !plain)
         && !globbed
         && !keeps_a_backslash(command)
         && !chain
@@ -54,7 +60,20 @@ pub(super) fn stands_alone(
             .iter()
             .any(|step| matches!(step.action, Action::Host(_)))
         && !commands.iter().any(|(_, tokens)| starts_with_find(tokens))
+        && !enters_later(chain)
         && one_copy_runs(chain)
+}
+
+/// Whether the list enters a folder after the typed program ran.
+fn enters_later(chain: &Chain) -> bool {
+    chain
+        .steps
+        .iter()
+        .skip_while(|step| {
+            !matches!(&step.action, Action::Run(run)
+                if matches!(run.program, Program::Python { .. }))
+        })
+        .any(|step| matches!(step.action, Action::Enter { .. }))
 }
 
 /// Whether `command` has a backslash outside quotes that the words keep as a

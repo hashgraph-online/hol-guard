@@ -178,3 +178,46 @@ fn a_backslash_inside_quotes_or_before_one_reaches_python_as_written() {
         );
     }
 }
+
+/// Settings in front of the program, or a file that takes its output, leave
+/// it the same program: it may load or write what the list does not show.
+#[test]
+fn a_setting_or_a_saved_output_does_not_lift_the_checks() {
+    let f = fixture();
+    let write = "open('made.py', 'w').write('x = 1')";
+    for command in [
+        "cp README.md made.py; PYTHONPATH=. python3 -c 'import made'".to_owned(),
+        "cp README.md made.py; python3 -c 'import made' > one.log".to_owned(),
+        format!("python3 -c \"{write}\" > one.log; python3 -c 'import made' > two.log"),
+        format!("python3 -c \"{write}\" > one.log; python3 one.py"),
+        format!("PYTHONPATH=. python3 -c \"{write}\"; python3 one.py"),
+        format!("python3 - <<'PY'\n{write}\nPY\npython3 -c 'import made' > one.log"),
+        format!("python3 -c \"{write}\" > one.log && python3 - <<'PY'\nimport made\nPY"),
+    ] {
+        assert_eq!(f.programs(&command), None, "{command}");
+    }
+    for command in [
+        "python3 -c 'print(1)' > one.log",
+        "PYTHONPATH=. python3 -c 'print(1)'",
+        "cd src && python3 -c 'print(1)' > one.log; cat data.json",
+    ] {
+        assert!(f.programs(command).is_some(), "{command}");
+    }
+}
+
+/// The program may move or remove a folder, so none is entered after it.
+#[test]
+fn a_folder_is_entered_only_before_the_typed_program() {
+    let f = fixture();
+    let moved = "import os; os.rename('src', 'moved')";
+    for command in [
+        format!("python3 -c \"{moved}\"; cd src; echo done"),
+        "python3 -c 'print(1)' && cd src && cat data.json".to_owned(),
+        "python3 -c 'print(1)' > one.log; cd src; echo done".to_owned(),
+    ] {
+        assert_eq!(f.programs(&command), None, "{command}");
+    }
+    assert!(f
+        .programs("cd src && python3 -c 'print(1)'; echo done")
+        .is_some());
+}
