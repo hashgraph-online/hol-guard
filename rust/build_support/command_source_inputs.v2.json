@@ -51,6 +51,7 @@
       "src/browser_guard_origin.rs",
       "src/browser_hook_mcp.rs",
       "src/browser_launch_args.rs",
+      "src/browser_leak_pieces.rs",
       "src/browser_lookalike.rs",
       "src/browser_loopback_quiet.rs",
       "src/browser_mcp_intent.rs",
