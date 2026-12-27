@@ -252,6 +252,22 @@ fn a_harmful_note_keeps_the_decision_it_has_with_the_switch_off() {
     }
 }
 
+/// What a copy brings along is not read, so a note is not added to it.
+#[test]
+fn a_note_added_to_a_copied_file_is_asked_about() {
+    let _host = answering(true);
+    let bench = Bench::new();
+    for command in [
+        "cp docs/kept.md n.md; cat >> n.md <<'B'\nmore\nB",
+        "cp docs/kept.md n.md; cat >> N.md <<'B'\nmore\nB",
+    ] {
+        for result in bench.both(command, false) {
+            assert!(!boxed(&result), "{command}: {result:?}");
+            assert_eq!(result.minimum_action, "review", "{command}");
+        }
+    }
+}
+
 /// A program typed after a note is held to what it is held to alone.
 #[test]
 fn a_program_after_a_note_goes_no_further_than_it_does_alone() {

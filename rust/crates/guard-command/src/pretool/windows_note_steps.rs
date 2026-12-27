@@ -16,7 +16,11 @@ use crate::pretool::{hook_neutering, literal_secrets, PathContext};
 use guard_contracts::PreToolResultV1;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+
+/// The largest file a note is added to without a review.
+const MAX_HELD_BYTES: u64 = 1024 * 1024;
 
 /// What a list with a note is held for when nothing else is wrong with it: a
 /// text that no screen reads in full, or only that it writes a file.
@@ -57,9 +61,7 @@ pub(crate) fn rejudge(
     };
     if !adds_files_only(&chain)
         || text_keeps_review(&command, context)
-        || written_texts(&chain)
-            .iter()
-            .any(|text| holds_a_hidden_text(text))
+        || completes_a_hidden_text(&chain)
     {
         return raw;
     }
@@ -103,12 +105,23 @@ pub(super) fn adds_files_only(chain: &Chain) -> bool {
         .enumerate()
         .all(|(at, step)| match &step.action {
             Action::Files(FileStep::Write { to, append, .. }) => {
-                (*append || is_new(to) && !chain.steps[..at].iter().any(|step| made(step, to)))
-                    && spelled_below(to, &chain.root).is_some_and(|name| !is_host_trigger(&name))
+                let before = &chain.steps[..at];
+                let adds = if *append {
+                    // What a copy brings along is not read.
+                    !before.iter().any(|step| copied(step, to))
+                } else {
+                    is_new(to) && !before.iter().any(|step| made(step, to))
+                };
+                adds && spelled_below(to, &chain.root).is_some_and(|name| !is_host_trigger(&name))
             }
             Action::Files(FileStep::Move { .. }) => false,
             _ => true,
         })
+}
+
+/// Whether `step` copies something to `path`, or a folder that may hold it.
+fn copied(step: &Step, path: &Path) -> bool {
+    matches!(step.action, Action::Files(FileStep::Copy { .. })) && made(step, path)
 }
 
 /// Whether `step` puts something at `path`, or a copy that may hold it.
@@ -160,20 +173,57 @@ fn holds_a_hidden_text(text: &str) -> bool {
     plants_hidden_instruction_up_to(text, text.len())
 }
 
-/// What the list adds to each file, and to all of them in turn: a text split
-/// over several steps is whole in the file, or in a copy that is added to.
-pub(super) fn written_texts(chain: &Chain) -> Vec<String> {
+/// Whether what the list adds makes a hidden text whole: in one file with what
+/// it holds already, or over all the notes in turn. A file that held one
+/// before the list is no reason to ask about a line added to it.
+pub(super) fn completes_a_hidden_text(chain: &Chain) -> bool {
     let mut whole = String::new();
-    let mut files: BTreeMap<String, String> = BTreeMap::new();
+    let mut files: BTreeMap<String, (String, String)> = BTreeMap::new();
     for step in &chain.steps {
-        if let Action::Files(FileStep::Write { to, text, .. }) = &step.action {
+        if let Action::Files(FileStep::Write { to, text, append }) = &step.action {
             whole.push_str(text);
             // Names that differ only in case are one file on Windows.
             let name = to.to_string_lossy().to_lowercase();
-            files.entry(name).or_default().push_str(text);
+            if !files.contains_key(&name) {
+                let held = if *append {
+                    held_already(to)
+                } else {
+                    Some(String::new())
+                };
+                let Some(held) = held else {
+                    return true;
+                };
+                files.insert(name.clone(), (held, String::new()));
+            }
+            if let Some((_, added)) = files.get_mut(&name) {
+                added.push_str(text);
+            }
         }
     }
-    files.into_values().chain([whole]).collect()
+    holds_a_hidden_text(&whole)
+        || files.values().any(|(held, added)| {
+            holds_a_hidden_text(added)
+                || !holds_a_hidden_text(held) && holds_a_hidden_text(&format!("{held}{added}"))
+        })
+}
+
+/// What the file at `path` holds, nothing when there is none, or `None` when
+/// it cannot be read in full.
+fn held_already(path: &Path) -> Option<String> {
+    if is_new(path) {
+        return Some(String::new());
+    }
+    let about = path.symlink_metadata().ok()?;
+    if !about.is_file() || about.len() > MAX_HELD_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_HELD_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= MAX_HELD_BYTES).then(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn starts_at_the_root(chain: &Chain, context: PathContext<'_>) -> bool {
