@@ -196,12 +196,15 @@ impl Engine {
         }
         Ok(())
     }
-    pub(super) fn turn_due(&self, session: &str) -> bool {
-        self.threads.values().any(|t| {
-            t.participants
-                .get(t.replies.len())
-                .is_some_and(|(s, _)| s == session)
-        })
+    pub(super) fn turn_due(&self, session: &str) -> Option<&str> {
+        self.threads
+            .values()
+            .find(|t| {
+                t.participants
+                    .get(t.replies.len())
+                    .is_some_and(|(s, _)| s == session)
+            })
+            .map(|t| t.id.as_str())
     }
     pub(super) fn thread_for(&self, session: &str) -> Option<String> {
         self.threads
@@ -428,6 +431,23 @@ impl Engine {
             .iter()
             .position(|(s, _)| s == session)
             .ok_or(RuntimeError::ScopeDenied)?;
+        // A delayed pickup or reply must never save the next task's brief.
+        match &input {
+            Input::ReadClusterThread { arguments, .. }
+                if arguments
+                    .thread_id
+                    .as_ref()
+                    .is_some_and(|id| id != &t.id || pos != t.replies.len()) =>
+            {
+                return Err(RuntimeError::ScopeDenied);
+            }
+            Input::ReplyClusterThread { arguments, .. }
+                if arguments.thread_id != t.id || !valid(&arguments.text) =>
+            {
+                return Err(RuntimeError::RequestInvalid);
+            }
+            _ => {}
+        }
         let scope_id = &t.participants[pos].1;
         if pos > t.replies.len() {
             return Err(RuntimeError::ScopeDenied);
@@ -464,9 +484,6 @@ impl Engine {
             note.saved.insert(t.apps[pos].clone());
         }
         if let Input::ReplyClusterThread { arguments, .. } = input {
-            if arguments.thread_id != t.id || !valid(&arguments.text) || pos > t.replies.len() {
-                return Err(RuntimeError::RequestInvalid);
-            }
             if pos == t.replies.len() {
                 let requested = t.requested;
                 t.requested = false;

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ThreadRecipients, useConfirmedTeam, type Recipient } from "./network-thread-recipients";
 import { ActionButton } from "./approval-center-primitives";
-import { CloudConnector, WakeInstructions } from "./network-cloud-connector";
+import { CloudConnector } from "./network-cloud-connector";
 import { ContextAssistanceApiError } from "./context-assistance/api";
 import { requestContextWorkspace, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { fetchSettings } from "./guard-api";
@@ -245,20 +245,6 @@ export default function OverviewConversation({
   return (
     <section aria-label="Group conversation" className="min-w-0 space-y-3 rounded-xl bg-white p-4 text-brand-dark [&_button]:scroll-my-24">
       <h4 className="font-semibold">{thread ? "Latest conversation" : "Ask your agents"}</h4>
-      {connection && thread?.requested && !thread.ended && projects
-        .filter((p) => cloud(p) && p.app === thread.next)
-        .map((p) => (
-          <CloudConnector
-            key={thread.thread_id + p.scope_id}
-            reviewThread={thread.thread_id}
-            scope={p}
-            name={name(p.app)}
-            network={network}
-            device={device}
-            gate={connection.approval ?? null}
-            disabled={busy || connection.approval === undefined}
-          />
-        ))}
       {thread && <Transcript thread={thread} network={network} busy={busy} stop={stop} followUp={followUp} />}
       {error && (
         <p role="alert">
@@ -408,12 +394,6 @@ export default function OverviewConversation({
             {retrying.length > 0 && <p role="status">Checking {name(retrying[0].app)} again…</p>}
             {connection && nextChat && (
               <div className="grid min-w-0 gap-2 text-sm">
-                {snapshots?.get(nextChat.scope_id)?.status.state === "closed" && (
-                  <p>
-                    Guard uses Mac Accessibility to send a code to {nextChat.app === "grok-bot" ? "Grok’s Main Bot" : "your personal Muse chat"} and read the reply.
-                    This check is for one request. Your draft stays here until you press Send.
-                  </p>
-                )}
                 <CloudConnector
                   key={nextChat.scope_id}
                   scope={nextChat}
@@ -433,11 +413,6 @@ export default function OverviewConversation({
               {missing.map((p) => (
                 <div key={p.scope_id} className="rounded-lg bg-amber-50 p-3">
                   <p role="status">Waiting for {name(p.app)} to check in</p>
-                  <details>
-                    <summary className="cursor-pointer py-2">Ask {name(p.app)} to check now</summary>
-                    <p>Send the pairing message in the same private chat.</p>
-                    <WakeInstructions app={p.app} />
-                  </details>
                 </div>
               ))}
               {fresh.length > 0 && (

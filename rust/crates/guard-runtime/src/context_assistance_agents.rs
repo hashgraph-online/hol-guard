@@ -59,6 +59,14 @@ pub(crate) struct ProposalArguments {
 #[serde(deny_unknown_fields)]
 pub(crate) struct EmptyArguments {}
 
+#[cfg(feature = "agent_network_mls")]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ThreadRead {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) thread_id: Option<String>,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Input {
@@ -66,7 +74,7 @@ pub(crate) enum Input {
     #[cfg(feature = "agent_network_mls")]
     ReadClusterThread {
         credential: Credential,
-        arguments: EmptyArguments,
+        arguments: ThreadRead,
     },
     #[cfg(feature = "agent_network_mls")]
     ReplyClusterThread {

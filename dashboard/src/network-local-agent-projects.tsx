@@ -198,7 +198,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       <h4 className="font-semibold">{starterNames}</h4>
       <p>Choose a project once. Each agent gets its own memory on this Mac. {localOnly
         ? "Guard will start both apps when you send."
-        : "You’ll check each personal chat before sending."}</p>
+        : "Cloud agents need a connector before they can receive a request."}</p>
       {starterApps.every(app=>attached.has(app)) ?
         <Suspense fallback={<p>Opening setup…</p>}>
           <ProjectSetup app={starterApps[0]} name={starterNames} settings={setup}
