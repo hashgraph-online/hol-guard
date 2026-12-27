@@ -177,7 +177,8 @@ fn bsd_and_gnu_safe_spellings_are_parsed() {
     assert_eq!(suffix("-i -E -e s/a/b/ F").as_deref(), Some("-E"));
     // BSD sed reads the script as a backup suffix in the GNU operand form.
     let gnu = words("-i s/a/b/ F");
-    assert_eq!(in_place_edit(&gnu).is_some(), cfg!(target_os = "linux"));
+    let gnu_host = cfg!(any(target_os = "linux", windows));
+    assert_eq!(in_place_edit(&gnu).is_some(), gnu_host);
     for command in [
         "-i.b/k s/a/b/ F",
         "-i*.bak s/a/b/ F",

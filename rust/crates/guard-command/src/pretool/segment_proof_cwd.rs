@@ -5,10 +5,13 @@ use super::super::{directory_targets, PathContext};
 use super::exact_safe_segment_with_context;
 use crate::CanonicalCommandV1;
 
+#[path = "segment_proof_cwd_edits.rs"]
+mod edits;
 #[path = "segment_proof_cwd_operands.rs"]
 mod operands;
 #[path = "segment_proof_cwd_prefix.rs"]
 mod prefix;
+pub(crate) use edits::proven_entered_edit;
 pub(in crate::pretool) use prefix::after_read_prefix;
 
 pub(in crate::pretool) fn verified_cwd_compound_context(
@@ -426,6 +429,9 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
         return rest.segments.iter().all(|segment| {
             exact_safe_segment_with_context(&rest, segment, allow_git_helper_context, there)
         });
+    }
+    if edits::exact_safe_entered_edits(model, allow_git_helper_context, context) {
+        return true;
     }
     let writes = model.segments.len() == 2
         && matches!(

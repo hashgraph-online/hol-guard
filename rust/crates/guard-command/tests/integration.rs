@@ -524,6 +524,7 @@ pub mod pretool_wait_loop_chain;
 pub mod pretool_wait_loop_tails;
 pub mod pretool_windows_agent_root_listing;
 pub mod pretool_windows_compound_shapes;
+pub mod pretool_windows_compound_shapes_edits;
 pub mod pretool_windows_compound_shapes_git_bash;
 pub mod pretool_windows_compound_shapes_home_globs;
 pub mod pretool_windows_compound_shapes_python_logs;
@@ -562,7 +563,7 @@ pub mod supply_chain_bundle_loading;
 pub mod supply_chain_bundle_offline_decisions;
 pub mod supply_chain_bundle_producer_vector;
 /// Shared by the Windows workspace sandbox tests above.
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 mod windows_chains;
 pub mod workspace_sandbox_tool_path;
 pub mod workspace_write_boundaries;

@@ -17,6 +17,7 @@ pub(crate) use cwd::{git_read_cwd_compound_context, verified_leading_cd_target};
 #[path = "segment_proof_cd_list.rs"]
 mod cd_list;
 pub(crate) use cd_list::reads_safe_after_leading_cd;
+pub(crate) use cwd::proven_entered_edit;
 #[path = "github_metadata_text.rs"]
 mod github_metadata_text;
 #[path = "jq_filter_text.rs"]

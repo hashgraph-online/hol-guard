@@ -26,8 +26,9 @@
 //!   backup must be a new or ordinary workspace file under the same rules.
 //! - `sed -i [-E] -e SCRIPT FILE...` with one script. BSD sed keeps a backup
 //!   named `FILE-e` (or `FILE-E`) next to the edited file.
-//! - `sed -i [-E] SCRIPT FILE...` only on Linux. BSD sed would read the first
-//!   file name as its script.
+//! - `sed -i [-E] SCRIPT FILE...` except on macOS, whose BSD sed would read the
+//!   first file name as its script. The shells an agent runs on Windows bring
+//!   GNU sed.
 //!
 //! A chain of plain peers may also edit a scratch copy it stages in a private
 //! temporary directory: `cp /tmp/a.ts /tmp/b.ts && sed -i '' 's|x|y|' /tmp/b.ts`.
@@ -237,7 +238,7 @@ fn in_place_edit_with(arguments: &[String], scratch: bool) -> Option<InPlaceEdit
     if scripts.is_empty() {
         // After a bare `-i`, BSD sed would take this script as the backup
         // suffix and read the first file name as its script.
-        if !portable && !cfg!(target_os = "linux") {
+        if !portable && !cfg!(any(target_os = "linux", windows)) {
             return None;
         }
         let (script, tail) = rest.split_first()?;
@@ -374,6 +375,19 @@ fn edits_safe(edit: &InPlaceEdit<'_>, context: super::PathContext<'_>) -> bool {
                 .backup_suffix
                 .is_none_or(|suffix| backup_safe(&format!("{target}{suffix}"), &workspace, context))
     })
+}
+
+/// Whether a directory entered with `cd` holds no hidden name between it and
+/// the root an in-place edit may write. The edit itself is then checked with
+/// that directory as its workspace, which no longer sees the names above it.
+pub(super) fn plain_edit_directory(entered: &str, context: super::PathContext<'_>) -> bool {
+    let canonical = |path: &str| std::fs::canonicalize(path).ok();
+    let (Some(entered), Some(workspace)) = (canonical(entered), context.cwd.and_then(canonical))
+    else {
+        return false;
+    };
+    roots::resolved_in_edit_root(&entered, &workspace)
+        .is_some_and(|(_, resolved)| plain_parts(resolved))
 }
 
 /// The backup `sed` writes next to a checked target: a new or ordinary
