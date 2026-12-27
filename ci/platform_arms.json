@@ -1811,6 +1811,22 @@
    "body": "bd6241a5f065"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "No file identity is kept. The relay opens the store again for each command on Windows, because a store that stays open there cannot be replaced. Every command still reads the current store, so a decision is never older than on Unix. Only the saved time is missing.",
+   "file": "rust/crates/guard-runtime/src/browser_live/relay.rs",
+   "item": "type FileName",
+   "cfg": "not(unix)",
+   "body": "a09e6ae25aa6"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The relay opens the store again for each command on Windows, because a store that stays open there cannot be replaced. Every command still reads the current store, so a decision is never older than on Unix. Only the saved time is missing. Read in code.",
+   "file": "rust/crates/guard-runtime/src/browser_live/relay.rs",
+   "item": "fn file_name(_path: &Path) -> Option<FileName>",
+   "cfg": "not(unix)",
+   "body": "4e3492a21ace"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/cisco_containment.rs",
    "item": "fn mode_of(meta: &std::fs::Metadata) -> u32",
    "verdict": "posix-primitive",
