@@ -14,6 +14,7 @@ import os
 import shutil
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
@@ -302,6 +303,38 @@ def _ensure_user_path_shim(home: Path, launcher: Path, removed_dirs: frozenset[P
     return {"status": "written", "path": str(target)}
 
 
+def repair_terminal_command(context: HarnessContext, *, dry_run: bool) -> dict[str, object]:
+    """Make ``hol-guard`` in a shell run the app again when a leftover script shadows it.
+
+    Returns nothing unless the Desktop Core is the process running the repair.
+    Only entries whose package is gone are cleared; a separate install stays.
+    """
+
+    launcher = durable_desktop_current_hol_guard(context.home_dir)
+    if launcher is None or not getattr(sys, "frozen", False):
+        return {}
+    try:
+        inventory = replace(inventory_foreign_installs(context.home_dir), venvs=())
+        result = remove_foreign_installs(
+            inventory,
+            retire_runtime=lambda _runtime: False,
+            scope="orphans_preview" if dry_run else "orphans",
+        )
+        found: dict[str, object] = {"step": "terminal_command", "changed": bool(result.removed)}
+        if not dry_run:
+            shim = _ensure_user_path_shim(context.home_dir, launcher, result.removed_entry_dirs)
+            found["changed"] = bool(result.removed) or shim.get("status") == "written"
+            if shim.get("status") == "failed":
+                found["error"] = f"could not write {shim.get('path')}: {shim.get('error')}"
+        resolved = shutil.which("hol-guard")
+        if resolved is not None and not _resolves_to_launcher(Path(resolved), launcher):
+            found["other_cli"] = resolved
+        return found
+    except Exception as error:
+        # One failed step never stops the rest of a repair.
+        return {"step": "terminal_command", "error_type": type(error).__name__, "error_message": str(error)}
+
+
 def _resolves_to_launcher(resolved: Path, launcher: Path) -> bool:
     try:
         if resolved.resolve() == launcher.resolve():
@@ -319,4 +352,10 @@ def _read_text(path: Path) -> str:
         return ""
 
 
-__all__ = ["converge_notes", "converge_on_desktop_core", "repair_hooks_then_converge", "run_desktop_converge"]
+__all__ = [
+    "converge_notes",
+    "converge_on_desktop_core",
+    "repair_hooks_then_converge",
+    "repair_terminal_command",
+    "run_desktop_converge",
+]

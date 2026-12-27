@@ -1,0 +1,75 @@
+"""``hol-guard repair`` clears a leftover script that shadows the app's command."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+from codex_plugin_scanner.guard.cli import desktop_converge
+from codex_plugin_scanner.guard.cli.desktop_converge import repair_terminal_command
+from codex_plugin_scanner.guard.desktop_foreign_installs import DESKTOP_PATH_SHIM_MARKER
+from codex_plugin_scanner.guard.harness_context import HarnessContext
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX console scripts")
+
+
+@pytest.fixture
+def context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> HarnessContext:
+    home = tmp_path / "home"
+    launcher = home / "app" / "current-hol-guard"
+    launcher.parent.mkdir(parents=True)
+    _ = launcher.write_text("#!/bin/sh\nexit 0\n")
+    launcher.chmod(0o755)
+    monkeypatch.setattr(desktop_converge, "durable_desktop_current_hol_guard", lambda _home: launcher)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    bin_dir = home / ".local" / "bin"
+    bin_dir.mkdir(parents=True)
+    monkeypatch.setenv("PATH", str(bin_dir))
+    return HarnessContext(home_dir=home, workspace_dir=tmp_path, guard_home=tmp_path / "guard-home")
+
+
+def _pip_script(context: HarnessContext, *, probe_exit: int) -> Path:
+    """A pip console script whose interpreter answers the package probe with ``probe_exit``."""
+
+    python = context.home_dir / "python" / "bin" / "python3.12"
+    python.parent.mkdir(parents=True)
+    _ = python.write_text(f"#!/bin/sh\nexit {probe_exit}\n")
+    python.chmod(0o755)
+    script = context.home_dir / ".local" / "bin" / "hol-guard"
+    _ = script.write_text(f"#!{python}\nimport sys\nfrom codex_plugin_scanner.cli import main\nsys.exit(main())\n")
+    script.chmod(0o755)
+    return script
+
+
+def test_repair_replaces_a_script_whose_package_is_gone(context: HarnessContext) -> None:
+    script = _pip_script(context, probe_exit=3)
+
+    assert repair_terminal_command(context, dry_run=True)["changed"] is True
+    assert DESKTOP_PATH_SHIM_MARKER not in script.read_text()
+
+    assert repair_terminal_command(context, dry_run=False) == {"step": "terminal_command", "changed": True}
+    assert DESKTOP_PATH_SHIM_MARKER in script.read_text()
+
+    assert repair_terminal_command(context, dry_run=False) == {"step": "terminal_command", "changed": False}
+
+
+def test_repair_keeps_and_names_a_separate_install(context: HarnessContext) -> None:
+    script = _pip_script(context, probe_exit=4)
+    before = script.read_text()
+
+    for dry_run in (True, False):
+        result = repair_terminal_command(context, dry_run=dry_run)
+        assert result == {"step": "terminal_command", "changed": False, "other_cli": str(script)}
+    assert script.read_text() == before
+
+
+def test_only_the_desktop_core_repairs_the_terminal_command(
+    context: HarnessContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = _pip_script(context, probe_exit=3)
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+
+    assert repair_terminal_command(context, dry_run=False) == {}
+    assert DESKTOP_PATH_SHIM_MARKER not in script.read_text()

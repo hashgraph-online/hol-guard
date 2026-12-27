@@ -469,3 +469,26 @@ fn reconcile_reports_missing_status_and_failures() {
     }));
     assert_eq!(absent["errors"], json!([]));
 }
+
+#[test]
+fn the_terminal_command_step_says_which_guard_a_shell_runs() {
+    let step = |dry_run, result: Value| {
+        let mut result = result;
+        result["step"] = json!("terminal_command");
+        only_step(dry_run, result)["status"].clone()
+    };
+    assert_eq!(step(false, json!({"changed": true})), "changed");
+    assert_eq!(step(true, json!({"changed": true})), "planned");
+    assert_eq!(step(false, json!({"changed": false})), "ok");
+    assert_eq!(step(false, json!({"error": "could not write"})), "error");
+    // A separate install is named and never makes the run look unfinished.
+    let kept = report_of(
+        false,
+        json!([{"step": "terminal_command", "changed": false, "other_cli": "/opt/tools/hol-guard"}]),
+    );
+    assert_eq!(kept["status"], "healthy");
+    assert!(kept["summary"]
+        .as_str()
+        .unwrap()
+        .contains("/opt/tools/hol-guard"));
+}

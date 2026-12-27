@@ -180,12 +180,15 @@ def remove_foreign_installs(
     inventory: ForeignInventory,
     *,
     retire_runtime: Callable[[Path], bool],
+    scope: str = "all",
 ) -> RemovalResult:
     """Remove each inventoried install, keeping any whose resident will not stop.
 
     ``desktop_foreign_remove.rs`` deletes the venvs and links and uninstalls
     each confirmed ``pip --user`` copy. Residents stop only once a runtime that
-    can remove them answers; without one nothing is removed.
+    can remove them answers; without one nothing is removed. The ``orphans``
+    scope clears only entries whose package is gone, and ``orphans_preview``
+    lists them.
     """
 
     from .mdm.runtime_request import runtime_answer
@@ -196,7 +199,7 @@ def remove_foreign_installs(
 
     def request() -> dict[str, object]:
         asked.append(True)
-        return _removal_request(inventory, retire_runtime)
+        return {**_removal_request(inventory, retire_runtime), "scope": scope}
 
     answer = runtime_answer(
         _REMOVAL_FEATURE,

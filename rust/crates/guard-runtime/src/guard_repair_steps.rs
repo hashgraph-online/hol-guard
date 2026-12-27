@@ -315,6 +315,39 @@ pub(super) fn hooks_step(object: &Map<String, Value>, dry_run: bool) -> Result<V
     ))
 }
 
+/// The `hol-guard` a shell runs, for an app-managed install only.
+pub(super) fn terminal_command_step(object: &Map<String, Value>, dry_run: bool) -> Value {
+    const NAME: &str = "terminal_command";
+    let error = text(object.get("error"));
+    if !error.is_empty() {
+        return error_step(NAME, error.to_owned());
+    }
+    if flag(object, "changed") {
+        return if dry_run {
+            plain(
+                NAME,
+                "planned",
+                "Would make `hol-guard` in a terminal run this app's version.",
+            )
+        } else {
+            plain(
+                NAME,
+                "changed",
+                "`hol-guard` in a terminal runs this app's version again.",
+            )
+        };
+    }
+    // Another install is the user's own choice: name it, and leave it alone.
+    match text(object.get("other_cli")) {
+        "" => plain(NAME, "ok", "`hol-guard` runs this app's version."),
+        other => plain(
+            NAME,
+            "ok",
+            &format!("`hol-guard` in a terminal runs a separate install at {other}. Agents still use this app."),
+        ),
+    }
+}
+
 pub(super) fn package_shims_step(object: &Map<String, Value>, dry_run: bool) -> Value {
     const NAME: &str = "package_shims";
     let managers = strings(object.get("managers"));

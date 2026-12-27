@@ -56,6 +56,30 @@ struct Request {
     running_module: String,
     /// The variables each Python child runs with.
     environment: BTreeMap<String, String>,
+    #[serde(default)]
+    scope: Scope,
+}
+
+/// What a request may remove. `hol-guard repair` runs without a confirmation,
+/// so it only clears entries whose package is already gone.
+#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Scope {
+    #[default]
+    All,
+    Orphans,
+    /// List what `Orphans` would remove and change nothing.
+    OrphansPreview,
+}
+
+impl Scope {
+    fn clear(self, entry: &str) -> bool {
+        if self == Self::OrphansPreview {
+            fs::symlink_metadata(entry).is_ok()
+        } else {
+            unlink(entry)
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -97,7 +121,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
     }
     let request: Request = serde_json::from_slice(&bytes)
         .map_err(|_| "desktop_foreign_remove_request_invalid".to_owned())?;
-    if request.schema != SCHEMA {
+    if request.schema != SCHEMA || (request.scope != Scope::All && !request.venvs.is_empty()) {
         return Err("desktop_foreign_remove_request_invalid".to_owned());
     }
     let removal = remove(&request);
@@ -138,7 +162,7 @@ fn remove(request: &Request) -> Removal {
         removal.removed.push((venv.kind.clone(), venv.root.clone()));
     }
     for entry in &request.stale_entries {
-        if unlink(entry) {
+        if request.scope.clear(entry) {
             removal.entry_dirs.insert(parent(entry));
             removal
                 .removed
@@ -157,7 +181,7 @@ fn remove_user_site(request: &Request, site: &UserSite, removal: &mut Removal) {
         Location::NotInstalled => {
             // The package is gone and only its console scripts remain.
             for entry in &site.entries {
-                if unlink(entry) {
+                if request.scope.clear(entry) {
                     removal.entry_dirs.insert(parent(entry));
                     removal
                         .removed
@@ -169,6 +193,12 @@ fn remove_user_site(request: &Request, site: &UserSite, removal: &mut Removal) {
         Location::UserSite(location) => location,
         Location::Unknown => String::new(),
     };
+    if request.scope != Scope::All {
+        removal.notes.push(format!(
+            "Kept hol-guard for {interpreter}: it is installed."
+        ));
+        return;
+    }
     if location.is_empty() || Path::new(&request.running_module).starts_with(&location) {
         removal.notes.push(format!(
             "Kept hol-guard for {interpreter}: it is not a separate pip --user install."

@@ -32,12 +32,13 @@ const MAX_REQUEST_BYTES: u64 = 512 * 1024;
 const MAX_ERROR_CHARS: usize = 160;
 const INVALID: &str = "guard_repair_report_request_invalid";
 
-const STEPS: [(&str, &str); 7] = [
+const STEPS: [(&str, &str); 8] = [
     ("daemon", "Guard daemon"),
     ("native_runtime", "Stale native runtime state"),
     ("native_install", "Native runtime install"),
     ("onefile_leaks", "Leaked extraction folders"),
     ("hooks", "Harness hooks"),
+    ("terminal_command", "Terminal command"),
     ("package_shims", "Package-manager shims"),
     ("command_queue", "Command queue"),
 ];
@@ -159,6 +160,7 @@ fn step_from_result(result: &Value, dry_run: bool) -> Result<Value, String> {
         "native_install" => native_install_step(object)?,
         "onefile_leaks" => onefile_step(object, dry_run)?,
         "hooks" => hooks_step(object, dry_run)?,
+        "terminal_command" => terminal_command_step(object, dry_run),
         "package_shims" => package_shims_step(object, dry_run),
         _ => command_queue_step(object, dry_run),
     })

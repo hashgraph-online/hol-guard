@@ -219,6 +219,17 @@ mod user_site {
 
     impl Interpreter {
         fn remove(&self, location: &str, probe_exit: i32, pip_exit: i32, running: &Path) -> Value {
+            self.remove_scoped("all", location, probe_exit, pip_exit, running)
+        }
+
+        fn remove_scoped(
+            &self,
+            scope: &str,
+            location: &str,
+            probe_exit: i32,
+            pip_exit: i32,
+            running: &Path,
+        ) -> Value {
             let environment = BTreeMap::from([
                 ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
                 ("LOCATION".to_owned(), location.to_owned()),
@@ -234,6 +245,7 @@ mod user_site {
             );
             request["running_module"] = json!(text(running));
             request["environment"] = json!(environment);
+            request["scope"] = json!(scope);
             answer(&request)
         }
 
@@ -276,6 +288,31 @@ mod user_site {
         assert!(!host.script.exists());
         assert_eq!(kinds(&answer), ["stale_script"]);
         assert_eq!(answer["notes"], json!([]));
+    }
+
+    #[test]
+    fn an_orphan_scope_clears_a_script_whose_package_is_gone() {
+        let host = interpreter();
+        let preview = host.remove_scoped("orphans_preview", "", 3, 0, &host.elsewhere());
+        assert_eq!(kinds(&preview), ["stale_script"]);
+        assert!(host.script.exists());
+
+        let answer = host.remove_scoped("orphans", "", 3, 0, &host.elsewhere());
+        assert_eq!(kinds(&answer), ["stale_script"]);
+        assert!(!host.script.exists());
+        assert!(!host.pip_ran.exists());
+    }
+
+    #[test]
+    fn an_orphan_scope_never_uninstalls_an_installed_copy() {
+        for scope in ["orphans", "orphans_preview"] {
+            let host = interpreter();
+            let site = text(&host.user_site);
+            let answer = host.remove_scoped(scope, &site, 0, 0, &host.elsewhere());
+            assert_eq!(answer["removed"], json!([]));
+            assert!(host.script.exists());
+            assert!(!host.pip_ran.exists());
+        }
     }
 
     #[test]
