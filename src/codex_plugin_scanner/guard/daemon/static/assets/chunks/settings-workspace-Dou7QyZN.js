@@ -6742,7 +6742,7 @@ function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeS
           setApprovalGateCooldown(gate.cooldown_seconds);
           setApprovalGateStrictAllDecisions(gate.strict_all_decisions);
           onApprovalGateChange?.(gate);
-          setPulseRefreshRequired(false);
+          setPulseRefreshRequired(null);
         }
       },
       onFailing: (reason) => {
