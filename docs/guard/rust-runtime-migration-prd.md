@@ -4,6 +4,8 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 ## Objective
 
+Deliver the remaining hook changes together in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Keep intermediate commits local until the combined candidate passes installed checks. Rust must decide when an unleased review can spend a saved approval. Missing or changed policy bindings must block delivery even when both readings are absent.
+
 Keep worker failure negotiation and workspace refusal responses in Rust. A daemon can request a compact failure marker. A hook payload cannot opt into it. Older daemons must receive the full refusal even when the resident is unreachable.
 
 Keep restricted Git inspection in the combined upgrade check. For ordinary and linked repositories, verify that the selected supervisor can run the sandbox before sending a command. An older compatible resident can use the verified bundled supervisor when it lacks that capability. Keep the resident responsible for authorization. Never retry a dispatched command.

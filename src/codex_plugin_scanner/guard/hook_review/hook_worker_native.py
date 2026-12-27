@@ -44,7 +44,7 @@ def _edge_harness_response(edge: Mapping[str, object]) -> dict[str, object]:
 
     rendered = edge["harness_response"]
     if not isinstance(rendered, dict):
-        raise ValueError("native_hook_edge_invalid_response")
+        raise ValueError(_OUTAGES["invalid"]["reason_code"])
     return completed_harness_response(rendered, edge)
 
 
@@ -289,7 +289,7 @@ class HookWorkerNativeMixin:
                         payload,
                         harness=native_harness,
                         event_name=native_event,
-                        reason_code="native_hook_edge_invalid_response",
+                        reason_code=_OUTAGES["invalid"]["reason_code"],
                         guard_home=guard_home,
                     ),
                     False,

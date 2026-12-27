@@ -4,6 +4,12 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
+Keep implementation, removals, upgrade checks and review fixes in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Batch local checkpoints into one push for hosted verification.
+
+- [x] At `ec809dfbe1`, both Windows installed jobs confirmed that owner loss ends the job holder and its descendant. Keep private grant handle checks separate.
+- [x] At `eef75e46cc`, send a pre-tool request through the installed worker for each registered adapter. All 18 direct routes reached the resident. A direct Paseo request was refused. Paseo delegates to provider hooks, so this does not verify a Paseo installation.
+- [ ] Verify the Rust binding plan on the installed candidate before spending saved approvals. Check absent and changed tokens as well as a stable binding.
+
 - [x] At `8d2d9dc2fd`, verify queue continuity from 3.62.0 to 3.63.0. Four submissions across the upgrade reused one request ID and left one stored row. The installed upgrade, uninstall and 14 recovery checks passed.
 - [x] Check failure negotiation and workspace refusals on the installed macOS wheel at `eef75e46cc` with both runtime selections. Nested, numeric and string markers returned the full refusal. Only the daemon's boolean marker selected the compact response. Mutating the first refusal left the next response intact.
 
@@ -19,7 +25,7 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 - [x] Verify the installed queue at `d27acdb07c`. The current resident returned the request ID and rendered answer without a dashboard row. A retry reused the same request. Losing the committed reply blocked the command without repeating the write. The preceding candidate resident returned its original row to the new package. The installed Bash sink also passed the one-time consent and replay check.
 - [x] Verify queue continuity across the supported upgrade at `144c4627fa`. Two reviews with the 3.62.0 package and its resident and two more after restarting on 3.63.0 reused one request ID and left one stored row.
-- [ ] Verify the earlier daemon with the new library. Forcing the 3.62.0 resident with the new package blocked three commands before queue submission. Repeating the first with approval prompts enabled and a 45-second deadline returned `native_pre_tool_unavailable` with no request stored. The authenticated request exceeded five seconds. With a longer diagnostic timeout it succeeded and replay returned 401.
+- [x] Verify queue recovery after forcing the 3.62.0 resident with the new library at `eef75e46cc`. The command authority differed. The mixed pair refused the request with `native_command_control_authority_not_current` and left the original row intact. Restoring the matching runtime reused that request twice without adding a row.
 - [x] Confirm grant revocation after resident restart and run nine installed evidence cases on the same wheel. The grant recheck and subsequent lookup both refused the revoked grant.
 
 Use one branch and one PR for all remaining work. Batch review fixes together. The detailed entries below track individual cases within these four checks.
@@ -76,7 +82,7 @@ Use one branch and one PR for all remaining work. Batch review fixes together. T
 - [x] Derive the unreachable writer health report and transport deadlines from Rust. All 73 Rust and 201 source tests passed, including the resident replacement case. Type, capability, I/O and ownership checks passed.
 - [ ] Repeat packaged verification after the writer health change and remaining Python retirements. Keep the original commit results separate from the final PR results.
 - [x] Bind the Windows holder acknowledgement and evidence writer routes to the Rust contracts. Shared pipe tests reject oversized, duplicate and nonboolean replies. All 96 native and 174 source checks passed.
-- [ ] Verify the combined Windows job holder on an installed system. Stored launchers and the integrity manifest still reference the Python entry point. Keep that path in the retirement inventory.
+- [ ] Retire the Python job holder entry point after updating stored launchers and the integrity manifest. Repeat the installed Windows owner-loss check after retirement.
 - [x] Retire the bounded launcher and use Rust launch modes, workspace routes and grant eligibility. All 161 native and 189 source checks passed. The type, capability, ownership and I/O checks passed.
 - [ ] Verify the combined installed upgrade with frozen forwarding and legacy grants. Test the relative-home refusal before stdin and preserve reviews for independent risks.
 - [x] Remove the separate Python repair inspector. Rust refuses relative installation paths and executable paths that cannot be represented exactly. Bound the resident request by the original deadline. All 21 Rust and 13 focused source checks passed. Lifecycle verification remains open.

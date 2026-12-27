@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 # Rust projects these tables for the callback, including when a rejected
 # request has no time left for a second trip to the resident.
 _HANDOFF = PAUSE_DELIVERY["handoff"]
+_BINDING = _HANDOFF["binding"]
 _REVIEW = {tuple(flags): action for flags, action in _HANDOFF["review"]}
 _REFRESH = OFFLINE_AVAILABILITY["review_refresh"]
 SNAPSHOT_NOT_CURRENT_ERROR: str = _REFRESH["post_tool_error"]
@@ -288,7 +289,7 @@ def review_native_edge(
                     payload,
                     harness=harness,
                     event_name=event_name,
-                    reason_code="native_control_binding_unavailable",
+                    reason_code=_BINDING["refresh"],
                     guard_home=guard_home,
                     # Control-binding failures only refresh enforce bindings and
                     # stay blocking; a superseded Watch snapshot keeps recording.
@@ -346,6 +347,18 @@ def _review_native_edge_once(
     recording_only = native_posture_granted(
         "recording", policy_snapshot, harness, guard_home=guard_home, deadline=deadline
     )
+
+    def refuse(reason_code: str) -> dict[str, object]:
+        return _record_unavailable_native(
+            worker,
+            payload,
+            harness=harness,
+            event_name=event_name,
+            reason_code=reason_code,
+            guard_home=guard_home,
+            structured_outage=StructuredOutage(workspace, deadline),
+        )
+
     fenced: bool | None = None
     unleased_binding: str | None = None
     delivery = ReviewDelivery(attempt=post_tool_evidence)
@@ -362,10 +375,11 @@ def _review_native_edge_once(
             # A claimed saved approval is only peeked here. Spend it after the
             # final binding check below, so a superseded binding cannot consume
             # an approval whose allow we refuse to deliver.
+            binding = _BINDING["routes"][int(fenced is None)][int(unleased_binding is not None)]
             handoff = _REVIEW[
                 claim_saved_approval,
                 claimed_saved_allow_hash is not None,
-                fenced is not None or unleased_binding is not None,
+                binding["bound"],
             ]
             response, native_used = worker._review_native_edge_with_snapshot(
                 payload=payload,
@@ -389,26 +403,14 @@ def _review_native_edge_once(
             # discarding it turns ordinary work into an approval row. The
             # fence's own entry check still refuses to start a review that is
             # already out of time.
-        if fenced is None:
-            current_binding = (
-                None if unleased_binding is None else published_binding_token(worker.policy_snapshot_publisher)
-            )
-            # Keep the final binding check local. A resident round trip that
-            # compares two historical tokens would widen the race window
-            # without observing a publication that commits during that call.
-            if unleased_binding is None or current_binding != unleased_binding:
-                # Reached without the lease, and a control mutation published
-                # across it. Honouring this response could allow a command, or
-                # claim a saved approval, against the policy being replaced.
-                return _record_unavailable_native(
-                    worker,
-                    payload,
-                    harness=harness,
-                    event_name=event_name,
-                    reason_code="native_command_control_fence_unavailable",
-                    guard_home=guard_home,
-                    structured_outage=StructuredOutage(workspace, deadline),
-                )
+        # Sample locally just before settlement. Another resident round trip
+        # would widen the interval between the last observation and the spend.
+        equal = False
+        if binding["compare"]:
+            equal = published_binding_token(worker.policy_snapshot_publisher) == unleased_binding
+        refusal = binding["refusal"][int(equal)]
+        if refusal is not None:
+            return refuse(refusal)
         if handoff["defer_recording"]:
             from .hook_worker_native import _record_native_pre_activity
 
@@ -442,15 +444,7 @@ def _review_native_edge_once(
                 if settlement != "deliver":
                     if "flush_on_failure" in steps:
                         submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
-                    return _record_unavailable_native(
-                        worker,
-                        payload,
-                        harness=harness,
-                        event_name=event_name,
-                        reason_code="native_saved_approval_unavailable",
-                        guard_home=guard_home,
-                        structured_outage=StructuredOutage(workspace, deadline),
-                    )
+                    return refuse(_BINDING["settlement"])
             if "activity" in steps:
                 response = _record_native_pre_activity(
                     worker,
@@ -474,24 +468,8 @@ def _review_native_edge_once(
             )
         return response
     except TimeoutError:
-        return _record_unavailable_native(
-            worker,
-            payload,
-            harness=harness,
-            event_name=event_name,
-            reason_code="native_review_deadline_exceeded",
-            guard_home=guard_home,
-            structured_outage=StructuredOutage(workspace, deadline),
-        )
+        return refuse(_BINDING["deadline"])
     except (OSError, NativePolicySnapshotError):
         if fenced is False:
             raise
-        return _record_unavailable_native(
-            worker,
-            payload,
-            harness=harness,
-            event_name=event_name,
-            reason_code="native_command_control_fence_unavailable",
-            guard_home=guard_home,
-            structured_outage=StructuredOutage(workspace, deadline),
-        )
+        return refuse(_BINDING["fence"])

@@ -14,6 +14,27 @@ fn before_review(claim: bool, claimed: bool, bound: bool) -> Value {
     })
 }
 
+/// Sample the publisher again only for an unleased review with a starting
+/// token. Two absent tokens never establish authority to spend an approval.
+fn binding_plan() -> Value {
+    let fence = "native_command_control_fence_unavailable";
+    let routes = [false, true].map(|unleased| {
+        [false, true].map(|present| {
+            let compare = unleased && present;
+            let refusal =
+                [false, true].map(|equal| (unleased && !(present && equal)).then_some(fence));
+            json!({"compare": compare, "bound": !unleased || present, "refusal": refusal})
+        })
+    });
+    json!({
+        "routes": routes,
+        "fence": fence,
+        "deadline": "native_review_deadline_exceeded",
+        "settlement": "native_saved_approval_unavailable",
+        "refresh": "native_control_binding_unavailable"
+    })
+}
+
 fn pause(claim: bool, claimed: bool, expired: bool) -> Value {
     // A claimed retry must carry even an expired spend deadline. Only the
     // owner can tell whether an earlier attempt already consumed the grant.
@@ -94,6 +115,7 @@ pub(super) fn project() -> Value {
         }
     }
     json!({
+        "binding": binding_plan(),
         "review": review,
         "selection": selection,
         "reuse": reuse,

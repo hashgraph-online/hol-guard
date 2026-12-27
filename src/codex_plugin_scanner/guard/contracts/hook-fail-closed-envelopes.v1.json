@@ -108,6 +108,22 @@
       }
     },
     "handoff": {
+      "binding": {
+        "routes": [
+          [
+            {"compare": false, "bound": true, "refusal": [null, null]},
+            {"compare": false, "bound": true, "refusal": [null, null]}
+          ],
+          [
+            {"compare": false, "bound": false, "refusal": ["native_command_control_fence_unavailable", "native_command_control_fence_unavailable"]},
+            {"compare": true, "bound": true, "refusal": ["native_command_control_fence_unavailable", null]}
+          ]
+        ],
+        "fence": "native_command_control_fence_unavailable",
+        "deadline": "native_review_deadline_exceeded",
+        "settlement": "native_saved_approval_unavailable",
+        "refresh": "native_control_binding_unavailable"
+      },
       "review": [
         [[false, false, false], {"claim_in_review": false, "defer_recording": false, "spend_after_check": false}],
         [[false, false, true], {"claim_in_review": false, "defer_recording": false, "spend_after_check": false}],
