@@ -51,7 +51,7 @@ pub(crate) use argv::{argv_script, ArgvScript};
 
 pub(in crate::pretool) use entry_harm::{
     changes_by_another_name, is_interpreter, keeps_unsafe_inline_code, reads_fed_code_in_full,
-    runs_standard_input,
+    runs_standard_input, runs_what_it_changed,
 };
 
 use super::{read_paths, PathContext};
