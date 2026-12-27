@@ -19,7 +19,7 @@ impl Turn {
         app: &str,
     ) -> Result<(String, Self), RuntimeError> {
         let executable = crate::swarm_op::cluster_launcher(app).ok_or(RuntimeError::ScopeDenied)?;
-        let mut fresh = engine.agents.begin(Instant::now())?;
+        let mut fresh = engine.agents.begin_turn(Instant::now())?;
         let session = fresh["session_id"]
             .as_str()
             .ok_or(RuntimeError::RequestInvalid)?
@@ -55,8 +55,11 @@ impl Turn {
                 if let Ok(view) = ask("read_cluster_thread", json!({})) {
                     if view["your_turn"] == true && view["thread_id"] == id {
                         if let Some(text) = self.answer(&view) {
-                            let _ =
-                                ask("reply_cluster_thread", json!({"thread_id":id,"text":text}));
+                            if ask("reply_cluster_thread", json!({"thread_id":id,"text":text}))
+                                .is_ok()
+                            {
+                                return; // The resident closed this turn with the reply.
+                            }
                         }
                     }
                 }
