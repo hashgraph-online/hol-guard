@@ -178,3 +178,51 @@ fn repair_and_hook_removal_name_their_route() {
         assert_eq!(args["path"], path);
     }
 }
+
+
+#[test]
+fn inspection_display_is_only_attached_to_existing_opted_in_success() {
+    use guard_command::command_inspection_presentation as display;
+    let body = json!({
+        "status": "review", "minimum_action": "block",
+        "classification": {"reason": "PRIVATE_REASON"},
+        "command": "PRIVATE_COMMAND",
+    });
+    let old_request = json!({"command":"PRIVATE_COMMAND","cwd":"/synthetic","home_dir":"/synthetic"});
+    let offer = json!({
+        "schema":"guard.command-inspection-presentation.v1",
+        "nonce":"0".repeat(32), "mode":"test"
+    }).to_string();
+    for (path, opt, status, wants_plan) in [
+        ("/v1/extension-controls/inspect", Some(offer.as_str()), 200, true),
+        ("/v1/extension-controls/inspect", None, 200, false),
+        ("/v1/extension-controls/inspect", Some("{}"), 200, false),
+        ("/v1/extension-controls/inspect", Some(offer.as_str()), 400, false),
+        ("/v1/extension-controls/preview", None, 200, false),
+    ] {
+        let mut sent = old_request.clone();
+        if let Some(opt) = opt {
+            sent[display::DISPLAY_OFFER_FIELD] = json!(opt);
+        }
+        let mut calls = 0;
+        let response = respond_extension_control_with(path, payload(sent), |args| {
+            calls += 1;
+            assert_eq!(args["payload"], old_request);
+            assert_eq!(args["path"], path);
+            Ok(json!({"status": status, "body": body, "no_store": true}))
+        }).unwrap();
+        assert_eq!(calls, 1);
+        assert_eq!(response.0, status);
+        assert!(response.2);
+        let mut output = response.1;
+        let plan = output.as_object_mut().unwrap().remove(display::DISPLAY_PLAN_FIELD);
+        assert_eq!(output, body);
+        assert_eq!(plan.is_some(), wants_plan);
+        if let Some(plan) = plan {
+            let raw = plan.as_str().unwrap();
+            assert!(!raw.contains("PRIVATE"));
+            let bound: Value = serde_json::from_str(raw).unwrap();
+            assert_eq!(bound["plan"]["plain"], json!(["result","command","action","minimum","reason","policy"]));
+        }
+    }
+}

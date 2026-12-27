@@ -212,6 +212,7 @@ mod command_critical_floors_tests;
 mod command_database_matchers;
 pub mod command_decision_adapter;
 pub mod command_effect_reach;
+pub mod command_inspection_presentation;
 pub mod command_evaluation;
 pub mod command_evaluation_compose;
 pub mod command_evaluation_controls;

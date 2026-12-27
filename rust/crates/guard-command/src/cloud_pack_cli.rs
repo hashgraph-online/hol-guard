@@ -160,7 +160,18 @@ fn answer_op(op: &str, mut request: Map<String, Value>) -> Result<Value, Value> 
             let Some(Value::String(command)) = request.remove("command") else {
                 return Err(refuse("request_invalid", Some("/command")));
             };
-            crate::command_effect_reach::command_effect_reach(&command)
+            let mut reach = crate::command_effect_reach::command_effect_reach(&command);
+            // This is an optional presentation of the answer we just computed,
+            // not a second request or an effect authority.
+            use crate::command_inspection_presentation as display;
+            if let (Some(Value::String(offer)), Some(body)) =
+                (request.remove(display::DISPLAY_OFFER_FIELD), reach.as_object_mut())
+            {
+                if let Some(plan) = display::inspection_reach_plan(&offer, body) {
+                    body.insert(display::DISPLAY_PLAN_FIELD.to_owned(), Value::String(plan));
+                }
+            }
+            reach
         }
         "render" | "extract" | "project" | "explain" => return answer_action(op, request),
         _ => return Err(refuse("op_unsupported", Some("/op"))),

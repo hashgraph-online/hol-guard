@@ -115,3 +115,135 @@ def test_installed_catalog_presentation_uses_the_selected_peer(
     assert not sentinel.exists()
     assert calls == ([] if kind == "current" else ["catalog", "catalog"])
     assert _selected_identity(kind) == selected
+
+
+def test_installed_inspection_display_uses_the_existing_selected_replies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+
+    from ci.native_daemon_harness import NativeGuardDaemon
+    from codex_plugin_scanner.guard import native_runtime
+    from codex_plugin_scanner.guard.cli import command_inspection_client, render
+    from codex_plugin_scanner.guard.cli import render_command_inspection_plan as plan
+    from codex_plugin_scanner.guard.cli.inspection_presentation_wire import (
+        DISPLAY_FEATURE,
+        DISPLAY_OFFER_FIELD,
+        DISPLAY_PLAN_FIELD,
+        InspectionPresentation,
+    )
+    from codex_plugin_scanner.guard.native_daemon_client import GuardSurfaceDaemonClient
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    kind = os.environ["HOL_GUARD_LIFECYCLE_SCENARIO_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    current = kind == "current"
+    status = native_runtime_status()
+    assert status.capabilities is not None
+    assert (DISPLAY_FEATURE in status.capabilities.features) is current
+    package = Path(codex_plugin_scanner.__file__).resolve().parent
+    wheel = Path(os.environ["HOL_GUARD_LIFECYCLE_SCENARIO_INSTALLED_WHEEL"]).resolve()
+    with ZipFile(wheel) as archive:
+        for relative in (
+            "guard/cli/command_inspection_client.py",
+            "guard/cli/inspection_presentation_wire.py",
+            "guard/cli/render_command_inspection_plan.py",
+            "guard/cli/extension_builder_cloud.py",
+            "guard/cli/render.py",
+        ):
+            assert (package / relative).read_bytes() == archive.read("codex_plugin_scanner/" + relative)
+
+    # Only a synthetic home and loopback daemon; no real target or account.
+    home = tmp_path / "inspection-home"
+    workspace = home / "workspace"
+    workspace.mkdir(parents=True)
+    guard_home = home / "guard"
+    monkeypatch.setenv("HOL_GUARD_TEST_KEYRING_FILE", str(home / "synthetic-keyring.json"))
+    store = GuardStore(guard_home, prime_policy_integrity=False, allow_system_keyring=False)
+
+    assert render._RICH_AVAILABLE is True
+    actual_rich, actual_plain = plan.rich_text, plan.plain_text
+    rendered = []
+
+    def observe_rich(*args, **kwargs):
+        rendered.append("rich")
+        return actual_rich(*args, **kwargs)
+
+    def observe_plain(*args, **kwargs):
+        rendered.append("plain")
+        return actual_plain(*args, **kwargs)
+
+    monkeypatch.setattr(plan, "rich_text", observe_rich)
+    monkeypatch.setattr(plan, "plain_text", observe_plain)
+
+    def assert_render(payload, attachment):
+        # Use real installed Rich, then the actual plain renderer selected on
+        # a host without Rich. Both must enter the planned path on current,
+        # rather than silently passing parity via the legacy fallback.
+        for rich_available, as_json in ((True, False), (False, False), (True, True)):
+            with monkeypatch.context() as output_mode:
+                output_mode.setattr(render, "_RICH_AVAILABLE", rich_available)
+                rendered.clear()
+                old, new = io.StringIO(), io.StringIO()
+                render.emit_guard_payload("command-inspection", payload, as_json, old)
+                assert not rendered
+                render.emit_guard_payload(
+                    "command-inspection", payload, as_json, new, inspection_presentation=attachment,
+                )
+                expected = ["rich" if rich_available else "plain"] if current and not as_json else []
+                assert rendered == expected
+                assert old.getvalue() == new.getvalue()
+                assert DISPLAY_PLAN_FIELD not in new.getvalue() and DISPLAY_OFFER_FIELD not in new.getvalue()
+
+    # Real selected daemon and installed native transport. The single offered
+    # request gets the actual inspection response, not a synthetic verdict.
+    with NativeGuardDaemon(store, home_dir=home) as daemon:
+        client = GuardSurfaceDaemonClient(daemon.base_url, daemon.auth_token)
+        attachment = InspectionPresentation("test")
+        body = {"command": "echo synthetic-inspection", "cwd": str(workspace), "home_dir": str(home)}
+        request = attachment.inspect_offer(body, 5.0)
+        assert DISPLAY_OFFER_FIELD in request
+        received = client.inspect_command(request)
+        assert (DISPLAY_PLAN_FIELD in received) is current
+        attachment.take(received)
+        assert DISPLAY_PLAN_FIELD not in received and DISPLAY_OFFER_FIELD not in received
+        assert received["command"] == body["command"] and received["side_effects"] == "none"
+        received["mode"] = "test"
+        private = attachment.attachment()
+        if current:
+            assert private is not None
+            nonce, raw, _deadline = private
+            assert plan.decode_plan(plan.slots(received), nonce, raw) is not None
+        else:
+            assert private is None
+        assert_render(received, attachment)
+
+    # The existing reach helper is called once, using the already selected
+    # executable. The prior stable runtime sees the unmodified legacy request.
+    calls = []
+    original = native_runtime._run_native_process
+
+    def observe(path, args, **kwargs):
+        if args == ("cloud-action", "pack"):
+            assert Path(path).resolve() == selected[0]
+            request = json.loads(kwargs["input_text"])
+            calls.append(request)
+        return original(path, args, **kwargs)
+
+    monkeypatch.setattr(native_runtime, "_run_native_process", observe)
+    payload = {"mode": "explain", "status": "no_match", "command": "git status", "classification": {}}
+    attachment = InspectionPresentation("explain")
+    reach = command_inspection_client.effect_reach("git status", presentation=attachment, inspection_payload=payload)
+    payload["effect_reach"] = reach
+    assert len(calls) == 1 and calls[0]["command"] == "git status"
+    assert (DISPLAY_OFFER_FIELD in calls[0]) is current
+    private = attachment.attachment()
+    if current:
+        assert reach["status"] == "ok" and private is not None
+        nonce, raw, _deadline = private
+        assert plan.decode_plan(plan.slots(payload), nonce, raw) is not None
+    else:
+        assert calls == [{"op": "reach", "command": "git status"}]
+        assert private is None
+    assert_render(payload, attachment)
+    assert _selected_identity(kind) == selected
