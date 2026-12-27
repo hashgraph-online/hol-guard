@@ -1,10 +1,13 @@
-"""One missed store reply does not withdraw a policy that nothing changed."""
+"""Ancillary retries retain readiness; unread policy does not."""
 
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -152,10 +155,10 @@ def test_a_replaced_resident_is_not_kept_while_the_store_is_silent(publisher, mo
 
 
 @pytest.mark.parametrize(
-    ("cause", "reads"),
-    [(_unanswered(), 3), (_busy(), 3), (sqlite3.DatabaseError("database disk image is malformed"), 1)],
+    "cause",
+    [_unanswered(), _busy(), sqlite3.DatabaseError("database disk image is malformed")],
 )
-def test_only_an_unanswered_read_while_compiling_the_policy_is_repeated(publisher, monkeypatch, cause, reads) -> None:
+def test_an_unanswered_policy_comparison_withdraws_before_retry(publisher, monkeypatch, cause) -> None:
     compiles: list[None] = []
 
     def compile_policy(**_kwargs: object) -> object:
@@ -166,8 +169,9 @@ def test_only_an_unanswered_read_while_compiling_the_policy_is_repeated(publishe
 
     reconcile.reconcile_policy_inputs(publisher)
 
-    assert len(compiles) == reads
-    assert not publisher.is_ready()
+    assert len(compiles) == 1
+    assert publisher.current_snapshot_binding() is None
+    assert publisher._publish_event.is_set()
 
 
 @pytest.mark.parametrize("wrapped", [False, True])
@@ -372,3 +376,113 @@ def test_a_fingerprint_cleared_mid_pass_does_not_end_the_publisher(publisher, mo
         reconcile._reconcile(publisher)
 
     assert field.value == current
+
+
+def test_a_missed_ancillary_read_after_comparison_can_retry(publisher, monkeypatch) -> None:
+    reads: list[float | None] = []
+    monkeypatch.setattr(publisher, "_policy_input_changed", lambda: False)
+
+    def read_ancillary() -> None:
+        reads.append(sqlite_operation_deadline_monotonic())
+        if len(reads) == 1:
+            raise _busy()
+
+    monkeypatch.setattr(publisher, "_recheck_direct_lane_review_facts", read_ancillary)
+    reconcile.reconcile_policy_inputs(publisher)
+
+    assert publisher.current_snapshot_binding() is not None
+    assert reads[0] is None and reads[1] is not None and len(reads) == 2
+    assert not publisher._publish_event.is_set()
+
+
+def test_cross_process_posture_change_after_retry_admission_has_no_old_binding(tmp_path, monkeypatch) -> None:
+    from codex_plugin_scanner.guard import config
+
+    subject = _acked_publisher(tmp_path, _DeterministicClock(), "observe")
+    # This is a separate-process simulation: keep the real settings writer,
+    # suppress only its process-local notification. No native mutation fence
+    # is mocked, and no real account or user policy is involved.
+    monkeypatch.setattr(config, "notify_native_policy_mutation", lambda _home: None)
+    assert config.update_guard_settings(
+        subject.guard_home, {"protection_posture": "watch"}, skip_approval_gate=True
+    ).protection_posture == "watch"
+    sample = subject._current_input_fingerprint
+    before = sample()
+    subject._input_fingerprint = before
+    subject._reconcile_due_monotonic = 0.0
+    # Pin both pre-failure samples to a real pre-write observation so the
+    # test deterministically orders the mutation after the retry admission.
+    monkeypatch.setattr(subject, "_current_input_fingerprint", lambda: before)
+
+    def unread(**_kwargs: object) -> object:
+        raise NativePolicySnapshotError("native_policy_snapshot_policy_unavailable") from _unanswered()
+
+    monkeypatch.setattr(subject, "_compiled_effective_policy", unread)
+    # Freeze only reconciliation's timer to order the mutation before expiry;
+    # the actual timer behavior has separate existing tests.
+    monkeypatch.setattr(reconcile, "threading", SimpleNamespace(Timer=threading.Timer))
+    callbacks = _captured_timers(monkeypatch)
+    reached, release = threading.Event(), threading.Event()
+    retry_pauses: list[None] = []
+    errors: list[BaseException] = []
+    lane_closed: list[None] = []
+    close_lane = subject._close_direct_lane_ack
+
+    def close_and_record() -> None:
+        close_lane()
+        lane_closed.append(None)
+
+    monkeypatch.setattr(subject, "_close_direct_lane_ack", close_and_record)
+
+    def pause(_seconds: float) -> bool:
+        retry_pauses.append(None)
+        reached.set()
+        assert release.wait(10.0)
+        return False
+
+    monkeypatch.setattr(subject._close_event, "wait", pause)
+
+    def reconcile_once() -> None:
+        try:
+            reconcile.reconcile_policy_inputs(subject)
+        except BaseException as error:
+            errors.append(error)
+        finally:
+            reached.set()
+
+    worker = threading.Thread(target=reconcile_once)
+    try:
+        assert subject.current_snapshot_binding() is not None
+        worker.start()
+        assert reached.wait(10.0), "the pass must either withdraw or enter its retry pause"
+        assert config.update_guard_settings(
+            subject.guard_home, {"protection_posture": "protected"}, skip_approval_gate=True
+        ).protection_posture == "protected"
+        assert sample()[0] != before[0], "the real separate-process-style write changes a policy input"
+        # Previously the failed comparison entered the pause with the old
+        # Watch binding still live. The new path withdraws before that pause.
+        assert subject.current_snapshot_binding() is None
+        assert lane_closed and retry_pauses == [] and callbacks == []
+        assert subject._publish_event.is_set()
+    finally:
+        release.set()
+        if worker.ident is not None:
+            worker.join(10.0)
+        subject.close()
+    assert not worker.is_alive() and not errors
+
+
+def test_a_scope_that_cannot_open_has_not_compared_the_policy(publisher, monkeypatch) -> None:
+    @contextmanager
+    def unread_scope() -> Iterator[None]:
+        if publisher._acked:
+            raise _busy()
+        yield
+
+    monkeypatch.setattr(publisher.store, "connection_scope", unread_scope)
+    callbacks = _captured_timers(monkeypatch)
+    reconcile.reconcile_policy_inputs(publisher)
+
+    assert publisher.current_snapshot_binding() is None
+    assert publisher._publish_event.is_set()
+    assert callbacks == [], "a scope that did not read policy cannot enter the ancillary retry"

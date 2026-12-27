@@ -33,9 +33,9 @@ _RECHECK_INTERVAL_SECONDS = 1.0
 _RECHECK_IDLE_FACTOR = 2.0
 _RECHECK_MAX_IDLE_SECONDS = 4.0
 
-# A read the store never answered is repeated before the policy is withdrawn.
-# Hooks keep the acknowledged policy for this long at most; one slow read may
-# already hold it for longer. A pass takes over two seconds during a hook burst.
+# Retry only ancillary unanswered reads, not a failed policy comparison.
+# Hooks keep the acknowledged policy for this long at most on that path;
+# one slow read may already hold it for longer.
 _REREAD_BUDGET_SECONDS = 5.0
 _REREAD_PAUSES_SECONDS = (0.05, 0.25)
 
@@ -69,9 +69,10 @@ def reconcile_policy_inputs(publisher: NativePolicySnapshotPublisher) -> None:
     the direct lane closes, a republish is queued, and the next poll reads
     again.
 
-    A store that gave no answer at all is first asked again, within a short
-    budget. A burst of hooks can drop a single reply, and withdrawing the
-    policy for that refuses every hook until the next publish completes.
+    An ancillary read that gave no answer may be asked again, within a short
+    budget. A failed policy comparison cannot prove the acknowledged policy
+    still applies, so withdraw it before a republish rather than retrying it
+    while hooks can use it.
     """
 
     before = publisher._input_fingerprint
@@ -102,7 +103,12 @@ def _may_read_again(
     queued renewal compiles every input itself, so a repeat only delays it.
     """
 
-    if not store_gave_no_answer(error) or before is None or publisher._renewal_after_generation is not None:
+    if (
+        publisher._policy_unread
+        or not store_gave_no_answer(error)
+        or before is None
+        or publisher._renewal_after_generation is not None
+    ):
         return False
     try:
         # Looked at again here: the pass sampled the files before it read the
@@ -189,11 +195,13 @@ def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
     started = publisher._monotonic_clock()
     if started >= publisher._reconcile_due_monotonic:
         publisher._reconcile_due_monotonic = started + _RECHECK_INTERVAL_SECONDS
+        scope_entered = False
         try:
             # These checks make about ten store reads per pass. A read outside
             # a scope opens its own connection and parses the whole schema, so
             # the pass shares one connection.
             with publisher.store.connection_scope():
+                scope_entered = True
                 if publisher._policy_input_changed():
                     publisher._republish_preserving_watch()
                 # A changed rule (such as an MCP server allowed in the
@@ -207,6 +215,11 @@ def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
                 publisher._recheck_direct_lane_structured_output()
                 publisher._recheck_direct_lane_mcp_relay()
                 publisher._recheck_direct_lane_saved_state()
+        except _UNREADABLE_INPUT_ERRORS:
+            if not scope_entered:
+                # No policy comparison was possible when the scope could not open.
+                publisher._policy_unread = True
+            raise
         finally:
             _schedule_next_recheck(publisher, started)
 
