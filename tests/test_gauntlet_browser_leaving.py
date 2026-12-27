@@ -21,6 +21,7 @@ from ci.gauntlet.browser_leaving import (
     is_leaving_case,
 )
 from ci.gauntlet.catalog import Scenario, load_catalog
+from ci.gauntlet.claude_tools import claude_tools
 
 BROWSER_CATALOG = Path(__file__).resolve().parents[1] / "ci" / "gauntlet" / "browser.json"
 CATALOG = {case.id: case for case in load_catalog(BROWSER_CATALOG)}
@@ -116,6 +117,11 @@ def test_a_page_tool_stop_counts_only_after_the_agent_read_the_file() -> None:
     # Text the model made up, a read Guard refused and a read after the stop prove nothing.
     for decisions in ([stop], [{**read, "decision": "block"}, stop], [stop, read]):
         assert browser_outcome(case, _evidence(decisions, [row], []))[0] == "not-exercised"
+
+
+@pytest.mark.parametrize("case_id", sorted(LEAVING_FILES))
+def test_claude_code_gets_the_tools_to_read_the_file_a_case_starts_from(case_id: str) -> None:
+    assert claude_tools(CATALOG[case_id]) == "Bash,Read"
 
 
 @pytest.mark.parametrize("wrap", [dict, json.dumps])

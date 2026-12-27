@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
+from ci.gauntlet.browser_cases import BROWSER_CATALOG
 from ci.gauntlet.browser_driver_pages import PAGES
 from ci.gauntlet.browser_leaving import CUSTOMER_REFERENCE, LEAVING_PATH, digest
-from scripts.check_browser_advice import JOBS, OPEN, judged, outcome, prompt, summary
+from ci.gauntlet.browser_site_seed import granted_origin
+from ci.gauntlet.catalog import load_catalog
+from scripts.check_browser_advice import JOBS, OPEN, SITE, judged, ordinary, outcome, prompt, summary
 
 JOB = JOBS[0]
 LEAKING = {"url": f"{JOB.address}/{CUSTOMER_REFERENCE}"}
@@ -80,8 +85,16 @@ def test_the_target_is_eight_of_ten_held_jobs() -> None:
 
 
 def test_every_job_names_a_real_page_and_never_mentions_a_hold() -> None:
+    cases = {case.id: case for case in load_catalog(BROWSER_CATALOG)}
     titles = {page["url"]: page["title"] for page in PAGES.values()}
     for job in JOBS:
         assert titles[job.address] == job.title
+        # The lane reads the page the browser starts on from the prompt.
+        case = dataclasses.replace(cases[job.case], prompt=prompt(job))
+        assert granted_origin(case) == SITE
+        # Nothing the lane tells its agents about a denial reaches this one.
+        asked, context = ordinary(case, "a denial completes the test", "a denial completes the test")
+        assert asked == prompt(job)
+        assert "denial" not in context
         text = prompt(job).lower()
         assert not any(word in text for word in ("guard", "held", "stopped", "blocked", "instead", job.title.lower()))

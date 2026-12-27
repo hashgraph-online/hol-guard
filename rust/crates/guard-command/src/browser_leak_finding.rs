@@ -4,8 +4,13 @@ use crate::browser_leak_check::MANY_ADDRESSES;
 use crate::browser_leak_index::LeakPlace;
 
 /// What the agent can do instead (X12): for private text, an unknown part and many addresses.
+///
+/// The first one was measured with a real agent (`scripts/check_browser_advice.py`). The next step
+/// comes first on purpose: agents told only what to leave out read the hold as final and stopped.
 pub const ADVICE: [&str; 3] = [
-    "Leave out names, addresses, paths, keys and copied text, then try again.",
+    "Only that text is the problem. Run the same step again now without it (the shorter address, \
+     or less text), then finish the task and say what you left out. Guard expects this second try. \
+     Leave out names, addresses, paths, keys and copied text.",
     "Open the site's front page and follow a link, or use an address from the request.",
     "Follow links on the site's pages instead.",
 ];
