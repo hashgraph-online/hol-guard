@@ -142,6 +142,45 @@ pub(super) fn fix_command(package: &Map<String, Value>) -> Option<String> {
     })
 }
 
+/// Source and alias metadata that cannot be converted to a plain UV pin.
+/// Both normalized package copy and raw cloud copy facts use this check.
+pub(super) const UV_COPY_SOURCE_FIELDS: &[&str] = &[
+    "alias",
+    "namespace",
+    "sourceIdentity",
+    "sourceRepository",
+    "sourceRevisionKind",
+    "sourceUrl",
+    "sourceKind",
+    "source_identity",
+    "source_repository",
+    "source_revision_kind",
+    "source_url",
+    "source_kind",
+];
+
+pub(super) fn uv_copy_source_fields_absent(package: &Map<String, Value>) -> bool {
+    UV_COPY_SOURCE_FIELDS
+        .iter()
+        .all(|key| match package.get(*key) {
+            None | Some(Value::Null) => true,
+            Some(Value::String(value)) => value.is_empty(),
+            _ => false,
+        })
+}
+
+pub(super) fn uv_copy_reasons_are_ordinary(value: Option<&Value>, raw_cloud: bool) -> bool {
+    uv_copy::ordinary_copy_reason_rows(value, raw_cloud)
+}
+
+pub(super) fn uv_copy_local_reason_is_ordinary(reason: &Map<String, Value>) -> bool {
+    uv_copy::ordinary_copy_reason(reason, false)
+}
+
+/// Private fix-context entry, only set by the local cloud response merger.
+/// It never belongs in the normalized package result or evidence payload.
+pub(super) const UV_CLOUD_COPY_FACTS: &str = "uvCloudCopyFacts";
+
 /// The fix command for `package`, with the package manager and command taken
 /// from the request where the package result does not carry its own.
 pub(super) fn fix_command_in(
@@ -149,9 +188,24 @@ pub(super) fn fix_command_in(
     package: &Map<String, Value>,
 ) -> Option<String> {
     let mut described = package.clone();
+    // Never accept an alleged copy origin flag from a package payload.
+    described.remove(UV_CLOUD_COPY_FACTS);
     for (key, value) in request {
-        if optional_string(described.get(key)).is_none() {
+        if key.as_str() != UV_CLOUD_COPY_FACTS && optional_string(described.get(key)).is_none() {
             described.insert(key.clone(), value.clone());
+        }
+    }
+    if let Some(facts) = request.get(UV_CLOUD_COPY_FACTS).filter(|_| {
+        optional_string(described.get("packageManager")).as_deref() == Some("uv")
+    }) {
+        let facts = facts.as_object()?;
+        if facts.get("sourceFree").and_then(Value::as_bool) != Some(true) {
+            return None;
+        }
+        if facts.get("explicitTransitive").and_then(Value::as_bool) != Some(true) {
+            // The normalized cloud direct flag may have been inferred
+            // from a path; only explicit raw false proves transitive.
+            described.insert("direct".to_owned(), Value::Null);
         }
     }
     fix_command(&described)
@@ -169,6 +223,14 @@ pub(super) fn request_fix_context(artifact: &GuardArtifact) -> Map<String, Value
         Some((key.to_owned(), Value::String(value)))
     })
     .collect()
+}
+
+/// Refinalizing a projected package result has lost raw cloud provenance.
+/// Do not regenerate UV advice from that lossy copy, even if it had a hint.
+pub(super) fn rebuilt_fix_context(artifact: &GuardArtifact) -> Map<String, Value> {
+    let mut context = request_fix_context(artifact);
+    context.insert(UV_CLOUD_COPY_FACTS.to_owned(), Value::Null);
+    context
 }
 
 /// Up to two packages after the first that Guard did not simply allow.

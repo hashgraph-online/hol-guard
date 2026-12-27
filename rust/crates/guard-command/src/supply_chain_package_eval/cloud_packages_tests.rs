@@ -102,30 +102,24 @@ fn a_package_that_names_its_own_manager_keeps_it() {
 
 #[test]
 fn the_uv_fix_follows_the_command_that_named_the_package() {
-    let package = json!({"ecosystem": "pypi", "name": "example", "recommendedFixVersion": "2.0"});
     for (command, expected) in [
         ("uv --quiet pip install example", "uv pip install"),
         ("uv add safe ; uv pip install example", "uv pip install"),
         ("uv pip install safe ; uv add Example>=1", "uv add"),
-        ("uv pip install -r requirements.txt", "uv pip install"),
-        (
-            "uv pip install other ; uv pip install -r requirements.txt",
-            "uv pip install",
-        ),
-        (
-            "uv pip install example --config-setting 'key=a ; b'",
-            "uv pip install",
-        ),
         ("uv add pip", "uv add"),
-        ("uv --cache-dir run pip install example", "uv pip install"),
         ("uv add example", "uv add"),
     ] {
-        let request = json!({"packageManager": "uv", "redactedCommand": command});
-        assert_eq!(
-            fix(request, package.clone()),
-            Some(format!("{expected} example==2.0")),
-            "{command}"
-        );
+        assert_uv_example_fix(command, Some(expected));
+    }
+    // Retain earlier positive inputs as explicit conservative negatives:
+    // copy cannot establish the source, cache or build configuration identity.
+    for command in [
+        "uv pip install -r requirements.txt",
+        "uv pip install other ; uv pip install -r requirements.txt",
+        "uv pip install example --config-setting 'key=a ; b'",
+        "uv --cache-dir run pip install example",
+    ] {
+        assert_uv_example_fix(command, None);
     }
 }
 
@@ -178,15 +172,10 @@ fn an_ambiguous_uv_verb_does_not_suggest_a_project_edit() {
         "uv --cache-dir run pip install example",
         "uv --cache-dir=add pip install example",
         "uv --config-file=sync pip install example",
-        "uv --quiet pip install example",
     ] {
-        let request = json!({"packageManager": "uv", "redactedCommand": command});
-        assert_eq!(
-            fix(request, package.clone()).as_deref(),
-            Some("uv pip install example==2.0"),
-            "{command}"
-        );
+        assert_uv_example_fix(command, None);
     }
+    assert_uv_example_fix("uv --quiet pip install example", Some("uv pip install"));
 }
 
 #[test]
@@ -298,7 +287,12 @@ fn uv_fix_keeps_the_named_installs_cache_and_network_flags() {
 }
 
 fn assert_uv_example_fix(command: &str, expected_prefix: Option<&str>) {
-    let package = json!({"ecosystem": "pypi", "name": "example", "recommendedFixVersion": "2.0"});
+    let package = json!({
+        "ecosystem": "pypi",
+        "name": "example",
+        "direct": false,
+        "recommendedFixVersion": "2.0",
+    });
     let request = json!({"packageManager": "uv", "redactedCommand": command});
     assert_eq!(
         fix(request, package),
@@ -337,7 +331,7 @@ fn uv_fix_keeps_quoted_values_when_splitting_clauses() {
         "uv --cache-dir ';' pip install example",
         "uv add unrelated ; uv pip install example --cache-dir ';'",
     ] {
-        assert_uv_example_fix(command, Some("uv pip install"));
+        assert_uv_example_fix(command, None);
     }
     // Do not reconstruct a value absent from the serialized command.
     assert_uv_example_fix("uv pip install example --cache-dir", None);
@@ -445,10 +439,7 @@ fn uv_fix_does_not_offer_a_default_target_on_newly_recognized_copy_shapes() {
         assert_uv_example_fix(command, None);
     }
     assert_uv_example_fix("uv.exe pip install example", Some("uv pip install"));
-    assert_uv_example_fix(
-        "uv pip install example --cache-dir ';'",
-        Some("uv pip install"),
-    );
+    assert_uv_example_fix("uv pip install example --cache-dir ';'", None);
 }
 
 #[test]

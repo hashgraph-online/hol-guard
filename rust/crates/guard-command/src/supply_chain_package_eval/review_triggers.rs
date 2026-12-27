@@ -437,7 +437,7 @@ pub(super) fn refinalize(
         policy_version: result.policy_version.clone(),
         external_archive_downloads: Vec::new(),
         external_archive_source_hashes: result.external_archive_source_hashes.clone(),
-        fix_context: request_fix_context(artifact),
+        fix_context: super::package_copy::rebuilt_fix_context(artifact),
     };
     let mut refreshed = finalize_evaluation(
         deps,

@@ -343,7 +343,7 @@ impl CloudContext<'_> {
                 &self.failure_decision(),
             );
         };
-        let packages = packages_from_cloud_response(raw_packages);
+        let (packages, uv_copy_facts) = packages_from_cloud_response(raw_packages);
         let decision = normalize_bundle_action(&string_or(payload, "decision", "monitor"));
         let policy_hash = self
             .bundle_meta
@@ -364,7 +364,7 @@ impl CloudContext<'_> {
                 Some(Value::String(text)) if !text.is_empty() => text.clone(),
                 _ => policy_hash.unwrap_or_else(|| "local:none".to_owned()),
             },
-            fix_context: request_fix_context(self.artifact),
+            fix_context: uv_copy_facts.fix_context(self.artifact, payload.get("reasons")),
             ..Default::default()
         };
         set_cloud_matched_rule_id(&mut draft, payload);

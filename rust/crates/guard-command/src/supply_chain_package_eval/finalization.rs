@@ -82,7 +82,18 @@ pub(super) fn finalize_evaluation(
             "HOL Guard allowed `{package_ref}` because it reinstalls the release already running on this device."
         );
     }
-    let fix_command = fix_command_in(&draft.fix_context, &primary_package);
+    let manager = optional_string(primary_package.get("packageManager"))
+        .or_else(|| optional_string(draft.fix_context.get("packageManager")));
+    let fix_command = if manager.as_deref() == Some("uv")
+        && !draft
+            .reasons
+            .iter()
+            .all(super::package_copy::uv_copy_local_reason_is_ordinary)
+    {
+        None
+    } else {
+        fix_command_in(&draft.fix_context, &primary_package)
+    };
     let title = match draft.decision.as_str() {
         "block" => "Critical install blocked",
         "ask" => "Review required",
