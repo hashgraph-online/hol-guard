@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
 
-from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.native_command_model import _canonical_command_from_native
+from codex_plugin_scanner.guard.native_payload_facts import collect_hook_execution_environment
 from codex_plugin_scanner.guard.runtime.command_evaluation import (
     CommandEvaluationInput,
     evaluate_command,

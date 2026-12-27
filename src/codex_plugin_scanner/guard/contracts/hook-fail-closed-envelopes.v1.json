@@ -17,6 +17,23 @@
     "reason": "HOL Guard could not record this review for approval.",
     "reason_code": "native_review_queue_failed"
   },
+  "cursor_launch": {
+    "timeout_seconds": 45,
+    "grace_ms": 250,
+    "client": "__guard-cursor-hook",
+    "prefix": "HOL_GUARD_CURSOR_CAPTURED_",
+    "cwd": "HOL_GUARD_CURSOR_FROZEN_CWD",
+    "budget": "HOL_GUARD_CURSOR_FROZEN_BUDGET_MS",
+    "frozen": [
+      ["cursor-hook-frozen-managed-v1", "cursor-hook-frozen-managed", 3],
+      ["cursor-hook-frozen-v1", "cursor-hook-frozen", null]
+    ],
+    "source": [["cursor-hook-frozen-v1", "cursor-hook-frozen", null]]
+  },
+  "cursor_replies": {
+    "0": ["$empty", [true], "emit", ["permission", ["allow", "ask"], "emit", null]],
+    "2": ["permission", ["deny"], "emit", null]
+  },
   "cursor_frozen": {
     "observer": ["{}\n", 0],
     "deny": ["{\"permission\": \"deny\", \"user_message\": \"HOL Guard could not complete the native hook decision safely.\"}\n", 2]
@@ -46,10 +63,37 @@
     }
   },
   "review_pause_delivery": {
+    "admission": {
+      "witness": ["tool_name", "tool_use_id", "toolUseId", "tool_call_id"],
+      "relay": ["home", [true], ["claim", [true], "launch", ["claimed", [true], "launch", "skip"]], "skip"],
+      "live": ["status", ["accepted"], ["harness", ["codex"], ["completed", [true], ["action", ["allow"], ["handled", [false], "direct", "skip"], "skip"], "skip"], "skip"], "skip"],
+      "worker": ["status", ["accepted"], ["claim", [true], "direct", "skip"], "skip"],
+      "pause": {
+        "reuse": ["status", ["accepted"], ["harness", ["codex"], ["claim", [true], ["claimed", [false], "pause", "skip"], "skip"], "pause"], "skip"],
+        "saved_decision": ["status", ["accepted"], ["harness", ["codex"], ["claim", [true], ["claimed", [false], "pause", "skip"], "skip"], ["claimed", [false], "pause", "skip"]], "skip"],
+        "custom_response": ["status", ["accepted"], ["harness", ["codex"], ["claim", [true], ["claimed", [false], "pause", "skip"], "skip"], "pause"], "skip"],
+        "package_response": ["status", ["accepted"], ["harness", ["codex"], ["claim", [true], ["claimed", [false], "pause", "skip"], "skip"], "pause"], "skip"]
+      },
+      "routes": {
+        "direct": [[], [], ["direct"], ["direct", "legacy"], [], [], ["direct"], ["direct", "legacy"]],
+        "pause": [[], [], ["direct"], ["direct", "legacy"], ["pause"], ["pause", "legacy"], ["pause", "direct"], ["pause", "direct", "legacy"]]
+      }
+    },
     "replies": {
       "preferred": ["custom_response", "saved_decision"],
       "fallback": ["containment", "package_response", "queue"],
-      "inspect": [null, "blocked"],
+      "previews": {
+        "saved_decision": [["saved_decision", null], ["saved_decision", null]],
+        "custom_response": [["custom_response", null], ["custom_response", null]],
+        "queue": [["queue", null], ["reuse", "queue"]],
+        "containment": [["containment", null], ["reuse", "containment"]],
+        "package_response": [["package_response", null], ["reuse", "package_response"]]
+      },
+      "markers": [
+        [null, [null, "allowed", "blocked", "pending"], [false, false]],
+        ["terminal_reuse", [null, "allowed", "blocked", "pending"], [true, false]],
+        ["selected_without_spend", [null, "blocked"], [false, true]]
+      ],
       "expired": {"empty": ["custom_response", "expired", "saved_decision"], "reuse": ["pending"]},
       "terminal": {
         "empty": ["containment", "custom_response", "expired", "package_response", "queue", "saved_decision"],
@@ -57,22 +101,22 @@
       },
       "early": ["custom_block", "policy_binding", "exact_command_block"],
       "receipt": {
-        "actions": ["review", "sandbox-required", "block"],
-        "reject": ["continue", "approval_reuse_status"],
+        "required": {"policy_action": ["review", "sandbox-required", "block"]},
+        "optional": {"continue": [], "approval_reuse_status": []},
         "decision": "deny",
         "specific": {"permissionDecision": "deny", "hookEventName": "PreToolUse"}
       }
     },
     "handoff": {
       "review": [
-        [[false, false, false], "inspect"],
-        [[false, false, true], "inspect"],
-        [[false, true, false], "inspect"],
-        [[false, true, true], "inspect"],
-        [[true, false, false], "inspect"],
-        [[true, false, true], "settle_in_review"],
-        [[true, true, false], "inspect"],
-        [[true, true, true], "settle_after_check"]
+        [[false, false, false], {"claim_in_review": false, "defer_recording": false, "spend_after_check": false}],
+        [[false, false, true], {"claim_in_review": false, "defer_recording": false, "spend_after_check": false}],
+        [[false, true, false], {"claim_in_review": false, "defer_recording": true, "spend_after_check": false}],
+        [[false, true, true], {"claim_in_review": false, "defer_recording": true, "spend_after_check": false}],
+        [[true, false, false], {"claim_in_review": false, "defer_recording": false, "spend_after_check": false}],
+        [[true, false, true], {"claim_in_review": true, "defer_recording": false, "spend_after_check": false}],
+        [[true, true, false], {"claim_in_review": false, "defer_recording": true, "spend_after_check": false}],
+        [[true, true, true], {"claim_in_review": false, "defer_recording": true, "spend_after_check": true}]
       ],
       "selection": [
         [[false, false, false], {"preview": "inspect", "peek": false, "spend": false, "late": ["pending", "allowed", "blocked"]}],
@@ -84,8 +128,13 @@
         [[true, true, false], {"preview": "claimed", "peek": false, "spend": true, "late": ["pending"]}],
         [[true, true, true], {"preview": "claimed", "peek": false, "spend": true, "late": ["pending"]}]
       ],
-      "settlement": {"allowed": "deliver", "unchanged": "deliver", "pending": "kept_for_retry"},
-      "pending_retry_ms": 200
+      "reuse": {
+        "inspect": ["action", ["reuse"], ["$inspected", [true], ["$terminal", [true], "reject", "deliver"], "settle"], "selection"],
+        "expired": ["action", ["reuse"], ["hint", ["pending"], ["$inspected", [true], "reject", "retry"], "reject"], ["hint", ["pending"], ["$inspected", [true], "selection", "late_selection"], "selection"]],
+        "terminal": ["action", ["reuse"], ["$inspected", [true], "reject", ["$terminal", [true], "complete", "settle"]], "selection"],
+        "claimed": ["action", ["reuse"], "reject", "selection"]
+      },
+      "settlement": {"allowed": "deliver", "unchanged": "deliver", "pending": "kept_for_retry"}
     },
     "failures": {
       "binding": {
@@ -107,8 +156,20 @@
     },
     "reuse": {
       "pending": {"operation": "kept_for_retry"},
-      "allowed": {"operation": "review_reuse", "status": "accepted"},
-      "blocked": {"operation": "review_reuse", "status": "blocked"}
+      "allowed": {
+        "operation": "review_reuse",
+        "required": {"approval_reuse_status": ["accepted"]},
+        "optional": {"policy_action": ["allow"], "continue": [true]},
+        "decision": "allow",
+        "specific": {"permissionDecision": "allow", "hookEventName": "PreToolUse"}
+      },
+      "blocked": {
+        "operation": "review_reuse",
+        "required": {"approval_reuse_status": ["blocked"]},
+        "optional": {"policy_action": ["block"], "continue": []},
+        "decision": "deny",
+        "specific": {"permissionDecision": "deny", "hookEventName": "PreToolUse"}
+      }
     },
     "fields": ["saved_decision", "custom_response", "containment_receipt_only", "package_response"],
     "rows": [
@@ -131,7 +192,33 @@
     ]
   },
   "cli_failure_delivery": {
+    "stored_commands": {
+      "__guard-bounded-hook": {
+        "command": "bounded-hook-bridge", "feature": "bounded-hook-bridge-forward-v1",
+        "timeout": "timeout_seconds", "grace_ms": 2000,
+        "source": [[null, "--forward", null]],
+        "frozen": [["bounded-hook-bridge-frozen-forward-v1", "--frozen-forward", null], [null, "--forward", "guard_home"]]
+      }
+    },
+    "runtime_missing": "HOL Guard's native runtime is missing, so Guard blocked this hook. Run `hol-guard repair`.",
+    "requests": {
+      "block_stderr": {"stderr": true, "reason": "HOL Guard blocked this action."},
+      "block_document": {"reason_code": "native_hook_render_unavailable", "reason": "HOL Guard blocked this action."},
+      "render_failure": {"reason_code": "native_hook_render_unavailable", "reason": "HOL Guard could not complete a trusted hook decision. Retry or repair Guard from a terminal."}
+    },
     "documents": {
+      "statuses": {
+        "silent": {"*": {"*": null}},
+        "observe": {"*": {"*": 0}},
+        "pause": {
+          "*": {"*": 1},
+          "claude-code": {"*": 0},
+          "cursor": {"*": 2},
+          "codex": {"*": 1, "PreToolUse": 0, "UserPromptSubmit": 0, "PermissionRequest": 0},
+          "omp": {"*": 1, "PreToolUse": 0, "UserPromptSubmit": 0, "PermissionRequest": 0},
+          "pi": {"*": 1, "PreToolUse": 0, "UserPromptSubmit": 0, "PermissionRequest": 0}
+        }
+      },
       "events": {
         "sessionstart": ["silent", "observe"],
         "sessionend": ["silent", "observe"],
@@ -169,14 +256,6 @@
       "prompt": ["$reason", 2],
       "lifecycle": ["", 0]
     }
-  },
-  "cli_document_pause_status": {
-    "*": {"*": 1},
-    "claude-code": {"*": 0},
-    "cursor": {"*": 2},
-    "codex": {"*": 1, "PreToolUse": 0, "UserPromptSubmit": 0, "PermissionRequest": 0},
-    "omp": {"*": 1, "PreToolUse": 0, "UserPromptSubmit": 0, "PermissionRequest": 0},
-    "pi": {"*": 1, "PreToolUse": 0, "UserPromptSubmit": 0, "PermissionRequest": 0}
   },
   "defaults": {
     "reason": "HOL Guard could not complete native review safely.",

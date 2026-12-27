@@ -183,6 +183,76 @@ pub(crate) fn run_command(mut reader: impl Read + Send + 'static) -> Result<Vec<
         .map_err(|_| "hook_launch_response_encode_failed".to_owned())
 }
 
+/// An earlier launch may have failed containment but settled during the
+/// quarantine retry. Only an unsettled, fully named set can be probed later.
+fn quarantine_action(failed: bool, settled: bool, named: bool) -> &'static str {
+    match (failed, settled, named) {
+        (_, true, false) => "settled",
+        (true, false, true) => "track",
+        _ => "unknown",
+    }
+}
+
+fn job_acknowledgement() -> Value {
+    json!({"held": true})
+}
+
+fn launcher_args() -> [&'static str; 2] {
+    [COMMAND, "--stdin"]
+}
+
+pub(crate) fn transport_plan() -> Value {
+    json!({
+        "argv": launcher_args(),
+        "output_limit": 1_000_000,
+        "short_op_ms": 10_000,
+        "answer_grace_ms": 5_000,
+        "poll_ms": 20,
+    })
+}
+
+pub(crate) fn job_lease_plan() -> Value {
+    json!({
+        "argv": launcher_args(),
+        "startup_ms": 10_000,
+        "request": {"op": "hold_job"},
+        "pid": "process_id",
+        "option": "allow_breakaway",
+        "ready": format!("{}\n", job_acknowledgement()),
+    })
+}
+
+pub(crate) fn quarantine_plan() -> Value {
+    let actions = [false, true].map(|failed| {
+        [false, true]
+            .map(|settled| [false, true].map(|named| quarantine_action(failed, settled, named)))
+    });
+    let probe = crate::resident_hook_handoff::project_routes(
+        &[
+            ("$empty", json!([true])),
+            ("$unknown", json!([true])),
+            ("$windows", json!([true])),
+            ("$launcher", json!([true])),
+            ("$attempted", json!([true])),
+        ],
+        &mut json!({}),
+        |facts| {
+            if facts["$empty"] == true {
+                "clear"
+            } else if facts["$unknown"] == true || facts["$windows"] == true {
+                "hold"
+            } else if facts["$launcher"] == true {
+                "check_survivors"
+            } else if facts["$attempted"] == true {
+                "hold"
+            } else {
+                "cached_launcher"
+            }
+        },
+    );
+    json!({"actions": actions, "probe": probe, "probe_ms": 1000, "pid_max": u32::MAX})
+}
+
 fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
     match request {
         Request::Launch {
@@ -249,6 +319,9 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
                 "containment_failed": result.containment_failed,
                 "capture_incomplete": outcome.capture_incomplete,
                 "quarantine_settled": quarantine_settled,
+                "quarantine_action": quarantine_action(
+                    result.containment_failed, quarantine_settled, !survivors.is_empty()
+                ),
                 "survivors": survivors,
             })
         }
@@ -352,7 +425,7 @@ fn hold_job(
         }
     };
     let mut out = std::io::stdout();
-    let acknowledged = writeln!(out, "{}", json!({ "held": true })).and_then(|()| out.flush());
+    let acknowledged = writeln!(out, "{}", job_acknowledgement()).and_then(|()| out.flush());
     if acknowledged.is_ok() {
         let mut sink = [0u8; 256];
         while matches!(reader.read(&mut sink), Ok(read) if read > 0) {}

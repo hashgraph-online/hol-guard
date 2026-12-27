@@ -12,21 +12,14 @@ from __future__ import annotations
 
 import base64
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from .codex_hook_file_integrity import CodexHookIntegrityError, check_hook_validation_deadline
 
 HOOK_MANIFEST_SCHEMA_VERSION = 2
 HOOK_MANIFEST_MAC_ALGORITHM = "hmac-sha256"
-
-
-_KEY_MISSING_MESSAGE = (
-    "The private Codex hook authentication key is missing; run `hol-guard install codex` to repair it."
-)
-_KEY_UNAVAILABLE_REASONS = frozenset({"runtime_unavailable", "invalid"})
 
 
 _PATHS_FEATURE = "native-codex-hook-paths-v1"
@@ -90,93 +83,35 @@ def hook_secret_file(guard_home: Path) -> Path:
     return _named(_paths_answer(guard_home, None), "key_path")
 
 
+def _refusal(kind: str, reason: str) -> CodexHookIntegrityError:
+    """Older observers return a bare reason instead of the native diagnostic."""
+    from .native_hook_availability import offline_availability
+
+    plan = offline_availability()["manifest_refusals"]
+    code, message = plan[kind].get(reason, (reason, plan["fallback"]))
+    return CodexHookIntegrityError(code, message)
+
+
 def hook_key_refusal(reason: str) -> CodexHookIntegrityError:
-    """The error a refused hook key operation raises."""
-    if reason in _KEY_UNAVAILABLE_REASONS:
-        return CodexHookIntegrityError(
-            "codex_hook_manifest_verification_unavailable",
-            "Guard's native runtime did not answer for the Codex hook key; run `hol-guard repair`.",
-        )
-    message = (
-        _KEY_MISSING_MESSAGE
-        if reason == "codex_hook_manifest_secret_missing"
-        else "The private Codex hook authentication key is not usable; repair the Codex installation."
-    )
-    return CodexHookIntegrityError(reason, message)
-
-
-_REPAIR = "run `hol-guard install codex` to repair it."
-_MANIFEST_MESSAGES = {
-    "codex_hook_manifest_missing": f"The authenticated Codex hook manifest is missing; {_REPAIR}",
-    "codex_hook_manifest_not_regular": "The Codex hook manifest must be a private regular file, not a symlink.",
-    "codex_hook_manifest_owner_mismatch": "The Codex hook manifest has an unexpected owner.",
-    "codex_hook_manifest_permissions_unsafe": "The Codex hook manifest permissions are not owner-only.",
-    "codex_hook_manifest_invalid": f"The authenticated Codex hook manifest is unreadable; {_REPAIR}",
-    "codex_hook_manifest_authentication_missing": f"The Codex hook manifest is not authenticated; {_REPAIR}",
-    "codex_hook_manifest_authentication_invalid": (
-        "The Codex hook manifest authentication metadata is invalid; repair the Codex installation."
-    ),
-    "codex_hook_manifest_key_mismatch": (
-        "The Codex hook manifest belongs to another Guard installation; run `hol-guard install codex`."
-    ),
-    "codex_hook_manifest_installation_mismatch": (
-        "The Codex hook manifest belongs to another Guard installation; run `hol-guard install codex`."
-    ),
-    "codex_hook_manifest_mac_invalid": f"The Codex hook manifest authentication failed; {_REPAIR}",
-    "codex_hook_manifest_secret_missing": _KEY_MISSING_MESSAGE,
-}
+    return _refusal("key", reason)
 
 
 def manifest_refusal(reason: str) -> CodexHookIntegrityError:
-    """The status-safe refusal for a native manifest-authentication reason."""
-
-    if reason in _KEY_UNAVAILABLE_REASONS:
-        return CodexHookIntegrityError(
-            "codex_hook_manifest_verification_unavailable",
-            "Guard could not verify the Codex hook installation; run repair and retry.",
-        )
-    message = _MANIFEST_MESSAGES.get(
-        reason, "The private Codex hook authentication key is not usable; repair the Codex installation."
-    )
-    return CodexHookIntegrityError(reason, message)
+    return _refusal("manifest", reason)
 
 
-def atomic_write_bytes(
-    path: Path,
-    payload: bytes,
-    *,
-    mode: int,
-    private: bool,
-    on_publish: Callable[[tuple[int, int, int, int, int]], None] | None = None,
-    before_publish: Callable[[], None] | None = None,
-) -> None:
-    """Publish ``payload`` through the resident; it journals the write."""
-
-    if before_publish is not None:
-        before_publish()
-    identity = _native(
-        "write", path.parent, path=_path_text(path), payload=_encode(payload), mode=mode, private=private
-    )
-    if on_publish is not None:
-        if not isinstance(identity, list) or len(identity) != 5 or not all(isinstance(part, int) for part in identity):
-            raise CodexHookIntegrityError(
-                "codex_hook_transaction_target_changed", "Codex configuration changed during publication."
-            )
-        on_publish((identity[0], identity[1], identity[2], identity[3], identity[4]))
-
-
-def _path_text(path: Path) -> str:
-    return os.path.abspath(path.expanduser())
-
-
-def _encode(payload: bytes | None) -> str | None:
-    return None if payload is None else base64.b64encode(payload).decode("ascii")
-
-
-def _native(op: str, home: Path, **fields: Any) -> object:
+def atomic_write_bytes(path: Path, payload: bytes, *, mode: int, private: bool) -> None:
+    """The resident owns publication and records the file identity in its journal."""
     from .native_transition_files import publication
 
-    return publication(op, home, **fields)
+    publication(
+        "write",
+        path.parent,
+        path=os.path.abspath(path.expanduser()),
+        payload=base64.b64encode(payload).decode("ascii"),
+        mode=mode,
+        private=private,
+    )
 
 
 __all__ = [

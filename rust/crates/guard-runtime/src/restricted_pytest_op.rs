@@ -6,6 +6,12 @@ pub(crate) fn evaluate(
     budget: &crate::request_context_op::Budget,
 ) -> Result<Value, &'static str> {
     budget.check()?;
+    // New clients must not receive a legacy inline plan with pytest's shell grants.
+    // Keep the old spelling for clients upgrading their resident first.
+    let operation = match operation {
+        "prepare_inline_scoped" => "prepare_inline",
+        other => other,
+    };
     let bytes = serde_json::to_vec(input).map_err(|_| "native_restricted_pytest_input_invalid")?;
     if bytes.len() > 2 * 1024 * 1024 || operation.len() > 64 {
         return Err("native_restricted_pytest_input_invalid");

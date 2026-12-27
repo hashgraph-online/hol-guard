@@ -15,6 +15,8 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
+from ..runtime.contained_authority import AUTHORITY
+
 if TYPE_CHECKING:
     from ..harness_context import HarnessContext
     from ..store import GuardStore
@@ -51,7 +53,7 @@ def _run_guard_pytest_contained_command(
 # and on a slow host the Git proofs a Windows host step needs ran out of it.
 # The answer then fell back to review and the run refused a call the hook had
 # admitted. The bound stays under the native runtime's nine-second ceiling.
-CONTAINED_SINK_AUTHORITY_SECONDS = 8.0
+CONTAINED_SINK_AUTHORITY_SECONDS = AUTHORITY["sink_timeout_ms"] / 1000
 
 # On Windows only one process at a time holds the acknowledgement the resident
 # answers under. A sink that found it missing used to publish one of its own at
@@ -77,8 +79,7 @@ def _run_guard_execute_contained_test_command(
     **_kwargs: object,
 ) -> int:
     from ..desktop_core_currency import OUT_OF_SYNC_REASON, superseded_desktop_core
-    from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
-    from ..native_payload_facts import current_hook_execution_environment
+    from ..native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY, current_hook_execution_environment
     from ..native_resident_client import native_resident_client_failure_code, native_resident_client_first_failure
     from ..runtime.contained_authority import CONTAINED_DIRECT_ANSWER_SECONDS
     from ..runtime.contained_test_hook import read_contained_test_request, run_authorized_contained_test
@@ -116,7 +117,7 @@ def _run_guard_execute_contained_test_command(
                 # Reuse the launch process's context for this exact sink attempt.
                 payload={
                     **original,
-                    "guard_containment_receipt_only": True,
+                    AUTHORITY["receipt_only"]: True,
                     HOOK_EXECUTION_ENVIRONMENT_KEY: current_hook_execution_environment(deadline=deadline),
                 },
                 harness=str(getattr(args, "harness", "omp")),

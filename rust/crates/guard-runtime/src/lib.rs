@@ -429,6 +429,7 @@ mod contained_overlay_box;
 #[cfg(unix)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod contained_pin_check;
+mod contained_program_kind;
 #[cfg(unix)]
 mod contained_prompt_grants;
 mod contained_quiet_pytest;
@@ -1400,7 +1401,6 @@ mod scanner_release_diff;
 mod scanner_sarif_projection;
 mod update_release_candidate_plan;
 mod upgrade_nudge_state;
-#[cfg(windows)]
 mod windows_hook_readiness_lease;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;

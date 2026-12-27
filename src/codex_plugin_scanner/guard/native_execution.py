@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast, get_args
 
 from .models import GuardAction
-from .native_hook_direct_contract import is_valid_direct_result
+from .native_hook_availability import offline_availability
 from .native_resident_client import native_resident_client_request, record_native_resident_error_frame
 from .native_runtime import NativeRuntimeStatus, _isolated_environment, native_runtime_status
 from .native_runtime_resilience import (
@@ -37,14 +37,87 @@ _MAX_REQUEST_BYTES = 256 * 1024
 _RESIDENT_PROTOCOL_FEATURE = "resident-protocol-v2"
 _CONTAINED_EXECUTION_FEATURE = "contained-execution-v1"
 _MCP_STDIO_PROBE_FEATURE = "mcp-stdio-probe-v1"
+_TRANSPORT = offline_availability()["resident_transport"]
+_RESULT_SCHEMAS = {
+    "prompt_analyze": "guard-prompt-analyze-result.v1",
+    "mcp_stdio_probe": "guard-mcp-stdio-probe-result.v1",
+    "contained_node_execute": "guard-contained-node-execute-result.v2",
+    "contained_typescript_execute": "guard-contained-typescript-execute-result.v1",
+    "contained_package_script_execute": "guard-contained-package-script-execute-result.v1",
+    "contained_workspace_write_execute": "guard-contained-workspace-write-execute-result.v1",
+    "containment_health_probe": "guard-containment-health-probe-result.v1",
+    "contained_execute": "guard-contained-execute-result.v1",
+    **_TRANSPORT["schemas"],
+    "secret_execute": "guard.secret-exec-result.v1",
+}
 # Result envelopes that carry more than ``schema`` and ``result``.
 _RESULT_KEYS = {
+    **{op: frozenset(keys) for op, keys in _TRANSPORT["keys"].items()},
     "contained_node_execute": frozenset({"schema", "result", "refusal"}),
-    "hook_protection_admission": frozenset({"schema", "request_id", "result"}),
     # Secret execution deliberately returns only child status and redacted
     # metadata. The secret value never crosses this bridge.
     "secret_execute": frozenset({"ok", "schema", "status", "redacted", "binding_digest"}),
 }
+
+
+def _matches_variant(
+    reply: Mapping[str, object],
+    fields: Mapping[str, object],
+    *,
+    optional: Mapping[str, object] | None = None,
+    nullable: Sequence[str] = (),
+    extensible: bool = False,
+) -> bool:
+    """Match a Rust wire variant. Only extensible diagnostics allow unknown keys."""
+    if not fields.keys() <= reply.keys():
+        return False
+    for name, value in reply.items():
+        if name in fields:
+            spec = fields[name]
+        elif optional is not None and name in optional:
+            if value is None and name in nullable:
+                continue
+            spec = optional[name]
+        elif extensible:
+            continue
+        else:
+            return False
+        if isinstance(spec, dict):
+            if not isinstance(value, dict) or not _matches_variant(value, spec):
+                return False
+        elif type(spec) is bool:
+            if value is not spec:
+                return False
+        elif spec == "object?":
+            if value is not None and not isinstance(value, dict):
+                return False
+        elif spec == "null":
+            if value is not None:
+                return False
+        elif spec == "string?":
+            if value is not None and not isinstance(value, str):
+                return False
+        elif spec == "array":
+            if not isinstance(value, list):
+                return False
+        elif spec == "strings":
+            if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+                return False
+        elif spec == "u64":
+            if type(value) is not int or not 0 <= value < 2**64:
+                return False
+        elif spec == "nonempty":
+            if not isinstance(value, str) or not value:
+                return False
+        elif spec == "object":
+            if not isinstance(value, dict):
+                return False
+        elif spec == "boolean":
+            if not isinstance(value, bool):
+                return False
+        elif not isinstance(value, str) or (spec != "string" and (not isinstance(spec, list) or value not in spec)):
+            return False
+    return True
 
 
 def _valid_secret_execute_result(decoded: dict[str, object]) -> bool:
@@ -115,9 +188,7 @@ def _resident_request(
         "deadline_budget_ms": max(1, int(timeout_seconds * 1000)),
     }
     restart_deadline = (
-        deadline_monotonic
-        if operation in {"hook_adapter", "codex_live_input"} and "hook-adapter-restart-wait-v1" in features
-        else None
+        deadline_monotonic if operation in _TRANSPORT["restart"] and _TRANSPORT["restart_feature"] in features else None
     )
     if restart_deadline is not None:
         now_micros = time.time_ns() // 1_000
@@ -133,7 +204,7 @@ def _resident_request(
     send = native_resident_client_request
     if restart_deadline is not None:
         send = partial(send, deadline_monotonic=restart_deadline, native_restart_wait=True)
-    elif operation == "hook_review_pause" and deadline_monotonic is not None:
+    elif operation in _TRANSPORT["deadline"] and deadline_monotonic is not None:
         send = partial(send, deadline_monotonic=deadline_monotonic)
     if idle_only:
         send = partial(send, idle_only=True, deadline_monotonic=deadline_monotonic)
@@ -169,29 +240,12 @@ def _resident_request(
         if record_resilience:
             native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_schema")
         return None
-    result_schema = {
-        "prompt_analyze": "guard-prompt-analyze-result.v1",
-        "mcp_stdio_probe": "guard-mcp-stdio-probe-result.v1",
-        "contained_node_execute": "guard-contained-node-execute-result.v2",
-        "contained_typescript_execute": "guard-contained-typescript-execute-result.v1",
-        "contained_package_script_execute": "guard-contained-package-script-execute-result.v1",
-        "contained_workspace_write_execute": "guard-contained-workspace-write-execute-result.v1",
-        "containment_health_probe": "guard-containment-health-probe-result.v1",
-        "contained_execute": "guard-contained-execute-result.v1",
-        "hook_payload_facts": "guard-hook-payload-facts-result.v1",
-        "hook_connector_facts": "guard-hook-connector-facts-result.v1",
-        "hook_policy_fence_window": "guard-hook-policy-fence-window-result.v1",
-        "hook_policy_admission": "guard-hook-policy-admission-result.v1",
-        "hook_protection_admission": "guard-hook-protection-admission-result.v1",
-        "hook_review_binding": "guard-hook-review-binding-result.v1",
-        "hook_review_pause": "guard-hook-review-pause-result.v1",
-        "hook_review_pause_effect": "guard-hook-review-pause-effect-result.v1",
-        "secret_execute": "guard.secret-exec-result.v1",
-    }.get(operation)
-    if operation == "hook_direct":
-        if not is_valid_direct_result(decoded):
+    result_schema = _RESULT_SCHEMAS.get(operation)
+    variants = _TRANSPORT["variants"].get(operation)
+    if variants is not None:
+        if not any(_matches_variant(decoded, fields) for fields in variants):
             if record_resilience:
-                native_record_resident_failure(status.identity.sha256, guard_home, reason="native_hook_direct_schema")
+                native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_schema")
             return None
     elif operation == "cloud_catalog":
         # Producer/completion replies use a strict payload/error union, with
@@ -226,23 +280,17 @@ def _resident_request(
             return None
     else:
         accepted = frozenset({"ok"})
-        if operation in {
+        if operation in _TRANSPORT["status_operations"]:
+            accepted = frozenset(_TRANSPORT["statuses"])
+        elif operation in {
             "mcp_proxy_decide",
             "policy_decision_lookup",
             "local_cli_grant_decide",
-            "local_cli_hook",
             "connector_setup_context",
             "guard_store",
-            "hook_evidence_writer",
-            "hook_post_tool_single_evidence",
-            "hook_post_tool_evidence",
-            "hook_post_tool_resume",
             "local_mcp_grant_decide",
             "contributed_mcp_decide",
             "approval_proof_decide",
-            "hook_decide",
-            "hook_adapter",
-            "codex_live_input",
             "request_context_build",
             "claim_approval_reuse_decisions",
             "approval_reuse_diagnostic",
@@ -258,12 +306,9 @@ def _resident_request(
             "extension_control",
             "extension_allow_hint",
             "approval_extension_recommendation",
-            "hook_authority_state",
             "extension_control_authority",
-            "hook_render",
             "protect_request",
             "protect_advisory_merge",
-            "hook_artifact_compose",
             "consumer_artifact_compose",
             "mcp_tool_call_identity",
             "package_context_build",

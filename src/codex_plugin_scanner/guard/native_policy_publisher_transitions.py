@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 from collections.abc import Mapping
@@ -10,7 +11,8 @@ from pathlib import Path
 from types import MappingProxyType
 
 from .mdm.runtime_request import runtime_answer
-from .native_policy_snapshot_codec import _digest_v3
+from .native_policy_snapshot_codec import _canonical_json_bytes_v3, _digest_v3
+from .native_policy_snapshot_constants import NativePolicySnapshotError
 
 _SCHEMA = "guard-policy-publisher-transitions.v1"
 # The complete v1 program is invariant across installations. Reject even a
@@ -41,17 +43,51 @@ def _table(rows: object) -> _Table:
     return MappingProxyType({tuple(facts): action for facts, action in rows})
 
 
-def _workspace_program() -> tuple[_Table, _Table, _Table]:
+def _program(filename: str, digest: str, *keys: str) -> tuple[_Table, ...]:
     # Load before taking any publisher lock, including for earlier peers
     # that cannot compile this program. Only immutable instructions persist.
-    path = Path(__file__).with_name("contracts") / "workspace-publication.v1.json"
+    path = Path(__file__).with_name("contracts") / filename
     program = json.loads(path.read_bytes())
-    if _digest_v3(program) != "dbd4b39d57e2675cfe3721766612ca9873ac70d6bc11fe0dc0913f182bda10d7":
-        raise ValueError("invalid workspace publication transitions")
-    return _table(program["probe"]), _table(program["register"]), _table(program["promote"])
+    if _digest_v3(program) != digest:
+        raise ValueError("invalid publisher transitions")
+    return tuple(_table(program[key]) for key in keys)
 
 
-WORKSPACE_PROBE, WORKSPACE_REGISTER, WORKSPACE_PROMOTE = _workspace_program()
+(
+    WORKSPACE_PROBE,
+    WORKSPACE_REGISTER,
+    WORKSPACE_PROMOTE,
+    WORKSPACE_READ,
+    WORKSPACE_COVERAGE,
+    WORKSPACE_FINISH,
+) = _program(
+    "workspace-publication.v1.json",
+    "93e034127153f8e18bd2e59116dfeb62d0bba0dd96d3dfbf412a84f0c529fe3b",
+    "probe",
+    "register",
+    "promote",
+    "read",
+    "coverage",
+    "finish",
+)
+
+LANE_REVISION, LANE_REVIEW, LANE_REFRESH, _LANE_VIEW = _program(
+    "direct-lane-reconcile.v1.json",
+    "3093786080f1b0ec1ed840eee8225179b54e8f62c9be4c08bf33b33ebb4b00d7",
+    "revision",
+    "review",
+    "refresh",
+    "view",
+)
+
+
+def view_transition(bound: object, target: object, current: object) -> str:
+    # Compare wire types, including booleans versus integers.
+    identical = False
+    if bound is not None and target is not None:
+        with contextlib.suppress(NativePolicySnapshotError):
+            identical = _canonical_json_bytes_v3(current) == _canonical_json_bytes_v3(bound)
+    return _LANE_VIEW[bound is not None, target is not None, identical]
 
 
 def loaded_transitions() -> PublisherTransitions | None:

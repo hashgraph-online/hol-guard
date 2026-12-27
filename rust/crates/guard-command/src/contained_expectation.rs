@@ -264,8 +264,7 @@ pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError>
         "planned" => matches_route(reason),
         "package" => matches_route("native_package_test_readonly_containment_required"),
         "capability" => {
-            let transform = kind == "vitest"
-                || (kind == "node_tool" && plan_profile == Some("node-build-output-v1"));
+            let transform = transforms_sources(reason);
             permitted(receipt)
                 || (transform && matches_route("native_vitest_readonly_containment_required"))
         }
@@ -309,6 +308,35 @@ fn permitted(receipt: &Map<String, Value>) -> bool {
             Some("warn") => text("reason_code") == Some("native_policy_warning"),
             _ => false,
         }
+}
+
+fn transforms_sources(reason: &str) -> bool {
+    matches!(
+        reason,
+        "native_vitest_readonly_containment_required"
+            | "native_node_build_output_containment_required"
+    )
+}
+
+/// A transform must also satisfy the policy in the planner's resolved directory.
+/// Always retain the original workspace even when the command selects a subdirectory.
+pub fn capability_contexts() -> Value {
+    let mut contexts = json!({});
+    for (kind, profile) in [
+        ("inline_eval", Some("node-eval-readonly-v1")),
+        ("inline_eval", Some("python-eval-readonly-v1")),
+        ("node_tool", Some("node-build-output-v1")),
+        ("node_tool", Some("node-tool-readonly-v1")),
+        ("vitest", None),
+        ("node_test", None),
+    ] {
+        let mut directories = vec!["workspace", "cwd"];
+        if reason(kind, profile, "node").is_some_and(transforms_sources) {
+            directories.push("plan");
+        }
+        contexts[kind][profile.unwrap_or_default()] = json!(directories);
+    }
+    contexts
 }
 
 fn reason(kind: &str, plan_profile: Option<&str>, program: &str) -> Option<&'static str> {

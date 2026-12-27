@@ -17,24 +17,22 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any, NamedTuple, cast
 
 from .harness_context import HarnessContext
 from .mdm.runtime_request import runtime_answer, runtime_offers
 
-_PLAN_FEATURE = "native-hook-removal-plan-v1"
-_POST_STATE_FEATURE = "native-hook-removal-post-state-v1"
-_PREFLIGHT_FEATURE = "native-hook-removal-preflight-v1"
-_START_FEATURE = "native-hook-removal-start-v1"
-_ACK_FEATURE = "native-hook-removal-receipt-ack-v1"
-_CONTROLLER_FEATURE = "native-hook-removal-controller-v1"
-_RENDERED_CONTROLLER_FEATURE = "native-hook-removal-recovery-report-v1"
-_LOCAL_TARGETS_FEATURE = "native-hook-removal-local-targets-v1"
-_COMMAND = "hook-removal-sweep"
-_SCHEMA = "hook-removal-sweep.v1"
-_OUTPUT_LIMIT = 4 * 1024 * 1024
-_CONTROLLER_INPUT_LIMIT = 1024 * 1024
-_TIMEOUT_SECONDS = 60.0
-_ABANDONED_REPORT_TIMEOUT_SECONDS = 5.0
+_OFFLINE_PATH = Path(__file__).with_name("contracts") / "hook-removal-offline.v1.json"
+_OFFLINE: dict[str, Any] = json.loads(_OFFLINE_PATH.read_text(encoding="utf-8"))
+if _OFFLINE.get("schema") != "hook-removal-offline.v1":
+    raise ValueError("invalid offline removal contract")
+_WIRE = _OFFLINE["transport"]
+_COMMAND: str = _WIRE["command"]
+_SCHEMA: str = _WIRE["schema"]
+_OUTPUT_LIMIT: int = _WIRE["output_limit"]
+_TIMEOUT_SECONDS = float(_WIRE["target_seconds"])
+_READ_SECONDS = float(_WIRE["read_seconds"])
 
 
 class SweepUnavailableError(OSError):
@@ -61,20 +59,16 @@ def removal_control(**control: object) -> dict[str, object]:
     """Send only removal control fields, never proof material or the report."""
     return _runtime(
         {"op": "control", "control": control},
-        feature="native-hook-removal-control-v1",
-        timeout_seconds=5.0,
+        feature=_WIRE["control"],
+        timeout_seconds=_READ_SECONDS,
     )
 
 
 def removal_summary(report: Mapping[str, object]) -> str:
     answer = _runtime(
         {"op": "render-summary", "summary": report},
-        feature=(
-            "native-hook-removal-summary-location-v1"
-            if "possible_backup_dir" in report
-            else "native-hook-removal-summary-v1"
-        ),
-        timeout_seconds=5.0,
+        feature=_WIRE["summary"][int("possible_backup_dir" in report)],
+        timeout_seconds=_READ_SECONDS,
     )
     summary = answer.get("summary")
     if not isinstance(summary, str) or not summary:
@@ -97,7 +91,7 @@ def removal_plan_request(context: HarnessContext, harnesses: tuple[str, ...], ac
 def removal_plans(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> list[object]:
     """Legacy previews only. A plan is never proof of successful removal."""
     plan = removal_plan_request(context, harnesses, active)
-    answer = _runtime({"op": "plan", "plan": plan}, feature=_PLAN_FEATURE)
+    answer = _runtime({"op": "plan", "plan": plan}, feature=_WIRE["plan"])
     rows = answer.get("plans")
     if not isinstance(rows, list):
         raise SweepUnavailableError("native hook removal plan malformed")
@@ -109,7 +103,7 @@ def removal_plans(context: HarnessContext, harnesses: tuple[str, ...], active: s
 
 def removal_scan(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> dict[str, object]:
     plan = removal_plan_request(context, harnesses, active)
-    answer = _runtime({"op": "post-state", "plan": plan}, feature=_POST_STATE_FEATURE)
+    answer = _runtime({"op": "post-state", "plan": plan}, feature=_WIRE["post_state"])
     rows = answer.get("remaining_harnesses")
     if (
         set(answer) != {"remaining_harnesses", "clean"}
@@ -121,7 +115,7 @@ def removal_scan(context: HarnessContext, harnesses: tuple[str, ...], active: se
 
 
 def supports_removal_preflight() -> bool:
-    return runtime_offers(_PREFLIGHT_FEATURE, allow_bundled_helper=True)
+    return runtime_offers(_WIRE["preflight"][0], allow_bundled_helper=True)
 
 
 def removal_preflight(
@@ -139,59 +133,64 @@ def removal_preflight(
     }
     if start is not None:
         request["start"] = start
-    return _runtime(request, feature=_START_FEATURE if start is not None else _PREFLIGHT_FEATURE)
+    return _runtime(request, feature=_WIRE["preflight"][int(start is not None)])
 
 
 def _resident_supports_removal_receipts() -> bool:
     from .native_harness_client import describe
 
-    supported = describe().get("hook_removal_workflow_receipts", False)
+    supported = describe().get(_WIRE["receipt_key"], False)
     if not isinstance(supported, bool):
         raise SweepUnavailableError("native hook removal receipt capability malformed")
     return supported
 
 
-def _controller_feature() -> str:
-    # The launcher and resident can be from different installs during an update.
-    if _resident_supports_removal_receipts():
-        return _RENDERED_CONTROLLER_FEATURE
-    return _LOCAL_TARGETS_FEATURE
+class ControllerRequest(NamedTuple):
+    feature: str
+    wire: str
+
+
+def removal_route() -> dict[str, str] | None:
+    try:
+        route = cast("dict[str, str]", _WIRE["launch"][int(_resident_supports_removal_receipts())])
+        if runtime_offers(route["feature"], allow_bundled_helper=True) and runtime_offers(
+            _WIRE["ack"], allow_bundled_helper=True
+        ):
+            return route
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
 
 
 def supports_removal_controller() -> bool:
-    try:
-        return runtime_offers(_controller_feature(), allow_bundled_helper=True) and runtime_offers(
-            _ACK_FEATURE, allow_bundled_helper=True
-        )
-    except (OSError, RuntimeError, ValueError):
-        return False
+    return removal_route() is not None
 
 
-def encode_removal_controller(controller: Mapping[str, object], transport: Mapping[str, object]) -> str | None:
-    request = json.dumps(
+def encode_removal_controller(
+    route: Mapping[str, str], controller: Mapping[str, object], transport: Mapping[str, object]
+) -> ControllerRequest | None:
+    wire = json.dumps(
         {
             "schema": _SCHEMA,
-            "op": "run-workflow",
+            "op": route["op"],
             "controller": {**controller, "transport": {**transport, "compact_receipt": True}},
-        }
+        },
+        ensure_ascii=True,
+        separators=(",", ":"),
     )
-    # Refuse a request that exceeds the launcher's input limit before dispatch.
-    return request if len(request) <= _CONTROLLER_INPUT_LIMIT else None
+    return ControllerRequest(route["feature"], wire) if len(wire) <= _WIRE["input_limit"] else None
 
 
-def run_removal_controller(request: str, *, target_count: int, on_dispatch: Callable[[], None]) -> dict[str, object]:
-    feature = _controller_feature()
-    if feature == _LOCAL_TARGETS_FEATURE:
-        wire = json.loads(request)
-        wire["op"] = "run-workflow-local"
-        request = json.dumps(wire, ensure_ascii=True, separators=(",", ":"))
+def run_removal_controller(
+    request: ControllerRequest, *, target_count: int, on_dispatch: Callable[[], None]
+) -> dict[str, object]:
     answer = runtime_answer(
-        feature,
+        request.feature,
         _COMMAND,
-        request,
+        request.wire,
         output_limit=_OUTPUT_LIMIT,
         timeout_seconds=(target_count + 1) * _TIMEOUT_SECONDS,
-        extra_features=(_ACK_FEATURE,),
+        extra_features=(_WIRE["ack"],),
         bounded_input=True,
         on_dispatch=on_dispatch,
         allow_windows_breakaway=True,
@@ -204,22 +203,19 @@ def run_removal_controller(request: str, *, target_count: int, on_dispatch: Call
 
 def recover_removal_controller(controller: Mapping[str, object]) -> dict[str, object]:
     request = {"schema": _SCHEMA, "op": "recover-workflow", "controller": controller}
-    deadline = time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS
-    answer = runtime_answer(
-        _RENDERED_CONTROLLER_FEATURE,
-        _COMMAND,
-        request,
-        output_limit=_OUTPUT_LIMIT,
-        deadline=deadline,
-        allow_bundled_helper=True,
-    )
-    if answer is None:
-        # A standalone runtime can already return the rendered result under
-        # the original feature. Recovery only reads receipts.
-        answer = runtime_answer(_CONTROLLER_FEATURE, _COMMAND, request, output_limit=_OUTPUT_LIMIT, deadline=deadline)
-    if answer is None:
-        raise SweepUnavailableError("native hook removal recovery unavailable")
-    return answer
+    deadline = time.monotonic() + _READ_SECONDS
+    for attempt in _WIRE["recovery"]:
+        answer = runtime_answer(
+            attempt["feature"],
+            _COMMAND,
+            request,
+            output_limit=_OUTPUT_LIMIT,
+            deadline=deadline,
+            allow_bundled_helper=attempt["bundled"],
+        )
+        if answer is not None:
+            return answer
+    raise SweepUnavailableError("native hook removal recovery unavailable")
 
 
 def retire_removal_workflow(controller: Mapping[str, object], acknowledgement: str) -> None:
@@ -227,7 +223,7 @@ def retire_removal_workflow(controller: Mapping[str, object], acknowledgement: s
     initial = dict(controller)
     initial["receipt_workflow"] = initial.pop("workflow")
     _ = runtime_answer(
-        _ACK_FEATURE,
+        _WIRE["ack"],
         _COMMAND,
         {
             "schema": _SCHEMA,
@@ -238,6 +234,6 @@ def retire_removal_workflow(controller: Mapping[str, object], acknowledgement: s
             },
         },
         output_limit=_OUTPUT_LIMIT,
-        deadline=time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS,
+        deadline=time.monotonic() + _READ_SECONDS,
         allow_bundled_helper=True,
     )

@@ -1,15 +1,306 @@
 {
+  "publication": {
+    "batch": "hook-direct-evidence-batch-v1",
+    "consumer": "hook-direct-evidence-consumer-v1",
+    "health": "hook-direct-evidence-health-v1",
+    "windows": "hook-direct-evidence-consumer-windows-v1",
+    "retirement": {
+      "resident": "native-windows-evidence-ack-retirement-v1",
+      "feature": "native-windows-evidence-ack-legacy-driver-v1",
+      "command": ["windows-evidence-ack-retirement", "--stdio"],
+      "max_frame": 524288, "reply_limit": 4096,
+      "request": "request", "result": "answer"
+    },
+    "windows_pipe": {
+      "feature": "native-windows-hook-readiness-lease-v1",
+      "argv": ["windows-hook-readiness-lease", "--guard-home"],
+      "startup_ms": 2000,
+      "limit": 256,
+      "fields": ["file_id", "publication"]
+    },
+    "leases": {
+      "workspace_readiness_lease": "hook-workspace-publication-lease-v1",
+      "windows_workspace_readiness_lease": "hook-workspace-publication-lease-windows-v1"
+    },
+    "recovery": [
+      "hook-direct-evidence-scheduled-recovery-v1",
+      "hook-direct-evidence-shutdown-recovery-v1"
+    ],
+    "issue": [
+      {
+        "requires": [
+          "hook-direct-evidence-batch-v1",
+          "hook-direct-evidence-consumer-v1",
+          "hook-direct-evidence-health-v1",
+          "hook-workspace-publication-lease-v1"
+        ],
+        "source": "lease"
+      },
+      {
+        "requires": [
+          "hook-direct-evidence-batch-v1",
+          "hook-direct-evidence-consumer-v1",
+          "hook-direct-evidence-health-v1",
+          "hook-direct-evidence-consumer-windows-v1"
+        ],
+        "source": "nonce"
+      }
+    ],
+    "relay": [
+      {
+        "requires": [
+          "hook-direct-evidence-consumer-v1",
+          "hook-direct-evidence-consumer-windows-v1"
+        ],
+        "receipt": "nonce"
+      },
+      {
+        "requires": [
+          "hook-direct-evidence-consumer-v1",
+          "hook-workspace-publication-lease-v1"
+        ],
+        "receipt": "lease"
+      }
+    ],
+    "ack": "hook-direct-evidence-health-ack-v1",
+    "select": "hook-direct-evidence-shutdown-recovery-v2",
+    "scheduled": "hook-direct-evidence-scheduled-observation-v1",
+    "wait": "hook-direct-evidence-shutdown-wait-v1",
+    "candidate_wait": "hook-direct-evidence-candidate-shutdown-wait-v1"
+  },
+  "budget": {
+    "timeout_ms": 2000,
+    "reserve_ms": 250,
+    "divisor": 4
+  },
+  "wire": {
+    "page": {
+      "schema": [
+        "guard-hook-direct-evidence-batch.v1"
+      ],
+      "epoch": "nonempty",
+      "pages": "u64",
+      "record_count": "u64",
+      "more": "boolean",
+      "failed": "boolean"
+    },
+    "totals": {
+      "pages": "u64",
+      "records": "u64",
+      "failures": "u64"
+    },
+    "cursor": {
+      "epoch": "nonempty",
+      "totals": {
+        "pages": "u64",
+        "records": "u64",
+        "failures": "u64"
+      }
+    },
+    "observation": {
+      "delta": {
+        "pages": "u64",
+        "records": "u64",
+        "failures": "u64"
+      }
+    },
+    "optional": {
+      "quiesced": "boolean",
+      "cursor": {
+        "epoch": "nonempty",
+        "totals": {
+          "pages": "u64",
+          "records": "u64",
+          "failures": "u64"
+        }
+      }
+    },
+    "nullable": [
+      "cursor",
+      "quiesced"
+    ]
+  },
+  "attempt": {
+    "feature": "post-tool-evidence-ack-v1",
+    "before_send": ["native_client_request_invalid", "native_client_pool_exhausted", "native_client_start_failed"],
+    "before_write": ["native_policy_snapshot_not_current", "native_business_source_mutation_in_progress", "native_request_schema_unsupported"],
+    "defer_uncertain": [[true, true], [true, false]],
+    "ack": [[[false, false], [false, false]], [[false, true], [true, true]]]
+  },
   "worker": {
-    "PreToolUse": {"edge": "review", "receipt": ["split", "final"], "settled_activity": true,
-      "claimed": [[["receipt", "activity"], ["flush_on_failure", "activity"]], [[], []]]},
-    "PostToolUse": {"edge": "post", "receipt": ["post", "post"], "settled_activity": false,
-      "claimed": [[["receipt"], ["receipt"]], [[], []]]},
-    "UserPromptSubmit": {"edge": "prompt", "receipt": ["split", "split"], "settled_activity": false,
-      "claimed": [[["receipt"], ["receipt"]], [[], []]]},
-    "*": {"edge": "return", "receipt": ["split", "split"], "settled_activity": false,
-      "claimed": [[["receipt"], ["receipt"]], [[], []]]}
+    "PreToolUse": {
+      "dispatch": [[["edge"], ["direct", "edge"]], [["edge"], ["edge"]]],
+      "edge": "review",
+      "request": [
+        [
+          [
+            {"record_receipt": false, "record_activity": true, "record_pre_tool_activity": true},
+            {"record_receipt": true, "record_activity": true, "record_pre_tool_activity": true}
+          ],
+          [
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false},
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false}
+          ]
+        ],
+        [
+          [
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false},
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false}
+          ],
+          [
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false},
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false}
+          ]
+        ]
+      ],
+      "immediate": [[[["receipt", "activity"], ["flush_on_failure", "activity"]], [["stage_activity"], ["stage_activity"]]], [[[], []], [[], []]]],
+      "claimed": [[["receipt", "activity"], ["flush_on_failure", "activity"]], [[], []]]
+    },
+    "PostToolUse": {
+      "dispatch": [[["edge"], ["direct", "edge"]], [["edge"], ["edge"]]],
+      "edge": "post",
+      "request": [
+        [
+          [
+            {"record_receipt": false, "record_activity": true, "record_pre_tool_activity": false},
+            {"record_receipt": true, "record_activity": true, "record_pre_tool_activity": false}
+          ],
+          [
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false},
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false}
+          ]
+        ],
+        [
+          [
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false},
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false}
+          ],
+          [
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false},
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false}
+          ]
+        ]
+      ],
+      "immediate": [[[["post"], ["post"]], [["post", "hold_receipt"], ["post", "hold_receipt"]]], [[[], []], [[], []]]],
+      "claimed": [[["receipt"], ["receipt"]], [[], []]]
+    },
+    "UserPromptSubmit": {
+      "dispatch": [[["edge"], ["direct", "edge"]], [["edge"], ["edge"]]],
+      "edge": "prompt",
+      "request": [
+        [
+          [
+            {"record_receipt": false, "record_activity": true, "record_pre_tool_activity": false},
+            {"record_receipt": true, "record_activity": true, "record_pre_tool_activity": false}
+          ],
+          [
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false},
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false}
+          ]
+        ],
+        [
+          [
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false},
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false}
+          ],
+          [
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false},
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false}
+          ]
+        ]
+      ],
+      "immediate": [[[["receipt"], ["receipt"]], [[], []]], [[[], []], [[], []]]],
+      "claimed": [[["receipt"], ["receipt"]], [[], []]]
+    },
+    "*": {
+      "dispatch": [[["edge"], ["direct", "edge"]], [["edge"], ["edge"]]],
+      "edge": "return",
+      "request": [
+        [
+          [
+            {"record_receipt": false, "record_activity": true, "record_pre_tool_activity": false},
+            {"record_receipt": true, "record_activity": true, "record_pre_tool_activity": false}
+          ],
+          [
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false},
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false}
+          ]
+        ],
+        [
+          [
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false},
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false}
+          ],
+          [
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false},
+            {"record_receipt": false, "record_activity": false, "record_pre_tool_activity": false}
+          ]
+        ]
+      ],
+      "immediate": [[[["receipt"], ["receipt"]], [[], []]], [[[], []], [[], []]]],
+      "claimed": [[["receipt"], ["receipt"]], [[], []]]
+    }
   },
   "writer": {
+    "recovery": ["$identified", [true], ["recovery_owner", ["resident"], ["$keyed", [true], "delegate", "recover"], "recover"], "retain"],
+    "activity": ["post_ack", "post"],
+    "dispatch": {
+      "pre": "submit_hook_edge_evidence",
+      "post": "submit_post_tool_edge_evidence",
+      "activity": "submit_post_tool_activity"
+    },
+    "frames": {
+      "edge": ["submit_hook_edge_evidence", ["edge"]],
+      "receipt": ["submit_native_decision_receipt", ["receipt"]],
+      "pre": ["submit_pre_tool_activity", ["activity"]],
+      "final": ["submit_final_pre_tool_activity", ["receipt", "activity"]],
+      "ack": ["submit_post_tool_activity", ["activity", "receipt"]],
+      "single": ["submit_post_tool_activity", ["activity", "receipt"]],
+      "pair": ["submit_post_tool_activity", ["activity", "receipt"]],
+      "v2": ["submit_post_tool_activity", ["activity", "receipt"]],
+      "resume": ["submit_post_tool_activity", ["activity", "receipt"]],
+      "remaining": ["submit_remaining_post_tool_activity", ["activity", "receipt"]],
+      "post_ack": ["submit_post_tool_activity", ["activity"]],
+      "post": ["submit_post_tool_activity", ["activity"]]
+    },
+    "transport": {
+      "request": "guard-hook-evidence-writer-request.v1",
+      "result": "guard-hook-evidence-writer-result.v1",
+      "max_bytes": 4198400,
+      "timeout_ms": 5000,
+      "stop_slack_ms": 5000,
+      "unreachable": {
+        "queued": 0,
+        "queued_bytes": 0,
+        "accepted": 0,
+        "processed": 0,
+        "dropped": 0,
+        "failures": 0,
+        "recovered": 0,
+        "durable_pending": 0,
+        "degraded": true,
+        "running": false,
+        "started": true,
+        "receipt_accepted": 0,
+        "receipt_processed": 0,
+        "receipt_deduped": 0,
+        "receipt_dropped": 0,
+        "receipt_failures": 0,
+        "receipt_durable_pending": 0
+      },
+      "routes": {
+        "hook-evidence-writer-v1": ["hook_evidence_writer", false, null],
+        "hook-edge-evidence-v1": ["hook_evidence_writer", false, "resident_evidence_client_hook_edge_evidence_feature_missing"],
+        "hook-evidence-pre-tool-v1": ["hook_evidence_writer", false, "resident_evidence_client_pre_tool_feature_missing"],
+        "hook-evidence-final-pre-tool-v1": ["hook_evidence_writer", false, "resident_evidence_client_final_pre_tool_feature_missing"],
+        "hook-evidence-post-tool-v1": ["hook_evidence_writer", false, "resident_evidence_client_post_tool_feature_missing"],
+        "post-tool-evidence-ack-v1": ["hook_post_tool_evidence", true, "resident_evidence_client_post_tool_edge_feature_missing"],
+        "hook-post-tool-discovery-handoff-v1": ["hook_post_tool_resume", true, "resident_evidence_client_post_tool_edge_feature_missing"],
+        "hook-post-tool-edge-evidence-v1": ["hook_evidence_writer", true, "resident_evidence_client_post_tool_edge_feature_missing"],
+        "hook-post-tool-edge-evidence-v2": ["hook_evidence_writer", true, "resident_evidence_client_post_tool_edge_feature_missing"],
+        "hook-post-tool-single-evidence-route-v1": ["hook_post_tool_single_evidence", true, null]
+      }
+    },
     "pre": [
       [[false, false, false], []],
       [[false, false, true], []],
@@ -252,10 +543,41 @@
     "hook-direct-evidence-scheduled-recovery-v1",
     "hook-direct-evidence-shutdown-recovery-v2"
   ],
-  "wait": {
-    "published": "hook-direct-evidence-shutdown-wait-v1",
-    "candidate": "hook-direct-evidence-candidate-shutdown-wait-v1"
+  "scheduling": {
+    "retirement": {
+      "source": [
+        [["page", "page"], ["consumer", "consumer"]],
+        [["candidate", "consumer"], ["candidate", "consumer"]]
+      ],
+      "finish": [
+        [["wait", "wait"], ["done", "wait"]],
+        [["drain", "drain"], ["drain", "drain"]]
+      ],
+      "retry_seconds": 0.01,
+      "proof": {
+        "consumer": ["quiet", "counted", "complete", "healthy"],
+        "candidate": ["legacy_quiet", "counted", "complete", "healthy"]
+      },
+      "omitted_totals": [[true, true], [true, false]]
+    },
+    "health_clear": [[true, false], [false, false]],
+    "background": [[false, true], [false, false]],
+    "shutdown": [
+      ["hook-direct-evidence-shutdown-wait-v1", "hook-direct-evidence-shutdown-wait-v1"],
+      [null, "hook-direct-evidence-candidate-shutdown-wait-v1"]
+    ],
+    "poll": [
+      [["backoff", "reset"], ["supplied", "supplied"]],
+      [["immediate", "immediate"], ["immediate", "immediate"]]
+    ]
   },
+  "writer_repair": [
+    "$handoff", [true],
+    ["$acknowledged", [true], "skip",
+      ["$native", [true], ["$confirmed", [true], "repair", "skip"], "repair_and_ack"]
+    ],
+    "stats"
+  ],
   "legacy_clear": {
     "pending": [
       [

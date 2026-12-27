@@ -19,16 +19,16 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .native_hook_availability import offline_availability, projected_route
+
 if TYPE_CHECKING:
     from .harness_context import HarnessContext
 
-CLAUDE_GUARD_DAEMON_HOOK_MARKER = "HOL_GUARD_CLAUDE_DAEMON_HOOK"
-CLAUDE_GUARD_SESSION_START_HOOK_MARKER = "HOL_GUARD_CLAUDE_SESSION_START_HOOK"
+_ENTRY = offline_availability()["claude_entry"]
+CLAUDE_GUARD_DAEMON_HOOK_MARKER: str = _ENTRY["daemon"]
+CLAUDE_GUARD_SESSION_START_HOOK_MARKER: str = _ENTRY["session"]
 _HARNESS = "claude-code"
-_REFRESH_ACTOR = f"adapter.{_HARNESS}.refresh_runtime_hook_urls"
-_STALE_DAEMON_HOOK = (
-    "This HOL Guard hook predates the native runtime, so Guard blocked the call. Run `hol-guard repair`."
-)
+_REFRESH_ACTOR: str = _ENTRY["actor"]
 
 
 # The daemon a reconcile runs inside, named by the daemon itself. Until that
@@ -78,10 +78,10 @@ def _refresh_owned(context: HarnessContext) -> None:
     # moves the next session back onto the native lane.
     request = owner_request(context.guard_home, actor=_REFRESH_ACTOR)
     reentrant = "owner" in request or bool(request["held_dirs"])
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + _ENTRY["refresh_ms"] / 1000
     resident_home = _resolve_digest_home(None)
     if supports_claude_owned_refresh(resident_home, deadline_monotonic=deadline, reentrant=reentrant):
-        request.setdefault("deadline_ms", 5000)
+        request.setdefault("deadline_ms", _ENTRY["refresh_ms"])
         answer = run_op(
             _HARNESS,
             "claude_refresh_owned",
@@ -120,35 +120,37 @@ def refresh_claude_hooks(*, home_dir: Path, workspace_dir: Path | None, guard_ho
 def _run_session_start_from_argv(argv: Sequence[str]) -> int:
     """Start the daemon and refresh the managed hooks from the hook's path vector."""
     from .harness_context import HarnessContext
-    from .native_claude_session_start_transport import claude_session_start
     from .native_context import bound_context_digest_home
+    from .native_daemon_manage import managed_launch
     from .native_harness_client import ask, wire_context
     from .native_owned import owner_request
 
+    if len(argv) not in _ENTRY["arity"] or any(not part or "\x00" in part for part in argv):
+        raise SystemExit(_ENTRY["invalid"])
     home = Path.home()
-    # Every native request here, the description included, answers for the
-    # hook's Guard home rather than the default one. A vector the runtime would
-    # refuse binds the default home, so nothing is provisioned under it.
-    well_formed = 2 <= len(argv) <= 3 and all(part and "\x00" not in part for part in argv)
-    claimed = Path(argv[0]) if well_formed and Path(argv[0]).is_absolute() else home / ".hol-guard"
+    claimed = Path(argv[0]) if Path(argv[0]).is_absolute() else home / ".hol-guard"
     context = HarnessContext(home_dir=home, guard_home=claimed, workspace_dir=None)
     with bound_context_digest_home(claimed):
         resume_start: Callable[[], str] | None = None
         request = owner_request(claimed, actor=_REFRESH_ACTOR)
-        if (
-            well_formed
-            and all(Path(part).is_absolute() for part in argv)
-            and "owner" not in request
-            and not request["held_dirs"]
-            and _SERVING_DAEMON_URL.get() is None
-        ):
+        route = projected_route(
+            _ENTRY["eligible"],
+            {},
+            {
+                "$absolute": all(Path(part).is_absolute() for part in argv),
+                "$owned": "owner" in request or bool(request["held_dirs"]),
+                "$serving": _SERVING_DAEMON_URL.get() is not None,
+            },
+        )
+        if route == "managed":
             target = HarnessContext(
                 home_dir=Path(argv[1]),
                 guard_home=claimed,
                 workspace_dir=Path(argv[2]) if len(argv) == 3 else None,
             )
-            output, resume_start = claude_session_start(
+            output, resume_start = managed_launch(
                 claimed,
+                _ENTRY["launch"],
                 lambda: {"argv": list(argv), "context": wire_context(target, include_environment=False)},
             )
             if output is not None:
@@ -184,8 +186,9 @@ def run_frozen_claude_hook(argv: Sequence[str]) -> int:
         raise SystemExit("claude_frozen_hook expects a hook marker")
     marker, rest = argv[0], list(argv[1:])
     if marker == CLAUDE_GUARD_DAEMON_HOOK_MARKER:
-        sys.stderr.write(_STALE_DAEMON_HOOK + "\n")
-        return 2
+        message, status = _ENTRY["stale"]
+        sys.stderr.write(message + "\n")
+        return status
     if marker == CLAUDE_GUARD_SESSION_START_HOOK_MARKER:
         return _run_session_start_from_argv(rest)
     raise SystemExit("claude_frozen_hook received an unknown hook marker")

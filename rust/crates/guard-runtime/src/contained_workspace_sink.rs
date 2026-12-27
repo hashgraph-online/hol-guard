@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+use crate::contained_test_request::RECEIPT_ONLY_FIELD;
 use native_reply::envelope;
 
 #[path = "contained_workspace_sink_causes.rs"]
@@ -137,7 +138,6 @@ const AUTHORIZATION_MESSAGE: &str =
     "Guard could not authorize the remaining contained command. Any previously authorized host-side setup may already have completed; no unapproved command ran outside the sandbox.";
 const INVALID_COMMAND: &str = "pytest_restricted_invalid_command";
 const SANDBOX_UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
-const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
 const PLAN_MISMATCH: &str = "The workspace sandbox plan does not match the authorized command.";
 const INVALID_PLAN: &str = "Invalid workspace sandbox plan.";
 const READS_CHANGED: &str = "A file the sandbox was to read changed before it started.";

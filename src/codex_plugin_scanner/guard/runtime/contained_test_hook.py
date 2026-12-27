@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..native_restricted_pytest import contained_target
 from . import restricted_git, restricted_node_test, restricted_node_tool, restricted_vitest
-from .contained_authority import settled_authority
+from .contained_authority import AUTHORITY, settled_authority
 from .contained_command_prefix import (
     _assignments_applied,
     _peel_for_receipt,
@@ -41,10 +41,7 @@ from .contained_wrapper import (
 from .restricted_inline_eval import prepare_restricted_inline_eval, run_restricted_inline_eval
 from .restricted_package_test import resolve_package_test
 from .restricted_pytest import RestrictedPytestError, prepare_restricted_pytest, run_restricted_pytest
-from .restricted_pytest_model import (
-    NODE_BUILD_OUTPUT_PROFILE_VERSION,
-    PYTEST_INVALID_COMMAND_REASON_CODE,
-)
+from .restricted_pytest_model import PYTEST_INVALID_COMMAND_REASON_CODE
 from .restricted_pytest_validation import _path_is_within
 from .restricted_workspace import receipt_matches
 from .restricted_workspace_windows import run_windows_chain, run_workspace_contained
@@ -194,23 +191,26 @@ def run_authorized_contained_test(
         core, directory, output = peeled
         # A call with no `cwd` of its own is asked from the workspace, so
         # asking it again as issued asks from the session folder either way.
-        inside = _path_is_within(directory, workspace.resolve(strict=True))
+        root = workspace.resolve(strict=True)
+        inside = _path_is_within(directory, root)
         # A folder that only holds projects roots no run: either sandbox starts
         # at the one project entered, as the native launcher starts it.
         nested = None
-        if inside and directory != workspace.resolve(strict=True):
+        if inside and directory != root:
             try:
                 nested = nested_project_root(tool_input["command"], workspace=workspace, home=home_dir)
             except RuntimeError as error:
                 raise _reject(receipt) from error
         if nested is not None:
-            workspace, inside = nested, False
+            workspace = nested
+            root = nested.resolve(strict=True)
         elif not inside:
             sibling = sibling_project_root(directory, home=home_dir)
             if sibling is None:
                 raise _reject()
             workspace = sibling
-        if directory != workspace.resolve(strict=True) and route == "workspace" and isinstance(receipt, Mapping):
+            root = sibling.resolve(strict=True)
+        if directory != root and route == "workspace" and isinstance(receipt, Mapping):
             # The workspace sandbox starts only at its root, where Rust
             # classified the whole text, so the `cd` runs inside it as issued.
             return run_workspace_contained(
@@ -318,29 +318,26 @@ def run_authorized_contained_test(
         if clock is not None:
             timeout_seconds = min(timeout_seconds, clock)
 
-        kinds = read_program_kind(command, classification)
-        package_test = kinds["package_test"]
+        kind = read_program_kind(command, classification)
+        package_test = kind == "package_test"
         if package_test:
             command = list(resolve_package_test(command, workspace=workspace, cwd=cwd))
-            kinds = read_program_kind(command)
+            kind = read_program_kind(command, resolved=True)
         planned_command = command
-        inline_eval, node_test, vitest, git, node_tool = (
-            kinds[key] for key in ("inline_eval", "node_test", "vitest", "git", "node_tool")
-        )
         inline_plan = node_tool_plan = git_plan = vitest_plan = node_test_plan = None
-        if inline_eval:
+        if kind == "inline_eval":
             inline_plan = prepare_restricted_inline_eval(command, workspace=workspace, cwd=cwd, home_dir=home_dir)
-        elif node_tool:
+        elif kind == "node_tool":
             node_tool_plan = restricted_node_tool.prepare_restricted_node_tool(
                 command, workspace=workspace, cwd=cwd, home_dir=home_dir
             )
-        elif git:
+        elif kind == "git":
             git_plan = restricted_git.prepare_restricted_git(command, workspace=workspace, cwd=cwd, home_dir=home_dir)
-        elif vitest:
+        elif kind == "vitest":
             vitest_plan = restricted_vitest.prepare_restricted_vitest(
                 command, workspace=workspace, cwd=cwd, home_dir=home_dir
             )
-        elif node_test:
+        elif kind == "node_test":
             node_test_plan = restricted_node_test.prepare_restricted_node_test(
                 command, workspace=workspace, cwd=cwd, home_dir=home_dir
             )
@@ -377,18 +374,11 @@ def run_authorized_contained_test(
     # Native authority names the receipt this planned run must carry, from the
     # same reason table the hook renders receipts with. A run the workspace
     # sandbox took never needs it, so it is asked only once that sandbox declines.
+    plan_profile: str | None = None
     if inline_plan is not None:
-        kind, plan_profile = "inline_eval", inline_plan.profile_version
+        plan_profile = inline_plan.profile_version
     elif node_tool_plan is not None:
-        kind, plan_profile = "node_tool", node_tool_plan.profile_version
-    elif git:
-        kind, plan_profile = "git", None
-    elif vitest:
-        kind, plan_profile = "vitest", None
-    elif node_test:
-        kind, plan_profile = "node_test", None
-    else:
-        kind, plan_profile = "pytest", None
+        plan_profile = node_tool_plan.profile_version
 
     def check(response: object, role: str = "planned") -> str:
         return check_receipt(kind, plan_profile, command, response, role=role)
@@ -406,13 +396,23 @@ def run_authorized_contained_test(
         if check(underlying_receipt) != "accept":
             raise _reject(underlying_receipt)
 
+    def capability_directories() -> tuple[Path, ...]:
+        names = AUTHORITY["capability_contexts"].get(kind, {}).get(plan_profile or "")
+        if not names:
+            raise _reject()
+        plan = vitest_plan if vitest_plan is not None else node_tool_plan
+        contexts = {"workspace": workspace, "cwd": cwd, "plan": getattr(plan, "cwd", None)}
+        directories: dict[Path, None] = {}
+        for name in names:
+            directory = contexts.get(name)
+            if not isinstance(directory, Path):
+                raise _reject()
+            directories[directory] = None
+        return tuple(directories)
+
     def authorize_capability(argv: tuple[str, ...]) -> None:
         capability = {**payload, "tool_input": {**tool_input, "command": shlex.join(argv)}}
-        # The approved workspace root stays in scope so a subdirectory cannot shed its denies.
-        build = node_tool_plan is not None and node_tool_plan.profile_version == NODE_BUILD_OUTPUT_PROFILE_VERSION
-        transform_plan = vitest_plan or (node_tool_plan if build else None)
-        contexts = (workspace, cwd, *((transform_plan.cwd,) if transform_plan is not None else ()))
-        for directory in dict.fromkeys(contexts):
+        for directory in capability_directories():
             response = settled_authority(authorize, {**capability, "cwd": str(directory)})
             if check(response, "capability") != "accept":
                 raise _reject(response)
@@ -461,7 +461,7 @@ def run_authorized_contained_test(
         # override an extension deny for the underlying executable.
         underlying = {**payload, "tool_input": {**tool_input, "command": shlex.join(vitest_plan.command)}}
         # Selecting another directory cannot shed the original project's denies.
-        for directory in dict.fromkeys((workspace, cwd, vitest_plan.cwd)):
+        for directory in capability_directories():
             directory_receipt = settled_authority(authorize, {**underlying, "cwd": str(directory)})
             if check(directory_receipt) != "accept":
                 raise _reject(directory_receipt)

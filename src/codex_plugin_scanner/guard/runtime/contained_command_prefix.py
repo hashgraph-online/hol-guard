@@ -200,10 +200,10 @@ def read_program_preflight(command: list[str]) -> tuple[list[str], int | None, d
     return core, clock, classification if type(classification) is dict else {}
 
 
-def read_program_kind(command: list[str], answer: dict[str, object] | None = None) -> dict[str, bool]:
+def read_program_kind(command: list[str], answer: dict[str, object] | None = None, *, resolved: bool = False) -> str:
+    from ..native_hook_availability import offline_availability
     from ..native_restricted_pytest import restricted_error, restricted_native
     from .contained_test_request import _reject
-    from .restricted_package_test import KIND_NAMES
 
     classification: dict[str, object] = (
         restricted_native("contained_kind", {"command": command}, dict) if answer is None else answer
@@ -211,6 +211,10 @@ def read_program_kind(command: list[str], answer: dict[str, object] | None = Non
     failure = restricted_error(classification)
     if failure is not None:
         raise failure
-    if set(classification) != KIND_NAMES or any(type(value) is not bool for value in classification.values()):
+    plan = offline_availability()["contained_program"]
+    order = plan["order"]
+    if classification.keys() != set(order) or any(type(value) is not bool for value in classification.values()):
         raise _reject()
-    return {name: value is True for name, value in classification.items()}
+    # The manifest has already been resolved once for a package script.
+    routes = plan["resolved"] if resolved else order
+    return next((name for name in routes if classification[name]), plan["fallback"])

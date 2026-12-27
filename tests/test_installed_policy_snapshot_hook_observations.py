@@ -110,13 +110,12 @@ def test_installed_hook_observations_match_real_current_and_previous_push(tmp_pa
             "contained_sink_command": [str(workspace / "synthetic-entry") if valid else "relative"],
             "integrity_key": (synthetic_master, "synthetic-id" if valid else "bad\x00id"),
         }
-        old_base = direct_lane_binding(inputs=(), workspaces=(workspace,))
+        observations = direct_lane_observations(inputs=(), workspaces=(workspace,))
+        assert observations is not None
+        old_base = direct_lane_binding(observations)
+        assert old_base is not None
         expected = hook_state.with_direct_hook_state(old_base, **fields)
-        base = (
-            direct_lane_observations(inputs=(), workspaces=(workspace,))
-            if DIRECT_LANE_OBSERVATIONS_FEATURE in features
-            else old_base
-        )
+        base = observations if DIRECT_LANE_OBSERVATIONS_FEATURE in features else old_base
         observed = (
             hook_state.with_direct_hook_observations(base, **fields)
             if current

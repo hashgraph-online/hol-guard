@@ -6,9 +6,8 @@ quarantine retry, the command contracts and the environment allowlist. This
 module only starts the native ``hook-launch`` op, holds its stdin open for the
 run (closing it is the stop signal), and renders the one JSON answer.
 
-Python is the only process that exists before the launcher does, so starting
-the launcher, pumping its stdin and stdout, and bounding the wait on it are the
-one thing that cannot move into Rust.
+The client retains the process handles and survivor IDs between launches.
+Rust supplies the probe order and the disposition for earlier launchers.
 """
 
 from __future__ import annotations
@@ -28,12 +27,11 @@ from . import hook_launch_refusals
 from .hook_launch_trace import LaunchTrace, launcher_identity
 from .hook_launcher_transport import ANSWER_GRACE_SECONDS, LAUNCHER_ARGS, decode_answer, launcher_popen_options
 from .hook_launcher_transport import exchange_launch as _exchange
+from .native_hook_availability import offline_availability, projected_route
 from .native_process_stop_scope import scoped_native_stop_event
 
-_HOOK_SUBPROCESS_OUTPUT_LIMIT = 1_000_000
-_SHORT_OP_TIMEOUT_SECONDS = 10.0
-# A loaded machine takes a while to start the launcher that settles a survivor.
-_SURVIVOR_CHECK_TIMEOUT_SECONDS = 1.0
+_HOOK_SUBPROCESS_OUTPUT_LIMIT: int = offline_availability()["launcher"]["output_limit"]
+_SHORT_OP_TIMEOUT_SECONDS: float = offline_availability()["launcher"]["short_op_ms"] / 1000
 
 # Survivors a launch reported that the launcher could not settle, by pid. A
 # later launch that contained its own child says nothing about them, so an entry
@@ -72,20 +70,30 @@ def hook_processes_contained(*, deadline_monotonic: float | None = None) -> bool
 
 def _containment_failed(*, deadline: float | None = None, launcher: str | os.PathLike[str] | None = None) -> bool:
     """Whether an unsettled survivor is still tracked; confirmed-stopped ones are dropped."""
-    check_deadline = time.monotonic() + _SURVIVOR_CHECK_TIMEOUT_SECONDS
+    plan = offline_availability()["quarantine"]
+    check_deadline = time.monotonic() + plan["probe_ms"] / 1000
     if deadline is not None:
         check_deadline = min(check_deadline, deadline)
     lookup_done = launcher is not None
     while _HOOK_PROCESS_SURVIVORS_LOCK.acquire(timeout=max(0.0, check_deadline - time.monotonic())):
         try:
             _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if not lost.child_ended()]
-            if not _HOOK_PROCESS_SURVIVORS and not _LOST_LAUNCHES:
+            action = projected_route(
+                plan["probe"],
+                {},
+                {
+                    "$empty": not _HOOK_PROCESS_SURVIVORS and not _LOST_LAUNCHES,
+                    "$unknown": _UNKNOWN_SURVIVOR in _HOOK_PROCESS_SURVIVORS,
+                    "$windows": os.name == "nt" and bool(_HOOK_PROCESS_SURVIVORS),
+                    "$launcher": launcher is not None,
+                    "$attempted": lookup_done,
+                },
+            )
+            if action == "clear":
                 return False
-            if _UNKNOWN_SURVIVOR in _HOOK_PROCESS_SURVIVORS or (os.name == "nt" and _HOOK_PROCESS_SURVIVORS):
-                return True
-            if launcher is not None:
+            if action == "check_survivors" and launcher is not None:
                 return _check_survivors(launcher, check_deadline)
-            if lookup_done or time.monotonic() >= check_deadline:
+            if action != "cached_launcher" or time.monotonic() >= check_deadline:
                 return True
         finally:
             _HOOK_PROCESS_SURVIVORS_LOCK.release()
@@ -155,7 +163,10 @@ def _note_lost_launch(trace: LaunchTrace) -> None:
 
 def _named_survivors(answer: Mapping[str, object] | None) -> list[int]:
     named = answer.get("survivors") if answer is not None else None
-    return [pid for pid in named if type(pid) is int and pid > 0] if isinstance(named, list) else []
+    maximum = offline_availability()["quarantine"]["pid_max"]
+    if isinstance(named, list) and all(type(pid) is int and 0 < pid <= maximum for pid in named):
+        return named
+    return []
 
 
 def _track_survivors(answer: Mapping[str, object] | None) -> None:
@@ -252,39 +263,6 @@ def isolated_guard_cli_command(
     return _guard_cli_command(python_executable, str(package_root), tuple(guard_args))
 
 
-@functools.lru_cache(maxsize=64)
-def _daemon_start_command(
-    python_executable: str,
-    package_root: str,
-    guard_home: str,
-    home_dir: str,
-) -> tuple[str, ...]:
-    return _command_answer(
-        {
-            "op": "daemon_start_command",
-            "python": python_executable,
-            "package_root": package_root,
-            "guard_home": guard_home,
-            "home_dir": home_dir,
-        }
-    )
-
-
-def isolated_daemon_start_command(
-    python_executable: str,
-    package_root: Path,
-    guard_home: Path,
-    home_dir: Path | None = None,
-) -> tuple[str, ...]:
-    """Build the exact isolated daemon-start contract.
-
-    ``home_dir`` remains optional for callers using the pre-2.1 signature.
-    Managed manifests always bind the authenticated canonical home explicitly.
-    """
-    resolved_home_dir = Path.home() if home_dir is None else home_dir
-    return _daemon_start_command(python_executable, str(package_root), str(guard_home), str(resolved_home_dir))
-
-
 @functools.lru_cache(maxsize=16)
 def _hook_environment(source: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
     answer = native_launcher_call({"op": "hook_environment", "source": dict(source)})
@@ -326,24 +304,32 @@ def _raw_bytes(text: object) -> bytes:
         return b""
 
 
-def _result_from_answer(answer: Mapping[str, object] | None) -> tuple[BoundedHookProcessResult, bool]:
-    """The launch result and whether the launcher settled its quarantine."""
+def _result_from_answer(answer: Mapping[str, object] | None) -> tuple[BoundedHookProcessResult, str]:
+    """Bind a launch answer to its Rust quarantine action, including for older launchers."""
     # An answer the launcher gave but this cannot read: nothing vouches for the child.
     failed = BoundedHookProcessResult(None, "", False, False, containment_failed=True)
     if answer is None:
-        return failed, False
+        return failed, "unknown"
     returncode = answer.get("returncode")
     stdout = answer.get("stdout")
     stderr = answer.get("stderr")
     raw = [_raw_bytes(answer.get(name)) for name in ("stdout_hex", "stderr_hex")]
     flags = [answer.get(name) for name in ("output_limit_exceeded", "timed_out", "containment_failed")]
+    settled = answer.get("quarantine_settled")
+    survivors = answer.get("survivors")
     if (
         (returncode is not None and (not isinstance(returncode, int) or isinstance(returncode, bool)))
         or not isinstance(stdout, str)
         or not isinstance(stderr, str)
         or not all(isinstance(flag, bool) for flag in flags)
+        or not isinstance(settled, bool)
+        or not isinstance(survivors, list)
     ):
-        return failed, False
+        return failed, "unknown"
+    actions = offline_availability()["quarantine"]["actions"]
+    action = actions[int(bool(flags[2]))][int(settled)][int(bool(survivors))]
+    if action not in ("track", "settled") or answer.get("quarantine_action", action) != action:
+        return failed, "unknown"
     return (
         BoundedHookProcessResult(
             returncode=returncode,
@@ -356,7 +342,7 @@ def _result_from_answer(answer: Mapping[str, object] | None) -> tuple[BoundedHoo
             stdout_bytes=raw[0],
             stderr_bytes=raw[1],
         ),
-        answer.get("quarantine_settled") is not False,
+        action,
     )
 
 
@@ -448,12 +434,14 @@ def run_isolated_hook_process(
     if answer is None and not started:
         # The launcher never ran: the child never started, the same "could not
         # start" result a failed spawn always was.
-        return BoundedHookProcessResult(None, "", False, bounded_input and time.monotonic() >= deadline)
+        return BoundedHookProcessResult(None, "", False, time.monotonic() >= deadline)
     if answer is None and time.monotonic() >= deadline + ANSWER_GRACE_SECONDS:
         # The launcher itself stopped answering: only its launch lines vouch for its child.
         return BoundedHookProcessResult(None, "", False, True, containment_failed=_track_lost_launch(trace))
-    result, settled = _result_from_answer(answer)
-    if result.containment_failed and not settled:
+    result, action = _result_from_answer(answer)
+    if action == "unknown":
+        _track_survivors(None)
+    elif action == "track":
         return replace(result, containment_failed=_track_lost_launch(trace, answer))
     return result
 
@@ -462,7 +450,6 @@ __all__ = [
     "LAUNCHER_ARGS",
     "BoundedHookProcessResult",
     "hook_processes_contained",
-    "isolated_daemon_start_command",
     "isolated_guard_cli_command",
     "isolated_hook_environment",
     "launcher_popen_options",

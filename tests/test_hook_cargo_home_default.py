@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
+from codex_plugin_scanner.guard.native_payload_facts import collect_hook_execution_environment
 from tests import pi_extension_support as pi_extension_source
 
 # Mirrors the cases in guard-contracts' execution_environment_tests.rs, which

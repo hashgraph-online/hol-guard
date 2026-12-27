@@ -1,5 +1,140 @@
 {
   "schema": "hook-removal-offline.v1",
+  "cli": {
+    "parser": {
+      "name": "hooks",
+      "help": "Manage Guard hooks in harness configs",
+      "dest": "hooks_command",
+      "command": "remove",
+      "description": "Remove every Guard hook from every known harness config (requires step-up)",
+      "flags": [
+        ["--all", "Accepted for clarity; removal always covers every known harness"],
+        ["--stop-daemon", "Also stop the local Guard daemon after the hooks are removed"],
+        ["--dry-run", "List what would be removed and change nothing"]
+      ],
+      "output": "--json"
+    },
+    "completed": [["nothing_to_remove", "removed"], ["nothing_to_remove", "planned"]],
+    "shutdown": [[false, true], [false, false]]
+  },
+  "transport": {
+    "command": "hook-removal-sweep",
+    "schema": "hook-removal-sweep.v1",
+    "input_limit": 1048576,
+    "output_limit": 4194304,
+    "target_seconds": 60,
+    "read_seconds": 5,
+    "receipt_key": "hook_removal_workflow_receipts",
+    "launch": [
+      {
+        "feature": "native-hook-removal-local-targets-v1",
+        "op": "run-workflow-local"
+      },
+      {
+        "feature": "native-hook-removal-recovery-report-v1",
+        "op": "run-workflow"
+      }
+    ],
+    "after_failure": [
+      "launch",
+      "recover"
+    ],
+    "recovery": [
+      {
+        "feature": "native-hook-removal-recovery-report-v1",
+        "bundled": true
+      },
+      {
+        "feature": "native-hook-removal-controller-v1",
+        "bundled": false
+      }
+    ],
+    "ack": "native-hook-removal-receipt-ack-v1",
+    "plan": "native-hook-removal-plan-v1",
+    "post_state": "native-hook-removal-post-state-v1",
+    "preflight": [
+      "native-hook-removal-preflight-v1",
+      "native-hook-removal-start-v1"
+    ],
+    "control": "native-hook-removal-control-v1",
+    "summary": [
+      "native-hook-removal-summary-v1",
+      "native-hook-removal-summary-location-v1"
+    ],
+    "summary_fields": [
+      "status",
+      "dry_run",
+      "backup_dir",
+      "possible_backup_dir",
+      "removed_hook_count",
+      "reinstall_command",
+      "affected_harness_count",
+      "outcome_unconfirmed",
+      "reason"
+    ]
+  },
+  "start": {
+    "receipt": "[0-9a-f]{32}",
+    "fields": {
+      "receipt_id": "string",
+      "workflow": {
+        "targets": "array",
+        "now": "string",
+        "source": "string",
+        "stamp": "string"
+      }
+    },
+    "target": {
+      "harness": "nonempty",
+      "reasons": "strings",
+      "hook_count": "u64"
+    },
+    "reject": [
+      "hook_scan_unavailable"
+    ],
+    "max_targets": 64
+  },
+  "presence": {
+    "command": "hook-removal-presence",
+    "features": [
+      [
+        "native-hook-removal-presence-plan-v1"
+      ],
+      [
+        "native-hook-removal-presence-plan-v1",
+        "native-hook-removal-presence-scope-v1"
+      ]
+    ],
+    "inline_limit": 8192,
+    "scope_limit": 1048576,
+    "scope_timeout": 65,
+    "inline_flag": "--plan",
+    "scope_flag": "--scope-stdin",
+    "errors": {
+      "3": [
+        "approval_gate_interactive_required",
+        "Removing all Guard hooks needs an interactive terminal when no approval gate is configured. Run `hol-guard hooks remove --all` yourself, or enable the approval gate first."
+      ],
+      "5": [
+        "approval_gate_confirmation_declined",
+        "Confirmation phrase did not match."
+      ],
+      "missing": [
+        "approval_gate_confirmation_declined",
+        "Guard could not verify the native confirmation prompt. Repair the Guard installation and retry."
+      ],
+      "declined": [
+        "approval_gate_confirmation_declined",
+        "Removal was not confirmed."
+      ]
+    },
+    "nonterminal": 3
+  },
+  "preflight": [["nothing_to_remove", "partial"], ["nothing_to_remove", "planned"]],
+  "controller": [
+    [{"removed": "acknowledge", "partial": "acknowledge"}, {"partial": "display"}],
+    [{}, {"partial": "display"}]
+  ],
   "unknown_reasons": [
     [
       "hook_scan_unavailable"

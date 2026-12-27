@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from ..approvals import approval_prompt_plan
 from ..native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
-from ..native_hook_render import native_evaluation_has_terminal_policy_action
+from ..native_hook_render import native_posture_granted
 
 
 def _managed_install_for(store: GuardStore, harness: str) -> dict[str, object] | None:
@@ -55,10 +55,7 @@ def _headless_approval_resolver(
         # user, and the resident that produced the evaluation decides that. A
         # resident that cannot answer leaves the verdict standing rather than
         # opening an approval flow that could only reach the wrong outcome.
-        terminal = native_evaluation_has_terminal_policy_action(
-            args.harness, payload, guard_home=context.guard_home
-        )
-        if terminal is None or terminal:
+        if not native_posture_granted("approval", payload, args.harness, guard_home=context.guard_home):
             return payload
         managed_install = _managed_install_for(store, args.harness)
         approval_flow = approval_prompt_flow(args.harness, managed_install=managed_install)

@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.cursor_hook_ops import install_cursor_hooks
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests.conftest import guard_commands_module
 from tests.cursor_bridge_support import live_cursor_daemon, run_cursor_hook
+from tests.cursor_test_support import install_native_cursor_fixture
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "cursor-hooks"
 RED_TEAM_DIR = Path(__file__).parent / "fixtures" / "guard-red-team"
@@ -89,7 +89,7 @@ def _stub_guard_daemon(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(name="cursor_hook_env")
 def _cursor_hook_env(tmp_path: Path) -> Iterator[tuple[HarnessContext, Path]]:
     context = _context(tmp_path)
-    manifest = install_cursor_hooks(context)
+    manifest = install_native_cursor_fixture(context)
     hook_script = Path(str(manifest["managed_hook_script_path"]))
     assert hook_script.is_file()
     source = hook_script.read_text(encoding="utf-8")

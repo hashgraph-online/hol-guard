@@ -15,12 +15,14 @@ from typing import TypedDict
 
 from .hook_launch_trace import ANNOUNCE_VARIABLE, LAUNCH_LINE_LIMIT, LaunchTrace
 from .launcher_input_pipe import open_pipe_writer, write_to_pipe
+from .native_hook_availability import offline_availability
 
-LAUNCHER_ARGS = ("hook-launch", "--stdin")
+_TRANSPORT = offline_availability()["launcher"]
+LAUNCHER_ARGS: tuple[str, ...] = tuple(_TRANSPORT["argv"])
 # The launcher enforces the deadline itself and needs a moment to reap and
 # settle; past this the launcher is the thing that is stuck.
-ANSWER_GRACE_SECONDS = 5.0
-_STOP_POLL_SECONDS = 0.02
+ANSWER_GRACE_SECONDS: float = _TRANSPORT["answer_grace_ms"] / 1000
+_STOP_POLL_SECONDS: float = _TRANSPORT["poll_ms"] / 1000
 _CREATE_NO_WINDOW = 0x08000000
 
 
@@ -52,7 +54,7 @@ def _close_stdin(process: subprocess.Popen[bytes]) -> None:
             process.stdin.close()
 
 
-def _reap_launcher(process: subprocess.Popen[bytes], *, graceful_seconds: float, close_stdout: bool = True) -> None:
+def _reap_launcher(process: subprocess.Popen[bytes], *, graceful_seconds: float) -> None:
     """End the launcher after its stdin closed; kill it only once it will not leave."""
     _close_stdin(process)
     try:
@@ -62,9 +64,6 @@ def _reap_launcher(process: subprocess.Popen[bytes], *, graceful_seconds: float,
             process.kill()
         with suppress(subprocess.TimeoutExpired):
             _ = process.wait(timeout=1.0)
-    if close_stdout and process.stdout is not None:
-        with suppress(OSError, ValueError):
-            process.stdout.close()
 
 
 def exchange_launch(
@@ -81,10 +80,12 @@ def exchange_launch(
     trace: LaunchTrace | None = None,
 ) -> tuple[dict[str, object] | None, bool]:
     """Run one ``launch`` request: the answer (``None`` when none came) and whether the launcher started."""
-    # For bounded writes, an incomplete JSON object is harmless even if
-    # stdin closes: the launcher treats EOF as an end-of-frame marker.
-    prefix = (json.dumps(dict(launch))[:-1]).encode("utf-8") if bounded_input else b""
-    if (stop_event is not None and stop_event.is_set()) or (bounded_input and time.monotonic() >= deadline):
+    # EOF ends a frame. Keep the object incomplete until the last write.
+    # bounded_input also enforces the caller's deadline on the reply.
+    if (stop_event is not None and stop_event.is_set()) or time.monotonic() >= deadline:
+        return None, False
+    prefix = (json.dumps(dict(launch))[:-1]).encode("utf-8")
+    if (stop_event is not None and stop_event.is_set()) or time.monotonic() >= deadline:
         return None, False
     options = popen_options()
     try:
@@ -103,7 +104,6 @@ def exchange_launch(
         trace.process = process
         trace.leads_session = os.name != "nt" and options.get("start_new_session") is True
     chunks: list[bytes] = []
-    reader_closes = bounded_input or trace is not None
     answered = threading.Event()
 
     def read_answer() -> None:
@@ -120,44 +120,40 @@ def exchange_launch(
                 # A launch line may be lost, so its absence proves nothing now.
                 trace.starting = trace.output_ended = True
         finally:
-            if reader_closes and process.stdout is not None:
-                # Closing the stream from the supervisor could wait on an
-                # unresolved read, or cut off the launch lines still in it.
+            if process.stdout is not None:
+                # The reader owns its buffered stream. Closing
+                # it from the supervisor could wait on an unresolved read.
                 with suppress(OSError, ValueError):
                     process.stdout.close()
             answered.set()
 
     reader = threading.Thread(target=read_answer, daemon=True)
     reader.start()
-    may_have_launched = not bounded_input
+    may_have_launched = False
     interrupted = False
     try:
         if process.stdin is None:
             raise OSError("hook launcher stdin is unavailable")
         hard_deadline = deadline + ANSWER_GRACE_SECONDS
-        if bounded_input:
-            descriptor = process.stdin.fileno()
-            write = open_pipe_writer(descriptor)
-            if write_to_pipe(write, prefix, deadline=deadline, stop_event=stop_event, descriptor=descriptor):
-                timeout = max(0, math.ceil((deadline - time.monotonic()) * 1000))
-                tail = f', "timeout_millis": {timeout}'.encode("ascii")
-                if write_to_pipe(write, tail, deadline=deadline, stop_event=stop_event, descriptor=descriptor):
-                    # Only this byte can make the object parseable.
-                    may_have_launched = True
-                    may_have_launched = write_to_pipe(
-                        write, b"}", deadline=deadline, stop_event=stop_event, descriptor=descriptor
-                    )
-            if not may_have_launched or not write_to_pipe(
-                write, b"\n", deadline=deadline, stop_event=stop_event, descriptor=descriptor
-            ):
-                interrupted = True
-                _close_stdin(process)
-                hard_deadline = min(hard_deadline, time.monotonic() + ANSWER_GRACE_SECONDS)
-        else:
-            body = dict(launch)
-            body["timeout_millis"] = max(0, math.ceil((deadline - time.monotonic()) * 1000))
-            process.stdin.write(json.dumps(body).encode("utf-8") + b"\n")
-            process.stdin.flush()
+        descriptor = process.stdin.fileno()
+        write = open_pipe_writer(descriptor)
+        if write_to_pipe(write, prefix, deadline=deadline, stop_event=stop_event, descriptor=descriptor):
+            timeout = max(0, math.ceil((deadline - time.monotonic()) * 1000))
+            tail = f', "timeout_millis": {timeout}'.encode("ascii")
+            if write_to_pipe(write, tail, deadline=deadline, stop_event=stop_event, descriptor=descriptor):
+                # Only this byte can make the object parseable.
+                may_have_launched = True
+                may_have_launched = write_to_pipe(
+                    write, b"}", deadline=deadline, stop_event=stop_event, descriptor=descriptor
+                )
+        if not may_have_launched:
+            _reap_launcher(process, graceful_seconds=0.0)
+            reader.join(timeout=1.0)
+            return None, False
+        if not write_to_pipe(write, b"\n", deadline=deadline, stop_event=stop_event, descriptor=descriptor):
+            interrupted = True
+            _close_stdin(process)
+            hard_deadline = min(hard_deadline, time.monotonic() + ANSWER_GRACE_SECONDS)
         while not answered.wait(max(0.0, min(_STOP_POLL_SECONDS, hard_deadline - time.monotonic()))):
             if (stop_event is not None and stop_event.is_set()) or (bounded_input and time.monotonic() >= deadline):
                 # EOF is the stop signal; the launcher still owes the answer.
@@ -170,7 +166,7 @@ def exchange_launch(
             if time.monotonic() >= hard_deadline:
                 break
     except OSError:
-        if bounded_input and may_have_launched:
+        if may_have_launched:
             interrupted = True
             _close_stdin(process)
             answered.wait(ANSWER_GRACE_SECONDS)
@@ -178,13 +174,13 @@ def exchange_launch(
         # Do not infer containment from a missing launcher answer after the
         # request could have committed. Allow the native stop path to settle.
         _close_stdin(process)
-        if bounded_input and may_have_launched and not answered.wait(ANSWER_GRACE_SECONDS):
+        if may_have_launched and not answered.wait(ANSWER_GRACE_SECONDS):
             note_unknown_survivor()
-        _reap_launcher(process, graceful_seconds=2.0, close_stdout=not reader_closes)
+        _reap_launcher(process, graceful_seconds=2.0)
         raise
     got_answer = answered.is_set()
     graceful = 1.0 if got_answer else 0.0
-    _reap_launcher(process, graceful_seconds=graceful, close_stdout=not reader_closes)
+    _reap_launcher(process, graceful_seconds=graceful)
     reader.join(timeout=1.0)
     if not may_have_launched:
         return None, False

@@ -19,6 +19,12 @@ fn key(home: &str) -> Result<Secret, &'static str> {
     })
 }
 
+fn key_error(reason: &str) -> Value {
+    let (code, message) = crate::codex_hook_manifest_refusal::key_refusal(reason);
+    // Preserve the bare reason for callers predating structured artifact failures.
+    json!({"key_error": reason, "artifact_error": Fault::Integrity(code, message).to_json()})
+}
+
 pub(super) fn answer(request: &Request) -> Result<Value, String> {
     let path = request.path.as_deref().ok_or_else(invalid)?;
     let expected = request.expected_sha256.as_deref().ok_or_else(invalid)?;
@@ -40,7 +46,7 @@ pub(super) fn answer(request: &Request) -> Result<Value, String> {
     let now = request.now_monotonic.ok_or_else(invalid)?;
     let secret = match key(home) {
         Ok(secret) => secret,
-        Err(reason) => return Ok(json!({"key_error": reason})),
+        Err(reason) => return Ok(key_error(reason)),
     };
     let Ok(text) = std::str::from_utf8(&raw) else {
         return Ok(refused("undecodable"));
@@ -65,7 +71,7 @@ pub(super) fn create(request: &Request) -> Result<Value, String> {
     }
     let secret = match key(home) {
         Ok(secret) => secret,
-        Err(reason) => return Ok(json!({"key_error": reason})),
+        Err(reason) => return Ok(key_error(reason)),
     };
     let payload = review_request::payload(request, kind, &secret)?;
     let sealed = seal_payload(request, kind, &secret, payload)?;

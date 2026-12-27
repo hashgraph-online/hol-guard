@@ -23,6 +23,22 @@ use sha2::{Digest, Sha256};
 /// response cap never forces a cap raise or a lossy elision.
 pub const REF_STRING_BYTES: usize = 64 * 1024;
 
+const MAP: &str = "d";
+const LIST: &str = "l";
+const CHUNKS: &str = "c";
+const REFERENCE: &str = "r";
+
+/// Project the grammar for ordered values crossing a sorted JSON channel.
+/// Reserve half a string slot for a chunk even with four-byte characters.
+pub fn wire_contract() -> Value {
+    serde_json::json!({
+        "map": MAP, "list": LIST, "chunks": CHUNKS, "reference": REFERENCE,
+        "reference_bytes": REF_STRING_BYTES, "plain_bytes": 1024 * 1024,
+        "chunk_chars": 512 * 1024 / char::MAX.len_utf8(),
+        "items": 4096, "depth": 24,
+    })
+}
+
 /// Insertion-ordered string-keyed map with Python dict assignment semantics.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct OMap {
@@ -199,20 +215,20 @@ impl OValue {
                     .split_first()
                     .ok_or("native_hook_adapter_wire_invalid")?;
                 match tag.as_str() {
-                    Some("l") => rest
+                    Some(LIST) => rest
                         .iter()
                         .map(Self::from_wire)
                         .collect::<Result<Vec<_>, _>>()
                         .map(Self::List),
                     // A string too long for one resident string slot: parts in order.
-                    Some("c") => {
+                    Some(CHUNKS) => {
                         let mut text = String::new();
                         for part in rest {
                             text.push_str(part.as_str().ok_or("native_hook_adapter_wire_invalid")?);
                         }
                         Ok(Self::Str(text))
                     }
-                    Some("d") => {
+                    Some(MAP) => {
                         if rest.len() % 2 != 0 {
                             return Err("native_hook_adapter_wire_invalid");
                         }
@@ -220,6 +236,9 @@ impl OValue {
                         for pair in rest.chunks_exact(2) {
                             let key = pair[0].as_str().ok_or("native_hook_adapter_wire_invalid")?;
                             map.insert(key, Self::from_wire(&pair[1])?);
+                        }
+                        if map.len() != rest.len() / 2 {
+                            return Err("native_hook_adapter_wire_invalid");
                         }
                         Ok(Self::Map(map))
                     }
@@ -242,13 +261,13 @@ impl OValue {
             Self::Str(text) => Value::String(text.clone()),
             Self::List(items) => {
                 let mut wire = Vec::with_capacity(items.len() + 1);
-                wire.push(Value::String("l".to_owned()));
+                wire.push(Value::String(LIST.to_owned()));
                 wire.extend(items.iter().map(Self::to_wire));
                 Value::Array(wire)
             }
             Self::Map(map) => {
                 let mut wire = Vec::with_capacity(map.len() * 2 + 1);
-                wire.push(Value::String("d".to_owned()));
+                wire.push(Value::String(MAP.to_owned()));
                 for (key, item) in map.iter() {
                     wire.push(Value::String(key.to_owned()));
                     wire.push(item.to_wire());
@@ -279,20 +298,23 @@ impl OValue {
             Self::Str(text) if text.len() >= REF_STRING_BYTES => {
                 let digest = hex::encode(Sha256::digest(text.as_bytes()));
                 if known.contains(&digest) {
-                    Value::Array(vec![Value::String("r".to_owned()), Value::String(digest)])
+                    Value::Array(vec![
+                        Value::String(REFERENCE.to_owned()),
+                        Value::String(digest),
+                    ])
                 } else {
                     Value::String(text.clone())
                 }
             }
             Self::List(items) => {
                 let mut wire = Vec::with_capacity(items.len() + 1);
-                wire.push(Value::String("l".to_owned()));
+                wire.push(Value::String(LIST.to_owned()));
                 wire.extend(items.iter().map(|item| item.to_wire_with_refs(known)));
                 Value::Array(wire)
             }
             Self::Map(map) => {
                 let mut wire = Vec::with_capacity(map.len() * 2 + 1);
-                wire.push(Value::String("d".to_owned()));
+                wire.push(Value::String(MAP.to_owned()));
                 for (key, item) in map.iter() {
                     wire.push(Value::String(key.to_owned()));
                     wire.push(item.to_wire_with_refs(known));

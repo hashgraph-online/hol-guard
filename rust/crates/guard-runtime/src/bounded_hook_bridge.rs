@@ -68,13 +68,32 @@ use output::{emit, fail};
 
 pub(crate) const BRIDGE_COMMAND: &str = "bounded-hook-bridge";
 pub(crate) const BRIDGE_FEATURE: &str = "bounded-hook-bridge-v1";
-pub(crate) const FEATURES: [&str; 5] = [
+const FORWARD: &str = "--forward";
+const FROZEN_FORWARD: &str = "--frozen-forward";
+const FORWARD_FEATURE: &str = "bounded-hook-bridge-forward-v1";
+const FROZEN_FORWARD_FEATURE: &str = "bounded-hook-bridge-frozen-forward-v1";
+pub(crate) const FEATURES: [&str; 6] = [
     BRIDGE_FEATURE,
     "bounded-hook-bridge-muse-v1",
-    "bounded-hook-bridge-forward-v1",
+    FORWARD_FEATURE,
+    FROZEN_FORWARD_FEATURE,
     opencode::FEATURE,
     gemini::FEATURE,
 ];
+
+/// A previous runtime only checks the absolute home after opening stdin.
+/// The synchronous launcher must check it first for that protocol alone.
+pub(crate) fn stored_commands() -> serde_json::Value {
+    serde_json::json!({
+        (config::FROZEN_COMMAND): {
+            "command": BRIDGE_COMMAND, "feature": FORWARD_FEATURE,
+            "timeout": "timeout_seconds", "grace_ms": 2000,
+            "source": [[null, FORWARD, null]],
+            "frozen": [[FROZEN_FORWARD_FEATURE, FROZEN_FORWARD, null], [null, FORWARD, "guard_home"]]
+        }
+    })
+}
+
 #[path = "bounded_hook_bridge_forward.rs"]
 mod forward;
 #[path = "bounded_hook_bridge_gemini.rs"]
@@ -423,11 +442,14 @@ fn direct_route(
 pub(crate) fn run(python_argv: &[String]) -> i32 {
     let started = Instant::now();
     if let [flag, rest @ ..] = python_argv {
-        if matches!(flag.as_str(), "--forward" | "--opencode-forward") {
-            let forwarded = if flag == "--forward" {
-                forward::budgeted(rest)
-            } else {
-                opencode::forwarded(rest)
+        if matches!(
+            flag.as_str(),
+            FORWARD | FROZEN_FORWARD | "--opencode-forward"
+        ) {
+            let forwarded = match flag.as_str() {
+                "--opencode-forward" => opencode::forwarded(rest),
+                FROZEN_FORWARD => forward::frozen(rest),
+                _ => forward::budgeted(rest),
             };
             let Some(args) = forwarded else {
                 eprintln!(

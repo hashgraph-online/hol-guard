@@ -17,6 +17,41 @@ const REVIEW_SECONDS: f64 = 300.0;
 const PLAN_INVALID: Fault = Fault::Transition("authority_repair_request_plan_invalid");
 const EXPIRED: Fault = Fault::Transition("authority_repair_request_expired");
 
+// Only a captured request may restore config as well as authority. A preview
+// writes the artifact and an apply must verify it before requesting proof.
+fn repair_route(facts: &Value) -> &'static str {
+    if facts["$restore"] != true {
+        return "authority_repair_restore_flag_required";
+    }
+    match (
+        facts["$request"] == true,
+        facts["$preview"] == true,
+        facts["$digest"] == true,
+    ) {
+        (false, _, true) | (_, true, true) => "authority_repair_request_arguments_invalid",
+        (true, false, false) => "authority_repair_request_digest_invalid",
+        (true, false, true) => "replay",
+        (true, true, false) => "capture",
+        (false, true, false) => "preview",
+        (false, false, false) => "direct",
+    }
+}
+
+pub(crate) fn repair_transport() -> Value {
+    let route = crate::resident_hook_handoff::project_routes(
+        &["$restore", "$request", "$preview", "$digest"].map(|field| (field, json!([true]))),
+        &mut json!({}),
+        repair_route,
+    );
+    json!({
+        "seconds": 60,
+        "owner_seconds": 5,
+        "route": route,
+        "target": ["harness", ["codex"], ["surface", [null, "auto", "hooks"],
+            "accept", "authority_repair_hooks_only"], "authority_repair_codex_only"],
+    })
+}
+
 fn number(call: &Call<'_>, key: &str) -> Step<f64> {
     call.args
         .get(key)

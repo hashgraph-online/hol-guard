@@ -2,6 +2,35 @@ use crate::policy_store::PolicySnapshotStore;
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
+const FAILURE_REASON: &str = "HOL Guard could not complete the native hook decision safely.";
+const EXCEPTION: &str = "native_hook_worker_exception";
+
+pub(super) fn cli_plan() -> Value {
+    // A destination check is only valid through the original review deadline.
+    // Emitting a settled answer has an independent minimum budget.
+    let destination = [false, true].map(|checked| {
+        [false, true].map(|expired| {
+            if checked && expired {
+                "restrict"
+            } else {
+                "keep"
+            }
+        })
+    });
+    json!({
+        "failure_attempts": [
+            ["fallback"],
+            ["cli_worker_failure", "structured_outage", "fallback"]
+        ],
+        "reason": FAILURE_REASON,
+        "exception": EXCEPTION,
+        "unavailable": "native_hook_worker_unavailable",
+        "delivery_seconds": 1.0,
+        "emit": crate::hook_cli_emit::transport(),
+        "destination": destination,
+    })
+}
+
 pub(super) fn workspace(params: &Map<String, Value>) -> Result<Option<&Path>, &'static str> {
     params
         .get("workspace")
@@ -27,8 +56,8 @@ pub(super) fn worker_failure(
     let mut response = guard_command::hook_responses::fail_closed::response(
         harness,
         event,
-        "HOL Guard could not complete the native hook decision safely.",
-        "native_hook_worker_exception",
+        FAILURE_REASON,
+        EXCEPTION,
         None,
     )
     .map_err(|_| "native_hook_render_invalid")?;

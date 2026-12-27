@@ -277,7 +277,7 @@ def run_live(
 
 
 def main() -> int:
-    from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
+    from codex_plugin_scanner.guard.native_payload_facts import collect_hook_execution_environment
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live-omp", action="store_true")

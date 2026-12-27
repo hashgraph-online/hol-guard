@@ -16,68 +16,10 @@ DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE = "native-policy-snapshot-direct-lane-hook
 _MAX_PATH_BYTES = 4096
 _MAX_HARNESS_POSTURES = 32
 _MAX_HARNESS_KEY_BYTES = 64
-_HARNESS_POSTURES = frozenset({"protected", "extra_careful", "watch"})
 _MAX_SINK_ARGS = 8
 _MAX_SINK_ARG_BYTES = 16_384
 _MAX_INTEGRITY_KEY_B64_BYTES = 2048
 _MAX_INTEGRITY_KEY_ID_BYTES = 256
-
-
-def _path_valid(value: str) -> bool:
-    try:
-        encoded = value.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return 0 < len(encoded) <= _MAX_PATH_BYTES and "\0" not in value and os.path.isabs(value)
-
-
-def _integrity_key_fields(integrity_key: tuple[bytes, str]) -> dict[str, str] | None:
-    key, key_id = integrity_key
-    if not isinstance(key, bytes) or not key or not isinstance(key_id, str):
-        return None
-    encoded = base64.urlsafe_b64encode(key).rstrip(b"=").decode("ascii")
-    return _encoded_integrity_key_fields(encoded, key_id)
-
-
-def _encoded_integrity_key_fields(encoded: object, key_id: object) -> dict[str, str] | None:
-    # Compatibility projection of the existing encoded key; never decode a
-    # second copy of master material just to select an older wire shape.
-    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-    if (
-        not isinstance(encoded, str)
-        or not isinstance(key_id, str)
-        or not 0 < len(encoded) <= _MAX_INTEGRITY_KEY_B64_BYTES
-    ):
-        return None
-    if any(char not in alphabet for char in encoded) or len(encoded) % 4 == 1:
-        return None
-    tail = len(encoded) % 4
-    if (tail == 2 and alphabet.index(encoded[-1]) % 16) or (tail == 3 and alphabet.index(encoded[-1]) % 4):
-        return None
-    try:
-        key_id_bytes = key_id.encode("utf-8")
-    except UnicodeEncodeError:
-        return None
-    if not 0 < len(key_id_bytes) <= _MAX_INTEGRITY_KEY_ID_BYTES or any(
-        ord(char) < 0x20 or 0x7F <= ord(char) <= 0x9F for char in key_id
-    ):
-        return None
-    return {"integrity_key_b64": encoded, "integrity_key_id": key_id}
-
-
-def _sink_command_valid(command: Sequence[str]) -> bool:
-    def arg_valid(value: str) -> bool:
-        try:
-            encoded = value.encode("utf-8")
-        except UnicodeEncodeError:
-            return False
-        return 0 < len(encoded) <= _MAX_SINK_ARG_BYTES and "\0" not in value
-
-    return (
-        0 < len(command) <= _MAX_SINK_ARGS
-        and _path_valid(command[0])
-        and all(isinstance(value, str) and arg_valid(value) for value in command)
-    )
 
 
 def with_direct_hook_state(
@@ -92,44 +34,21 @@ def with_direct_hook_state(
     connector_setup_notice: bool = False,
     resident_activity: bool = False,
 ) -> dict[str, object] | None:
-    """Add the daemon state a direct hook needs beyond the snapshot.
-
-    A field the resident cannot accept is left out, so the lane still proves
-    freshness and direct hooks defer as incomplete. ``evidence_drain`` is
-    true only while this daemon drains the evidence of direct answers.
-    Without ``contained_sink_command`` a Claude Code sandbox requirement
-    defers to this daemon, which routes it. Without ``integrity_key`` a
-    Claude PermissionRequest with a pending notice defers to this daemon.
-    ``connector_setup_notice`` is true only while the evidence drain raises
-    the setup notice of a connector review the resident queued; without it
-    such a review defers to this daemon. ``resident_activity`` is true only
-    while the evidence drain skips the command activity the resident queued
-    for a direct answer; without it the drain records every activity.
-    """
-
+    """Overlay native-selected facts on an earlier publisher's binding."""
     if binding is None:
         return None
-    bound: dict[str, object] = {
-        **binding,
-        "local_cli_block_rules": local_cli_block_rules,
-        "evidence_drain": evidence_drain,
-    }
-    if _path_valid(home_dir):
-        bound["home_dir"] = home_dir
-    if len(harness_postures) <= _MAX_HARNESS_POSTURES and all(
-        0 < len(harness.encode("utf-8", "surrogatepass")) <= _MAX_HARNESS_KEY_BYTES and posture in _HARNESS_POSTURES
-        for harness, posture in harness_postures.items()
-    ):
-        bound["harness_postures"] = dict(sorted(harness_postures.items()))
-    if contained_sink_command is not None and _sink_command_valid(contained_sink_command):
-        bound["contained_sink_command"] = list(contained_sink_command)
-    if integrity_key is not None and (fields := _integrity_key_fields(integrity_key)) is not None:
-        bound.update(fields)
-    if connector_setup_notice:
-        bound["connector_setup_notice"] = True
-    if resident_activity:
-        bound["resident_activity"] = True
-    return bound
+    raw = _observations(
+        {},
+        home_dir=home_dir,
+        harness_postures=harness_postures,
+        local_cli_block_rules=local_cli_block_rules,
+        evidence_drain=evidence_drain,
+        contained_sink_command=contained_sink_command,
+        integrity_key=integrity_key,
+        connector_setup_notice=connector_setup_notice,
+        resident_activity=resident_activity,
+    )
+    return {**binding, **legacy_hook_state_from_observations(raw)}
 
 
 def _bounded_text_observation(value: object, limit: int) -> str:
@@ -159,19 +78,18 @@ def with_direct_hook_observations(
 
     if binding is None:
         return None
-    # The old canonical codec fails on a lone surrogate in a posture name
-    # that otherwise passed the old predicate. Preserve that exact pre-wire
-    # behavior, and the legacy overlay contract if a caller already bound a
-    # hook field. Ordinary publication starts with paths/inputs only.
+    # Reject unencodable posture names before publishing a partial map.
+    if any(isinstance(name, str) and any(0xD800 <= ord(ch) <= 0xDFFF for ch in name) for name in harness_postures):
+        from .native_policy_snapshot_constants import NativePolicySnapshotError
+
+        raise NativePolicySnapshotError("native_policy_snapshot_build_invalid")
     if {
         "home_dir",
         "harness_postures",
         "contained_sink_command",
         "integrity_key_b64",
         "integrity_key_id",
-    } & binding.keys() or any(
-        isinstance(name, str) and any(0xD800 <= ord(ch) <= 0xDFFF for ch in name) for name in harness_postures
-    ):
+    } & binding.keys():
         return with_direct_hook_state(
             binding,
             home_dir=home_dir,
@@ -183,6 +101,31 @@ def with_direct_hook_observations(
             connector_setup_notice=connector_setup_notice,
             resident_activity=resident_activity,
         )
+    return _observations(
+        binding,
+        home_dir=home_dir,
+        harness_postures=harness_postures,
+        local_cli_block_rules=local_cli_block_rules,
+        evidence_drain=evidence_drain,
+        contained_sink_command=contained_sink_command,
+        integrity_key=integrity_key,
+        connector_setup_notice=connector_setup_notice,
+        resident_activity=resident_activity,
+    )
+
+
+def _observations(
+    binding: Mapping[str, object],
+    *,
+    home_dir: str,
+    harness_postures: Mapping[str, str],
+    local_cli_block_rules: bool,
+    evidence_drain: bool,
+    contained_sink_command: Sequence[str] | None,
+    integrity_key: tuple[bytes, str] | None,
+    connector_setup_notice: bool,
+    resident_activity: bool,
+) -> dict[str, object]:
     bound: dict[str, object] = {
         **binding,
         "home_dir": _bounded_text_observation(home_dir, _MAX_PATH_BYTES),
@@ -230,26 +173,28 @@ def legacy_hook_state_from_observations(binding: Mapping[str, object]) -> dict[s
     input. It is never a retry after a push/ACK may have committed.
     """
 
-    bound = dict(binding)
-    home = bound.pop("home_dir", "")
-    postures = bound.pop("harness_postures", None)
-    command = bound.pop("contained_sink_command", None)
-    key_b64 = bound.pop("integrity_key_b64", None)
-    key_id = bound.pop("integrity_key_id", None)
-    integrity_fields = _encoded_integrity_key_fields(key_b64, key_id)
-    result = with_direct_hook_state(
-        {},
-        home_dir=home if isinstance(home, str) else "",
-        harness_postures=postures if isinstance(postures, dict) else {"": ""},
-        local_cli_block_rules=False,
-        evidence_drain=False,
-        contained_sink_command=command if isinstance(command, (list, tuple)) else None,
+    from .mdm.runtime_request import runtime_answer
+    from .native_policy_snapshot_constants import NativePolicySnapshotError
+
+    optional = {"home_dir", "harness_postures", "contained_sink_command", "integrity_key_b64", "integrity_key_id"}
+    facts = {k: binding[k] for k in optional if k in binding}
+    # The normalizer needs only length and alphabet membership. Keep the
+    # actual master material out of the helper request and response.
+    if "integrity_key_b64" in facts:
+        encoded = _bounded_text_observation(facts["integrity_key_b64"], _MAX_INTEGRITY_KEY_B64_BYTES)
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        facts["integrity_key_b64"] = "".join("A" if ch in alphabet else "!" for ch in encoded)
+    schema = "guard-policy-optional-facts.v1"
+    answer = runtime_answer(
+        "native-policy-optional-facts-v1",
+        "policy-publisher-transitions",
+        {"schema": schema, "observations": facts, "single_root_absolute": os.name == "nt" and os.path.isabs("\\")},
+        timeout_seconds=2.0,
+        output_limit=1024,
+        bounded_input=True,
+        allow_bundled_helper=True,
     )
-    assert result is not None
-    if integrity_fields is not None:
-        result.update(integrity_fields)
-    # Preserve the exact existing required flags, even if a malformed caller
-    # supplied them. The native admission check must remain the final arbiter.
-    result.pop("local_cli_block_rules")
-    result.pop("evidence_drain")
-    return {**bound, **result}
+    fields = answer.get("fields") if answer and answer.get("schema") == schema else None
+    if not isinstance(fields, list) or any(not isinstance(k, str) or k not in facts for k in fields):
+        raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")
+    return {k: v for k, v in binding.items() if k not in optional or k in fields}

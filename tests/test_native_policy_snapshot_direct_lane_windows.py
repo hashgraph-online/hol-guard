@@ -21,6 +21,7 @@ from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     DIRECT_LANE_ACK_SCHEMA,
     NativePolicySnapshotDirectLaneAck,
     direct_lane_binding,
+    direct_lane_observations,
 )
 from codex_plugin_scanner.guard.native_policy_snapshot_windows_atomic import PRIVATE_STATE_COMPARE_DELETE_FEATURE
 from codex_plugin_scanner.guard.native_runtime_values import NativeRuntimeCapabilities, NativeRuntimeStatus
@@ -41,13 +42,14 @@ class _Publisher(NativePolicySnapshotDirectLaneAck):
         )
 
 
-def test_windows_binding_keeps_the_cpython_stat_identity(tmp_path: Path) -> None:
+def test_windows_binding_keeps_the_cpython_stat_identity(tmp_path: Path, native_hook_force: Path) -> None:
     policy = tmp_path / "policy.toml"
     policy.write_text("x", encoding="utf-8")
     observed = policy.stat()
     identity = (observed.st_mtime_ns, observed.st_size, observed.st_ino, observed.st_ctime_ns)
 
-    binding = direct_lane_binding(inputs=((str(policy), identity),), workspaces=(tmp_path,))
+    observations = direct_lane_observations(inputs=((str(policy), identity),), workspaces=(tmp_path,))
+    binding = direct_lane_binding(observations)
 
     assert binding is not None
     mtime_ns, size, ino, ctime_ns = identity

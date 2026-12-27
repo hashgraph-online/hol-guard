@@ -75,12 +75,18 @@ impl Facts {
                 .collect::<Step<_>>()?,
             Some(_) => return Err(INVALID),
         };
+        let bundled = PathBuf::from(text(args, "bundled")?.ok_or(INVALID)?);
+        // Installation paths originate in another process. Never interpret
+        // a relative path against the resident's working directory.
+        if !bundled.is_absolute() || distribution.iter().any(|path| !path.is_absolute()) {
+            return Err(INVALID);
+        }
         Ok(Self {
             force: text(args, "mode")?.as_deref() == Some("force"),
             override_path: text(args, "binary_override")?
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from),
-            bundled: PathBuf::from(text(args, "bundled")?.ok_or(INVALID)?),
+            bundled,
             distribution,
             version: text(args, "package_version")?,
             checker: text(args, "checker")?.map(PathBuf::from),
@@ -260,6 +266,7 @@ pub(super) fn inspect_op(call: &mut Call<'_>) -> Step<Value> {
         let (size, mtime_ns) = stamp::observed(&path)?;
         let before = stamp::of_path(&path)?;
         let resolved = plain(fs::canonicalize(&path)?);
+        let executable = resolved.to_str().ok_or(FAILED)?;
         let manifest = if is_bundled(&path, &facts) {
             let manifest = manifest_for(&resolved, size, &sha256, &facts);
             alive(deadline)?;
@@ -268,7 +275,7 @@ pub(super) fn inspect_op(call: &mut Call<'_>) -> Step<Value> {
             None
         };
         let command = [
-            resolved.to_string_lossy().into_owned(),
+            executable.to_owned(),
             "capabilities".to_owned(),
             "--json".to_owned(),
         ];
@@ -335,7 +342,7 @@ pub(super) fn inspect_op(call: &mut Call<'_>) -> Step<Value> {
             }),
         )?;
         let identity = json!({
-            "path": resolved.to_string_lossy(),
+            "path": executable,
             "size": size,
             "mtime_ns": i64::try_from(mtime_ns).map_err(|_| FAILED)?,
             "sha256": sha256,

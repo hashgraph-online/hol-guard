@@ -30,6 +30,12 @@ def worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> HookWorker:
     return result
 
 
+def _refresh_mock(worker: HookWorker) -> Mock:
+    refresh = worker.policy_snapshot_publisher.request_control_binding_refresh
+    assert isinstance(refresh, Mock)
+    return refresh
+
+
 def _call(worker: HookWorker, tmp_path: Path, deadline: float | None):
     return worker._review_native_edge(
         payload={"hook_event_name": "UserPromptSubmit", "prompt": "What is 2 plus 2?"},
@@ -148,7 +154,7 @@ def test_expired_refresh_decision_does_not_withdraw_acknowledged_snapshot(
     monkeypatch.setattr(review.time, "monotonic", clock.monotonic)
     unavailable = Mock(return_value={"policy_action": "block"})
     monkeypatch.setattr(native_module, "_record_unavailable_native", unavailable)
-    publisher = worker.policy_snapshot_publisher.request_control_binding_refresh
+    publisher = _refresh_mock(worker)
     response = worker._review_native_edge(
         payload={"hook_event_name": "UserPromptSubmit", "prompt": "What is 2 plus 2?"},
         harness="grok",
@@ -176,7 +182,7 @@ def test_actual_native_verdict_never_retries(
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
     assert _call(worker, tmp_path, time.monotonic() + 2)["policy_action"] == action
     native.assert_called_once()
-    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_not_called()
+    _refresh_mock(worker).assert_not_called()
 
 
 @pytest.mark.parametrize("deadline", [None, 0.0])
@@ -195,7 +201,7 @@ def test_missing_or_expired_deadline_stays_blocked(
     )
     assert _call(worker, tmp_path, deadline)["decision"] == "block"
     native.assert_called_once()
-    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_not_called()
+    _refresh_mock(worker).assert_not_called()
 
 
 @pytest.mark.parametrize("replacement", [None, {"generation": 2, "mode": "observe"}])
@@ -225,7 +231,7 @@ def test_inconsistent_refresh_mode_cannot_relax_a_control_rejection(
     monkeypatch.setattr(worker, "_native_policy_snapshot", Mock(return_value={"generation": 2, "mode": "observe"}))
     assert _call(worker, tmp_path, time.monotonic() + 2)["decision"] == "block"
     native.assert_called_once()
-    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_not_called()
+    _refresh_mock(worker).assert_not_called()
 
 
 def test_persistent_authority_failure_stops_after_one_refresh(
@@ -239,7 +245,7 @@ def test_persistent_authority_failure_stops_after_one_refresh(
     assert response["decision"] == "block"
     assert response["native_failure_code"] == "native_command_control_authority_not_current"
     assert native.call_count == 2
-    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_called_once()
+    _refresh_mock(worker).assert_called_once()
 
 
 def test_fresh_authority_deny_is_preserved(worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -253,7 +259,7 @@ def test_fresh_authority_deny_is_preserved(worker: HookWorker, tmp_path: Path, m
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
     assert _call(worker, tmp_path, time.monotonic() + 2) == denied
     assert native.call_count == 2
-    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_called_once()
+    _refresh_mock(worker).assert_called_once()
 
 
 def test_isolated_worker_cannot_publish_refresh(
@@ -264,7 +270,7 @@ def test_isolated_worker_cannot_publish_refresh(
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
     assert _call(worker, tmp_path, time.monotonic() + 2)["decision"] == "block"
     native.assert_called_once()
-    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_not_called()
+    _refresh_mock(worker).assert_not_called()
 
 
 def test_invalid_next_request_clears_previous_admission_failure(tmp_path: Path) -> None:
@@ -418,8 +424,8 @@ def test_superseded_snapshot_retries_with_refreshed_watch_binding(
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
     assert _call(worker, tmp_path, time.monotonic() + 2)["policy_action"] == "allow"
     assert native.call_args_list[1].kwargs["policy_snapshot"]["generation"] == 4
-    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_called_once()
-    assert worker.policy_snapshot_publisher.request_control_binding_refresh.call_args.args == (3,)
+    _refresh_mock(worker).assert_called_once()
+    assert _refresh_mock(worker).call_args.args == (3,)
 
 
 def test_superseded_snapshot_without_fresh_ack_stays_blocked(
@@ -481,7 +487,8 @@ def test_legacy_watch_continuation_requires_matching_event(
             )
         ),
     )
-    reply = {"event_name": event, "response": {"policy_action": "block"}}
+    # A reply for a different event must never supply the pre-tool verdict.
+    reply = {"event_name": event, "response": {"policy_action": "block" if event == "PreToolUse" else "allow"}}
     monkeypatch.setattr(evidence, "native_unavailable_event_response", Mock(return_value=reply))
     recording_only = Mock(return_value={"policy_action": "warn"})
     monkeypatch.setattr(evidence, "native_render_recording_only_pre_tool", recording_only)

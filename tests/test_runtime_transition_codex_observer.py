@@ -7,6 +7,7 @@ import uuid
 import pytest
 
 from codex_plugin_scanner.guard import runtime_transition_codex_observer as observer
+from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from codex_plugin_scanner.guard.native_process_stop_scope import native_process_stop_scope
@@ -75,6 +76,33 @@ def test_invalid_configuration_never_launches_a_child(tmp_path, fault):
             workspace=workspace,
             deadline_monotonic=deadline,
         )
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_observation_preserves_native_refusals_and_decodes_older_reasons(tmp_path, monkeypatch, legacy):
+    reason = "codex_hook_manifest_invalid"
+    native = CodexHookIntegrityError(reason, reason if legacy else "Native repair instruction")
+
+    def refuse(*_args, **_kwargs):
+        raise native
+
+    monkeypatch.setattr(observer, "publication", refuse)
+    with pytest.raises(CodexHookIntegrityError) as refused:
+        observer.observe_configured_codex_hook(
+            operation_id=str(uuid.uuid4()),
+            artifact_generation="candidate",
+            expected_runtime=_identity(tmp_path),
+            guard_home=tmp_path / "guard",
+            config_path=tmp_path / "config.toml",
+            workspace=tmp_path,
+            deadline_monotonic=time.monotonic() + 5,
+        )
+    assert refused.value.reason == reason
+    if legacy:
+        assert "manifest is unreadable" in refused.value.message
+        assert refused.value.__cause__ is native
+    else:
+        assert refused.value is native
 
 
 def test_a_set_stop_scope_refuses_before_the_native_observation_starts(tmp_path, monkeypatch):

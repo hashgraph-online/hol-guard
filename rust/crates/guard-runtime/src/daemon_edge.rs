@@ -38,6 +38,38 @@ mod workspace_preparation;
 
 use reads::{NativeReads, Outcome};
 
+const FRESH_REVIEW_BUDGET_MS: u64 = 1_450;
+const FRESH_REVIEW_EVENT: &str = "PreToolUse";
+
+/// Earlier daemons requested an observation only on readiness. Their
+/// preparation call still expects an empty success or a complete refusal.
+pub(crate) fn workspace_library_protocol() -> serde_json::Value {
+    serde_json::json!({
+        "proof": ["readiness_proof_version", [library::readiness::PROOF_VERSION], "include", null],
+        "live": {
+            "budget_ms": FRESH_REVIEW_BUDGET_MS,
+            "projection": ["$edge", [true], ["$review", [true], ["$payload", [true],
+                ["event_name", [FRESH_REVIEW_EVENT],
+                    ["worker_route", [crate::hook_worker_route::DEFAULT], "review", null], null],
+                null], null], null]
+        },
+        "prepare": {
+            "route": ["workspace_preparation_version", [workspace_preparation::VERSION], "step", "prepare"],
+            "caller_deadline": true,
+            "late_ready": true,
+            "empty": {"workspace_convergence": null},
+            "refusal": {"action": "refuse"}
+        },
+        "ready": {
+            "route": ["workspace_preparation_version", [workspace_preparation::VERSION], "step",
+                ["workspace_preparation_version", [1], "observe", "binding"]],
+            "caller_deadline": false,
+            "late_ready": false,
+            "empty": {}
+        }
+    })
+}
+
 pub(crate) fn runtime_harness_from_query(query: &str) -> Option<String> {
     http::query_value(query, "runtime-harness")
         .ok()

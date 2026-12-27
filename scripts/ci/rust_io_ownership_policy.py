@@ -40,9 +40,9 @@ _TRANSPORT_REPLY_OPERATIONS: Final = frozenset(
     {
         ("src/codex_plugin_scanner/guard/hook_launcher_transport.py", ("process", "stdout", "read")),
         ("src/codex_plugin_scanner/guard/hook_launcher_transport.py", ("json", "loads")),
-        ("src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py", ("json", "loads")),
-        ("src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py", ("line", "decode")),
-        ("src/codex_plugin_scanner/guard/native_windows_hook_readiness.py", ("json", "loads")),
+        ("src/codex_plugin_scanner/guard/native_stdio.py", ("json", "loads")),
+        ("src/codex_plugin_scanner/guard/native_stdio.py", ("line", "decode")),
+        ("src/codex_plugin_scanner/guard/native_process_stop_scope.py", ("json", "loads")),
     }
 )
 _EQUIVALENCE_FUNCTIONS: Final = frozenset({"output_equivalent", "parity_signature", "sha256_text"})
@@ -105,7 +105,6 @@ _TRANSPORT_INTEGRITY_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_context.py",
         # Execution-environment digest binds transport context without carrying
         # the environment values themselves.
-        "src/codex_plugin_scanner/guard/hook_execution_environment.py",
         "src/codex_plugin_scanner/guard/native_hook_edge.py",
         "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
         # The request digest correlates resident framing; it never owns a
@@ -116,8 +115,6 @@ _TRANSPORT_INTEGRITY_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_approval_proof.py",
         # Same correlation-only digest for the store-policy claim and diagnostic ops.
         "src/codex_plugin_scanner/guard/native_store_policy.py",
-        # Same correlation-only digest for the hook decision resident op.
-        "src/codex_plugin_scanner/guard/native_hook_decision.py",
         # Same correlation-only digest for the daemon route/auth policy op.
         "src/codex_plugin_scanner/guard/native_daemon_route.py",
         "src/codex_plugin_scanner/guard/native_daemon_handler.py",
@@ -132,6 +129,8 @@ _TRANSPORT_INTEGRITY_PATHS: Final = frozenset(
         # Same correlation-only digest for the per-harness hook adapter op.
         "src/codex_plugin_scanner/guard/native_hook_adapter.py",
         "src/codex_plugin_scanner/guard/native_hook_adapter_wire.py",
+        # Same correlation-only digest for the Composio routing op.
+        "src/codex_plugin_scanner/guard/native_composio_role.py",
         # Same correlation-only digest for the GitHub workflow prepare op.
         "src/codex_plugin_scanner/guard/native_github_workflow.py",
         "src/codex_plugin_scanner/guard/native_protect_request.py",
@@ -170,9 +169,6 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # Resident-op dispatch bridge: decodes the bounded native response and
         # returns a DTO; it does not interpret response content into a decision.
         "src/codex_plugin_scanner/guard/native_execution.py",
-        # Decodes the Rust-owned fail-closed hook document; envelope semantics
-        # and reason selection remain in the native hook_failure operation.
-        "src/codex_plugin_scanner/guard/hook_failure_bridge.py",
         # Bounded response decoding for native package-authority results.
         "src/codex_plugin_scanner/guard/native_package_authority.py",
         # Bounded decoding of the resident artifact-risk reply (gzip-packed when
@@ -200,9 +196,6 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # Decodes the bounded resident claim and diagnostic replies; the answer
         # is strictly bound to the request and never reinterpreted.
         "src/codex_plugin_scanner/guard/native_store_policy.py",
-        # Decodes the bounded resident hook decision response; the
-        # answer is strictly validated and never reinterpreted into a decision.
-        "src/codex_plugin_scanner/guard/native_hook_decision.py",
         # Decodes the bounded resident daemon route policy response; strictly
         # bound and validated, never reinterpreted.
         "src/codex_plugin_scanner/guard/native_daemon_route.py",
@@ -221,6 +214,9 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # strictly bound and validated, never reinterpreted.
         "src/codex_plugin_scanner/guard/native_hook_adapter.py",
         "src/codex_plugin_scanner/guard/native_hook_adapter_wire.py",
+        # Decodes the bounded resident Composio routing envelope; the role is
+        # reported as the runtime named it and never re-derived.
+        "src/codex_plugin_scanner/guard/native_composio_role.py",
         # Decodes the bounded resident GitHub workflow prepare envelope; the
         # record is strictly validated and never reinterpreted.
         "src/codex_plugin_scanner/guard/native_github_workflow.py",

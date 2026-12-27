@@ -16,19 +16,21 @@ from .native_hook_adapter import (
     _MAX_PLAIN_BYTES,
     _MAX_PLAIN_CHARS,
     _REQUEST_TOO_LARGE,
+    _WIRE,
     NativeHookAdapterError,
     _call,
     _envelope_builder,
     _host_facts,
 )
-from .native_hook_adapter_wire import _CHUNK_CHARS, _Tagger, _UnrepresentableError
 from .native_hook_artifact_compose import NativeHookComposeError, _answer_valid, native_hook_compose
+from .native_resident_decision import OrderedJson
 from .native_runtime import native_runtime_status
 
 FreshHookReviewer = Callable[
     [dict[str, object], Path | None, str | None, str | None],
     Mapping[str, object] | None,
 ]
+_CHUNK_CHARS = _WIRE["chunk_chars"]
 _PROJECTION_FEATURE = "hook-adapter-codex-live-projection-v1"
 _INPUT_FEATURE = "hook-adapter-codex-live-input-v1"
 _INPUT_COMPATIBILITY_CODES = frozenset(
@@ -136,8 +138,8 @@ def _unpack_native_input(answer: object) -> tuple[dict[str, object] | None, dict
     if not isinstance(precheck, dict) or (wire is not None and not isinstance(wire, list)):
         raise NativeHookAdapterError(_INVALID)
     try:
-        payload = _Tagger().untag(wire)
-    except _UnrepresentableError:
+        payload = OrderedJson(_WIRE).untag(wire)
+    except ValueError:
         raise NativeHookAdapterError(_INVALID) from None
     if payload is not None and not isinstance(payload, dict):
         raise NativeHookAdapterError(_INVALID)

@@ -257,7 +257,7 @@ pub(super) fn review_only_request(continuation: &Value, projected_payload: Optio
                 "projected_hook_payload": payload,
                 // The store only projects payloads that passed the Codex
                 // PreToolUse precheck. The worker need not route them again.
-                "event_name": "PreToolUse",
+                "event_name": crate::daemon_edge::FRESH_REVIEW_EVENT,
                 "worker_route": crate::hook_worker_route::DEFAULT,
                 "review_budget_ms": FRESH_REVIEW_BUDGET_MS,
                 "workspace_policy_observed": false,

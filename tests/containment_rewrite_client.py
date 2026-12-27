@@ -5,7 +5,7 @@ its PreToolUse answer (``edge_containment.rs``). Tests ask the resident
 directly to read the host and harness tables and the rewrite it writes,
 with the same strict decoding the hook transport applies. A reply that is
 not a bound, strictly decoded ``ok`` with a well-formed answer raises
-``NativeHookDecisionError``.
+``ResidentDecisionError``.
 """
 
 from __future__ import annotations
@@ -20,14 +20,19 @@ from typing import Any, NamedTuple
 
 from codex_plugin_scanner.guard.contained_sink_command import contained_sink_command_prefix
 from codex_plugin_scanner.guard.native_execution import _resident_request
-from codex_plugin_scanner.guard.native_hook_decision import (
-    _INVALID,
-    _MAX_REQUEST_BYTES,
-    _OPERATION,
-    _UNAVAILABLE,
-    NativeHookDecisionError,
+from codex_plugin_scanner.guard.native_hook_availability import offline_availability
+from codex_plugin_scanner.guard.native_resident_decision import _MAX_REQUEST_BYTES as _MAX_REQUEST_BYTES
+from codex_plugin_scanner.guard.native_resident_decision import (
+    ResidentDecisionError,
+    ResidentOperation,
+    resident_decide,
 )
-from codex_plugin_scanner.guard.native_resident_decision import resident_decide
+
+_OPERATION = ResidentOperation(
+    **offline_availability()["resident_transport"]["decision"]["operation"], error=ResidentDecisionError
+)
+_INVALID = _OPERATION.invalid
+_UNAVAILABLE = _OPERATION.unavailable
 
 HOOK_DECISION_CONTAINMENT_ROUTE_FEATURE = "hook-decision-containment-route-v1"
 HOOK_DECISION_CONTAINMENT_REWRITE_FEATURE = "hook-decision-containment-rewrite-v1"
@@ -84,7 +89,7 @@ def _ask(
     if deadline is not None:
         timeout = min(timeout, deadline - time.monotonic())
         if timeout <= 0:
-            raise NativeHookDecisionError(_UNAVAILABLE)
+            raise ResidentDecisionError(_UNAVAILABLE)
     return resident_decide(
         dataclasses.replace(_OPERATION, feature=feature, timeout_seconds=timeout),
         functools.partial(_resident_request, max_request_bytes=_MAX_REQUEST_BYTES),
@@ -126,11 +131,11 @@ def native_containment_rewrite(
         "sink_command": list(sink_command),
     }
     if not all(isinstance(argument, str) for argument in sink_command):
-        raise NativeHookDecisionError(_INVALID)
+        raise ResidentDecisionError(_INVALID)
 
     def validate(answer: dict[str, Any]) -> None:
         if set(answer) != {"kind", "profile", "kept_because", "response"}:
-            raise NativeHookDecisionError(_INVALID)
+            raise ResidentDecisionError(_INVALID)
         _validate_sink(answer, inputs)
 
     answer = _ask(
@@ -147,7 +152,7 @@ def _receipt_facts(
     response: Mapping[str, object], *, harness: str, bridge: bool, payload: Mapping[str, object]
 ) -> dict[str, object]:
     if not isinstance(harness, str):
-        raise NativeHookDecisionError(_INVALID)
+        raise ResidentDecisionError(_INVALID)
     return {
         "harness": harness,
         "platform": host_platform(),
@@ -167,10 +172,10 @@ def _validate_sink(answer: Mapping[str, Any], inputs: Mapping[str, object]) -> N
     profile, kept_because = answer["profile"], answer["kept_because"]
     if profile is None:
         if not isinstance(kept_because, str) or kept_because not in _KEPT_BECAUSE:
-            raise NativeHookDecisionError(_INVALID)
+            raise ResidentDecisionError(_INVALID)
     elif kept_because is not None or profile != inputs["required_execution_profile"]:
         # The sink runs the profile the receipt names, never another.
-        raise NativeHookDecisionError(_INVALID)
+        raise ResidentDecisionError(_INVALID)
 
 
 def route_zcode_containment(
@@ -187,7 +192,7 @@ def route_zcode_containment(
     """The resident's rewrite of ``response``, or ``response`` when the receipt stands.
 
     Without a workspace there is no snapshot to write, so the receipt stands.
-    No resident answer raises ``NativeHookDecisionError``.
+    No resident answer raises ``ResidentDecisionError``.
     """
     if workspace is None:
         return response

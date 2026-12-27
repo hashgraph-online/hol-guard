@@ -8,18 +8,21 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
-from ..approval_gate import ApprovalGateError
+from ..approval_gate import ApprovalGateError, public_config
 from ..hook_removal import confirm_hook_removal, format_removal_summary, remove_all_guard_hooks
-from ..hook_removal_presence import removal_gate_enabled
-from ..hook_removal_sweep import removal_control
+from ..hook_removal_sweep import _OFFLINE, removal_control
 from .approval_gate_prompt import print_approval_gate_error
 from .commands_lifecycle_gate import LifecycleGateRequirement, lifecycle_authority_home
-from .commands_parser_hooks import configure_guard_hooks_parser as configure_guard_hooks_parser
 
 if TYPE_CHECKING:
     from ..config import GuardConfig
     from ..harness_context import HarnessContext
     from ..store import GuardStore
+
+
+def removal_gate_enabled(authority_home: Path) -> bool:
+    return bool(public_config(authority_home).enabled)
+
 
 HOOKS_REMOVE_ACTION = "hooks.remove"
 
@@ -62,8 +65,14 @@ def run_hook_removal(
     except (OSError, RuntimeError, ValueError):
         # Preserve the original report. Never repeat a write to recover its exit status.
         disposition = {}
-    success = disposition.get("success") is True and isinstance(disposition.get("stop_daemon"), bool)
-    if success and disposition["stop_daemon"] and stop_requested and not dry_run:
+    cli = _OFFLINE["cli"]
+    shutdown = cli["shutdown"][int(dry_run)][int(stop_requested)]
+    success = (
+        report.get("status") in cli["completed"][int(dry_run)]
+        and disposition.get("success") is True
+        and disposition.get("stop_daemon") is shutdown
+    )
+    if success and shutdown:
         from ..daemon_stop import DaemonStopUnconfirmedError, stop_guard_daemon
 
         try:
@@ -100,4 +109,4 @@ def _run_guard_hooks_command(
     return run_hook_removal(args, guard_home=guard_home, context=context, store=store, output_stream=output_stream)
 
 
-__all__ = ["_run_guard_hooks_command", "configure_guard_hooks_parser", "run_hook_removal"]
+__all__ = ["_run_guard_hooks_command", "run_hook_removal"]

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.native_hook_review_input import native_review_input
+from codex_plugin_scanner.guard.native_hook_adapter import native_review_input
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_pretool_edge_fixtures import canonical_receipt_bytes
 from tests.test_native_command_observations import _edge, _observations, _receipt, _rehash

@@ -12,8 +12,9 @@ use serde_json::{json, Value};
 
 use super::{effect, split_post_tool};
 use crate::hook_evidence_writer_op::{
-    HookEvidenceWriterActionV1, HookEvidenceWriterRequestV1, HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
-    HOOK_EVIDENCE_WRITER_RESULT_SCHEMA, MAX_REQUEST_BYTES,
+    HookEvidenceWriterActionV1, HookEvidenceWriterRequestV1, ACTIVITY_RESPONSE_FIELDS,
+    HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA, HOOK_EVIDENCE_WRITER_RESULT_SCHEMA, MAX_REQUEST_BYTES,
+    SUBMIT_ACTIVITY, SUBMIT_EDGE, SUBMIT_POST_EDGE,
 };
 use crate::managed_resident::{request_evidence_owner, EVIDENCE_SUBMISSION_UNCERTAIN};
 use crate::package_authority_op::request_digest_with_limit;
@@ -393,22 +394,17 @@ fn action(call: &[u8]) -> Option<HookEvidenceWriterActionV1> {
     let fields = effect.get_mut("fields")?.as_object_mut()?;
     let mut discovery_recorded = None;
     let name = match method.as_str()? {
-        "submit_hook_edge_evidence" => {
+        SUBMIT_EDGE => {
             if let Some(response) = fields
                 .get_mut("activity")
                 .and_then(|activity| activity.get_mut("response"))
                 .and_then(Value::as_object_mut)
             {
-                response.retain(|key, _| {
-                    matches!(
-                        key.as_str(),
-                        "policy_action" | "prompted" | "approval_reuse_status"
-                    )
-                });
+                response.retain(|key, _| ACTIVITY_RESPONSE_FIELDS.contains(&key.as_str()));
             }
-            "submit_hook_edge_evidence"
+            SUBMIT_EDGE
         }
-        "submit_post_tool_edge_evidence" => {
+        SUBMIT_POST_EDGE => {
             discovery_recorded = Some(
                 fields
                     .remove("discovery_recorded")
@@ -420,9 +416,9 @@ fn action(call: &[u8]) -> Option<HookEvidenceWriterActionV1> {
             } else {
                 fields.insert("event".to_owned(), json!("PostToolUse"));
             }
-            "submit_post_tool_activity"
+            SUBMIT_ACTIVITY
         }
-        "submit_post_tool_activity" => "submit_post_tool_activity",
+        SUBMIT_ACTIVITY => SUBMIT_ACTIVITY,
         _ => return None,
     };
     fields.insert("action".to_owned(), json!(name));
@@ -457,7 +453,10 @@ fn reply_outcome(reply: &[u8], request_id: &str, digest: &str) -> Result<Outcome
         return Err("invalid_writer_reply");
     }
     let fatal = &reply["payload"]["store_fatal"];
-    if fatal["recovery_owner"] == "resident" && fatal["store_key"].is_string() {
+    if crate::hook_evidence_writer_op::resident_owns_recovery(
+        &fatal["recovery_owner"],
+        fatal["store_key"].is_string(),
+    ) {
         return Ok(Outcome::Complete);
     }
     if let Ok(fatal) = serde_json::from_value(fatal.clone()) {

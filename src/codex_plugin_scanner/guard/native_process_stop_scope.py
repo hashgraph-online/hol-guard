@@ -10,13 +10,17 @@ callers keep their existing fail-closed handling.
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
 import threading
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
+from pathlib import Path
 from queue import Empty, Queue
-from typing import TypeVar
+from typing import Any, TypeVar
 
 _T = TypeVar("_T")
 _STOP_POLL_SECONDS = 0.05
@@ -65,3 +69,208 @@ def get_unless_stopped(queue: Queue[_T], timeout: float) -> _T:
             return queue.get(timeout=min(remaining, _STOP_POLL_SECONDS))
         except Empty:
             continue
+
+
+def _lease_executable(feature: str, deadline: float, probe: float | None) -> Path | None:
+    from .native_runtime import native_bundled_helper_status, native_runtime_status
+    from .native_runtime_values import NativeRuntimeStatus
+
+    def offered(status: NativeRuntimeStatus) -> Path | None:
+        if (
+            status.available
+            and status.compatible
+            and status.identity is not None
+            and status.capabilities is not None
+            and feature in status.capabilities.features
+        ):
+            return status.identity.path
+        return None
+
+    if probe is None:
+        return offered(native_runtime_status(deadline_monotonic=deadline)) or offered(
+            native_bundled_helper_status(deadline_monotonic=deadline)
+        )
+    probe_deadline = min(deadline, time.monotonic() + probe)
+    return offered(native_runtime_status(deadline_monotonic=probe_deadline, backoff_on_probe_failure=False)) or offered(
+        native_bundled_helper_status(deadline_monotonic=min(deadline, time.monotonic() + probe))
+    )
+
+
+def _start_lease(
+    executable: Path, args: tuple[str, ...], deadline: float, limit: int, request: bytes = b""
+) -> tuple[subprocess.Popen[bytes], bytes] | None:
+    """Read a single bounded acknowledgement while keeping the private input pipe open."""
+    from .native_runtime import _isolated_environment_with
+
+    if native_process_stop_requested() or time.monotonic() >= deadline:
+        return None
+    try:
+        process = subprocess.Popen(
+            (str(executable), *args),
+            cwd=executable.parent,
+            env=_isolated_environment_with(()),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except OSError:
+        return None
+    response: Queue[bytes] = Queue(maxsize=1)
+
+    def exchange() -> None:
+        assert process.stdin is not None and process.stdout is not None
+        try:
+            with process.stdout as reader:
+                if request:
+                    process.stdin.write(request)
+                    process.stdin.flush()
+                line = reader.readline(limit + 1)
+        except (OSError, ValueError):
+            line = b""
+        response.put_nowait(line)
+
+    try:
+        threading.Thread(target=exchange, name="hol-guard-stdio-lease", daemon=True).start()
+        line = get_unless_stopped(response, deadline - time.monotonic())
+        if (
+            len(line) <= limit
+            and line.endswith(b"\n")
+            and time.monotonic() < deadline
+            and not native_process_stop_requested()
+            and process.poll() is None
+        ):
+            return process, line
+    except RuntimeError:
+        assert process.stdout is not None
+        process.stdout.close()
+    except (Empty, OSError):
+        pass
+    with suppress(OSError):
+        process.kill()
+    _close_pipe(process, deadline)
+    return None
+
+
+def _ready_lease(
+    executable: Path, args: tuple[str, ...], deadline: float, ready: bytes, request: bytes
+) -> subprocess.Popen[bytes] | None:
+    result = _start_lease(executable, args, deadline, len(ready), request)
+    if result is None:
+        return None
+    process, line = result
+    if line != ready:
+        _close_pipe(process, deadline)
+        return None
+    return process
+
+
+def native_process_lease(executable: Path, plan: Mapping[str, Any], option: bool) -> subprocess.Popen[bytes]:
+    """Keep a private helper alive until the owning process closes its input pipe."""
+    deadline = time.monotonic() + plan["startup_ms"] / 1000
+    fields = {**plan["request"], plan["pid"]: os.getpid(), plan["option"]: option}
+    request = json.dumps(fields).encode() + b"\n"
+    process = _ready_lease(executable, tuple(plan["argv"]), deadline, plan["ready"].encode("ascii"), request)
+    if process is None:
+        raise OSError("the native runtime could not contain this process")
+    return process
+
+
+def _close_pipe(process: subprocess.Popen[bytes], deadline: float | None) -> None:
+    def remaining(limit: float) -> float:
+        return limit if deadline is None else min(limit, max(0.0, deadline - time.monotonic()))
+
+    assert process.stdin is not None
+    with suppress(OSError):
+        process.stdin.close()
+    try:
+        process.wait(timeout=remaining(0.2))
+    except subprocess.TimeoutExpired:
+        with suppress(OSError, subprocess.TimeoutExpired):
+            process.kill()
+            process.wait(timeout=remaining(0.1))
+
+
+def native_binding_lease(
+    plan: Mapping[str, Any], root: Path
+) -> tuple[dict[str, object], Callable[[float | None], None]] | None:
+    """Keep a verified helper alive for a caller-owned binding."""
+    deadline = time.monotonic() + plan["startup_ms"] / 1000
+    if native_process_stop_requested():
+        return None
+    executable = _lease_executable(plan["feature"], deadline, None)
+    if executable is None:
+        return None
+    result = _start_lease(executable, (*plan["argv"], str(root.absolute())), deadline, plan["limit"])
+    if result is None:
+        return None
+    process, line = result
+    try:
+        pairs = json.loads(line, object_pairs_hook=tuple)
+        if isinstance(pairs, tuple):
+            binding = dict(pairs)
+            if (
+                len(binding) == len(pairs)
+                and sorted(binding) == plan["fields"]
+                and all(isinstance(value, str) and value for value in binding.values())
+                and not native_process_stop_requested()
+                and time.monotonic() < deadline
+                and process.poll() is None
+            ):
+                return binding, lambda until: _close_pipe(process, until)
+    except (OSError, ValueError, RecursionError):
+        pass
+    _close_pipe(process, deadline)
+    return None
+
+
+@contextmanager
+def native_stdio_lease(
+    plan: Mapping[str, Any], fields: Mapping[str, object], *, deadline: float | None
+) -> Iterator[bool | None]:
+    """Hold a verified helper's stdin open until its caller leaves the scope."""
+    wait_seconds = plan["wait_ms"] / 1000
+    ready = plan["ready"].encode("ascii")
+    stop = scoped_native_stop_event()
+    startup_deadline = time.monotonic() + plan["startup_ms"] / 1000
+    if deadline is not None:
+        startup_deadline = min(startup_deadline, deadline)
+    executable = (
+        _lease_executable(plan["feature"], startup_deadline, plan["probe_ms"] / 1000)
+        if startup_deadline > time.monotonic()
+        else None
+    )
+    if executable is None or (stop is not None and stop.is_set()):
+        yield None
+        return
+    wait = 0.0 if deadline is None else min(wait_seconds, max(0.0, deadline - time.monotonic()))
+    request = json.dumps({**fields, "wait_ms": int(wait * 1_000)}).encode() + b"\n"
+    if len(request) > plan["limit"]:
+        yield None
+        return
+    process = _ready_lease(executable, (plan["command"], "--stdio"), startup_deadline, ready, request)
+    if process is None:
+        yield None
+        return
+    assert process.stdin is not None and process.stdout is not None
+    try:
+        yield True
+        if process.poll() is not None:
+            raise TimeoutError(plan["error"])
+        try:
+            process.stdin.close()
+            return_code = process.wait(timeout=wait_seconds)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise TimeoutError(plan["error"]) from error
+        if return_code != 0:
+            raise TimeoutError(plan["error"])
+    finally:
+        with suppress(OSError):
+            process.stdin.close()
+        try:
+            process.wait(timeout=0.1)
+        except subprocess.TimeoutExpired:
+            with suppress(OSError, subprocess.TimeoutExpired):
+                process.kill()
+                process.wait(timeout=0.1)
+        process.stdout.close()

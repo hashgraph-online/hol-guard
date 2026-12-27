@@ -35,6 +35,8 @@ const GROK_OBSERVE_EVENTS: [&str; 6] = [
     "posttooluse",
     "permissiondenied",
 ];
+pub(crate) const RUNTIME_MISSING: &str =
+    "HOL Guard's native runtime is missing, so Guard blocked this hook. Run `hol-guard repair`.";
 const BRIDGE_BLOCK_REASON: &str = "HOL Guard blocked this action.";
 const RENDER_FAILURE_REASON: &str =
     "HOL Guard could not complete a trusted hook decision. Retry or repair Guard from a terminal.";
@@ -121,13 +123,21 @@ fn bridge_failure(mode: &str) -> (&'static str, &'static str) {
 /// their final transport and the exact stderr exit status from the live rules.
 pub(crate) fn offline_delivery() -> Value {
     let mut bridges = Map::new();
+    let mut requests = Map::new();
     for mode in contract()["cli_bridge_outage"]
         .as_object()
         .expect("bridge outage table")
         .values()
     {
         let mode = mode.as_str().expect("bridge mode");
-        bridges.insert(mode.to_owned(), json!(bridge_failure(mode)));
+        let (channel, reason) = bridge_failure(mode);
+        bridges.insert(mode.to_owned(), json!([channel, reason]));
+        let args = if channel == "stderr" {
+            json!({"reason": reason, "stderr": true})
+        } else {
+            json!({"reason": reason, "reason_code": "native_hook_render_unavailable"})
+        };
+        requests.insert(mode.to_owned(), args);
     }
     let mut stderr = Map::new();
     let mut reasons = Map::new();
@@ -154,8 +164,15 @@ pub(crate) fn offline_delivery() -> Value {
         .map(|&event| (event.into(), json!(row(event))))
         .collect();
     json!({
+        "requests": requests, "runtime_missing": RUNTIME_MISSING,
+        "stored_commands": crate::bounded_hook_bridge::stored_commands(),
         "bridges": bridges, "stderr": stderr, "reason_fields": reasons,
         "documents": {
+            "statuses": {
+                "silent": {"*": {"*": null}},
+                "observe": crate::hook_decision_directive::document_status_rows(GuardAction::Allow),
+                "pause": crate::hook_decision_directive::document_status_rows(GuardAction::Block)
+            },
             "events": events,
             "prefixes": {(PASSIVE_PREFIX): row(PASSIVE_PREFIX)},
             "default": row("unknown")

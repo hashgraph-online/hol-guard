@@ -16,7 +16,6 @@ import pytest
 
 from codex_plugin_scanner.guard import native_restricted_pytest
 from codex_plugin_scanner.guard.native_restricted_pytest import restricted_native
-from codex_plugin_scanner.guard.runtime.restricted_package_test import KIND_NAMES
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
 
 # What an installed Guard answers Claude Code for an action it lets through under
@@ -27,6 +26,7 @@ CLAUDE_ALLOW: dict[str, object] = {
     "reason_code": "native_policy_warning",
     "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"},
 }
+KIND_NAMES = frozenset({"inline_eval", "node_test", "vitest", "git", "node_tool", "package_test"})
 
 
 def is_inline_eval(command: Sequence[str]) -> bool:

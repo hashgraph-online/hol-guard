@@ -129,22 +129,35 @@ fn bounded_nonempty(value: &str, maximum: usize, code: &str) -> Result<(), Strin
     Ok(())
 }
 
+pub(crate) const HARNESS_ALIASES: &[(&str, &str)] = &[
+    ("claude", "claude-code"),
+    ("cline-cli", "cline"),
+    ("cline-vscode", "cline"),
+    ("kimi-code", "kimi"),
+    ("kimi-cli", "kimi"),
+    ("grok-build", "grok"),
+    ("grok-build-cli", "grok"),
+    ("xai-grok", "grok"),
+    ("pi-agent", "pi"),
+    ("pi-coding-agent", "pi"),
+    ("oh-my-pi", "omp"),
+    ("zai", "zcode"),
+    ("z-code", "zcode"),
+    ("zai-zcode", "zcode"),
+    ("devin-cli", "devin"),
+    ("cognition-devin", "devin"),
+    ("muse-code", "muse"),
+    ("qoder-cli", "qoder"),
+    ("qodercli", "qoder"),
+];
+
 fn canonical_harness(value: &str) -> Result<String, String> {
     bounded_nonempty(value, MAX_HARNESS_BYTES, "native_hook_harness_invalid")?;
     let normalized = value.trim().to_ascii_lowercase().replace('_', "-");
-    let canonical = match normalized.as_str() {
-        "claude" => "claude-code",
-        "cline-cli" | "cline-vscode" => "cline",
-        "kimi-code" | "kimi-cli" => "kimi",
-        "grok-build" | "grok-build-cli" | "xai-grok" => "grok",
-        "pi-agent" | "pi-coding-agent" => "pi",
-        "oh-my-pi" => "omp",
-        "zai" | "z-code" | "zai-zcode" => "zcode",
-        "devin-cli" | "cognition-devin" => "devin",
-        "muse-code" => "muse",
-        "qoder-cli" | "qodercli" => "qoder",
-        _ => normalized.as_str(),
-    };
+    let canonical = HARNESS_ALIASES
+        .iter()
+        .find_map(|&(alias, name)| (alias == normalized).then_some(name))
+        .unwrap_or(&normalized);
     if !canonical
         .bytes()
         .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')

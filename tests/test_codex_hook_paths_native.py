@@ -52,3 +52,21 @@ def test_a_runtime_that_does_not_name_the_key_is_a_refused_operation(
     with pytest.raises(CodexHookIntegrityError) as raised:
         integrity.hook_secret_file(tmp_path / "guard-home")
     assert raised.value.reason == "codex_hook_manifest_verification_unavailable"
+
+
+@pytest.mark.parametrize("reason", ["invalid", "runtime_unavailable"])
+def test_legacy_refusals_distinguish_key_lookup_from_manifest_verification(reason: str) -> None:
+    key = integrity.hook_key_refusal(reason)
+    manifest = integrity.manifest_refusal(reason)
+    assert key.reason == manifest.reason == "codex_hook_manifest_verification_unavailable"
+    assert "hook key" in key.message
+    assert "could not verify" in manifest.message
+
+
+def test_legacy_manifest_reason_cannot_change_the_key_diagnostic() -> None:
+    reason = "codex_hook_manifest_mac_invalid"
+    assert "authentication failed" in integrity.manifest_refusal(reason).message
+    assert "key is not usable" in integrity.hook_key_refusal(reason).message
+    unknown = integrity.manifest_refusal("future_failure")
+    assert unknown.reason == "future_failure"
+    assert "future_failure" not in unknown.message

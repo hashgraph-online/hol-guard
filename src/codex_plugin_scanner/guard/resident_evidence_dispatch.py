@@ -51,21 +51,31 @@ def dispatch_hook_evidence(method: str, fields: Mapping[str, object], submit: Ca
         _submit_quietly(submit, fields)
 
 
+def writer_methods() -> Mapping[str, str]:
+    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+
+    return EVIDENCE_DELIVERY["writer"]["dispatch"]
+
+
+def dispatch_writer(writer: object, phase: str, fields: Mapping[str, object]) -> bool:
+    method = writer_methods()[phase]
+    submit = getattr(writer, method, None)
+    if not callable(submit):
+        return False
+    dispatch_hook_evidence(method, fields, submit)
+    return True
+
+
 def submit_dispatched_evidence(guard_home: Path, args: Mapping[str, object]) -> None:
     """Deliver an unchanged fallback submission for the native daemon."""
     method, fields = args.get("method"), args.get("fields")
     if not isinstance(method, str) or not isinstance(fields, dict):
         return
-    writer = _dispatched_writer(guard_home)
-    if writer is None:
+    name = next((key for key in writer_methods().values() if key == method), None)
+    if name is None:
         return
-    submissions = {
-        "submit_hook_edge_evidence": writer.submit_hook_edge_evidence,
-        "submit_post_tool_edge_evidence": writer.submit_post_tool_edge_evidence,
-        "submit_post_tool_activity": writer.submit_post_tool_activity,
-    }
-    submit = submissions.get(method)
-    if submit is not None:
+    submit = getattr(_dispatched_writer(guard_home), name, None)
+    if callable(submit):
         with background_resident_requests(BACKGROUND_LABEL), background_resident_lane():
             _submit_quietly(submit, fields)
 

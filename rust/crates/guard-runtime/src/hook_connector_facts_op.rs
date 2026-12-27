@@ -11,7 +11,7 @@ use crate::resident_protocol::encode_response;
 
 pub(crate) const HOOK_CONNECTOR_FACTS_FEATURE: &str = "hook-connector-facts-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-connector-facts-request.v1";
-const RESULT_SCHEMA: &str = "guard-hook-connector-facts-result.v1";
+pub(crate) const RESULT_SCHEMA: &str = "guard-hook-connector-facts-result.v1";
 const MAX_LOOKUP_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Deserialize)]

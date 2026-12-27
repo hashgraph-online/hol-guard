@@ -137,6 +137,11 @@ def test_client_sends_the_reason_and_presents_the_contained_grant(
             "contained_grant": GRANT,
             "contained_route": ROUTE | {"reason_code": ""},
         },
+        {
+            "action": client.ALLOW_CONTAINED_WITH_GRANT,
+            "contained_grant": GRANT,
+            "contained_route": ROUTE | {"decision": "allow"},
+        },
         # A route on an answer no grant widened.
         {"action": "review", "contained_route": ROUTE},
         {"action": "review", "contained_grant": GRANT, "contained_route": ROUTE},
@@ -154,7 +159,20 @@ def test_client_widens_only_a_sandbox_bound_action(monkeypatch: pytest.MonkeyPat
     _resident(
         monkeypatch, {"action": client.ALLOW_CONTAINED_WITH_GRANT, "contained_grant": GRANT, "contained_route": ROUTE}
     )
+    assert (
+        runtime_wrapper_support.native_local_cli_hook(
+            _store(tmp_path),  # type: ignore[arg-type]
+            command="lanectl status",
+            cwd=tmp_path,
+            home_dir=tmp_path,
+            current_action="sandbox-required",
+            grant_allowed=False,
+        )
+        is None
+    )
     assert _contained(tmp_path, "warn", None) is None
+    assert _contained(tmp_path, "review", None) is None
+    assert _contained(tmp_path, "review", "independent_risk") is None
 
 
 def _decides(monkeypatch: pytest.MonkeyPatch, *answers: object) -> list[dict[str, object]]:

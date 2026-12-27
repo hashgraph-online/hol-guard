@@ -126,7 +126,7 @@ def _observe(
         )
     except CodexHookIntegrityError as exc:
         if exc.message == exc.reason and exc.reason != "codex_hook_transaction_owner_missing":
-            # The runtime names a manifest refusal by its reason alone.
+            # Earlier residents returned only the manifest refusal reason.
             raise manifest_refusal(exc.reason) from exc
         raise
     except OSError as exc:

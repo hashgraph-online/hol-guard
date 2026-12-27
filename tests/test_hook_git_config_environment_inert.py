@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
+from codex_plugin_scanner.guard.native_payload_facts import collect_hook_execution_environment
 
 # Mirrors the cases in guard-contracts' execution_environment_tests.rs.
 GIT_CONFIG_CASES = [

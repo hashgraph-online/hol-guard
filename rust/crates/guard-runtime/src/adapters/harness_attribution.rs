@@ -135,22 +135,42 @@ pub(crate) fn environment_harness(env: &Env) -> Option<&'static str> {
         .map(|(_, harness)| *harness)
 }
 
-fn cursor_detected(env: &Env) -> bool {
-    present(env, &CURSOR_ENV_MARKERS)
+/// Hook callers report presence only.
+pub(crate) fn hook_markers() -> Vec<&'static str> {
+    CLAUDE_CODE_ENV_MARKERS
+        .into_iter()
+        .chain(CURSOR_ENV_MARKERS)
+        .collect()
+}
+
+const COMPATIBLE_REQUESTS: [&str; 2] = ["claude", "claude-code"];
+
+fn hook_override(requested: &str, env: &Env) -> Option<&'static str> {
+    (COMPATIBLE_REQUESTS.contains(&requested)
+        && present(env, &CURSOR_ENV_MARKERS)
+        && !present(env, &CLAUDE_CODE_ENV_MARKERS))
+    .then_some("cursor")
+}
+
+/// Older readers omit attribution. Resolve their marker facts without
+/// starting another runtime after the input budget may already have expired.
+pub(crate) fn hook_attribution_plan() -> Value {
+    let mut fields = vec![("requested", json!(COMPATIBLE_REQUESTS))];
+    fields.extend(hook_markers().into_iter().map(|key| (key, json!(["1"]))));
+    crate::resident_hook_handoff::project_routes(&fields, &mut json!({}), |facts| {
+        let env = hook_markers()
+            .into_iter()
+            .filter_map(|key| Some((key.to_owned(), facts[key].as_str()?.to_owned())))
+            .collect();
+        hook_override(facts["requested"].as_str().unwrap_or_default(), &env).unwrap_or("")
+    })
 }
 
 /// The harness a hook invocation runs as. Claude Code's own markers win, so a
 /// Claude session started from a Cursor terminal, which inherits Cursor's
 /// variables, stays Claude.
 pub(crate) fn runtime_hook_harness<'a>(requested: &'a str, env: &Env) -> &'a str {
-    if matches!(slug(requested).as_str(), "claude" | "claude-code")
-        && cursor_detected(env)
-        && !present(env, &CLAUDE_CODE_ENV_MARKERS)
-    {
-        "cursor"
-    } else {
-        requested
-    }
+    hook_override(&slug(requested), env).unwrap_or(requested)
 }
 
 fn origin_env(harness: &str) -> Value {

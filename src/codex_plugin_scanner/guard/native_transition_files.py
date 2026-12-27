@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from .native_runtime_values import NativeRuntimeIdentity
     from .runtime_transition import TransitionFile
 
 _TIMEOUT_SECONDS = 60.0
@@ -197,7 +198,9 @@ def publication(op: str, home: Path, *, timeout_seconds: float = _TIMEOUT_SECOND
 
     request: dict[str, object] = {"op": f"publication_{op}", "home": os.path.abspath(home), **fields}
     answer = _ask(request, timeout_seconds=timeout_seconds)
-    if op == "repair_publish" and "value" not in answer:
+    # Only an explicit null acknowledges legacy publication or commit.
+    # An incomplete reply must never send us into legacy journal cleanup.
+    if op in ("repair_publish", "commit_repair") and "value" not in answer:
         from .runtime_transition import TransitionError
 
         raise TransitionError(_INVALID)
@@ -309,42 +312,52 @@ def pin_executable(
     return value
 
 
-def inspect_runtime(
-    *,
-    deadline: float,
-    mode: str,
-    binary_override: str | None,
-    bundled: Path,
-    distribution: Sequence[Path],
-    package_version: str | None,
-    checker: str | None,
-    base_prefix: str | None,
-) -> Mapping[str, object]:
-    """The identity (``path``, ``size``, ``mtime_ns``, ``sha256``) of the runtime a repair compares with.
+def inspect_runtime(*, deadline_monotonic: float) -> NativeRuntimeIdentity:
+    """Send interpreter layout facts to the read-only native runtime inspector."""
+    import os
+    import sys
 
-    The runtime finds, admits, probes and pins the candidate; this process names
-    the install-layout facts only it knows.
-    """
+    from . import group_write_trust, native_runtime
+    from .native_runtime_values import NativeRuntimeIdentity, _is_lower_hex
+    from .runtime_transition import TransitionError
 
+    mode = native_runtime.native_mode()
+    override = os.environ.get(native_runtime._NATIVE_BINARY_ENV)
+    if override:
+        # Only the launching interpreter can expand named user homes.
+        override = os.path.expanduser(override)
     request: dict[str, object] = {
         "op": "publication_inspect_runtime",
-        "deadline": _finite(deadline),
+        "deadline": _finite(deadline_monotonic),
         "now": time.monotonic(),
         "mode": mode,
-        "binary_override": binary_override,
-        "bundled": str(bundled),
-        "distribution": [str(item) for item in distribution],
-        "package_version": package_version,
-        "checker": checker,
-        "base_prefix": base_prefix,
+        "binary_override": override,
+        "bundled": str(native_runtime._bundled_runtime_candidate()),
+        "distribution": [str(item) for item in native_runtime._distribution_candidates()] if mode == "force" else [],
+        "package_version": native_runtime._python_package_version(),
+        "checker": getattr(group_write_trust, "__file__", None),
+        "base_prefix": getattr(sys, "base_prefix", None),
     }
-    value = _ask(request).get("value")
+    remaining = deadline_monotonic - time.monotonic()
+    if remaining <= 0:
+        raise TransitionError("authority_repair_native_inspection_failed")
+    value = _ask(request, timeout_seconds=min(remaining, _TIMEOUT_SECONDS)).get("value")
     identity = value.get("identity") if isinstance(value, Mapping) else None
     if not isinstance(identity, Mapping):
-        from .runtime_transition import TransitionError
-
         raise TransitionError(_INVALID)
-    return identity
+    path, size, mtime_ns, digest = (identity.get(key) for key in ("path", "size", "mtime_ns", "sha256"))
+    if not (
+        isinstance(path, str)
+        and "\0" not in path
+        and Path(path).is_absolute()
+        and type(size) is int
+        and size > 0
+        and type(mtime_ns) is int
+        and isinstance(digest, str)
+        and _is_lower_hex(digest, 64)
+    ):
+        raise TransitionError(_INVALID)
+    return NativeRuntimeIdentity(Path(path), size, mtime_ns, digest)
 
 
 def artifact_generation(kind: str, subject: str, *, bound: bool, restored: Sequence[int] | None = None) -> str:

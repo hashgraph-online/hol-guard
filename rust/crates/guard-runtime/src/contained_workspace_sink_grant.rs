@@ -21,8 +21,7 @@ use super::*;
 use crate::contained_workspace_grant_plan::ExpectedGrant;
 use crate::local_cli_hook_contained::{grant_capabilities, ALLOW_CONTAINED_WITH_GRANT};
 
-pub(super) const GRANT_CHANGED: &str = "The local CLI grant changed before launch.";
-const GRANT_BLOCKED: &str = "This device blocked the local CLI this command launches.";
+use crate::local_cli_hook_contained::{GRANT_BLOCKED, GRANT_CHANGED};
 const STORE_BUSY_MILLISECONDS: u64 = 2_000;
 
 /// The store question the hook asked, asked again for a sandbox requirement.

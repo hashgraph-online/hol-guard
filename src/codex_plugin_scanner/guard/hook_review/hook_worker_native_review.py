@@ -8,9 +8,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..native_hook_direct_route import worker_evidence
-from ..native_hook_render import native_recording_only_for_binding
-from ..native_hook_review_binding import admit_accepted_call, native_review_settle_claimed_payload
+from ..native_hook_render import native_posture_granted
+from ..native_hook_review_binding import admit_accepted_call, native_review_settle_claimed_payload, relay_launch
 from ..native_policy_fence_window import (
     POLICY_SOURCE_FENCE_ERROR,
     POLICY_UPDATE_PENDING_REASON,
@@ -23,11 +22,11 @@ from ..native_policy_fence_window import (
 )
 from ..native_policy_snapshot_constants import NativePolicySnapshotError
 from ..native_resident_client import (
-    native_resident_client_failure_code,
     native_resident_client_failure_hold_key,
     record_native_resident_client_failure_code,
     record_native_resident_client_failure_hold_key,
 )
+from ..resident_evidence_edge import PostToolEvidenceAttempt, evidence_plan
 from .hook_fail_closed import OFFLINE_AVAILABILITY, PAUSE_DELIVERY
 from .hook_worker_native_evidence import (
     ReviewDelivery,
@@ -45,7 +44,6 @@ if TYPE_CHECKING:
 _HANDOFF = PAUSE_DELIVERY["handoff"]
 _REVIEW = {tuple(flags): action for flags, action in _HANDOFF["review"]}
 _REFRESH = OFFLINE_AVAILABILITY["review_refresh"]
-ADMISSION_EVENTS = frozenset(_REFRESH["admission_events"])
 SNAPSHOT_NOT_CURRENT_ERROR: str = _REFRESH["post_tool_error"]
 NATIVE_REVIEW_REFRESH_ERRORS = frozenset(_REFRESH["modes"])
 CONTROL_BINDING_REFRESH_ERRORS = NATIVE_REVIEW_REFRESH_ERRORS - {SNAPSHOT_NOT_CURRENT_ERROR}
@@ -80,16 +78,22 @@ def _accepts_refreshed_binding(snapshot: Mapping[str, object] | None, mode: str)
     return snapshot is not None and row is not None and row[int(snapshot.get("mode") == "enforce")] is True
 
 
-def refreshable_binding(event: str, failure: str, snapshot: Mapping[str, object]) -> bool:
-    mode = _REFRESH["modes"].get(failure)
-    if event not in ADMISSION_EVENTS or not isinstance(mode, str):
-        return False
-    return _accepts_refreshed_binding(snapshot, mode)
+def worker_rejection(
+    event: str, failure: str | None, snapshot: Mapping[str, object] | None, *, direct: bool, retried: bool
+) -> str | None:
+    """Decode the resident's rejection for an absent, recording or enforcing binding."""
+    row = _REFRESH["rejections"].get(event, {}).get(failure)
+    if row is None:
+        return None
+    route = row[0 if snapshot is None else 1 + int(snapshot.get("mode") == "enforce")]
+    if route == "post" and not _REFRESH["post_retry"][int(direct)][int(retried)]:
+        return None
+    return route
 
 
 def superseded_post_tool_snapshot(
     worker: _HookWorkerNativeHost,
-    policy_snapshot: Mapping[str, object] | None,
+    policy_snapshot: Mapping[str, object],
     event_name: str,
     *,
     guard_home: Path,
@@ -104,14 +108,7 @@ def superseded_post_tool_snapshot(
     deadline; any other failure, including a refresh that cannot complete,
     keeps the existing unavailable answer.
     """
-    if (
-        worker_evidence(event_name)["edge"] != "post"
-        or policy_snapshot is None
-        or deadline is None
-        or time.monotonic() >= deadline
-        or native_resident_client_failure_code() != SNAPSHOT_NOT_CURRENT_ERROR
-        or getattr(worker, "_publish_native_policy", False) is not True
-    ):
+    if deadline is None or time.monotonic() >= deadline or getattr(worker, "_publish_native_policy", False) is not True:
         return None
     publisher = getattr(worker, "policy_snapshot_publisher", None)
     request_refresh = getattr(publisher, "request_control_binding_refresh", None)
@@ -170,10 +167,15 @@ def review_native_edge(
     claimed_approval_request_id: str | None = None,
     policy_snapshot: Mapping[str, object] | None = None,
     workspace_policy_observed: bool = False,
+    post_tool_evidence: PostToolEvidenceAttempt | None = None,
 ) -> dict[str, object]:
     """Retry one rejected admission after fresh ACK, within the original deadline."""
     from .hook_worker_native import _record_unavailable_native
 
+    if evidence_plan(event_name)["edge"] == "post":
+        post_tool_evidence = post_tool_evidence or PostToolEvidenceAttempt()
+    else:
+        post_tool_evidence = None
     snapshot = policy_snapshot
     refreshed_once = False
     fence_wait = PolicySourceFenceWait(deadline, guard_home=guard_home)
@@ -201,6 +203,7 @@ def review_native_edge(
                     claimed_approval_request_id=claimed_approval_request_id,
                     policy_snapshot=snapshot,
                     snapshot_holder=snapshot_holder,
+                    post_tool_evidence=post_tool_evidence,
                     workspace_policy_observed=observe_current_binding,
                 )
             except PolicySourceFenceBusyError:
@@ -319,6 +322,7 @@ def _review_native_edge_once(
     policy_snapshot: Mapping[str, object] | None = None,
     snapshot_holder: list[Mapping[str, object] | None] | None = None,
     workspace_policy_observed: bool = False,
+    post_tool_evidence: PostToolEvidenceAttempt | None = None,
 ) -> dict[str, object]:
     from .hook_worker_native import _record_unavailable_native
 
@@ -339,12 +343,12 @@ def _review_native_edge_once(
     # posture. A local Watch edit cannot weaken an enforcing snapshot
     # before its replacement is accepted. A missing binding takes the
     # unavailable route and cannot establish recording-only authority.
-    recording_only = native_recording_only_for_binding(
-        policy_snapshot, harness, guard_home=guard_home, deadline=deadline
+    recording_only = native_posture_granted(
+        "recording", policy_snapshot, harness, guard_home=guard_home, deadline=deadline
     )
     fenced: bool | None = None
-    unleased_binding: tuple[object, ...] | None = None
-    delivery = ReviewDelivery()
+    unleased_binding: str | None = None
+    delivery = ReviewDelivery(attempt=post_tool_evidence)
     try:
         with native_review_fence(
             policy_snapshot=policy_snapshot,
@@ -374,10 +378,10 @@ def _review_native_edge_once(
                 deadline=deadline,
                 policy_snapshot=policy_snapshot,
                 recording_only=recording_only,
-                claim_saved_approval=handoff == "settle_in_review",
+                claim_saved_approval=handoff["claim_in_review"],
                 claimed_saved_allow_hash=claimed_saved_allow_hash,
                 claimed_approval_request_id=claimed_approval_request_id,
-                defer_accepted_recording=claimed_saved_allow_hash is not None,
+                defer_accepted_recording=handoff["defer_recording"],
                 delivery=delivery,
             )
             # A deadline that passed while this decision was being reached
@@ -405,14 +409,15 @@ def _review_native_edge_once(
                     guard_home=guard_home,
                     structured_outage=StructuredOutage(workspace, deadline),
                 )
-        if claimed_saved_allow_hash is not None:
+        if handoff["defer_recording"]:
             from .hook_worker_native import _record_native_pre_activity
 
-            writers = worker_evidence(event_name)["claimed"][int(delivery.post_tool_evidence_uncertain)]
+            uncertain = delivery.attempt is not None and delivery.attempt.uncertain
+            writers = evidence_plan(event_name)["claimed"][int(uncertain)]
             steps = writers[int(final_pre_tool_handoff_supported(worker))]
             if "receipt" in steps:
                 submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
-            if handoff == "settle_after_check":
+            if handoff["spend_after_check"] and claimed_saved_allow_hash is not None:
                 spent = native_review_settle_claimed_payload(
                     worker.store,
                     harness=harness,
@@ -465,10 +470,7 @@ def _review_native_edge_once(
                 claim_saved_approval=claim_saved_approval,
                 payload=payload,
                 response=response,
-                relay_launch={
-                    "workspace": None if workspace is None else str(workspace),
-                    "home_dir": str(home_dir),
-                },
+                relay_launch=relay_launch(workspace, home_dir, claim=claim_saved_approval),
             )
         return response
     except TimeoutError:

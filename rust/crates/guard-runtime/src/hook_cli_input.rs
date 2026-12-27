@@ -31,8 +31,75 @@ const STDIN_ATTRIBUTION: &str = "HOL_GUARD_HOOK_STDIN_ATTRIBUTION";
 const MAX_STDIN_ATTRIBUTION_BYTES: usize = 2_048;
 const MAX_STDIN_ENVIRONMENT_BYTES: usize = 12_000;
 const MAX_PAYLOAD_BYTES: usize = 6 * 1024 * 1024;
-const MAX_REQUEST_BYTES: usize = 2 * MAX_PAYLOAD_BYTES + 512 * 1024;
+const MAX_REQUEST_BYTES: usize =
+    2 * MAX_PAYLOAD_BYTES + crate::hook_payload_facts_op::MAX_ADMISSION_BYTES;
 const MAX_STDIN_WAIT_MILLIS: u64 = 10_000;
+
+/// Only lookup values may leave the caller. Git configuration values are
+/// presence markers. Everything else is bound by the local commitment.
+fn environment_transport() -> Value {
+    use crate::hook_env_stamp::{HARNESS_BOOKKEEPING_ENV, HOOK_HANDED_OFF_ENV, PAGER_NAMES};
+    use guard_contracts::{LIBRARY_SEARCH_PATH_NAMES, MAX_INERT_GIT_CONFIG_ENVIRONMENT_ENTRIES};
+    let slots = 0..MAX_INERT_GIT_CONFIG_ENVIRONMENT_ENTRIES;
+    let mut lookup = vec![
+        "PATH",
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_CONFIG_COUNT",
+        "NODE_OPTIONS",
+        "CARGO_HOME",
+    ];
+    lookup.extend(PAGER_NAMES);
+    lookup.extend_from_slice(LIBRARY_SEARCH_PATH_NAMES);
+    let mut values = lookup.into_iter().map(String::from).collect::<Vec<_>>();
+    values.extend(slots.clone().map(|i| format!("GIT_CONFIG_KEY_{i}")));
+    json!({
+        "key": HOOK_EXECUTION_ENVIRONMENT_KEY,
+        "values": values,
+        "presence": slots.map(|i| format!("GIT_CONFIG_VALUE_{i}")).collect::<Vec<_>>(),
+        "libraries": LIBRARY_SEARCH_PATH_NAMES,
+        "retain_empty": PAGER_NAMES,
+        "omit": HARNESS_BOOKKEEPING_ENV.into_iter().chain([HOOK_HANDED_OFF_ENV]).collect::<Vec<_>>(),
+        "lookup_ms": 250,
+        "fallback": {
+            "git_pager_disabled": false, "pager_disabled": false,
+            "git_config_no_system": false, "library_search_paths": {}
+        },
+        "bindings": [["path", "PATH", "", true], ["home", "HOME", null, true], ["xdg_config_home", "XDG_CONFIG_HOME", null, false]]
+    })
+}
+
+/// Select the reader before consuming a frame. Only a capture-only peer
+/// needs a bundled upgrade, and neither reader can retry after reading.
+pub(crate) fn transport() -> Value {
+    use crate::hook_payload_facts_op as facts;
+    json!({
+        "environment": environment_transport(),
+        "command": COMMAND,
+        "feature": FEATURE,
+        "event_file": EVENT_FILE_FEATURE,
+        "stdin": STDIN_ADMISSION_COMMAND,
+        "readers": [
+            {"requires": STDIN_ADMISSION_FEATURE, "action": "read"},
+            {"requires": STDIN_FEATURE, "action": "upgrade"}
+        ],
+        "max_payload": MAX_PAYLOAD_BYTES,
+        "max_request": MAX_REQUEST_BYTES,
+        "stdin_environment": STDIN_ENVIRONMENT,
+        "max_environment": MAX_STDIN_ENVIRONMENT_BYTES,
+        "admission": facts::CLI_ADMISSION_COMMAND,
+        "admission_feature": facts::CLI_ADMISSION_FEATURE,
+        "environment_feature": facts::CLI_ENVIRONMENT_FEATURE,
+        "environment_request": facts::MAX_ADMISSION_BYTES,
+        "attribution": {
+            "feature": ATTRIBUTION_FEATURE,
+            "stdin": STDIN_ATTRIBUTION,
+            "markers": crate::harness_attribution::hook_markers(),
+            "fallback": crate::harness_attribution::hook_attribution_plan()
+        }
+    })
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

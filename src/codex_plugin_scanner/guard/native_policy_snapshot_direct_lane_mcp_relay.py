@@ -22,6 +22,7 @@ import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, cast
 
+from .native_policy_publisher_transitions import view_transition
 from .native_policy_snapshot_codec import _validate_json_limits_v3
 from .native_policy_snapshot_constants import NativePolicySnapshotError
 from .runtime.extension_control_contract import ControlTargetKind, ExtensionControlLayer
@@ -146,6 +147,5 @@ class NativePolicySnapshotMcpRelayMixin:
         bound = self._direct_lane_mcp_relay
         if bound is None or publisher._direct_lane_ack_target is None:
             return
-        if self._current_mcp_relay_view() == bound:
-            return
-        publisher._rebind_direct_lane()
+        if view_transition(bound, publisher._direct_lane_ack_target, self._current_mcp_relay_view()) == "rebind":
+            publisher._rebind_direct_lane()

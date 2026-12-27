@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -31,8 +32,8 @@ def test_native_observer_counts_without_replaying_a_lost_reply_and_requires_shut
     totals = {"pages": 2, "records": 5, "failures": 1}
     observed = _batch(record_count=0, pages=0, consumer={"quiesced": False, "totals": totals})
     complete = _batch(record_count=0, pages=0, consumer={"quiesced": True, "totals": totals})
+    cursor = {"epoch": "e1", "totals": totals}
     if projected:
-        cursor = {"epoch": "e1", "totals": totals}
         zero = {"pages": 0, "records": 0, "failures": 0}
         first = _batch(record_count=0, pages=0, observation={"delta": totals, "cursor": cursor, "quiesced": None})
         idle = _batch(record_count=0, pages=0, observation={"delta": zero, "cursor": cursor, "quiesced": None})
@@ -122,16 +123,40 @@ def test_legacy_batch_reconciles_unobserved_native_totals(tmp_path: Path, monkey
 def test_unconfirmed_delta_cannot_advance_or_prove_shutdown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard.mdm import runtime_request
 
-    drain = ResidentEvidenceDrain(_host(tmp_path))
     before = {"pages": 1, "records": 2, "failures": 0}
     later = {"pages": 2, "records": 5, "failures": 0}
+    host = _host(tmp_path)
+    executable = tmp_path / "runtime"
+    host.policy_snapshot_publisher = SimpleNamespace(
+        _last_runtime_status=SimpleNamespace(
+            identity=SimpleNamespace(path=executable),
+            capabilities=SimpleNamespace(features=[resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE]),
+        ),
+        direct_evidence_consumer=lambda: (17, "a" * 32),
+    )
+    page = _batch(record_count=0, pages=0, consumer={"totals": later, "quiesced": True})
+    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, lambda **_: page))
     assert drain._observe_native_totals("e1", before, 12.0)
     for reply in (None, {"delta": later, "cursor": {"epoch": "stale", "totals": later}}):
         monkeypatch.setattr(runtime_request, "runtime_answer", lambda *args, result=reply, **kwargs: result)
-        drain._observe_consumer({"epoch": "e1", "consumer": {"totals": later, "quiesced": True}}, 12.0, shutdown=True)
-        assert drain._consumer_totals == ("e1", 1, 2, 0)
+        drain.drain_once(deadline_monotonic=time.monotonic() + 1)
+        assert drain._consumer_totals == {"epoch": "e1", "totals": before}
         assert not drain._consumer_quiesced
         assert (drain.pages, drain.records) == (1, 2)
+
+
+@pytest.mark.parametrize("bad", [False, -1, 2**64, 2.0])
+def test_invalid_native_counter_cannot_certify_shutdown(tmp_path: Path, bad: object) -> None:
+    drain = ResidentEvidenceDrain(_host(tmp_path))
+    totals = {"pages": 1, "records": 2, "failures": 0}
+    cursor = {"epoch": "e1", "totals": totals}
+    invalid = {**totals, "records": bad}
+    assert not drain._apply_observation({"delta": invalid, "cursor": cursor, "quiesced": True})
+    assert not drain._apply_observation({"delta": totals, "cursor": {**cursor, "totals": invalid}, "quiesced": True})
+    assert not drain._observe_native_totals("e1", invalid, 12.0)
+    assert drain._consumer_totals is None
+    assert not drain._consumer_quiesced
+    assert (drain.pages, drain.records, drain.failures) == (0, 0, 0)
 
 
 @pytest.mark.parametrize(
@@ -140,6 +165,9 @@ def test_unconfirmed_delta_cannot_advance_or_prove_shutdown(tmp_path: Path, monk
         (None, False),
         (_batch(record_count=0, pages=0), False),
         (_batch(record_count=0, pages=0, legacy_quiesced=True), True),
+        (_batch(record_count=0, pages=0, legacy_quiesced=True, failed=True), False),
+        (_batch(record_count=0, pages=0, legacy_quiesced=True, store_fatal={"id": "fatal"}), False),
+        (_batch(record_count=0, pages=0, legacy_quiesced=True, native_totals=None), False),
         (
             _batch(
                 record_count=0,
@@ -179,6 +207,30 @@ def test_uncertain_consumer_shutdown_requires_reconciliation(
 
     drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
     assert drain.stop(timeout_seconds=0.025) is quiet
+
+
+def test_legacy_shutdown_cannot_drop_a_nonzero_cursor_in_the_same_epoch(tmp_path: Path) -> None:
+    host = _host(tmp_path)
+    executable = tmp_path / "runtime"
+    host.policy_snapshot_publisher = SimpleNamespace(
+        _last_runtime_status=SimpleNamespace(
+            identity=SimpleNamespace(path=executable),
+            capabilities=SimpleNamespace(features=[resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE]),
+        ),
+        direct_evidence_consumer_attempt=lambda: ("a" * 32, 17),
+    )
+    replies = iter(
+        [
+            _batch(record_count=0, pages=0, legacy_quiesced=True),
+            _batch(record_count=0, pages=0, legacy_quiesced=True, epoch="e2"),
+        ]
+    )
+    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, lambda **_: next(replies)))
+    assert drain._observe_native_totals("e1", {"pages": 1, "records": 2, "failures": 0}, 12.0)
+    drain.drain_once(deadline_monotonic=time.monotonic() + 1)
+    assert drain._consumer_quiesced is False
+    assert drain.stop()
+    assert (drain.pages, drain.records) == (1, 2)
 
 
 @pytest.mark.parametrize(("candidate_wait", "generation"), [(False, 17), (True, None), (True, 17)])

@@ -11,6 +11,7 @@ import pytest
 
 from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
 from codex_plugin_scanner.guard import codex_hook_repair_request as requests
+from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.runtime_transition import TransitionError
 from tests.codex_hook_integrity_fixtures import load_hook_secret
 from tests.codex_hook_paths_support import canonical_manifest_bytes
@@ -103,6 +104,21 @@ def test_native_artifact_read_uses_the_verified_helper_for_an_earlier_runtime(mo
         native_runtime, "native_bundled_helper_status", lambda **_: status("bundled-runtime", (base, feature))
     )
     assert read() == {"verified": True}
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_review_key_refusal_preserves_the_native_diagnostic(legacy):
+    reason = "codex_hook_manifest_secret_missing"
+    reply = {"key_error": reason}
+    if not legacy:
+        reply["artifact_error"] = {"integrity": reason, "message": "Native key diagnostic"}
+    with pytest.raises(CodexHookIntegrityError) as refused:
+        requests._native_artifact_call(lambda _deadline: reply, time.monotonic() + 5)
+    assert refused.value.reason == reason
+    if legacy:
+        assert "authentication key is missing" in refused.value.message
+    else:
+        assert refused.value.message == "Native key diagnostic"
 
 
 def test_native_create_does_not_fall_back_after_an_unanswered_write(monkeypatch):

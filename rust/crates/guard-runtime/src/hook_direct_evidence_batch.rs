@@ -7,6 +7,25 @@ use serde_json::{json, Value};
 use super::{encode, Batch, DirectEvidenceQueue};
 
 const PAGES_PER_WAKE: usize = 8;
+const BATCH_SCHEMA: &str = "guard-hook-direct-evidence-batch.v1";
+
+/// Extra page signals remain extensible, but counters must round-trip
+/// through native Totals even during a mixed-version shutdown.
+pub(super) fn wire_contract() -> Value {
+    let totals = json!({"pages": "u64", "records": "u64", "failures": "u64"});
+    let cursor = json!({"epoch": "nonempty", "totals": totals});
+    json!({
+        "page": {
+            "schema": [BATCH_SCHEMA], "epoch": "nonempty", "pages": "u64",
+            "record_count": "u64", "more": "boolean", "failed": "boolean"
+        },
+        "totals": totals,
+        "cursor": cursor,
+        "observation": {"delta": totals},
+        "optional": {"quiesced": "boolean", "cursor": cursor},
+        "nullable": ["cursor", "quiesced"]
+    })
+}
 const BATCH_EXPIRED: &str = "direct_hook_evidence_batch_deadline";
 
 pub(super) struct CommittedPage {
@@ -48,7 +67,7 @@ impl CommittedBatch {
     ) -> Result<Vec<u8>, String> {
         let failed = self.failure.is_some();
         let mut page = json!({
-            "schema": "guard-hook-direct-evidence-batch.v1",
+            "schema": BATCH_SCHEMA,
             "epoch": queue.epoch,
             "pages": self.pages,
             "record_count": self.record_count,

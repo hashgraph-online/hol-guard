@@ -26,6 +26,33 @@ use guard_contracts::{
 use serde::Serialize;
 use serde_json::{json, Value};
 
+/// The sender must fit the wire cap before the resident can inspect a query.
+/// Drop optional environment facts before substituting output blobs. Never
+/// retry a reduced payload with a different connector environment.
+pub(crate) fn transport() -> Value {
+    use guard_command::hook_adapter_envelope::{OUTPUT_BLOBS, REDACTION};
+    let substitutions: serde_json::Map<String, Value> = OUTPUT_BLOBS
+        .iter()
+        .map(|key| ((*key).into(), json!(REDACTION)))
+        .collect();
+    let ordinary = json!([false, false]);
+    let compact = json!([true, false]);
+    let attempts = json!([ordinary, compact]);
+    json!({
+        "result": HOOK_ADAPTER_RESULT_SCHEMA,
+        "feature": guard_contracts::HOOK_ADAPTER_FEATURE,
+        "envelope_fields": guard_command::hook_adapter_envelope::envelope_fields(),
+        "wire": guard_command::hook_adapter_value::wire_contract(),
+        "limit": 4 * 1024 * 1024,
+        "overhead": 256,
+        "adapter": {"frame": {"schema": HOOK_ADAPTER_REQUEST_SCHEMA, "request_id": ""}, "reserve": 0, "attempts": attempts},
+        "review": {"frame": {}, "reserve": 64 * 1024, "attempts": attempts},
+        "connector": {"frame": {}, "reserve": 64 * 1024, "attempts": [[false, true], ordinary, compact]},
+        "substitutions": substitutions,
+        "review_event": "PreToolUse",
+    })
+}
+
 /// A typed failure: `code` plus an optional detail the Python side maps back
 /// to the exception the old in-process path raised.
 pub(crate) struct Failure {

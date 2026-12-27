@@ -13,12 +13,58 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const SCHEMA: &str = "guard-contained-test-request.v1";
 const DIRECTORY_PREFIX: &str = "hol-guard-contained-test-";
 const FILE_NAME: &str = "request.json";
 const MAX_BYTES: usize = 1_048_576;
 const REFUSED: &str = "contained_run_authorization_failed";
+const REFUSAL: &str = "Guard could not authorize this contained run.";
+
+/// The native sink and callback transport share a single retry schedule.
+/// A slow ask has already waited for readiness. Never retry a policy verdict.
+pub(crate) const RETRIES: [Duration; 2] = [Duration::from_millis(750); 2];
+pub(crate) const RETRY_WITHIN: Duration = Duration::from_secs(5);
+pub(crate) const UNAVAILABLE: [&str; 4] = [
+    "native_hook_render_unavailable",
+    "native_hook_worker_exception",
+    "native_hook_worker_unavailable",
+    "native_pre_tool_unavailable",
+];
+
+pub(crate) const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
+
+pub(crate) fn authority_plan() -> Value {
+    let unavailable: Map<String, Value> = UNAVAILABLE.into_iter().map(|code| {
+        let message = format!("Guard's native policy runtime did not answer ({code}), so this command was not run. \
+            Try it again; if it keeps failing, run `hol-guard repair`.");
+        (code.to_owned(), Value::String(message))
+    }).collect();
+    json!({
+        "capability_contexts": guard_command::contained_expectation::capability_contexts(),
+        "receipt_only": RECEIPT_ONLY_FIELD,
+        "sink_timeout_ms": 8000,
+        "retries_ms": RETRIES.map(|delay| delay.as_millis()),
+        "answer_ms": 2500,
+        "within_ms": RETRY_WITHIN.as_millis() + (2500 - 750),
+        "unavailable": unavailable,
+        "failure": REFUSED,
+        "refusal": REFUSAL,
+        "verification": "Guard could not verify the contained execution receipt. Retry the command or run `hol-guard repair`.",
+        "check": ["decision","policy_action","reason_code","required_execution_profile","observe_mode"],
+        "binding": "command_binding_digest",
+        "resume": "approval_resume",
+        "outcome": ["accept","reject","retry_wrapped"],
+        "route": ["workspace","contained","plain","other"],
+        "evidence": {
+            "chain": ["reject","sandbox","boxed","worktree","publish"],
+            "recheck": ["reject","changed","same"],
+            "host": ["reject","allow"],
+            "windows_reader": ["reject","allow"],
+        },
+    })
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,7 +84,7 @@ pub(crate) fn evaluate(input: &Value) -> Value {
         Some(payload) => json!({ "value": payload }),
         None => json!({
             "reason_code": REFUSED,
-            "message": "Guard could not authorize this contained run.",
+            "message": REFUSAL,
         }),
     }
 }

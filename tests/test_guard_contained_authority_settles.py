@@ -56,6 +56,26 @@ def test_an_unreachable_runtime_is_not_mistaken_for_a_verdict() -> None:
     assert not authority_unavailable("native_hook_worker_exception")
 
 
+def test_malformed_reason_does_not_retry_a_block() -> None:
+    blocked = {**UNAVAILABLE, "reason_code": ["native_hook_worker_exception"]}
+    assert settled_authority(lambda _: blocked, {}, pause=lambda _: pytest.fail("unexpected retry")) is blocked
+
+
+def test_receipt_check_only_discloses_resume_presence(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import native_restricted_pytest
+    from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt
+
+    def ask(operation, payload, expected):
+        assert operation == "contained_expectation"
+        assert expected is dict
+        assert payload["check"]["receipt"] == {**ALLOW, "approval_resume": {}}
+        return {"outcome": "reject"}
+
+    monkeypatch.setattr(native_restricted_pytest, "restricted_native", ask)
+    answer = {**ALLOW, "approval_resume": {"id": "private"}, "reason": "private", "command_binding_digest": "x"}
+    assert check_receipt("pytest", None, ["pytest"], answer) == "reject"
+
+
 def test_a_missing_resident_reply_is_asked_again() -> None:
     """The contained authorizer reports a missing resident edge as this reason."""
     miss = {**UNAVAILABLE, "reason_code": "native_pre_tool_unavailable"}

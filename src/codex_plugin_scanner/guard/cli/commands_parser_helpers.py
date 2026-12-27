@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import urllib.parse
+from pathlib import Path
 
 from ..aibom_models import AibomCliOptions
 
@@ -19,6 +21,42 @@ def _add_guard_common_args(
     parser.add_argument("--home", default=default)
     parser.add_argument("--guard-home", default=default)
     parser.add_argument("--workspace", default=default)
+
+
+def _add_projected_command(
+    groups: argparse._SubParsersAction[argparse.ArgumentParser], schema: str
+) -> None:
+    """Register a native command without loading its runtime or starting a process."""
+    path = Path(__file__).parent.parent / "contracts" / f"{schema}.json"
+    try:
+        contract = json.loads(path.read_text(encoding="utf-8"))
+        if contract["schema"] != schema:
+            return
+        spec = contract["cli"]["parser"]
+        keys = ("name", "help", "dest", "command", "description", "output")
+        if not all(isinstance(spec[key], str) and spec[key] for key in keys):
+            return
+        flags = spec["flags"]
+        if not isinstance(flags, list) or not all(
+            isinstance(row, list) and len(row) == 2 and all(isinstance(item, str) for item in row) for row in flags
+        ):
+            return
+        options = [row[0] for row in flags] + [spec["output"]]
+        reserved = {"--home", "--guard-home", "--workspace", "--help"}
+        if len(set(options)) != len(options) or any(
+            not option.startswith("--") or option in reserved for option in options
+        ):
+            return
+    except (OSError, ValueError, KeyError, TypeError):
+        # A damaged package must still be able to parse repair commands.
+        return
+    group = groups.add_parser(spec["name"], help=spec["help"])
+    commands = group.add_subparsers(dest=spec["dest"], required=True)
+    parser = commands.add_parser(spec["command"], help=spec["description"])
+    for option, description in flags:
+        parser.add_argument(option, action="store_true", help=description)
+    _add_guard_common_args(parser)
+    parser.add_argument(spec["output"], action="store_true")
 
 
 def _add_daemon_recover_parser(

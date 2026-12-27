@@ -20,7 +20,9 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
     }
     if let [command, flag, timeout_millis] = args {
         #[cfg(windows)]
-        if command == crate::windows_hook_readiness_lease::COMMAND && flag == "--guard-home" {
+        if command == crate::windows_hook_readiness_lease::COMMAND
+            && flag == crate::windows_hook_readiness_lease::HOME_FLAG
+        {
             return Some(crate::windows_hook_readiness_lease::run(
                 std::path::Path::new(timeout_millis),
                 io::stdin().lock(),

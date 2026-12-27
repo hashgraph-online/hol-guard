@@ -196,6 +196,40 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
     Ok(Value::Object(document))
 }
 
+const PROJECTION: &str = "structured_outage";
+const DELIVERY: &str = "structured_outage_response";
+
+/// Only the fixed withholding overlay can extend a settled reply.
+/// A partial legacy reply may still require a read-only destination probe.
+fn structured_contract() -> Value {
+    use crate::resident_hook_handoff::project_routes;
+    let route = project_routes(
+        &[
+            ("$probe", json!([true])),
+            ("$original", json!([true])),
+            ("$current", json!([true])),
+            ("$complete", json!([true])),
+            ("$bound", json!([true])),
+        ],
+        &mut json!({}),
+        |facts| {
+            if facts["$probe"] != true {
+                "base"
+            } else if facts["$original"] != true
+                || facts["$current"] != true
+                || facts["$complete"] != true
+            {
+                "overlay"
+            } else if facts["$bound"] == true {
+                "deliver"
+            } else {
+                "offline"
+            }
+        },
+    );
+    json!({"projection": PROJECTION, "delivery": DELIVERY, "route": route})
+}
+
 pub(super) fn attach_structured_outage(
     document: &mut Map<String, Value>,
     outage: Map<String, Value>,
@@ -205,12 +239,14 @@ pub(super) fn attach_structured_outage(
         .and_then(Value::as_object)
         .ok_or(INVALID)?
         .clone();
+    if !outage.is_empty()
+        && outage != crate::hook_direct::pi::outage_overlay("pi", "PostToolUse", None)
+    {
+        return Err(INVALID);
+    }
     delivery.extend(outage.clone());
-    document.insert(
-        "structured_outage_response".to_owned(),
-        Value::Object(delivery),
-    );
-    document.insert("structured_outage".to_owned(), Value::Object(outage));
+    document.insert(DELIVERY.to_owned(), Value::Object(delivery));
+    document.insert(PROJECTION.to_owned(), Value::Object(outage));
     Ok(())
 }
 

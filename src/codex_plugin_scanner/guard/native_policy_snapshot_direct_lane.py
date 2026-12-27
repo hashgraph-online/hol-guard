@@ -24,9 +24,9 @@ import time
 from collections.abc import Callable, Collection, Iterable, Mapping
 from pathlib import Path
 
-from .native_command_control_authority import AUTHORITY_FILE_NAME
+from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+from .native_policy_publisher_transitions import LANE_REVISION
 from .native_policy_snapshot_constants import NATIVE_RUNTIME_STATE_DIRECTORY
-from .native_policy_snapshot_direct_lane_hook_state import _path_valid
 from .native_policy_snapshot_direct_lane_hook_state import with_direct_hook_state as with_direct_hook_state
 from .native_policy_snapshot_direct_lane_owner import (
     AckTarget,
@@ -37,7 +37,6 @@ from .native_policy_snapshot_direct_lane_owner import (
     write_posix_ack_natively,
 )
 from .native_policy_snapshot_direct_lane_windows import WindowsAckPublication, WindowsAckReclaim, prune_windows_ack
-from .resident_evidence_drain import EVIDENCE_SCHEDULED_RECOVERY_FEATURE, EVIDENCE_SHUTDOWN_RECOVERY_FEATURE
 
 DIRECT_LANE_ACK_DIRECTORY = "direct-lane"
 DIRECT_LANE_ACK_FILE_NAME = "ack.json"
@@ -47,73 +46,46 @@ DIRECT_LANE_ACK_LEASE_MS = 45_000
 DIRECT_LANE_ACK_RENEW_REMAINING_MS = 30_000
 
 # Mirrors the resident limits in guard-policy-snapshot's direct_lane module.
-_MAX_WORKSPACES = 512
-_MAX_INPUTS = 256
-_I64_MIN = -(1 << 63)
-_I64_MAX = (1 << 63) - 1
-_U64_MAX = (1 << 64) - 1
-
-# Database writes and the publisher's own command-control marker commit are
-# hints the publisher recompiles and compares; they never revoke the ACK up
-# front, so the resident does not watch them either. The marker is replaced
-# atomically during publication, so binding its stat would close the lane on
-# every publish that commits it.
-_DATABASE_FILE_NAMES = frozenset({"guard.db", "guard.db-wal", "guard.db-shm", "guard.db-journal"})
 
 # Serializes each barrier value change with its file operation, so a renewal
 # can never resurrect an ACK that a concurrent withdrawal just unlinked.
 _ACK_LOCK = threading.Lock()
 DIRECT_LANE_OBSERVATIONS_FEATURE = "native-policy-snapshot-direct-lane-observations-v1"
-
-
-def _stat_valid(stat_identity: tuple[int, int, int, int]) -> bool:
-    mtime_ns, size, ino, ctime_ns = stat_identity
-    return (
-        _I64_MIN <= mtime_ns <= _I64_MAX
-        and 0 <= size <= _U64_MAX
-        and 0 <= ino <= _U64_MAX
-        and _I64_MIN <= ctime_ns <= _I64_MAX
-    )
-
-
-def _hint_only(path: Path) -> bool:
-    if path.name in _DATABASE_FILE_NAMES:
-        return True
-    return path.name == AUTHORITY_FILE_NAME and path.parent.name == NATIVE_RUNTIME_STATE_DIRECTORY
+LANE_BINDING_FEATURE = "native-policy-direct-lane-binding-v3"
 
 
 def direct_lane_binding(
-    *,
-    inputs: Iterable[tuple[str, tuple[int, int, int, int] | None]],
-    workspaces: Iterable[Path],
+    observations: Mapping[str, object], *, saved: Mapping[str, object] | None = None
 ) -> dict[str, object] | None:
-    """Build the push binding, or None when the lane cannot be proven."""
+    """Ask the packaged normalizer for the wire format older residents need."""
 
-    bound_inputs: list[dict[str, object]] = []
-    for path, stat_identity in inputs:
-        if _hint_only(Path(path)):
-            continue
-        # An input the resident cannot re-stat exactly would leave a change
-        # unobserved, so the whole lane stays closed.
-        if not _path_valid(path) or (stat_identity is not None and not _stat_valid(stat_identity)):
+    from .mdm.runtime_request import runtime_answer
+    from .native_policy_snapshot_direct_lane_saved import saved_metadata
+
+    schema = "guard-policy-direct-lane-binding.v3"
+    answer = runtime_answer(
+        LANE_BINDING_FEATURE,
+        "policy-publisher-transitions",
+        {"schema": schema, "observations": observations, "saved": saved_metadata(saved or {})},
+        timeout_seconds=2.0,
+        output_limit=16 * 1024 * 1024,
+        bounded_input=True,
+        allow_bundled_helper=True,
+    )
+    if answer is None or answer.get("schema") != schema:
+        return None
+    binding = answer.get("binding")
+    if not isinstance(binding, dict) or not binding.keys() <= observations.keys():
+        return None
+    if not isinstance(binding.get("inputs"), list) or not isinstance(binding.get("workspaces"), list):
+        return None
+    result: dict[str, object] = dict(binding)
+    if saved:
+        fields = answer.get("saved_fields")
+        if not isinstance(fields, list) or any(not isinstance(key, str) or key not in saved for key in fields):
             return None
-        bound_inputs.append(
-            {
-                "path": path,
-                "stat": (
-                    None
-                    if stat_identity is None
-                    else dict(zip(("mtime_ns", "size", "ino", "ctime_ns"), stat_identity, strict=True))
-                ),
-            }
-        )
-    # A workspace the resident cannot name simply defers as unknown.
-    bound_workspaces = sorted({str(path) for path in workspaces if _path_valid(str(path))})
-    if len(bound_inputs) > _MAX_INPUTS or len(bound_workspaces) > _MAX_WORKSPACES:
-        return None
-    if len({entry["path"] for entry in bound_inputs}) != len(bound_inputs):
-        return None
-    return {"workspaces": bound_workspaces, "inputs": bound_inputs}
+        result.update({key: saved[key] for key in fields})
+    return result
 
 
 def direct_lane_observations(
@@ -389,10 +361,14 @@ class NativePolicySnapshotDirectLaneAck:
         publish; an unreadable revision (-1) only closes the lane.
         """
 
-        if self._direct_lane_ack_target is None or revision == self._direct_lane_local_cli_revision:
-            return False
-        self._close_direct_lane_ack()
-        return isinstance(revision, int) and revision >= 0
+        action = LANE_REVISION[
+            self._direct_lane_ack_target is not None,
+            revision == self._direct_lane_local_cli_revision,
+            isinstance(revision, int) and revision >= 0,
+        ]
+        if action != "retain":
+            self._close_direct_lane_ack()
+        return action == "rebind"
 
     def _close_direct_lane_ack(self) -> None:
         """Stop direct hooks without withdrawing the daemon's own ACK."""
@@ -438,10 +414,7 @@ class NativePolicySnapshotDirectLaneAck:
 
         return self._direct_evidence_drain_enabled and (
             self._native_evidence_consumer_enabled
-            or (
-                EVIDENCE_SCHEDULED_RECOVERY_FEATURE in runtime_features
-                and EVIDENCE_SHUTDOWN_RECOVERY_FEATURE in runtime_features
-            )
+            or frozenset(runtime_features).issuperset(EVIDENCE_DELIVERY["publication"]["recovery"])
         )
 
     def direct_evidence_consumer(self) -> tuple[int, str] | None:

@@ -25,6 +25,7 @@ use crate::hook_removal_prune::{
 };
 use crate::pyjson::{parse, parse_mapping_lone_surrogates, PyVal};
 
+const COMMAND: &str = "hook-removal-sweep";
 const SCHEMA: &str = "hook-removal-sweep.v1";
 const REINSTALL_COMMAND: &str = "hol-guard install --all";
 pub(crate) const DISCOVERY_FEATURE: &str = "native-hook-removal-discovery-v1";
@@ -145,7 +146,7 @@ impl Request {
 }
 
 pub(crate) fn is_command(command: &str) -> bool {
-    command == "hook-removal-sweep"
+    command == COMMAND
 }
 
 pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {

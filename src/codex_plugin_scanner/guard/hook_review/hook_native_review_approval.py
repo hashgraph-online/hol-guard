@@ -11,8 +11,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from ..native_guard_store import NativeGuardStoreUnavailable
-from ..native_hook_adapter import NativeHookAdapterError
-from ..native_hook_edge import review_evidence_parts, review_payload_facts
+from ..native_hook_adapter import NativeHookAdapterError, native_review_input
+from ..native_hook_edge import review_evidence_parts
 from ..native_hook_edge_envelope import queue_delivery, queued_review_verdict
 from ..native_hook_render import (
     native_exact_command_block_response,
@@ -25,11 +25,9 @@ from ..native_hook_review_binding import (
     native_review_settle,
     relay_launch,
 )
-from ..native_hook_review_input import native_review_input
 from ..native_hook_review_pause import (
     NativeHookReviewPauseError,
     NativeHookReviewReuseCompletionError,
-    native_hook_review_pause,
 )
 from ..native_package_review_plan import native_package_review_response
 from ..store_approval_queries import hook_approval_center_url as native_review_approval_center_url
@@ -44,6 +42,7 @@ from .hook_fail_closed import (
 from .hook_native_review_pause_selection import require_review_time, select_review_pause
 
 if TYPE_CHECKING:
+    from ..native_payload_facts import ReviewPayloadFacts
     from ..store import GuardStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -77,7 +76,7 @@ def pause_native_pre_tool_for_approval(
     queue_stamp: object = None,
 ) -> dict[str, object]:
     """Answer a native review from the edge's custom extension rule and review evidence."""
-    launch = relay_launch(workspace, home_dir, final=claim_saved_approval or claimed_saved_allow_hash is not None)
+    launch = relay_launch(workspace, home_dir, claim=claim_saved_approval, claimed=claimed_saved_allow_hash is not None)
 
     def deliver(response: dict[str, object], *, pause_action: str) -> dict[str, object]:
         return admit_accepted_call(
@@ -98,7 +97,7 @@ def pause_native_pre_tool_for_approval(
     # trip; the saved-decision lookup and the queued request bind that one
     # token. Missing evidence fails closed.
     evidence = review_evidence_parts(review_evidence)
-    facts = review_payload_facts(review_evidence)
+    facts = cast("ReviewPayloadFacts | None", review_evidence.get("payload_facts") if review_evidence else None)
     if evidence is None or facts is None:
         _LOGGER.warning("Native review for %s arrived without the edge's review evidence", harness)
         return _policy_binding_failed(harness, guard_home)
@@ -139,7 +138,6 @@ def pause_native_pre_tool_for_approval(
             facts=facts,
             workspace=workspace,
             identity=identity,
-            guard_home=guard_home,
             deadline=deadline,
             claim_saved_approval=claim_saved_approval,
             claimed_saved_allow_hash=claimed_saved_allow_hash,
@@ -150,7 +148,6 @@ def pause_native_pre_tool_for_approval(
             payload=payload,
             relay_launch=launch,
             settle=native_review_settle,
-            standalone_plan=native_hook_review_pause,
         )
     except NativeHookReviewReuseCompletionError:
         require_review_time(deadline)

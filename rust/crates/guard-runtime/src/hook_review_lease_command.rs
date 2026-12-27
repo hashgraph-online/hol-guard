@@ -7,6 +7,22 @@ use serde::Deserialize;
 
 use super::review_lease;
 
+const LIMIT: u64 = 32 * 1024;
+const HELD: &str = "held\n";
+
+pub(super) fn transport() -> serde_json::Value {
+    serde_json::json!({
+        "command": super::REVIEW_LEASE_COMMAND,
+        "feature": super::REVIEW_LEASE_FEATURE,
+        "limit": LIMIT,
+        "ready": HELD,
+        "wait_ms": super::REVIEW_FENCE_MAX_WAIT_MS,
+        "startup_ms": 2 * super::REVIEW_FENCE_MAX_WAIT_MS,
+        "probe_ms": 100,
+        "error": "native_review_lease_lost"
+    })
+}
+
 /// Hold the same shared lease for a library using an earlier resident.
 /// Closing the input pipe releases the lock even when its caller exits early.
 pub(crate) fn run_review_lease(
@@ -21,7 +37,6 @@ pub(crate) fn run_review_lease(
     }
 
     const INVALID: &str = "native_hook_review_lease_request_invalid";
-    const LIMIT: u64 = 32 * 1024;
     let mut frame = Vec::new();
     (&mut input)
         .take(LIMIT + 1)
@@ -44,7 +59,7 @@ pub(crate) fn run_review_lease(
     #[cfg(unix)]
     verify_review_lease(guard_home, &lease)?;
     output
-        .write_all(b"held\n")
+        .write_all(HELD.as_bytes())
         .and_then(|()| output.flush())
         .map_err(|_| "native_hook_review_lease_answer_failed".to_owned())?;
     if input

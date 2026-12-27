@@ -3,6 +3,8 @@
 //! approval features. Kept here so the approval-active protocol file stays
 //! small as operations are added.
 
+pub(crate) const ADAPTER_RESTART_WAIT: &str = "hook-adapter-restart-wait-v1";
+
 pub(crate) const CURSOR_BRIDGE_FEATURES: [&str; 4] = [
     crate::cursor_hook_bridge::BRIDGE_FEATURE,
     crate::cursor_hook_bridge::FROZEN_BRIDGE_FEATURE,
@@ -245,7 +247,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::CONSUMER_ARTIFACT_COMPOSE_FEATURE,
     guard_contracts::CONSUMER_ARTIFACT_PROJECT_FEATURE,
     guard_contracts::HOOK_ADAPTER_FEATURE,
-    "hook-adapter-restart-wait-v1",
+    ADAPTER_RESTART_WAIT,
     guard_contracts::HOOK_ADAPTER_CODEX_LIVE_PRECHECK_FEATURE,
     crate::hook_adapter_op::codex_live_input::FEATURE,
     crate::hook_adapter_op::codex_live_input::PROJECTION_FEATURE,

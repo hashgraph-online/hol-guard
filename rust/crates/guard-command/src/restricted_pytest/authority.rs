@@ -137,7 +137,7 @@ fn evaluate_inner(operation: &str, input: &Input) -> Result<Value, RestrictedPyt
                 "No trusted shell is available for this step; execution was not started.",
             )
         })?),
-        "prepare" => prepare(input)?,
+        "prepare" => prepare(input, Run::Pytest)?,
         _ => {
             return Err(RestrictedPytestError::new(
                 PYTEST_INVALID_COMMAND_REASON_CODE,
@@ -148,7 +148,22 @@ fn evaluate_inner(operation: &str, input: &Input) -> Result<Value, RestrictedPyt
     Ok(value)
 }
 
-fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
+enum Run {
+    Pytest,
+    InlinePython,
+}
+
+pub(super) fn prepare_inline_python(input: Value) -> Result<Value, RestrictedPytestError> {
+    let input = serde_json::from_value(input).map_err(|_| {
+        RestrictedPytestError::new(
+            PYTEST_INVALID_COMMAND_REASON_CODE,
+            "Invalid restricted execution request.",
+        )
+    })?;
+    prepare(&input, Run::InlinePython)
+}
+
+fn prepare(input: &Input, run: Run) -> Result<Value, RestrictedPytestError> {
     let command = normalized_command(&input.command)?;
     let (backend, backend_executable) = select_backend(
         &input.platform,
@@ -167,8 +182,11 @@ fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
         &workspace,
         &input.search_path,
     )?;
-    // A test that shells out to a text tool runs it inside the sandbox too.
-    let allowed = super::system_tools::with_text_tools(allowed, &workspace);
+    // Inline preparation shares interpreter resolution, never pytest's shell grants.
+    let allowed = match run {
+        Run::Pytest => super::system_tools::with_text_tools(allowed, &workspace),
+        Run::InlinePython => allowed,
+    };
     let mut command = command;
     command[0] = launched_path(&launch, &executable)
         .to_string_lossy()

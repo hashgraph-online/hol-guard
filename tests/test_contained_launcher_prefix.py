@@ -20,12 +20,11 @@ from codex_plugin_scanner.guard.runtime.contained_command_prefix import (
     _split_command_prefix,
     peel_run_prefixes,
 )
-from codex_plugin_scanner.guard.runtime.restricted_package_test import KIND_NAMES
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import (
     PYTEST_INVALID_COMMAND_REASON_CODE,
     RestrictedPytestError,
 )
-from tests.restricted_native_clients import contained_expectation_reply
+from tests.restricted_native_clients import KIND_NAMES, contained_expectation_reply
 
 # What native authority reads each run's prefixes down to; the peel itself is
 # tested in `guard-command` (`contained_run_prefix_tests.rs`). A command named
@@ -58,6 +57,16 @@ _SPLIT: dict[tuple[tuple[str, ...], bool], dict[str, object]] = {
 _WORDS_ASKED: list[str] = []
 _WHOLE: dict[str, object] = {"core_index": 0, "assignments": [], "dropped_data": False}
 _KINDS = dict.fromkeys(sorted(KIND_NAMES), False)
+
+
+def test_contained_planner_uses_native_precedence_without_a_second_reading():
+    flags: dict[str, object] = {**_KINDS, "inline_eval": True, "node_tool": True, "package_test": True}
+    assert sink.read_program_kind([], flags) == "package_test"
+    assert sink.read_program_kind([], flags, resolved=True) == "inline_eval"
+    assert sink.read_program_kind([], {**_KINDS, "node_tool": True, "vitest": True}) == "node_tool"
+    assert sink.read_program_kind([], dict(_KINDS)) == "pytest"
+    with pytest.raises(RestrictedPytestError):
+        sink.read_program_kind([], {**flags, "node_test": 0})
 
 
 def _native(operation: str, fields: dict[str, object], expected: object) -> object:

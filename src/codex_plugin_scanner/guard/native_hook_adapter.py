@@ -44,21 +44,23 @@ from .native_context import (
     reset_context_digest_home,
 )
 from .native_execution import _resident_request
-from .native_hook_adapter_wire import _Tagger, _TooLargeError, _UnrepresentableError
+from .native_hook_availability import offline_availability
 from .native_resident_client import (
     native_resident_client_failure_code,
     native_resident_client_failure_hold_key,
     record_native_resident_client_failure_code,
     record_native_resident_client_failure_hold_key,
 )
+from .native_resident_decision import OrderedJson, OrderedValueTooLargeError
 from .native_resident_revival import RESTART_BLOCKED_CODE, restart_hold_seconds_remaining
 
 if TYPE_CHECKING:
     from .native_runtime_values import NativeRuntimeStatus
 
-HOOK_ADAPTER_FEATURE = "hook-adapter-v1"
-_REQUEST_SCHEMA = "guard-hook-adapter-request.v1"
-_RESULT_SCHEMA = "guard-hook-adapter-result.v1"
+_TRANSPORT = offline_availability()["adapter_transport"]
+HOOK_ADAPTER_FEATURE: str = _TRANSPORT["feature"]
+_WIRE = _TRANSPORT["wire"]
+_RESULT_SCHEMA = _TRANSPORT["result"]
 _RESIDENT_CODE = re.compile(r"^native_hook_adapter_[a-z_]{1,64}$")
 _UNAVAILABLE = "native_hook_adapter_unavailable"
 _INVALID = "native_hook_adapter_payload_invalid"
@@ -67,25 +69,14 @@ _REQUEST_TOO_LARGE = "native_hook_adapter_request_too_large"
 _TIMEOUT_SECONDS = 5.0
 _RETRY_MIN_SECONDS = 1.0
 _CLIENT_TIMEOUT_CODES = frozenset({"native_client_timed_out", "native_client_deadline_exceeded"})
+# The transport ceiling must be statically auditable even if a future
+# adapter projection permits larger frames.
 _MAX_REQUEST_BYTES = 4 * 1024 * 1024
-# Transport framing around ``request`` (operation name, deadline budget).
-_ENVELOPE_OVERHEAD_BYTES = 256
-# A paused review's query is sent inside a Guard store call capped at the same
-# size; this leaves room for that call's own arguments (paths, hint, keys).
-_STORE_CALL_RESERVE_BYTES = 64 * 1024
-_MAX_PLAIN_BYTES = 1024 * 1024
+_ENVELOPE_OVERHEAD_BYTES = _TRANSPORT["overhead"]
+_MAX_PLAIN_BYTES = _WIRE["plain_bytes"]
 _MAX_PLAIN_CHARS = _MAX_PLAIN_BYTES // 4
-# Root keys the envelope redacts wholesale (``[redacted]``) and never parses.
-_PASS_THROUGH_ROOT_KEYS = frozenset({"output", "stderr", "stdout", "tool_response"})
-_REDACTED = "[redacted]"
 
-# The ``GuardActionEnvelope.to_dict`` fields an ``action_envelope`` answer sets.
-_ENVELOPE_FIELDS = (
-    "schema_version action_id harness event_name action_type workspace workspace_hash tool_name command"
-    " prompt_excerpt prompt_text target_paths network_hosts mcp_server mcp_tool package_manager package_name"
-    " command_category package_intent_kind package_targets pre_execution_result script_name raw_payload_redacted"
-)
-_ENVELOPE_KEYS = frozenset(_ENVELOPE_FIELDS.split())
+_ENVELOPE_KEYS = frozenset(_TRANSPORT["envelope_fields"])
 
 
 class NativeHookAdapterError(RuntimeError):
@@ -110,7 +101,7 @@ class UnsupportedHarnessError(ValueError):
     """
 
 
-_Built = tuple[dict[str, object], _Tagger]
+_Built = tuple[dict[str, object], OrderedJson]
 _Builder = Callable[[bool], _Built | None]
 _MEMO: ContextVar[dict[str, object] | None] = ContextVar("native_hook_adapter_memo", default=None)
 
@@ -175,24 +166,26 @@ def _remaining_seconds(deadline: float | None) -> float:
     return min(_TIMEOUT_SECONDS, remaining)
 
 
-def _build_request(build: _Builder) -> tuple[dict[str, object], _Tagger]:
-    """Shrink pass-through blobs only when the request exceeds the adapter cap."""
-
-    built = build(False)
-    if built is None:
-        raise NativeHookAdapterError("native_hook_adapter_request_invalid")
-    query, tagger = built
-    request: dict[str, object] = {"schema": _REQUEST_SCHEMA, "request_id": "", "query": query}
-    if _request_bytes(request) <= _MAX_REQUEST_BYTES:
-        return request, tagger
-    shrunk = build(True)
-    if shrunk is None:
-        raise NativeHookAdapterError(_REQUEST_TOO_LARGE)
-    query, tagger = shrunk
-    request = {"schema": _REQUEST_SCHEMA, "request_id": "", "query": query}
-    if _request_bytes(request) > _MAX_REQUEST_BYTES:
-        raise NativeHookAdapterError(_REQUEST_TOO_LARGE)
-    return request, tagger
+def _build_request(build: _Builder, mode: str = "adapter") -> _Built:
+    """Measure actual wire bytes in the order specified by the native adapter."""
+    plan = _TRANSPORT[mode]
+    limit = min(_MAX_REQUEST_BYTES, _TRANSPORT["limit"]) - plan["reserve"]
+    encoded: dict[bool, _Built] = {}
+    for compact, environment in plan["attempts"]:
+        if compact not in encoded:
+            built = build(compact)
+            if built is None:
+                if not encoded:
+                    raise NativeHookAdapterError("native_hook_adapter_request_invalid")
+                break
+            encoded[compact] = built
+        query, tagger = encoded[compact]
+        if environment:
+            query = {**query, "connector_env": dict(os.environ)}
+        request: dict[str, object] = {**plan["frame"], "query": query}
+        if _request_bytes(request) <= limit:
+            return request, tagger
+    raise NativeHookAdapterError(_REQUEST_TOO_LARGE)
 
 
 def _call(
@@ -261,7 +254,7 @@ def _call(
             decoded = {"text": tagger.untag(payload["text"])}
         else:
             decoded = payload
-    except _UnrepresentableError:
+    except ValueError:
         raise NativeHookAdapterError(_INVALID) from None
     if memo is not None and memo_key is not None:
         memo[memo_key] = copy.deepcopy(decoded)
@@ -332,21 +325,36 @@ def _raise_rejection(code: object, payload: object, query: object) -> None:
     raise NativeHookAdapterError(reason)
 
 
-def _tagged(tagger: _Tagger, value: object) -> object:
+def _tagged(tagger: OrderedJson, value: object) -> object:
     try:
         return tagger.tag(value)
-    except _TooLargeError:
+    except OrderedValueTooLargeError:
         raise NativeHookAdapterError(_REQUEST_TOO_LARGE) from None
-    except _UnrepresentableError:
+    except ValueError:
         raise NativeHookAdapterError("native_hook_adapter_request_invalid") from None
 
 
-def _without_pass_through_blobs(payload: Mapping[str, object]) -> dict[str, object] | None:
-    """The payload with root output blobs replaced by what the envelope emits for them."""
-
-    if not any(key in payload for key in _PASS_THROUGH_ROOT_KEYS):
-        return None
-    return {key: _REDACTED if key in _PASS_THROUGH_ROOT_KEYS else value for key, value in payload.items()}
+def native_review_input(
+    harness: str,
+    payload: Mapping[str, object],
+    review: Mapping[str, object],
+    *,
+    workspace: Path | str | None,
+    home_dir: Path | str | None,
+    connector_candidate: bool = False,
+) -> dict[str, object]:
+    build = _envelope_builder(
+        harness,
+        _TRANSPORT["review_event"],
+        payload,
+        lambda facts: {**facts, **review},
+        workspace=workspace,
+        home_dir=home_dir,
+    )
+    request, _ = _build_request(build, "connector" if connector_candidate else "review")
+    query = request["query"]
+    assert isinstance(query, dict)
+    return query
 
 
 def _envelope_facts(
@@ -358,7 +366,7 @@ def _envelope_facts(
     home_dir: Path | str | None,
 ) -> _Built:
     """Encode the same host and payload facts for the adapter and store."""
-    tagger = _Tagger()
+    tagger = OrderedJson(_WIRE)
     return {
         "harness": harness,
         "event_name": event_name,
@@ -383,9 +391,12 @@ def _envelope_builder(
     """Share request framing between live revalidation and action normalization."""
 
     def build(shrunk: bool) -> _Built | None:
-        source = _without_pass_through_blobs(payload) if shrunk else payload
-        if source is None:
-            return None
+        source = payload
+        if shrunk:
+            replacements = _TRANSPORT["substitutions"]
+            if not any(key in payload for key in replacements):
+                return None
+            source = {key: replacements.get(key, value) for key, value in payload.items()}
         facts, tagger = _envelope_facts(harness, event_name, source, workspace=workspace, home_dir=home_dir)
         return query(facts), tagger
 
@@ -430,7 +441,7 @@ def _plain(query: dict[str, object]) -> _Builder:
             raise NativeHookAdapterError(_REQUEST_TOO_LARGE)
 
     def build(shrunk: bool) -> _Built | None:
-        return None if shrunk else (query, _Tagger())
+        return None if shrunk else (query, OrderedJson(_WIRE))
 
     return build
 
@@ -450,7 +461,7 @@ def native_command_text(
     def build(shrunk: bool) -> _Built | None:
         if shrunk:
             return None
-        tagger = _Tagger()
+        tagger = OrderedJson(_WIRE)
         query: dict[str, object] = {
             "kind": "command_text",
             "tool_name": name,
@@ -495,5 +506,6 @@ __all__ = [
     "hook_adapter_memo",
     "native_action_envelope",
     "native_command_text",
+    "native_review_input",
     "native_workspace_label",
 ]

@@ -259,7 +259,28 @@ fn commit_record(call: &mut Call<'_>, home: &Path, mut payload: Map<String, Valu
     Ok(Value::Null)
 }
 
-/// `_remove_record`.
+/// Older launchers use a separate retirement request. A prepared record
+/// remains the only durable inverse until the native commit is complete.
+fn retire(call: &Call<'_>) -> Step<Value> {
+    let home = call.home()?;
+    let journal = Call::record_path(&home);
+    let identity = rollback_identity(&journal)?.ok_or_else(|| recovery("record_invalid"))?;
+    let record = call.load(&home, true)?;
+    if record.contains_key("publication_inverse") {
+        super::publication_inverse_publish::check_retirement(call, &home, &record)?;
+    } else if field(&record, "phase") != "committed"
+        || call.args.contains_key("journal_identity")
+        || call.args.contains_key("journal_sha256")
+    {
+        return Err(recovery("record_invalid"));
+    }
+    if rollback_identity(&journal)?.as_ref() != Some(&identity) {
+        return Err(recovery("generation_changed"));
+    }
+    remove_record(&home)?;
+    Ok(Value::Null)
+}
+
 fn remove_record(home: &Path) -> Step<()> {
     let path = Call::record_path(home);
     if fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink()) {
@@ -361,7 +382,7 @@ fn answer(op: &str, call: &mut Call<'_>) -> Step<Value> {
         "publication_repair_claim" => super::repair_claims::claim(call),
         "publication_repair_claim_check" => super::repair_claims::check(call),
         "publication_repair_publish" => super::repair_claims::publish(call),
-        "publication_remove" => remove_record(&call.home()?).map(|()| Value::Null),
+        "publication_remove" => retire(call),
         "publication_prepare" => publication::prepare(call),
         "publication_assert_repair" => publication::assert_repair(call),
         "publication_conflict" => publication::mark_conflict(call),

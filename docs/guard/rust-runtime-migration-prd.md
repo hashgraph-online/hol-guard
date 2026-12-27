@@ -4,6 +4,58 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 ## Objective
 
+Deliver the remaining hook migration in one pull request. Keep the worker, CLI, control plane, evidence, compatibility changes and Python removals on one branch. Exercise the installed build locally before pushing the combined candidate. Batch review fixes on that same PR and repeat affected workflows on the new build.
+
+Completion requires an inventory of both source and installed artifacts. Follow entry points through delegated calls, including upgrades with older residents. No Python implementation may select a hook verdict, manage a hook lifecycle or own hook evidence. Record each platform result against the candidate that produced it.
+
+Rust must select the authority repair mode before any approval factor is read. A preview may capture a request, but only a digest-bound replay may apply that request. Keep inverse capture under the publication lock and recheck pending state before preparing either plan.
+
+Rust determines who recovers an evidence store. Only a resident reporting a keyed failure can take ownership. A delayed response can clear only the acknowledgement its request carried. Never acknowledge a superseded recovery, even when ownership changes while storage I/O is running.
+
+The native observer must explain a rejected manifest before launching a hook. Review file creation and loading must return the same key diagnostic as managed installation. Preserve the reason code for earlier clients and use the packaged Rust mapping when an older resident returns only a reason.
+
+Use the Rust launcher to construct daemon recovery commands. Older requests may omit the home directory. Explicit managed homes must take precedence over environment defaults, including during recovery contention.
+
+When a CLI input reader omits the harness, use Rust's packaged attribution rules without a second runtime call. Preserve the original harness spelling unless the same marker precedence used by native admission selects an override. Never send marker values.
+
+Every isolated launch must honor cancellation and the input deadline before committing its request. This includes earlier clients that leave reply timing to the native launcher. Use Rust's launcher arguments, output limit and response budgets across both paths.
+
+Keep SessionStart in the same release candidate. Rust defines the argument shape and managed launch eligibility. Sessions holding an install lock or serving a daemon must skip managed startup. Only an explicit compatibility response may transfer a prepared launch to the older path. A lost or ambiguous response must never start a second daemon.
+
+Use one Rust definition of the evidence methods accepted by the daemon and its compatibility transport. A standalone failed tool call must retain its original event. Once the resident advertises acknowledgements, an oversized activity must fail locally without a second attempt on the older protocol.
+
+Rust must specify the directories that require authorization for each contained capability. Preserve workspace and working directory restrictions. For Vitest and Node builds, also check the resolved project directory. A denial in any required directory stops execution.
+
+When a resident cannot answer, report a degraded writer and omit private recovery signals. If a receipt was committed before the resident stopped, the replacement must link the activity to that receipt without accepting or deduplicating a second copy.
+
+Use the same candidate to test the Windows bootstrap and resident evidence writer. A verified bootstrap must be able to start its job holder before probing runtime capabilities. Require the native acknowledgement within the startup budget and keep the private pipe open for the owning process. Rust defines each writer route, size check and missing-feature failure for the upgrade path.
+
+Ship the frozen command forwarder and workspace grants together with the remaining migration. Rust selects compatible launch modes and the workspace route. Preserve the pre-input refusal for older launchers with a relative Guard home. A legacy grant may widen a review only for an executable outside the workspace roots. It must never clear an independent review reason.
+
+Keep workspace publication and Windows receipt retirement in the same PR. Rust defines each command, frame limit and response type. Both callers must stop on a lost response without replaying a write. Compute the remaining publication budget after process startup.
+
+Include frozen Cursor launches in the single migration PR. Use the native launch order, environment names and time budget even when an older runtime omits the plan. Reject a conflicting plan before starting a child. A synchronous call can borrow the verified executable. A launcher that outlives extraction needs a persistent copy verified by the running runtime.
+
+Bind each frozen Cursor reply to the exit status defined by Rust. Reject duplicate fields and contradictory permissions before forwarding stdout. Preserve empty observer replies and return the prepared fallback on transport failure.
+
+Include paused review and queue failure delivery in the consolidated candidate. Rust owns the order of renderer attempts and the approval fields that can cross the wire. A stale or malformed resident reply must never introduce a link into the fixed denial.
+
+Preserve legacy receipt flags and field order in the combined upgrade. A queued review can supply only its setup reason. A transition can supply only the matching observation, with JSON booleans distinct from numbers. Never forward unrelated row fields to a compatibility helper.
+
+Verify direct and deferred dispatch in the same build as legacy handoff. An answer with a matching request ID must still match the requested event and harness. Accept aliases recognized by the Rust edge. After a legacy deadline, deliver only an already completed recording response and never start an approval.
+
+Include evidence accounting and posture checks in the same candidate. A mixed-version drain must reject counters outside the Rust unsigned 64-bit range before advancing the cursor or accepting shutdown. Approval requires an explicit nonterminal answer. Recording without enforcement requires an explicit recording-only answer from the acknowledged binding.
+
+Keep local checkpoints on one branch. Run hosted verification on the combined candidate and repeat affected checks for review fixes. Close the migration only after source inventory, installed upgrades, failure recovery and hosted verification agree on the same revision.
+
+Both the worker and the pause path must use the Rust admission plan for relay eligibility. A borrowed review cannot authorize a launch. A claimed retry may carry its launch to final settlement. Limit the witness to tool identity and the call identifiers the store recognizes.
+
+Include the retirement ledger in the same PR. Verify that deleted implementations cannot return through imports, launchers, the wheel or the source distribution. Compare the previous resident's refusal protocol with current Rust delivery across every bridge harness, including prompt guidance, passive events, output channels and exit status.
+
+Verify oversized approval requests alongside action normalization in that PR. The sender must follow the native transport plan, dropping optional connector environment data before replacing only root output blobs that Rust redacts wholesale. Reject any request that still exceeds its wire budget. Preserve nested tool inputs even when their names match output fields.
+
+Rust must define the direct request fields for each resident capability set. A continuation requires route support. Bind a contained grant to the Rust sandbox verdict and canonical capabilities while accepting earlier explanatory wording. For a lost reply, distinguish a confirmed store commit from an in-memory record that never reached the writer.
+
 Keep `hol-guard` primarily a Python-facing package while moving latency-sensitive deterministic enforcement into the version-matched Rust safety kernel. Native work must reduce hook latency and process overhead without weakening action, approval, reason-code, path, containment, privacy, or artifact-integrity contracts.
 
 ## Current architecture
@@ -12,7 +64,21 @@ Python remains the control plane for CLI and API presentation, configuration and
 
 The hook cutover includes hook-specific control flow and evidence in those shared components. Check the normal CLI, daemon, generated launchers and installed upgrade paths for Python decisions, including failure and recovery paths. A native fast path alone does not complete the migration.
 
-Keep implementation, deletion, review fixes and installed checks together in [PR #10731](https://github.com/hashgraph-online/hol-guard/pull/10731). Test dashboard presentation and receipt redaction through the same raw facts that production sends to the Rust queue. Compare both packaged delivery and offline availability contracts with their Rust producers.
+Treat each post-tool invocation as one delivery attempt across the CLI, worker and any policy refresh. If a resident capable of writing evidence loses its reply after send, allow read-only review but suppress repeated activity, discovery and receipt writes. A known refusal before send or a legacy deferral must leave the first write available. Treat uncertainty about approval settlement separately. Test both paths in the combined candidate, including loss of event metadata and expiration of a previously checked destination.
+
+Use one review and CI cycle for the combined hook changes. Include containment in the release criteria. Rust must select the same read-only planner for a direct command and a resolved package script, without resolving a second package alias. An inline interpreter may share pytest interpreter discovery but must never inherit pytest's system tools. A client paired with an older planner that cannot guarantee this separation must decline the inline plan. Missing account groups must halt Git preparation.
+
+The one-shot launcher and the packaged compatibility plan must agree on quarantine. Preserve a failed launch result when its cleanup succeeds. Retain unresolved processes across calls, and require native confirmation before clearing named survivors. Contradictory answers and partially valid process lists cannot establish containment. A shutdown probe may use a cached launcher without starting capability discovery.
+
+[PR #10731](https://github.com/hashgraph-online/hol-guard/pull/10731) merged the first combined batch. Keep all remaining hook changes, Python deletions, review fixes and installed checks in one follow-up PR. Validate locally before pushing the combined candidate. Test dashboard presentation and receipt redaction through the same raw facts that production sends to the Rust queue. Compare both packaged delivery and offline availability contracts with their Rust producers.
+
+Include workspace convergence in the same PR. Rust specifies the order of publisher calls for both legacy clients and receipt-aware clients. A changed receipt must stop the old wait before it can observe a replacement publisher's acknowledgement. Closing the publisher during a retry must prevent the next condition wait.
+
+Use the same Rust validator for current and earlier direct lane publishers. Current publishers normalize observations during publication. For earlier versions, the packaged helper must validate the observations before the publisher adds any integrity key or evidence ownership. Missing proof must defer to the daemon. An invalid optional field must disable the capability that requires it.
+
+For saved decisions, keep environment values and integrity keys out of the compatibility helper. Bind the digest to the observed state and recheck the observations before publication. The resident validates approval origin, working directory, source and mode independently so that a malformed fact cannot authorize a review.
+
+The publisher must apply the Rust reconciliation rules without starting a process under the publisher lock. Earlier residents use the same packaged rules. Recheck typed values as serialized so that changing a boolean to an integer invalidates a binding even when the host language treats them as equal.
 
 The bundled standalone Rust runtime now provides:
 
@@ -56,6 +122,8 @@ The canonical remaining work is tracked in `docs/guard/rust-runtime-hardening-to
 
 ## Hook migration completion
 
+Require every tool event alias, including `pre_tool_call`, to negotiate the same execution context, local rule and review evidence capabilities as its canonical event. Reject replies naming another event. If the resident could have written post-tool evidence, preserve uncertainty across fallback.
+
 Closing the launcher or terminating the daemon immediately after a reply must give the Rust dispatcher a bounded opportunity to hand settled evidence to the resident. Verify this across restart without delaying the hook response or adding a test-only flush.
 
 Keep a single merge candidate until all hook work is complete. Include fixes for hosted failures in the next verified batch. Record which installed build each result covers and repeat the package checks after the last source change.
@@ -84,13 +152,21 @@ The bundled CLI delivery plan must preserve silent empty observations, print non
 
 Publish the offline worker contract from the same Rust routes that answer live permission prompts. Preserve each wire label. A permission answer that needs a resident transaction must never appear in the stateless table. Both the frozen launcher and the previous renderer must use the Rust choice of prompt or tool guidance.
 
+Keep outage rendering and evidence delivery in the same cutover PR. Both worker entry points must follow the Rust renderer order and share one deadline across standalone protocol versions. A renderer answering for another event cannot supply a verdict, Watch continuation, activity stamp or structured overlay for the requested event.
+
 When both renderers fail, use the packaged worker event aliases and denial envelopes without retrying event discovery. Preserve the distinct pre-tool reason code for shell, file and tool aliases. Only a structured destination may need a separate configuration lookup.
 
+Use Rust delivery rules for legacy Watch continuations and outstanding activity. A replacement Watch answer invalidates the original combined response even if the two base answers compare equal. A recorded activity takes precedence over a pending stamp. Numeric values cannot stand in for boolean acknowledgements.
+
 Keep approval and evidence handoffs local to the final observation. Rust supplies the packaged rules for inspecting a grant, spending it under a lease or after a binding check, and retaining a pending retry. When an older resident returns only acknowledgement identifiers, apply the Rust rules to the current writer cursors. A reply for an earlier failure must leave a replacement failure pending.
+
+Share the Rust writer repair decision between live observations and older evidence consumers. When the resident owns the health check, require a repair marker for the exact failure and epoch requested. Replacing the store cannot acknowledge its health. Wait for the next native check before retirement.
 
 Recheck workspace membership under the publisher lock after a probe. A concurrent registration must not be published twice. Promote a deferred workspace when its own overlay requires a new acknowledgement. Ship these instructions separately so earlier publishers can keep validating the original transition program.
 
 For earlier evidence writers, Rust selects the ordered calls from the outstanding receipt, activity and discovery state. Split only before transport. A verified writer refusal ends the submission even when its code matches a local capability or size error. Keep the activity on its acknowledged protocol after splitting off the receipt.
+
+For a scalar approval lookup, use the packaged Rust continuation for both the selected action and the lost-grant fallback. A confirmed pending retry must retain its harness-specific denial even if the resident exits after the lookup. No second planner process or store call is needed to render that denial.
 
 After a scalar approval spend, only an explicit empty result permits the planned lost-grant action. If the reply is missing or malformed, refuse the action without spending again or queueing a second review.
 
@@ -112,6 +188,8 @@ Rust selects notice delivery, live waiting or ordinary queueing for the answerin
 
 The installed package must carry the Rust pause planner's decisions for both an available grant and a lost grant. Check the action and any supplied fallback against the original review facts before spending. Reject a mismatched reply without reissuing the request, even when the older resident returns a valid action name.
 
+Use the same Rust rejection rules in the resident and the worker when the deadline leaves no time for another request. Preserve the distinction between an absent binding, Watch and enforcement. A superseded post-tool snapshot permits one refresh within the original deadline. An expired pending approval must use the packaged denial without extending that deadline. A terminal approval status alone cannot authorize a tool call. The decision and any supplied policy action, continuation flag and nested permission must agree with the settlement.
+
 When an approval is already queued, completing its reply must never enqueue it again. Rust selects the connector wording on readback and attaches transition observations to settled replies. The compatibility helper receives only the relevant stamp. Its reply cannot change the decision or approval link. A missing helper leaves the original verdict in force.
 
 Treat the combined branch as the release candidate. Keep review fixes with the migration they cover. A newer candidate supersedes earlier installation results. Verify cold Windows readiness, long UTF-8 workspace receipts, cancellation during descriptor transfer, and ordered evidence delivery to older daemons. Publisher shutdown must share one deadline across readiness release, ACK retirement and thread exit. Retain ownership for a retry when retirement is unconfirmed.
@@ -126,7 +204,7 @@ When a review cannot be queued, Rust renders a fixed denial without receiving to
 
 Rust completes exact-command checks before releasing an allowed action. A positive block hint requires a command even when payload facts are available. Deny incomplete or repeated lookups. For an earlier resident, send only the availability and lookup flags to the bundled helper.
 
-Rust must defer admission evidence for a borrowed claim until settlement completes and allows the call. Use the same plan over the resident and bundled command. Retry a write through an older interface only when the store explicitly rejects the method as unknown. A lost reply must never trigger a second write.
+Rust must defer admission evidence for a borrowed claim until settlement completes and allows the call. Compile the resident and bundled command's admission routes into the worker package so settlement and witness delivery need no intervening planner call. Match both the preview and the fallback after a lost grant to the original review inputs. Retry a write through an older interface only when the store explicitly rejects the method as unknown. A lost reply must never trigger a second write.
 
 For deferred approvals, a retry that misses its deadline must leave the approval unused. Rust returns the fixed deny when a pending approval is found and when a late spend rolls back. A rollback must also discard any staged admission evidence. Preserve the earlier client's null response until the client requests the rendered deny.
 

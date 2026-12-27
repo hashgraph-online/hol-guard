@@ -18,8 +18,8 @@ from codex_plugin_scanner.guard import codex_harness_client as codex_adapter
 from codex_plugin_scanner.guard import codex_hook_launch_runtime as launch_runtime
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.codex_hook_launch_runtime import (
-    isolated_daemon_start_command,
     isolated_hook_environment,
+    native_launcher_call,
     run_isolated_hook_process,
 )
 from codex_plugin_scanner.guard.harness_context import HarnessContext
@@ -60,9 +60,28 @@ def _config_command(config: dict[str, object], name: str) -> list[str]:
     return [token for token in value if isinstance(token, str)]
 
 
-def test_daemon_start_command_keeps_pre_home_argument_compatibility(tmp_path: Path) -> None:
-    command = isolated_daemon_start_command(sys.executable, tmp_path, tmp_path / "guard")
-    assert f"home_dir=Path({str(Path.home())!r})" in command[3]
+@pytest.mark.parametrize("variable", ["HOME", "USERPROFILE"])
+def test_daemon_start_command_keeps_pre_home_argument_compatibility(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variable: str
+) -> None:
+    home = tmp_path / "legacy home"
+    environment = launch_runtime._launcher_environment()
+    for name in ("HOME", "USERPROFILE"):
+        environment.pop(name, None)
+    environment[variable] = str(home)
+    monkeypatch.setattr(launch_runtime, "_launcher_environment", lambda: environment)
+    answer = native_launcher_call(
+        {
+            "op": "daemon_start_command",
+            "python": sys.executable,
+            "package_root": str(tmp_path),
+            "guard_home": str(tmp_path / "guard"),
+        }
+    )
+    assert answer is not None
+    command = answer["command"]
+    assert isinstance(command, list) and all(isinstance(part, str) for part in command)
+    assert f"home_dir=Path({str(home)!r})" in command[3]
     assert "schedule_guard_daemon_recovery" in command[3]
 
 

@@ -24,7 +24,7 @@ pub(crate) const CLI_COMMAND: &str = "hook-review-pause";
 pub(crate) const CLI_FEATURE: &str = "native-hook-review-pause-standalone-v1";
 pub(crate) const PENDING_FEATURE: &str = "native-hook-review-pause-pending-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-review-pause-request.v1";
-const RESULT_SCHEMA: &str = "guard-hook-review-pause-result.v1";
+pub(crate) const RESULT_SCHEMA: &str = "guard-hook-review-pause-result.v1";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -91,10 +91,21 @@ impl PauseContinuation {
 fn reuse_delivery() -> Value {
     let mut routes = json!({"pending": {"operation": "kept_for_retry"}});
     for outcome in ["allowed", "blocked"] {
-        if let Some((_, _, status)) =
+        if let Some((decision, action, status)) =
             crate::hook_direct::saved_decision::consume::reuse_fields(outcome)
         {
-            routes[outcome] = json!({"operation": "review_reuse", "status": status});
+            // Earlier peers omit policy_action. When supplied it must
+            // agree with the completed spend, including nested decisions.
+            routes[outcome] = json!({
+                "operation": "review_reuse",
+                "required": {"approval_reuse_status": [status]},
+                "optional": {
+                    "policy_action": [action],
+                    "continue": if decision == "allow" { json!([true]) } else { json!([]) },
+                },
+                "decision": decision,
+                "specific": {"permissionDecision": decision, "hookEventName": "PreToolUse"}
+            });
         }
     }
     routes
@@ -104,6 +115,7 @@ fn reuse_delivery() -> Value {
 /// Each leaf contains the dispositions without and with a reuse candidate.
 pub(crate) fn delivery_plan() -> Value {
     let mut rows = Vec::new();
+    let mut previews = json!({});
     let mut fallback = std::collections::BTreeSet::new();
     let mut preferred = std::collections::BTreeSet::new();
     for saved_decision in [false, true] {
@@ -116,6 +128,15 @@ pub(crate) fn delivery_plan() -> Value {
                         containment_receipt_only,
                         package_response,
                     };
+                    // A claimed reply and an older peek must agree with the
+                    // store on both the action and the lost-grant fallback.
+                    let choices = [Value::Null, json!("pending")].map(|reuse| {
+                        let reply = plan.preview(reuse);
+                        json!([reply["action"], reply["without_reuse"]])
+                    });
+                    let key = plan.action(false);
+                    debug_assert!(previews[key].is_null() || previews[key] == json!(choices));
+                    previews[key] = json!(choices);
                     if plan.action(true) == "reuse" {
                         fallback.insert(plan.action(false));
                     } else {
@@ -142,18 +163,24 @@ pub(crate) fn delivery_plan() -> Value {
         "replies": {
             "preferred": preferred,
             "fallback": fallback,
-            "inspect": [null, "blocked"],
+            "previews": previews,
+            "markers": [
+                [null, [null, "allowed", "blocked", "pending"], [false, false]],
+                ["terminal_reuse", [null, "allowed", "blocked", "pending"], [true, false]],
+                ["selected_without_spend", [null, "blocked"], [false, true]]
+            ],
             "expired": {"empty": expired, "reuse": ["pending"]},
             "terminal": {"empty": terminal, "reuse": ["allowed", "blocked", "pending"]},
             "early": ["custom_block", "policy_binding", "exact_command_block"],
             "receipt": {
-                "actions": ["review", "sandbox-required", "block"],
-                "reject": ["continue", "approval_reuse_status"],
+                "required": {"policy_action": ["review", "sandbox-required", "block"]},
+                "optional": {"continue": [], "approval_reuse_status": []},
                 "decision": "deny",
                 "specific": {"permissionDecision": "deny", "hookEventName": "PreToolUse"}
             }
         },
         "handoff": handoff::project(),
+        "admission": crate::hook_review_admission_plan::delivery_plan(),
         "failures": {
             "binding": {
                 "reason": "HOL Guard could not bind this review to its native policy.",

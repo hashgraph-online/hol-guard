@@ -7,29 +7,25 @@ import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
-from .native_hook_availability import offline_availability
+from .native_hook_availability import _same_field, canonical_harness, offline_availability, projected_route
+from .native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY
 
 _MAX_REQUEST_BYTES = 6 * 1024 * 1024
-QUEUE_FEATURE = "native-hook-queue-delivery-v1"
-HANDOFF_FEATURE = "native-hook-edge-handoff-v1"
-_COMPLETION_SECONDS = 1.0
-# Only a diagnostic probe carries this stamp, and starting the helper alone can
-# take longer than a second on an emulated or busy machine.
+_FRAMES = offline_availability()["resident_transport"]["edge"]["frames"]
+_COMPLETION = offline_availability()["pre_tool"]["completion"]
 _TRANSITION_SECONDS = 4.0
 
 
-def _completion_fields(
-    stamp: Mapping[str, object], deadline: float | None, seconds: float = _COMPLETION_SECONDS
-) -> dict[str, object]:
+def _completion_fields(stamp: Mapping[str, object], deadline: float | None) -> dict[str, object]:
     """Project a stored stamp without replaying the operation or sending its payload."""
     from .mdm.runtime_request import runtime_answer
 
+    seconds = _TRANSITION_SECONDS if stamp["kind"] == "transition" else _COMPLETION["timeout_ms"] / 1000
     limit = time.monotonic() + seconds
     try:
         answer = runtime_answer(
-            "native-hook-completion-fields-v1",
-            "hook-edge-handoff",
+            _COMPLETION["feature"],
+            _COMPLETION["command"],
             {"completion_fields": stamp},
             deadline=limit if deadline is None else min(limit, deadline),
             bounded_input=True,
@@ -42,62 +38,60 @@ def _completion_fields(
     return fields if isinstance(fields, dict) else {}
 
 
+def _complete(
+    kind: str, rendered: Mapping[str, object], row: Mapping[str, object], deadline: float | None
+) -> dict[str, object]:
+    from .native_execution import _matches_variant
+
+    reply = dict(rendered)
+    spec = _COMPLETION[kind]
+    source = row.get(spec["source"])
+    if not isinstance(source, dict):
+        return reply
+    key, output = spec["input"], spec["output"]
+    expected = source.get(key)
+    wrapper = spec.get("wrapper")
+    previous = reply.pop(output, None) if wrapper else None
+    if not _matches_variant(source, {key: spec["type"]}, extensible=True):
+        return reply
+    stamp = spec.get("stamp")
+    if wrapper and _same_field(previous, expected):
+        fields = {output: previous}
+    elif stamp and stamp in source:
+        fields = source[stamp]
+    else:
+        body = {key: expected}
+        fields = _completion_fields({"kind": kind, **({wrapper: body} if wrapper else body)}, deadline)
+    if isinstance(fields, dict) and fields.keys() == {output} and _same_field(fields[output], expected):
+        reply[output] = expected
+    return reply
+
+
 def queued_review_verdict(
     verdict: Mapping[str, object], queued: Mapping[str, object], deadline: float | None
 ) -> Mapping[str, object]:
-    setup = queued.get("connector_setup")
-    if not isinstance(setup, dict):
-        return verdict
-    reason = setup.get("setup_reason")
-    if not isinstance(reason, str):
-        return verdict
-    fields = setup.get("verdict_fields")
-    if "verdict_fields" not in setup:
-        fields = _completion_fields({"kind": "queued_review", "setup_reason": reason}, deadline)
-    if isinstance(fields, dict) and fields == {"reason": reason}:
-        return {**verdict, **fields}
-    return verdict
+    return _complete("queued_review", verdict, queued, deadline)
 
 
 def completed_harness_response(
     rendered: Mapping[str, object], edge: Mapping[str, object], deadline: float | None = None
 ) -> dict[str, object]:
-    response = dict(rendered)
-    transition = edge.get("transition_hook_observation")
-    if isinstance(transition, dict) and response.get("guard_transition_observation") != transition.get("observation"):
-        response.pop("guard_transition_observation", None)
-        fields = _completion_fields({"kind": "transition", "transition": transition}, deadline, _TRANSITION_SECONDS)
-        if isinstance(fields.get("guard_transition_observation"), dict) and fields == {
-            "guard_transition_observation": transition.get("observation")
-        }:
-            response.update(fields)
-    return response
+    return _complete("transition", rendered, edge, deadline)
 
 
 def queue_delivery(harness: str, stamp: object, deadline: float | None) -> tuple[str, float] | None:
-    """Decode the client's queue instruction, consulting the bundled client for older edges."""
+    """Bind a queue stamp to the Rust channel for its harness, including older clients."""
+    plan = offline_availability()["pre_tool"]["queue"]
+    channel = plan["channels"].get(canonical_harness(harness), plan["default"])
     if stamp is None:
-        from .mdm.runtime_request import runtime_answer
-
-        now = time.monotonic()
-        if deadline is not None and now >= deadline:
+        if deadline is not None and time.monotonic() >= deadline:
             return None
-        try:
-            stamp = runtime_answer(
-                QUEUE_FEATURE,
-                "hook-edge-handoff",
-                {"queue_harness": harness},
-                output_limit=1024,
-                deadline=now + 0.25 if deadline is None else min(now + 0.25, deadline),
-                allow_bundled_helper=True,
-            )
-        except (OSError, RuntimeError, TypeError, ValueError):
-            return None
-    if not isinstance(stamp, dict) or stamp.get("harness") != harness:
+        reserve = plan["notice_reserve_ms"]
+    elif isinstance(stamp, dict) and stamp.get("harness") == harness and stamp.get("channel") == channel:
+        reserve = stamp.get("notice_reserve_ms")
+    else:
         return None
-    channel = stamp.get("channel")
-    reserve = stamp.get("notice_reserve_ms")
-    if channel not in ("notice", "live_wait", "ordinary") or type(reserve) is not int or not 0 < reserve <= 60000:
+    if type(reserve) is not int or not 0 < reserve <= plan["max_notice_reserve_ms"]:
         return None
     return channel, reserve / 1000
 
@@ -111,39 +105,14 @@ def handoff_steps(route: object) -> tuple[str, ...]:
 def pre_tool_handoff(
     edge: Mapping[str, object], *, recording: bool, workspace: Path | None, deadline: float | None = None
 ) -> str | None:
-    """Use the bundled projector for an older launcher without replaying the review."""
+    """Read the client stamp or walk the packaged Rust projection for an older client."""
     route = edge.get("worker_handoff")
     if route is None:
         plan = offline_availability()["pre_tool"]
-        now = time.monotonic()
-
-        def expired_route() -> str | None:
-            flags = [
-                recording is True,
-                edge.get("recording_only_response") is True,
-                edge.get("local_cli_rule_blocked") is True,
-            ]
-            return next((action for match, action in plan["expired"] if match == flags), None)
-
-        if deadline is not None and now >= deadline:
-            return expired_route()
-        from .mdm.runtime_request import runtime_answer
-
-        stamps = plan["stamps"]
-        answer = runtime_answer(
-            HANDOFF_FEATURE,
-            "hook-edge-handoff",
-            {"recording": recording, "workspace": workspace is not None, **{k: edge.get(k) for k in stamps}},
-            output_limit=1024,
-            timeout_seconds=1.0,
-            deadline=now + 1.0 if deadline is None else min(deadline, now + 1.0),
-            allow_bundled_helper=True,
-        )
-        # A decoded answer may arrive after the process timeout was computed.
-        # Do not start any legacy settlement after the original deadline.
+        context = {"$recording": recording, "$workspace": workspace is not None}
+        route = projected_route(plan["legacy"], edge, context)
         if deadline is not None and time.monotonic() >= deadline:
-            return expired_route()
-        route = answer.get("worker_handoff") if answer else None
+            route = projected_route(plan["expired"], edge, context)
     return route if isinstance(route, str) and handoff_steps(route) else None
 
 
@@ -175,6 +144,7 @@ def _encode_hook_envelope(
     worker_handoff: bool = False,
     queue_delivery: bool = False,
 ) -> bytes | None:
+    frame = _FRAMES[int(native_envelope)]
     raw_payload = dict(payload)
     caller_context = raw_payload.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
     source: dict[str, object] = {
@@ -183,7 +153,7 @@ def _encode_hook_envelope(
         "guard_home": str(guard_home),
     }
     envelope: dict[str, object] = {
-        "schema": "guard-hook-edge-client.v1" if native_envelope else "guard-hook-envelope.v2",
+        "schema": frame["schema"],
         # The client removes this prefix before delivering to any resident.
         **({"worker_handoff": True} if worker_handoff else {}),
         **({"queue_delivery": True} if worker_handoff and queue_delivery else {}),
@@ -207,7 +177,7 @@ def _encode_hook_envelope(
         source["source_ref_external_allowed"] = source_ref_external_allowed
     else:
         envelope["source_route_harness"] = source_route_harness
-    if not native_envelope:
+    if frame["generation"]:
         envelope["policy_generation"] = snapshot["generation"]
     if recording_only:
         envelope["recording_only"] = True
@@ -215,12 +185,12 @@ def _encode_hook_envelope(
         envelope["local_cli_rules"] = dict(local_cli_rules)
     if observe_local_cli:
         envelope["observe_local_cli"] = True
+    flags = frame["receipt_flags"] if record_receipt else ()
     if record_receipt:
         envelope["record_receipt"] = True
-    # Legacy peers need the caller to expand the receipt's activity flags.
-    if record_pre_tool_activity or (record_receipt and not native_envelope):
+    if record_pre_tool_activity or "record_pre_tool_activity" in flags:
         envelope["record_pre_tool_activity"] = True
-    if record_activity or (record_receipt and not native_envelope):
+    if record_activity or "record_activity" in flags:
         envelope["record_activity"] = True
     if post_tool_evidence_ack:
         envelope["post_tool_evidence_ack"] = True
@@ -228,7 +198,7 @@ def _encode_hook_envelope(
         envelope["structured_output_config"] = dict(structured_output_config)
     if containment_sink is not None:
         sink: dict[str, object] = {"sink_command": list(containment_sink)}
-        if native_sink and not native_envelope:
+        if native_sink and frame["sink_flag"]:
             sink["native_sink"] = True
         envelope["containment_sink"] = sink
     if execution_context_supported and caller_context is not None:

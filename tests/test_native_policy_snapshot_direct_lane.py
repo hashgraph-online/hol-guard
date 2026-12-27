@@ -5,6 +5,7 @@ import os
 import shlex
 import stat
 import sys
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,8 +19,8 @@ from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     DIRECT_LANE_ACK_SCHEMA,
     NativePolicySnapshotDirectLaneAck,
     contained_sink_command,
-    direct_lane_binding,
     direct_lane_integrity_key,
+    direct_lane_observations,
     local_cli_block_rules_present,
     with_direct_hook_state,
 )
@@ -42,7 +43,12 @@ def _publisher(tmp_path: Path) -> _Publisher:
     return _Publisher(tmp_path)
 
 
-def test_binding_excludes_hint_only_files_and_keeps_stat_identity(tmp_path: Path) -> None:
+def direct_lane_binding(*, inputs, workspaces):
+    observations = direct_lane_observations(inputs=inputs, workspaces=workspaces)
+    return direct_lane.direct_lane_binding(observations)
+
+
+def test_binding_excludes_hint_only_files_and_keeps_stat_identity(tmp_path: Path, native_hook_force: Path) -> None:
     config = str(tmp_path / "config.toml")
     binding = direct_lane_binding(
         inputs=(
@@ -74,15 +80,43 @@ def test_binding_excludes_hint_only_files_and_keeps_stat_identity(tmp_path: Path
         (("/a", (0, 0, 1 << 64, 0)),),
     ],
 )
-def test_binding_closes_the_lane_for_inputs_the_resident_cannot_recheck(inputs) -> None:
+def test_binding_closes_the_lane_for_inputs_the_resident_cannot_recheck(inputs, native_hook_force: Path) -> None:
     assert direct_lane_binding(inputs=inputs, workspaces=()) is None
 
 
-def test_binding_closes_the_lane_over_resident_limits() -> None:
+def test_binding_closes_the_lane_over_resident_limits(native_hook_force: Path) -> None:
     inputs = tuple((f"/inputs/{index}", None) for index in range(257))
     assert direct_lane_binding(inputs=inputs, workspaces=()) is None
     workspaces = tuple(Path(f"/work/{index}") for index in range(513))
     assert direct_lane_binding(inputs=(), workspaces=workspaces) is None
+
+
+def test_binding_defers_when_the_packaged_helper_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *args, **kwargs: None)
+    assert direct_lane_binding(inputs=(("/config.toml", None),), workspaces=(Path("/repo"),)) is None
+
+
+def test_binding_does_not_send_keys_or_consumer_ownership_to_the_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    def normalize(feature, command, request, **kwargs):
+        observed = request["observations"]
+        assert set(observed) == {"home_dir", "harness_postures", "integrity_key_b64", "integrity_key_id"}
+        assert observed["integrity_key_b64"] == "AAAAAAAA"
+        return {"schema": request["schema"], "fields": list(observed)}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", normalize)
+    bound = with_direct_hook_state(
+        {"inputs": [], "workspaces": []},
+        home_dir="/guard",
+        harness_postures={},
+        local_cli_block_rules=False,
+        evidence_drain=True,
+        integrity_key=(b"sample", "test"),
+    )
+    assert bound is not None and bound["integrity_key_id"] == "test" and bound["evidence_drain"] is True
 
 
 def test_ack_follows_the_barrier(tmp_path: Path, native_hook_force: Path) -> None:
@@ -208,7 +242,7 @@ def test_push_envelope_carries_the_binding_and_drops_it_when_too_large() -> None
     assert "direct_lane" not in request
 
 
-def test_direct_hook_state_binds_only_what_the_resident_accepts() -> None:
+def test_direct_hook_state_binds_only_what_the_resident_accepts(native_hook_force: Path) -> None:
     binding = {"workspaces": ["/work/repo"], "inputs": []}
     bound = with_direct_hook_state(
         binding,
@@ -224,6 +258,7 @@ def test_direct_hook_state_binds_only_what_the_resident_accepts() -> None:
         "local_cli_block_rules": False,
         "evidence_drain": True,
     }
+    assert bound is not None and isinstance(bound["harness_postures"], dict)
     assert list(bound["harness_postures"]) == ["codex", "cursor"]
     assert (
         with_direct_hook_state(
@@ -250,17 +285,24 @@ def test_direct_hook_state_binds_only_what_the_resident_accepts() -> None:
         assert ("harness_postures" in bound) == (home_dir != "/home/guard")
 
 
-def test_connector_setup_notice_is_bound_only_when_the_drain_raises_it() -> None:
+def test_connector_setup_notice_is_bound_only_when_the_drain_raises_it(native_hook_force: Path) -> None:
     binding = {"workspaces": ["/work/repo"], "inputs": []}
-    state = {"home_dir": "/home/guard", "harness_postures": {}, "local_cli_block_rules": False, "evidence_drain": True}
+    bind = partial(
+        with_direct_hook_state,
+        binding,
+        home_dir="/guard",
+        harness_postures={},
+        local_cli_block_rules=False,
+        evidence_drain=True,
+    )
     # An old resident rejects unknown binding fields, so the default omits it.
-    assert "connector_setup_notice" not in with_direct_hook_state(binding, **state)
-    assert "connector_setup_notice" not in with_direct_hook_state(binding, **state, connector_setup_notice=False)
-    bound = with_direct_hook_state(binding, **state, connector_setup_notice=True)
+    for result in (bind(), bind(connector_setup_notice=False)):
+        assert result is not None and "connector_setup_notice" not in result
+    bound = bind(connector_setup_notice=True)
     assert bound is not None and bound["connector_setup_notice"] is True
 
 
-def test_resident_activity_is_bound_only_when_the_drain_skips_it() -> None:
+def test_resident_activity_is_bound_only_when_the_drain_skips_it(native_hook_force: Path) -> None:
     binding: dict[str, object] = {"workspaces": ["/work/repo"], "inputs": []}
 
     def bound(*, resident_activity: bool = False) -> dict[str, object]:
@@ -414,7 +456,7 @@ def test_the_lane_binds_a_home_only_when_the_daemon_gives_hooks_its_own(
     assert len(publishes) == 2
 
 
-def test_the_sink_command_binds_only_when_the_resident_accepts_it() -> None:
+def test_the_sink_command_binds_only_when_the_resident_accepts_it(native_hook_force: Path) -> None:
     binding = {"workspaces": ["/work/repo"], "inputs": []}
     command = contained_sink_command()
     assert command is not None
@@ -445,7 +487,7 @@ def test_the_sink_command_binds_only_when_the_resident_accepts_it() -> None:
         assert "contained_sink_command" not in bind(rejected)
 
 
-def test_the_integrity_key_is_read_never_minted() -> None:
+def test_the_integrity_key_is_read_never_minted(native_hook_force: Path) -> None:
     calls: list[bool] = []
 
     class _Store:
@@ -507,7 +549,7 @@ def test_the_bound_sink_command_starts_the_command_the_daemon_routes(
     workspace = tmp_path / "repo"
     workspace.mkdir()
     payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "pytest -q"}}
-    response = {
+    response: dict[str, object] = {
         "decision": "deny",
         "policy_action": "sandbox-required",
         "reason_code": "native_workspace_containment_required",

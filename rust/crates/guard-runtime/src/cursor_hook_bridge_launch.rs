@@ -18,6 +18,27 @@ const ENV_PREFIX: &str = "HOL_GUARD_CURSOR_CAPTURED_";
 const CWD_ENV: &str = "HOL_GUARD_CURSOR_FROZEN_CWD";
 const BUDGET_ENV: &str = "HOL_GUARD_CURSOR_FROZEN_BUDGET_MS";
 
+/// The launcher needs this before discovery, including during a rolling upgrade.
+pub(crate) fn transport() -> serde_json::Value {
+    use super::{
+        FROZEN_BRIDGE_COMMAND, FROZEN_BRIDGE_FEATURE, FROZEN_MANAGED_COMMAND,
+        FROZEN_MANAGED_FEATURE,
+    };
+    use serde_json::json;
+
+    let legacy = json!([FROZEN_BRIDGE_FEATURE, FROZEN_BRIDGE_COMMAND, null]);
+    json!({
+        "timeout_seconds": crate::cursor_hook_script::HOOK_ENTRY_TIMEOUT_SECONDS,
+        "grace_ms": 250,
+        "client": FROZEN_CLIENT_COMMAND,
+        "prefix": ENV_PREFIX,
+        "cwd": CWD_ENV,
+        "budget": BUDGET_ENV,
+        "frozen": [[FROZEN_MANAGED_FEATURE, FROZEN_MANAGED_COMMAND, 3], legacy],
+        "source": [legacy],
+    })
+}
+
 pub(super) struct RuntimeInputs {
     pub(super) cwd: Option<PathBuf>,
     pub(super) environment: DecodedEnvironment,

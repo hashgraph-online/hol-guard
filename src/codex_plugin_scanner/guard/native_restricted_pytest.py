@@ -84,6 +84,8 @@ def restricted_native(operation: str, fields: Mapping[str, Any], expected: type 
         str(Path(item).absolute()) for item in os.environ.get("PATH", os.defpath).split(os.pathsep)
     )
     wire_input = {**_wire(inputs), "search_path": search_path}
+    if operation == "prepare_inline":
+        operation = "prepare_inline_scoped"
     if operation == "mapping_evidence":
         raw = json.dumps(wire_input, separators=(",", ":")).encode()
         if len(raw) > 256 * 1024 * 1024:

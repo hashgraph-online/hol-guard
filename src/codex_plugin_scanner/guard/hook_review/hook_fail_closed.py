@@ -9,16 +9,22 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
-from ..native_hook_availability import standalone_fail_closed_verdict, standalone_queue_failure
-from ..native_hook_decision import NativeHookDecisionError, native_review_response
+from ..native_hook_availability import (
+    canonical_harness,
+    offline_availability,
+    standalone_fail_closed_verdict,
+    standalone_queue_failure,
+)
 from ..native_hook_render import (
     native_render_cli,
     native_render_fail_closed_response,
     native_render_fail_closed_verdict,
 )
+from ..native_resident_decision import ResidentDecisionError, resident_document
 
 ENVELOPES_CONTRACT_PATH: Final = (
     Path(__file__).resolve().parent.parent / "contracts" / "hook-fail-closed-envelopes.v1.json"
@@ -48,14 +54,16 @@ def _load_contract() -> dict[str, Any]:
 
 _CONTRACT: Final = _load_contract()
 LIBRARY_REFUSALS: Final[dict[str, Any]] = _CONTRACT["library_refusals"]
-WORKSPACE_STEPS: Final[dict[str, Any]] = _CONTRACT["workspace_steps"]
 EVIDENCE_DELIVERY: Final[dict[str, Any]] = json.loads(
     ENVELOPES_CONTRACT_PATH.with_name("hook-evidence-delivery.v1.json").read_text(encoding="utf-8")
 )
 PAUSE_DELIVERY: Final[dict[str, Any]] = _CONTRACT["review_pause_delivery"]
-OFFLINE_AVAILABILITY: Final[dict[str, Any]] = json.loads(
-    ENVELOPES_CONTRACT_PATH.with_name("hook-offline-availability.v1.json").read_text(encoding="utf-8")
-)
+OFFLINE_AVAILABILITY: Final[dict[str, Any]] = offline_availability()
+_DECISION = OFFLINE_AVAILABILITY["resident_transport"]["decision"]
+_review_document = partial(resident_document, _DECISION)
+WORKSPACE_STEPS: Final[dict[str, Any]] = OFFLINE_AVAILABILITY["workspace_steps"]
+CURSOR_LAUNCH: Final[dict[str, Any]] = _CONTRACT["cursor_launch"]
+CURSOR_REPLIES: Final[dict[str, object]] = _CONTRACT["cursor_replies"]
 CURSOR_FROZEN: Final[dict[str, tuple[str, int]]] = {
     name: (output, code) for name, (output, code) in _CONTRACT["cursor_frozen"].items()
 }
@@ -65,15 +73,10 @@ _EVENT_PREFIX_KINDS: Final = _CONTRACT["event_prefixes"]
 _ENVELOPES: Final = _CONTRACT["envelopes"]
 CLI_FAILURE_DELIVERY: Final = _CONTRACT["cli_failure_delivery"]
 CLI_BRIDGE_OUTAGE: Final[dict[str, str]] = _CONTRACT["cli_bridge_outage"]
-CLI_DOCUMENT_PAUSE_STATUS: Final[dict[str, dict[str, int]]] = _CONTRACT["cli_document_pause_status"]
 
 RENDER_UNAVAILABLE_REASON_CODE: Final = str(_DEFAULTS["reason_code"])
 RENDER_UNAVAILABLE_REASON: Final = str(_DEFAULTS["reason"])
 PROMPT_UNAVAILABLE_REASON: Final = str(_DEFAULTS["prompt_reason"])
-
-
-def canonical_harness(harness: str) -> str:
-    return harness.strip().lower().replace("_", "-")
 
 
 def _fill(template: object, values: Mapping[str, str]) -> object:
@@ -146,17 +149,18 @@ def package_block(harness: str, reason: str | None, reason_code: str) -> dict[st
 def render_review_queue_failure(harness: str, *, guard_home: Path, deadline: float | None) -> dict[str, object]:
     """Ask Rust for the queue-write denial, or emit only the fixed outage envelope."""
 
-    rendered = native_render_cli(
-        "review_queue_failed",
-        harness,
-        {"verdict": {}},  # Earlier residents require the field.
-        guard_home=guard_home,
-        deadline=deadline,
-    )
-    if rendered is not None and rendered[0] == "document" and rendered[1] is not None:
-        return rendered[1]
-    response = standalone_queue_failure(harness, deadline=deadline)
-    return response if response is not None else _envelope("pre_tool", harness, **_CONTRACT["review_queue_failed"])
+    for attempt in _DECISION["queue_attempts"]:
+        if attempt == "resident":
+            rendered = native_render_cli(
+                "review_queue_failed", harness, {"verdict": {}}, guard_home=guard_home, deadline=deadline
+            )
+            if rendered is not None and rendered[0] == "document" and rendered[1] is not None:
+                return rendered[1]
+        elif attempt == "standalone":
+            response = standalone_queue_failure(harness, deadline=deadline)
+            if response is not None:
+                return response
+    return _envelope("pre_tool", harness, **_CONTRACT["review_queue_failed"])
 
 
 def render_pre_tool_review(
@@ -178,25 +182,28 @@ def render_pre_tool_review(
         # The resident reads only the link and the request id; the stored row can be large.
         "approval": None
         if approval is None
-        else {
-            key: approval[key]
-            for key in ("approval_url", "request_id", "approval_center_url")
-            if isinstance(approval.get(key), str)
-        },
+        else {key: value for key in _DECISION["approval"] if isinstance(value := approval.get(key), str)},
         "guard_home": str(guard_home),
     }
-    with suppress(NativeHookDecisionError):
-        rendered = native_review_response("paused_review", inputs, guard_home=guard_home, deadline=deadline)
-        if rendered is not None:
-            return rendered
-    approval_url = None if approval is None else approval.get("approval_url")
-    url = approval_url if isinstance(approval_url, str) else None
-    rendered = native_render_fail_closed_verdict(
-        harness, verdict, approval_url=url, guard_home=guard_home, deadline=deadline
-    )
-    if rendered is None:
-        rendered = standalone_fail_closed_verdict(harness, verdict, approval_url=url, deadline=deadline)
-    return rendered if rendered is not None else fail_closed_pre_tool(harness)
+    link = inputs["approval"].get("approval_url") if isinstance(inputs["approval"], dict) else None
+    approval_url = link if isinstance(link, str) else None
+    for attempt in _DECISION["attempts"]:
+        if attempt == "review":
+            with suppress(ResidentDecisionError):
+                response = _review_document(_DECISION["kind"], inputs, guard_home=guard_home, deadline=deadline)
+                if response is not None:
+                    return response
+        elif attempt == "verdict":
+            rendered = native_render_fail_closed_verdict(
+                harness, verdict, approval_url=approval_url, guard_home=guard_home, deadline=deadline
+            )
+            if rendered is not None:
+                return rendered
+        elif attempt == "standalone":
+            standalone = standalone_fail_closed_verdict(harness, verdict, approval_url=approval_url, deadline=deadline)
+            if standalone is not None:
+                return standalone
+    return fail_closed_pre_tool(harness)
 
 
 def _event_row(event_name: str, events: Mapping[str, Any], prefixes: Mapping[str, Any], default: object) -> Any:
@@ -210,11 +217,25 @@ def fail_closed_event_kind(event_name: str) -> str:
     return str(_event_row(event_name, _EVENT_KINDS, _EVENT_PREFIX_KINDS, "lifecycle"))
 
 
-def offline_document_delivery(event_name: str, response: Mapping[str, object]) -> str:
-    """Read the bundled delivery instruction without another resident request."""
+def offline_worker_delivery(harness: str, event: str, *, expired: bool) -> tuple[dict[str, object], bool]:
+    """Copy a packaged worker document, substituting only its wire event label."""
+    plan = OFFLINE_AVAILABILITY["worker_fallback"]
+    host = canonical_harness(harness)
+    family = plan["families"][fail_closed_event_kind(event)]
+    exact = plan["events"].get(event, {})
+    row = exact.get(host, exact.get("*", family.get(host, family["*"])))
+    document = _fill(row.get("expired", row["document"]) if expired else row["document"], {"$event_name": event})
+    assert isinstance(document, dict)
+    return document, "expired" in row and not expired
+
+
+def offline_document_delivery(harness: str, event_name: str, response: Mapping[str, object]) -> int | None:
+    """Read the bundled exit status, with null denoting no output."""
     plan = CLI_FAILURE_DELIVERY["documents"]
     row = _event_row(event_name, plan["events"], plan["prefixes"], plan["default"])
-    return str(row[int(bool(response))])
+    statuses = plan["statuses"][row[int(bool(response))]]
+    events = statuses.get(harness, statuses["*"])
+    return events.get(event_name, events["*"])
 
 
 def failure_reason(kind: str, reason: str, prompt_reason: str) -> str:
@@ -248,18 +269,18 @@ def fail_closed_response(
             assert isinstance(document, dict)
             return document
     if guard_home is not None:
-        from ..hook_failure_bridge import native_hook_failure_document
-
-        decoded = native_hook_failure_document(
-            canonical_harness(harness),
-            event_name,
-            reason,
-            prompt_reason=prompt_reason or PROMPT_UNAVAILABLE_REASON,
-            reason_code=reason_code,
-            deadline=deadline,
-        )
-        if decoded is not None:
-            return decoded
+        with suppress(OSError, RuntimeError, TypeError, ValueError):
+            rendered = native_render_fail_closed_response(
+                canonical_harness(harness),
+                event_name,
+                reason=reason,
+                reason_code=reason_code,
+                prompt_reason=prompt_reason,
+                guard_home=guard_home,
+                deadline=deadline,
+            )
+            if rendered is not None:
+                return rendered
     kind = fail_closed_event_kind(event_name)
     reason = failure_reason(kind, reason, prompt_reason or PROMPT_UNAVAILABLE_REASON)
     return _envelope(kind, harness, reason=reason, reason_code=reason_code, event_name=event_name)

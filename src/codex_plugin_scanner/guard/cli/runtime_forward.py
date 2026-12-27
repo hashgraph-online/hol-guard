@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
+import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -22,6 +25,70 @@ _MESSAGES = {
     _RUNTIME_UNAVAILABLE: "Guard's native runtime is unavailable on this machine. Guard protection remains available.",
     _HOME_UNAVAILABLE: "The local Guard context service could not be reached. Check this installation's Guard home.",
 }
+
+
+def _refuse(message: str) -> int:
+    print(message, file=sys.stderr)
+    return 2
+
+
+def run_stored_command(argv: Sequence[str]) -> int:
+    """Borrow the verified executable and pass the original argv and stdin once."""
+    started = time.monotonic_ns()
+    missing = "Guard could not load the native launcher. Run `hol-guard repair`."
+    try:
+        from ..hook_review.hook_fail_closed import CLI_FAILURE_DELIVERY
+        from ..native_runtime import runtime_for_call
+
+        missing = CLI_FAILURE_DELIVERY["runtime_missing"]
+        plan = CLI_FAILURE_DELIVERY["stored_commands"][argv[0]]
+        for argument in argv:
+            argument.encode("utf-8")
+        config = json.loads(argv[1])
+        if not isinstance(config, dict):
+            return _refuse(missing)
+        timeout = config.get(plan["timeout"])
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+            return _refuse(missing)
+        if not math.isfinite(timeout) or timeout <= 0:
+            return _refuse(missing)
+
+        selection = runtime_for_call(plan["feature"], deadline_monotonic=started / 1e9 + timeout)
+        if selection is None:
+            return _refuse(missing)
+        identity, features = selection
+        for candidate in plan["frozen" if getattr(sys, "frozen", False) else "source"]:
+            if candidate[0] is None or candidate[0] in features:
+                _, flag, absolute = candidate
+                break
+        else:
+            return _refuse(missing)
+        if absolute is not None:
+            path = config.get(absolute)
+            if not isinstance(path, str) or "\0" in path or not Path(path).is_absolute():
+                return _refuse(missing)
+
+        sys.stdout.flush()
+        elapsed = time.monotonic_ns() - started
+        remaining = timeout - elapsed / 1e9
+        if remaining <= 0:
+            return _refuse(missing)
+        return subprocess.run(
+            [str(identity.path), plan["command"], flag, str(elapsed), *argv[1:]],
+            timeout=remaining + plan["grace_ms"] / 1000,
+            check=False,
+        ).returncode
+    except (
+        ImportError,
+        LookupError,
+        OSError,
+        OverflowError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+        subprocess.SubprocessError,
+    ):
+        return _refuse(missing)
 
 
 class _MissingHomeError(ValueError):

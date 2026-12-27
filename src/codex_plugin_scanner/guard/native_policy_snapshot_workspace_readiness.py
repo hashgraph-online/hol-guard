@@ -15,8 +15,11 @@ from .native_context import ensure_resident_prerequisite
 from .native_execution import _resident_request
 from .native_guard_config import WORKSPACE_CONFIG_FILENAMES
 from .native_policy_publisher_transitions import (
+    WORKSPACE_COVERAGE,
+    WORKSPACE_FINISH,
     WORKSPACE_PROBE,
     WORKSPACE_PROMOTE,
+    WORKSPACE_READ,
     WORKSPACE_REGISTER,
     loaded_transitions,
     publisher_transitions,
@@ -395,45 +398,42 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         established_only: bool = False,
         settled_only: bool = False,
     ) -> dict[str, object] | None:
-        """Read the current ACK, optionally probing a deferred workspace within budget."""
+        """Execute the packaged coverage plan against a fresh sample on each lock acquisition."""
 
         publisher = cast("NativePolicySnapshotPublisher", self)
         candidate = publisher._resolved_workspace(workspace)
-        with publisher._condition:
-            if candidate not in publisher._workspace_paths:
-                return None
-            proof_workspace = candidate if include_proof else None
-            if candidate not in publisher._pending_workspace_paths:
-                return publisher.current_snapshot_binding(readiness_workspace=proof_workspace)
-            if settled_only:
-                return None
-            # A registration hint alone has not been sampled by the watcher.
-            # The hot path can reuse only settled or actively monitored coverage.
-            if established_only and not isinstance(
-                publisher._deferred_workspace_readiness.get(candidate), _MonitoredReadiness
-            ):
-                return None
-            readiness = _readiness_or_last_proven(publisher, candidate, None)
-            if publisher._registration_locked(candidate, readiness) != "publish":
-                return publisher.current_snapshot_binding(readiness_workspace=proof_workspace)
-            if established_only or probe_deadline is None or candidate not in publisher._deferred_workspace_paths:
-                return None
-
-        # A registration hint may precede the first overlay sample. Use a
-        # fresh probe for this read without caching it for future timeouts.
-        observed = _workspace_overlay_readiness(publisher, candidate, probe_deadline)
-        with publisher._condition:
-            if candidate not in publisher._workspace_paths:
-                return None
-            if candidate in publisher._pending_workspace_paths:
-                if candidate not in publisher._deferred_workspace_paths:
+        proof_workspace = candidate if include_proof else None
+        observed: object = None
+        for probed in (False, True):
+            with publisher._condition:
+                action = WORKSPACE_READ[
+                    candidate in publisher._workspace_paths,
+                    candidate in publisher._pending_workspace_paths,
+                    candidate in publisher._deferred_workspace_paths,
+                    settled_only,
+                ]
+                if action == "verify":
+                    cached = publisher._deferred_workspace_readiness.get(candidate)
+                    mode = WORKSPACE_COVERAGE[
+                        established_only, isinstance(cached, _MonitoredReadiness), probe_deadline is not None
+                    ]
+                    if mode == "wait":
+                        return None
+                    readiness = _readiness_or_last_proven(publisher, candidate, observed)
+                    action = WORKSPACE_FINISH[
+                        publisher._registration_locked(candidate, readiness) != "publish",
+                        mode == "probe_on_miss",
+                        probed,
+                        observed is not None,
+                    ]
+                if action == "snapshot":
+                    return publisher.current_snapshot_binding(readiness_workspace=proof_workspace)
+                if action == "promote":
+                    self._queue_deferred_workspace_publish(candidate)
+                if action != "probe":
                     return None
-                readiness = _readiness_or_last_proven(publisher, candidate, observed)
-                if publisher._registration_locked(candidate, readiness) == "publish":
-                    if observed is not None:
-                        self._queue_deferred_workspace_publish(candidate)
-                    return None
-            return publisher.current_snapshot_binding(readiness_workspace=proof_workspace)
+            observed = _workspace_overlay_readiness(publisher, candidate, probe_deadline)
+        return None
 
     def workspace_admissible_without_overlay(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
         """True when the ACKed snapshot already holds this pending workspace's policy.

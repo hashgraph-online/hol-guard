@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
@@ -9,31 +10,45 @@ from threading import Lock
 from time import monotonic
 from typing import Any, TypedDict
 
-_FAILURE_REASON_FEATURE = "hook-unavailable-failure-reason-v1"
-_FAILURE_REASON_PROBE_SECONDS = 0.05
-_UNAVAILABLE_REASON = "HOL Guard could not check this action right now. Retry the same action once."
-
 _CLI_AVAILABILITY_FEATURE = "native-hook-availability-v1"
 _CLI_AVAILABILITY_COMMAND = "hook-availability"
-_CLI_UNAVAILABLE_EVENT_FEATURE = "native-hook-unavailable-event-v1"
-_CLI_STRUCTURED_OUTAGE_FEATURE = "native-hook-unavailable-structured-outage-v1"
 _CLI_UNAVAILABLE_VERDICT_FEATURE = "native-hook-unavailable-verdict-v1"
 _CLI_DELIVERY_FEATURE = "native-hook-availability-delivery-v1"
 _CLI_AVAILABILITY_RESPONSE_FEATURE = "native-hook-availability-response-v1"
-_CLI_UNAVAILABLE_EVENT_COMMAND = "hook-unavailable-event"
 _WORKER_ROUTE_REQUEST = "worker_route_request"
 _RUNTIME_HARNESS_QUERY = "runtime_harness_query"
 _RUNTIME_HARNESS_VALUES = "runtime_harness_values"
 _WORKER_TOOL_NAME_MAX_CHARS = 4 * 1024
 _RUNTIME_AVAILABILITY_CACHE: dict[tuple[tuple[str, str], ...], dict[str, object]] = {}
 _RUNTIME_AVAILABILITY_LOCK = Lock()
+_OFFLINE_AVAILABILITY: dict[str, Any] = json.loads(
+    (Path(__file__).resolve().parent / "contracts" / "hook-offline-availability.v1.json").read_text(encoding="utf-8")
+)
 
 
 def offline_availability() -> dict[str, Any]:
-    """Load the fixed replies only when the native transport needs a fallback."""
-    from .hook_review.hook_fail_closed import OFFLINE_AVAILABILITY
+    """Read the packaged plan without importing the resident or probing its capabilities."""
+    return _OFFLINE_AVAILABILITY
 
-    return OFFLINE_AVAILABILITY
+
+def _same_field(left: object, right: object) -> bool:
+    # Python equality conflates nested booleans and integers on the wire.
+    if type(left) is not type(right):
+        return False
+    try:
+        return json.dumps(left, sort_keys=True, allow_nan=False) == json.dumps(right, sort_keys=True, allow_nan=False)
+    except (ValueError, TypeError, RecursionError):
+        return False
+
+
+def projected_route(tree: object, stamps: Mapping[str, object], context: Mapping[str, bool]) -> str | None:
+    """Walk a packaged Rust decision tree, keeping caller facts separate from wire stamps."""
+    while isinstance(tree, list):
+        field, accepted, yes, no = tree
+        value = context.get(field) if field.startswith("$") else stamps.get(field)
+        # JSON booleans are distinct from 0 and 1 in the Rust projector.
+        tree = yes if any(type(value) is type(item) and value == item for item in accepted) else no
+    return tree if isinstance(tree, str) else None
 
 
 def worker_delivery(route: object, *, initial: bool = False) -> dict[str, Any] | None:
@@ -150,12 +165,13 @@ def unavailable_reason_fields(
     reason: str | None, failure_code: str | None, deadline: float | None
 ) -> UnavailableReasonFields:
     """Encode the outage for the installed Rust runtime's request version."""
-    from .native_resident_revival import RESTART_BLOCKED_CODE, native_unavailable_reason
     from .native_runtime import native_runtime_status
 
-    if not reason and failure_code == RESTART_BLOCKED_CODE:
+    plan = offline_availability()
+    protocol = plan["outage_protocol"]
+    if not reason and failure_code is not None and failure_code in protocol["failures"]:
         now = monotonic()
-        probe_deadline = now + _FAILURE_REASON_PROBE_SECONDS
+        probe_deadline = now + protocol["probe_ms"] / 1000
         if deadline is not None:
             probe_deadline = min(deadline, probe_deadline)
         if probe_deadline > now:
@@ -163,11 +179,11 @@ def unavailable_reason_fields(
             capabilities = native_runtime_status(
                 deadline_monotonic=probe_deadline, backoff_on_probe_failure=False
             ).capabilities
-            if capabilities is not None and _FAILURE_REASON_FEATURE in capabilities.features:
+            if capabilities is not None and protocol["failure_feature"] in capabilities.features:
                 return {"failure_code": failure_code}
         # Older launchers need the repair message as literal text.
-        reason = native_unavailable_reason(failure_code, _UNAVAILABLE_REASON)
-    if reason and reason != _UNAVAILABLE_REASON:
+        reason = protocol["failures"][failure_code]
+    if reason and reason != plan["reason"]:
         return {"reason": reason, "prompt_reason": reason}
     return {}
 
@@ -200,28 +216,24 @@ def standalone_unavailable_event(
     ):
         if value is not None:
             request[key] = value
-    if include_structured_outage:
-        local_deadline = monotonic() + 1.0
+    protocol = offline_availability()["outage_protocol"]
+    attempts = protocol["attempts"][int(include_structured_outage)]
+    if len(attempts) > 1:
+        local_deadline = monotonic() + protocol["seconds"]
         deadline = local_deadline if deadline is None else min(deadline, local_deadline)
+    for feature, fields in attempts:
         response = runtime_answer(
-            _CLI_STRUCTURED_OUTAGE_FEATURE,
-            _CLI_UNAVAILABLE_EVENT_COMMAND,
-            {**request, "include_structured_outage": True},
-            output_limit=64 * 1024,
+            feature,
+            protocol["command"],
+            {**request, **fields},
+            output_limit=protocol["limit"],
+            timeout_seconds=protocol["seconds"],
             deadline=deadline,
             allow_bundled_helper=True,
         )
         if response is not None:
             return response
-    return runtime_answer(
-        _CLI_UNAVAILABLE_EVENT_FEATURE,
-        _CLI_UNAVAILABLE_EVENT_COMMAND,
-        request,
-        output_limit=64 * 1024,
-        timeout_seconds=1.0,
-        deadline=deadline,
-        allow_bundled_helper=True,
-    )
+    return None
 
 
 def standalone_queue_failure(harness: str, *, deadline: float | None) -> dict[str, object] | None:
@@ -261,7 +273,7 @@ def _standalone_unavailable_response(
     probe_deadline = monotonic() + 0.25
     return runtime_answer(
         feature,
-        _CLI_UNAVAILABLE_EVENT_COMMAND,
+        offline_availability()["outage_protocol"]["command"],
         request,
         output_limit=64 * 1024,
         deadline=probe_deadline if deadline is None else min(deadline, probe_deadline),
@@ -284,9 +296,14 @@ def canonical_hook_event_name(
     return event if isinstance(event, str) and event else offline_event_name(fields)
 
 
+def canonical_harness(harness: str) -> str:
+    """Form the lookup key shared by the packaged Rust routing tables."""
+    return harness.strip().lower().replace("_", "-")
+
+
 def permission_prompt_reply(harness: str, event: str) -> dict[str, object] | None:
     """The fixed wire contract for a stateless native permission route."""
-    host = harness.strip().lower().replace("_", "-")
+    host = canonical_harness(harness)
     reply = offline_availability()["stateless_permission"].get(event, {}).get(host)
     if not isinstance(reply, dict):
         return None

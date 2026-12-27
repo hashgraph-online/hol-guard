@@ -173,16 +173,32 @@ impl std::fmt::Debug for DirectLaneEnvironmentV1 {
 }
 
 impl DirectLaneEnvironmentV1 {
-    fn is_valid(&self) -> bool {
-        if self.0.len() > DIRECT_LANE_MAX_ENVIRONMENT_ENTRIES {
+    pub fn is_valid(&self) -> bool {
+        Self::valid_entries(self.0.iter().map(|(name, value)| {
+            (
+                name.len(),
+                value.len(),
+                name.contains('='),
+                name.contains('\0'),
+                value.contains('\0'),
+            )
+        }))
+    }
+
+    /// Earlier publishers can check the same constraints without sending
+    /// environment names or values to a standalone helper.
+    pub fn valid_entries(
+        entries: impl ExactSizeIterator<Item = (usize, usize, bool, bool, bool)>,
+    ) -> bool {
+        if entries.len() > DIRECT_LANE_MAX_ENVIRONMENT_ENTRIES {
             return false;
         }
         let mut total = 0usize;
-        for (name, value) in &self.0 {
-            if name.is_empty() || name.contains(['=', '\0']) || value.contains('\0') {
+        for (name, value, equals, name_nul, value_nul) in entries {
+            if name == 0 || equals || name_nul || value_nul {
                 return false;
             }
-            total = total.saturating_add(name.len()).saturating_add(value.len());
+            total = total.saturating_add(name).saturating_add(value);
         }
         total <= DIRECT_LANE_MAX_ENVIRONMENT_BYTES
     }
@@ -203,6 +219,15 @@ pub struct DirectLanePolicyIntegrityStateV1 {
 }
 
 impl DirectLanePolicyIntegrityStateV1 {
+    /// A stored row must carry both nullable fields explicitly. Serde alone
+    /// treats missing optional fields as null, unlike the stored row contract.
+    pub fn accepts_observation(state: &serde_json::Value, digest: &serde_json::Value) -> bool {
+        state.get("generation").is_some()
+            && state.get("key_id").is_some()
+            && digest.as_str().is_some_and(integrity_state_field_valid)
+            && serde_json::from_value::<Self>(state.clone()).is_ok_and(|row| row.is_valid())
+    }
+
     fn is_valid(&self) -> bool {
         let field_valid = integrity_state_field_valid;
         field_valid(&self.backend)

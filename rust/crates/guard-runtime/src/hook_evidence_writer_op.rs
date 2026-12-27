@@ -35,6 +35,13 @@
 //! retries a live keyed failure. A notice without a live recovery owner stays
 //! pending until the client acknowledges its identifier after recovery.
 
+pub(crate) const SUBMIT_EDGE: &str = "submit_hook_edge_evidence";
+pub(crate) const SUBMIT_POST_EDGE: &str = "submit_post_tool_edge_evidence";
+pub(crate) const SUBMIT_ACTIVITY: &str = "submit_post_tool_activity";
+pub(crate) const RECOVERY_OWNER: &str = "resident";
+pub(crate) const ACTIVITY_RESPONSE_FIELDS: [&str; 3] =
+    ["policy_action", "prompted", "approval_reuse_status"];
+
 use std::io;
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -205,9 +212,14 @@ fn signals(resident: &ResidentWriter) -> (u64, Value) {
         && !resident.writer.has_exited()
         && fatal["store_key"].is_string()
     {
-        fatal["recovery_owner"] = json!("resident");
+        fatal["recovery_owner"] = json!(RECOVERY_OWNER);
     }
     (resident.mutations.swap(0, Ordering::SeqCst), fatal)
+}
+
+/// Only a live owner with a file identity can relieve the client of recovery.
+pub(crate) fn resident_owns_recovery(owner: &Value, keyed: bool) -> bool {
+    keyed && owner == RECOVERY_OWNER
 }
 
 /// No writer runs for this home, so there is nothing to report.
@@ -270,7 +282,7 @@ pub(crate) fn health_stats(guard_home: &Path) -> Value {
         Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
         Err(TryLockError::WouldBlock) => None,
     };
-    let mut payload = held
+    let payload = held
         .as_ref()
         .and_then(|held| held.as_ref())
         .map(|resident| {
@@ -296,10 +308,22 @@ pub(crate) fn health_stats(guard_home: &Path) -> Value {
             })
         })
         .unwrap_or_else(idle_stats);
+    public_health(payload)
+}
+
+fn public_health(mut payload: Value) -> Value {
     if let Some(fields) = payload.as_object_mut() {
         fields.remove("policy_mutations");
         fields.remove("store_fatal");
     }
+    payload
+}
+
+/// An unreachable writer is a health fault, unlike an unused writer.
+pub(crate) fn unreachable_health() -> Value {
+    let mut payload = public_health(idle_stats());
+    payload["started"] = Value::Bool(true);
+    payload["degraded"] = Value::Bool(true);
     payload
 }
 

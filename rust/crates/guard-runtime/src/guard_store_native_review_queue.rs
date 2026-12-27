@@ -505,9 +505,7 @@ pub(crate) fn delegate_with_request_id(
         });
         // A readback may lack the rendered response. Include its presentation
         // fields now so a second process isn't needed after the write.
-        if let Some(reason) = setup["setup_reason"].as_str() {
-            setup["verdict_fields"] = json!({"reason": reason});
-        }
+        crate::resident_hook_handoff::stamp_setup(&mut setup);
         setup
     });
     // The envelope's payload is wire-tagged; `built.fields` is plain JSON.

@@ -20,6 +20,44 @@ pub(super) enum Control {
     },
 }
 
+fn complete(dry_run: bool, status: &str) -> bool {
+    matches!(
+        (dry_run, status),
+        (_, "nothing_to_remove") | (true, "planned") | (false, "removed")
+    )
+}
+
+fn shutdown_requested(dry_run: bool, stop: bool) -> bool {
+    !dry_run && stop
+}
+
+/// Keep parser construction independent of the resident. A launcher must
+/// also bind a successful disposition to the actual report before shutdown.
+pub(crate) fn cli_contract() -> Value {
+    json!({
+        "parser": {
+            "name": "hooks",
+            "help": "Manage Guard hooks in harness configs",
+            "dest": "hooks_command",
+            "command": "remove",
+            "description": "Remove every Guard hook from every known harness config (requires step-up)",
+            "flags": [
+                ["--all", "Accepted for clarity; removal always covers every known harness"],
+                ["--stop-daemon", "Also stop the local Guard daemon after the hooks are removed"],
+                ["--dry-run", "List what would be removed and change nothing"]
+            ],
+            "output": "--json"
+        },
+        "completed": ([false, true].map(|dry| {
+            ["nothing_to_remove", "planned", "removed"]
+                .into_iter()
+                .filter(|status| complete(dry, status))
+                .collect::<Vec<_>>()
+        })),
+        "shutdown": ([false, true].map(|dry| [false, true].map(|stop| shutdown_requested(dry, stop)))),
+    })
+}
+
 pub(super) fn answer(request: &Request) -> Result<Value, String> {
     if request.path.is_some()
         || !request.candidates.is_empty()
@@ -45,13 +83,10 @@ pub(super) fn answer(request: &Request) -> Result<Value, String> {
             status,
             stop_daemon,
         } => {
-            let complete = matches!(
-                (*dry_run, status.as_str()),
-                (_, "nothing_to_remove") | (true, "planned") | (false, "removed")
-            );
+            let complete = complete(*dry_run, status);
             Ok(json!({
                 "success": complete,
-                "stop_daemon": complete && !dry_run && *stop_daemon,
+                "stop_daemon": complete && shutdown_requested(*dry_run, *stop_daemon),
             }))
         }
     }

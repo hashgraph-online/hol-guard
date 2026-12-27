@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import threading
@@ -13,6 +14,108 @@ import pytest
 
 from codex_plugin_scanner.guard.native_process_stop_scope import native_process_stop_scope
 from codex_plugin_scanner.guard.native_resident_stream import _PersistentNativeClient, _StreamFailure
+
+
+@pytest.mark.parametrize(
+    ("frame", "accepted"),
+    [
+        ('{"publication":"abc","file_id":"file"}', True),
+        ('{"publication":"abc","publication":"abc","file_id":"file"}', False),
+        ('{"publication":"abc","file_id":false}', False),
+        ('{"publication":"abc","file_id":"file","other":1}', False),
+        ('{"publication":"abc"}', False),
+        ('{"publication":"abc","file_id":"' + "a" * 256 + '"}', False),
+    ],
+)
+def test_binding_pipe_holds_only_a_complete_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, frame: str, accepted: bool
+) -> None:
+    from codex_plugin_scanner.guard import native_process_stop_scope as scope
+    from codex_plugin_scanner.guard.hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+
+    plan = EVIDENCE_DELIVERY["publication"]["windows_pipe"]
+    monkeypatch.setattr(scope, "_lease_executable", lambda *_args: Path(sys.executable))
+    popen = subprocess.Popen
+    children = []
+
+    def start(argv, **options):
+        assert argv[1:] == (*plan["argv"], str(tmp_path))
+        child = popen(
+            (sys.executable, "-I", "-c", "import sys; print(sys.argv[1], flush=True); sys.stdin.read()", frame),
+            **options,
+        )
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(scope.subprocess, "Popen", start)
+    lease = scope.native_binding_lease(plan, tmp_path)
+    if accepted:
+        assert lease is not None
+        binding, release = lease
+        try:
+            assert binding == {"publication": "abc", "file_id": "file"}
+            assert children[0].poll() is None
+        finally:
+            release(None)
+    else:
+        assert lease is None
+    assert children[0].poll() is not None
+    if accepted:
+        assert children[0].returncode == 0
+
+
+@pytest.mark.parametrize("reply", ['{"held":true}', '{"held":1}', '{"held":true,"held":false}', "x" * 256])
+def test_process_lease_keeps_only_the_acknowledged_holder(monkeypatch: pytest.MonkeyPatch, reply: str) -> None:
+    from codex_plugin_scanner.guard import native_process_stop_scope as scope
+    from codex_plugin_scanner.guard.native_hook_availability import offline_availability
+
+    plan = offline_availability()["job_lease"]
+    popen = subprocess.Popen
+    children = []
+    script = (
+        "import json,sys; request=json.loads(sys.stdin.readline()); "
+        "assert request == dict(op='hold_job', process_id=int(sys.argv[1]), allow_breakaway=True); "
+        "print(sys.argv[2], flush=True); sys.stdin.read()"
+    )
+
+    def start(argv, **options):
+        assert argv[1:] == ("hook-launch", "--stdin")
+        child = popen((sys.executable, "-I", "-c", script, str(os.getpid()), reply), **options)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(scope.subprocess, "Popen", start)
+    if reply == '{"held":true}':
+        with scope.native_process_lease(Path(sys.executable), plan, True) as process:
+            assert process.poll() is None
+        assert process.returncode == 0
+    else:
+        with pytest.raises(OSError, match="could not contain"):
+            scope.native_process_lease(Path(sys.executable), plan, True)
+        assert children[0].poll() is not None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX lock identity")
+def test_native_review_pipe_checks_identity_at_release(
+    tmp_path: Path, native_hook_force: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import native_process_stop_scope as scope
+    from codex_plugin_scanner.guard.native_policy_fence_window import _TRANSPORT
+
+    monkeypatch.setattr(scope, "_lease_executable", lambda *_args: native_hook_force)
+    plan = _TRANSPORT["lease"]
+    (tmp_path / "extension-control-authority.gate").touch(mode=0o600)
+    lock = tmp_path / "extension-control-authority.lock"
+    lock.touch(mode=0o600)
+    with scope.native_stdio_lease(plan, {"guard_home": str(tmp_path)}, deadline=time.monotonic() + 5) as held:
+        assert held is True
+    with (
+        pytest.raises(TimeoutError, match="native_review_lease_lost"),
+        scope.native_stdio_lease(plan, {"guard_home": str(tmp_path)}, deadline=time.monotonic() + 5) as held,
+    ):
+        assert held is True
+        lock.rename(tmp_path / "old.lock")
+        lock.touch(mode=0o600)
 
 
 def test_resident_response_wait_ends_once_the_scoped_stop_event_is_set(

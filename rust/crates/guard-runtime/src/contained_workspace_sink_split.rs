@@ -12,24 +12,12 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::*;
+use crate::contained_test_request::{RETRIES, RETRY_WITHIN, UNAVAILABLE};
 
 #[cfg(test)]
 pub(crate) use guard_command::pretool::CONTAINED_PUBLISH_REASON as PUBLISH_REASON;
 const STEPS_UNPROVEN: &str =
     "Guard could not prove the Git steps again after the checks ran; they did not run.";
-/// Reason codes that say the runtime never reached a decision, rather than
-/// deciding against the steps.
-const AUTHORITY_UNAVAILABLE: [&str; 4] = [
-    "native_hook_render_unavailable",
-    "native_hook_worker_exception",
-    "native_hook_worker_unavailable",
-    "native_pre_tool_unavailable",
-];
-const SETTLE_ATTEMPTS: usize = 3;
-const SETTLE_PAUSE: Duration = Duration::from_millis(750);
-/// An ask that took longer than this already waited out the resident's
-/// readiness window; asking again would only delay the same answer.
-const SETTLE_RETRY_WITHIN: Duration = Duration::from_secs(5);
 /// The variables that would point a host Git at another repository than the
 /// one its directory holds.
 const GIT_LOCATION: [&str; 7] = [
@@ -149,17 +137,17 @@ pub(super) fn settled(
 ) -> Option<Map<String, Value>> {
     let mut started = Instant::now();
     let mut response = authorize();
-    for _ in 1..SETTLE_ATTEMPTS {
+    for delay in RETRIES {
         let unavailable = response.as_ref().is_none_or(|response| {
             response
                 .get("reason_code")
                 .and_then(Value::as_str)
-                .is_some_and(|code| AUTHORITY_UNAVAILABLE.contains(&code))
+                .is_some_and(|code| UNAVAILABLE.contains(&code))
         });
-        if !unavailable || started.elapsed() > SETTLE_RETRY_WITHIN {
+        if !unavailable || started.elapsed() > RETRY_WITHIN {
             break;
         }
-        pause(SETTLE_PAUSE);
+        pause(delay);
         started = Instant::now();
         response = authorize();
     }

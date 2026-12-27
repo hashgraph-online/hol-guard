@@ -23,7 +23,7 @@ pub(crate) const REVIEW_REFRESH_FEATURE: &str = "hook-review-refresh-v1";
 pub(crate) const REVIEW_LEASE_COMMAND: &str = "hook-review-lease";
 pub(crate) const REVIEW_LEASE_FEATURE: &str = "native-hook-review-lease-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-policy-fence-window-request.v1";
-const RESULT_SCHEMA: &str = "guard-hook-policy-fence-window-result.v1";
+pub(crate) const RESULT_SCHEMA: &str = "guard-hook-policy-fence-window-result.v1";
 const EVENT_NAME: &str = "policy_source_fence_window";
 const OVERFLOW_EVENT_NAME: &str = "policy_source_fence_window_overflow";
 const MAX_WAIT_MS: u64 = 8_000;
@@ -284,12 +284,11 @@ pub(crate) fn evaluate(request: &HookPolicyFenceWindowRequestV1) -> Result<Vec<u
         return review::evaluate_binding(request);
     }
     if request.action == "review_enter" {
-        let eligible = request.bound
-            && !request.recording_only
-            && matches!(
-                request.event_name.as_deref(),
-                Some("PreToolUse" | "UserPromptSubmit")
-            );
+        let eligible = review::eligible(
+            request.bound,
+            request.recording_only,
+            request.event_name.as_deref(),
+        );
         if !eligible {
             return encode_response(&json!({
                 "schema": RESULT_SCHEMA,
@@ -297,7 +296,14 @@ pub(crate) fn evaluate(request: &HookPolicyFenceWindowRequestV1) -> Result<Vec<u
             }));
         }
         let timeout_ms = request.remaining_ms.unwrap_or(REVIEW_FENCE_MAX_WAIT_MS);
-        let fenced = match review_lease(&request.guard_home, timeout_ms) {
+        // An immediately expiring lease cannot cover the caller's review.
+        // Report it as unleased so the worker compares committed bindings.
+        let lease = if timeout_ms == 0 {
+            Ok(None)
+        } else {
+            review_lease(&request.guard_home, timeout_ms)
+        };
+        let fenced = match lease {
             Ok(Some(file)) => {
                 let leases = REVIEW_LEASES.get_or_init(|| Mutex::new(HashMap::new()));
                 let mut leases = leases

@@ -33,7 +33,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast, final
 
 from ..codex_hook_launch_runtime import hook_processes_contained
-from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from ..native_hook_adapter import hook_adapter_memo
 from ..native_hook_availability import (
     native_runtime_harness_values,
@@ -42,13 +41,14 @@ from ..native_hook_availability import (
     worker_delivery,
 )
 from ..native_hook_edge import review_raw_hook_native
+from ..native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY
 from ..native_policy_snapshot import get_native_policy_snapshot_publisher
 from ..native_policy_snapshot_acked import acked_snapshot_binding_for_store as acked_snapshot_binding_for_store
 from ..native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS
-from ..native_post_tool_evidence import PostToolEvidenceAttempt
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 from ..native_runtime_status_share import share_verified_runtime_status
-from ..resident_evidence_dispatch import dispatch_hook_evidence
+from ..resident_evidence_dispatch import dispatch_writer
+from ..resident_evidence_edge import PostToolEvidenceAttempt
 from ..runtime.extension_control_runtime import current_extension_control_binding_digest
 from .hook_worker_native import HookWorkerNativeMixin
 from .hook_worker_readiness import prepare_workspace_policy, workspace_readiness_facts
@@ -328,6 +328,7 @@ class HookWorker(HookWorkerNativeMixin):
         event_name: str | None = None,
         worker_route: str | None = None,
         direct_uncertain: bool = False,
+        post_tool_evidence: PostToolEvidenceAttempt | None = None,
         claim_saved_approval: bool = True,
         claimed_saved_allow_hash: str | None = None,
         claimed_approval_request_id: str | None = None,
@@ -358,6 +359,7 @@ class HookWorker(HookWorkerNativeMixin):
                 if resolved is not None and not isinstance(resolved, str):
                     return unavailable_event_response(
                         self,
+                        post_tool_evidence=post_tool_evidence,
                         payload=payload,
                         harness=default_harness,
                         guard_home=guard_home,
@@ -384,6 +386,7 @@ class HookWorker(HookWorkerNativeMixin):
         if delivery is None or not event_name:
             return unavailable_event_response(
                 self,
+                post_tool_evidence=post_tool_evidence,
                 payload=payload,
                 harness=harness,
                 guard_home=guard_home,
@@ -434,6 +437,7 @@ class HookWorker(HookWorkerNativeMixin):
         # these methods through the worker rather than the mixin class.
         with hook_adapter_memo(guard_home):
             return self._review_native_edge(
+                post_tool_evidence=post_tool_evidence,
                 payload=payload,
                 harness=harness,
                 event_name=event_name,
@@ -462,10 +466,10 @@ class HookWorker(HookWorkerNativeMixin):
             return
 
         # Keep the writer round trip out of the hook's decision budget.
-        dispatch_hook_evidence(
-            "submit_post_tool_activity",
+        dispatch_writer(
+            writer,
+            "activity",
             {"harness": harness, "event": event, "payload": payload},
-            writer.submit_post_tool_activity,
         )
 
 

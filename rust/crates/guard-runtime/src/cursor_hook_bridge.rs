@@ -474,6 +474,7 @@ fn successor_reply(_client: &Client, _python_argv: &[String], _raw: &[u8]) -> Op
 
 #[path = "cursor_hook_bridge_launch.rs"]
 mod launch;
+pub(crate) use launch::transport;
 
 #[path = "cursor_hook_bridge_daemon.rs"]
 mod daemon;

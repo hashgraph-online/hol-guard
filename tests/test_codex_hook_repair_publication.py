@@ -25,6 +25,18 @@ from .test_codex_hook_recovery import installed  # noqa: F401 -- shared isolated
 from .test_codex_hook_repair_authorization import _grant, prepared_repair  # noqa: F401 -- shared isolated fixture
 
 
+@pytest.mark.parametrize("op", ["repair_publish", "commit_repair"])
+def test_legacy_publication_requires_explicit_null(tmp_path, monkeypatch, op):
+    from codex_plugin_scanner.guard import native_transition_files as transport
+
+    answer = {"ok": True, "events": []}
+    monkeypatch.setattr(transport, "_ask", lambda *args, **kwargs: answer)
+    with pytest.raises(TransitionError, match="native_transition_invalid"):
+        transport.publication(op, tmp_path)
+    answer["value"] = None
+    assert transport.publication(op, tmp_path) is None
+
+
 def _authorize(prepared, owner):
     return repair.authorize_codex_hook_repair(
         prepared,

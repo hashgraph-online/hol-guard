@@ -12,6 +12,20 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_pretool_edge_fixtures import canonical_receipt_bytes
 
 
+def _command(writer: ResidentEvidenceClient, **fields: object) -> bool:
+    """Exercise the native command wire, including defaults required by its digest."""
+    return writer._queued(
+        {
+            "action": "submit_command_activity",
+            "policy_action": None,
+            "receipt_id": None,
+            "prompted": False,
+            "approval_reuse_status": "not-applicable",
+            **fields,
+        }
+    )
+
+
 def _writer(store: GuardStore) -> ResidentEvidenceClient:
     """The writer these tests record through, held by the resident.
 
@@ -228,7 +242,7 @@ def test_the_worker_does_not_submit_post_tool_evidence_after_an_uncertain_edge(
     def unexpected_evidence(**_kwargs):
         pytest.fail("an uncertain edge must not resubmit post-tool evidence")
 
-    monkeypatch.setattr(native_worker, "native_or_daemon_edge", lost_reply)
+    monkeypatch.setattr(native_worker, "dispatch_native_review", lost_reply)
     monkeypatch.setattr(native_worker, "superseded_post_tool_snapshot", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(native_worker, "_record_unavailable_native", lambda *_args, **_kwargs: {"continue": True})
     host = SimpleNamespace(_record_post_tool_activity=unexpected_evidence)
@@ -341,8 +355,12 @@ def test_pre_tool_activity_uses_the_rust_edge_handoff() -> None:
     ]
 
 
-def test_edge_handoff_links_a_previously_recorded_receipt_once(native_hook_force: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("replace_resident", [False, True])
+def test_edge_handoff_links_a_previously_recorded_receipt_once(
+    native_hook_force: Path, tmp_path: Path, replace_resident: bool
+) -> None:
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+    from scripts.native_slo_session import stop_native_resident
 
     store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
     writer = _writer(store)
@@ -351,6 +369,15 @@ def test_edge_handoff_links_a_previously_recorded_receipt_once(native_hook_force
     payload = {"tool_name": "Bash", "tool_use_id": "call-1", "tool_input": {"command": "echo evidence"}}
     try:
         evidence.submit_edge_receipt(host, receipt, recorded=False)
+        if replace_resident:
+            assert writer.stats()["receipt_accepted"] == 1
+            assert writer.stop(timeout_seconds=5)
+            with sqlite3.connect(store.path) as connection:
+                assert connection.execute("select decision_id from native_hook_decision_receipts").fetchall() == [
+                    (receipt["decision_id"],)
+                ]
+            result = stop_native_resident(native_hook_force, store.guard_home, write_diagnostic=False)
+            assert result.diagnostic["status"] == "contained"
         for already_recorded in (False, True):
             evidence._record_native_pre_activity(
                 host,
@@ -361,7 +388,9 @@ def test_edge_handoff_links_a_previously_recorded_receipt_once(native_hook_force
                 receipt_recorded=True,
                 recorded=already_recorded,
             )
-        assert writer.stats()["receipt_accepted"] == 1
+        stats = writer.stats()
+        assert stats["receipt_accepted"] == (0 if replace_resident else 1)
+        assert stats["receipt_deduped"] == 0
     finally:
         assert writer.stop(timeout_seconds=5)
     with sqlite3.connect(store.path) as connection:
@@ -388,22 +417,22 @@ def test_native_pre_and_post_keep_authoritative_decision(
     writer = _writer(store)
     payload = {id_field: "call_test_0123456789abcdef", input_field: {"command": "echo example"}}
     try:
-        assert writer.submit_pre_tool_activity(
-            harness=harness,
-            payload=payload,
-            response={"policy_action": "warn"},
-            settled=True,
+        assert writer.submit_hook_edge_evidence(
+            receipt=None,
+            receipt_recorded=False,
+            activity={"harness": harness, "payload": payload, "response": {"policy_action": "warn"}, "settled": True},
+            activity_recorded=False,
         )
         assert writer.submit_post_tool_activity(
             harness=harness,
             event="PostToolUse",
             payload=payload,
         )
-        assert writer.submit_pre_tool_activity(
-            harness=harness,
-            payload=payload,
-            response={"policy_action": "warn"},
-            settled=True,
+        assert writer.submit_hook_edge_evidence(
+            receipt=None,
+            receipt_recorded=False,
+            activity={"harness": harness, "payload": payload, "response": {"policy_action": "warn"}, "settled": True},
+            activity_recorded=False,
         )
     finally:
         assert writer.stop(timeout_seconds=5)
@@ -430,7 +459,8 @@ def test_approved_retry_preserves_prevented_attempt(native_hook_force: Path, tmp
     payload = {"toolUseId": "call_test_0123456789abcdef", "toolInput": {"command": "echo example"}}
     try:
         for action in ("review", "review", "allow"):
-            assert writer.submit_command_activity(
+            assert _command(
+                writer,
                 harness="grok",
                 event="PreToolUse",
                 payload=payload,
@@ -439,7 +469,8 @@ def test_approved_retry_preserves_prevented_attempt(native_hook_force: Path, tmp
                 prompted=action == "review",
                 approval_reuse_status="accepted" if action == "allow" else "not-applicable",
             )
-        assert writer.submit_command_activity(
+        assert _command(
+            writer,
             harness="grok",
             event="PostToolUse",
             payload=payload,
@@ -459,7 +490,8 @@ def test_pre_without_decision_never_becomes_execution(native_hook_force: Path, t
     store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
     writer = _writer(store)
     try:
-        assert not writer.submit_command_activity(
+        assert not _command(
+            writer,
             harness="grok",
             event="PreToolUse",
             payload={"command": "echo example"},
@@ -474,7 +506,8 @@ def test_incompatible_approval_metadata_is_not_queued(native_hook_force: Path, t
     store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
     writer = _writer(store)
     try:
-        assert not writer.submit_command_activity(
+        assert not _command(
+            writer,
             harness="grok",
             event="PreToolUse",
             payload={"command": "echo example"},
@@ -496,7 +529,8 @@ def test_native_restrictive_decisions_keep_receipt_and_prompt(
     store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
     writer = _writer(store)
     try:
-        assert writer.submit_command_activity(
+        assert _command(
+            writer,
             harness="grok",
             event="PreToolUse",
             payload={"command": "echo example"},

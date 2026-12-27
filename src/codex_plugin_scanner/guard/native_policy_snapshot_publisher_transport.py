@@ -15,6 +15,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any, cast
 
+from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
 from .mdm.runtime_request import runtime_answer
 from .native_policy_snapshot_codec import _canonical_json_bytes_v3, _strict_json_loads_v3, _valid_digest_v3
 from .native_policy_snapshot_constants import (
@@ -29,14 +30,9 @@ from .native_policy_snapshot_direct_lane_hook_state import (
     DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE,
     legacy_hook_state_from_observations,
 )
-from .native_policy_snapshot_direct_lane_owner import (
-    WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE,
-    WORKSPACE_READINESS_LEASE_FEATURE,
-)
 from .native_policy_snapshot_generation import _clear_request_key, native_policy_snapshot_publish_request_v3
 from .native_policy_snapshot_policy import materialize_scope_request
 from .native_policy_snapshot_resident_recovery import ResidentRecoveryPlan
-from .resident_evidence_drain import EVIDENCE_CONSUMER_FEATURE, WINDOWS_EVIDENCE_CONSUMER_FEATURE
 
 _PUBLISH_FEATURE = "native-policy-snapshot-publish-v1"
 _PACKAGED_PROGRAM_BINDING_FEATURE = "native-policy-snapshot-packaged-program-v1"
@@ -222,19 +218,14 @@ def _publish_snapshot_v3(
                 # Helper selection has not started a native publication. Keep
                 # the older wire contract with the previous projection.
                 binding = legacy_hook_state_from_observations(binding)
-            if WORKSPACE_READINESS_LEASE_FEATURE not in features:
-                binding.pop("workspace_readiness_lease", None)
-            if WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE not in features:
-                binding.pop("windows_workspace_readiness_lease", None)
-            planned_windows_consumer = (
-                WINDOWS_EVIDENCE_CONSUMER_FEATURE in features
-                and "workspace_readiness_lease" not in direct_lane
-                and "evidence_consumer" in binding
-            )
-            if EVIDENCE_CONSUMER_FEATURE not in features or (
-                "workspace_readiness_lease" not in binding and not planned_windows_consumer
-            ):
+            plan = EVIDENCE_DELIVERY["publication"]
+            relay = plan["relay"][int("workspace_readiness_lease" in direct_lane)]
+            for field, feature in plan["leases"].items():
+                if feature not in features:
+                    binding.pop(field, None)
+            if not features.issuperset(relay["requires"]):
                 binding.pop("evidence_consumer", None)
+            planned_windows_consumer = "evidence_consumer" in binding and relay["receipt"] == "nonce"
             publication = binding.get("evidence_consumer")
             planned_consumer = publication if isinstance(publication, str) else None
             settings["direct_lane"] = binding

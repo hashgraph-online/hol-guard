@@ -24,7 +24,7 @@ from ci.guard_daemon_harness import GuardDaemonServer
 from codex_plugin_scanner.guard.config import update_guard_settings
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.library_call_deadline import LIBRARY_CALL_DEADLINE
-from codex_plugin_scanner.guard.library_calls import REGISTRY, run_library_call
+from codex_plugin_scanner.guard.library_calls import REGISTRY, LibraryCallError, run_library_call
 from codex_plugin_scanner.guard.live_process_identity import (
     CODEX_BROWSER_WAIT_PROCESS_KEY,
     CODEX_BROWSER_WAIT_TIMEOUT_SECONDS_KEY,
@@ -147,6 +147,27 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
         if projected_worker
         else raw
     )
+    if projected_worker:
+        for invalid in (
+            {"event_name": "PostToolUse"},
+            {"worker_route": "record_only"},
+            {"review_budget_ms": True},
+            {"review_budget_ms": 1451},
+            {"review_budget_ms": 0},
+            {"projected_hook_payload": {}},
+        ):
+            # A raw input alongside a bad projection must not trigger a second interpretation.
+            malformed = authenticated(
+                {
+                    **args,
+                    "payload": {**raw, **review_payload, **invalid},
+                    "review_only": True,
+                }
+            )
+            with pytest.raises(LibraryCallError, match="invalid_arguments"):
+                hook_calls.codex_live_prepared(store, malformed)
+        assert review_calls == 0
+        assert permission_repairs == []
     review_args = authenticated(
         {
             **args,

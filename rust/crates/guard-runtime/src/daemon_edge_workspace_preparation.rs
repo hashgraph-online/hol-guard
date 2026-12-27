@@ -9,7 +9,7 @@ use super::publication_watch;
 pub(super) use crate::hook_workspace_convergence::RegistrationReceipt;
 use crate::hook_workspace_convergence::{
     self, registration_step, Convergence, Preparation, Registration, RegistrationStep, Step,
-    MAX_PUBLICATION_WAIT,
+    MAX_ERROR_LENGTH, MAX_FAILURE_STREAK, MAX_PUBLICATION_WAIT,
 };
 
 pub(super) const VERSION: u64 = 2;
@@ -91,7 +91,7 @@ impl HookPreparation {
     fn refused(progress: Convergence, failing: Option<Duration>) -> Self {
         let last_error = progress
             .last_error
-            .filter(|error| error.chars().take(129).count() <= 128);
+            .filter(|error| error.chars().take(MAX_ERROR_LENGTH + 1).count() <= MAX_ERROR_LENGTH);
         Self {
             reply: Map::from_iter([(
                 "fail_safe".to_owned(),
@@ -100,7 +100,7 @@ impl HookPreparation {
                     "reason_code": "native_policy_not_ready",
                     "policy_failure": {
                         "last_error": last_error,
-                        "resident_failure_streak": progress.resident_failure_streak.min(1_000_000),
+                        "resident_failure_streak": progress.resident_failure_streak.min(MAX_FAILURE_STREAK),
                     },
                 }),
             )]),

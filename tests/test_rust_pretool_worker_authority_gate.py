@@ -20,6 +20,7 @@ def worker_checkout(tmp_path: Path) -> Path:
     target.mkdir(parents=True)
     for name in WORKER_FILES:
         shutil.copyfile(ROOT / WORKER_DIR / name, target / name)
+    shutil.copyfile(ROOT / WORKER_DIR.parent / "native_hook_direct.py", target.parent / "native_hook_direct.py")
     return tmp_path
 
 
@@ -50,7 +51,7 @@ def test_current_worker_reaches_native_authority_through_review_helper() -> None
         ),
         (
             "hook_worker_native.py",
-            "edge, direct_answer = native_or_daemon_edge(",
+            "edge, direct_answer = dispatch_native_review(",
             "edge = self.unavailable_review(",
             "HookWorkerNativeMixin._review_native_edge_with_snapshot does not invoke the native hook edge",
         ),
@@ -74,6 +75,17 @@ def test_missing_native_authority_link_fails_closed(
     assert call in source
     path.write_text(source.replace(call, replacement, 1), encoding="utf-8")
     assert expected in GATE["_worker_failures"](worker_checkout)
+
+
+@pytest.mark.parametrize("callee", ["evidence_plan", "native_hook_direct", "_review_raw_hook_native"])
+def test_worker_transport_requires_both_native_paths(worker_checkout: Path, callee: str) -> None:
+    path = worker_checkout / WORKER_DIR.parent / "native_hook_direct.py"
+    source = path.read_text(encoding="utf-8")
+    prefix, dispatch = source.split("def dispatch_native_review(")
+    path.write_text(
+        prefix + "def dispatch_native_review(" + dispatch.replace(callee + "(", "missing("), encoding="utf-8"
+    )
+    assert f"dispatch_native_review does not invoke {callee}" in GATE["_worker_failures"](worker_checkout)
 
 
 @pytest.mark.parametrize(

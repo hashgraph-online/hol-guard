@@ -14,6 +14,8 @@ from codex_plugin_scanner.guard import native_policy_snapshot_publisher_transpor
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import POLICY_SNAPSHOT_MAX_BYTES
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import DIRECT_LANE_OBSERVATIONS_FEATURE
 
+pytestmark = pytest.mark.usefixtures("native_hook_force")
+
 _BASE = {"workspaces": [str(Path.cwd())], "inputs": []}
 _STATE = {
     "home_dir": str(Path.cwd()),

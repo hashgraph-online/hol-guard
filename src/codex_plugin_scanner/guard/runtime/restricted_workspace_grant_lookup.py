@@ -19,6 +19,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..native_hook_availability import offline_availability
 from .contained_denial_note import denial_answer, denial_note
 from .restricted_pytest_model import PYTEST_INVALID_COMMAND_REASON_CODE, RestrictedPytestError
 from .restricted_workspace_grants import ExpectedGrant
@@ -27,10 +28,10 @@ if TYPE_CHECKING:
     from ..local_cli_hook import ContainedGrant
     from ..store import GuardStore
 
-GRANT_CHANGED = "The local CLI grant changed before launch."
-GRANT_BLOCKED = "This device blocked the local CLI this command launches."
-_WORKSPACE_REASON = "native_workspace_containment_required"
-_STATE_CAPABILITIES = frozenset({"state-dir-read", "state-dir-write"})
+_WIRE = offline_availability()["resident_transport"]["local_cli"]
+GRANT_CHANGED: str = _WIRE["failures"]["changed"]
+GRANT_BLOCKED: str = _WIRE["failures"]["blocked"]
+_STATE_CAPABILITIES = frozenset(_WIRE["state_capabilities"])
 # What a store that cannot answer raises: a store failure, a resident that is
 # out of reach, or an expired operation deadline.
 _STORE_UNANSWERED = (sqlite3.Error, ValueError, RuntimeError, OSError, TimeoutError)
@@ -76,8 +77,8 @@ def decided_grant(command: str, *, workspace: Path, home: Path) -> ContainedGran
             command=command,
             cwd=workspace,
             home_dir=home,
-            current_action="sandbox-required",
-            reason_code=_WORKSPACE_REASON,
+            current_action=_WIRE["route"]["minimum_action"],
+            reason_code=_WIRE["route"]["reason_code"],
         )
     except _STORE_UNANSWERED:
         return None
@@ -85,7 +86,7 @@ def decided_grant(command: str, *, workspace: Path, home: Path) -> ContainedGran
         return None
     # The route this lookup's caller is already inside; only the grant is read here.
     action, grant, _route = decision
-    if action == "block":
+    if action == _WIRE["blocked"]:
         raise RestrictedPytestError("contained_test_authorization_failed", GRANT_BLOCKED)
     return grant if action == ALLOW_CONTAINED_WITH_GRANT else None
 

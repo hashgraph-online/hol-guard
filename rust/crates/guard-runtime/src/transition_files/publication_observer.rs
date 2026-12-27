@@ -84,10 +84,12 @@ pub(super) fn observed(call: &mut Call<'_>, syntax: &mut Syntax) -> Step<Launch>
         return Err(Fault::Transition(MISSING));
     };
     let home_text = home.to_str().ok_or(Fault::Transition("files_invalid"))?;
-    // The caller words a manifest refusal from its reason.
     let manifest = manifest_auth::load_path(home_text, &manifest_path)
         .map(manifest_auth::unsigned)
-        .map_err(|reason| Fault::Integrity(reason.to_owned(), reason.to_owned()))?;
+        .map_err(|reason| {
+            let (code, message) = crate::codex_hook_manifest_refusal::refusal(reason);
+            Fault::Integrity(code, message)
+        })?;
     call.budget.hook()?;
     let config = std::str::from_utf8(&config_bytes)
         .ok()

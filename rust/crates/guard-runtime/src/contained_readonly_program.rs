@@ -7,18 +7,7 @@
 
 use super::*;
 
-/// The kind of read-only run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
-    Eval,
-    Vitest,
-    NodeTest,
-    Git,
-    Pytest,
-    NodeTool,
-    /// A package manager's own test script, run as the runner it names.
-    Package,
-}
+pub(crate) use crate::contained_program_kind::Kind;
 
 /// The program a read-only run starts, the seconds a system `timeout` in
 /// front of it allows, and its kind.
@@ -182,28 +171,7 @@ pub(crate) fn heredoc_program(command: &str) -> Option<(Carried, Program)> {
 /// The kind of run `core` is, as native authority reads it.
 pub(super) fn kind(core: &[String]) -> Option<Kind> {
     let kinds = native("contained_kind", json!({ "command": core })).ok()?;
-    let kind = |name: &str| kinds.get(name).and_then(Value::as_bool);
-    if kind("package_test")? {
-        return Some(Kind::Package);
-    }
-    // Guard's own sink takes the first kind in this order, and plans any
-    // other program as pytest.
-    Some(
-        match (
-            kind("inline_eval")?,
-            kind("node_tool")?,
-            kind("git")?,
-            kind("vitest")?,
-            kind("node_test")?,
-        ) {
-            (true, ..) => Kind::Eval,
-            (false, true, ..) => Kind::NodeTool,
-            (false, false, true, ..) => Kind::Git,
-            (false, false, false, true, _) => Kind::Vitest,
-            (false, false, false, false, true) => Kind::NodeTest,
-            (false, false, false, false, false) => Kind::Pytest,
-        },
-    )
+    crate::contained_program_kind::select(&kinds)
 }
 
 /// The runner words a package manager's own test script spells, read from

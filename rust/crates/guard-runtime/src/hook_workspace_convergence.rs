@@ -16,6 +16,10 @@ pub(crate) const LEGACY_DRIVER_FEATURE: &str = "native-hook-workspace-convergenc
 pub(crate) const DRIVER_COMMAND: &str = "hook-workspace-convergence";
 const DRIVER_INVALID: &str = "hook_workspace_convergence_driver_invalid";
 const MAX_FRAME: u64 = 32 * 1024;
+pub(crate) const MAX_FAILURE_STREAK: u64 = 1_000_000;
+pub(crate) const MAX_ERROR_LENGTH: usize = 128;
+const BEGIN: &str = "begin";
+const CONFIRM: &str = "confirm";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -108,7 +112,7 @@ pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Res
     }
     let deadline =
         Instant::now() + Duration::from_millis(request.remaining_ms).min(MAX_PUBLICATION_WAIT);
-    let mut step = json!({"action": "begin"});
+    let mut step = json!({"action": BEGIN});
     let mut after_begin = true;
     let mut expected = None;
     let outcome = loop {
@@ -134,7 +138,7 @@ pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Res
             RegistrationStep::Begin => {
                 after_begin = true;
                 expected = None;
-                step = json!({"action": "begin"});
+                step = json!({"action": BEGIN});
                 continue;
             }
         };
@@ -142,7 +146,7 @@ pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Res
             if Instant::now() >= deadline {
                 break "refused";
             }
-            write_frame(&mut output, &json!({"action": "confirm"}))?;
+            write_frame(&mut output, &json!({"action": CONFIRM}))?;
             let confirmation: BindingConfirmation = read_frame(&mut input)?;
             if confirmation.acknowledged && Instant::now() < deadline {
                 break "acknowledged";
@@ -279,11 +283,10 @@ pub(crate) struct DirectWorkspaceStep {
 impl DirectWorkspaceStep {
     pub(crate) fn response(&self) -> Result<Value, String> {
         let progress = &self.workspace_convergence;
-        if progress.resident_failure_streak > 1_000_000
-            || progress
-                .last_error
-                .as_ref()
-                .is_some_and(|error| error.len() > 128 || error.chars().any(char::is_control))
+        if progress.resident_failure_streak > MAX_FAILURE_STREAK
+            || progress.last_error.as_ref().is_some_and(|error| {
+                error.len() > MAX_ERROR_LENGTH || error.chars().any(char::is_control)
+            })
         {
             return Err("hook_workspace_convergence_payload_invalid".to_owned());
         }
@@ -304,6 +307,77 @@ impl DirectWorkspaceStep {
         );
         serde_json::to_value(step).map_err(|_| "hook_workspace_convergence_response_invalid".into())
     }
+}
+
+// Publish the call order for hosts that own the publisher condition variable.
+// Re-entry into either Rust driver while a publisher lock is held can deadlock.
+fn publisher_program(begin: bool, retry: bool, receipts: bool) -> Vec<&'static str> {
+    let mut calls = Vec::new();
+    if begin {
+        calls.push("register_with_probe");
+    } else if !receipts {
+        calls.push("register");
+    }
+    if receipts {
+        calls.push(if begin { "capture" } else { "verify" });
+    }
+    calls.extend(["start", "coverage"]);
+    if begin || retry {
+        calls.push("nudge");
+    }
+    if !begin {
+        calls.push("wait_uncovered_overlay");
+    }
+    calls
+}
+
+pub(crate) fn publisher_steps() -> Value {
+    let mut actions = json!({});
+    for step in [
+        None,
+        Some(Step::Wait { wait_ms: 1 }),
+        Some(Step::Retry { wait_ms: 1 }),
+    ] {
+        let begin = step.is_none();
+        let retry = matches!(step, Some(Step::Retry { .. }));
+        let frame = step.map_or_else(|| json!({"action": BEGIN}), |s| json!(s));
+        actions[frame["action"].as_str().unwrap()] = json!({
+            "fields": frame.as_object().unwrap().keys().collect::<Vec<_>>(),
+            "legacy": publisher_program(begin, retry, false),
+            "registered": publisher_program(begin, retry, true),
+        });
+    }
+    json!({
+        "protocol": crate::daemon_edge::workspace_library_protocol(),
+        "failure": {
+            "max_streak": MAX_FAILURE_STREAK,
+            "max_error_chars": MAX_ERROR_LENGTH,
+            "invalid": {"refusal": null, "observation": "native_workspace_publication_error"}
+        },
+        // A lost driver reply can follow registration. Recover only by
+        // reading an existing binding, never by replaying an observation.
+        "driver": {
+            "feature": DRIVER_FEATURE, "command": [DRIVER_COMMAND, "--stdio"],
+            "max_frame": MAX_FRAME, "reply_limit": MAX_FRAME, "helper_probe_ms": 50,
+            "result": "outcome", "ack": "acknowledged",
+            "start": ["remaining_ms", "binding_required"],
+            "begin": {"action": BEGIN}, "confirm": {"action": CONFIRM},
+            "fields": ["workspace_preparation", "workspace_convergence", "workspace_registration"],
+            "facts": ["workspace_preparation", "direct_lane_proof"],
+            "terminal": ["acknowledged", "refused", "ready", "unavailable"],
+            "binding": {
+                "probe_ms": 150, "backoff": false, "initial": [false, true],
+                "result": {"acknowledged":"acknowledged","refused":"refused","ready":"recover","unavailable":"recover"}
+            },
+            "observe": {
+                "probe_ms": 50, "backoff": true, "initial": [false, false],
+                "result": {"acknowledged":"refused","refused":"refused","ready":"ready","unavailable":"refused"}
+            },
+            "recovered": ["refused", "acknowledged"]
+        },
+        "max_wait_ms": MAX_PUBLICATION_WAIT.as_millis(),
+        "actions": actions,
+    })
 }
 
 #[cfg(test)]
@@ -337,23 +411,12 @@ mod tests {
     }
 
     #[test]
-    fn publisher_calls_match_the_packaged_step_contract() {
-        let mut actions = json!({"begin": ["register", "nudge"]});
-        for step in [Step::Wait { wait_ms: 1 }, Step::Retry { wait_ms: 1 }] {
-            let operations = match step {
-                Step::Wait { .. } => json!(["check", "wait"]),
-                Step::Retry { .. } => json!(["check", "nudge", "wait"]),
-                _ => unreachable!(),
-            };
-            actions[json!(step)["action"].as_str().unwrap()] = operations;
+    fn only_legacy_retries_register_before_waiting() {
+        let steps = publisher_steps();
+        for action in ["retry", "wait"] {
+            assert_eq!(steps["actions"][action]["legacy"][0], "register");
+            assert_eq!(steps["actions"][action]["registered"][0], "verify");
         }
-        assert_eq!(
-            crate::hook_fail_closed_envelopes::contract()["workspace_steps"],
-            json!({
-                "max_wait_ms": MAX_PUBLICATION_WAIT.as_millis(),
-                "actions": actions,
-            })
-        );
     }
 
     #[test]

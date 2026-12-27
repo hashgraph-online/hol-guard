@@ -76,6 +76,60 @@ pub(crate) fn run_refresh_command(reader: impl Read) -> Result<Vec<u8>, String> 
 }
 
 const ADMISSION_EVENTS: [&str; 2] = ["PreToolUse", "UserPromptSubmit"];
+
+pub(super) fn eligible(bound: bool, recording: bool, event: Option<&str>) -> bool {
+    bound && !recording && event.is_some_and(|name| ADMISSION_EVENTS.contains(&name))
+}
+
+fn transport() -> Value {
+    let admission = crate::resident_hook_handoff::project_routes(
+        &[
+            ("bound", json!([true])),
+            ("recording", json!([true])),
+            ("event", json!(ADMISSION_EVENTS)),
+        ],
+        &mut json!({}),
+        |row| {
+            if eligible(
+                row["bound"] == true,
+                row["recording"] == true,
+                row["event"].as_str(),
+            ) {
+                "review_enter"
+            } else {
+                "skip"
+            }
+        },
+    );
+    json!({
+        "admission": admission,
+        "request": REQUEST_SCHEMA,
+        "result": RESULT_SCHEMA,
+        "timeout_ms": super::POLL_MS,
+        "cleanup": ["leave", "review_leave"],
+        "features": {
+            "enter": super::HOOK_POLICY_FENCE_WINDOW_WRITE_FEATURE,
+            "leave": super::HOOK_POLICY_FENCE_WINDOW_WRITE_FEATURE,
+            "wait": super::HOOK_POLICY_FENCE_WINDOW_WAIT_FEATURE,
+            "review_enter": super::HOOK_REVIEW_FENCE_FEATURE,
+            "review_leave": super::HOOK_REVIEW_FENCE_FEATURE,
+            "review_decide": super::HOOK_REVIEW_FENCE_FEATURE,
+            "review_post_tool_decide": super::POST_TOOL_REVIEW_REFRESH_FEATURE
+        },
+        "actions": {"PostToolUse": "review_post_tool_decide"},
+        "default": "review_decide",
+        "diagnostic": ["review_post_tool_decide"],
+        "planner": {
+            "actions": ["review_decide", "review_post_tool_decide"],
+            "feature": super::REVIEW_REFRESH_FEATURE, "command": super::REVIEW_REFRESH_COMMAND,
+            "limit": 4096, "required": {"refresh": "replacement_mode"}
+        },
+        "lease": super::lease_command::transport(),
+        "busy": POLICY_SOURCE_FENCE_ERROR,
+        "pending": "native_policy_update_in_progress",
+        "reason": crate::hook_policy_admission_op::reason(Some(POLICY_SOURCE_FENCE_ERROR), 0)
+    })
+}
 const CONTROL_ERRORS: [&str; 2] = [
     CONTROL_BINDING_REFRESH_ERROR,
     CONTROL_MUTATION_REFRESH_ERROR,
@@ -95,6 +149,39 @@ fn accepts(mode: &str, enforcing: bool) -> bool {
         "enforce" => enforcing,
         _ => false,
     }
+}
+
+// The worker can lose its RPC budget on rejection. Classify the failure
+// identically before a live retry and in the packaged callback.
+fn rejection(event: &str, failure: &str, snapshot: Option<bool>) -> Option<&'static str> {
+    if ADMISSION_EVENTS.contains(&event) {
+        if failure == POLICY_SOURCE_FENCE_ERROR {
+            return Some("fence");
+        }
+        return accepts(replacement_mode(failure)?, snapshot?).then_some("refresh");
+    }
+    (event == "PostToolUse" && failure == SNAPSHOT_NOT_CURRENT_ERROR && snapshot.is_some())
+        .then_some("post")
+}
+
+fn post_retry(direct: bool, refreshed: bool) -> bool {
+    !direct && !refreshed
+}
+
+fn worker_rejections() -> Value {
+    let mut routes = json!({});
+    for event in ADMISSION_EVENTS.into_iter().chain(["PostToolUse"]) {
+        for code in CONTROL_ERRORS
+            .into_iter()
+            .chain([SNAPSHOT_NOT_CURRENT_ERROR, POLICY_SOURCE_FENCE_ERROR])
+        {
+            let row = [None, Some(false), Some(true)].map(|state| rejection(event, code, state));
+            if row.iter().any(Option::is_some) {
+                routes[event][code] = json!(row);
+            }
+        }
+    }
+    routes
 }
 
 /// The discarded binding and its replacement must both satisfy the mode.
@@ -117,7 +204,9 @@ pub(crate) fn refresh_plan() -> Value {
         })
         .collect::<serde_json::Map<_, _>>();
     json!({
-        "admission_events": ADMISSION_EVENTS,
+        "transport": transport(),
+        "rejections": worker_rejections(),
+        "post_retry": ([false, true].map(|direct| [false, true].map(|retried| post_retry(direct, retried)))),
         "post_tool_error": SNAPSHOT_NOT_CURRENT_ERROR,
         "watch_continue": [SNAPSHOT_NOT_CURRENT_ERROR],
         "watch_delivery": {
@@ -137,13 +226,18 @@ fn review_retry_decision(
     legacy_refresh_only: bool,
 ) -> Option<Value> {
     let failure = request.failure_code.as_deref()?;
-    let event = request.event_name.as_deref();
-    let pre_admission = request.action == "review_decide"
-        && event.is_some_and(|name| ADMISSION_EVENTS.contains(&name));
-    let post_tool_snapshot = request.action == "review_post_tool_decide"
-        && event == Some("PostToolUse")
-        && failure == SNAPSHOT_NOT_CURRENT_ERROR;
-    if !legacy_refresh_only && failure == POLICY_SOURCE_FENCE_ERROR && pre_admission {
+    let event = request.event_name.as_deref().unwrap_or_default();
+    // Earlier admission planners can acquire their first enforcing ACK.
+    let legacy_pre_admission = legacy_refresh_only && request.action == "review_decide";
+    let snapshot = if legacy_pre_admission {
+        Some(true)
+    } else {
+        request
+            .snapshot_present
+            .then_some(request.snapshot_enforcing)
+    };
+    let route = rejection(event, failure, snapshot);
+    if !legacy_refresh_only && request.action == "review_decide" && route == Some("fence") {
         let poll = plan_wait(
             request.elapsed_ms.unwrap_or(8_000),
             request.remaining_ms.unwrap_or(0),
@@ -153,18 +247,14 @@ fn review_retry_decision(
             "poll": poll,
         }));
     }
-    let mode = replacement_mode(failure);
-    // A republish after an older resident rejected pre-tool admission can
-    // acquire a binding even if the worker did not have an ACK to start with.
-    let legacy_pre_admission = legacy_refresh_only && pre_admission;
-    let can_refresh = !request.refreshed_once
-        && request.publisher_enabled
-        && (request.snapshot_present || legacy_pre_admission)
+    let can_refresh = request.publisher_enabled
         && request.remaining_ms.unwrap_or(0) > 0
-        && (pre_admission || post_tool_snapshot)
-        && (legacy_pre_admission
-            || mode.is_some_and(|mode| accepts(mode, request.snapshot_enforcing)));
-    if let Some(replacement_mode) = mode.filter(|_| can_refresh) {
+        && match (request.action.as_str(), route) {
+            ("review_decide", Some("refresh")) => !request.refreshed_once,
+            ("review_post_tool_decide", Some("post")) => post_retry(false, request.refreshed_once),
+            _ => false,
+        };
+    if let Some(replacement_mode) = replacement_mode(failure).filter(|_| can_refresh) {
         return Some(json!({
             "decision": "refresh",
             "generation": request.generation,

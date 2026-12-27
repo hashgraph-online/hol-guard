@@ -11,10 +11,10 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ..desktop_core_currency import OUT_OF_SYNC_REASON, superseded_desktop_core
-from .contained_authority import authority_unavailable
+from .contained_authority import AUTHORITY, authority_unavailable
 from .restricted_pytest import RestrictedPytestError
 
-_FAILURE = "contained_run_authorization_failed"
+_FAILURE = AUTHORITY["failure"]
 
 
 def _reject(response: object = None) -> RestrictedPytestError:
@@ -25,13 +25,8 @@ def _reject(response: object = None) -> RestrictedPytestError:
         superseded = superseded_desktop_core()
         if superseded is not None:
             return RestrictedPytestError(OUT_OF_SYNC_REASON, superseded.message())
-        reason = response.get("reason_code")
-        return RestrictedPytestError(
-            _FAILURE,
-            f"Guard's native policy runtime did not answer ({reason}), so this command was not run. "
-            "Try it again; if it keeps failing, run `hol-guard repair`.",
-        )
-    return RestrictedPytestError(_FAILURE, "Guard could not authorize this contained run.")
+        return RestrictedPytestError(_FAILURE, AUTHORITY["unavailable"][response["reason_code"]])
+    return RestrictedPytestError(_FAILURE, AUTHORITY["refusal"])
 
 
 def _names_pytest(command: list[str] | None) -> bool:
@@ -80,10 +75,7 @@ def read_contained_test_request(path: Path, expected_sha256: str, *, workspace: 
 def _verification_failure(response: object) -> RestrictedPytestError:
     if authority_unavailable(response):
         return _reject(response)
-    return RestrictedPytestError(
-        _FAILURE,
-        "Guard could not verify the contained execution receipt. Retry the command or run `hol-guard repair`.",
-    )
+    return RestrictedPytestError(_FAILURE, AUTHORITY["verification"])
 
 
 def check_receipt(
@@ -94,10 +86,10 @@ def check_receipt(
 
     if not isinstance(response, Mapping):
         raise _reject()
-    keys = ("decision", "policy_action", "reason_code", "required_execution_profile", "observe_mode")
-    receipt = {key: response[key] for key in keys if key in response}
-    if isinstance(response.get("approval_resume"), Mapping):
-        receipt["approval_resume"] = {}
+    receipt = {key: response[key] for key in AUTHORITY["check"] if key in response}
+    resume = AUTHORITY["resume"]
+    if isinstance(response.get(resume), Mapping):
+        receipt[resume] = {}
     if role == "capability":
         receipt.update(_hook_verdict(response))
 
@@ -117,7 +109,7 @@ def check_receipt(
     if not isinstance(answer, dict) or set(answer) != {"outcome"}:
         raise _verification_failure(response)
     outcome = answer["outcome"]
-    if not isinstance(outcome, str) or outcome not in ("accept", "reject", "retry_wrapped"):
+    if not isinstance(outcome, str) or outcome not in AUTHORITY["outcome"]:
         raise _verification_failure(response)
     return outcome
 
@@ -131,14 +123,7 @@ def _hook_verdict(response: Mapping[str, object]) -> dict[str, object]:
 
 
 def _receipt_fields(response: Mapping[str, object]) -> dict[str, object]:
-    keys = (
-        "decision",
-        "policy_action",
-        "reason_code",
-        "required_execution_profile",
-        "observe_mode",
-        "command_binding_digest",
-    )
+    keys = (*AUTHORITY["check"], AUTHORITY["binding"])
     return {key: response[key] for key in keys if key in response}
 
 
@@ -168,12 +153,7 @@ def workspace_evidence(role: str, response: object, *, first: Mapping[str, objec
         raise _verification_failure(response) from error
     if isinstance(answer, dict) and set(answer) == {"evidence"}:
         result = answer["evidence"]
-        expected = {
-            "chain": ("reject", "sandbox", "boxed", "worktree", "publish"),
-            "recheck": ("reject", "changed", "same"),
-            "host": ("reject", "allow"),
-            "windows_reader": ("reject", "allow"),
-        }
+        expected = AUTHORITY["evidence"]
         if isinstance(result, str) and result in expected.get(role, ()):
             return result
     raise _verification_failure(response)
@@ -192,7 +172,7 @@ def receipt_route(response: object) -> str:
         raise _verification_failure(response) from error
     if isinstance(answer, dict) and set(answer) == {"route"}:
         route = answer["route"]
-        if isinstance(route, str) and route in ("workspace", "contained", "plain", "other"):
+        if isinstance(route, str) and route in AUTHORITY["route"]:
             return route
     raise _verification_failure(response)
 

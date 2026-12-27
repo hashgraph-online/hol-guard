@@ -22,14 +22,10 @@ pub(crate) const DIRECT_HARNESSES: [&str; 15] = [
     "omp",
     QODER,
 ];
-pub(super) const EVENT_NAME_FIELDS: [&str; 6] = [
-    "event",
-    "eventName",
-    "hook_event_name",
-    "hookEventName",
-    "hook_name",
-    "hookName",
-];
+pub(super) use crate::hook_payload_facts_op::{
+    CLI_EVENT_KEYS as EVENT_NAME_FIELDS, POST_EVENTS as POST_TOOL_EVENT_NAMES,
+    PRE_EVENTS as PRE_TOOL_EVENT_NAMES, PROMPT_EVENTS as USER_PROMPT_EVENT_NAMES,
+};
 pub(super) const PRE_TOOL_USE: &str = "PreToolUse";
 pub(super) const POST_TOOL_USE: &str = "PostToolUse";
 pub(super) const USER_PROMPT_SUBMIT: &str = "UserPromptSubmit";
@@ -39,23 +35,3 @@ pub(super) const ZCODE: &str = "zcode";
 pub(super) const GROK: &str = "grok";
 pub(super) const QODER: &str = "qoder";
 pub(super) const OPENCODE: &str = "opencode";
-pub(super) const USER_PROMPT_EVENT_NAMES: [&str; 3] =
-    ["prompt", "userpromptsubmit", "userpromptsubmitted"];
-pub(super) const PRE_TOOL_EVENT_NAMES: [&str; 7] = [
-    "pretool",
-    "pretooluse",
-    "pretoolcall",
-    "beforeshellexecution",
-    "beforereadfile",
-    "beforewritefile",
-    "beforemcpexecution",
-];
-pub(super) const POST_TOOL_EVENT_NAMES: [&str; 7] = [
-    "posttool",
-    "posttooluse",
-    "posttoolcall",
-    "aftershellexecution",
-    "afterreadfile",
-    "afterwritefile",
-    "aftermcpexecution",
-];

@@ -20,6 +20,33 @@ pub(crate) const FEATURE: &str = "native-hook-removal-controller-v1";
 pub(crate) const RECOVERY_REPORT_FEATURE: &str = "native-hook-removal-recovery-report-v1";
 pub(crate) const LOCAL_TARGETS_FEATURE: &str = "native-hook-removal-local-targets-v1";
 const TARGET_TIMEOUT: Duration = Duration::from_secs(60);
+/// Bind each controller feature to exactly one launch operation. Only receipt
+/// reads may fall back to an older runtime after a missing reply.
+pub(super) fn transport() -> Value {
+    json!({
+        "command": super::COMMAND, "schema": super::SCHEMA,
+        "input_limit": super::MAX_REQUEST_BYTES, "output_limit": 4 * 1024 * 1024,
+        "target_seconds": TARGET_TIMEOUT.as_secs(), "read_seconds": 5,
+        "receipt_key": "hook_removal_workflow_receipts",
+        "launch": [
+            {"feature": LOCAL_TARGETS_FEATURE, "op": "run-workflow-local"},
+            {"feature": RECOVERY_REPORT_FEATURE, "op": "run-workflow"}
+        ],
+        "after_failure": ["launch", "recover"],
+        "recovery": [
+            {"feature": RECOVERY_REPORT_FEATURE, "bundled": true},
+            {"feature": FEATURE, "bundled": false}
+        ],
+        "ack": receipt::ACK_FEATURE,
+        "plan": super::PLAN_FEATURE, "post_state": super::POST_STATE_FEATURE,
+        "preflight": [super::PREFLIGHT_FEATURE, super::START_FEATURE],
+        "control": super::control::FEATURE,
+        "summary": [super::summary::FEATURE, super::summary::LOCATION_FEATURE],
+        "summary_fields": ["status","dry_run","backup_dir","possible_backup_dir",
+            "removed_hook_count","reinstall_command","affected_harness_count","outcome_unconfirmed","reason"]
+    })
+}
+
 const TARGET_LOST: &str = "native hook removal result unavailable";
 
 #[derive(Deserialize)]

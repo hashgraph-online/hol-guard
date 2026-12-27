@@ -9,6 +9,7 @@ use super::{invalid, scan_plans, PlanRequest, PlanRow, MAX_HARNESSES};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-preflight-v1";
 
+const RECEIPT_BYTES: usize = 16;
 pub(crate) const START_FEATURE: &str = "native-hook-removal-start-v1";
 
 #[derive(serde::Deserialize)]
@@ -36,7 +37,7 @@ impl Start {
                 })
             })
             .collect();
-        let mut id = [0; 16];
+        let mut id = [0; RECEIPT_BYTES];
         getrandom::fill(&mut id).map_err(|_| invalid())?;
         Ok(json!({
             "receipt_id": hex::encode(id),
@@ -161,6 +162,16 @@ fn incomplete_report(rows: &[PlanRow<'_>]) -> Value {
 
 const SCAN_ERROR: &str = "native hook removal plan unavailable";
 
+/// Recovery only observes a prefix of the original write. No prefix, even
+/// one containing all targets, authorizes retirement of the receipts.
+fn controller_delivery(recovery: bool, uncertain: bool) -> Value {
+    match (recovery, uncertain) {
+        (_, true) => json!({"partial": "display"}),
+        (true, false) => json!({}),
+        (false, false) => json!({"removed": "acknowledge", "partial": "acknowledge"}),
+    }
+}
+
 /// Project fixed failure responses for a launcher that cannot start the
 /// controller or recover its receipts. Never infer zero changes after dispatch.
 pub(crate) fn offline_reports() -> Value {
@@ -182,6 +193,22 @@ pub(crate) fn offline_reports() -> Value {
     };
     json!({
         "schema": "hook-removal-offline.v1",
+        "cli": super::super::control::cli_contract(),
+        "transport": super::super::controller::transport(),
+        "start": {
+            "receipt": format!("[0-9a-f]{{{}}}", RECEIPT_BYTES * 2),
+            "fields": {"receipt_id": "string", "workflow": {
+                "targets": "array", "now": "string", "source": "string", "stamp": "string"
+            }},
+            "target": {"harness": "nonempty", "reasons": "strings", "hook_count": "u64"},
+            "reject": unknown_reasons(false),
+            "max_targets": MAX_HARNESSES
+        },
+        "presence": crate::hook_removal_presence::terminal_contract(),
+        "preflight": [["nothing_to_remove", "partial"], ["nothing_to_remove", "planned"]],
+        "controller": ([false, true].map(|recovery| {
+            [false, true].map(|uncertain| controller_delivery(recovery, uncertain))
+        })),
         "unknown_reasons": [unknown_reasons(false), unknown_reasons(true)],
         "preview": {
             "dry_run": true, "status": "planned", "removed_hook_count": 0,

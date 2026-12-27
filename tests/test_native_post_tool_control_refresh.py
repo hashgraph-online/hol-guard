@@ -17,6 +17,37 @@ from . import test_native_hook_control_refresh
 worker = test_native_hook_control_refresh.worker
 
 
+@pytest.mark.parametrize("prior", ["recorded", "submitted", "uncertain", "none"])
+def test_reentered_outage_cannot_submit_activity_twice(
+    worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prior: str
+) -> None:
+    from codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence import ReviewDelivery
+    from codex_plugin_scanner.guard.resident_evidence_edge import PostToolEvidenceAttempt
+
+    attempt = PostToolEvidenceAttempt(uncertain=prior == "uncertain", activity_submitted=prior == "submitted")
+    if prior == "recorded":
+        assert not attempt.claim_outage_activity("PostToolUse", {"activity_recorded": True})
+    writer = Mock()
+    monkeypatch.setattr(worker, "_record_post_tool_activity", writer)
+    monkeypatch.setattr(native_module, "dispatch_native_review", Mock(return_value=(None, False)))
+    monkeypatch.setattr(native_module, "_record_unavailable_native", Mock(return_value={}))
+    for _ in range(2):
+        worker._review_native_edge_with_snapshot(
+            payload={"hook_event_name": "PostToolUse"},
+            harness="grok",
+            event_name="PostToolUse",
+            default_harness="grok",
+            home_dir=tmp_path,
+            guard_home=tmp_path / "guard",
+            workspace=tmp_path,
+            deadline=None,
+            policy_snapshot=None,
+            recording_only=False,
+            delivery=ReviewDelivery(attempt=attempt),
+        )
+    assert writer.call_count == (1 if prior == "none" else 0)
+
+
 def _post_tool_rejections(
     worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codes: list[str], deadline: float | None
 ) -> tuple[list[object], list[dict[str, object]]]:
@@ -48,18 +79,22 @@ def _post_tool_rejections(
     return [call.kwargs["reason_code"] for call in unavailable.call_args_list], calls
 
 
+@pytest.mark.parametrize("second_failure", ["native_hook_edge_unavailable", review.SNAPSHOT_NOT_CURRENT_ERROR])
 def test_superseded_post_tool_snapshot_retries_under_refreshed_binding(
-    worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second_failure: str
 ) -> None:
     # A contained test run publishes its own snapshot while the tool runs, so
     # the result review must rebind instead of answering fail-safe.
     monkeypatch.setattr(worker, "_native_policy_snapshot", Mock(return_value={"generation": 4, "mode": "observe"}))
     plan = Mock(return_value={"decision": "refresh", "generation": 3, "replacement_mode": "any_acknowledged"})
     monkeypatch.setattr(review, "native_review_retry_decision", plan)
-    codes = [review.SNAPSHOT_NOT_CURRENT_ERROR, "native_hook_edge_unavailable"]
+    # Another supersession must not spend a second refresh or extend the deadline.
+    codes = [review.SNAPSHOT_NOT_CURRENT_ERROR, second_failure]
     reasons, calls = _post_tool_rejections(worker, tmp_path, monkeypatch, codes, time.monotonic() + 2)
     assert [call["policy_snapshot"]["generation"] for call in calls] == [3, 4]
     assert [call["observe_mode"] for call in calls] == [False, True]
+    plan.assert_called_once()
+    assert calls[0]["deadline"] == calls[1]["deadline"]
     worker.policy_snapshot_publisher.request_control_binding_refresh.assert_called_once()
     assert worker.policy_snapshot_publisher.request_control_binding_refresh.call_args.args == (3,)
     assert plan.call_args.kwargs["failure_code"] == review.SNAPSHOT_NOT_CURRENT_ERROR
