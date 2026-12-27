@@ -323,6 +323,22 @@ fn a_file_git_ignores_may_be_written_over() {
         assert!(done.status.success(), "{arguments:?}");
     };
     git(&["add", "--force", "forced.log"]);
+    // Tracked under another case than the one on disk.
+    put("Renamed.log", "kept\n");
+    git(&["add", "--force", "Renamed.log"]);
+    std::fs::rename(
+        bench.work.join("Renamed.log"),
+        bench.work.join("renamed.log"),
+    )
+    .unwrap();
+    // A checkout of its own, in a folder the project ignores.
+    std::fs::create_dir_all(bench.work.join("logs/inner")).unwrap();
+    put("logs/inner/kept.txt", "tracked there\n");
+    git(&["init", "--quiet", "logs/inner"]);
+    git(&["-C", "logs/inner", "add", "kept.txt"]);
+    // Programs a sandbox that only reads would keep from writing.
+    put("test_writes.py", "open('notes.txt', 'w').write('gone')\n");
+    put("test_reads.py", "print(open('data.json').read())\n");
     std::fs::hard_link(bench.work.join("linked.log"), bench.home.join("second.txt")).unwrap();
 
     let held: Vec<_> = [
@@ -333,6 +349,8 @@ fn a_file_git_ignores_may_be_written_over() {
         "mkdir -p logs && python3 calc.py > logs/run.txt; tail -3 logs/run.txt",
         "python3 calc.py > run.log",
         "python3 calc.py data.json > run.log 2>&1",
+        "python3 test_reads.py > run.log",
+        "python3 calc.py > LOGS/run.txt",
     ]
     .into_iter()
     .filter(|command| !bench.sandboxed(command))
@@ -355,6 +373,13 @@ fn a_file_git_ignores_may_be_written_over() {
         "python3 calc.py > notes.txt",
         "python3 calc.py data.json > notes.txt",
         "python3 calc.py > forced.log",
+        "python3 calc.py > renamed.log",
+        "python3 calc.py > renamed.log; echo \"rc $?\"",
+        "python3 calc.py > logs/inner/kept.txt",
+        "python3 calc.py > logs/inner/kept.txt; echo \"rc $?\"",
+        "python3 test_writes.py > run.log",
+        "python3 -c \"open('notes.txt', 'w').write('gone')\" > run.log",
+        "python3 -m unittest > run.log",
         "python3 calc.py data.json > calc.py",
         "python3 key.py > run.log",
         "python3 calc.py > AGENTS.md",

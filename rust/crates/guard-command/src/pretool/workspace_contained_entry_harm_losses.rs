@@ -83,6 +83,22 @@ pub(super) fn spelled_as_stored(path: &Path, workspace: &Path) -> bool {
     })
 }
 
+/// Whether `path` belongs to the checkout Git answers for in `folder`. A
+/// project may ignore a folder that holds a checkout of its own: its Git then
+/// calls a file ignored that the inner checkout tracks.
+pub(super) fn in_the_same_checkout(path: &Path, folder: &Path) -> bool {
+    let checkout = |folder: &Path| {
+        let real = folder.canonicalize().ok()?;
+        let found = real
+            .ancestors()
+            .find(|part| part.join(".git").symlink_metadata().is_ok());
+        found.map(Path::to_path_buf)
+    };
+    path.parent()
+        .and_then(checkout)
+        .is_some_and(|found| Some(found) == checkout(folder))
+}
+
 /// Whether `path` is reached below the workspace through a link. What is
 /// written there lands on the link's target, which its own name says nothing
 /// about: an ignored link may lead to a tracked file.

@@ -10,6 +10,7 @@
 use super::redirect_projection::project_saved_list;
 use crate::contained_entry;
 use crate::harness_config_names::saved_file_steers_harness;
+use crate::pretool::script_content::{read_only::read_only, Language};
 use crate::pretool::windows_workspace::{Action, Chain, FileStep, Program};
 use crate::pretool::workspace_contained::host_triggers::is_host_trigger;
 use crate::pretool::workspace_contained::{entry, mark_contained, REASON};
@@ -76,7 +77,7 @@ pub(super) fn rejudge(
     };
     if judged.minimum_action != "sandbox-required"
         || !(judged.reason_code == REASON
-            || chain.steps.len() == 1 && judged.reason_code == READ_ONLY_SCRIPT)
+            || judged.reason_code == READ_ONLY_SCRIPT && only_reads(&chain))
         || judged.action.sensitive_target
         || !same_evidence(&raw, &judged)
     {
@@ -85,6 +86,22 @@ pub(super) fn rejudge(
     let mut result = raw;
     mark_contained(&mut result);
     result
+}
+
+/// Whether the list is one script file whose source only reads. The same
+/// answer is given to programs that are merely kept from writing (inline
+/// Python, a test run), and the sandbox that saves the output would let them.
+fn only_reads(chain: &Chain) -> bool {
+    let [step] = chain.steps.as_slice() else {
+        return false;
+    };
+    let Action::Run(run) = &step.action else {
+        return false;
+    };
+    let Program::PythonScript { script, .. } = &run.program else {
+        return false;
+    };
+    read_only(Language::Python, &chain.root.join(&run.cwd).join(script))
 }
 
 /// Whether the extensions read the list the same way with its save. The

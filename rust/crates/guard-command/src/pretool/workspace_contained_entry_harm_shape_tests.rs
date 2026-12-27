@@ -368,6 +368,26 @@ fn a_file_with_a_second_name_is_not_free_to_replace() {
     assert!(!has_another_name(&ws.join("out")));
 }
 
+/// Git answers for its own checkout only, so a folder the project ignores says
+/// nothing about the files of a checkout kept in it.
+#[test]
+fn a_checkout_in_an_ignored_folder_is_asked_about_its_own_files() {
+    use super::super::losses::in_the_same_checkout;
+    let ws = super::repository("shapes-inner-checkout");
+    std::fs::create_dir_all(ws.join("out/inner/.git")).unwrap();
+    std::fs::create_dir_all(ws.join("out/inner/deep")).unwrap();
+    for own in ["out/kept.txt", "notes.txt", "src/../notes.txt"] {
+        assert!(in_the_same_checkout(&ws.join(own), &ws), "{own}");
+    }
+    assert!(in_the_same_checkout(
+        &ws.join("src/../notes.txt"),
+        &ws.join("src")
+    ));
+    for other in ["out/inner/a.txt", "out/inner/deep/a.txt", "gone/a.txt"] {
+        assert!(!in_the_same_checkout(&ws.join(other), &ws), "{other}");
+    }
+}
+
 /// Writing to an ignored link replaces what it leads to, so the link's own
 /// name does not settle whether work is lost.
 #[cfg(unix)]

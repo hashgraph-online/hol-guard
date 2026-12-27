@@ -403,6 +403,7 @@ fn git_ignores(
     };
     context.cwd.is_some()
         && !super::losses::through_a_link(&path, workspace)
+        && super::losses::in_the_same_checkout(&path, folder)
         && (!cfg!(windows) || super::losses::spelled_as_stored(&path, workspace))
         && super::super::super::removal::ignored(context, execution_environment, operand)
 }
