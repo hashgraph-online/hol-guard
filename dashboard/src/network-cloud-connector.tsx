@@ -5,6 +5,7 @@ import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import {
   authorizeContextAgentSession,
   listContextAgentSessions,
+  type ContextAgentSession,
   type ContextWorkspaceScope,
 } from "./context-assistance/workspaces-api";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
@@ -75,6 +76,11 @@ export function WakeInstructions({ app }: { app: string }) {
   );
 }
 
+export type ChatSnapshot = {
+  status: Awaited<ReturnType<typeof connectorStatus>>;
+  session?: ContextAgentSession;
+};
+
 export function CloudConnector({
   scope,
   name,
@@ -84,9 +90,9 @@ export function CloudConnector({
   disabled,
   onChange,
   reviewThread,
-  inline,
+  inline: snapshot,
 }: {
-  inline?: boolean;
+  inline?: ChatSnapshot | null;
   reviewThread?: string;
   onChange?: () => void;
   scope: ContextWorkspaceScope;
@@ -96,6 +102,7 @@ export function CloudConnector({
   gate: GuardApprovalGatePublicConfig | null;
   disabled: boolean;
 }) {
+  const inline = snapshot !== undefined;
   const [link, setLink] = useState<Connection>();
   const [busy, setBusy] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -131,8 +138,23 @@ export function CloudConnector({
     }, 500);
     return () => window.clearInterval(tick);
   }, [answer]);
+  function showConnection({ status: result, session }: ChatSnapshot) {
+    setRetrying(false);
+    setPersonal(result.personal === true);
+    setProgress(result.progress ?? "");
+    setWaiting(result.waiting === true);
+    setOpen(result.state === "open");
+    setPending(result.state === "open" && session?.phase === "pending" ? session.session_id : undefined);
+    setPaired(result.state === "open" && session?.phase === "authorized" && session.scope_id === scope.scope_id);
+    if (result.state === "closed" || result.session_id) setLink(undefined);
+  }
+  // The composer already checks the whole team together before enabling Send.
   useEffect(() => {
-    if (busy || proof) return;
+    if (!snapshot || busy || proof) return;
+    showConnection(snapshot);
+  }, [snapshot]);
+  useEffect(() => {
+    if (inline || busy || proof) return;
     const controller = new AbortController();
     let timer: number;
     async function check() {
@@ -160,16 +182,9 @@ export function CloudConnector({
             )
           : undefined;
         if (controller.signal.aborted) return;
-        setRetrying(false);
-        setPersonal(result.personal === true);
-        setProgress(result.progress ?? "");
-        setWaiting(result.waiting === true);
-        setOpen(result.state === "open");
-        setPending(result.state === "open" && session?.phase === "pending" ? session.session_id : undefined);
-        setPaired(result.state === "open" && session?.phase === "authorized" && session.scope_id === scope.scope_id);
-        if (result.state === "closed" || result.session_id) setLink(undefined);
-        if (result.state === "closed" && !inline) return;
-        timer = window.setTimeout(check, result.state === "closed" ? 5000 : 2000);
+        showConnection({ status: result, session });
+        if (result.state === "closed") return;
+        timer = window.setTimeout(check, 2000);
       } catch {
         if (controller.signal.aborted) return;
         setPending(undefined);
@@ -341,7 +356,7 @@ export function CloudConnector({
               Your task stays here until you confirm the chat and press Send.
             </p>
           )}
-          <ActionButton disabled={disabled || busy || open === undefined} onClick={() => start("personal")}>
+          <ActionButton disabled={disabled || busy || open === undefined || snapshot === null} onClick={() => start("personal")}>
             {pairTitle}
           </ActionButton>
         </>
@@ -362,7 +377,7 @@ export function CloudConnector({
           <p>{personal
             ? "This chat receives your request, selected note and earlier answers. It can use its history and tools. You’ll review its reply before sharing."
             : "This connector can read the project’s shared notes and any selected files. Other bots with access to the connector may be able to use it."}</p>
-          <ActionButton disabled={disabled || busy} onClick={() => start({ session: pending })}>
+          <ActionButton disabled={disabled || busy || snapshot === null} onClick={() => start({ session: pending })}>
             Code matches · Connect {name}
           </ActionButton>
         </div>

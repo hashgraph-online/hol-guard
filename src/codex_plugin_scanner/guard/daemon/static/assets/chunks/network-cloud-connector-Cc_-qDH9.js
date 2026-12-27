@@ -57,8 +57,9 @@ function CloudConnector({
   disabled,
   onChange,
   reviewThread,
-  inline
+  inline: snapshot
 }) {
+  const inline = snapshot !== void 0;
   const [link, setLink] = reactExports.useState();
   const [busy, setBusy] = reactExports.useState(false);
   const [sharing, setSharing] = reactExports.useState(false);
@@ -93,8 +94,22 @@ function CloudConnector({
     }, 500);
     return () => window.clearInterval(tick);
   }, [answer]);
+  function showConnection({ status: result, session }) {
+    setRetrying(false);
+    setPersonal(result.personal === true);
+    setProgress(result.progress ?? "");
+    setWaiting(result.waiting === true);
+    setOpen(result.state === "open");
+    setPending(result.state === "open" && session?.phase === "pending" ? session.session_id : void 0);
+    setPaired(result.state === "open" && session?.phase === "authorized" && session.scope_id === scope.scope_id);
+    if (result.state === "closed" || result.session_id) setLink(void 0);
+  }
   reactExports.useEffect(() => {
-    if (busy || proof) return;
+    if (!snapshot || busy || proof) return;
+    showConnection(snapshot);
+  }, [snapshot]);
+  reactExports.useEffect(() => {
+    if (inline || busy || proof) return;
     const controller = new AbortController();
     let timer;
     async function check() {
@@ -120,16 +135,9 @@ function CloudConnector({
           (s) => s.session_id === result.session_id && s.expires_in_seconds > 0
         ) : void 0;
         if (controller.signal.aborted) return;
-        setRetrying(false);
-        setPersonal(result.personal === true);
-        setProgress(result.progress ?? "");
-        setWaiting(result.waiting === true);
-        setOpen(result.state === "open");
-        setPending(result.state === "open" && session?.phase === "pending" ? session.session_id : void 0);
-        setPaired(result.state === "open" && session?.phase === "authorized" && session.scope_id === scope.scope_id);
-        if (result.state === "closed" || result.session_id) setLink(void 0);
-        if (result.state === "closed" && !inline) return;
-        timer = window.setTimeout(check, result.state === "closed" ? 5e3 : 2e3);
+        showConnection({ status: result, session });
+        if (result.state === "closed") return;
+        timer = window.setTimeout(check, 2e3);
       } catch {
         if (controller.signal.aborted) return;
         setPending(void 0);
@@ -314,7 +322,7 @@ function CloudConnector({
             name,
             " if needed and uses Mac Accessibility to send a code and read the reply. Your task stays here until you confirm the chat and press Send."
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: disabled || busy || open === void 0, onClick: () => start("personal"), children: pairTitle })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: disabled || busy || open === void 0 || snapshot === null, onClick: () => start("personal"), children: pairTitle })
         ] }),
         retrying && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard couldn’t check the connection. Trying again…" }),
         paired && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: waiting ? name + " is ready." : "Waiting for " + name + " to check in." }),
@@ -329,7 +337,7 @@ function CloudConnector({
             "."
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: personal ? "This chat receives your request, selected note and earlier answers. It can use its history and tools. You’ll review its reply before sharing." : "This connector can read the project’s shared notes and any selected files. Other bots with access to the connector may be able to use it." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { disabled: disabled || busy, onClick: () => start({ session: pending }), children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { disabled: disabled || busy || snapshot === null, onClick: () => start({ session: pending }), children: [
             "Code matches · Connect ",
             name
           ] })

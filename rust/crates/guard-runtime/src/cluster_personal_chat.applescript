@@ -1,5 +1,5 @@
 -- Fixed program. The task and the one-time chat marker arrive via stdin only.
-use framework "Foundation"
+use framework "AppKit"
 use scripting additions
 
 -- A long draft wraps the same prompt in an extra group as the editor grows.
@@ -18,9 +18,10 @@ set raw to current application's NSFileHandle's fileHandleWithStandardInput()'s 
 set payload to (current application's NSString's alloc()'s initWithData:raw encoding:4) as text
 set targetApp to paragraph 1 of payload
 set guardMarker to paragraph 2 of payload
-set modeName to paragraph 3 of payload
+set operation to paragraph 3 of payload
+set modeName to word 1 of operation
 set draftText to ""
-set firstChar to (length of targetApp) + (length of guardMarker) + (length of modeName) + 4
+set firstChar to (length of targetApp) + (length of guardMarker) + (length of operation) + 4
 if firstChar ≤ (length of payload) then set draftText to text firstChar thru -1 of payload
 set grok to targetApp is "Grok Bot"
 with timeout of 10 seconds
@@ -30,6 +31,12 @@ tell application "System Events"
     set proc to application process targetApp
     set originalPID to unix id of proc
     if POSIX path of (application file of proc as alias) is not "/Applications/" & targetApp & ".app" then return "open"
+    set runningApp to current application's NSRunningApplication's runningApplicationWithProcessIdentifier:originalPID
+    set launchedAt to runningApp's launchDate()
+    if launchedAt is missing value then return "changed"
+    set stamp to (current application's NSNumber's numberWithDouble:(launchedAt's timeIntervalSince1970()))'s stringValue()
+    set instance to (originalPID as text) & " " & (stamp as text)
+    if modeName is not "prepare" and operation is not (modeName & " " & instance) then return "changed"
     if (count windows of proc) is 0 then
         if modeName is "read" then return "waiting"
         return "closedApp"
@@ -59,8 +66,8 @@ tell application "System Events"
         set threadUI to group 6 of group 4 of base
         if name of editor is not "Message" or name of threadUI is not "Chat thread" then return "open"
     end if
-    if modeName is "prepare" then return "ready"
-    if modeName is not "pair" and not (modeName is "discard" and guardMarker is "") then
+    if modeName is "prepare" then return "ready " & instance
+    if guardMarker is not "" then
         if grok then
             set tailRow to group -2 of last group of group 1 of group 1 of group 1 of main
         else
@@ -106,6 +113,19 @@ tell application "System Events"
         end if
         return "discarded"
     end if
+    if modeName is "commit" then
+        if draftText is "" or not ((current application's NSString's stringWithString:previous)'s isEqualToString:draftText) then return "changed"
+        if grok then
+            set submit to first button of group 2 of composer whose description is "Send message"
+        else
+            set submit to first button of last group of base whose name is "Send"
+        end if
+        if (runningApp's isTerminated() as boolean) or unix id of proc is not originalPID or (count windows of proc) is not 1 then return "changed"
+        if not ((current application's NSString's stringWithString:(value of editor as text))'s isEqualToString:draftText) then return "changed"
+        if not (enabled of submit) then return "changed"
+        perform action "AXPress" of submit
+        return "sent"
+    end if
     if previous is not "" and not (grok and previous is linefeed) then return "draft"
     if modeName is "check" then return "ready"
     if modeName is not "pair" and modeName is not "send" then return "changed"
@@ -131,8 +151,7 @@ tell application "System Events"
             considering case
                 if (value of editor as text) is not draftText then return "changed"
             end considering
-            perform action "AXPress" of submit
-            return "sent"
+            return "staged"
         end if
     end repeat
     return "changed"

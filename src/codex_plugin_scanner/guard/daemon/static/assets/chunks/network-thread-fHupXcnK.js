@@ -1,6 +1,6 @@
 import { r as reactExports, l as listContextWorkspaces, x as listContextAgentSessions, G as fetchSettings, n as harnessDisplayName, j as jsxRuntimeExports, A as ActionButton, s as ask, S as SettingsSaveProofModal, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-C_bFWeDi.js";
-import { p as projectSessions, l as localName } from "./network-workspace-Dpn2xeao.js";
+import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-Cc_-qDH9.js";
+import { p as projectSessions, l as localName } from "./network-workspace-JoDUqUbQ.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CESzA_6P.js";
@@ -19,13 +19,18 @@ function useWaitingBots(network, device, selected, sessions) {
     let timer;
     async function check() {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5e3)]);
-      const live = await listContextAgentSessions(signal).then((rows) => projectSessions(rows, Date.now()).ids).catch(() => null);
+      const started = Date.now();
+      const rows = await listContextAgentSessions(signal).catch(() => null);
+      const live = rows && projectSessions(rows, started).ids;
+      const chats = /* @__PURE__ */ new Map();
       const active = await Promise.all(
         bots.map(async (p) => {
-          if (!live) return "unknown";
+          if (!live || !rows) return "unknown";
           try {
-            const status = await connectorStatus(network, device, p, signal);
-            if (status.state !== "open" || !status.session_id || live.get(p.scope_id) !== status.session_id || status.session_id !== sessions.get(p.scope_id))
+            const { review: _privateReview, ...status } = await connectorStatus(network, device, p, signal);
+            const session = rows.find((s) => s.session_id === status.session_id && s.expires_in_seconds * 1e3 > Date.now() - started);
+            chats.set(p.scope_id, { status, session });
+            if (status.state !== "open" || !session || live.get(p.scope_id) !== status.session_id || status.session_id !== sessions.get(p.scope_id))
               return "disconnected";
             if (status.waiting) return "ready";
             return status.personal ? "starting" : "idle";
@@ -35,7 +40,7 @@ function useWaitingBots(network, device, selected, sessions) {
         })
       );
       if (controller.signal.aborted) return;
-      setCheckResult({ key, states: active });
+      setCheckResult({ key, states: active, chats });
       timer = window.setTimeout(check, 2e3);
     }
     void check();
@@ -46,6 +51,7 @@ function useWaitingBots(network, device, selected, sessions) {
   }, [network, device, key]);
   const states = checkResult?.key === key ? checkResult.states : [];
   return {
+    snapshots: checkResult?.key === key ? checkResult.chats : void 0,
     checking: bots.length > 0 && !states.length || states.includes("starting"),
     missing: bots.filter((_, i) => states[i] === "idle"),
     disconnected: bots.filter((_, i) => states[i] === "disconnected"),
@@ -301,7 +307,7 @@ function OverviewConversation({
     return index < 0 ? order.length : index;
   };
   const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
-  const { missing, disconnected, retrying, checking } = useWaitingBots(network, device, selected, sessions);
+  const { missing, disconnected, retrying, checking, snapshots } = useWaitingBots(network, device, selected, sessions);
   const reachable = !checking && !disconnected.length && !retrying.length;
   const team = ["grok-bot", "muse-cloud", "codex"].flatMap((app) => projects.filter((p) => p.app === app));
   const sharedFolder = projects.every((p) => p.workspace === projects[0].workspace) && projects[0]?.workspace;
@@ -630,7 +636,7 @@ function OverviewConversation({
             gate: connection.approval ?? null,
             disabled: connection.approval === void 0,
             onChange: connection.refresh,
-            inline: true
+            inline: snapshots?.get(p.scope_id) ?? null
           },
           p.scope_id
         ))

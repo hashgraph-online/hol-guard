@@ -47,7 +47,7 @@ export default function OverviewConversation({
     return index < 0 ? order.length : index;
   };
   const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
-  const { missing, disconnected, retrying, checking } = useWaitingBots(network, device, selected, sessions);
+  const { missing, disconnected, retrying, checking, snapshots } = useWaitingBots(network, device, selected, sessions);
   const reachable = !checking && !disconnected.length && !retrying.length;
   const team = ["grok-bot", "muse-cloud", "codex"].flatMap((app) => projects.filter((p) => p.app === app));
   const sharedFolder = projects.every((p) => p.workspace === projects[0].workspace) && projects[0]?.workspace;
@@ -425,7 +425,7 @@ export default function OverviewConversation({
                   gate={connection.approval ?? null}
                   disabled={connection.approval === undefined}
                   onChange={connection.refresh}
-                  inline
+                  inline={snapshots?.get(p.scope_id) ?? null}
                 />
               ))}
             </div>
