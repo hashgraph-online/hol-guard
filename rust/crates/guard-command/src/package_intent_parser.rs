@@ -49,6 +49,8 @@ use execution_intent::*;
 mod managers_python;
 use managers_python::*;
 
+#[path = "package_intent_parser/blood.rs"]
+mod blood;
 #[path = "package_intent_parser/managers_other.rs"]
 mod managers_other;
 use managers_other::*;
@@ -166,9 +168,10 @@ static ENV_REFERENCE_RE: LazyLock<Regex> = LazyLock::new(|| {
 // package_intent_parser.py :68-97  `_PACKAGE_COMMAND_NAMES`
 static PACKAGE_COMMAND_NAMES: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     [
-        "apk", "apt", "apt-get", "brew", "bun", "bundle", "bundler", "bunx", "cargo", "composer",
-        "dnf", "gem", "go", "gradle", "gradlew", "helm", "mvn", "mvnw", "npm", "npx", "pacman",
-        "pip", "pip3", "pipenv", "pipx", "pnpm", "poetry", "uv", "uvx", "yarn", "yum", "zypper",
+        "apk", "apt", "apt-get", "blood", "brew", "bun", "bundle", "bundler", "bunx", "cargo",
+        "composer", "dnf", "gem", "go", "gradle", "gradlew", "helm", "mvn", "mvnw", "npm", "npx",
+        "pacman", "pip", "pip3", "pipenv", "pipx", "pnpm", "poetry", "uv", "uvx", "yarn", "yum",
+        "zypper",
     ]
     .into_iter()
     .collect()
@@ -474,6 +477,7 @@ fn dispatch_intent(
         "uvx" => parse_exec_intent_default(tokens, workspace),
         "poetry" => parse_poetry_intent(tokens, workspace),
         "pipenv" => parse_pipenv_intent(tokens, workspace),
+        "blood" => blood::parse(tokens, workspace),
         "cargo" => parse_cargo_intent(tokens, workspace),
         "go" => parse_go_intent(tokens, workspace),
         "mvn" | "mvnw" => parse_maven_intent(tokens, workspace),

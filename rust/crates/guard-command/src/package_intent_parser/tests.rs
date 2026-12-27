@@ -1,6 +1,37 @@
 use super::*;
 
 #[test]
+fn blood_package_operations_keep_sources_and_skip_flag_values() {
+    for (args, name, revision, kind) in [
+        ("add csv", Some("csv"), None, "install"),
+        ("add ../lib --test", Some("lib"), None, "install"),
+        ("add github:example-org/tools@v1 --path pkg/core --name core --caps Fs --caps=Net --allow-ffi --allow-callback cb --hash=blake3:abc", Some("core"), Some("v1"), "install"),
+        ("add https://example.org/lib.git --branch=stable", Some("lib"), Some("stable"), "install"),
+        ("add ssh://git@example.org/lib.git --tag v2", Some("lib"), Some("v2"), "install"),
+        ("update --offline", None, None, "sync"),
+        ("update core --dry-run", Some("core"), None, "sync"),
+        ("remove csv --test", Some("csv"), None, "sync"),
+    ] {
+        let command = format!("blood --json --color never pkg {args}");
+        let intent = parse_package_intent(&command, None, None, None, None).expect("Blood package intent");
+        assert_eq!(intent.package_manager, "blood");
+        assert_eq!(intent.intent_kind, kind);
+        assert_eq!(intent.targets.len(), usize::from(name.is_some()), "{command}");
+        if let Some(target) = intent.targets.first() {
+            assert_eq!(target.package_name.as_deref(), name);
+            assert_eq!(target.requested_specifier.as_deref(), revision);
+        }
+    }
+    for command in [
+        "blood pkg info csv",
+        "blood pkg add --help",
+        "blood run pkg add csv",
+    ] {
+        assert!(parse_package_intent(command, None, None, None, None).is_none());
+    }
+}
+
+#[test]
 fn uvx_reviews_installed_distribution_and_extra_packages() {
     for (command, expected) in [
         ("uvx --from evil-pkg http", vec!["evil-pkg"]),
