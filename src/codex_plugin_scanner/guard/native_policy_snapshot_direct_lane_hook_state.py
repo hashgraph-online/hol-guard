@@ -13,6 +13,10 @@ from collections.abc import Mapping, Sequence
 
 DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE = "native-policy-snapshot-direct-lane-hook-observations-v1"
 
+_OPTIONAL_FIELDS = frozenset(
+    {"home_dir", "harness_postures", "contained_sink_command", "integrity_key_b64", "integrity_key_id"}
+)
+
 # Framing limits shared with the prior publisher and native direct-lane DTO.
 _MAX_PATH_BYTES = 4096
 _MAX_HARNESS_POSTURES = 32
@@ -39,7 +43,7 @@ def with_direct_hook_state(
     if binding is None:
         return None
     raw = _observations(
-        {},
+        {k: v for k, v in binding.items() if k not in _OPTIONAL_FIELDS},
         home_dir=home_dir,
         harness_postures=harness_postures,
         local_cli_block_rules=local_cli_block_rules,
@@ -49,8 +53,7 @@ def with_direct_hook_state(
         connector_setup_notice=connector_setup_notice,
         resident_activity=resident_activity,
     )
-    normalized = legacy_hook_state_from_observations(raw)
-    return {**binding, **normalized} if normalized is not None else None
+    return legacy_hook_state_from_observations(raw)
 
 
 def _bounded_text_observation(value: object, limit: int) -> str:
@@ -85,13 +88,7 @@ def with_direct_hook_observations(
         from .native_policy_snapshot_constants import NativePolicySnapshotError
 
         raise NativePolicySnapshotError("native_policy_snapshot_build_invalid")
-    if {
-        "home_dir",
-        "harness_postures",
-        "contained_sink_command",
-        "integrity_key_b64",
-        "integrity_key_id",
-    } & binding.keys():
+    if _OPTIONAL_FIELDS & binding.keys():
         return with_direct_hook_state(
             binding,
             home_dir=home_dir,
@@ -180,8 +177,7 @@ def legacy_hook_state_from_observations(
     from .mdm.runtime_request import runtime_answer
 
     limit = time.monotonic() + 2.0
-    optional = {"home_dir", "harness_postures", "contained_sink_command", "integrity_key_b64", "integrity_key_id"}
-    facts = {k: binding[k] for k in optional if k in binding}
+    facts = {k: binding[k] for k in _OPTIONAL_FIELDS if k in binding}
     # The normalizer needs only length and alphabet membership. Keep the
     # actual master material out of the helper request and response.
     if "integrity_key_b64" in facts:
@@ -203,7 +199,7 @@ def legacy_hook_state_from_observations(
         return None
     if len(set(fields)) != len(fields) or ("integrity_key_b64" in fields) != ("integrity_key_id" in fields):
         return None
-    result = {k: v for k, v in binding.items() if k not in optional or k in fields}
+    result = {k: v for k, v in binding.items() if k not in _OPTIONAL_FIELDS or k in fields}
     postures = result.get("harness_postures")
     if isinstance(postures, dict):
         result["harness_postures"] = dict(sorted(postures.items()))

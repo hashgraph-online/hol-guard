@@ -18,12 +18,11 @@ import os
 import subprocess
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypedDict
 
-from . import hook_launch_refusals
 from .hook_launch_trace import LaunchTrace, launcher_identity
 from .hook_launcher_transport import ANSWER_GRACE_SECONDS, LAUNCHER_ARGS, decode_answer, launcher_popen_options
 from .hook_launcher_transport import exchange_launch as _exchange
@@ -44,6 +43,42 @@ _UNKNOWN_SURVIVOR = -1
 _LOST_LAUNCHES: list[LaunchTrace] = []
 _HOOK_PROCESS_SURVIVORS: set[int] = set()
 _HOOK_PROCESS_SURVIVORS_LOCK = threading.Lock()
+_REFUSAL = offline_availability()["quarantine"]["refusal"]
+_refusal_lock = threading.Lock()
+_refusing_since: float | None = None
+_replaced_by_daemon = False
+
+
+def bind_launcher_supervisor(command: str) -> None:
+    global _replaced_by_daemon
+    _replaced_by_daemon = command in _REFUSAL["children"]
+
+
+def note_allowed() -> None:
+    global _refusing_since
+    with _refusal_lock:
+        _refusing_since = None
+
+
+def note_refused(*, now: Callable[[], float] = time.monotonic, end: Callable[[int], object] = os._exit) -> None:
+    """Apply the packaged Rust plan without starting another quarantined helper."""
+    global _refusing_since
+    with _refusal_lock:
+        moment = now()
+        if _refusing_since is None:
+            _refusing_since = moment
+        facts = {
+            "$supervised": _replaced_by_daemon,
+            "$elapsed": moment - _refusing_since >= _REFUSAL["after_ms"] / 1000,
+        }
+        if projected_route(_REFUSAL["route"], {}, facts) != "replace":
+            return
+        from .runtime_health.background_diagnostics import finish_background_events
+        from .runtime_health.reason_codes import record_reason
+
+        record_reason(_REFUSAL["reason"], _REFUSAL["detail"])
+        finish_background_events()
+        end(_REFUSAL["exit"])
 
 
 @dataclass(frozen=True, slots=True)
@@ -395,9 +430,9 @@ def run_isolated_hook_process(
     path = native_launcher_path(launcher)
     if _containment_failed(deadline=deadline, launcher=path):
         # An earlier survivor is not confirmed stopped: refuse the launch, as the in-process quarantine did.
-        hook_launch_refusals.note_refused()
+        note_refused()
         return BoundedHookProcessResult(None, "", False, False, containment_failed=True, never_started=True)
-    hook_launch_refusals.note_allowed()
+    note_allowed()
     if path is None:
         return BoundedHookProcessResult(None, "", False, False)
     trace = LaunchTrace(

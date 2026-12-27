@@ -806,6 +806,12 @@
   "quarantine": {
     "probe_ms": 1000,
     "pid_max": 4294967295,
+    "refusal": {
+      "children": ["daemon-workers", "library-serve"],
+      "after_ms": 90000, "exit": 75,
+      "route": ["$supervised", [true], ["$elapsed", [true], "replace", "hold"], "hold"],
+      "reason": "helper_launches_stuck", "detail": "cause=lost_helper action=process_replaced"
+    },
     "actions": [
       [["unknown", "unknown"], ["settled", "unknown"]],
       [["unknown", "track"], ["settled", "unknown"]]

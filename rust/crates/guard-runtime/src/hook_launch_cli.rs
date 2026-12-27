@@ -250,7 +250,27 @@ pub(crate) fn quarantine_plan() -> Value {
             }
         },
     );
-    json!({"actions": actions, "probe": probe, "probe_ms": 1000, "pid_max": u32::MAX})
+    // This decision must remain available when the launcher itself cannot run.
+    // Only long-lived daemon children have a supervisor to replace them.
+    let refusal = crate::resident_hook_handoff::project_routes(
+        &[("$supervised", json!([true])), ("$elapsed", json!([true]))],
+        &mut json!({}),
+        |facts| {
+            if facts["$supervised"] == true && facts["$elapsed"] == true {
+                "replace"
+            } else {
+                "hold"
+            }
+        },
+    );
+    json!({
+        "actions": actions, "probe": probe, "probe_ms": 1000, "pid_max": u32::MAX,
+        "refusal": {
+            "children": ["daemon-workers", "library-serve"],
+            "after_ms": 90_000, "exit": 75, "route": refusal,
+            "reason": "helper_launches_stuck", "detail": "cause=lost_helper action=process_replaced"
+        }
+    })
 }
 
 fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {

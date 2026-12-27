@@ -268,6 +268,14 @@ def test_direct_hook_state_binds_only_what_the_resident_accepts(native_hook_forc
     )
 
     # Unacceptable fields are left out so the resident defers as incomplete.
+    earlier = {
+        **binding,
+        "home_dir": "/old",
+        "harness_postures": {"cursor": "watch"},
+        "contained_sink_command": ["/old/sink"],
+        "integrity_key_b64": "YWJj",
+        "integrity_key_id": "old",
+    }
     for home_dir, postures in (
         ("relative/home", {}),
         ("", {}),
@@ -277,9 +285,11 @@ def test_direct_hook_state_binds_only_what_the_resident_accepts(native_hook_forc
         ("/home/guard", {f"h{index}": "watch" for index in range(33)}),
     ):
         bound = with_direct_hook_state(
-            binding, home_dir=home_dir, harness_postures=postures, local_cli_block_rules=True, evidence_drain=False
+            earlier, home_dir=home_dir, harness_postures=postures, local_cli_block_rules=True, evidence_drain=False
         )
         assert bound is not None and bound["local_cli_block_rules"] is True
+        assert bound["workspaces"] == binding["workspaces"] and bound["inputs"] == []
+        assert not {"integrity_key_b64", "integrity_key_id", "contained_sink_command"} & bound.keys()
         assert bound["evidence_drain"] is False
         assert ("home_dir" in bound) == (home_dir == "/home/guard")
         assert ("harness_postures" in bound) == (home_dir != "/home/guard")
