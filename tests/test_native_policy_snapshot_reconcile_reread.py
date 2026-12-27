@@ -185,6 +185,26 @@ def test_a_moved_input_is_not_kept_while_the_store_is_silent(publisher, monkeypa
     assert len(deadlines) == 1
 
 
+def test_a_database_change_after_the_files_were_sampled_is_not_kept(publisher, monkeypatch) -> None:
+    before = publisher._input_fingerprint
+    inputs, resident = before
+    path = str(publisher.guard_home / "guard.db")
+    moved = ((*(item for item in inputs if item[0] != path), (path, (9, 9, 9, 9))), resident)
+    current = [before]
+    monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: current[0])
+
+    def change_policy_then_fail() -> bool:
+        current[0] = moved
+        raise _unanswered()
+
+    deadlines = _answers(publisher, monkeypatch, change_policy_then_fail, lambda: False)
+
+    reconcile.reconcile_policy_inputs(publisher)
+
+    assert publisher.current_snapshot_binding() is None
+    assert len(deadlines) == 1
+
+
 def test_a_queued_renewal_is_not_delayed_by_a_repeated_read(publisher, monkeypatch) -> None:
     publisher._renewal_after_generation = 7
     deadlines = _answers(publisher, monkeypatch, _raises(_unanswered()), lambda: False)
@@ -238,6 +258,52 @@ def test_a_repeated_read_that_overruns_withdraws_the_policy_while_it_runs(publis
 
     assert withdrawn_during_read == [True]
     assert not publisher.is_ready()
+
+
+def _captured_timers(monkeypatch) -> list[Callable[[], None]]:
+    callbacks: list[Callable[[], None]] = []
+
+    class _Timer:
+        daemon = False
+
+        def __init__(self, _seconds: float, callback: Callable[[], None]) -> None:
+            callbacks.append(callback)
+
+        def start(self) -> None:
+            pass
+
+        def cancel(self) -> None:
+            pass
+
+    monkeypatch.setattr(reconcile.threading, "Timer", _Timer)
+    return callbacks
+
+
+def test_a_timer_that_fires_after_a_finished_repeat_keeps_the_policy(publisher, monkeypatch) -> None:
+    callbacks = _captured_timers(monkeypatch)
+    _answers(publisher, monkeypatch, _raises(_unanswered()), lambda: False)
+    reconcile.reconcile_policy_inputs(publisher)
+
+    callbacks[0]()
+
+    assert publisher.is_ready()
+    assert not publisher._publish_event.is_set()
+
+
+def test_a_timer_that_fires_after_a_newer_publish_does_not_withdraw_it(publisher, monkeypatch) -> None:
+    callbacks = _captured_timers(monkeypatch)
+
+    def publish_during_the_read() -> bool:
+        publisher.request_publish()
+        with publisher._condition:
+            publisher._acked = True
+        callbacks[0]()
+        return False
+
+    _answers(publisher, monkeypatch, _raises(_unanswered()), publish_during_the_read)
+    reconcile.reconcile_policy_inputs(publisher)
+
+    assert publisher.is_ready()
 
 
 class _ClearedByAnotherThread:

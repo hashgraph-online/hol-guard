@@ -102,10 +102,13 @@ def _may_read_again(
     queued renewal compiles every input itself, so a repeat only delays it.
     """
 
-    current = publisher._input_fingerprint
-    if not store_gave_no_answer(error) or before is None or current is None:
+    if not store_gave_no_answer(error) or before is None or publisher._renewal_after_generation is not None:
         return False
-    if publisher._renewal_after_generation is not None:
+    try:
+        # Looked at again here: the pass sampled the files before it read the
+        # store, and a change since then would otherwise go unnoticed.
+        current = publisher._current_input_fingerprint()
+    except _UNREADABLE_INPUT_ERRORS:
         return False
     # A moved input may hold a tighter policy that nobody could read, so it is
     # never kept. Ordinary hook traffic touches the resident's files; only a
@@ -117,16 +120,24 @@ def _read_again(publisher: NativePolicySnapshotPublisher, before: tuple[Any, Any
     """Repeat the whole pass until it completes or the budget is spent.
 
     The storage deadline does not cover compiling the policy, so a timer
-    withdraws it when the budget ends while a pass is still running.
+    ends the wait when the budget runs out while a pass is still running. It
+    withdraws an enforced policy. A Watch snapshot stays and is refreshed, as
+    for any other input that cannot be read.
     """
 
     deadline = time.monotonic() + _REREAD_BUDGET_SECONDS
     epoch = publisher._epoch
+    finished = False
 
     def expire() -> None:
-        # A publish requested since then has already withdrawn this policy.
-        if publisher._epoch == epoch:
-            _treat_inputs_as_changed(publisher)
+        # Decided and withdrawn under one lock, so that a pass that finished
+        # or a newer publish cannot slip in between. The lane has a lock of
+        # its own that is taken before this one, so it closes afterwards.
+        with publisher._condition:
+            if finished or publisher._epoch != epoch:
+                return
+            publisher._republish_preserving_watch()
+        publisher._close_direct_lane_ack()
 
     expiry = threading.Timer(_REREAD_BUDGET_SECONDS, expire)
     expiry.daemon = True
@@ -146,7 +157,9 @@ def _read_again(publisher: NativePolicySnapshotPublisher, before: tuple[Any, Any
                     if not _may_read_again(publisher, before, error):
                         return False
                 else:
-                    return time.monotonic() < deadline
+                    with publisher._condition:
+                        finished = time.monotonic() < deadline
+                    return finished
         return False
     finally:
         expiry.cancel()
