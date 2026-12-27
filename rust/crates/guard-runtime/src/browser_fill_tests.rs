@@ -375,6 +375,12 @@ fn a_hidden_field_that_names_another_step_is_told_apart() {
         "sign_in",
         "utf8",
         "remember_me",
+        "commit",
+        "submit",
+        "Sign in",
+        "Continue",
+        "next",
+        "on",
     ] {
         assert!(!is_other_step(text), "{text}");
     }

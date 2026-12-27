@@ -207,12 +207,10 @@ fn doctor(
     let healthy = browser_doctor::healthy(&sections);
     let routes = guard_home
         .map(|home| crate::browser_route_status::now(&environment, std::path::Path::new(home)))
-        .map(|mut status| {
+        .map(|status| match harness {
             // Asked about one AI tool, the answer sums up that one only.
-            status
-                .routes
-                .retain(|route| harness.is_none_or(|harness| route.harness == harness));
-            status
+            Some(harness) => status.only(harness),
+            None => status,
         });
     if json {
         let rows: Vec<Value> = sections

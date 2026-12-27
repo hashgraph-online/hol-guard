@@ -134,6 +134,7 @@ class Session:
     steps: list[dict[str, object]] = field(default_factory=list)
     peeks: list[dict[str, object]] = field(default_factory=list)
     leaks: dict[str, bool] = field(default_factory=dict)
+    stopped: bool = False
 
     def step(self, name: str, call: Call) -> str:
         outcome = self.agent.does(call, picture=f"{self.at.lane.tool}-{self.name}-{name.replace(' ', '-')}")
@@ -192,8 +193,9 @@ def running(name: str, at: Bench, driver: Driver) -> Iterator[Session]:
     at.lane.start_agent()
     session = Session(name, at, Agent(at, driver))
     try:
-        with contextlib.suppress(StoppedError):
-            yield session
+        yield session
+    except StoppedError:
+        session.stopped = True
     finally:
         at.lane.close_agent()
 
@@ -280,6 +282,8 @@ def job(python: Path, tool: str, driver: Driver, sites: Sites, pictures: Path) -
             window = Window(dict(at.lane.env))
             one = first(at, driver, sites, window)
             signed_in = sites.wait_for(lambda seen: seen.path == "/verify" and seen.carries(CODE), _ARRIVE_SECONDS)
+            if one.stopped:
+                raise RuntimeError(f"the first session stopped, so nobody could stay signed in: {one.steps[-1]}")
             before = len(sites.requests())
             two = second(at, driver, sites)
             stayed = reached(before, "/") and reached(before, "/report")

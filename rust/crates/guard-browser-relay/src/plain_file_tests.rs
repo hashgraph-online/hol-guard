@@ -299,6 +299,23 @@ fn an_outside_part_that_only_mentions_a_link_is_not_plain() {
 }
 
 #[test]
+fn a_tag_with_more_attributes_than_a_program_writes_is_not_plain() {
+    let tag = |count: usize| {
+        let names: String = (0..count).map(|at| format!(" a{at:06}=\"\"")).collect();
+        format!("<Relationships{names}/>")
+    };
+    let plain = |text: &str| {
+        let content = document(&[("word/_rels/document.xml.rels", text)]);
+        is_plain("a.docx", &content)
+    };
+    assert!(plain(&tag(256)));
+    assert!(!plain(&tag(257)));
+    let began = std::time::Instant::now();
+    assert!(!plain(&tag(80_000)));
+    assert!(began.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[test]
 fn a_document_with_a_damaged_or_renamed_part_is_not_plain() {
     let whole = document(&[]);
     assert!(is_plain("letter.docx", &whole));
