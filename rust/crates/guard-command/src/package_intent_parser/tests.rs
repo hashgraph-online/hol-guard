@@ -11,6 +11,7 @@ fn blood_package_operations_keep_sources_and_skip_flag_values() {
         ("update --offline", None, None, "sync"),
         ("update core --dry-run", Some("core"), None, "sync"),
         ("remove csv --test", Some("csv"), None, "sync"),
+        ("remove widgets.git", Some("widgets.git"), None, "sync"),
     ] {
         let command = format!("blood --json --color never pkg {args}");
         let intent = parse_package_intent(&command, None, None, None, None).expect("Blood package intent");
@@ -20,15 +21,64 @@ fn blood_package_operations_keep_sources_and_skip_flag_values() {
         if let Some(target) = intent.targets.first() {
             assert_eq!(target.package_name.as_deref(), name);
             assert_eq!(target.requested_specifier.as_deref(), revision);
+            let source = match name {
+                Some("core") if kind == "install" => Some("github:example-org/tools"),
+                Some("lib") if args.contains("https:") => Some("https://example.org/lib.git"),
+                Some("lib") if args.contains("ssh:") => Some("ssh://example.org/lib.git"),
+                Some("lib") => Some("file:../lib"),
+                _ => None,
+            };
+            assert_eq!(target.source_url.as_deref(), source);
         }
     }
     for command in [
         "blood pkg info csv",
         "blood pkg add --help",
+        "blood --frozen pkg add csv",
+        "blood pkg remove",
+        "blood pkg add",
+        "blood pkg update a b",
         "blood run pkg add csv",
     ] {
         assert!(parse_package_intent(command, None, None, None, None).is_none());
     }
+}
+
+#[test]
+fn blood_package_workspace_inputs_and_sources() {
+    let root = tempfile::TempDir::new().unwrap();
+    let dir = root.path();
+    std::fs::create_dir_all(dir.join("app/src")).unwrap();
+    std::fs::create_dir(dir.join("widgets")).unwrap();
+    std::fs::write(dir.join("app/package.blood"), "Package {}").unwrap();
+    std::fs::write(dir.join("workspace.blood"), "Workspace {}").unwrap();
+    std::fs::write(
+        dir.join("widgets/package.blood"),
+        r#"Package { name: "ui.widgets" }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("package.lock"),
+        r#"Lock { deps: [LockedDep { name: "csv" } LockedDep { name: "db" }] }"#,
+    )
+    .unwrap();
+    let parse = |cmd| parse_package_intent(cmd, Some(dir), None, None, None).unwrap();
+    let update = parse("cd app/src && blood pkg update");
+    assert_eq!(update.manifest_paths.len(), 3);
+    assert!(update.lockfile_paths.is_empty());
+    assert_eq!(update.targets.len(), 2);
+    assert_eq!(update.targets[1].package_name.as_deref(), Some("db"));
+    let add = parse("cd app && blood pkg add ../widgets");
+    assert_eq!(add.targets[0].package_name.as_deref(), Some("ui.widgets"));
+    let git = parse("blood pkg add https://example.org/tools.git?mode=demo --branch stable");
+    assert_eq!(
+        git.targets[0].raw_spec,
+        "https://example.org/tools.git --branch stable"
+    );
+    assert_eq!(
+        parse(r#"npm install csv "$(blood pkg info csv)""#).package_manager,
+        "npm"
+    );
 }
 
 #[test]

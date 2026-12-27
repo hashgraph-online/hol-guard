@@ -168,10 +168,9 @@ static ENV_REFERENCE_RE: LazyLock<Regex> = LazyLock::new(|| {
 // package_intent_parser.py :68-97  `_PACKAGE_COMMAND_NAMES`
 static PACKAGE_COMMAND_NAMES: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     [
-        "apk", "apt", "apt-get", "blood", "brew", "bun", "bundle", "bundler", "bunx", "cargo",
-        "composer", "dnf", "gem", "go", "gradle", "gradlew", "helm", "mvn", "mvnw", "npm", "npx",
-        "pacman", "pip", "pip3", "pipenv", "pipx", "pnpm", "poetry", "uv", "uvx", "yarn", "yum",
-        "zypper",
+        "apk", "apt", "apt-get", "brew", "bun", "bundle", "bundler", "bunx", "cargo", "composer",
+        "dnf", "gem", "go", "gradle", "gradlew", "helm", "mvn", "mvnw", "npm", "npx", "pacman",
+        "pip", "pip3", "pipenv", "pipx", "pnpm", "poetry", "uv", "uvx", "yarn", "yum", "zypper",
     ]
     .into_iter()
     .collect()
@@ -364,6 +363,8 @@ pub fn parse_package_intent(
                 &segment.context_hash,
                 segment.context_complete,
             )
+        } else if name == "blood" {
+            blood::parse(&segment.tokens, discovery_workspace, workspace)
         } else {
             dispatch_intent(&name, &segment.tokens, discovery_workspace)
         };
@@ -385,6 +386,7 @@ pub fn parse_package_intent(
                 ManagerCwd::Inside(directory) => {
                     i = rebase_intent_paths(i, directory, workspace);
                 }
+                ManagerCwd::NotDeclared if name == "blood" && segment.context_complete => {}
                 ManagerCwd::NotDeclared => {
                     if segment.context_complete && segment_workspace.is_some() {
                         i = rebase_intent_paths(
@@ -477,7 +479,6 @@ fn dispatch_intent(
         "uvx" => parse_exec_intent_default(tokens, workspace),
         "poetry" => parse_poetry_intent(tokens, workspace),
         "pipenv" => parse_pipenv_intent(tokens, workspace),
-        "blood" => blood::parse(tokens, workspace),
         "cargo" => parse_cargo_intent(tokens, workspace),
         "go" => parse_go_intent(tokens, workspace),
         "mvn" | "mvnw" => parse_maven_intent(tokens, workspace),
