@@ -1033,6 +1033,7 @@
       "src/pretool/recursive_copy.rs",
       "src/pretool/redirect_git_chain.rs",
       "src/pretool/redirect_input.rs",
+      "src/pretool/redirect_entered_folder.rs",
       "src/pretool/redirect_join.rs",
       "src/pretool/redirect_leading_chain.rs",
       "src/pretool/redirect_free.rs",

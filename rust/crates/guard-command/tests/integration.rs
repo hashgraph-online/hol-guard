@@ -527,6 +527,7 @@ pub mod pretool_windows_compound_shapes;
 pub mod pretool_windows_compound_shapes_git_bash;
 pub mod pretool_windows_compound_shapes_home_globs;
 pub mod pretool_windows_contained_entry;
+pub mod pretool_windows_contained_entry_saves;
 pub mod pretool_windows_contained_entry_wide;
 pub mod pretool_windows_container_probe;
 pub mod pretool_windows_digest_check_list;

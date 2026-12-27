@@ -11,6 +11,8 @@ use targets::{
     plan_note_output_target, relative_saved_reads, safe_output_target, sibling_heredoc_target,
 };
 
+#[path = "redirect_entered_folder.rs"]
+mod entered_folder;
 #[path = "redirect_git_chain.rs"]
 pub(super) mod git_chain;
 #[path = "redirect_input.rs"]
@@ -112,7 +114,14 @@ pub(super) fn project(
     if crate::native_command_controls::launch_text_hides_a_protected_path(raw) {
         return None;
     }
-    looped_reads(raw, context).or_else(|| project_text(raw, context))
+    looped_reads(raw, context)
+        .or_else(|| project_text(raw, context))
+        .or_else(|| {
+            // Elsewhere the workspace sandbox takes such a list.
+            cfg!(windows)
+                .then(|| entered_folder::project(raw, context))
+                .flatten()
+        })
 }
 
 /// A loop over plain words, or over the names a pattern matches, whose body
