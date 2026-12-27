@@ -337,6 +337,35 @@ impl Sessions {
     }
 }
 
+#[cfg(feature = "agent_network_mls")]
+pub(crate) fn valid_thread_text(text: &str) -> bool {
+    !text.trim().is_empty() && text.len() <= 4096 && !text.contains('\0')
+}
+
+#[cfg(feature = "agent_network_mls")]
+impl Input {
+    pub(crate) fn check_turn(&self, thread: &str, due: bool) -> Result<(), RuntimeError> {
+        match self {
+            Self::ReadClusterThread { arguments, .. } => {
+                if arguments
+                    .thread_id
+                    .as_deref()
+                    .is_some_and(|id| id != thread || !due)
+                {
+                    return Err(RuntimeError::ScopeDenied);
+                }
+            }
+            Self::ReplyClusterThread { arguments, .. } => {
+                if arguments.thread_id != thread || !valid_thread_text(&arguments.text) {
+                    return Err(RuntimeError::RequestInvalid);
+                }
+            }
+            _ => return Err(RuntimeError::RequestInvalid),
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 #[path = "context_assistance_agents_tests.rs"]
 mod tests;

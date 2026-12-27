@@ -193,8 +193,9 @@ function CloudConnector({
         ] }),
         !open && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           open === false && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+            "Guard can’t reach ",
             name,
-            " needs a connected agent to receive this request. Your draft stays here."
+            " yet. Opening the app won’t connect it. Your draft stays here."
           ] }),
           skip && open === false && snapshot?.status.state === "closed" && /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "quiet", disabled: disabled || busy || !!proof, onClick: skip, children: [
             "Continue without ",
@@ -239,12 +240,23 @@ function CloudConnector({
               }
             ) })
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: "Call get_context_status from your local client, then confirm the session here." })
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
+            "Call get_context_status from your ",
+            scope.app === "grok-bot" ? "Grok adapter" : "local client",
+            ", then confirm the session here."
+          ] })
         ] }),
         open && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "outline", disabled: disabled || busy, onClick: () => start("stop"), children: busy ? "Working…" : disconnectTitle }),
         open === false && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-2", children: "Advanced · Use a local connector" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "For a trusted local MCP client only. This won’t start the cloud app." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-2", children: [
+            "Advanced · ",
+            scope.app === "grok-bot" ? "Grok adapter" : "Use a local connector"
+          ] }),
+          scope.app === "grok-bot" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+            "Requires a trusted adapter that forwards Grok’s conversation ID on every tool call (",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { children: '_meta["gen_ai.conversation.id"]' }),
+            "). A standard MCP client won’t connect. This won’t start Grok."
+          ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "For a trusted local MCP client only. This won’t start the cloud app." }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: disabled || busy || open === void 0, onClick: () => start("open"), children: title })
         ] }),
         message && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: message }),

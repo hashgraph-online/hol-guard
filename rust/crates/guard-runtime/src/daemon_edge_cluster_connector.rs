@@ -267,6 +267,7 @@ fn rpc(
             tools.retain(|t| t["name"].as_str().is_some_and(available));
             for tool in tools.iter_mut() {
                 if tool["name"] == "read_cluster_thread" {
+                    tool["input_schema"]["required"] = json!(["thread_id"]);
                     tool["input_schema"]["properties"]["thread_id"] = json!({
                         "type":"string", "pattern":"^[a-f0-9]{64}$",
                         "description":"Only pick up the assignment reported by get_context_status."
@@ -355,7 +356,8 @@ fn rpc(
                                 return Some(error());
                             };
                             if !arguments.is_object()
-                                || arguments.get("thread_id").is_some_and(|id| id != turn)
+                                || (!waiting && arguments["thread_id"] != turn)
+                                || (waiting && arguments != json!({}))
                             {
                                 return Some(error());
                             }

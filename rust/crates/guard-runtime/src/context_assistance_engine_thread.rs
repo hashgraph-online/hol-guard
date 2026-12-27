@@ -2,7 +2,7 @@
 //! Membership is fixed by the dashboard grant. No agent can choose recipients.
 use super::*;
 use crate::agent_network_local::local_app_ids;
-use crate::context_assistance_agents::Input;
+use crate::context_assistance_agents::{valid_thread_text as valid, Input};
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use std::time::Instant;
 
@@ -159,10 +159,6 @@ fn previous(engine: &Engine, network: &str) -> Result<Value, RuntimeError> {
         }
     }
     Ok(thread)
-}
-
-fn valid(text: &str) -> bool {
-    !text.trim().is_empty() && text.len() <= 4096 && !text.contains('\0')
 }
 
 #[path = "context_assistance_thread_notes.rs"]
@@ -432,22 +428,7 @@ impl Engine {
             .position(|(s, _)| s == session)
             .ok_or(RuntimeError::ScopeDenied)?;
         // A delayed pickup or reply must never save the next task's brief.
-        match &input {
-            Input::ReadClusterThread { arguments, .. }
-                if arguments
-                    .thread_id
-                    .as_ref()
-                    .is_some_and(|id| id != &t.id || pos != t.replies.len()) =>
-            {
-                return Err(RuntimeError::ScopeDenied);
-            }
-            Input::ReplyClusterThread { arguments, .. }
-                if arguments.thread_id != t.id || !valid(&arguments.text) =>
-            {
-                return Err(RuntimeError::RequestInvalid);
-            }
-            _ => {}
-        }
+        input.check_turn(&t.id, pos == t.replies.len())?;
         let scope_id = &t.participants[pos].1;
         if pos > t.replies.len() {
             return Err(RuntimeError::ScopeDenied);

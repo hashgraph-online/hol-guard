@@ -80,7 +80,7 @@ export function CloudConnector({
   const [waiting, setWaiting] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [message, setMessage] = useState("");
-  // A pending chat or a one-time connector token belongs to this panel.
+  // A pending session or a one-time connector token belongs to this panel.
   const connecting = busy || !!proof || !!link || (open === true && !paired);
   useLayoutEffect(() => {
     if (!connecting || !onConnecting) return;
@@ -239,7 +239,7 @@ export function CloudConnector({
       {!inline && <h4 className="font-semibold">{name} · Memory on this Mac</h4>}
       {!open && (
         <>
-          {open === false && <p>{name} needs a connected agent to receive this request. Your draft stays here.</p>}
+          {open === false && <p>Guard can’t reach {name} yet. Opening the app won’t connect it. Your draft stays here.</p>}
           {skip && open === false && snapshot?.status.state === "closed" && (
             <ActionButton variant="quiet" disabled={disabled || busy || !!proof} onClick={skip}>
               Continue without {name}
@@ -292,7 +292,7 @@ export function CloudConnector({
               </ActionButton>
             </div>
           </li>
-          <li>Call get_context_status from your local client, then confirm the session here.</li>
+          <li>Call get_context_status from your {scope.app === "grok-bot" ? "Grok adapter" : "local client"}, then confirm the session here.</li>
         </ol>
       )}
       {open && (
@@ -302,8 +302,14 @@ export function CloudConnector({
       )}
       {open === false && (
         <details>
-          <summary className="cursor-pointer py-2">Advanced · Use a local connector</summary>
-          <p>For a trusted local MCP client only. This won’t start the cloud app.</p>
+          <summary className="cursor-pointer py-2">Advanced · {scope.app === "grok-bot" ? "Grok adapter" : "Use a local connector"}</summary>
+          {scope.app === "grok-bot" ? (
+            <p>Requires a trusted adapter that forwards Grok’s conversation ID on every tool call
+              (<code>_meta["gen_ai.conversation.id"]</code>). A standard MCP client won’t connect.
+              This won’t start Grok.</p>
+          ) : (
+            <p>For a trusted local MCP client only. This won’t start the cloud app.</p>
+          )}
           <ActionButton disabled={disabled || busy || open === undefined} onClick={() => start("open")}>
             {title}
           </ActionButton>
