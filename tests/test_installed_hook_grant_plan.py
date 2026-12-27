@@ -1,0 +1,114 @@
+"""Verify the installed workspace launcher against a real resident and grant store."""
+
+from __future__ import annotations
+
+import os
+import secrets
+import threading
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from codex_plugin_scanner.guard.approval_gate import update_settings
+from codex_plugin_scanner.guard.local_cli_trust import utc_now
+from codex_plugin_scanner.guard.local_clis.local_cli_api import LocalCliApiService
+from codex_plugin_scanner.guard.native_process_stop_scope import native_process_stop_scope
+from codex_plugin_scanner.guard.native_resident_client import close_native_residents
+from codex_plugin_scanner.guard.runtime import restricted_workspace_grant_lookup as lookup
+from codex_plugin_scanner.guard.runtime.local_cli_identity import identify_unlisted_cli
+from codex_plugin_scanner.guard.store import GuardStore
+
+pytestmark = [
+    pytest.mark.skipif(
+        os.name != "posix" or os.environ.get("HOL_GUARD_TEST_USE_INSTALLED") != "1",
+        reason="requires an installed Unix workspace launcher",
+    ),
+    pytest.mark.usefixtures("native_hook_force"),
+    pytest.mark.native_route_unpinned,
+]
+
+
+def test_state_grant_is_bound_to_both_receipts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "home"
+    workspace = tmp_path / "workspace"
+    guard = tmp_path / "guard"
+    home.mkdir()
+    workspace.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("HOL_GUARD_HOME", str(guard))
+    tool = workspace / "samplecli"
+    tool.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    tool.chmod(0o755)
+    command = "./samplecli status"
+    identity = identify_unlisted_cli(command, cwd=workspace, home_dir=home)
+    assert identity is not None
+    store = GuardStore(guard)
+    try:
+        store.record_local_cli_observation(identity, seen_at=utc_now(), surface="cli")
+        passphrase = secrets.token_urlsafe(24)
+        update_settings(
+            guard,
+            {"enabled": True, "new_password": passphrase, "confirm_password": passphrase, "cooldown_seconds": 0},
+        )
+        LocalCliApiService(store=store).apply(
+            {
+                "cli_id": identity.cli_id,
+                "identity_hash": identity.identity_hash,
+                "name": identity.name,
+                "kind": identity.kind,
+                "state": "allowed",
+                "previous_revision": store.read_local_cli_revision(),
+                "session_nonce": secrets.token_hex(16),
+                "approval_password": passphrase,
+                "capabilities": {"state-dir-read": "on"},
+            }
+        )
+        with lookup.grant_store(store):
+            grant = lookup.decided_grant(command, workspace=workspace, home=home)
+            assert grant is not None and grant.capabilities == ("state-dir-read",)
+            state = home / ".samplecli"
+            state.mkdir()
+            expected = lookup.expected_grant(grant, home)
+            assert expected.state_dir == str(state.resolve())
+            assert lookup.expected_grant(replace(grant, name="gnupg"), home).state_dir is None
+
+            def recheck() -> None:
+                lookup.require_unchanged(grant, command, workspace=workspace, home=home, expected=expected)
+
+            recheck()
+            other = tmp_path / "other"
+            other.mkdir()
+            alias = tmp_path / "alias"
+            alias.symlink_to(home, target_is_directory=True)
+            original = lookup.expected_grant(grant, alias)
+            assert original == expected
+            alias.unlink()
+            alias.symlink_to(other, target_is_directory=True)
+            with pytest.raises(lookup.RestrictedPytestError, match=lookup.GRANT_CHANGED):
+                lookup.require_unchanged(grant, command, workspace=workspace, home=alias, expected=original)
+            stop = threading.Event()
+            stop.set()
+            with (
+                native_process_stop_scope(stop),
+                pytest.raises(lookup.RestrictedPytestError, match=lookup.GRANT_CHANGED),
+            ):
+                lookup.expected_grant(grant, home)
+            state.rename(home / "original")
+            state.symlink_to(other, target_is_directory=True)
+            with pytest.raises(lookup.RestrictedPytestError, match=lookup.GRANT_CHANGED):
+                recheck()
+            state.unlink()
+            (home / "original").rename(state)
+            recheck()
+            close_native_residents(guard)
+            store.upsert_local_cli_grant(
+                identity=identity,
+                state="blocked",
+                expected_revision=store.read_local_cli_revision(),
+                updated_at=utc_now(),
+            )
+            with pytest.raises(lookup.RestrictedPytestError, match=lookup.GRANT_CHANGED):
+                recheck()
+    finally:
+        close_native_residents(guard)
