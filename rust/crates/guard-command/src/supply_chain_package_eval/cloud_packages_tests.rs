@@ -189,3 +189,83 @@ fn an_ambiguous_uv_verb_does_not_suggest_a_project_edit() {
         );
     }
 }
+
+#[test]
+fn a_separate_named_install_survives_finite_uv_clauses() {
+    let package = json!({"ecosystem": "pypi", "name": "example", "recommendedFixVersion": "2.0"});
+    for (command, expected) in [
+        ("uv sync ; uv pip install example", "uv pip install"),
+        ("uv pip install example ; uv run pytest", "uv pip install"),
+        ("uv pip list ; uv add example", "uv add"),
+        ("uv pip freeze ; uv pip install example", "uv pip install"),
+        ("uv pip check ; uv add example", "uv add"),
+        (
+            "uv sync ; uv --offline pip install example",
+            "uv --offline pip install",
+        ),
+    ] {
+        let request = json!({"packageManager": "uv", "redactedCommand": command});
+        assert_eq!(
+            fix(request, package.clone()),
+            Some(format!("{expected} example==2.0")),
+            "{command}"
+        );
+    }
+    for command in [
+        "uv sync ; uv pip install -r requirements.txt",
+        "uv run pytest ; uv add other",
+        "uv pip list ; uv pip install -r requirements.txt",
+        "uv pip install example ; uv run",
+        "uv run --with example pytest ; uv pip install example",
+        "uv pip list --unknown ; uv add example",
+        "uv pip install example ; uv run pip install other",
+        "uv --cache-dir add pip install example ; uv pip install example",
+        "uv --unknown sync ; uv add example",
+    ] {
+        let request = json!({"packageManager": "uv", "redactedCommand": command});
+        assert_eq!(fix(request, package.clone()), None, "{command}");
+    }
+}
+
+#[test]
+fn uv_fix_keeps_the_named_installs_cache_and_network_flags() {
+    let package = json!({"ecosystem": "pypi", "name": "example", "recommendedFixVersion": "2.0"});
+    for (command, expected) in [
+        (
+            "uv --offline pip install example",
+            "uv --offline pip install",
+        ),
+        ("uv --no-cache add example", "uv --no-cache add"),
+        (
+            "uv --no-cache --offline pip install example",
+            "uv --no-cache --offline pip install",
+        ),
+        (
+            "uv --offline pip install other ; uv pip install example",
+            "uv pip install",
+        ),
+        (
+            "uv pip install other ; uv --offline --no-cache add example",
+            "uv --offline --no-cache add",
+        ),
+    ] {
+        let request = json!({"packageManager": "uv", "redactedCommand": command});
+        assert_eq!(
+            fix(request, package.clone()),
+            Some(format!("{expected} example==2.0")),
+            "{command}"
+        );
+    }
+    for command in [
+        "uv --offline pip install -r requirements.txt",
+        "uv --offline pip install example ; uv pip install example",
+        "uv pip install example --offline",
+        "uv --offline pip install example --no-cache",
+        "uv --offline=1 pip install example",
+        "uv pip install example -n",
+        "uv --cache-dir --offline pip install example",
+    ] {
+        let request = json!({"packageManager": "uv", "redactedCommand": command});
+        assert_eq!(fix(request, package.clone()), None, "{command}");
+    }
+}

@@ -2,7 +2,7 @@ use super::*;
 
 #[path = "package_copy_uv.rs"]
 mod uv_copy;
-use uv_copy::uses_uv_pip_install;
+use uv_copy::uv_fix_prefix;
 
 /// `_normalize_package_user_copy` (:1507-1524).
 // supply_chain_package_eval.py:1507-1524
@@ -128,14 +128,7 @@ pub(super) fn fix_command(package: &Map<String, Value>) -> Option<String> {
     }
     if ecosystem == "pypi" {
         return Some(match package_manager.as_str() {
-            "uv" => {
-                let subcommand = if uses_uv_pip_install(package)? {
-                    "pip install"
-                } else {
-                    "add"
-                };
-                format!("uv {subcommand} {package_name}=={fix_version}")
-            }
+            "uv" => format!("{} {package_name}=={fix_version}", uv_fix_prefix(package)?),
             "poetry" => format!("poetry add {package_name}@{fix_version}"),
             "pipenv" => format!("pipenv install {package_name}=={fix_version}"),
             _ => format!("pip install {package_name}=={fix_version}"),

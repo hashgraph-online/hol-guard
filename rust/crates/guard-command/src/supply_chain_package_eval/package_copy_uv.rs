@@ -7,34 +7,81 @@ use crate::package_intent_common::{
 };
 use crate::package_manager_command::strip_package_manager_global_options;
 
-/// Retain the existing unnamed requirements fallback heuristic, but omit a
-/// suggestion for conflicting named modes or ambiguous leading option values.
-pub(super) fn uses_uv_pip_install(package: &Map<String, Value>) -> Option<bool> {
+#[derive(PartialEq, Eq)]
+struct UvPrefix {
+    environment: bool,
+    flags: Vec<&'static str>,
+}
+
+impl UvPrefix {
+    fn render(&self) -> String {
+        let mut prefix = String::from("uv");
+        for flag in &self.flags {
+            prefix.push(' ');
+            prefix.push_str(flag);
+        }
+        prefix.push_str(if self.environment {
+            " pip install"
+        } else {
+            " add"
+        });
+        prefix
+    }
+}
+
+struct UvInstall {
+    prefix: UvPrefix,
+    names: Vec<String>,
+}
+
+enum UvClause {
+    Unrelated,
+    NoNamedInstall,
+    Install(UvInstall),
+}
+
+/// Preserve the independent named install's mode and finite copy flags.
+/// The unnamed requirements fallback remains only for direct install chains
+/// without these flags or clauses which may resolve additional packages.
+pub(super) fn uv_fix_prefix(package: &Map<String, Value>) -> Option<String> {
     let command = optional_string(package.get("redactedCommand")).unwrap_or_default();
     let name = normalize_python_name(&optional_string(package.get("name")).unwrap_or_default());
     let tokens = crate::command_launcher_floors::shlex_split(&command).ok()?;
     let mut installs = Vec::new();
+    let mut no_named_install = false;
     for clause in tokens.split(|token| token == ";") {
-        if let Some((mode, names)) = uv_install(clause).ok()? {
-            installs.push((mode, names));
+        match uv_install(clause).ok()? {
+            UvClause::Install(install) => installs.push(install),
+            UvClause::NoNamedInstall => no_named_install = true,
+            UvClause::Unrelated => {}
         }
     }
     let mut naming = installs
         .iter()
-        .filter(|(_, names)| names.contains(&name))
-        .map(|(mode, _)| *mode);
-    if let Some(mode) = naming.next() {
-        // The same explicitly named package in both modes has no unique fix.
-        return naming.all(|other| other == mode).then_some(mode);
+        .filter(|install| install.names.contains(&name))
+        .map(|install| &install.prefix);
+    if let Some(prefix) = naming.next() {
+        return naming
+            .all(|other| other == prefix)
+            .then(|| prefix.render());
     }
-    // Existing heuristic: an unnamed package may have come from a
-    // requirements file. This PR does not change mixed-mode preference.
-    (!installs.is_empty()).then(|| installs.iter().any(|(mode, _)| *mode))
+    if no_named_install || installs.iter().any(|install| !install.prefix.flags.is_empty()) {
+        return None;
+    }
+    // Existing unnamed requirements heuristic, without a flag to lose.
+    (!installs.is_empty()).then(|| {
+        let environment = installs.iter().any(|install| install.prefix.environment);
+        UvPrefix {
+            environment,
+            flags: Vec::new(),
+        }
+        .render()
+    })
 }
 
 /// Finite copy-only reading of leading uv options. Disagreement with the
 /// shared parser or unknown grammar omits the suggestion, never a decision.
-fn uv_copy_verb_index(tokens: &[String]) -> Option<usize> {
+fn uv_copy_verb_index(tokens: &[String]) -> Option<(usize, Vec<&'static str>)> {
     const VALUES: &[&str] = &[
         "--cache-dir",
         "--config-file",
@@ -43,6 +90,7 @@ fn uv_copy_verb_index(tokens: &[String]) -> Option<usize> {
         "--python",
         "--project",
     ];
+    let mut flags = Vec::new();
     let mut options = tokens.iter().enumerate().skip(1);
     while let Some((index, token)) = options.next() {
         let word = token.as_str();
@@ -60,15 +108,19 @@ fn uv_copy_verb_index(tokens: &[String]) -> Option<usize> {
             "--no-progress" | "--quiet" | "--verbose" | "-q" | "-v"
         ) {
             continue;
+        } else if word == "--offline" {
+            flags.push("--offline");
+        } else if word == "--no-cache" {
+            flags.push("--no-cache");
         } else {
-            return matches!(word, "add" | "pip" | "sync").then_some(index);
+            return matches!(word, "add" | "pip" | "sync" | "run").then_some((index, flags));
         }
     }
     None
 }
 
-/// Reject missing operands for known value-taking install options. Other
-/// post-verb grammar and workspace option forwarding remain unchanged.
+/// Reject missing known option values or unbound trailing copy constraints.
+/// Other post-verb grammar and workspace option forwarding remain unchanged.
 fn known_install_values_complete(args: &[String], values: &[&str]) -> bool {
     const COMMON: &[&str] = &[
         "-r",
@@ -88,6 +140,11 @@ fn known_install_values_complete(args: &[String], values: &[&str]) -> bool {
         let (key, inline) = token
             .split_once('=')
             .map_or((token.as_str(), None), |(key, value)| (key, Some(value)));
+        // Only leading flags have a checked binding to the command prefix.
+        // Do not emit a generic command that could drop a trailing constraint.
+        if matches!(key, "--offline" | "--no-cache" | "--no-cache-dir" | "-n") {
+            return false;
+        }
         if COMMON.contains(&key) || values.contains(&key) {
             let Some(value) = inline.or_else(|| words.next().map(String::as_str)) else {
                 return false;
@@ -100,23 +157,39 @@ fn known_install_values_complete(args: &[String], values: &[&str]) -> bool {
     true
 }
 
-type UvInstall = (bool, Vec<String>);
+/// uv sync and a bare direct program run can resolve project dependencies.
+/// They have no explicit install targets in this finite copy grammar; they
+/// do not justify an unnamed fallback and are not classified as read-only.
+fn no_named_install(words: &[String]) -> bool {
+    match words {
+        [_, command] => command == "sync",
+        [_, command, arg] if command == "run" => !arg.is_empty() && !arg.starts_with('-'),
+        [_, command, arg] if command == "pip" => {
+            matches!(arg.as_str(), "list" | "freeze" | "check")
+        }
+        _ => false,
+    }
+}
 
-/// Parse one uv install for copy; reject ambiguous uv clauses.
-fn uv_install(tokens: &[String]) -> Result<Option<UvInstall>, ()> {
+/// Parse one uv clause for advisory copy; reject ambiguous uv grammar.
+fn uv_install(tokens: &[String]) -> Result<UvClause, ()> {
     if !tokens.first().is_some_and(|command| {
         command
             .rsplit('/')
             .next()
             .is_some_and(|name| name.eq_ignore_ascii_case("uv"))
     }) {
-        return Ok(None);
+        return Ok(UvClause::Unrelated);
     }
     let words = strip_package_manager_global_options(tokens);
-    if words.get(1..) != tokens.get(uv_copy_verb_index(tokens).ok_or(())?..) {
+    let (verb, flags) = uv_copy_verb_index(tokens).ok_or(())?;
+    if words.get(1..) != tokens.get(verb..) {
         return Err(());
     }
-    let (mode, args, values) = match words.get(1).map(String::as_str).ok_or(())? {
+    if no_named_install(&words) {
+        return Ok(UvClause::NoNamedInstall);
+    }
+    let (environment, args, values) = match words.get(1).map(String::as_str).ok_or(())? {
         "add" => (false, &words[2..], UV_ADD_VALUE_OPTIONS),
         "pip" if words.get(2).is_some_and(|word| word == "install") => {
             (true, &words[3..], UV_PIP_INSTALL_VALUE_OPTIONS)
@@ -131,5 +204,8 @@ fn uv_install(tokens: &[String]) -> Result<Option<UvInstall>, ()> {
         .filter_map(|spec| python_target(spec, false, None, Vec::new()).package_name)
         .map(|name| normalize_python_name(&name))
         .collect();
-    Ok(Some((mode, names)))
+    Ok(UvClause::Install(UvInstall {
+        prefix: UvPrefix { environment, flags },
+        names,
+    }))
 }
