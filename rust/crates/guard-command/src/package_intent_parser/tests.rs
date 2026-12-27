@@ -59,7 +59,7 @@ fn blood_package_workspace_inputs_and_sources() {
     .unwrap();
     std::fs::write(
         dir.join("package.lock"),
-        r#"Lock { deps: [LockedDep { name: "csv" } LockedDep { name: "db" }] }"#,
+        r#"Lock { deps: [LockedDep { name: "csv" } LockedDep { name: "db-lib" }] }"#,
     )
     .unwrap();
     let parse = |cmd| parse_package_intent(cmd, Some(dir), None, None, None).unwrap();
@@ -67,7 +67,16 @@ fn blood_package_workspace_inputs_and_sources() {
     assert_eq!(update.manifest_paths.len(), 3);
     assert!(update.lockfile_paths.is_empty());
     assert_eq!(update.targets.len(), 2);
-    assert_eq!(update.targets[1].package_name.as_deref(), Some("db"));
+    assert_eq!(update.targets[1].package_name.as_deref(), Some("db-lib"));
+    for command in [
+        r#"blood pkg update "$(cat name)" "#,
+        "blood pkg remove $NAME",
+    ] {
+        assert_eq!(
+            parse(command).targets[0].source_invalid_reason.as_deref(),
+            Some(blood::UNIDENTIFIED)
+        );
+    }
     let add = parse("cd app/src && blood pkg add ../widgets");
     assert_eq!(add.targets[0].package_name.as_deref(), Some("ui.widgets"));
     let ssh = parse("blood pkg add git@example.org:team/lib.git --path pkg/ui");

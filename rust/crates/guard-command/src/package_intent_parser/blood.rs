@@ -66,7 +66,13 @@ pub(crate) fn parse(
             files.package_dir.as_deref(),
             workspace,
         )],
-        (_, Some(spec)) => vec![version_target("blood", spec, None)],
+        (_, Some(spec)) => {
+            let mut target = version_target("blood", spec, None);
+            if !valid_name(spec) {
+                mark_unidentified(&mut target);
+            }
+            vec![target]
+        }
         _ => files.dependencies(),
     };
     // Blood's lock format is a project input, not an npm or Cargo lock.
@@ -82,6 +88,18 @@ pub(crate) fn parse(
         &files.paths,
         &[format!("blood pkg {verb}")],
     ))
+}
+
+fn valid_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
+fn mark_unidentified(target: &mut PackageIntentTarget) {
+    target.package_name = Some("<unresolved>".to_owned());
+    target.source_invalid_reason = Some(UNIDENTIFIED.to_owned());
 }
 
 fn add_target(
@@ -136,13 +154,7 @@ fn add_target(
         leaf
     };
     target.package_name = Some(name.or(inferred.as_deref()).unwrap_or(fallback))
-        .filter(|s| {
-            !s.is_empty()
-                && *s != "."
-                && *s != ".."
-                && s.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
-        })
+        .filter(|s| valid_name(s))
         .map(str::to_owned);
     if let Some((selector, value)) = revision.or(pinned) {
         target.requested_specifier = Some(value.to_owned());
@@ -164,15 +176,14 @@ fn add_target(
         .flatten()
         .any(|s| s.contains(['$', '`']))
     {
-        target.package_name = Some("<unresolved>".to_owned());
-        target.source_invalid_reason = Some(UNIDENTIFIED.to_owned());
+        mark_unidentified(&mut target);
     }
     target
 }
 
 fn local_name(source: &str, dir: Option<&Path>, workspace: Option<&Path>) -> Option<String> {
     static NAME: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?m)^\s*(?:Package\s*\{\s*)?name\s*:\s*"([A-Za-z_][A-Za-z0-9_.]*)""#).unwrap()
+        Regex::new(r#"(?m)^\s*(?:Package\s*\{\s*)?name\s*:\s*"([A-Za-z0-9_.-]+)""#).unwrap()
     });
     let root = workspace?.canonicalize().ok()?;
     let file = dir?
@@ -235,7 +246,7 @@ impl Project {
 
     fn dependencies(&self) -> Vec<PackageIntentTarget> {
         static NAME: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r#"\bLockedDep\s*\{\s*name\s*:\s*"([A-Za-z_][A-Za-z0-9_.]*)""#).unwrap()
+            Regex::new(r#"\bLockedDep\s*\{\s*name\s*:\s*"([A-Za-z0-9_.-]+)""#).unwrap()
         });
         let Some(text) = self
             .lock
