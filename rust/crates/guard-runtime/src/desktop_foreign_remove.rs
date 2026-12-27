@@ -31,15 +31,19 @@ const USER_SITE_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const PROBE_OUTPUT_LIMIT: u64 = 64 * 1024;
 const NOT_INSTALLED_EXIT: i32 = 3;
 const ELSEWHERE_EXIT: i32 = 4;
+const OTHER_PACKAGE_EXIT: i32 = 5;
 /// Prints the user site-packages that holds hol-guard. Exits 3 when the
-/// interpreter has no hol-guard and 4 when the copy it imports lives
-/// elsewhere, so pip is never pointed at a system or distro install.
+/// interpreter has no hol-guard, 4 when the copy it imports lives elsewhere, so
+/// pip is never pointed at a system or distro install, and 5 when another
+/// package still provides the code the script starts.
 const USER_SITE_PROBE: &str = r#"
-import importlib.metadata as metadata, os, site, sys
+import importlib.metadata as metadata, importlib.util, os, site, sys
+sys.path = [entry for entry in sys.path if entry]
 try:
     location = os.path.realpath(str(metadata.distribution("hol-guard").locate_file("")))
 except metadata.PackageNotFoundError:
-    sys.exit(3)
+    spec = importlib.util.find_spec("codex_plugin_scanner")
+    sys.exit(5 if spec is not None and spec.origin else 3)
 user_site = os.path.realpath(site.getusersitepackages())
 if location != user_site:
     sys.exit(4)
@@ -219,7 +223,9 @@ fn remove_user_site(request: &Request, site: &UserSite, removal: &mut Removal) {
         user_site_location(interpreter, &request.environment)
     };
     let location = match found {
-        Location::NotInstalled => {
+        // An app update replaces that script; repair leaves what still starts.
+        Location::OtherPackage if request.scope != Scope::All => String::new(),
+        Location::NotInstalled | Location::OtherPackage => {
             // The package or its Python is gone and only the scripts remain.
             for entry in &site.entries {
                 removal.clear(request.scope, "stale_script", entry);
@@ -281,6 +287,8 @@ enum Location {
     UserSite(String),
     /// Installed, but not in this interpreter's user site-packages.
     Elsewhere,
+    /// No hol-guard, but another package provides the same code.
+    OtherPackage,
     Unknown,
 }
 
@@ -300,6 +308,9 @@ fn user_site_location(interpreter: &str, environment: &BTreeMap<String, String>)
     }
     if status.code() == Some(ELSEWHERE_EXIT) {
         return Location::Elsewhere;
+    }
+    if status.code() == Some(OTHER_PACKAGE_EXIT) {
+        return Location::OtherPackage;
     }
     let location = String::from_utf8_lossy(&stdout).trim().to_owned();
     if status.success() && !location.is_empty() && Path::new(&location).is_absolute() {

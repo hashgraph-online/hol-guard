@@ -358,8 +358,13 @@ mod user_site {
         assert_eq!(answer["removed"], json!([]));
         assert_eq!(answer["failed"].as_array().map(Vec::len), Some(1));
 
-        let kept = host.remove_scoped("orphans", "", 4, 0, &host.elsewhere());
-        assert_eq!(kept["failed"], json!([]));
+        // 5: another package still starts it, so only an app update clears it.
+        for installed in [4, 5] {
+            let kept = host.remove_scoped("orphans", "", installed, 0, &host.elsewhere());
+            assert_eq!((&kept["failed"], host.script.exists()), (&json!([]), true));
+        }
+        let updated = host.remove("", 5, 0, &host.elsewhere());
+        assert_eq!(kinds(&updated), ["stale_script"]);
     }
 
     #[test]

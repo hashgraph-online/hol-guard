@@ -57,8 +57,9 @@ def test_repair_replaces_a_script_whose_package_is_gone(context: HarnessContext)
     assert repair_terminal_command(context, dry_run=False) == {"step": "terminal_command", "changed": False}
 
 
-def test_repair_keeps_and_names_a_separate_install(context: HarnessContext) -> None:
-    script = _pip_script(context, probe_exit=4)
+@pytest.mark.parametrize("probe_exit", [4, 5])
+def test_repair_keeps_and_names_a_separate_install(context: HarnessContext, probe_exit: int) -> None:
+    script = _pip_script(context, probe_exit=probe_exit)
     before = script.read_text()
 
     for dry_run in (True, False):
@@ -164,3 +165,16 @@ def test_only_the_desktop_core_repairs_the_terminal_command(
 
     assert repair_terminal_command(context, dry_run=False) == {}
     assert DESKTOP_PATH_SHIM_MARKER not in script.read_text()
+
+
+def test_an_empty_path_entry_is_the_current_folder(context: HarnessContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = context.home_dir / "project"
+    folder.mkdir()
+    command = folder / "hol-guard"
+    _ = command.write_text("#!/bin/sh\nexit 0\n")
+    command.chmod(0o755)
+    monkeypatch.chdir(folder)
+    monkeypatch.setenv("PATH", f":{context.home_dir / '.local' / 'bin'}")
+
+    found = repair_terminal_command(context, dry_run=False)["other_cli"]
+    assert Path(str(found)).resolve() == command.resolve()

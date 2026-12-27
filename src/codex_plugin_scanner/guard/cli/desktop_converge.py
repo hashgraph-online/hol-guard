@@ -368,10 +368,16 @@ def _entry_key(path: Path) -> Path:
     return Path(os.path.realpath(path.parent)) / path.name
 
 
+def _path_folders() -> list[str]:
+    """PATH as a shell reads it: an empty entry is the current folder."""
+
+    return [folder or os.curdir for folder in os.get_exec_path()]
+
+
 def _shell_finds_command(bin_dir: Path, gone: frozenset[Path]) -> bool:
     """Whether PATH reaches the wrapper, written or only planned."""
 
-    for directory in filter(None, os.get_exec_path()):
+    for directory in _path_folders():
         resolved = shutil.which("hol-guard", path=directory)
         if os.path.realpath(directory) == os.path.realpath(bin_dir):
             return True
@@ -387,7 +393,7 @@ def _separate_command(home: Path, launcher: Path, installed: list[Path], gone: f
     even when their folder is not on it.
     """
 
-    for directory in (*filter(None, os.get_exec_path()), str(home / ".local" / "bin")):
+    for directory in (*_path_folders(), str(home / ".local" / "bin")):
         resolved = shutil.which("hol-guard", path=directory)
         if resolved is not None and _entry_key(Path(resolved)) not in gone:
             return None if _resolves_to_launcher(Path(resolved), launcher) else Path(resolved)
