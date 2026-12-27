@@ -106,7 +106,7 @@ fn printable(summary: &str) -> String {
     let mut shown = String::with_capacity(summary.len());
     for ch in summary.chars() {
         if ch.is_control()
-            || matches!(ch, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            || matches!(ch, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
         {
             shown.extend(ch.escape_default());
         } else {

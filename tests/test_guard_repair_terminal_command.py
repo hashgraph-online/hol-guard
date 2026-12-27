@@ -114,9 +114,36 @@ def test_repair_never_shadows_a_separate_install_later_on_the_path(
 def test_repair_says_when_the_command_is_off_the_path(context: HarnessContext, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", str(context.home_dir / "empty"))
 
-    result = repair_terminal_command(context, dry_run=False)
+    # The plan, the write and a later look all say the same thing.
+    for dry_run, changed in ((True, True), (False, True), (True, False), (False, False)):
+        result = repair_terminal_command(context, dry_run=dry_run)
+        assert result["changed"] is changed
+        assert result["off_path"] == str(context.home_dir / ".local" / "bin")
 
-    assert result["off_path"] == str(context.home_dir / ".local" / "bin")
+
+def test_dry_run_matches_the_repair_when_path_uses_a_linked_folder(
+    context: HarnessContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = _pip_script(context, probe_exit=3)
+    linked = context.home_dir / "tools"
+    linked.symlink_to(script.parent)
+    monkeypatch.setenv("PATH", str(linked))
+
+    expected = {"step": "terminal_command", "changed": True}
+    assert repair_terminal_command(context, dry_run=True) == expected
+    assert repair_terminal_command(context, dry_run=False) == expected
+    assert DESKTOP_PATH_SHIM_MARKER in script.read_text()
+
+
+def test_an_unreadable_launcher_folder_is_one_failed_step(
+    context: HarnessContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(_home: Path) -> Path | None:
+        raise PermissionError("refused")
+
+    monkeypatch.setattr(desktop_converge, "durable_desktop_current_hol_guard", refuse)
+
+    assert repair_terminal_command(context, dry_run=False)["error_type"] == "PermissionError"
 
 
 def test_repair_reports_checks_that_did_not_finish(context: HarnessContext, monkeypatch: pytest.MonkeyPatch) -> None:

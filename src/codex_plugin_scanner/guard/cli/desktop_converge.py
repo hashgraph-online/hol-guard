@@ -282,7 +282,8 @@ def _ensure_user_path_shim(
 
     The format matches the wrapper the Desktop app writes, so either writer can
     later replace the other's file. A user's own file is never replaced, other
-    than the ``replaceable`` leftovers a dry run would have removed first.
+    than the ``replaceable`` entries (see ``_entry_key``) a dry run would have
+    removed first.
     """
 
     bin_dir = home / ".local" / "bin"
@@ -292,7 +293,7 @@ def _ensure_user_path_shim(
         target, text = bin_dir / "hol-guard.cmd", f'@echo off\r\nrem {DESKTOP_PATH_SHIM_MARKER}\r\n"{launcher}" %*\r\n'
     else:
         target = bin_dir / "hol-guard"
-        present = target not in replaceable and (target.exists() or target.is_symlink())
+        present = _entry_key(target) not in replaceable and (target.exists() or target.is_symlink())
         if present and DESKTOP_PATH_SHIM_MARKER not in _read_text(target):
             return {"status": "unchanged"}
         quoted = str(launcher).replace("'", "'\\''")
@@ -322,10 +323,10 @@ def repair_terminal_command(context: HarnessContext, *, dry_run: bool) -> dict[s
     install stays, and stays the one a shell runs.
     """
 
-    launcher = durable_desktop_current_hol_guard(context.home_dir)
-    if launcher is None or not is_desktop_managed_runtime():
-        return {}
     try:
+        launcher = durable_desktop_current_hol_guard(context.home_dir)
+        if launcher is None or not is_desktop_managed_runtime():
+            return {}
         return {"step": "terminal_command", **_terminal_command_outcome(context.home_dir, launcher, dry_run=dry_run)}
     except Exception as error:
         # One failed step never stops the rest of a repair.
@@ -343,7 +344,7 @@ def _terminal_command_outcome(home: Path, launcher: Path, *, dry_run: bool) -> d
         retire_runtime=lambda _runtime: False,
         scope="orphans_preview" if dry_run else "orphans",
     )
-    gone = frozenset(Path(item["path"]) for item in result.removed)
+    gone = frozenset(_entry_key(Path(item["path"])) for item in result.removed)
     if result.failed:
         return {"changed": bool(gone), "error": " ".join(result.failed)}
     installed += [entry for _interpreter, entries in inventory.user_site for entry in entries]
@@ -356,9 +357,27 @@ def _terminal_command_outcome(home: Path, launcher: Path, *, dry_run: bool) -> d
         found["error"] = f"could not write {shim.get('path')}: {shim.get('error')}"
     elif shim.get("status") == "unchanged":
         found["error"] = f"{home / '.local' / 'bin' / 'hol-guard'} cannot start and is not a file Guard wrote"
-    elif not dry_run and shutil.which("hol-guard") is None:
+    elif not _shell_finds_command(home / ".local" / "bin", gone):
         found["off_path"] = str(home / ".local" / "bin")
     return found
+
+
+def _entry_key(path: Path) -> Path:
+    """One spelling for an entry whose folder is reached through a link."""
+
+    return Path(os.path.realpath(path.parent)) / path.name
+
+
+def _shell_finds_command(bin_dir: Path, gone: frozenset[Path]) -> bool:
+    """Whether PATH reaches the wrapper, written or only planned."""
+
+    for directory in filter(None, os.get_exec_path()):
+        resolved = shutil.which("hol-guard", path=directory)
+        if os.path.realpath(directory) == os.path.realpath(bin_dir):
+            return True
+        if resolved is not None and _entry_key(Path(resolved)) not in gone:
+            return True
+    return False
 
 
 def _separate_command(home: Path, launcher: Path, installed: list[Path], gone: frozenset[Path]) -> Path | None:
@@ -370,10 +389,10 @@ def _separate_command(home: Path, launcher: Path, installed: list[Path], gone: f
 
     for directory in (*filter(None, os.get_exec_path()), str(home / ".local" / "bin")):
         resolved = shutil.which("hol-guard", path=directory)
-        if resolved is not None and Path(resolved) not in gone:
+        if resolved is not None and _entry_key(Path(resolved)) not in gone:
             return None if _resolves_to_launcher(Path(resolved), launcher) else Path(resolved)
     for entry in installed:
-        if entry.name == "hol-guard" and entry not in gone and os.access(entry, os.X_OK):
+        if entry.name == "hol-guard" and _entry_key(entry) not in gone and os.access(entry, os.X_OK):
             return entry
     return None
 

@@ -489,8 +489,8 @@ fn the_terminal_command_step_says_which_guard_a_shell_runs() {
         assert!(!kept.contains("runs this app's version"));
     }
     // A path cannot send control characters to the terminal.
-    let odd = json!([{"step": "terminal_command", "error": "/opt/\u{1b}[2J\u{202e}python"}]);
+    let odd = json!([{"step": "terminal_command", "error": "/opt/\u{1b}[2J\u{202e}\u{61c}python"}]);
     let report = report_of(false, odd);
     let shown = report["summary"].as_str().unwrap();
-    assert!(shown.contains("/opt/\\u{1b}[2J\\u{202e}python"));
+    assert!(shown.contains("/opt/\\u{1b}[2J\\u{202e}\\u{61c}python"));
 }

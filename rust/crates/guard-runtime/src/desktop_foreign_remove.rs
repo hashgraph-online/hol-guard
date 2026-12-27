@@ -186,9 +186,18 @@ fn remove(request: &Request) -> Removal {
     }
     for entry in &request.stale_entries {
         let path = Path::new(entry);
-        if path.is_symlink() && path.exists() {
-            // Another installer brought the link back since the inventory.
-            continue;
+        if path.is_symlink() {
+            match path.try_exists() {
+                Ok(false) => {}
+                // Another installer brought the link back since the inventory.
+                Ok(true) => continue,
+                Err(error) => {
+                    removal
+                        .failed
+                        .push(format!("Could not check {entry}: {}.", strerror(&error)));
+                    continue;
+                }
+            }
         }
         removal.clear(request.scope, "stale_link", entry);
     }
@@ -200,9 +209,18 @@ fn remove(request: &Request) -> Removal {
 
 fn remove_user_site(request: &Request, site: &UserSite, removal: &mut Removal) {
     let interpreter = &site.interpreter;
-    let location = match user_site_location(interpreter, &request.environment) {
+    // Repair only clears what cannot start. A Python confirmed missing is that;
+    // a folder that cannot be read is not.
+    let missing =
+        request.scope != Scope::All && matches!(Path::new(interpreter).try_exists(), Ok(false));
+    let found = if missing {
+        Location::NotInstalled
+    } else {
+        user_site_location(interpreter, &request.environment)
+    };
+    let location = match found {
         Location::NotInstalled => {
-            // The package is gone and only its console scripts remain.
+            // The package or its Python is gone and only the scripts remain.
             for entry in &site.entries {
                 removal.clear(request.scope, "stale_script", entry);
             }

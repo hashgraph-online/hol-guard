@@ -341,7 +341,12 @@ pub(super) fn terminal_command_step(object: &Map<String, Value>, dry_run: bool) 
     let summary = if !other.is_empty() {
         format!("{cleanup}`hol-guard` in a terminal runs a separate install at {other}. Agents still use this app.")
     } else if !off_path.is_empty() {
-        format!("The command is ready in {off_path}. If a terminal cannot find it, add that folder to PATH.")
+        let state = if status == "planned" {
+            "Would put the command in"
+        } else {
+            "The command is ready in"
+        };
+        format!("{state} {off_path}. If a terminal cannot find it, add that folder to PATH.")
     } else {
         own.to_owned()
     };

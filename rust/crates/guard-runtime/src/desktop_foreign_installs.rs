@@ -155,11 +155,6 @@ impl Host {
             } else if dangling_tool_link(&entry, &collections) {
                 stale.push(entry);
             } else if let Some(interpreter) = user_site_interpreter(&entry) {
-                if !exists(&interpreter) {
-                    // Its Python was removed, so the script can never start.
-                    stale.push(entry);
-                    continue;
-                }
                 match user_site
                     .iter()
                     .position(|(known, _)| *known == interpreter)
@@ -440,7 +435,8 @@ fn dangling_tool_link(entry: &Path, collections: &[(&'static str, PathBuf)]) -> 
 
 /// `_user_site_interpreter`: the system interpreter behind a `pip --user`
 /// console script. Whether hol-guard really sits in its user site is checked
-/// just before removal, so a script for a system install is left alone.
+/// just before removal, so a script for a system install is left alone. A
+/// missing interpreter is kept for that check too: it may only be unreadable.
 fn user_site_interpreter(entry: &Path) -> Option<PathBuf> {
     if cfg!(windows) || is_symlink(entry) {
         return None;

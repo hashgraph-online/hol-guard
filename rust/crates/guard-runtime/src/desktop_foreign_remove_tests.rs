@@ -319,6 +319,27 @@ mod user_site {
     }
 
     #[test]
+    fn a_missing_python_is_told_apart_from_an_unreadable_one() {
+        let host = interpreter();
+        let folder = host.python.parent().expect("folder").to_path_buf();
+        let mode = |bits| fs::set_permissions(&folder, fs::Permissions::from_mode(bits));
+        mode(0o000).expect("lock");
+        let unreadable = host.python.try_exists().is_err();
+        let locked = host.remove_scoped("orphans", "", 0, 0, &host.elsewhere());
+        mode(0o755).expect("unlock");
+        // Root reads every folder, so only an ordinary user sees the refusal.
+        if unreadable {
+            assert!(host.script.exists());
+            assert_eq!(locked["failed"].as_array().map(Vec::len), Some(1));
+        }
+
+        fs::remove_file(&host.python).expect("remove python");
+        let answer = host.remove_scoped("orphans", "", 0, 0, &host.elsewhere());
+        assert_eq!(kinds(&answer), ["stale_script"]);
+        assert!(!host.script.exists());
+    }
+
+    #[test]
     fn an_orphan_scope_never_uninstalls_an_installed_copy() {
         for scope in ["orphans", "orphans_preview"] {
             let host = interpreter();
