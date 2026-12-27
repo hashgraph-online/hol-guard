@@ -10,7 +10,7 @@ export type BrowserLiveStep = { verb: string; site: string | null; atMs: number 
 const TURN_REASONS = ["second-factor", "passkey", "company-login", "captcha"] as const;
 
 /** The step Guard asked the person to do in the agent's browser. The agent sees nothing until it ends. */
-export type BrowserPersonTurn = { reason: (typeof TURN_REASONS)[number] | null; site: string | null };
+export type BrowserPersonTurn = { id: string; reason: (typeof TURN_REASONS)[number] | null; site: string | null };
 
 /** Guard's question after a sign-in: may agents stay signed in on this site? "keeping" and "failed" follow a yes. */
 /** `id` names this offer, so an answer never reaches a later one for another site. */
@@ -59,10 +59,11 @@ function steps(value: unknown): BrowserLiveStep[] {
   });
 }
 
-/** A turn with a reason this page does not know is still a turn. */
+/** A turn with a reason this page does not know is still a turn. One without an id could not be given back. */
 function personTurn(value: unknown): BrowserPersonTurn | null {
-  if (!isRecord(value)) return null;
-  return { reason: TURN_REASONS.find((reason) => reason === value.reason) ?? null, site: text(value.site) };
+  const id = isRecord(value) ? text(value.id) : null;
+  if (!isRecord(value) || id === null) return null;
+  return { id, reason: TURN_REASONS.find((reason) => reason === value.reason) ?? null, site: text(value.site) };
 }
 
 function signInOffer(value: unknown): BrowserSignInOffer | null {
@@ -116,7 +117,8 @@ export async function fetchLiveSessions(): Promise<BrowserLiveSession[]> {
 }
 
 export type BrowserLiveControl =
-  | { action: "pause" | "continue" | "stop" | "give-back"; session: string }
+  | { action: "pause" | "continue" | "stop"; session: string }
+  | { action: "give-back"; session: string; turn: string }
   | { action: "keep" | "no-keep"; session: string; offer: string }
   | { action: "stop"; all: true };
 

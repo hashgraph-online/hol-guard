@@ -6,6 +6,8 @@
 
 use std::sync::mpsc::{self, Receiver};
 
+use guard_browser_relay::page_gate::FormBody;
+
 use super::*;
 use crate::browser_leak::feed::Read;
 use crate::browser_leak::inside::{answers_inside, on_this_computer};
@@ -112,13 +114,24 @@ impl ResidentRelayAuthority {
         true
     }
 
-    pub(super) fn ask_load(&mut self, url: &str, redirected: bool) -> Option<bool> {
+    pub(super) fn ask_load(
+        &mut self,
+        url: &str,
+        redirected: bool,
+        body: &FormBody,
+    ) -> Option<bool> {
         if !self.await_feed() {
             return None;
         }
         let guard_home = self.facts.as_ref()?.guard_home.clone();
+        let body = match body {
+            FormBody::Text(text) if text.len() > MAX_FORM_BYTES => &FormBody::Unread,
+            body => body,
+        };
         let step = json!({"load": {
             "url": url,
+            "body": if let FormBody::Text(text) = body { Some(text) } else { None },
+            "unread": *body == FormBody::Unread,
             "redirected": redirected,
             "persons": crate::browser_turn::desk().is_on(),
         }});
@@ -127,6 +140,9 @@ impl ResidentRelayAuthority {
         leaves(&output)
     }
 }
+
+/// A longer form is not read. No sign-in sends one.
+const MAX_FORM_BYTES: usize = 256 * 1024;
 
 pub(super) type Feed = Receiver<bool>;
 

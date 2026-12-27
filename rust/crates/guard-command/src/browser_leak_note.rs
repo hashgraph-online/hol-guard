@@ -1,7 +1,8 @@
 //! How a session takes in private text and the addresses private pages offer.
 
 use super::LeakSession;
-use crate::browser_leak_address::{addresses_in, Outgoing};
+use crate::browser_leak_address::{addresses_in, decoded, site_of, Outgoing};
+use crate::browser_leak_finding::LeakFinding;
 use crate::browser_leak_index::LeakPlace;
 
 impl LeakSession {
@@ -67,4 +68,42 @@ impl LeakSession {
         let offer = (self.index.fingerprint(key), self.index.fingerprint(site));
         self.offered.add(offer);
     }
+
+    /// Whether the form `body` a page sends to `address` takes private text along that the agent
+    /// put there. What the person typed is theirs to send, and nobody can tell it from the page's
+    /// own text. So only text the agent wrote itself counts, or all of it after a script of the
+    /// agent (`scripted`), which can fill a form without Guard seeing the text.
+    pub fn check_body(&self, body: &str, address: &str, scripted: bool) -> Option<LeakFinding> {
+        let site = site_of(address)?;
+        let to = self.index.fingerprint(&site);
+        let may_go = |mark: u64, _: &LeakPlace| {
+            self.sent.contains(&(mark, to)) || !(scripted || self.carried.contains(&mark))
+        };
+        self.find(&fields_of(body), &site, may_go)
+            .into_iter()
+            .next()
+    }
+
+    /// Whether a body nobody can read could take private text to the site of `address`.
+    pub fn may_hide_text(&self, address: &str, from: &str, scripted: bool) -> bool {
+        self.private_seen
+            && (scripted || !self.carried.is_empty())
+            && site_of(address).as_deref() != Some(from)
+    }
+}
+
+/// The texts of a form, each as it was typed, and all of them in a row for a text that was cut in
+/// pieces. Without the address someone signs in with, which many sites show and ask for.
+fn fields_of(body: &str) -> Vec<String> {
+    if body.contains(char::is_whitespace) || !body.contains('=') {
+        return vec![body.to_owned()];
+    }
+    let mut fields: Vec<String> = body
+        .split('&')
+        .map(|field| field.split_once('=').map_or(field, |(_, value)| value))
+        .map(|value| decoded(&value.replace('+', " ")))
+        .filter(|text| !text.contains('@') || text.trim().contains(char::is_whitespace))
+        .collect();
+    fields.push(fields.join(" "));
+    fields
 }

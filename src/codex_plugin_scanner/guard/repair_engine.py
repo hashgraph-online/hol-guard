@@ -7,11 +7,10 @@ Steps, each isolated so one failure never skips the rest:
 3. ``native_install``: restore a lost execute bit; report what only a reinstall fixes.
 4. ``onefile_leaks``: reclaim leaked ``_MEI*`` Guard extraction dirs (fail closed).
 5. ``hooks``: re-verify managed harness hooks and reinstall the broken ones.
-6. ``package_shims`` and ``command_queue``: the same repairs as ``doctor --repair``.
+6. ``terminal_command`` (app only), then ``package_shims`` and ``command_queue`` as in ``doctor --repair``.
 
-Steps 2 and 4 are non-destructive to anything live. The rest need a user (and
-the same step-up as ``doctor --repair``), so only the CLI and the gated daemon
-endpoint run them.
+Steps 2 and 4 are non-destructive to anything live. The rest need a user (and the same step-up
+as ``doctor --repair``), so only the CLI and the gated daemon endpoint run them.
 """
 
 from __future__ import annotations
@@ -36,6 +35,7 @@ STEP_TITLES = {
     "native_install": "Native runtime install",
     "onefile_leaks": "Leaked extraction folders",
     "hooks": "Harness hooks",
+    "terminal_command": "Terminal command",
     "package_shims": "Package-manager shims",
     "command_queue": "Command queue",
 }
@@ -462,10 +462,11 @@ def run_repair(
     """Run every repair step and return the per-step report.
 
     ``skip_steps`` lets a caller that already ran a step (``doctor --repair``
-    regenerates shims and the queue itself) avoid repeating it. ``harness``
-    scopes the run to that app's hooks: the step-up grant covered only that
-    app, so every other step is left out.
+    regenerates shims and the queue itself) avoid repeating it. ``harness`` scopes the run
+    to that app's hooks: the step-up grant covered only that app.
     """
+
+    from .cli.desktop_converge import repair_terminal_command
 
     plan: list[tuple[str, Callable[[], dict[str, object]]]] = [
         ("daemon", lambda: _daemon_result(guard_home, home_dir=context.home_dir, dry_run=dry_run)),
@@ -473,13 +474,14 @@ def run_repair(
         ("native_install", lambda: _native_install_result(dry_run=dry_run)),
         ("onefile_leaks", lambda: _onefile_leaks_result(dry_run=dry_run, guard_home=guard_home)),
         ("hooks", lambda: _hooks_result(context, store, dry_run=dry_run, harness=harness)),
+        ("terminal_command", lambda: repair_terminal_command(context, dry_run=dry_run)),
         ("package_shims", lambda: _package_shims_result(context, dry_run=dry_run)),
         ("command_queue", lambda: _command_queue_result(store, dry_run=dry_run)),
     ]
     if harness is not None:
         skip_steps = skip_steps | frozenset(name for name, _run in plan if name != "hooks")
     results = [run() for name, run in plan if name not in skip_steps and (include_daemon or name != "daemon")]
-    return build_report(results, dry_run=dry_run)
+    return build_report([result for result in results if result], dry_run=dry_run)
 
 
 __all__ = [

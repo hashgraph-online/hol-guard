@@ -241,6 +241,7 @@ impl Desk {
             return Begun::NoWindow;
         }
         {
+            let _still = self.keeper.commit();
             let mut memory = self.memory();
             if self.browser.is_handed_over() {
                 return Begun::Already;
@@ -258,13 +259,15 @@ impl Desk {
         keep::withdraw(session);
         let now = crate::browser_live::now_unix();
         let held = Held {
+            id: rows::new_id().unwrap_or_default(),
             site,
             reason,
             started_unix: now,
             expires_unix: now + LIMIT_SECONDS,
         };
         let noted = crate::browser_live::open(&session.guard_home).is_some_and(|store| {
-            rows::begin(&store.connection, (&session.key, &session.harness), &held).is_ok()
+            !held.id.is_empty()
+                && rows::begin(&store.connection, (&session.key, &session.harness), &held).is_ok()
         });
         let (desk, owner, until) = (self.clone(), session.clone(), held.expires_unix);
         let named = held.site.clone();
@@ -399,8 +402,10 @@ impl Desk {
 
     /// Guard calls the person once for a site. After that only the agent does, with its tool.
     fn begin_once(self: &Arc<Self>, session: &Session, reason: Reason, site: String) {
-        if self.memory().called_for.insert(site.clone()) {
-            self.begin_as(session, reason, Some(site), true);
+        let is_new = self.memory().called_for.insert(site.clone());
+        // A call that reached nobody does not count.
+        if is_new && self.begin_as(session, reason, Some(site.clone()), true) != Begun::Yes {
+            self.memory().called_for.remove(&site);
         }
     }
 }

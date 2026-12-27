@@ -16,7 +16,8 @@ pub(super) const CREATE: &str = "create table if not exists browser_person_turns
     reason text not null,
     state text not null,
     started_unix integer not null,
-    expires_unix integer not null
+    expires_unix integer not null,
+    id text not null
 )";
 const TABLE: &str = "browser_person_turns";
 
@@ -45,7 +46,8 @@ pub(crate) fn offer_tool(connection: &Connection, key: &str, now: i64) -> rusqli
     Ok(())
 }
 
-/// Whether a relay that lists the tool answered this harness session for `server`.
+/// Whether a relay that lists the tool answered this harness session for `server`. The pair names
+/// the relay's session as it is, the offer names it as every live row does.
 pub(crate) fn offered(
     connection: &Connection,
     hook_session: &str,
@@ -55,17 +57,22 @@ pub(crate) fn offered(
     if !super::has_table(connection, OFFERS)? || !super::has_table(connection, PAIRS)? {
         return Ok(false);
     }
-    connection
-        .query_row(
-            "select 1 from guard_relay_session_pairs p
-             join browser_turn_offers o on o.session_key = p.relay_session
-             where p.session_ref_digest = ?1 and p.server_identity_hash = ?2
-               and p.expires_unix > ?3 limit 1",
-            params![hook_session, server, now],
-            |_| Ok(()),
-        )
-        .optional()
-        .map(|found| found.is_some())
+    let mut paired = connection.prepare(
+        "select distinct relay_session from guard_relay_session_pairs
+         where session_ref_digest = ?1 and server_identity_hash = ?2 and expires_unix > ?3",
+    )?;
+    let mut offer =
+        connection.prepare("select 1 from browser_turn_offers where session_key = ?1")?;
+    let relays = paired.query_map(params![hook_session, server, now], |row| {
+        row.get::<_, String>(0)
+    })?;
+    for relay in relays {
+        let key = crate::browser_grant_scope::session_ref_digest(Some(&relay?));
+        if key.is_some_and(|key| offer.exists(params![key]).unwrap_or(false)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Why the person is needed.
@@ -112,6 +119,8 @@ impl Reason {
 /// A turn that stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Held {
+    /// Tells this turn from the ones before and after it in the same session.
+    pub(crate) id: String,
     pub(crate) site: Option<String>,
     pub(crate) reason: Reason,
     pub(crate) started_unix: i64,
@@ -126,8 +135,8 @@ pub(crate) fn begin(
 ) -> rusqlite::Result<()> {
     connection.execute(
         "insert or replace into browser_person_turns \
-         (session_key, harness, site, reason, state, started_unix, expires_unix) \
-         values (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+         (session_key, harness, site, reason, state, started_unix, expires_unix, id) \
+         values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             key,
             harness,
@@ -135,7 +144,8 @@ pub(crate) fn begin(
             held.reason.name(),
             PERSON,
             held.started_unix,
-            held.expires_unix
+            held.expires_unix,
+            held.id
         ],
     )?;
     Ok(())
@@ -151,7 +161,7 @@ pub(crate) fn standing(
         return Ok(None);
     }
     let mut statement = connection.prepare(
-        "select site, reason, started_unix, expires_unix from browser_person_turns \
+        "select site, reason, started_unix, expires_unix, id from browser_person_turns \
          where session_key = ?1 and state = ?2 and expires_unix > ?3",
     )?;
     for name in names {
@@ -162,12 +172,14 @@ pub(crate) fn standing(
                     row.get::<_, String>(1)?,
                     row.get(2)?,
                     row.get(3)?,
+                    row.get(4)?,
                 ))
             })
             .optional()?;
-        if let Some((site, reason, started_unix, expires_unix)) = held {
+        if let Some((site, reason, started_unix, expires_unix, id)) = held {
             if let Some(reason) = Reason::parse(&reason) {
                 return Ok(Some(Held {
+                    id,
                     site,
                     reason,
                     started_unix,
@@ -179,18 +191,27 @@ pub(crate) fn standing(
     Ok(None)
 }
 
-/// The person gives the browser of `names` back. Whether a turn stood.
+/// A name no other turn has.
+pub(crate) fn new_id() -> Option<String> {
+    let mut id = [0_u8; 16];
+    getrandom::fill(&mut id).ok()?;
+    Some(hex::encode(id))
+}
+
+/// The person gives the browser of `names` back in the turn `id`. Whether that turn stood: a card
+/// of an earlier turn never ends a later one.
 pub(crate) fn give_back(
     connection: &Connection,
     names: &BTreeSet<String>,
+    id: &str,
     now_unix: i64,
 ) -> rusqlite::Result<bool> {
     let mut given = 0;
     for name in names {
         given += connection.execute(
             "update browser_person_turns set state = ?1 \
-             where session_key = ?2 and state = ?3 and expires_unix > ?4",
-            params![GIVEN_BACK, name, PERSON, now_unix],
+             where session_key = ?2 and state = ?3 and expires_unix > ?4 and id = ?5",
+            params![GIVEN_BACK, name, PERSON, now_unix, id],
         )?;
     }
     Ok(given > 0)

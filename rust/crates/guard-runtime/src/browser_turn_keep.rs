@@ -46,6 +46,8 @@ const PARTS: [&str; 9] = [
 pub(super) struct Keeper {
     vault: Box<dyn Vault + Send + Sync>,
     memory: Mutex<Memory>,
+    /// Held while a sign-in is written, so no turn begins in between. Taken before every other lock.
+    commit: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -65,7 +67,12 @@ impl Keeper {
         Self {
             vault,
             memory: Mutex::default(),
+            commit: Mutex::default(),
         }
+    }
+
+    pub(super) fn commit(&self) -> MutexGuard<'_, ()> {
+        self.commit.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Each change is one assignment, so a panicked thread left it whole.
@@ -152,7 +159,7 @@ impl Desk {
             match answered(session, &id) {
                 Some(State::Offered) => {}
                 Some(State::Keeping) => {
-                    if !self.keep(&session.guard_home, &site) {
+                    if !self.keep(turn, &session.guard_home, &site) {
                         if let Some(store) = crate::browser_live::open(&session.guard_home) {
                             let _ = offer::failed(&store.connection, &id);
                         }
@@ -199,12 +206,33 @@ impl Desk {
         None
     }
 
-    fn keep(self: &Arc<Self>, guard_home: &Path, site: &str) -> bool {
-        let cookies = cookies_of(&self.browser.cookies().0, site);
+    /// Every cookie of the browser, once each of its sets of tabs answered.
+    fn all_cookies(&self) -> Option<Vec<Value>> {
+        (0..LOOKS).find_map(|look| {
+            if look > 0 {
+                std::thread::sleep(self.look_every);
+            }
+            let (every, is_whole) = self.browser.cookies();
+            is_whole.then_some(every)
+        })
+    }
+
+    /// Keeps the sign-in of `turn`, unless another turn began since.
+    fn keep(self: &Arc<Self>, turn: u32, guard_home: &Path, site: &str) -> bool {
+        // Half a sign-in would be put back as one that does not work.
+        let Some(every) = self.all_cookies() else {
+            return false;
+        };
+        let cookies = cookies_of(&every, site);
         let now = crate::browser_live::now_unix();
         let vault = self.keeper.vault.as_ref();
-        let done = !cookies.is_empty()
-            && kept::keep(vault, guard_home, site, &cookies, true, now) == Ok(true);
+        let done = {
+            let _still = self.keeper.commit();
+            !cookies.is_empty()
+                && !self.is_on()
+                && self.turns() == turn
+                && kept::keep(vault, guard_home, site, &cookies, true, now) == Ok(true)
+        };
         if done {
             self.follow(guard_home, site.to_owned(), Some(digest(&cookies)));
         }
@@ -258,20 +286,22 @@ impl Desk {
             .map(|page| page.origin.clone())
             .collect();
         let (every, is_whole) = self.browser.cookies();
-        if self.is_on() || self.turns() != turn {
+        if !is_whole {
             return;
         }
         for (site, before) in followed {
+            let _still = self.keeper.commit();
+            if self.is_on() || self.turns() != turn {
+                return;
+            }
             let cookies = cookies_of(&every, &site);
             let now = Some(digest(&cookies));
             if cookies.is_empty() {
                 // The site is open without any cookie it had: the person or the site signed out.
-                // Other tabs may have cookies of their own, so a page that says nothing counts as
-                // one that is still signed in.
                 let is_open = open
                     .iter()
                     .any(|origin| site_of(origin).as_ref() == Some(&site));
-                if before.is_some() && is_whole && is_open {
+                if before.is_some() && is_open {
                     let vault = self.keeper.vault.as_ref();
                     if kept::forget(vault, guard_home, &site).is_ok() {
                         self.keeper.memory().followed.remove(&site);

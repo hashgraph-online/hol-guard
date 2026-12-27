@@ -16,9 +16,9 @@ use crate::mcp_relay_authority::RelayAuthority;
 pub(crate) const NO_FILES: &str =
     "Guard saves no file while the person has the browser. Ask for it again afterwards";
 
-/// Whether a page may load during the person's turn. `false` when its address would carry private
-/// text away, or nothing could check that in time.
+/// Whether a page may load during the person's turn. `false` when its address or its form would
+/// carry private text away, or nothing could check that in time.
 pub(crate) fn may_load<A: RelayAuthority>(authority: &mut A, load: &PageLoad) -> bool {
     !load.takes_a_secret(fills(), |site| same_site(site, &load.url))
-        && (is_local(&load.url) || authority.load_leaves(&load.url, load.redirected) == Some(false))
+        && (is_local(&load.url) || authority.persons_load_leaves(load) == Some(false))
 }

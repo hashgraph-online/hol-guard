@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::turn::{Heard, Now, Side};
 use crate::turn_replay::{hide_passed_pages, kept_part};
@@ -50,6 +50,41 @@ fn a_sign_in_link_the_person_passed_through_is_not_told() {
         events[4]["params"]["frame"]["url"],
         "https://app.example.com/account"
     );
+}
+
+/// A page may close with frames in it, and a browser may name the page only by its connection.
+#[test]
+fn a_sign_in_link_in_a_page_that_closed_is_not_told() {
+    let link = |id: &str, parent: Value, session: &str| {
+        let url = format!("https://app.example.com/magic/{CODE}");
+        let frame = json!({"id": id, "parentId": parent, "url": url});
+        json!({"method": "Page.frameNavigated", "sessionId": session, "params": {"frame": frame}})
+    };
+    let closings = [
+        json!({"method": "Target.detachedFromTarget", "params": {"sessionId": "S1"}}),
+        json!({"method": "Target.targetDestroyed", "params": {"targetId": "F1"}}),
+        json!({"method": "Page.frameDetached", "sessionId": "S1", "params": {"frameId": "F1"}}),
+        json!({"method": "Page.frameNavigated", "sessionId": "S1", "params": {
+            "frame": {"id": "F1", "url": "https://app.example.com/account"}}}),
+    ];
+    for closing in closings {
+        let mut events = vec![
+            json!({"method": "Target.attachedToTarget", "params": {"sessionId": "S1", "targetInfo": {
+                "targetId": "F1", "url": format!("https://app.example.com/magic/{CODE}")}}}),
+            link("F1", Value::Null, "S1"),
+            link("F2", json!("F1"), "S1"),
+            // A frame of another site has a connection of its own.
+            link("F3", json!("F2"), "S2"),
+            closing,
+        ];
+        hide_passed_pages(&mut events);
+        let told = serde_json::to_string(&events).unwrap();
+        assert!(!told.contains(CODE), "{told}");
+    }
+    // While the page is open the driver can read its address anyway.
+    let mut open = vec![link("F1", Value::Null, "S1"), link("F2", json!("F1"), "S1")];
+    hide_passed_pages(&mut open);
+    assert!(serde_json::to_string(&open).unwrap().contains(CODE));
 }
 
 /// A driver may use one id for two commands. Both answers belong to the turn.

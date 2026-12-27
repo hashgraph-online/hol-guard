@@ -1,6 +1,7 @@
 //! Tests of "Stay signed in here".
 
 use super::super::tests::{plain, Room};
+use super::super::Begun;
 use super::*;
 
 /// The registrable name of the shop.
@@ -264,4 +265,48 @@ fn a_cookie_that_only_lasts_longer_is_not_a_new_one() {
     let before = digest(&[open.clone()]);
     open["httpOnly"] = json!(!open["httpOnly"].as_bool().unwrap_or(false));
     assert_ne!(digest(&[open]), before);
+}
+
+#[test]
+fn a_part_of_the_cookies_is_never_kept_as_the_sign_in() {
+    let room = signed_in();
+    until("an offer", || offered(&room).is_some());
+    let home = room.home.path();
+    let turn = room.desk.turns();
+    let show = |last: Option<Page>| room.stand.show(vec![Some(plain(HERE)), last]);
+    // One set of tabs does not say what it holds.
+    show(None);
+    assert!(!room.desk.keep(turn, home, SITE));
+    assert!(!kept::is_kept(home, SITE));
+    show(Some(plain(HERE)));
+    assert!(room.desk.keep(turn, home, SITE));
+
+    let sid = || {
+        let set = next_day(&room).sign_in_for(home, &load(HERE, "tabs-1"));
+        set.iter()
+            .find(|one| one["name"] == "sid")
+            .cloned()
+            .unwrap()["value"]
+            .clone()
+    };
+    show(None);
+    *room.stand.cookies.lock().unwrap() = vec![cookie("sid", "part", "www.example-shop.com")];
+    room.desk.refresh(home);
+    assert_eq!(sid(), "first");
+    show(Some(plain(HERE)));
+    room.desk.refresh(home);
+    assert_eq!(sid(), "part");
+}
+
+#[test]
+fn a_yes_to_the_turn_before_keeps_nothing_of_the_next_one() {
+    let room = signed_in();
+    until("an offer", || offered(&room).is_some());
+    let before = room.desk.turns();
+    assert_eq!(room.begin(), Begun::Yes);
+    assert!(!room.desk.keep(before, room.home.path(), SITE));
+    assert!(room.give_back());
+    until("the end of the turn", || !room.desk.is_on());
+    assert!(!room.desk.keep(before, room.home.path(), SITE));
+    assert!(!kept::is_kept(room.home.path(), SITE));
 }

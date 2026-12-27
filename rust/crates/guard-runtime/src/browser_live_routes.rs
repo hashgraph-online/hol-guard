@@ -79,7 +79,11 @@ fn list(context: &BrowserContext<'_>) -> Result<RouteAnswer, RouteAnswer> {
 /// What a control request asks for.
 enum Asked {
     One(String, Change<'static>),
-    GiveBack(String),
+    /// The person is done with one turn.
+    GiveBack {
+        session: String,
+        turn: String,
+    },
     /// Whether agents stay signed in where the person just signed in, as the answer to one offer.
     Keep {
         session: String,
@@ -93,8 +97,8 @@ fn asked(body: &[u8]) -> Result<Asked, RouteAnswer> {
     let invalid = || error(400, INVALID_REQUEST);
     let fields: Map<String, Value> = read_body(body)?;
     let action = fields.get("action").and_then(Value::as_str);
-    let is_answer = matches!(action, Some("keep" | "no-keep"));
-    if fields.len() != if is_answer { 3 } else { 2 } {
+    let names_one = matches!(action, Some("keep" | "no-keep" | "give-back"));
+    if fields.len() != if names_one { 3 } else { 2 } {
         return Err(invalid());
     }
     if fields.get("all") == Some(&Value::Bool(true)) {
@@ -121,7 +125,12 @@ fn asked(body: &[u8]) -> Result<Asked, RouteAnswer> {
         },
         Some("continue") => Change::Continue,
         Some("stop") => Change::Stop,
-        Some("give-back") => return Ok(Asked::GiveBack(session.to_owned())),
+        Some("give-back") => {
+            return Ok(Asked::GiveBack {
+                session: session.to_owned(),
+                turn: name("turn")?.to_owned(),
+            })
+        }
         Some(answer @ ("keep" | "no-keep")) => {
             return Ok(Asked::Keep {
                 session: session.to_owned(),
@@ -158,10 +167,10 @@ fn change(context: &BrowserContext<'_>, body: &[u8]) -> Result<Step, RouteAnswer
             }
             change
         }
-        Asked::GiveBack(session) => {
+        Asked::GiveBack { session, turn: id } => {
             let live = listed.iter().find(|live| live.names.contains(&session));
             let live = live.ok_or_else(|| error(404, SESSION_NOT_FOUND))?;
-            if !turn::give_back(&transaction, &live.names, now).map_err(unavailable)? {
+            if !turn::give_back(&transaction, &live.names, &id, now).map_err(unavailable)? {
                 return Err(error(409, NO_TURN));
             }
             transaction.commit().map_err(unavailable)?;

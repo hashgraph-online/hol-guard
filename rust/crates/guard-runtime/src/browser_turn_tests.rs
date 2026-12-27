@@ -110,9 +110,18 @@ impl Room {
     }
 
     pub(super) fn give_back(&self) -> bool {
+        let Some(turn) = self.standing() else {
+            return false;
+        };
         let store = crate::browser_live::open(self.home.path()).unwrap();
         let names = BTreeSet::from([KEY.to_owned()]);
-        rows::give_back(&store.connection, &names, crate::browser_live::now_unix()).unwrap()
+        rows::give_back(
+            &store.connection,
+            &names,
+            &turn.id,
+            crate::browser_live::now_unix(),
+        )
+        .unwrap()
     }
 
     fn call(&self, name: &str, arguments: Value) -> Option<Value> {
@@ -220,6 +229,7 @@ fn a_turn_ends_in_time() {
     assert!(room.stand.hand_over());
     let session = room.session();
     let held = Held {
+        id: "one".to_owned(),
         site: None,
         reason: Reason::Captcha,
         started_unix: 1,
@@ -463,4 +473,22 @@ fn a_call_with_more_than_a_reason_or_in_a_stopped_session_begins_no_turn() {
     let answer = room.call(tool::NAME, json!({"reason": "passkey"})).unwrap();
     assert_eq!(answer["result"]["isError"], true);
     assert_eq!(room.desk.turns(), 0);
+}
+
+#[test]
+fn a_question_for_the_person_that_could_not_be_shown_is_asked_again() {
+    let room = Room::new();
+    room.stand.show(vec![Some(code(SHOP))]);
+    let ask = || {
+        let site = "example.test".to_owned();
+        room.desk
+            .begin_once(&room.session(), Reason::SecondFactor, site);
+    };
+    room.desk.note_window(false);
+    ask();
+    assert!(room.standing().is_none());
+    room.desk.note_window(true);
+    ask();
+    assert!(room.standing().is_some());
+    assert!(room.give_back());
 }

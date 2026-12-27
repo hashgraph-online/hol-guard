@@ -1,5 +1,7 @@
 //! The resident relay authority's trait answers and the decide wire.
 
+use guard_browser_relay::page_gate::{FormBody, PageLoad};
+
 use super::*;
 /// A package evaluation borrows the same lane a decision travels on: the
 /// resident is already discovered and its direct-lane identity checked.
@@ -235,6 +237,7 @@ impl RelayAuthority for ResidentRelayAuthority {
         self.commits.due.extend(ticket.evidence);
         self.page.uncover(&ticket.message);
         if let Some(waiting) = self.kept_from_the_agent(&response) {
+            self.page.not_written();
             return waiting;
         }
         self.page.answered(&response);
@@ -244,7 +247,11 @@ impl RelayAuthority for ResidentRelayAuthority {
     }
 
     fn load_leaves(&mut self, url: &str, redirected: bool) -> Option<bool> {
-        self.ask_load(url, redirected)
+        self.ask_load(url, redirected, &FormBody::Nothing)
+    }
+
+    fn persons_load_leaves(&mut self, load: &PageLoad) -> Option<bool> {
+        self.ask_load(&load.url, load.redirected, &load.body)
     }
 
     fn settle(&mut self) {

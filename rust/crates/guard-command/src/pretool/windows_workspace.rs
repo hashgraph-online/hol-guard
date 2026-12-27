@@ -37,6 +37,8 @@ mod files;
 mod heredoc;
 #[path = "windows_workspace_inherited_pythonpath.rs"]
 mod inherited_pythonpath;
+#[path = "windows_workspace_inline.rs"]
+mod inline;
 #[path = "windows_workspace_notes.rs"]
 mod notes;
 #[path = "windows_workspace_order.rs"]
@@ -532,6 +534,7 @@ fn listed(
     roots.into_iter().find_map(|root| {
         let folders = (root.as_path(), workspace.as_path());
         rooted(&items, folders, home, reading, need_run, globbed)
+            .filter(|chain| inline::stands_alone(command, chain, &commands, globbed))
     })
 }
 

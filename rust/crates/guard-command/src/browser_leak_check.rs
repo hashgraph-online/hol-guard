@@ -222,7 +222,9 @@ impl LeakSession {
         }
         let prose = |(_, text): &(String, String)| Compact::of(text).bytes().len() >= PROSE_BYTES;
         // Text the index knows was compared with the site already.
-        let lost = |text: &str| self.forgotten && self.index.find(text, |_| false).is_none();
+        let known =
+            |text: &str| self.index.is_released(text) || self.index.find(text, |_| false).is_some();
+        let lost = |text: &str| self.forgotten && !known(text);
         let unknown = has_random_part(&site, &outgoing.parts, lost)
             || self.unread && outgoing.parts.iter().any(prose);
         if !self.used_sites.contains(&site) && unknown {

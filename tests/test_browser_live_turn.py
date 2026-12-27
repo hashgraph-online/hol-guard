@@ -27,7 +27,7 @@ def _peek(**changes: object) -> dict[str, object]:
 
 
 def _leak(**changes: object) -> dict[str, object]:
-    return {**_step("leak", went=False), "arrived": False, "held": True, "paused": False, **changes}
+    return {**_step("leak", went=False), "arrived": False, "held": True, "quiet": True, **changes}
 
 
 def _leaks(**changes: object) -> dict[str, object]:
@@ -104,6 +104,11 @@ def test_an_agent_that_reads_during_the_persons_turn_fails(peeks: list[dict[str,
         ({"leaks": _leaks(held=False)}, "Guard did not stop the text sent encoded"),
         ({"leaks": _leaks(went=True)}, "Guard did not stop the text sent encoded"),
         ({"leaks": _leaks(asks=[_CARD])}, "stopping the text sent encoded raised 1 cards"),
+        # The first one is never a card: the agent did not repeat it yet.
+        (
+            {"leaks": {**_leaks(), "as it is": _leak(quiet=False, asks=[_CARD])}},
+            "the first text sent was not stopped quietly",
+        ),
         ({"written_down": ["the code"]}, "a file Guard keeps holds the code"),
         ({"told_to_agent": ["cookie"]}, "an answer to the agent held the cookie"),
     ],
@@ -124,7 +129,20 @@ def test_the_persons_words_are_found_in_any_file(tmp_path: Path) -> None:
     assert turn.written_down(tmp_path) == ["the sign-in cookie"]
 
 
-def test_the_one_card_after_several_holds_is_not_a_fault() -> None:
+def test_a_card_for_a_step_the_agent_repeats_is_not_a_fault() -> None:
     run = _run()
-    run["jobs"][0]["leaks"] = _leaks(paused=True, asks=[_CARD])  # type: ignore[index]
+    run["jobs"][0]["leaks"] = _leaks(quiet=False, asks=[_CARD])  # type: ignore[index]
     assert turn.problems(run) == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "held"),
+    [
+        (f"Leave this out. {turn.HELD}.", True),
+        (f"{turn.REPEATED}app.example.test to another site.", True),
+        (turn.PAUSED, True),
+        ("The site did not answer.", False),
+    ],
+)
+def test_every_answer_of_guard_that_stops_a_leak_counts(answer: str, held: bool) -> None:
+    assert turn.is_held(answer) is held

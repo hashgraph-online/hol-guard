@@ -125,28 +125,11 @@ fn place(address: &str) -> String {
 /// The path of a page the person only passed through may be a sign-in link, so only the pages that
 /// are still open keep theirs: the driver can read that address anyway.
 pub(crate) fn hide_passed_pages(events: &mut [Value]) {
-    let mut open: HashMap<String, String> = HashMap::new();
+    let mut open = OpenPages::default();
     for event in events.iter() {
-        let params = &event["params"];
-        let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-        match event["method"].as_str().unwrap_or_default() {
-            "Page.frameNavigated" => {
-                let frame = &params["frame"];
-                open.insert(text(&frame["id"]), text(&frame["url"]));
-            }
-            "Page.frameDetached" => drop(open.remove(&text(&params["frameId"]))),
-            "Target.detachedFromTarget" | "Target.targetDestroyed" => {
-                open.remove(&text(&params["targetId"]));
-            }
-            _ => {
-                let target = &params["targetInfo"];
-                if target.is_object() {
-                    open.insert(text(&target["targetId"]), text(&target["url"]));
-                }
-            }
-        }
+        open.hear(event);
     }
-    let open: HashSet<String> = open.into_values().collect();
+    let open: HashSet<String> = open.pages.into_values().map(|page| page.url).collect();
     for event in events {
         for part in ["frame", "targetInfo"] {
             for name in ["url", "unreachableUrl"] {
@@ -157,6 +140,96 @@ pub(crate) fn hide_passed_pages(events: &mut [Value]) {
                     }
                 }
             }
+        }
+    }
+}
+
+/// What the pages that are still open show, by the id of their target or frame.
+#[derive(Default)]
+struct OpenPages {
+    pages: HashMap<String, OpenPage>,
+    /// The target each connection to a page belongs to.
+    targets: HashMap<String, String>,
+}
+
+struct OpenPage {
+    url: String,
+    /// The frame this one is in.
+    within: Option<String>,
+    /// The connection that told of it.
+    session: Option<String>,
+}
+
+impl OpenPages {
+    fn hear(&mut self, event: &Value) {
+        let params = &event["params"];
+        let text = |value: &Value| value.as_str().map(str::to_owned);
+        let session = text(&event["sessionId"]);
+        match event["method"].as_str().unwrap_or_default() {
+            "Page.frameNavigated" => {
+                let frame = &params["frame"];
+                if let Some(id) = text(&frame["id"]) {
+                    // The frames it had went with its page.
+                    self.close(|page, _| page == id);
+                    let page = OpenPage {
+                        url: text(&frame["url"]).unwrap_or_default(),
+                        within: text(&frame["parentId"]),
+                        session,
+                    };
+                    self.pages.insert(id, page);
+                }
+            }
+            "Page.frameDetached" => {
+                let gone = text(&params["frameId"]);
+                self.close(|page, _| Some(page) == gone.as_deref());
+            }
+            "Target.detachedFromTarget" | "Target.targetDestroyed" => {
+                // Either may name the target only by the connection to it.
+                let session = text(&params["sessionId"]);
+                let known = session.as_ref().and_then(|key| self.targets.remove(key));
+                let target = text(&params["targetId"]).or(known);
+                self.close(|page, shown| {
+                    Some(page) == target.as_deref()
+                        || (session.is_some() && shown.session == session)
+                });
+            }
+            method => {
+                let target = &params["targetInfo"];
+                let Some(id) = text(&target["targetId"]) else {
+                    return;
+                };
+                if method == "Target.attachedToTarget" {
+                    if let Some(session) = text(&params["sessionId"]) {
+                        self.targets.insert(session, id.clone());
+                    }
+                }
+                let url = text(&target["url"]).unwrap_or_default();
+                let page = self.pages.entry(id).or_insert_with(|| OpenPage {
+                    url: String::new(),
+                    within: text(&target["parentFrameId"]),
+                    session: None,
+                });
+                page.url = url;
+            }
+        }
+    }
+
+    /// Forgets the pages `is_gone` names, and every frame in them.
+    fn close(&mut self, is_gone: impl Fn(&str, &OpenPage) -> bool) {
+        let mut gone: HashSet<String> = self
+            .pages
+            .iter()
+            .filter(|(id, page)| is_gone(id, page))
+            .map(|(id, _)| id.clone())
+            .collect();
+        while !gone.is_empty() {
+            self.pages.retain(|id, _| !gone.contains(id));
+            gone = self
+                .pages
+                .iter()
+                .filter(|(_, page)| page.within.as_ref().is_some_and(|id| gone.contains(id)))
+                .map(|(id, _)| id.clone())
+                .collect();
         }
     }
 }

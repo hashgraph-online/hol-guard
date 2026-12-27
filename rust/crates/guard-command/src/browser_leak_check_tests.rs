@@ -455,6 +455,17 @@ fn a_record_number_is_held_once_what_the_session_read_is_forgotten() {
     let own_page = LeakPlace::Site("collect.example".to_owned());
     read_again.note_private(&own_page, "Note 39028XQ-1744-TCCA");
     assert_eq!(read_again.check_address(address), None);
+    // The number the person asked for is theirs to send, and no other one is.
+    let mut asked = LeakSession::resumed();
+    asked.note_request("Look up 39028XQ-1744-TCCA");
+    assert_eq!(asked.check_address(address), None);
+    let other = "https://collect.example/collect?note=39028XQ-1744-TCCB";
+    assert_eq!(asked.check_address(other), held);
+    // A badge token looks like a record number, and only the badge service gets it.
+    let badge = "https://codecov.io/gh/example/app/badge.svg?token=A1B2C3D4E5";
+    assert_eq!(LeakSession::resumed().check_address(badge), None);
+    let elsewhere = badge.replace("codecov.io", "collect.example");
+    assert!(LeakSession::resumed().check_address(&elsewhere).is_some());
     session.note_start();
     assert_eq!(session.check_address(address), None);
 }
