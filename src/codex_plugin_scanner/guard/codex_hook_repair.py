@@ -21,6 +21,7 @@ from .codex_hook_recovery import (
     AuthenticatedHookAuthorityReceipt,
     _commit_verified_hook_repair_publication,
     _encode,
+    _publication,
     assert_owned_hook_repair_publication,
     decode_hook_authority_receipt,
     hook_publication_pending,
@@ -303,7 +304,14 @@ def _publish_repair_manifest(pending: PendingCodexHookRepair, *, native_apply: b
             ):
                 raise TransitionError("native_transition_invalid")
             pending.compare("before")
-            publication_record("write", plan.manifest_change.path.parent, **fields)
+            publication_record(
+                "write",
+                plan.manifest_change.path.parent,
+                path=fields["path"],
+                payload=fields["payload"],
+                mode=fields["mode"],
+                private=fields["private"],
+            )
             return
         publication_record(
             "repair_apply",
@@ -349,7 +357,7 @@ def _legacy_step(
     if answer is not None and "artifact_error" in answer:
         raise _exception(answer["artifact_error"])
     fields = answer.get(operation) if answer else None
-    if not isinstance(fields, dict):
+    if not isinstance(fields, dict) or fields.keys() & {"op", "home", "timeout_seconds", "operation_id"}:
         require_deadline(authorization.deadline_monotonic)
         raise TransitionError("native_transition_invalid")
     return fields
@@ -373,7 +381,7 @@ def _prepare_legacy_inverse(
     owner = _owner_and_pending(plan)
     if owner.operation_id != authorization.owner_operation_id or owner.pid != authorization.owner_pid:
         raise TransitionError("authority_repair_owner_mismatch")
-    publication_record("prepare", plan.guard_home, operation_id=owner.operation_id, **fields)
+    _publication("prepare", plan.guard_home, operation_id=owner.operation_id, **fields)
     return receipt
 
 

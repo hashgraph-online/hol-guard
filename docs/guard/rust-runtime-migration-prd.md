@@ -16,6 +16,8 @@ Verify receipt linking across a resident restart. When a pre-tool receipt has al
 
 Rust must select the authority repair mode before any approval factor is read. A preview may capture a request, but only a digest-bound replay may apply that request. Keep inverse capture under the publication lock and recheck pending state before preparing either plan.
 
+When an earlier resident has already claimed a repair, the Rust launcher must derive the private write from the authenticated receipt. Recheck the approved subject, configuration, manifest and receipt before issuing the write. Only the resident holding the journal may publish. An unanswered request must never trigger a second claim.
+
 Rust determines who recovers an evidence store. Only a resident reporting a keyed failure can take ownership. A delayed response can clear only the acknowledgement its request carried. Never acknowledge a superseded recovery, even when ownership changes while storage I/O is running.
 
 The native observer must explain a rejected manifest before launching a hook. Review file creation and loading must return the same key diagnostic as managed installation. Preserve the reason code for earlier clients and use the packaged Rust mapping when an older resident returns only a reason.
