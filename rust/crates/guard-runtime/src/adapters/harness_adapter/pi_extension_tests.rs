@@ -22,8 +22,7 @@ fn windows_hook_bootstrap_is_only_rendered_for_the_previous_extension() {
     let runtime = Runtime(runtime.as_object().unwrap());
     let settings = Path::new("C:\\example\\settings.json");
     for harness in ["omp", "pi"] {
-        let active =
-            render_source(&ctx, &runtime, "active", harness, harness, settings).unwrap();
+        let active = render_source(&ctx, &runtime, "active", harness, harness, settings).unwrap();
         assert!(!active.contains("bounded_cli_hook_bridge"));
         assert!(active.contains("recover_guard_daemon_after_hook_failure"));
         assert!(active.contains("GUARD_CLI_WRAPPER_ACCEPTS_JSON_ARGS = true"));
@@ -87,7 +86,14 @@ fn previous_combined_windows_extension_matches_released_launcher_bytes() {
     request["cli_args"] = json!(["-I", "-c", launched]);
     let released = render(&request).unwrap();
     assert!(matches_combined(&ctx, &runtime, "previous", settings, &released).unwrap());
-    assert!(!matches_combined(&ctx, &runtime, "previous", settings, &format!("{released} ")).unwrap());
+    assert!(!matches_combined(
+        &ctx,
+        &runtime,
+        "previous",
+        settings,
+        &format!("{released} ")
+    )
+    .unwrap());
     assert!(!matches_combined(&ctx, &runtime, "active", settings, &released).unwrap());
 
     // Existing current and hybrid-holder recognition remain exact.

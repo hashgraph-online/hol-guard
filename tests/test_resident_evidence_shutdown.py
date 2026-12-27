@@ -64,6 +64,20 @@ def test_native_observer_counts_without_replaying_a_lost_reply_and_requires_shut
     assert len(slept) == 2
 
 
+def test_unbound_shutdown_requires_a_confirmed_final_page(tmp_path: Path) -> None:
+    replies = iter(
+        [
+            None,
+            _batch(record_count=1, failed=True),
+            _batch(record_count=0, legacy_quiesced=False),
+            _batch(record_count=2),
+        ]
+    )
+    drain = ResidentEvidenceDrain(_host(tmp_path), transport=lambda: (tmp_path / "runtime", lambda **_: next(replies)))
+    assert drain.stop()
+    assert (drain.records, drain.failures) == (3, 2)
+
+
 def test_native_shutdown_cannot_claim_quiescence_without_a_transport(tmp_path: Path) -> None:
     host = _host(tmp_path)
     host.policy_snapshot_publisher = SimpleNamespace(direct_evidence_consumer=lambda: (17, "b" * 32))

@@ -8,13 +8,14 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
-- [ ] Finish the source and wheel inventory. With the stored launcher import restored, 43 Guard Python paths containing `hook` cover 11,845 lines. The combined branch retires 30 modules. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
+- [ ] Finish the source and wheel inventory. At `f743e8b77e`, 43 Guard Python paths containing `hook` cover 11,845 lines. The combined branch retires 30 modules. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
 - [ ] Retire the Python grant transport with the contained launcher. Verify the shared Rust command check on both runtime selections, including publish chains, altered digests, wrong shells and scratch roots. Keep the grant recheck immediately before launch.
 - [x] Generate Windows job setup in Rust for new Pi, Oh My Pi and OpenCode launchers. Record the shared lease transport alongside the compatibility import in new source manifests.
 - [ ] Verify saved launcher replacement before deleting either compatibility import. Cover the stored positional and OpenCode calls through `bounded_cli_hook_bridge.py` and the Windows job import. Repeat the installed Windows owner-loss check after retirement.
 - [ ] Make evidence admission durable across refusal, process death and restart. An accepted frame currently lives in the process queue. Post-tool evidence can still be lost.
+- [x] At `9b736d6fe2` on macOS arm64, the installed wheel matched the Rust offline contract. With both 3.63.0 and 3.62.0, check the queue input, returned row and separate store read. Only the valid reusable package key survived. A missing token, a blank token, a conflicting one-time restriction, a foreign harness and a one-time review each produced a row without the key.
 
 ### Installation and recovery
 
@@ -27,16 +28,25 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 - [ ] Repeat the foreground shutdown check against the signed release bundle. Require the bundled runtime path and digest, healthy daemon, and zero exit after SIGINT without forced cleanup.
 - [ ] Verify private handle identity and revocation with the combined package on Windows. The cross-platform pipe tests cover framing and lifetime only.
-- [ ] Verify mismatched events and the earlier standalone renderer. Test long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failures and Watch retirement before sidecar publication.
+- [x] Exercise the standalone Watch handoff with the source adapter and both the 3.62.0 and candidate binaries. Each warned on eligible pre-tool use, blocked ordinary pre-tool use and prompts, and allowed post-tool observation. Repeat in the final wheel.
+- [ ] Verify mismatched events in the final wheel. Test long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failures and Watch retirement before sidecar publication.
 - [ ] Verify writer health, evidence ordering after reply, descriptor cancellation and bounded ACK retirement with and without a consumer. Saturate the delivery queue. Refuse the affected hook reply without releasing its settled verdict, retain admitted frame order and let unrelated replies proceed without waiting.
+- [ ] Verify the combined wheel waits for outstanding producers and retries lost final pages without a registered consumer. With the source adapter, both selected binaries refused a flush before verifier provisioning and confirmed a clean page after provisioning. A clean page cannot substitute for a consumer acknowledgement.
 - [x] Recheck publisher lifetime after the environment projection fix. At `f61aff68f3`, performance and all 72 native replay shards passed. At `8916db89ac` on macOS, removing a variable during collection left the publisher able to recover and stop. The forced older runtime rejected the current authority both with and without the interruption.
 
 ### Review and merge
+
+- [x] Keep the migration and review fixes on one branch. The shutdown veto and both packaged contract checks passed at `12cd595290`. On macOS, interrupting a waiting lease propagated cancellation and reaped its child.
+- [ ] Verify the same candidate handles delayed discovery without regressing the catalog, reauthorizes a nested project, and removes the two exact saved Windows launcher variants. Preserve the existing repair response for older residents without replaying a consumed claim.
 
 - [ ] Compare the whole branch with current main. Rebuild after the final removals and verify the installed package, parity, platform results and source inventory together. Earlier results apply only to the named builds.
 - [ ] Push the combined candidate to the existing PR. Batch review fixes, rerun affected checks, verify hosted checks and review threads on the final commit, then verify the merged result.
 
 ### Earlier checkpoints
+
+- [x] At `9b736d6fe2`, all 1,268 installed Guard modules matched and 30 retired modules stayed absent. The 3.62.0 to 3.63.0 upgrade and uninstall worked. Session refresh kept the user hook and replaced four stale routes. The forced older installer still refused the missing probe. Each runtime selection passed four installed observation checks and skipped the Windows check on macOS.
+
+- [x] At `f743e8b77e`, 309 hosted checks passed and 41 skipped. Windows installed discovery passed for both runtime selections. The draft still needs review on the final combined revision.
 
 - [x] At `64859689b4` on macOS arm64 the local ad hoc frozen bundle passed foreground shutdown after replacing the launcher with the bundled daemon. The installed wheel passed torn-line recovery, journal refusal and retry, legacy repair field validation and interrupted publication. These checks cover previously written bytes. They do not establish durability before the first journal sync.
 

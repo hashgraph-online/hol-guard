@@ -90,6 +90,59 @@ def _check_binding_delivery(home: Path) -> None:
         assert refusal == (None if accepted else "native_command_control_fence_unavailable")
 
 
+def test_installed_unbound_flush_requires_a_resident_reply(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.native_policy_snapshot_windows_key import provision_native_policy_verifier_key
+    from codex_plugin_scanner.guard.resident_evidence_drain import ResidentEvidenceDrain
+
+    home = tmp_path.resolve() / "unbound-guard"
+    GuardStore(home, prime_policy_integrity=False, allow_system_keyring=False)
+    status = native_runtime_status()
+    assert status.identity is not None
+    executable = status.identity.path
+    assert executable == Path(os.environ["HOL_GUARD_NATIVE_BINARY"]).resolve(strict=True)
+    publisher = SimpleNamespace(
+        _last_runtime_status=status, direct_evidence_transport=lambda: (executable, native_resident_client_request)
+    )
+    host = SimpleNamespace(guard_home=home, policy_snapshot_publisher=publisher, activity_writer=None)
+    drain = ResidentEvidenceDrain(host)
+    try:
+        # The unpublished resident has no verifier and refuses a final flush.
+        drain.drain_once(deadline_monotonic=time.monotonic() + 4)
+        assert drain._consumer_quiesced is False and drain.failures == 1
+        assert close_native_residents(home)
+        provision_native_policy_verifier_key(home, bytes(range(32)))
+        assert drain.stop(timeout_seconds=10)
+        assert drain._consumer_quiesced is True and drain.pages > 0
+        assert drain.records == 0
+    finally:
+        close_native_residents(home)
+
+
+def test_installed_standalone_watch_is_bound_to_pre_tool() -> None:
+    from codex_plugin_scanner.guard.hook_review.hook_worker_unavailable import render_outage
+    from codex_plugin_scanner.guard.native_hook_availability import offline_availability, standalone_unavailable_event
+
+    protocol = offline_availability()["outage_protocol"]
+    for event, requested, action in (
+        ("PreToolUse", True, "warn"),
+        ("UserPromptSubmit", True, "block"),
+        ("PostToolUse", True, "allow"),
+        ("PreToolUse", False, "block"),
+    ):
+        fields = protocol["watch_fields"][int(requested)].get(event, {})
+        reply = render_outage(
+            expected_event=event,
+            resident=lambda: None,
+            standalone=lambda event=event, fields=fields: standalone_unavailable_event(
+                {"hook_event_name": event}, "codex", deadline=None, **fields
+            ),
+        )
+        assert reply["event_name"] == event
+        assert reply["watch_continue"] is (requested and event == "PreToolUse")
+        response = reply["response"]
+        assert isinstance(response, dict) and response["policy_action"] == action
+
+
 def test_installed_hook_observations_match_real_current_and_previous_push(tmp_path, monkeypatch):
     package = Path(codex_plugin_scanner.__file__).resolve().parent
     assert sys.prefix != sys.base_prefix and package.is_relative_to(Path(sys.prefix).resolve())

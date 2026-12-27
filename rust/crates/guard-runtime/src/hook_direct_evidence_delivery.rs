@@ -138,6 +138,7 @@ fn retirement() -> Value {
         "finish": finish,
         "retry_seconds": 0.01,
         "proof": {
+            "page": ["unopposed", "counted", "complete", "healthy"],
             "consumer": ["quiet", "counted", "complete", "healthy"],
             "candidate": ["legacy_quiet", "counted", "complete", "healthy"]
         },

@@ -28,7 +28,11 @@ fn catalog_row(fixture: &Fixture, slug: &str) -> Value {
 fn authority(fixture: &Fixture) -> String {
     Connection::open(fixture.home.join("guard.db"))
         .unwrap()
-        .query_row("select digest from local_mcp_provider_authority", [], |row| row.get(0))
+        .query_row(
+            "select digest from local_mcp_provider_authority",
+            [],
+            |row| row.get(0),
+        )
         .unwrap()
 }
 
@@ -46,14 +50,20 @@ fn dated_step(fixture: &Fixture, seen: &str, toolkit: &str, retrying: bool) -> V
 fn older_and_equal_ambiguous_retries_do_not_replace_catalog_authority() {
     const SLUG: &str = "SLACK_SEARCH_MESSAGES";
     let fixture = Fixture::new("composio-discovery-order");
-    assert_eq!(fixture.run(&fixture.step("first_discovery", 0))["status"], "ok");
+    assert_eq!(
+        fixture.run(&fixture.step("first_discovery", 0))["status"],
+        "ok"
+    );
     let seen = "2026-09-27T12:01:00.123456+00:00";
     let mut newer = dated_step(&fixture, seen, "newer", false);
     newer["wire_args"]["actions"][0]["description"] = json!("Newer display");
     newer["wire_args"]["actions"][0]["input_schema"] =
         json!({"type":"object","required":["query"]});
     newer["wire_args"]["actions"][0]["full_schema"] = json!(false);
-    assert_eq!(fixture.run(&newer)["payload"], json!({"authority_changed":true}));
+    assert_eq!(
+        fixture.run(&newer)["payload"],
+        json!({"authority_changed":true})
+    );
     let stored = catalog_row(&fixture, SLUG);
     let digest = authority(&fixture);
     assert_eq!(stored["revision"], 2);
@@ -64,27 +74,40 @@ fn older_and_equal_ambiguous_retries_do_not_replace_catalog_authority() {
         ("2026-09-27T07:01:00.123456-05:00", true),
     ] {
         let mut stale = dated_step(&fixture, stamp, "older", retrying);
-        stale["wire_args"].as_object_mut().unwrap().remove("barrier_closed");
-        assert_eq!(fixture.run(&stale)["payload"], json!({"authority_changed":false}));
+        stale["wire_args"]
+            .as_object_mut()
+            .unwrap()
+            .remove("barrier_closed");
+        assert_eq!(
+            fixture.run(&stale)["payload"],
+            json!({"authority_changed":false})
+        );
         assert_eq!(catalog_row(&fixture, SLUG), stored);
         assert_eq!(authority(&fixture), digest);
     }
 
     // A fresh/direct equal-time call is still a legitimate next observation.
     let equal = dated_step(&fixture, seen, "fresh-equal", false);
-    assert_eq!(fixture.run(&equal)["payload"], json!({"authority_changed":true}));
-    assert_eq!(catalog_row(&fixture, SLUG)["revision"], 3);
-    let mut fresh_retry = dated_step(
-        &fixture,
-        "2026-09-27T12:01:00.123457Z",
-        "newer-retry",
-        true,
+    assert_eq!(
+        fixture.run(&equal)["payload"],
+        json!({"authority_changed":true})
     );
-    fresh_retry["wire_args"].as_object_mut().unwrap().remove("barrier_closed");
-    assert_eq!(fixture.run(&fresh_retry)["payload"], json!({"need_barrier":true}));
+    assert_eq!(catalog_row(&fixture, SLUG)["revision"], 3);
+    let mut fresh_retry = dated_step(&fixture, "2026-09-27T12:01:00.123457Z", "newer-retry", true);
+    fresh_retry["wire_args"]
+        .as_object_mut()
+        .unwrap()
+        .remove("barrier_closed");
+    assert_eq!(
+        fixture.run(&fresh_retry)["payload"],
+        json!({"need_barrier":true})
+    );
     assert_eq!(catalog_row(&fixture, SLUG)["revision"], 3);
     fresh_retry["wire_args"]["barrier_closed"] = json!(true);
-    assert_eq!(fixture.run(&fresh_retry)["payload"], json!({"authority_changed":true}));
+    assert_eq!(
+        fixture.run(&fresh_retry)["payload"],
+        json!({"authority_changed":true})
+    );
     assert_eq!(catalog_row(&fixture, SLUG)["revision"], 4);
 }
 
@@ -109,11 +132,20 @@ fn stale_subsets_keep_new_slugs_and_distinct_proposals_without_refreshing_old_on
     let stale = delayed["wire_args"]["actions"][0].clone();
     delayed["wire_args"]["actions"] = json!([stale, other, second]);
     delayed["wire_args"]["proposals"] = json!([proposal, distinct]);
-    delayed["wire_args"].as_object_mut().unwrap().remove("barrier_closed");
-    assert_eq!(fixture.run(&delayed)["payload"], json!({"need_barrier":true}));
+    delayed["wire_args"]
+        .as_object_mut()
+        .unwrap()
+        .remove("barrier_closed");
+    assert_eq!(
+        fixture.run(&delayed)["payload"],
+        json!({"need_barrier":true})
+    );
     assert_eq!(fixture.action_rows(), 1);
     delayed["wire_args"]["barrier_closed"] = json!(true);
-    assert_eq!(fixture.run(&delayed)["payload"], json!({"authority_changed":true}));
+    assert_eq!(
+        fixture.run(&delayed)["payload"],
+        json!({"authority_changed":true})
+    );
     assert_eq!(catalog_row(&fixture, FIRST), stored);
     assert_eq!(catalog_row(&fixture, NEW)["revision"], 2);
     let connection = Connection::open(fixture.home.join("guard.db")).unwrap();
@@ -130,7 +162,10 @@ fn stale_subsets_keep_new_slugs_and_distinct_proposals_without_refreshing_old_on
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].1, now);
     assert_eq!(rows[1].1, old);
-    assert_eq!(serde_json::from_str::<Value>(&rows[1].0).unwrap()["primary"], json!([NEW]));
+    assert_eq!(
+        serde_json::from_str::<Value>(&rows[1].0).unwrap()["primary"],
+        json!([NEW])
+    );
 }
 
 #[test]
@@ -142,16 +177,25 @@ fn unknown_catalog_timestamps_do_not_authorize_replacement() {
     let invalid = dated_step(&fixture, "invalid+00:00", "invalid", true);
     let reply = fixture.run(&invalid);
     assert_eq!(reply["status"], "error");
-    assert_eq!(reply["payload"]["message"], "invalid provider discovery timestamp");
+    assert_eq!(
+        reply["payload"]["message"],
+        "invalid provider discovery timestamp"
+    );
     assert_eq!(catalog_row(&fixture, SLUG), before);
     Connection::open(fixture.home.join("guard.db"))
         .unwrap()
-        .execute("update local_mcp_provider_action set updated_at = 'legacy-invalid'", [])
+        .execute(
+            "update local_mcp_provider_action set updated_at = 'legacy-invalid'",
+            [],
+        )
         .unwrap();
     let stored = catalog_row(&fixture, SLUG);
     let digest = authority(&fixture);
     let candidate = dated_step(&fixture, "2026-09-27T12:03:00Z", "unknown-order", false);
-    assert_eq!(fixture.run(&candidate)["payload"], json!({"authority_changed":false}));
+    assert_eq!(
+        fixture.run(&candidate)["payload"],
+        json!({"authority_changed":false})
+    );
     assert_eq!(catalog_row(&fixture, SLUG), stored);
     assert_eq!(authority(&fixture), digest);
 }
@@ -163,10 +207,12 @@ fn discovery_observation_keeps_its_latest_timestamp_without_replay_rules() {
     let identity = first["wire_args"]["identity_hash"].clone();
     let cli_id = first["wire_args"]["cli_id"].clone();
     let connection = Connection::open(fixture.home.join("guard.db")).unwrap();
-    connection.execute_batch(
-        "create table local_cli_grant (cli_id text primary key, identity_hash text, \
-         state text, revision integer, updated_at text);"
-    ).unwrap();
+    connection
+        .execute_batch(
+            "create table local_cli_grant (cli_id text primary key, identity_hash text, \
+         state text, revision integer, updated_at text);",
+        )
+        .unwrap();
     let mut step = json!({"method":"ensure_local_mcp_observation","wire_args":{
         "cli_id":cli_id,"identity_hash":identity.clone(),"kind":"executable",
         "name":"codex_apps","example_label":"codex_apps",
@@ -179,7 +225,11 @@ fn discovery_observation_keeps_its_latest_timestamp_without_replay_rules() {
     step["wire_args"]["seen_at"] = json!("2026-09-27T12:01:00Z");
     assert_eq!(fixture.run(&step)["status"], "ok");
     let stamp: String = connection
-        .query_row("select last_seen_at from local_cli_observation", [], |row| row.get(0))
+        .query_row(
+            "select last_seen_at from local_cli_observation",
+            [],
+            |row| row.get(0),
+        )
         .unwrap();
     assert_eq!(stamp, "2026-09-27T12:02:00Z");
 }

@@ -6,6 +6,12 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 Keep one combined delivery branch through removal and review. Before launching each widened command, confirm the grant again after backend preparation. Rust defines which receipt fields each operation can see. Only the approved helper roles may receive a nested permission decision.
 
+### Combined delivery and recovery
+
+Keep one open migration PR. Collect changes locally and run one hosted verification cycle for the combined build. If review or verification finds a defect, collect the corrections on that branch before the next cycle. A green intermediate commit does not close the migration.
+
+Replaying an older discovery must preserve each newer tool revision and proposal timestamp. An unseen tool in the same batch must still pass the normal policy barrier. A project change during a contained retry requires a fresh receipt. A cancelled launcher must release its helper before returning control. Removal must recognize the exact saved Windows launcher and preserve locally edited copies.
+
 Recover complete records after a torn journal or preview line. A foreground interrupt must drain pending work and exit cleanly when the process accepts SIGINT. Preserve inherited signal exclusions.
 
 Keep accepted command activity and discovery records in the Rust writer when the journal temporarily refuses an append. Reserve the queue space while the append runs, retry with the same record identity and keep the store behind journal sync. An interrupted process can still lose an unsynced record. A drain that exhausts its deadline with an unjournaled activity must report the loss and cannot certify settlement.
@@ -83,6 +89,8 @@ Include evidence accounting and posture checks in the same candidate. A mixed-ve
 Keep local checkpoints on one branch. Run hosted verification on the combined candidate and repeat affected checks for review fixes. Close the migration only after source inventory, installed upgrades, failure recovery and hosted verification agree on the same revision.
 
 Both the worker and the pause path must use the Rust admission plan for relay eligibility. A borrowed review cannot authorize a launch. A claimed retry may carry its launch to final settlement. Limit the witness to tool identity and the call identifiers the store recognizes.
+
+The resident assigns each queued review its ID and connector group. Use the same Rust rule before sending a review to an older store and when building the current approval row. A reusable package key requires a nonblank exact token, no one-time restriction and a package identity for that harness. Verify both inclusion and omission in the stored envelope in the combined PR.
 
 Include the retirement ledger in the same PR. Verify that deleted implementations cannot return through imports, launchers, the wheel or the source distribution. Compare the previous resident's refusal protocol with current Rust delivery across every bridge harness, including prompt guidance, passive events, output channels and exit status.
 
@@ -204,6 +212,8 @@ Publish the offline worker contract from the same Rust routes that answer live p
 
 Keep outage rendering and evidence delivery in the same cutover PR. Both worker entry points must follow the Rust renderer order and share one deadline across standalone protocol versions. A renderer answering for another event cannot supply a verdict, Watch continuation, activity stamp or structured overlay for the requested event.
 
+Use the same Rust-selected Watch fields for both renderers. Only an eligible pre-tool request may carry the continuation flag. Earlier standalone renderers echo that flag even for prompts and post-tool events. Stop on a conflicting event identity even when the renderer omits its response.
+
 When both renderers fail, use the packaged worker event aliases and denial envelopes without retrying event discovery. Preserve the distinct pre-tool reason code for shell, file and tool aliases. Only a structured destination may need a separate configuration lookup.
 
 Use Rust delivery rules for legacy Watch continuations and outstanding activity. A replacement Watch answer invalidates the original combined response even if the two base answers compare equal. A recorded activity takes precedence over a pending stamp. Numeric values cannot stand in for boolean acknowledgements.
@@ -223,6 +233,8 @@ After a scalar approval spend, only an explicit empty result permits the planned
 For earlier evidence consumers, reconcile changed cumulative counters with the same Rust calculation used by the resident. An epoch change resets the baseline. A regression or an unconfirmed cursor cannot advance the counters or establish shutdown. Idle polls must not launch a helper.
 
 Rust must check the retiring writer's totals, pending repair and acknowledgement before confirming a sealed queue. A missing total after nonzero activity in the same epoch cannot prove retirement. A final batch that reports more work remains incomplete at expiry.
+
+For a flush without a registered consumer, Rust must also check producers and reservations outside the last page. A missing reply, failed page or live producer keeps the flush pending within the shutdown budget. A clean page confirms only that flush and cannot certify retirement of a published consumer.
 
 Use one resident capability snapshot per evidence batch. Rust supplies separate recovery plans for polling and shutdown. Never combine capabilities from different generations to authorize a repair, drop a pending acknowledgement or claim quiescence. The packaged polling limits must match the native scheduler.
 

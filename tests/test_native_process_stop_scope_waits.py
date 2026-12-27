@@ -242,9 +242,7 @@ def test_unstarted_lease_worker_closes_both_owned_pipes(monkeypatch: pytest.Monk
 
 
 @pytest.mark.parametrize("started", [False, True])
-def test_interrupted_worker_start_never_transfers_pipe(
-    monkeypatch: pytest.MonkeyPatch, started: bool
-) -> None:
+def test_interrupted_worker_start_never_transfers_pipe(monkeypatch: pytest.MonkeyPatch, started: bool) -> None:
     from types import SimpleNamespace
 
     from codex_plugin_scanner.guard import native_process_stop_scope as scope
@@ -358,6 +356,23 @@ def test_acknowledged_lease_transfers_live_input_pipe(monkeypatch: pytest.Monkey
     scope._close_pipe(result[0], None)
     assert process.stdin.closed.is_set() and process.exited.is_set()
     assert process.kill_calls == 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX interrupt delivery")
+def test_interrupt_reaps_waiting_lease(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.native_process_stop_scope import _start_lease
+
+    marker = tmp_path / "started"
+    script = (
+        "import os, signal, sys, time; from pathlib import Path; "
+        "Path(sys.argv[1]).write_text(str(os.getpid())); "
+        "os.kill(int(sys.argv[2]), signal.SIGINT); time.sleep(10)"
+    )
+    args = ("-I", "-c", script, str(marker), str(os.getpid()))
+    with pytest.raises(KeyboardInterrupt):
+        _start_lease(Path(sys.executable), args, time.monotonic() + 5, 64)
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(marker.read_text()), 0)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX lock identity")

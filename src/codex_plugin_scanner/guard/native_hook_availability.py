@@ -213,6 +213,7 @@ def standalone_unavailable_event(
     reason: str | None = None,
     prompt_reason: str | None = None,
     failure_code: str | None = None,
+    watch_continue: bool = False,
 ) -> dict[str, object] | None:
     """Render an outage response without the resident or tool contents."""
     from .mdm.runtime_request import runtime_answer
@@ -231,6 +232,8 @@ def standalone_unavailable_event(
     ):
         if value is not None:
             request[key] = value
+    if watch_continue:
+        request["watch_continue"] = True
     protocol = offline_availability()["outage_protocol"]
     attempts = protocol["attempts"][int(include_structured_outage)]
     if len(attempts) > 1:

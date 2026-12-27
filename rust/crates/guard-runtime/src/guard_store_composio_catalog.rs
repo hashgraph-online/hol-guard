@@ -151,9 +151,9 @@ pub(crate) fn record_composio_discovery(
                 // equal-time writes and copies in this batch keep their order.
                 // A malformed stored timestamp cannot prove a safe overwrite.
                 if stored.as_ref().is_some_and(|stored| {
-                    stored.updated_at.is_none_or(|updated| {
-                        seen < updated || (seen == updated && retrying)
-                    })
+                    stored
+                        .updated_at
+                        .is_none_or(|updated| seen < updated || (seen == updated && retrying))
                 }) {
                     continue;
                 }
@@ -381,8 +381,10 @@ fn write_workflow_proposals(
                 Value::from(proposal_id.as_str()),
             ],
         )?;
-        let refreshed_at =
-            later_timestamp(previous.as_ref().and_then(|row| row.get("seen_at")), seen_at);
+        let refreshed_at = later_timestamp(
+            previous.as_ref().and_then(|row| row.get("seen_at")),
+            seen_at,
+        );
         exec(
             connection,
             "insert into local_mcp_workflow_proposal values (?, ?, ?, ?, ?) \

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, cast
 
 from ..native_guard_store import NativeGuardStoreUnavailable
 from ..native_hook_adapter import NativeHookAdapterError, native_review_input
+from ..native_hook_availability import offline_availability
 from ..native_hook_edge import review_evidence_parts
 from ..native_hook_edge_envelope import queue_delivery, queued_review_verdict
 from ..native_hook_render import (
@@ -255,6 +256,17 @@ def pause_native_pre_tool_for_approval(
     return response
 
 
+def _queue_input(**facts: object) -> dict[str, object]:
+    """Apply the packaged resident wire projection before measuring the frame."""
+    plan = offline_availability()["pre_tool"]["queue"]["input"]
+    frame = {name: facts[name] for name in plan["copy"]}
+    for name, (required, excluded, allowed) in plan["requires"].items():
+        value = facts[required]
+        eligible = allowed[int(isinstance(value, str) and bool(value.strip()))][int(facts[excluded] is not None)]
+        frame[name] = facts[name] if eligible else None
+    return {**plan["fixed"], **{k: dict(v) if isinstance(v, Mapping) else v for k, v in frame.items()}}
+
+
 def queue_native_pre_tool_review(
     store: object,
     *,
@@ -284,33 +296,23 @@ def queue_native_pre_tool_review(
         queue = getattr(store, "queue_native_review", None)
     if not callable(queue):
         return None
-    review = {
-        "result": dict(native_result),
-        "native_receipt": dict(native_receipt) if native_receipt is not None else None,
-        # The authenticated resident store call owns the approval-row id.
-        # Older residents reject the missing identifier and the hook fails
-        # closed instead of queuing an unbound review.
-        "request_id": None,
-        "approval_center_url": (
-            native_review_approval_center_url(store) if approval_center_url is None else approval_center_url
-        ),
-        "guard_home": str(guard_home),
-        "review_binding": review_binding,
-        "exact_token": exact_token,
-        "once_only_reason": once_only_reason,
-        # A connector the queue call finds groups the row under its setup.
-        "queue_group_id": None,
-        # The resident queues a prepared Bash review only as the reply the
-        # native Bash owner prepared, with the receipt's policy binding.
-        "bound_bash": None if bound_bash is None else dict(bound_bash),
-        # The package key an Always allow on this review is also saved under.
-        "package_approval": None if package_approval is None or exact_token is None else dict(package_approval),
-    }
     try:
         review_input = native_review_input(
             harness,
             payload,
-            review,
+            _queue_input(
+                result=native_result,
+                native_receipt=native_receipt,
+                approval_center_url=(
+                    native_review_approval_center_url(store) if approval_center_url is None else approval_center_url
+                ),
+                guard_home=str(guard_home),
+                review_binding=review_binding,
+                exact_token=exact_token,
+                once_only_reason=once_only_reason,
+                bound_bash=bound_bash,
+                package_approval=package_approval,
+            ),
             workspace=workspace,
             home_dir=home_dir,
             connector_candidate=connector_candidate,

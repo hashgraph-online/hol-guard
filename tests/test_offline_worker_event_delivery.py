@@ -14,6 +14,8 @@ def test_bound_outage_retries_missing_response_but_stops_on_foreign_evidence():
     standalone = Mock(return_value=answer)
     foreign = {"event_name": "PostToolUse", "response": {}, "activity_recorded": True}
     assert outage.render_outage(resident=lambda: foreign, standalone=standalone, expected_event="PreToolUse") == {}
+    del foreign["response"]
+    assert outage.render_outage(resident=lambda: foreign, standalone=standalone, expected_event="PreToolUse") == {}
     standalone.assert_not_called()
     assert outage.render_outage(resident=lambda: {}, standalone=standalone, expected_event="PreToolUse") == answer
     standalone.assert_called_once_with()

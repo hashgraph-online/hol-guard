@@ -191,21 +191,24 @@ fn shutdown_status(
     } else if batch.consumer.is_some() {
         false
     } else {
-        // An unbound drain cannot certify a publication.
-        return None;
+        // Veto incomplete pages without certifying an unbound publication.
+        counted && page["legacy_quiesced"] != false
     };
-    Some(
-        settled
-            && page["more"] != true
-            && page["failed"] != true
-            && fatal.is_none_or(Value::is_null)
-            && health["pending"].is_null()
-            && health["recover"] != true
-            && batch
-                .store_fatal_ack
-                .as_ref()
-                .is_none_or(|ack| ack_cleared(ack, page)),
-    )
+    let complete = settled
+        && page["more"] != true
+        && page["failed"] != true
+        && fatal.is_none_or(Value::is_null)
+        && health["pending"].is_null()
+        && health["recover"] != true
+        && batch
+            .store_fatal_ack
+            .as_ref()
+            .is_none_or(|ack| ack_cleared(ack, page));
+    if complete && batch.consumer.is_none() && batch.consumer_candidates.is_none() {
+        None
+    } else {
+        Some(complete)
+    }
 }
 
 fn ack_cleared(ack: &FatalAcknowledgement, page: &Value) -> bool {

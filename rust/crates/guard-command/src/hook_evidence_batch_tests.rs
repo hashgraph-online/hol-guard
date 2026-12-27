@@ -356,7 +356,12 @@ fn discovery_append_and_store_retries_keep_the_original_timestamp_and_retry_prov
     .unwrap();
     assert!(writer.submit_native_decision_receipt(&receipt("first")));
     gate.wait_for_entry();
-    for name in ["first-discovery", "retry-append", "later-discovery", "retry-store"] {
+    for name in [
+        "first-discovery",
+        "retry-append",
+        "later-discovery",
+        "retry-store",
+    ] {
         let payload = json!({"tool_response":{"data":{"tool_schemas":{"ACTION":{
             "description":name
         }}}}});
@@ -433,4 +438,3 @@ fn recovered_discovery_is_ambiguous_even_when_its_old_journal_has_no_retry_field
     assert_eq!(stats.durable_pending, 0);
     assert_eq!(stats.dropped, 0);
 }
-

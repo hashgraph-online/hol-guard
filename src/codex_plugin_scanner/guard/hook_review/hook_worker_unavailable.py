@@ -162,6 +162,7 @@ def render_outage(
         document = reply if isinstance(reply, dict) else {}
         event = document.get("event_name")
         facts = {
+            "$identified": "event_name" in document,
             "$response": isinstance(document.get("response"), dict),
             "$matches": isinstance(event, str) and bool(event) and event == expected,
         }

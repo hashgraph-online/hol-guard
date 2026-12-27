@@ -62,8 +62,8 @@ mod pre_tool;
 #[path = "hook_evidence_writer_registry.rs"]
 mod registry;
 
-pub(crate) use health::{health_stats, unreachable_health};
 use health::idle_stats;
+pub(crate) use health::{health_stats, unreachable_health};
 pub(crate) use registry::{
     acknowledge_current_drained_fatal, acknowledge_drained_fatal, drained_fatal,
     drained_writer_health, record_direct, record_drained, record_edge_activity,

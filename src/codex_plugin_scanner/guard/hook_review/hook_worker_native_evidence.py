@@ -158,6 +158,8 @@ def _record_unavailable_native(
         reason_deadline is None or monotonic() < reason_deadline
     )
     render_deadline = reason_deadline if include_structured_outage else deadline
+    plan = offline_availability()
+    watch_fields = plan["outage_protocol"]["watch_fields"][int(watch_reason is not None)].get(event_name, {})
     stamps = render_outage(
         expected_event=event_name,
         resident=lambda: native_unavailable_event_response(
@@ -170,7 +172,7 @@ def _record_unavailable_native(
             include_structured_outage=include_structured_outage,
             workspace=structured_outage.workspace if include_structured_outage and structured_outage else None,
             reason_code=reason_code,
-            watch_continue=watch_reason is not None,
+            **watch_fields,
             **reason_fields,
         ),
         standalone=lambda: standalone_unavailable_event(
@@ -179,10 +181,10 @@ def _record_unavailable_native(
             deadline=render_deadline,
             include_structured_outage=include_structured_outage,
             reason_code=reason_code,
+            **watch_fields,
             **reason_fields,
         ),
     )
-    plan = offline_availability()
     native_response = stamps.get("response")
     if isinstance(native_response, Mapping):
         response = dict(native_response)

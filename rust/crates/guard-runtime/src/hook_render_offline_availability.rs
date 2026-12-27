@@ -11,10 +11,16 @@ fn outage_protocol() -> Value {
     // A missing reply permits read-only fallback. An answer naming a different
     // event cannot be retried as though the renderer had been unreachable.
     let reply = crate::resident_hook_handoff::project_routes(
-        &[("$response", json!([true])), ("$matches", json!([true]))],
+        &[
+            ("$matches", json!([true])),
+            ("$identified", json!([true])),
+            ("$response", json!([true])),
+        ],
         &mut json!({}),
         |facts| {
-            if facts["$response"] != true {
+            if facts["$matches"] != true && facts["$identified"] == true {
+                "stop"
+            } else if facts["$response"] != true {
                 "retry"
             } else if facts["$matches"] == true {
                 "accept"
@@ -27,8 +33,19 @@ fn outage_protocol() -> Value {
     // Both renderers instead return the normalized availability identity.
     let permission = Map::from_iter([("event".into(), json!("copilotPermissionRequest"))]);
     let identity = facts::availability_response(&permission);
+    // Both transports carry the same instruction. Earlier helpers echo
+    // this flag even for prompts, so omit it outside the Watch event.
+    let watch = [false, true].map(|requested| {
+        let params = Map::from_iter([("watch_continue".into(), json!(requested))]);
+        let mut fields = Map::new();
+        if super::watch_continues("PreToolUse", &params) {
+            fields.insert("PreToolUse".into(), Value::Object(params));
+        }
+        fields
+    });
     json!({
         "reply": reply,
+        "watch_fields": watch,
         "event_overrides": {(facts::runtime_event(&permission)): identity["event_name"]},
         "activity_owned": ([false, true].map(|direct| [false, true].map(|recorded| direct || recorded))),
         "renderers": ["resident", "standalone"],
