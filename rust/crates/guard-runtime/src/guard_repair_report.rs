@@ -100,6 +100,22 @@ fn text(value: Option<&Value>) -> &str {
     value.and_then(Value::as_str).unwrap_or("")
 }
 
+/// `summary` safe to print in a terminal: it can quote a path another program
+/// chose, so control and text-direction characters are written as escapes.
+fn printable(summary: &str) -> String {
+    let mut shown = String::with_capacity(summary.len());
+    for ch in summary.chars() {
+        if ch.is_control()
+            || matches!(ch, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        {
+            shown.extend(ch.escape_default());
+        } else {
+            shown.push(ch);
+        }
+    }
+    shown
+}
+
 fn step(name: &str, status: &str, summary: &str, detail: Map<String, Value>) -> Value {
     let title = STEPS
         .iter()
@@ -110,7 +126,7 @@ fn step(name: &str, status: &str, summary: &str, detail: Map<String, Value>) -> 
     object.insert("step".into(), name.into());
     object.insert("title".into(), title.into());
     object.insert("status".into(), status.into());
-    object.insert("summary".into(), summary.into());
+    object.insert("summary".into(), printable(summary).into());
     for (key, value) in detail {
         object.entry(key).or_insert(value);
     }
