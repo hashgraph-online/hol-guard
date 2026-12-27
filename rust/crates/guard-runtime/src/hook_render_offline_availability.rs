@@ -311,6 +311,7 @@ pub(super) fn project() -> Result<Value, String> {
         "posture": crate::hook_render_posture::transport(),
         "worker_route_feature": crate::hook_worker_route::FEATURE,
         "worker_routes": crate::hook_worker_route::delivery_plan(),
+        "worker_failure": crate::hook_worker_route::failure_plan(),
         "workspace_steps": crate::hook_workspace_convergence::publisher_steps(),
         "launcher": crate::hook_launch_cli::transport_plan(),
         "job_lease": crate::hook_launch_cli::job_lease_plan(),

@@ -10,6 +10,19 @@ pub(crate) const CONTINUATION_FEATURE: &str = "hook-worker-continuation-v1";
 pub(crate) const QUESTION: &str = "claude_question";
 pub(crate) const REVIEW_WITHOUT_CLAIM: &str = "review_without_claim";
 pub(crate) const DEFAULT: &str = "hook_review";
+pub(crate) const ACCEPT_FAILURE: &str = "accept_worker_failure";
+pub(crate) const FAILED: &str = "worker_failed";
+
+/// Only the daemon can negotiate the compact marker. Earlier daemons
+/// need the full refusal, including when the worker cannot reach a resident.
+pub(crate) fn failure_plan() -> Value {
+    use serde_json::json;
+    json!({
+        "route": [ACCEPT_FAILURE, [true], "marker", "legacy"],
+        "marker": {(FAILED): true},
+        "legacy": crate::hook_fail_closed_envelopes::contract()["library_refusals"]["review"],
+    })
+}
 
 const PERMISSION: &str = "permission_passthrough";
 const CURSOR: &str = "cursor_pretool";

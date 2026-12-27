@@ -4,6 +4,8 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 ## Objective
 
+Keep worker failure negotiation and workspace refusal responses in Rust. A daemon can request a compact failure marker. A hook payload cannot opt into it. Older daemons must receive the full refusal even when the resident is unreachable.
+
 Keep restricted Git inspection in the combined upgrade check. For ordinary and linked repositories, verify that the selected supervisor can run the sandbox before sending a command. An older compatible resident can use the verified bundled supervisor when it lacks that capability. Keep the resident responsible for authorization. Never retry a dispatched command.
 
 For a queued hook, Rust must return the rendered answer or the bound script consent link from the committed request. Keep dashboard data out of that reply. Preserve older residents and read-only recovery after a failed row read. Never repeat a queue write to recover its answer.

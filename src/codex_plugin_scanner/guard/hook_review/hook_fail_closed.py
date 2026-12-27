@@ -53,7 +53,6 @@ def _load_contract() -> dict[str, Any]:
 
 
 _CONTRACT: Final = _load_contract()
-LIBRARY_REFUSALS: Final[dict[str, Any]] = _CONTRACT["library_refusals"]
 EVIDENCE_DELIVERY: Final[dict[str, Any]] = json.loads(
     ENVELOPES_CONTRACT_PATH.with_name("hook-evidence-delivery.v1.json").read_text(encoding="utf-8")
 )

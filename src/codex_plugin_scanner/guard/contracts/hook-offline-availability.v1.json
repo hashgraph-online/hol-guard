@@ -904,6 +904,14 @@
     },
     "protocol": {
       "proof": ["readiness_proof_version", [1], "include", null],
+      "failure": {
+        "fail_safe": {
+          "reason": "HOL Guard could not prepare the native policy safely. This is usually temporary. Retry this action.",
+          "reason_code": "native_policy_not_ready"
+        }
+      },
+      "unprepared": {"prepared": false},
+      "prepared": {"prepared": true},
       "live": {
         "budget_ms": 1450,
         "projection": ["$edge", [true], ["$review", [true], ["$payload", [true],
@@ -1033,6 +1041,16 @@
   "schema": "hol-guard.hook-offline-availability.v1",
   "event_fields": ["event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName"],
   "worker_route_feature": "hook-worker-route-v1",
+  "worker_failure": {
+    "route": ["accept_worker_failure", [true], "marker", "legacy"],
+    "marker": {"worker_failed": true},
+    "legacy": {
+      "fail_safe": {
+        "reason": "HOL Guard could not complete local hook review safely.",
+        "reason_code": "daemon_worker_exception"
+      }
+    }
+  },
   "worker_routes": {
     "hook_review": {"call": "review", "claim": true},
     "review_without_claim": {"call": "review", "claim": false, "continuation": true},

@@ -14,6 +14,15 @@ use crate::hook_workspace_convergence::{
 
 pub(super) const VERSION: u64 = 2;
 
+pub(super) fn refusal_envelope(failure: Option<Value>) -> Map<String, Value> {
+    let mut reason =
+        crate::hook_fail_closed_envelopes::contract()["library_refusals"]["prepare"].clone();
+    if let Some(facts) = failure {
+        reason["policy_failure"] = facts;
+    }
+    Map::from_iter([("fail_safe".to_owned(), reason)])
+}
+
 pub(super) fn ready(reply: &Map<String, Value>) -> bool {
     let Some(facts) = reply.get("workspace_preparation") else {
         // Previous library children publish their own fenced readiness result.
@@ -92,18 +101,12 @@ impl HookPreparation {
         let last_error = progress
             .last_error
             .filter(|error| error.chars().take(MAX_ERROR_LENGTH + 1).count() <= MAX_ERROR_LENGTH);
+        let failure = json!({
+            "last_error": last_error,
+            "resident_failure_streak": progress.resident_failure_streak.min(MAX_FAILURE_STREAK),
+        });
         Self {
-            reply: Map::from_iter([(
-                "fail_safe".to_owned(),
-                json!({
-                    "reason": "HOL Guard could not prepare the native policy safely. This is usually temporary. Retry this action.",
-                    "reason_code": "native_policy_not_ready",
-                    "policy_failure": {
-                        "last_error": last_error,
-                        "resident_failure_streak": progress.resident_failure_streak.min(MAX_FAILURE_STREAK),
-                    },
-                }),
-            )]),
+            reply: refusal_envelope(Some(failure)),
             observed_workspace_policy: false,
             failing,
         }

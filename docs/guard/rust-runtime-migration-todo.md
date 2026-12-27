@@ -4,6 +4,9 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
+- [x] At `8d2d9dc2fd`, verify queue continuity from 3.62.0 to 3.63.0. Four submissions across the upgrade reused one request ID and left one stored row. The installed upgrade, uninstall and 14 recovery checks passed.
+- [ ] Check failure negotiation and workspace refusals on the combined installed candidate. Include a nested marker, an invalid marker and a current daemon requesting a compact failure.
+
 - [x] Define the failed approval wait, operation status and terminal launch refusal in Rust. Supply worker diagnostics for invalid handoffs, exact command failures and unavailable rewrites from the packaged plan.
 - [x] Verify the installed refusal plan against the native runtime at `d0c5bf50fa`. The macOS wheel matched all 1,266 Guard modules and excluded 31 retired modules. Nine installed checks passed. The runtime scope check passed after separating lifecycle gate lookup from the removal sweep. The subsequent worker change restores the named containment failure constant using the same projected value.
 
@@ -275,7 +278,7 @@ Use one branch and one PR for all remaining work. Batch review fixes together. T
 - [x] Exercise a distinct-version native install upgrade in an isolated home. The installed 3.62.0 package upgraded to a local 3.63.0.dev10628 build of `8201fb160a` with the hook active. Only the previous generation retained the retired transition probe and decision receipt paths.
 - [x] Verify the interactive removal CLI on the installed macOS arm64 wheel at `4b1f5e728a`. Both the matching runtime and 3.62.0 rejected incorrect input before accepting fresh confirmation with the gate enabled and disabled. Removal kept the user hook. The supported upgrade also passed uninstall, nine evidence checks and fourteen recovery cases. Session start refreshed four stale routes.
 - [x] Verify dashboard removal at `d0c5bf50fa`. Both runtime selections rejected a replayed authenticator code before changing settings and accepted a fresh one. Each passed all seven installed removal checks.
-- [ ] Exercise a gate disabled between dashboard preflight and grant issuance with the earlier resident. Missing-grant handling has regression coverage.
+- [x] On the installed wheel at `d0c5bf50fa`, disable the gate between preflight and issuance. Both runtime selections refused with status 423, kept settings unchanged, and removed only the managed hook after the gate was enabled again.
 - [x] Remove Python fallbacks for creating and opening private Codex repair requests, binding verifier dependencies, and reconstructing reviewed inverse plans. An earlier selected runtime uses the manifest-verified Rust helper if it lacks an operation.
 - [x] Issue repair and inverse operation IDs during read-only preparation in Rust. Reject supplied IDs and nested operation selectors before reading the installation.
 - [ ] Retire Python hook implementations only after the native path preserves supported upgrades. Prove both new installations and mixed-version upgrades through the normal entry points.

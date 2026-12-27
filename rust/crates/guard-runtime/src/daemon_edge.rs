@@ -46,6 +46,9 @@ const FRESH_REVIEW_EVENT: &str = "PreToolUse";
 pub(crate) fn workspace_library_protocol() -> serde_json::Value {
     serde_json::json!({
         "proof": ["readiness_proof_version", [library::readiness::PROOF_VERSION], "include", null],
+        "failure": workspace_preparation::refusal_envelope(None),
+        "unprepared": {"prepared": false},
+        "prepared": {"prepared": true},
         "live": {
             "budget_ms": FRESH_REVIEW_BUDGET_MS,
             "projection": ["$edge", [true], ["$review", [true], ["$payload", [true],

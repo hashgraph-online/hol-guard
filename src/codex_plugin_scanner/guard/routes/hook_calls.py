@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Mapping
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -18,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from ..hook_server_registry import SERVERS as _SERVERS
 from ..hook_server_registry import SERVERS_LOCK as _SERVERS_LOCK
 from ..library_call_deadline import LIBRARY_CALL_DEADLINE
-from ..native_hook_availability import native_runtime_harness_query, projected_route
+from ..native_hook_availability import native_runtime_harness_query, offline_availability, projected_route
 from ..store import GuardStore
 from .codex_live_prepared import apply_store_effects as _codex_live_store_effects
 from .codex_live_prepared import decode_prepared
@@ -69,11 +70,8 @@ def _payload(args: Mapping[str, Any]) -> dict[str, object]:
 
 
 def _review_fail_safe(args: Mapping[str, Any]) -> dict[str, object]:
-    if args.get("accept_worker_failure") is True:
-        return {"worker_failed": True}
-    from ..hook_review.hook_fail_closed import LIBRARY_REFUSALS
-
-    return {"fail_safe": dict(LIBRARY_REFUSALS["review"]["fail_safe"])}
+    plan = offline_availability()["worker_failure"]
+    return deepcopy(plan[projected_route(plan["route"], args, {})])
 
 
 def hook_warm(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
@@ -87,11 +85,10 @@ def hook_warm(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
 def _workspace_call(
     worker: HookWorker, args: Mapping[str, Any], workspace: Path | None, operation: str
 ) -> dict[str, object]:
-    from ..hook_review.hook_fail_closed import WORKSPACE_STEPS
     from ..hook_review.hook_worker import WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS
     from ..hook_review.hook_worker_readiness import workspace_readiness_step
 
-    protocol = WORKSPACE_STEPS["protocol"]
+    protocol = offline_availability()["workspace_steps"]["protocol"]
     plan = protocol[operation]
     route = projected_route(plan["route"], args, {})
     include_proof = projected_route(protocol["proof"], args, {}) == "include"
@@ -120,16 +117,16 @@ def _workspace_call(
         return _with_failing_time(worker, observed) or dict(plan["empty"])
 
     if workspace is None:
-        return {"prepared": False}
+        return dict(protocol["unprepared"])
     if route == "observe":
         return worker.workspace_readiness_facts(workspace, deadline=expires, include_proof=include_proof)
     prepared = worker.prepare_workspace_policy(
         workspace, deadline=expires, **({"for_readiness": True} if include_proof else {})
     )
     if not isinstance(prepared, dict):
-        return {"prepared": False}
+        return dict(protocol["unprepared"])
     binding = prepared.get("direct_lane_proof") if include_proof else None
-    return {"prepared": True} if binding is None else {"prepared": True, "direct_lane_proof": binding}
+    return {**protocol["prepared"], **({"direct_lane_proof": binding} if binding is not None else {})}
 
 
 def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
@@ -150,12 +147,13 @@ def _with_failing_time(worker: HookWorker, observed: dict[str, object]) -> dict[
 
 
 def _hook_prepare_refusal(worker: HookWorker) -> dict[str, object]:
-    from ..hook_review.hook_fail_closed import LIBRARY_REFUSALS
     from ..hook_review.hook_worker_readiness import publication_failure
 
     worker.metrics.record_route("native_fail_safe")
     publisher = getattr(worker, "policy_snapshot_publisher", None)
-    return {"fail_safe": {**LIBRARY_REFUSALS["prepare"], "policy_failure": publication_failure(publisher, "refusal")}}
+    reply = deepcopy(offline_availability()["workspace_steps"]["protocol"]["failure"])
+    reply["fail_safe"]["policy_failure"] = publication_failure(publisher, "refusal")
+    return reply
 
 
 def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
@@ -163,13 +161,14 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
 
     server = _server(store, args)
     workspace = _text(args.get("workspace"))
+    protocol = offline_availability()["workspace_steps"]["protocol"]
     if workspace is None:
-        return {"prepared": False}
+        return dict(protocol["unprepared"])
     try:
         return _workspace_call(server.hook_worker, args, Path(workspace), "ready")
     except Exception:
         server.diagnostics.record_exception("native_workspace_readiness_failed")
-        return {"prepared": False}
+        return dict(protocol["unprepared"])
 
 
 def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
