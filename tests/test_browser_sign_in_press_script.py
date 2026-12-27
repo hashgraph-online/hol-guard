@@ -68,7 +68,7 @@ def test_a_plain_sign_in_form_sends_nothing_else() -> None:
     assert seen["name"] == "Sign in"
     assert seen["texts"] == ["demo-user"]
     assert seen["to"] == "/session"
-    assert not any(seen["hidden"])
+    assert [value for value in seen["hidden"] if value] == ["user", "word"], "only the fields' own names"
 
 
 @pytest.mark.parametrize(
@@ -117,3 +117,18 @@ def test_a_long_value_is_reported_whole_and_a_very_long_one_is_refused() -> None
     assert seen is not None
     assert long in seen["hidden"]
     assert _look(extra=["input", {"type": "hidden", "name": "step", "value": "x" * 65537}, {}]) is None
+
+
+def test_a_picture_button_is_refused_because_it_sends_where_it_was_pressed() -> None:
+    assert _look(button={"type": "image", "alt": "Continue"}) is None
+
+
+def test_the_name_of_an_empty_text_field_and_an_unusual_field_are_reported() -> None:
+    empty = _look(extra=["input", {"type": "text", "name": "delete_account", "value": ""}, {}])
+    assert empty is not None and "delete_account" in empty["hidden"]
+    colour = _look(extra=["input", {"type": "color", "name": "step", "value": "#aabbcc"}, {}])
+    assert colour is not None and {"step", "#aabbcc"} <= set(colour["hidden"])
+
+
+def test_a_field_that_adds_a_second_value_of_its_own_is_refused() -> None:
+    assert _look(extra=["input", {"type": "text", "name": "note", "value": "", "dirname": "way"}, {}]) is None
