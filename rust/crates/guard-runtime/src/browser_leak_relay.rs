@@ -259,6 +259,12 @@ enum Step {
         /// The person has the browser. Where they go says nothing about what the agent saw.
         #[serde(default)]
         persons: bool,
+        /// The form the page sends along. Compared, and never kept or told.
+        #[serde(default)]
+        body: Option<String>,
+        /// There is a form, and nobody can read it.
+        #[serde(default)]
+        unread: bool,
     },
     /// A call the relay forwarded was answered.
     Answer {
@@ -317,7 +323,10 @@ impl Step {
                 url,
                 redirected,
                 persons,
-            } => load_leaves(session, url, *redirected, *persons),
+                body,
+                unread,
+            } => load_leaves(session, url, *redirected, *persons)
+                .or_else(|| form_leaves(session, url, body.as_deref(), *unread)),
             Self::Answer {
                 server,
                 tool,
@@ -379,6 +388,20 @@ fn load_leaves(
         session.leaks.note_address(url);
     }
     found
+}
+
+/// What the form sent with the load of `url` would leak.
+fn form_leaves(
+    session: &Session,
+    url: &str,
+    body: Option<&str>,
+    unread: bool,
+) -> Option<LeakFinding> {
+    let from = session.pages.get("").and_then(site_of).unwrap_or_default();
+    if unread && session.leaks.may_hide_text(url, &from, session.scripted) {
+        return site_of(url).map(|site| LeakFinding::UnknownPart { site });
+    }
+    session.leaks.check_body(body?, url, session.scripted)
 }
 
 /// Whether a request names `site`. Only the product's request field fills `requests`, so a page, a

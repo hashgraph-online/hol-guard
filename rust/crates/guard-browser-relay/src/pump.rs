@@ -107,8 +107,7 @@ impl Pump {
         if let Stop::Protocol(code) = stop {
             link.to_client.close(code);
         }
-        link.to_client.shutdown();
-        link.to_browser.shutdown();
+        link.cut();
         let _ = browser_side.join();
         Ok(())
     }
@@ -140,6 +139,18 @@ impl Link {
         if self.catch_up(*now).is_err() {
             self.to_client.shutdown();
         }
+    }
+
+    /// Whether `page` is still open.
+    pub(crate) fn shows(&self, page: Option<&str>) -> bool {
+        let pages = lock(&self.tracker).page_sessions();
+        pages.iter().any(|open| open.as_deref() == page)
+    }
+
+    /// Ends the connection on both sides.
+    pub(crate) fn cut(&self) {
+        self.to_client.shutdown();
+        self.to_browser.shutdown();
     }
 
     pub(crate) fn ask_pages(&self, expression: &str) -> Vec<Option<String>> {

@@ -247,6 +247,7 @@ pub(crate) fn rows(
             "site": held.as_ref().and_then(|held| held.site.as_deref()),
             "changed_unix": held.as_ref().map(|held| held.changed_unix),
             "turn": turn.map(|turn| json!({
+                "id": turn.id,
                 "reason": turn.reason.name(),
                 "site": turn.site,
                 "expires_unix": turn.expires_unix,

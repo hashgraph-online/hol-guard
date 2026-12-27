@@ -8,6 +8,7 @@
 //! the proxy's fail-closed "no native decision" response, so the relay can
 //! never forward a call nobody decided.
 
+use guard_browser_relay::page_gate::PageLoad;
 use serde_json::{json, Map, Value};
 
 use crate::mcp_relay_catalog::{CatalogSnapshot, RelayCatalog};
@@ -125,6 +126,11 @@ pub(crate) trait RelayAuthority {
     /// read, so any other authority has nothing to compare with.
     fn load_leaves(&mut self, _url: &str, _redirected: bool) -> Option<bool> {
         Some(false)
+    }
+
+    /// The same for a load of the person's turn, whose form nobody is asked about.
+    fn persons_load_leaves(&mut self, load: &PageLoad) -> Option<bool> {
+        self.load_leaves(&load.url, load.redirected)
     }
 
     /// Finish recording after the host was sent a response, so that work

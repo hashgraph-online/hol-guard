@@ -221,6 +221,17 @@ impl PrivateTextIndex {
         self.released.extend(marks);
     }
 
+    /// Whether the person wrote every value of `text` in their request.
+    pub(crate) fn is_released(&self, text: &str) -> bool {
+        let mut values = values(text).into_iter().peekable();
+        values.peek().is_some()
+            && values.all(|value| {
+                let value = value.text.as_bytes();
+                let whole = &value[..value.len().min(MAX_VALUE_BYTES)];
+                self.released.contains(&self.key.hash_one(whole))
+            })
+    }
+
     /// The first place `text` carries private text from, other than the places `at_home` accepts.
     pub fn find(&self, text: &str, at_home: impl Fn(&LeakPlace) -> bool) -> Option<&LeakPlace> {
         let first = self.find_all(text, |_, place| at_home(place));

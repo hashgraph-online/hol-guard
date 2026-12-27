@@ -69,7 +69,7 @@ pub(crate) fn has_random_part(
             }
             None => match (host.as_str(), slot.as_str()) {
                 ("play.rust-lang.org", "q:gist") => is_hex(text, &[32]),
-                // Names a badge of a public repository.
+                // Names a badge of a public repository. Only the badge service gets the value.
                 ("codecov.io", "q:token") => {
                     path.ends_with(&["badge.svg"])
                         && text.len() == 10

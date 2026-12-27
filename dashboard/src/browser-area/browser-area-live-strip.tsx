@@ -302,7 +302,7 @@ function TurnCard(props: Controls & { live: BrowserLiveSession; turn: BrowserPer
         . {live.harness} sees nothing until you are done.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className={ACTION} disabled={busy} onClick={() => props.onControl({ action: "give-back", session })}>
+        <button type="button" className={ACTION} disabled={busy} onClick={() => props.onControl({ action: "give-back", session, turn: turn.id })}>
           <HiMiniPlay className="size-4" aria-hidden="true" />
           Give the browser back
         </button>

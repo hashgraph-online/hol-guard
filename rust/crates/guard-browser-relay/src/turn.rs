@@ -11,11 +11,12 @@ use std::collections::HashMap;
 use std::sync::{
     Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak,
 };
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use serde_json::{json, Value};
 
 use crate::pump::Link;
+use crate::turn_fields::EMPTY_WITHIN;
 use crate::turn_replay::{hide_passed_pages, kept_part};
 
 /// All the agent hears during a turn.
@@ -74,11 +75,19 @@ impl Turn {
 
     /// Gives the browser back to the agent. False when it was not the person's turn.
     pub fn end(&self) -> bool {
+        self.end_by(Instant::now() + EMPTY_WITHIN)
+    }
+
+    /// The same with the moment after which a page is left instead of emptied.
+    pub(crate) fn end_by(&self, until: Instant) -> bool {
         if self.is_on() {
             // While the driver still hears nothing.
-            for link in self.links() {
-                link.empty_fields();
-            }
+            let links = self.links();
+            std::thread::scope(|scope| {
+                for link in &links {
+                    scope.spawn(move || link.empty_fields(until));
+                }
+            });
         }
         let ended = std::mem::take(&mut self.write().held);
         if ended {

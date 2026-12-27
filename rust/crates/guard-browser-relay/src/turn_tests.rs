@@ -5,7 +5,7 @@ use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -25,8 +25,10 @@ const CODE: &str = "481-planted-552";
 struct Page {
     sent: Arc<Mutex<Vec<Value>>>,
     socket: Arc<Mutex<Option<TcpStream>>>,
-    /// No page answers what it is asked.
+    /// No page answers what it is asked, but it can still be left.
     mute: Arc<AtomicBool>,
+    /// Nor can it be left.
+    stuck: Arc<AtomicBool>,
 }
 
 impl Page {
@@ -56,23 +58,50 @@ impl Page {
             if command["params"]["expression"] == "slow" {
                 continue;
             }
-            if self.mute.load(Ordering::SeqCst) {
-                self.say(json!({"id": command["id"], "error": {"message": "no"}}));
+            let leaves = command["method"] == "Page.navigate" && !self.stuck.load(Ordering::SeqCst);
+            if self.mute.load(Ordering::SeqCst) && !leaves {
+                // As a browser writes it, with the id first.
+                self.write(&format!(
+                    r#"{{"id":{},"error":{{"message":"no"}}}}"#,
+                    command["id"]
+                ));
                 continue;
             }
-            let result = if command["method"] == "Network.getAllCookies" {
-                let sid = json!({"name": "sid", "value": CODE, "domain": "app.example.com"});
-                json!({"cookies": [sid.clone(), sid]})
-            } else {
-                json!({"result": {"value": "page text"}})
+            let result = match command["method"].as_str().unwrap_or_default() {
+                "Network.getAllCookies" => {
+                    let sid = json!({"name": "sid", "value": CODE, "domain": "app.example.com"});
+                    json!({"cookies": [sid.clone(), sid]})
+                }
+                "Page.getFrameTree" => json!({"frameTree": {"frame": {"id": "F1"}}}),
+                "Page.createIsolatedWorld" => json!({"executionContextId": 7}),
+                "Page.navigate" => json!({"frameId": "F1"}),
+                // One part of the page is closed to its own scripts, inside another that is not.
+                "DOM.describeNode" => json!({"node": {"children": [{"shadowRoots": [{
+                    "shadowRootType": "open", "backendNodeId": 8, "children": [{"shadowRoots": [
+                        {"shadowRootType": "closed", "backendNodeId": 9},
+                        {"shadowRootType": "user-agent", "backendNodeId": 10},
+                    ]}],
+                }]}]}}),
+                "DOM.resolveNode" => {
+                    let node = &command["params"]["backendNodeId"];
+                    json!({"object": {"objectId": format!("node-{node}")}})
+                }
+                "Runtime.evaluate" if command["params"]["expression"] == "document" => {
+                    json!({"result": {"objectId": "document"}})
+                }
+                _ => json!({"result": {"value": "page text"}}),
             };
             self.say(json!({"id": command["id"], "result": result}));
         }
     }
 
     fn say(&self, message: Value) {
+        self.write(&message.to_string());
+    }
+
+    fn write(&self, message: &str) {
         let mut socket = self.socket.lock().unwrap();
-        let text = Message::Text(message.to_string());
+        let text = Message::Text(message.to_owned());
         send(socket.as_mut().unwrap(), &text, false);
     }
 
@@ -236,8 +265,11 @@ fn a_turn_that_ends_first_empties_the_fields_the_person_filled() {
     bench.turn.end();
     let sent = bench.page.sent.lock().unwrap();
     let cleared = sent.iter().any(|command| {
-        let script = command["params"]["expression"].as_str().unwrap_or_default();
-        script.contains("node.value = ''")
+        let call = &command["params"];
+        let script = call["functionDeclaration"].as_str().unwrap_or_default();
+        // Not a note, and with the one part that only Guard can reach.
+        let ours = json!([{"value": false}, {"value": 0}, {"value": 0}, {"objectId": "node-9"}]);
+        script.contains("node.value = ''") && call["arguments"] == ours
     });
     assert!(cleared);
 }
@@ -256,6 +288,44 @@ fn a_page_that_cannot_be_emptied_is_left_for_an_empty_one() {
         command["method"] == "Page.navigate" && command["params"]["url"] == "about:blank"
     });
     assert!(left);
+    drop(sent);
+    // The empty page is the agent's again.
+    bench.page.mute.store(false, Ordering::SeqCst);
+    let next = json!({"expression": "text"});
+    let read = bench.driver.ask(2, "Runtime.evaluate", next);
+    assert_eq!(read["result"]["result"]["value"], "page text", "{read}");
+}
+
+/// A page with more frames than there is time for ends the turn like one that does not answer.
+#[test]
+fn a_page_that_takes_too_long_is_left_for_an_empty_one() {
+    let mut bench = bench();
+    let ready = json!({"expression": "text"});
+    bench.driver.ask(1, "Runtime.evaluate", ready);
+    assert!(bench.turn.begin());
+    bench.page.sent.lock().unwrap().clear();
+    assert!(bench.turn.end_by(Instant::now()));
+    let sent = bench.page.sent.lock().unwrap();
+    // The note of what the fields held may still be under way, so other commands can be here too.
+    let left = sent.iter().any(|command| {
+        command["method"] == "Page.navigate" && command["params"]["url"] == "about:blank"
+    });
+    assert!(left);
+}
+
+/// Nothing says that the code is gone, so the agent does not get this browser back.
+#[test]
+fn a_page_that_can_be_neither_emptied_nor_left_ends_the_connection() {
+    let mut bench = bench();
+    let ready = json!({"expression": "text"});
+    bench.driver.ask(1, "Runtime.evaluate", ready);
+    bench.page.mute.store(true, Ordering::SeqCst);
+    bench.page.stuck.store(true, Ordering::SeqCst);
+    assert!(bench.turn.begin());
+    bench.turn.end();
+    let driver = &mut bench.driver;
+    let next = read_message(&mut driver.stream, &mut driver.buf, Sender::Server);
+    assert!(next.is_none(), "{next:?}");
 }
 
 /// Events that come right after a turn wait until the driver heard what it missed.

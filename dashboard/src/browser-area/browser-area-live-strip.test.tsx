@@ -62,11 +62,12 @@ function strip(state: Partial<LiveStripState>, busy = false): string {
 // A person's turn is shown with its step and site, announced, and can be given back. Unknown reasons still show.
 const turns = normalizeLiveSessions({
   sessions: [
-    { session: "six", harness: "codex", state: "running", turn: { reason: "second-factor", site: "shop.example.test", expires_unix: 1, code: "123456" } },
-    { session: "seven", harness: "cursor", state: "running", turn: { reason: "later-reason", site: null } },
+    { session: "six", harness: "codex", state: "running", turn: { id: "t1", reason: "second-factor", site: "shop.example.test", expires_unix: 1, code: "123456" } },
+    { session: "seven", harness: "cursor", state: "running", turn: { id: "t2", reason: "later-reason", site: null } },
+    { session: "eight", harness: "cursor", state: "running", turn: { reason: "captcha", site: null } },
   ],
 });
-assert.deepEqual(turns.map((live) => live.turn), [{ reason: "second-factor", site: "shop.example.test" }, { reason: null, site: null }]);
+assert.deepEqual(turns.map((live) => live.turn), [{ id: "t1", reason: "second-factor", site: "shop.example.test" }, { id: "t2", reason: null, site: null }, null]);
 assert.equal(sessions[0].turn, null);
 const turn = strip({ sessions: [turns[0]] });
 assert.match(turn, /Enter the sign-in code[\s\S]*shop\.example\.test[\s\S]*codex sees nothing until you are done\./);

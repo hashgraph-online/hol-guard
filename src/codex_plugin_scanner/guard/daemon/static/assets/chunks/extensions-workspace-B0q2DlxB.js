@@ -10469,8 +10469,9 @@ function steps(value) {
   });
 }
 function personTurn(value) {
-  if (!isRecord$2(value)) return null;
-  return { reason: TURN_REASONS.find((reason) => reason === value.reason) ?? null, site: text$1(value.site) };
+  const id = isRecord$2(value) ? text$1(value.id) : null;
+  if (!isRecord$2(value) || id === null) return null;
+  return { id, reason: TURN_REASONS.find((reason) => reason === value.reason) ?? null, site: text$1(value.site) };
 }
 function signInOffer(value) {
   if (!isRecord$2(value)) return null;
@@ -11496,7 +11497,7 @@ function TurnCard(props) {
       live.harness,
       " sees nothing until you are done."
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3 flex flex-wrap gap-2", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: ACTION, disabled: busy, onClick: () => props.onControl({ action: "give-back", session }), children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3 flex flex-wrap gap-2", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: ACTION, disabled: busy, onClick: () => props.onControl({ action: "give-back", session, turn: turn.id }), children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniPlay, { className: "size-4", "aria-hidden": "true" }),
       "Give the browser back"
     ] }) })

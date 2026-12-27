@@ -83,16 +83,13 @@ impl Asker {
         let id = loop {
             let id = LARGEST_ID - self.asked.fetch_add(1, Ordering::SeqCst) % (LARGEST_ID / 2);
             let mut waiting = self.lock();
-            if waiting.contains_key(&id) {
-                continue;
-            }
-            waiting.insert(id, answer.clone());
-            drop(waiting);
-            // The driver takes its id before it looks here, so one of the two always sees the other.
-            if !taken(id) {
+            // Looked at under this lock, so an answer the driver waits for never finds a waiter of
+            // Guard's. The driver takes its id before it looks here, so one of the two always sees
+            // the other, and it holds no lock while it looks.
+            if !waiting.contains_key(&id) && !taken(id) {
+                waiting.insert(id, answer);
                 break id;
             }
-            self.lock().remove(&id);
         };
         let mut command = json!({"id": id, "method": method, "params": params});
         if let Some(session) = session {

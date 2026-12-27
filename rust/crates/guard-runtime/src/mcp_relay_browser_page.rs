@@ -239,7 +239,8 @@ impl BrowserPage {
         self.seen_origins.push(origin);
     }
 
-    /// A decided call was not written after all; the page did not change.
+    /// A decided call was not written after all, or its answer is kept from the agent. Either way
+    /// it is over and says nothing about the page.
     pub(crate) fn not_written(&mut self) {
         self.in_flight = self.in_flight.saturating_sub(1);
     }

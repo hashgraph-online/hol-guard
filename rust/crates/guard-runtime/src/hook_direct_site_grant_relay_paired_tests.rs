@@ -266,7 +266,9 @@ fn a_call_to_the_person_is_left_only_to_a_relay_that_lists_the_tool() {
     let offer = |relay: &str| {
         let store = crate::browser_live::open(Path::new(&lane.home)).unwrap();
         let now = crate::browser_live::now_unix();
-        crate::browser_live::turn::offer_tool(&store.connection, relay, now).unwrap();
+        // A relay writes its offer under the name every live row of its session has.
+        let key = crate::browser_grant_scope::session_ref_digest(Some(relay)).unwrap();
+        crate::browser_live::turn::offer_tool(&store.connection, &key, now).unwrap();
     };
     // A relay that never answered this session may run a browser it did not start.
     offer("relay-a");
