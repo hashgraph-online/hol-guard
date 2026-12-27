@@ -4,7 +4,9 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 ## Objective
 
-Deliver the remaining hook changes together in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Keep intermediate commits local until the combined candidate passes installed checks. Rust must decide when an unleased review can spend a saved approval. Missing or changed policy bindings must block delivery even when both readings are absent.
+Use [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) for the worker, CLI, control plane, evidence, upgrades and Python removals. Follow the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion). Keep intermediate commits local and exercise affected workflows on one installed build before pushing the batch. Resolve review findings on the same branch. Record the commit, runtime and platform for each result.
+
+Rust must decide when an unleased review can spend a saved approval. Missing or changed policy bindings must block delivery even when both readings are absent.
 
 Keep worker failure negotiation and workspace refusal responses in Rust. A daemon can request a compact failure marker. A hook payload cannot opt into it. Older daemons must receive the full refusal even when the resident is unreachable.
 
@@ -14,7 +16,7 @@ For a queued hook, Rust must return the rendered answer or the bound script cons
 
 The native adapter must derive the launch manifest from the same configuration target used for installation. A symlink and its target must select the same manifest. Preserve the explicit path protocol for earlier residents and compare the full launch arguments in both home modes.
 
-Deliver the worker, CLI, control plane, evidence, compatibility changes and Python removals together in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Batch review fixes on the same branch. Exercise affected workflows together on one installed build before each push. A passing intermediate build does not close the source inventory or qualify another platform.
+The Rust reply contract must reject discovery recorded outside a post-tool event and a containment rewrite without a sink. A local CLI rule and its blocked flag must agree. An older resident may omit both. Reject a response from another harness even when the request and receipt IDs match.
 
 Completion requires an inventory of both source and installed artifacts. Follow entry points through delegated calls, including upgrades with older residents. No Python implementation may select a hook verdict, manage a hook lifecycle or own hook evidence. Record each platform result against the candidate that produced it.
 
