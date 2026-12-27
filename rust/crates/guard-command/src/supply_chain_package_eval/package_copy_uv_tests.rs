@@ -160,6 +160,11 @@ fn only_finite_named_positionals_follow_the_option_separator() {
         ("uv pip install -- example", "uv pip install"),
         ("uv add -- example", "uv add"),
         ("uv add -- example>=1 other", "uv add"),
+        ("uv pip install -- other ; uv add example", "uv add"),
+        (
+            "uv add other ; uv pip install -- example",
+            "uv pip install",
+        ),
         (
             "uv.exe --quiet pip install -- example==1.0",
             "uv pip install",
@@ -179,6 +184,10 @@ fn only_finite_named_positionals_follow_the_option_separator() {
         "uv add -- example -D",
         "uv add -- ./example",
         "uv add -- other",
+        "uv pip install -- other ; uv pip install third",
+        "uv pip install third ; uv pip install -- other",
+        "uv pip install -- example ; uv add example",
+        "uv add example ; uv pip install -- example",
         "uv add -- example@https://example.invalid/a",
     ] {
         assert_eq!(prefix(command, "example"), None, "{command}");
