@@ -384,6 +384,13 @@ fn a_hidden_field_that_names_another_step_is_told_apart() {
     ] {
         assert!(!is_other_step(text), "{text}");
     }
+    // A step is found however long the value around it is, and next to the words of a sign-in.
+    for filler in [80, 4096] {
+        let long = format!("{}-delete-account", "x".repeat(filler));
+        assert!(is_other_step(&long), "{filler}");
+        assert!(!is_other_step(&"x9".repeat(filler)), "{filler}");
+    }
+    assert!(is_other_step("sign in and delete account"));
 }
 
 #[test]

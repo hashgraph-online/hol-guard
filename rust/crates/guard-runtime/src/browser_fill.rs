@@ -27,7 +27,7 @@ use guard_command::browser_driver_compile::CompiledBrowserToolV1;
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_command::browser_hook_mcp::HookBrowserMcpCall;
-use guard_command::browser_step_kind::{browser_step_kind, name_step_kind};
+use guard_command::browser_step_kind::{browser_step_kind, name_step_kind, text_names_other_step};
 use guard_contracts::{BrowserIntentV1, BrowserStepKindV1, BrowserVerbV1};
 use serde_json::{Map, Value};
 
@@ -206,10 +206,7 @@ pub(crate) fn is_sign_in_button(name: &str) -> bool {
 /// a payment or a deletion.
 pub(crate) fn is_other_step(text: &str) -> bool {
     let small = text.to_ascii_lowercase();
-    if small.contains("transfer") || small.contains("withdraw") {
-        return true;
-    }
-    name_step_kind(text).is_some_and(|step| step != BrowserStepKindV1::SignIn)
+    small.contains("transfer") || small.contains("withdraw") || text_names_other_step(text)
 }
 
 /// What the first-party profile that claims `call` says its tool does.
