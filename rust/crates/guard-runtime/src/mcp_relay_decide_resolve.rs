@@ -105,6 +105,7 @@ fn resolve_saved(
         Browser {
             fill: fill.as_ref(),
             relayed: request.browser_relayed,
+            clean: page::first_click(request),
         },
     )?;
     let connector_setup = crate::mcp_tool_policy_connector::connector_setup_with_catalog(

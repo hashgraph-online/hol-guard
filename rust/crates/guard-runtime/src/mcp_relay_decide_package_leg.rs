@@ -177,6 +177,7 @@ pub(super) fn decide_package_leg(
                     Browser {
                         fill: fill.as_ref(),
                         relayed: request.browser_relayed,
+                        clean: super::page::first_click(request),
                     },
                 )?
                 .0,

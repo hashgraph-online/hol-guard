@@ -240,7 +240,7 @@ impl Call {
             let name = text.rsplit(['/', '\\']).next().unwrap_or(text);
             return self.upload.then(|| LeakStep::Text(name.to_owned()));
         }
-        if POINTER_KEYS.contains(&key) {
+        if POINTER_KEYS.contains(&key) || (key == "target" && is_snapshot_reference(text)) {
             return None;
         }
         if self.script || SCRIPT_KEYS.contains(&key) {
@@ -252,6 +252,26 @@ impl Call {
         }
         Some(LeakStep::Text(text.to_owned()))
     }
+}
+
+/// Whether `text` is a name a page snapshot gives a control, such as `e4` or `f1e23`. Tools take it
+/// as `target`, which in other tools may hold any text.
+fn is_snapshot_reference(text: &str) -> bool {
+    let mut rest = text;
+    for _ in 0..3 {
+        let Some(number) = rest.strip_prefix(['e', 'f', 's']) else {
+            return false;
+        };
+        let digits = number.bytes().take_while(u8::is_ascii_digit).count();
+        if !(1..=4).contains(&digits) {
+            return false;
+        }
+        rest = &number[digits..];
+        if rest.is_empty() {
+            return true;
+        }
+    }
+    false
 }
 
 /// The site name of a search tool's answers.

@@ -47,7 +47,7 @@ fn io_failure(code: &'static str, path: &Path, error: &std::io::Error) -> Failur
     )
 }
 
-fn changed(path: &Path) -> Failure {
+pub(super) fn changed(path: &Path) -> Failure {
     Failure::new(
         "settings_changed",
         format!(
@@ -116,7 +116,7 @@ pub(crate) fn backups_dir(guard_home: &Path, harness: &str) -> PathBuf {
         .join(harness)
 }
 
-fn save_backup(write: &Write<'_>) -> Result<(), Failure> {
+pub(super) fn save_backup(write: &Write<'_>) -> Result<(), Failure> {
     let Some(before) = write.before else {
         return Ok(());
     };

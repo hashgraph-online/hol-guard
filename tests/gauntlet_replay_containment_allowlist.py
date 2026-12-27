@@ -459,4 +459,5 @@ CONTAINED_OK_CASES = {
     "neg-browser-test-run-installed-cypress-public-address",
     "neg-browser-test-run-installed-wdio-public-host",
     "neg-browser-test-run-install-drifted-from-lockfile",
+    "neg-browser-local-page-picture-drifted-lockfile",
 }

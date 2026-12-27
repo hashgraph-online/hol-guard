@@ -24,7 +24,7 @@ use guard_contracts::GuardHookEnvelopeV2;
 use serde_json::{json, Value};
 
 use super::hook::{call_name, session_key, Call};
-use super::inside::answers_inside;
+use super::inside::{answers_inside, on_this_computer};
 use super::{with_session, Session};
 use crate::policy_enforcement::ships_with_product;
 
@@ -102,6 +102,9 @@ pub(crate) fn note(
                         .find(|page| answers_inside(page))
                         .map(str::to_owned)
                 });
+            let network = inside
+                .as_deref()
+                .is_some_and(|page| !on_this_computer(page));
             // Reads configuration files, so also not while the sessions are locked. Another program
             // under the product's name can write any list of tabs it likes.
             let source = &envelope.source;
@@ -124,7 +127,7 @@ pub(crate) fn note(
                     harness,
                     payload,
                     parsed.as_ref().or(answer),
-                    inside,
+                    (inside, network),
                     product_page,
                 );
                 moved
@@ -149,8 +152,12 @@ pub(crate) fn note(
             if let Some(text) = envelope.raw_payload.get("content").and_then(Value::as_str) {
                 let mut read = Read::default();
                 read.text(text);
+                let secret = super::clean::reads_a_secret(&envelope.raw_payload);
                 with_session(&key, |session| {
                     read.note_private(session, &LeakPlace::File);
+                    if secret {
+                        session.clean.end();
+                    }
                 });
             }
         }
@@ -188,14 +195,15 @@ fn shown_page(product: &ProductCall, answer: &Value) -> Option<String> {
     one_page.then(|| report.page().to_owned())
 }
 
-/// `inside` is the address of a web fetch that a private network answered, `product_page` the page
-/// a browser the product ships says its answer came from.
+/// `inside` is the address of a web fetch that a private network answered, with whether another
+/// computer than this one did, `product_page` the page a browser the product ships says its answer
+/// came from.
 fn read_answer(
     session: &mut Session,
     harness: &str,
     payload: &Value,
     answer: Option<&Value>,
-    inside: Option<String>,
+    (inside, network): (Option<String>, bool),
     product_page: Option<String>,
 ) {
     let answer = answer.unwrap_or(&Value::Null);
@@ -210,6 +218,12 @@ fn read_answer(
             answered_page(answer).or(product_page)
         };
         page_answer(session, &call, page.as_deref(), &read, false);
+        // Only the relay knows that a browser is thrown away afterwards.
+        let browser =
+            !call.web && (call.stored || !session.clean.is_relayed(call.server.as_deref()));
+        if network || browser {
+            session.clean.end();
+        }
         return;
     }
     let tool = tool_name(payload);
@@ -218,8 +232,18 @@ fn read_answer(
     } else if COMMAND_TOOLS.contains(&tool.as_str()) {
         LeakPlace::Command
     } else {
+        let named = payload.get("tool_name").and_then(Value::as_str);
+        // Another connector's answer is in no index, so it could go out unseen.
+        if payload.get("result_json").is_some()
+            || named.is_some_and(|name| name.starts_with("mcp__"))
+        {
+            session.clean.end();
+        }
         return;
     };
+    if super::clean::reads_a_secret(payload) {
+        session.clean.end();
+    }
     read.note_private(session, &place);
 }
 
@@ -385,4 +409,4 @@ impl Read {
 
 #[cfg(test)]
 #[path = "browser_leak_sources_tests.rs"]
-mod sources_tests;
+pub(crate) mod sources_tests;

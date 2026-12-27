@@ -29,6 +29,7 @@ impl Home {
         Environment {
             home: self.path().to_path_buf(),
             variables: HashMap::new(),
+            claude_commands: false,
         }
     }
 
@@ -56,6 +57,8 @@ impl Home {
             running,
             unreadable: facts.unread(),
             routes: routes(&self.environment(), facts),
+            direct: Vec::new(),
+            direct_checked: true,
         }
     }
 }
@@ -339,4 +342,45 @@ fn the_operation_reads_only_the_guard_home_that_was_checked() {
     // The relative settings folder was found from where the command ran.
     assert_eq!(status["routes"][0]["driver"], PANE);
     assert!(super::dispatch(&args, "/another/home").is_err());
+}
+
+#[test]
+fn a_browser_claude_code_starts_past_guard_is_named() {
+    let home = Home::new().claude_with_guard();
+    let guard_home = home.path().join(".hol-guard");
+    let read = || Status::read(&home.environment(), &guard_home, true).to_json();
+    assert_eq!(read().get("starts_directly"), None);
+
+    home.write(
+        ".claude.json",
+        &json!({"projects": {"/work/example": {"mcpServers": {
+            "playwright": {"command": "npx", "args": ["@playwright/mcp@latest"]},
+            "notes": {"command": "notes-server"},
+        }}}}),
+    );
+    let named = read()["starts_directly"].as_str().unwrap().to_owned();
+    assert!(named.starts_with("playwright ("), "{named}");
+    assert!(!named.contains("notes"), "{named}");
+    assert_eq!(read()["starts_directly_checked"], true);
+    let shown = super::render(&Status::read(&home.environment(), &guard_home, true));
+    assert!(shown.contains("Guard's hooks check them."), "{shown}");
+
+    home.write(".claude/settings.json", &json!({"disableAllHooks": true}));
+    assert_eq!(read()["starts_directly_checked"], false);
+    assert_eq!(read()["state"], "attention");
+    let shown = super::render(&Status::read(&home.environment(), &guard_home, true));
+    assert!(!shown.contains("hooks check them."), "{shown}");
+
+    // Asked about another AI tool, what Claude Code starts is not part of the answer.
+    let only = |harness: &str| {
+        let status = Status::read(&home.environment(), &guard_home, true).only(harness);
+        status.to_json()
+    };
+    assert_eq!(only("claude-code")["state"], "attention");
+    assert_eq!(only("codex")["state"], "none");
+    assert_eq!(only("codex").get("starts_directly"), None);
+    assert!(
+        shown.contains("does not protect the browser in Claude Code"),
+        "{shown}"
+    );
 }

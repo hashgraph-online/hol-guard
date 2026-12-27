@@ -345,6 +345,7 @@ fn connect_text_hands_over_the_link_and_never_writes() {
     use crate::browser_driver_connect::{plan, Environment};
     let home = tempfile::tempdir().unwrap();
     let environment = Environment {
+        claude_commands: false,
         home: home.path().to_path_buf(),
         variables: std::collections::HashMap::new(),
     };
@@ -386,6 +387,7 @@ fn connect_json_names_why_no_link_was_made() {
     let home = guard_home.path().to_str().unwrap();
     // The settings files come from an empty home, not this host's.
     let environment = crate::browser_driver_connect::Environment {
+        claude_commands: false,
         home: user_home.path().to_path_buf(),
         variables: std::collections::HashMap::new(),
     };
@@ -438,6 +440,7 @@ fn connect_pins_a_version_by_hand_with_its_card() {
     let user_home = tempfile::tempdir().unwrap();
     let home = guard_home.path().to_str().unwrap();
     let environment = || crate::browser_driver_connect::Environment {
+        claude_commands: false,
         home: user_home.path().to_path_buf(),
         variables: std::collections::HashMap::new(),
     };

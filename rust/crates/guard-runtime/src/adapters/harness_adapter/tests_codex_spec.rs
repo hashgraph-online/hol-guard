@@ -116,7 +116,8 @@ fn the_spec_carries_the_launch_commands_and_every_event_binding() {
             "PreToolUse",
             "PermissionRequest",
             "UserPromptSubmit",
-            "PostToolUse"
+            "PostToolUse",
+            "SessionStart"
         ]
     );
     for binding in bindings {

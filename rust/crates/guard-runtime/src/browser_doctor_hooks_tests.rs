@@ -11,6 +11,7 @@ use crate::browser_driver_connect::{driver, Environment};
 fn covered(home: &Path, harness: &str) -> bool {
     let managed = home.join("managed-settings.json");
     let environment = Environment {
+        claude_commands: false,
         home: home.to_path_buf(),
         variables: HashMap::from([(
             "HOL_GUARD_TEST_CLAUDE_MANAGED_SETTINGS".to_owned(),

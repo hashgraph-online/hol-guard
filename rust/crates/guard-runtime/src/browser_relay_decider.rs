@@ -43,6 +43,7 @@ use crate::browser_fill_relay::shared as fills;
 use crate::browser_live::relay::SessionHold;
 use crate::browser_read_sites::same_site;
 use crate::browser_relay_call_cover::{self as call_cover, CallAnswer, CallLedger, Coverage};
+use crate::browser_relay_download;
 use crate::mcp_relay_authority::{RelayAuthority, ToolCallVerdict};
 use crate::mcp_relay_catalog::RelayCatalog;
 
@@ -374,9 +375,13 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
         if download.mismatch {
             return hold(MISMATCH);
         }
-        let facts = crate::browser_relay_download::download_facts(download);
+        let facts = browser_relay_download::download_facts(download);
         if let Some(refused) = self.refused(&facts) {
             return refused;
+        }
+        let home = self.download_ledger.as_deref();
+        if browser_relay_download::is_quiet(download, self.calls.as_ref(), home) {
+            return RelayDecision::Forward;
         }
         // The card names the kind of file. Its name and size stay off the call: the approval
         // binds the call, and Always allow covers one kind of file from one site.
@@ -393,7 +398,7 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
     }
 
     fn downloaded(&mut self, download: &Download, path: &Path) {
-        crate::browser_relay_download::saved(path);
+        browser_relay_download::saved(path);
         let Some(guard_home) = self.download_ledger.as_deref() else {
             return;
         };

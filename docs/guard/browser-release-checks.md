@@ -71,23 +71,41 @@ An agent does an ordinary twenty-step job: it opens pages, reads, clicks and typ
 page the machine serves itself, on a new site, on that site again and on a second site. The fixture person answers each card, and allows routine calls on the site as soon as a card offers that.
 The check uses the live session's site names, so add that check's `--hosts` lines first. It runs with the
 shipped settings and with the setting that asks before every browser step. The report has the number of
-finished steps and of cards for each agent tool and driver. The run fails when the job does not finish,
-takes more than one card on a new site, or takes any card on the allowed site or the local page.
-With the setting that asks before every step, the local page may take one card, for its first step. Claude
-Code has to finish the job too. Its cards are held to the card ceiling below and not to these limits, because
-Guard cannot sit between it and the driver.
+finished steps and of cards for each agent tool and driver. The run fails when the job does not finish, or
+takes any card with the shipped settings. With the setting that asks before every step, the local page and
+each new site may take one card, for the first step there, and the allowed site none. The limits are the same
+for Claude Code, Codex and Cursor.
+
+## Saved sign-in
+
+```bash
+python3 scripts/browser_live_fill.py --python <venv>/bin/python --certificate shop.pem --output saved-sign-in
+```
+
+The person saves a password for the fixture shop and the agent signs in with its name. The first session saves
+it so that Guard asks once: the first fill must raise one card, the second none, and the same name on another
+site must be refused. The second session does the live session's job with a password saved at a terminal, where
+the person lets agents sign in. Every step of that job must go through with no card. Nothing the agent is told
+may hold the password.
+
+Guard fills a saved password on an HTTPS page only. The check needs a certificate for both fixture hosts that
+the machine's Chrome trusts, and an open system keychain. `scripts/ci/browser_fill_machine.sh` sets up both and
+refuses to run outside a CI runner. Use a throwaway machine, because the certificate authority is trusted for
+every site.
 
 ## Card ceiling
 
 The live session and the routine task also hold each job to the number of cards it raised when it was last
 measured, per agent tool. The numbers are in `scripts/browser_card_ceiling.v1.json`. A check fails when a
-job asks more often than its number, and when a job has no number. A number may go down and never up. One
-job has no number: the routine task in Claude Code with the setting that asks before every step, because
-Guard pauses it before it finishes.
+job asks more often than its number, and when a job has no number. A number may go down and never up.
+
+The live session types the password itself, so it keeps its three cards: the password, the sign-in button and
+the download on a page where somebody is signed in. The saved sign-in check runs the same job with a password
+Guard fills. It fails when that job raises any card at all.
 
 ## Reports
 
 Dated reports are in [evidence/browser](evidence/browser/). The latest is
-[2026-12-22](evidence/browser/2026-12-22-release-checks.md). The numbers before the silent browser work are in the
+[2026-12-26](evidence/browser/2026-12-26-saved-sign-in.md). The numbers before the silent browser work are in the
 [2026-12-25 baseline](evidence/browser/2026-12-25-baseline.md), and the check for private text is measured in
 the [2026-12-25 leak check](evidence/browser/2026-12-25-leak-check.md).

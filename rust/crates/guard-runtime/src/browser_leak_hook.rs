@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use guard_command::browser_batch::{browser_batch_parts, BrowserBatchPart};
-use guard_command::browser_hook_mcp::hook_browser_mcp_call;
+use guard_command::browser_hook_mcp::{cursor_relay_server, hook_browser_mcp_call};
 use guard_command::browser_leak_address::site_of;
 use guard_command::browser_leak_pages::Pages;
 use guard_command::browser_leak_step::{
@@ -48,16 +48,25 @@ pub(crate) struct Call {
     pub(crate) web: bool,
     /// Whether the call reads cookies or storage.
     pub(super) stored: bool,
+    /// The server behind a browser call, in lowercase.
+    pub(super) server: Option<String>,
 }
 
 impl Call {
     pub(crate) fn read(harness: &str, payload: &Value) -> Option<Self> {
         if let Some(call) = hook_browser_mcp_call(harness, payload) {
-            return Some(Self::browser(
-                call.batch_parts(),
-                call.artifact.command.as_deref()?,
-                &call.arguments,
-            ));
+            let tool = call.artifact.command.as_deref()?;
+            let server = if harness == "cursor" {
+                // The hook reads only the package Cursor starts, and the relay goes by its own name.
+                cursor_relay_server(payload)
+            } else {
+                let named = call.artifact.metadata.get("server_name");
+                named.and_then(Value::as_str).map(str::to_owned)
+            };
+            return Some(Self {
+                server: server.map(|server| server.to_lowercase()),
+                ..Self::browser(call.batch_parts(), tool, &call.arguments)
+            });
         }
         let field = |keys: [&str; 2]| keys.iter().find_map(|key| payload.get(*key));
         let tool = field(["tool_name", "toolName"])?.as_str()?;
@@ -81,6 +90,7 @@ impl Call {
             tab: String::new(),
             web: true,
             stored: false,
+            server: None,
         })
     }
 
@@ -92,6 +102,7 @@ impl Call {
             read_at: Vec::new(),
             web: false,
             stored: reads_storage(tool, arguments),
+            server: None,
             tab,
         };
         if parts.is_empty() {
@@ -132,7 +143,10 @@ impl Call {
             return Self::of_web(tool, arguments);
         }
         let parts = browser_batch_parts(server, tool, arguments).unwrap_or_default();
-        Some(Self::browser(parts, tool, arguments))
+        Some(Self {
+            server: Some(server.to_lowercase()),
+            ..Self::browser(parts, tool, arguments)
+        })
     }
 
     /// The call runs, or ran.

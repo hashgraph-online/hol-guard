@@ -40,7 +40,7 @@ Every browser action falls into one of these classes:
 
 | Class | What happens | Typical actions |
 | --- | --- | --- |
-| Quiet | Runs with no card and no notice | An action covered by a grant or a saved allow. A routine action on a local development page in an `isolated` or `dedicated` profile. Looking at a page the agent opened in a browser built into its AI tool. |
+| Quiet | Runs with no card and no notice | An action covered by a grant or a saved allow. A routine action on a local development page in an `isolated` or `dedicated` profile. Looking at a page the agent opened in a browser built into its AI tool. An ordinary step in a throwaway browser while the session has [read nothing private](#ordinary-steps-before-anything-private). |
 | Held | Does not run. The agent is told why and what to do instead, and nobody is interrupted. | Text from one place on its way to another in an address or a search. A script on a page when the browser has its own reading tool. |
 | One card | Asks once and offers a choice that covers the rest of the task | The first routine action on a new site. The first action after the agent moves to another site. The first routine action in a shared profile. A tool Guard does not recognise. |
 | Protect | Reviewed or blocked every time | Sensitive surfaces, file transfer, privileged actions, Guard's own pages and debugging ports, and a site you blocked. |
@@ -98,6 +98,50 @@ This check has limits:
   script sends in the background is not compared.
 - Cursor names a browser server only by the command that starts it. When Cursor reaches one by its web
   address, Guard cannot tell that the call is a browser step, and does not compare what it sends.
+
+### Ordinary steps before anything private
+
+An agent that has read nothing of yours has nothing of yours to give away. So in one case Guard lets an
+ordinary step on a new site run without a card. All of this has to be true:
+
+- Guard's own process started the browser, it is a throwaway one, and it was given no saved sign-in, no
+  settings file and no start script.
+- Guard saw the agent's session begin.
+- The session has not read a signed-in page, your own browser, a cookie, site storage, a file that holds
+  secrets, a page inside your network or an answer of another connected service.
+- The step is a click on a control that the page itself named in the last `browser_snapshot`, or plain text
+  typed into an ordinary field. The name of the control must not say that it sends, pays, deletes, signs in,
+  installs or accepts anything.
+
+An ordinary file of your project and the output of a command do not end this. Their text is remembered as
+private, so typing it on the new site still asks.
+
+After Guard types a [saved password](#save-a-secret-for-one-site), ordinary clicks stay quiet on that same
+site and ask on every other one. After a restart of Guard, or when a session is resumed, every site asks
+again as before.
+
+When your own request names a site, the card says so, and an ordinary click there needs no card even after
+the session read something private. Typing there still asks. Only your request counts. A page, a file or an
+email address that names the site changes nothing.
+
+### Files that come and go
+
+A download usually asks. It is quiet when the agent clicked a control on a site you allowed, the file comes
+from that same site within a few seconds, and Guard has read the file and found a plain document: text, a
+table, a picture, or a PDF or office file with no script or macro in it. On macOS and Windows the
+file must also carry the system's download mark. Each click covers one file. Programs, scripts, installers, disk images, archives,
+documents with macros and files whose content does not match their name always ask.
+
+An upload asks. For a site where you want agents to hand in files, choose **Always allow uploads on this
+site** on the card. That answer covers ordinary files of the project, up to 5 MB each, in a browser that is
+not your own. Guard reads every file again on every upload. A file that holds a password or a key, is named
+like one, is packed, is an office file or lies outside the project still asks.
+
+### Pictures of a local page
+
+`playwright screenshot` and `playwright pdf` run quietly for a page on this computer when they start through
+`npx`, `bunx`, `pnpm exec` or the project's own installed copy, and the picture is saved in the project. A
+page on the internet, a file address and a saved sign-in ask.
 
 ## The approval card
 
@@ -367,9 +411,10 @@ link. You do not edit MCP settings by hand.
    opened from an agent's link stays on the AI tool the link names; for another AI tool, ask for a
    new link or open the page from the Browser area.
 3. Press **Connect**. Guard writes that one entry and keeps the other settings. Codex's TOML file
-   keeps its comments and layout. Claude Code and Cursor JSON files are written out again with
-   their key order, indentation and line endings, but inline objects and arrays become multiline
-   and blank lines between entries are dropped. A copy of the previous file is kept in Guard's
+   keeps its comments and layout. Cursor's JSON file is written out again with its key order,
+   indentation and line endings, but inline objects and arrays become multiline and blank lines
+   between entries are dropped. For Claude Code, Guard runs Claude Code's own `claude mcp`
+   commands, so Claude Code writes its own file and its other entries stay as they were. A copy of the previous file is kept in Guard's
    backups.
 4. Restart the AI tool or start a new agent session. A session that is already running does not load
    new MCP servers.
@@ -485,7 +530,7 @@ The Browser area shows one of three states for each connected driver:
 | ------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | On            | The next start of this driver goes through Guard.                                                                        |
 | Off           | The driver may start its own browser or connect to an existing one. Guard checks its tool calls only. |
-| Not available | Guard cannot sit between this AI tool or browser and the driver. Today that is Claude Code, and Firefox and WebKit in any tool. |
+| Not available | Guard cannot sit between this AI tool or browser and the driver. Today that is a server Claude Code starts from a plugin or a project file, and Firefox and WebKit in any tool. |
 
 If Chrome is missing, or Guard cannot open its local listener or create the profile folder, the driver
 starts its own throwaway browser as it did before. Guard writes the reason to the MCP server's log and
@@ -618,6 +663,8 @@ hol-guard browser secret list
 hol-guard browser secret remove shop-login
 ```
 
+You can do the same under **Saved passwords** in the Browser area.
+
 `add` asks for the value and keeps it in the system keychain, together with the site it belongs to.
 It never shows the value again. An agent that has to sign in types `{{guard:shop-login}}` into the
 password field, and Guard puts the real value in on its way to the browser. The agent's transcript
@@ -625,9 +672,13 @@ holds the placeholder only.
 
 - The page must be on exactly the site you named. On any other site the fill is refused and nothing is
   typed.
-- The first fill asks, and the card names the secret and the site. After you allow it, later fills of
-  that secret on that site are quiet. A step that also types other text, or that submits the form, is
-  decided like any other step.
+- **Agents may sign in here without asking** is on when you save a password in the Browser area or type
+  it at this command. The first fill on that site is then quiet, together with a user name. The third
+  try within ten minutes asks, and so does a site with two saved passwords.
+- To be asked first, clear that choice in the form, or add `--ask-first` to the command. A value piped in
+  with `--value-stdin`, and every password saved before this choice existed, also asks the first time.
+  The card names the secret and the site. After you allow it, later fills on that site are quiet.
+- A step that also types other text, or that submits the form, is decided like any other step.
 - It works in a browser Guard started, because Guard has to be on the connection to the browser. In
   any other browser Guard never puts the value in. The fill is refused, or, where Guard sees only the
   agent's hook, it is reviewed like any typing and at most the placeholder is typed.

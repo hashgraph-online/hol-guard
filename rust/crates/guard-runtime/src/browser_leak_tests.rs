@@ -79,7 +79,7 @@ fn ran(session: &str, tool: &str, input: Value, answer: Value) {
     feed::note(&envelope(payload), "claude-code", "PostToolUse", &json!({}));
 }
 
-fn asked(session: &str, prompt: &str) {
+pub(crate) fn asked(session: &str, prompt: &str) {
     let payload = json!({
         "hook_event_name": "UserPromptSubmit", "session_id": session, "prompt": prompt,
     });
