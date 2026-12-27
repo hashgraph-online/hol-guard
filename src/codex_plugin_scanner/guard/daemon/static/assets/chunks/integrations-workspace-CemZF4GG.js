@@ -96,12 +96,13 @@ function normalizeBrowserRoutes(payload) {
   }
   return { state, headline, routes: payload.routes.map(routeRow) };
 }
+const day = (unix) => new Date(unix * 1e3).toISOString().slice(0, 10);
 function routeStateLabel(row) {
   switch (row.state) {
     case "protected":
-      return row.lastAnsweredUnix === null ? "Protected" : `Protected, last checked a step on ${new Date(row.lastAnsweredUnix * 1e3).toISOString().slice(0, 10)}`;
+      return row.lastAnsweredUnix === null ? "Protected" : `Protected, last checked a step on ${day(row.lastAnsweredUnix)}`;
     case "ready":
-      return "Ready, no browser step seen yet";
+      return row.lastAnsweredUnix === null ? "Ready, no browser step seen yet" : `Set up, not checked since. Last checked a step on ${day(row.lastAnsweredUnix)}`;
     case "not_protected":
       return "Not protected";
     case "off":
