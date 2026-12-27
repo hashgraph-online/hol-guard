@@ -85,7 +85,7 @@ export function useWaitingBots(
   };
 }
 
-export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: boolean) {
+export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: boolean, canStartOmp = false) {
   const [failed, setFailed] = useState(false);
   const [revision, reload] = useState(0);
   const [approval, setApproval] = useState<GuardApprovalGatePublicConfig | null>();
@@ -116,8 +116,10 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
         const { ids, next } = projectSessions(active, started);
         timer = window.setTimeout(refresh, next);
         for (const project of all) {
-          if (canStart && project.app === "codex" && !ids.has(project.scope_id)) {
-            ids.set(project.scope_id, "start:codex");
+          const fresh = (canStart && project.app === "codex") || (canStartOmp && project.app === "omp");
+          // An existing terminal session need not be listening for work.
+          if (fresh && (project.app === "omp" || !ids.has(project.scope_id))) {
+            ids.set(project.scope_id, `start:${project.app}`);
           }
         }
         setSessions(ids);
@@ -145,7 +147,7 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
       window.removeEventListener("focus", refresh);
       window.clearTimeout(timer);
     };
-  }, [revision, nativeSetup, canStart, enabled]);
+  }, [revision, nativeSetup, canStart, enabled, canStartOmp]);
 
   return {
     projects,

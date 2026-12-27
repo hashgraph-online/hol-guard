@@ -1,6 +1,6 @@
 //! File steps and the status an `echo` prints, run whole in the
 //! copy. The twins leave every live file as it was.
-use super::tests::Bench;
+use super::tests::{Act, Bench};
 use super::*;
 
 /// The words the sink would start for a list the hook let in.
@@ -79,6 +79,104 @@ fn an_echo_prints_the_status_of_the_step_before() {
         "mkdir src; echo \"rc=$?\"; cp missing.txt a.txt; echo \"rc=$? $?\"",
     );
     assert_eq!((stdout.as_str(), status), ("rc=0\nrc=1 1\n", 0));
+}
+
+/// The output of a program is one more change of the copy: later steps read
+/// it, it replaces what the file held, and it lands with an undo record.
+#[test]
+fn a_saved_output_is_read_by_later_steps_and_lands_once() {
+    // Without Node the program is Python, which ends its lines the Windows way.
+    let lines = |text: &str| text.replace("\r\n", "\n");
+    for (before, file) in [
+        ("mkdir -p out", "run.log"),
+        ("mkdir -p out", "out/run.log"),
+        ("mkdir -p out/deep", "out/run.log"),
+        ("mkdir -p out/deep", "out/deep/run.log"),
+        ("rm -rf old && mkdir -p old", "old/run.log"),
+    ] {
+        // Each list meets a project where nothing it makes is there yet.
+        let bench = Bench::new(true);
+        bench.put("run.log", "older and longer than the new text");
+        bench.put("old/kept.txt", "old");
+        let acts = [Act::Print("first line"), Act::Print("last"), Act::Exit(3)];
+        let Some(tool) = bench.program("tool", &acts) else {
+            return;
+        };
+        let text = format!("{before} && {tool} > {file} 2>&1; echo \"rc $?\"; tail -1 {file}");
+        let (stdout, stderr, status) = run_wide(&bench, &text);
+        assert_eq!((stderr.as_str(), status), ("", 0), "{text}");
+        assert_eq!(lines(&stdout), "rc 3\nlast\n", "{text}");
+        let saved = bench.has(file).map(|text| lines(&text));
+        assert_eq!(saved.as_deref(), Some("first line\nlast\n"), "{text}");
+        assert_eq!(bench.records().len(), 1, "{text}");
+    }
+}
+
+/// `2>&1` keeps the order the program wrote in, so the last line of a log is
+/// the last thing it said.
+#[test]
+fn merged_errors_keep_their_place_in_the_output() {
+    let lines = |text: &str| text.replace("\r\n", "\n");
+    let bench = Bench::new(true);
+    let acts = [
+        Act::Print("one"),
+        Act::Complain("two"),
+        Act::Print("three"),
+        Act::Complain("four"),
+        Act::Print("five"),
+    ];
+    let Some(tool) = bench.program("tool", &acts) else {
+        return;
+    };
+    let text = format!("mkdir -p out && {tool} > out/run.log 2>&1; tail -2 out/run.log");
+    let (stdout, stderr, status) = run_wide(&bench, &text);
+    assert_eq!((lines(&stdout).as_str(), status), ("four\nfive\n", 0));
+    assert_eq!(stderr, "");
+    let saved = bench.has("out/run.log").map(|text| lines(&text));
+    assert_eq!(saved.as_deref(), Some("one\ntwo\nthree\nfour\nfive\n"));
+    // Without it the errors stay out of the file.
+    let text = format!("mkdir -p apart && {tool} > apart/run.log; tail -1 apart/run.log");
+    let (stdout, stderr, _) = run_wide(&bench, &text);
+    assert_eq!(lines(&stdout), "five\n");
+    assert_eq!(lines(&stderr), "two\nfour\n");
+    let piped = format!("mkdir -p out; {tool} 2>&1 | tail -2");
+    assert_eq!(lines(&run_wide(&bench, &piped).0), "four\nfive\n");
+}
+
+/// The program would not start, or the copy has no place for what it saves.
+#[test]
+fn a_save_without_a_folder_in_the_copy_is_refused() {
+    let bench = Bench::new(true);
+    bench.put("there/kept.txt", "kept");
+    bench.put("node_modules/a.js", "a");
+    let Some(tool) = bench.program("tool", &[Act::Print("x")]) else {
+        return;
+    };
+    for text in [
+        format!("mkdir out/deep; {tool} > out/deep/run.log"),
+        format!("mkdir -p out && rm -rf out && {tool} > out/run.log"),
+        format!("mkdir -p __pycache__ && {tool} > __pycache__/run.log"),
+        format!("mkdir -p out && {tool} > node_modules/run.log"),
+        format!("mkdir -p out && {tool} > AGENTS.md"),
+        format!("mkdir -p out && {tool} > out/agents.md"),
+    ] {
+        let planned = wide(&bench, &text);
+        assert!(planned["value"].is_null(), "{text}: {planned}");
+    }
+    // A folder the list takes away is only missed once the list runs, and then
+    // the removal does not land either.
+    for text in [
+        format!("rm -rf there && {tool} > there/run.log"),
+        format!("rm -rf There && {tool} > there/run.log"),
+    ] {
+        let planned = wide(&bench, &text);
+        let argv = planned["value"]["box"]["argv"].clone();
+        let argv: Vec<String> = serde_json::from_value(argv).unwrap();
+        let ended = bench.start(&request(&argv[2..]).unwrap());
+        assert!(ended.result.is_err(), "{text}");
+        assert_eq!(bench.has("there/kept.txt").as_deref(), Some("kept"));
+    }
+    bench.untouched();
 }
 
 /// A withheld name, Git's data or a place outside keeps the list out of the

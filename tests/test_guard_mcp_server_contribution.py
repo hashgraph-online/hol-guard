@@ -1721,3 +1721,99 @@ def test_rattle_guard_device_local_grant_takes_precedence(tmp_path: Path) -> Non
     blocked = decide()
     assert blocked.action == "block"
     assert blocked.source == "local-mcp-extension"
+
+
+def test_latticelog_contribution_is_external_opt_in_and_reviews_session_writes() -> None:
+    """Keep LatticeLog external, opt-in, and tightening-only for session writes and unknown tools."""
+    manifest = _FILESYSTEM.with_name("mcp.latticelog.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["id"] == "mcp.latticelog"
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    assert payload["launch"] == {"kind": "direct-command", "command": "latticelog-mcp"}
+    declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
+    assert len(declared) == len(payload["tools"])
+    assert "allow" not in declared.values()
+    review_tools = (
+        "load_policy",
+        "ingest_json",
+        "check_action",
+        "scan_workspace",
+        "audit_diff",
+        "open_guard_panel",
+        "other",
+    )
+    inherit_tools = (
+        "explain_verdict",
+        "simulate_what_if",
+        "app_state",
+    )
+    assert declared == {
+        **dict.fromkeys(review_tools, "review"),
+        **dict.fromkeys(inherit_tools, "inherit"),
+    }
+    for name in review_tools:
+        assert mcp_tool_state(payload, name) == "review"
+    for name in inherit_tools:
+        assert mcp_tool_state(payload, name) == "inherit"
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_latticelog_defaults_are_inert_until_local_enablement() -> None:
+    """Match latticelog-mcp over stdio and apply review defaults only after local enablement."""
+    catalog_id = "command.mcp-latticelog"
+    disabled = _AuthorityStore()
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    locally_disabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.DISABLED),))
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="/usr/local/bin/latticelog-mcp",
+        args=(),
+        transport="stdio",
+    )
+
+    def call(tool_name: str):
+        return build_tool_call_artifact(
+            harness="codex",
+            server_name="latticelog",
+            tool_name=tool_name,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="stdio",
+            server_identity=identity,
+        )
+
+    review_tools = (
+        "load_policy",
+        "ingest_json",
+        "check_action",
+        "scan_workspace",
+        "audit_diff",
+        "open_guard_panel",
+        "unlisted_future_tool",
+    )
+    inherit_tools = (
+        "explain_verdict",
+        "simulate_what_if",
+        "app_state",
+    )
+    for tool_name in (*review_tools, *inherit_tools):
+        artifact = call(tool_name)
+        for store in (disabled, cloud_only, locally_disabled):
+            assert apply_contributed_mcp_decision(store, artifact, "allow") is None
+            assert apply_contributed_mcp_decision(store, artifact, "block") is None
+
+    for tool_name in review_tools:
+        artifact = call(tool_name)
+        assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+        decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+        assert decision is not None
+        assert decision[:2] == ("review", "catalog-mcp-extension")
+
+    for tool_name in inherit_tools:
+        artifact = call(tool_name)
+        assert apply_contributed_mcp_decision(enabled, artifact, "allow") is None
+        assert apply_contributed_mcp_decision(enabled, artifact, "review") is None
+        assert apply_contributed_mcp_decision(enabled, artifact, "block") is None

@@ -3,7 +3,7 @@
 //! sink does with its output.
 use super::home_bun::{self, HOME_BUN, HOME_BUN_MARK};
 use super::scratch::scratch_target;
-use super::{inline, plain, remove, within, Program, Run, Stderr};
+use super::{files, inline, plain, remove, within, Program, Run, Stderr};
 use crate::pretool::contained_wrapper_plan::ContainedOutput;
 use crate::pretool::sink_peel::{
     filter_chain, operator, passthrough, python_resolved, stderr_redirect, word, Token,
@@ -90,7 +90,14 @@ pub(super) fn run(
     // temporary folder; any other `/tmp` word keeps its review.
     let (redirect_file, scratch_log) = match file {
         Some(file) if file.starts_with("/tmp/") => (Some(scratch_target(file, home)?), true),
-        Some(file) => (Some(redirect_target(file, current, root)?), false),
+        Some(file) => {
+            let target = redirect_target(file, current, root).or_else(|| {
+                // Only the sandbox makes a folder and saves into it in one list.
+                files::save_in_new_folder(file, current, root)
+                    .filter(|entry| wide && !withheld(entry, root))
+            });
+            (Some(target?), false)
+        }
         None => (None, false),
     };
     let arguments = rest

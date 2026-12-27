@@ -302,8 +302,11 @@ pub fn split(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chai
 pub fn split_boxed(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chain> {
     split(command, workspace, home).or_else(|| {
         let marked = status::marked(command)?;
-        split_in(&marked, workspace, home, Reading::Boxed, true)
-            .filter(|chain| !status::printed(chain) && !files::starts_what_it_wrote(chain))
+        split_in(&marked, workspace, home, Reading::Boxed, true).filter(|chain| {
+            !status::printed(chain)
+                && !files::starts_what_it_wrote(chain)
+                && !files::saves_without_folder(chain)
+        })
     })
 }
 
@@ -1255,6 +1258,9 @@ mod npm;
 mod package;
 #[path = "windows_workspace_pytest_path.rs"]
 mod pytest_path;
+#[path = "windows_workspace_read_only.rs"]
+mod read_only_step;
+pub use read_only_step::read_only_script;
 #[path = "windows_workspace_run.rs"]
 mod run_step;
 #[path = "windows_workspace_scratch.rs"]

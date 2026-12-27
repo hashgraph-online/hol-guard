@@ -358,14 +358,14 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     }
     setStep("unknown");
   }
-
+  const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : "Choose one folder for all three";
   const label = team ? "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
   function canExpand(status: ContextAssistanceStatus) {
     return status.preferences.resource_profile === "balanced"
       && status.preferences.limits.max_active_workspaces === 2;
   }
   if (prior) {
-    const extra = "Make room for three apps and Guard. This raises the limit from two to four active projects and can use more memory.";
+    const extra = "Make room for more apps. This raises the limit from two to four active projects and can use more memory.";
     const addingRoom = sending || (prior.effective_enabled && prior.effective_preferences.features.agent_context
       && prior.effective_preferences.features.shared_agents && prior.effective_preferences.storage.mode === "sqlite");
     const action = addingRoom ? "Make room for " + name : "Turn on project notes";
@@ -491,7 +491,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         const sameFolder = reviewedFolder.current === (previousFolder || suggestedFolder || shortcut);
         (sameFolder && reviewButton.current ? reviewButton.current : node).focus();
       }}>
-      {team ? "Choose one folder for all three" : setupLabel}
+      {team ? folderLabel : setupLabel}
     </ActionButton>
     {additional && <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setExpanded(undefined)}>Cancel</ActionButton>}
     <FolderPickerDialog forCluster open={step === "pick"} initialPath={null} onCancel={cancel}

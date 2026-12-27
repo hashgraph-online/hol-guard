@@ -3,13 +3,13 @@ use super::*;
 use regex::Regex;
 use std::time::Instant;
 
-fn write(path: &Path, bytes: &[u8]) {
+pub(super) fn write(path: &Path, bytes: &[u8]) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, bytes).unwrap();
 }
 
 /// A folder of the user profile no trusted root holds, spelled as Guard does.
-fn folder() -> (tempfile::TempDir, PathBuf) {
+pub(super) fn folder() -> (tempfile::TempDir, PathBuf) {
     let directory = tempfile::tempdir().unwrap();
     let path = canonical(directory.path()).unwrap();
     (directory, path)
@@ -28,7 +28,7 @@ fn shaped(root: &Path) -> PathBuf {
 /// A complete Python in the user profile: the one `HOL_GUARD_TEST_USER_PYTHON`
 /// names, or else the needed parts of an all-users install or of the first
 /// Python on `PATH`. Each test gets a copy of its own, so it may add to it.
-fn installed(root: &Path) -> Option<PathBuf> {
+pub(super) fn installed(root: &Path) -> Option<PathBuf> {
     let live = std::env::var_os("HOL_GUARD_TEST_USER_PYTHON")
         .map(PathBuf::from)
         .or_else(super::super::tests::installed_python)
@@ -86,10 +86,10 @@ fn launched(profile: &str, workspace: &Path, command: &[&str]) -> Launch {
 }
 
 /// Runs it and returns the status and what it printed on both streams.
-fn ran(launch: &Launch) -> (Option<i32>, String) {
+pub(super) fn ran(launch: &Launch) -> (Option<i32>, String) {
     let unset = || std::cell::Cell::new(false);
     let started = Instant::now();
-    let output = capture(launch, false, &unset(), &unset()).unwrap();
+    let output = capture(launch, false, false, &unset(), &unset()).unwrap();
     eprintln!("contained run took {:?}", started.elapsed());
     let text = [output.stdout, output.stderr].concat();
     (

@@ -6,6 +6,7 @@
 use super::output::{print, Filter, Sinks};
 use super::{failed, invalid, unavailable, Refusal};
 use crate::windows_readonly::box_run::{Ended, Prepared, Unran, Withholding, READS_A_PROGRAM};
+use guard_command::saved_file_steers_harness;
 use guard_contained_process::box_layer::Layer;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -235,7 +236,8 @@ impl Steps<'_> {
             }
         }
         let copy = self.layer.inside(self.root).ok_or_else(invalid)?;
-        let ended = prepared.run_on(self.root, &copy);
+        let merged = stderr == "merge" || filter.as_ref().is_some_and(Filter::merges);
+        let ended = prepared.run_on(self.root, &copy, merged);
         let ended = match ended {
             Ok(ended) => ended,
             // The list may be asked about again: nothing of it has run.
@@ -429,4 +431,28 @@ fn scratch_log(file: &Path) -> Option<PathBuf> {
     let parent = std::fs::canonicalize(file.parent()?).ok()?;
     let plain = file.is_absolute() && !name.to_string_lossy().starts_with('.');
     (plain && parent == temporary && folder("TMP")? == temporary).then(|| temporary.join(name))
+}
+
+/// The folder of a saved file that is checked against the root. Only a list
+/// the box runs whole may save into a folder it makes first: the planner found
+/// the step that makes it, so the nearest folder that is there is the one.
+pub(crate) fn save_folder(file: &Path, boxed: bool) -> Option<&Path> {
+    let absent = |folder: &Path| {
+        std::fs::symlink_metadata(folder)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    };
+    file.ancestors()
+        .skip(1)
+        .find(|folder| !boxed || !absent(folder))
+}
+
+/// Whether `step` saves its output where the copy has no place for it, or in a
+/// file an agent reads as instructions.
+pub(super) fn saves_past(step: &Value, root: &Path, withholding: &Withholding) -> bool {
+    step["scratch_log"] != true
+        && step["redirect"].as_str().is_some_and(|file| {
+            !Path::new(file)
+                .strip_prefix(root)
+                .is_ok_and(|file| !withholding.names(file) && !saved_file_steers_harness(file))
+        })
 }

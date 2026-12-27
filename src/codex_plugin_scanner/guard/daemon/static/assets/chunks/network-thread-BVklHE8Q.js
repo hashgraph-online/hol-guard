@@ -1,5 +1,5 @@
 import { r as reactExports, n as harnessDisplayName, j as jsxRuntimeExports, A as ActionButton, s as ask, S as SettingsSaveProofModal, G as fetchSettings, l as listContextWorkspaces, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, p as projectSessions } from "./network-workspace-C-OgOBSH.js";
+import { l as localName, p as projectSessions } from "./network-workspace-CgB-rLHE.js";
 import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-C34v7RZX.js";
 import "./connect-guard-cloud-button-BpgV8CQU.js";
 import "./app-catalog-QSejsdJy.js";
@@ -209,7 +209,7 @@ function ThreadRecipients({ projects, sessions, recipients, change }) {
       const index = position(app);
       const chosen = options.find((p) => p.scope_id === recipients[index]?.scope_id);
       const project = chosen ?? (options.length === 1 ? options[0] : void 0);
-      const label = project && sessions.get(project.scope_id) === "start:codex" ? "Start Codex" : name(app);
+      const label = project && sessions.get(project.scope_id) === `start:${app}` ? `Start ${name(app)}` : name(app);
       return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `flex min-w-0 max-w-full flex-wrap items-center rounded-xl border text-sm focus-within:ring-2 focus-within:ring-blue-700 ${chosen ? "border-blue-400 bg-blue-50 text-blue-900" : "border-slate-200"}`, children: [
         project ? /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 min-w-0 cursor-pointer items-center gap-2 px-3 py-2", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: !!chosen, onChange: (event) => {
@@ -309,7 +309,7 @@ function useWaitingBots(network, device, selected, sessions) {
     retrying: bots.filter((_, i) => states[i] === "unknown")
   };
 }
-function useProjects(nativeSetup, canStart, enabled) {
+function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
   const [failed, setFailed] = reactExports.useState(false);
   const [revision, reload] = reactExports.useState(0);
   const [approval, setApproval] = reactExports.useState();
@@ -342,8 +342,9 @@ function useProjects(nativeSetup, canStart, enabled) {
         const { ids, next } = projectSessions(active, started);
         timer = window.setTimeout(refresh, next);
         for (const project of all) {
-          if (canStart && project.app === "codex" && !ids.has(project.scope_id)) {
-            ids.set(project.scope_id, "start:codex");
+          const fresh = canStart && project.app === "codex" || canStartOmp && project.app === "omp";
+          if (fresh && (project.app === "omp" || !ids.has(project.scope_id))) {
+            ids.set(project.scope_id, `start:${project.app}`);
           }
         }
         setSessions(ids);
@@ -367,7 +368,7 @@ function useProjects(nativeSetup, canStart, enabled) {
       window.removeEventListener("focus", refresh);
       window.clearTimeout(timer);
     };
-  }, [revision, nativeSetup, canStart, enabled]);
+  }, [revision, nativeSetup, canStart, enabled, canStartOmp]);
   return {
     projects,
     loaded: enabled && loaded && !failed,
@@ -383,13 +384,15 @@ function OverviewConversation({
   apps,
   nativeSetup,
   canStart,
+  canStartOmp,
   rosterReady,
   team
 }) {
-  const { projects: all, sessions, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2);
+  const { projects: all, sessions, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
   const [choices, setChoices] = reactExports.useState([]);
   const order = choices.map((p) => p.scope_id);
+  const fresh = choices.filter((p) => sessions.get(p.scope_id) === `start:${p.app}`);
   const [message, setMessage] = reactExports.useState("");
   const composer = reactExports.useRef(null);
   const [attachment, setAttachment] = reactExports.useState();
@@ -781,7 +784,11 @@ function OverviewConversation({
               /* @__PURE__ */ jsxRuntimeExports.jsx(WakeInstructions, { app: p.app })
             ] })
           ] }, p.scope_id)),
-          order.some((id) => sessions.get(id) === "start:codex") && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm", children: "Guard starts a read-only Codex chat. Your plan’s limits apply." }),
+          fresh.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm", children: [
+            "Guard starts ",
+            fresh.map((p) => name(p.app)).join(" and "),
+            " for this request only. Your plan’s limits apply."
+          ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm", children: [
             choices.map((p) => name(p.app)).join(" → "),
             " will receive your request",

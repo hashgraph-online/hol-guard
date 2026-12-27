@@ -140,6 +140,7 @@ pub(crate) struct ThreadReply {
 
 struct Session {
     secret_hash: [u8; 32],
+    single_turn: bool,
     scope_id: Option<String>,
     expires: Instant,
     snapshots: BTreeSet<String>,
@@ -161,6 +162,27 @@ impl Sessions {
         self.sessions.keys().cloned().collect()
     }
     pub(crate) fn begin(&mut self, now: Instant) -> Result<Value, RuntimeError> {
+        self.create(now, false)
+    }
+    #[cfg(all(unix, feature = "agent_network_mls"))]
+    pub(crate) fn begin_turn(&mut self, now: Instant) -> Result<Value, RuntimeError> {
+        self.create(now, true)
+    }
+    #[cfg(feature = "agent_network_mls")]
+    pub(crate) fn single_turn(&self, id: &str) -> bool {
+        self.sessions.get(id).is_some_and(|s| s.single_turn)
+    }
+    #[cfg(all(unix, feature = "agent_network_mls"))]
+    pub(crate) fn start_turn(&mut self, id: &str) {
+        let now = Instant::now();
+        if let Some(session) = self.sessions.get_mut(id) {
+            // Only the resident can start a live reserved turn, once at dispatch.
+            if session.single_turn && session.expires > now {
+                session.expires = now + PENDING_TTL;
+            }
+        }
+    }
+    fn create(&mut self, now: Instant, single_turn: bool) -> Result<Value, RuntimeError> {
         self.sessions.retain(|_, session| session.expires > now);
         if self.sessions.len() >= CAPACITY {
             return Err(RuntimeError::ResourceLimit);
@@ -175,6 +197,7 @@ impl Sessions {
         self.sessions.insert(
             id.clone(),
             Session {
+                single_turn,
                 secret_hash: Sha256::digest(credential.as_bytes()).into(),
                 scope_id: None,
                 expires: now + PENDING_TTL,
@@ -299,7 +322,8 @@ impl Sessions {
         }
     }
     pub(crate) fn metadata(&self, now: Instant) -> Value {
-        json!(self.sessions.iter().filter(|(_, session)| session.expires > now).map(|(id, session)|
+        // A temporary worker cannot pick up another request, even while it is closing.
+        json!(self.sessions.iter().filter(|(_, session)| !session.single_turn && session.expires > now).map(|(id, session)|
             json!({"session_id":id,"scope_id":session.scope_id,"phase":if session.scope_id.is_some() {"authorized"} else {"pending"},
                 "expires_in_seconds":session.expires.saturating_duration_since(now).as_secs()})).collect::<Vec<_>>())
     }

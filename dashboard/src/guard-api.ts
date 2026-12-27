@@ -2660,6 +2660,7 @@ export type AgentNetworkLocalStatus = {
     device_enrollment_ref?: string;
     local_app_setup?: boolean;
     can_start_codex?: boolean;
+    can_start_omp?: boolean;
     display_name: string;
     can_invite: boolean;
     membership_removed?: boolean;

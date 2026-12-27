@@ -7,8 +7,8 @@ use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use std::time::Instant;
 
 #[cfg(unix)]
-#[path = "context_assistance_codex_round.rs"]
-mod codex;
+#[path = "context_assistance_local_round.rs"]
+mod local;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,18 +38,27 @@ pub(super) struct Conversation {
     replies: Vec<String>,
     requested: bool,
     #[cfg(unix)]
-    local: Option<codex::Turn>,
+    pending_turns: BTreeMap<String, local::Turn>,
+    #[cfg(unix)]
+    stopped: local::Stop,
+}
+#[cfg(unix)]
+impl Drop for Conversation {
+    fn drop(&mut self) {
+        local::cancel(&self.stopped);
+    }
 }
 impl Conversation {
-    fn wake(&mut self, _home: &std::path::Path) {
+    fn wake(
+        &mut self,
+        _home: &std::path::Path,
+        _sessions: &mut crate::context_assistance_agents::Sessions,
+    ) {
         #[cfg(unix)]
-        if self
-            .apps
-            .get(self.replies.len())
-            .is_some_and(|a| a == "codex")
-        {
-            if let Some(turn) = self.local.take() {
-                turn.start(_home.to_owned(), self.id.clone());
+        if let Some((session, _)) = self.participants.get(self.replies.len()) {
+            if let Some(turn) = self.pending_turns.remove(session) {
+                _sessions.start_turn(session);
+                turn.start(_home.to_owned(), self.id.clone(), self.stopped.clone());
             }
         }
     }
@@ -274,18 +283,25 @@ impl Engine {
         #[cfg(unix)]
         let (participants, local) = {
             let mut participants = participants;
-            let mut local = None;
+            let mut local = BTreeMap::new();
             for ((session, scope), app) in participants.iter_mut().zip(&apps) {
-                if session == "start:codex" && app == "codex" {
-                    let (id, turn) = codex::Turn::prepare(self, runtime, scope)?;
-                    *session = id.clone();
-                    local = Some((id, turn));
+                if session.strip_prefix("start:") == Some(app.as_str()) {
+                    match local::Turn::prepare(self, runtime, scope, app) {
+                        Ok((id, turn)) => {
+                            session.clone_from(&id);
+                            local.insert(id, turn);
+                        }
+                        Err(error) => {
+                            for id in local.keys() {
+                                let _ = self.revoke_agent(runtime, id);
+                            }
+                            return Err(error);
+                        }
+                    }
                 }
             }
             (participants, local)
         };
-        #[cfg(unix)]
-        let cleanup = local.as_ref().map(|(id, _)| id.clone());
         let old = self.threads.insert(
             network.clone(),
             Conversation {
@@ -301,7 +317,9 @@ impl Engine {
                 replies: Vec::new(),
                 requested: false,
                 #[cfg(unix)]
-                local: local.map(|(_, turn)| turn),
+                pending_turns: local,
+                #[cfg(unix)]
+                stopped: Default::default(),
             },
         );
         let result = self.check_thread(runtime, &network).and_then(|()| {
@@ -310,15 +328,11 @@ impl Engine {
                 .get_mut(&network)
                 .ok_or(RuntimeError::ScopeDenied)?;
             t.save(&self.home, &network)?;
-            t.wake(&self.home);
+            t.wake(&self.home, &mut self.agents);
             Ok(json!({"thread":t.dashboard_view()}))
         });
         if result.is_err() {
-            #[cfg(unix)]
-            if let Some(id) = cleanup {
-                let _ = self.revoke_agent(runtime, &id);
-            }
-            self.threads.remove(&network);
+            self.remove_thread(runtime, &network);
             if let Some(t) = old {
                 self.threads.insert(network, t);
             }
@@ -329,11 +343,13 @@ impl Engine {
         let Some(_thread) = self.threads.remove(network) else {
             return;
         };
-        // A deferred local turn has no running worker to close its session.
         #[cfg(unix)]
-        if _thread.local.is_some() {
-            if let Some(i) = _thread.apps.iter().position(|app| app == "codex") {
-                let _ = self.revoke_agent(_runtime, &_thread.participants[i].0);
+        {
+            local::cancel(&_thread.stopped);
+            for (id, _) in &_thread.participants {
+                if self.agents.single_turn(id) {
+                    let _ = self.revoke_agent(_runtime, id);
+                }
             }
         }
     }
@@ -460,7 +476,7 @@ impl Engine {
                     t.replies.pop();
                     return Err(error);
                 }
-                t.wake(&self.home);
+                t.wake(&self.home, &mut self.agents);
             } else if t.replies[pos] != arguments.text {
                 return Err(RuntimeError::ScopeDenied);
             }

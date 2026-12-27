@@ -31,6 +31,7 @@ from .host_steps import run_git_on_host
 from .restricted_pytest_model import (
     _DEFAULT_TIMEOUT_SECONDS,
     PYTEST_READ_ONLY_PROFILE_VERSION,
+    PYTHON_EVAL_READ_ONLY_PROFILE_VERSION,
     RestrictedPytestError,
 )
 from .restricted_pytest_sandbox import _run_backend_process
@@ -53,9 +54,10 @@ def _expect_mapping(value: object) -> Mapping[str, object]:
     return value
 
 
-# A run step is a workspace-contained launch, or a virtual environment's
-# pytest run in the read-only pytest profile, which publishes nothing back.
-_RUN_PROFILES = frozenset({WORKSPACE_PROFILE, PYTEST_READ_ONLY_PROFILE_VERSION})
+# A run step is a workspace-contained launch, a virtual environment's pytest
+# run in the read-only pytest profile, or a script that only reads in the
+# read-only Python one. The last two publish nothing back.
+_RUN_PROFILES = frozenset({WORKSPACE_PROFILE, PYTEST_READ_ONLY_PROFILE_VERSION, PYTHON_EVAL_READ_ONLY_PROFILE_VERSION})
 
 
 def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
