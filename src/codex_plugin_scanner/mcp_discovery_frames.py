@@ -9,6 +9,32 @@ from .guard.strict_json_pairs import unique_json_object
 from .mcp_stdio_capabilities import _DISCOVERY_FIELDS, _RoundedFraction, _valid_legacy_mcp_initialization
 
 
+def _is_notification(message: dict[str, object]) -> bool:
+    method = message.get("method")
+    return (
+        isinstance(method, str)
+        and bool(method.strip())
+        and not {"id", "result", "error"}.intersection(message)
+        and isinstance(message.get("params", {}), dict)
+    )
+
+
+def _valid_batch_member(message: dict[str, object]) -> bool:
+    if "method" in message:
+        return _is_notification(message)
+    if type(message.get("id")) is not int or "params" in message:
+        return False
+    if "error" not in message:
+        return isinstance(message.get("result"), dict)
+    error = message["error"]
+    return (
+        "result" not in message
+        and isinstance(error, dict)
+        and type(error.get("code")) is int
+        and isinstance(error.get("message"), str)
+    )
+
+
 class _DiscoveryValueError(ValueError):
     """A complete value violates the discovery contract."""
 
@@ -110,6 +136,8 @@ def _parse_mcp_messages(
         for item in items:
             if not isinstance(item, dict) or item.get("jsonrpc") != "2.0":
                 raise _DiscoveryValueError("MCP stdio output contains an invalid JSON-RPC message")
+            if isinstance(value, list) and not _valid_batch_member(item):
+                raise _DiscoveryValueError("Invalid MCP discovery batch member")
             if session and "method" not in item and item.get("id") == 1:
                 result = item.get("result")
                 batch_allowed = (

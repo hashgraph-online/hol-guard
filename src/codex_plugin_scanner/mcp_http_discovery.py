@@ -6,6 +6,7 @@ import json
 import time
 from pathlib import Path
 
+from .mcp_discovery_frames import _is_notification
 from .mcp_http_transport import DiscoveryStatusError, DiscoveryTransport
 from .mcp_remote_verification import RemoteURLValidator
 from .mcp_stdio_capabilities import SESSION_VERSIONS, SUPPORTED_VERSIONS
@@ -20,16 +21,6 @@ from .mcp_tool_schema import SchemaAnalyzerUnavailableError, valid_tool_schemas
 from .verification_case import VerificationCase, VerificationResult
 
 _DISCOVERY_SECONDS = 12.0
-
-
-def _is_notification(message: dict[str, object]) -> bool:
-    method = message.get("method")
-    return (
-        isinstance(method, str)
-        and bool(method.strip())
-        and not {"id", "result", "error"}.intersection(message)
-        and isinstance(message.get("params", {}), dict)
-    )
 
 
 def _discover(client: DiscoveryTransport, version: str) -> set[str]:
