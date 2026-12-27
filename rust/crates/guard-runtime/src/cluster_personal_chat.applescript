@@ -14,6 +14,21 @@ on promptEditor(composer)
     end tell
 end promptEditor
 
+-- Grok inserts a temporary notice before the composer. Leave the notice
+-- alone and require the same single Prompt in the final group in either layout.
+on grokComposer(panel)
+    tell application "System Events"
+        set total to count groups of panel
+        if total is 2 then
+            set notice to group 1 of panel
+            if (count buttons of notice) is not 1 or description of button 1 of notice is not "Dismiss, closes automatically" then error "Prompt unavailable"
+        else if total is not 1 then
+            error "Prompt unavailable"
+        end if
+        return group 1 of group 1 of last group of panel
+    end tell
+end grokComposer
+
 set raw to current application's NSFileHandle's fileHandleWithStandardInput()'s readDataToEndOfFile()
 set payload to (current application's NSString's alloc()'s initWithData:raw encoding:4) as text
 set targetApp to paragraph 1 of payload
@@ -65,31 +80,45 @@ tell application "System Events"
         if description of UI element 1 of group 1 of group 1 of group 2 of base is not "Grok Bot" then
             if modeName is not "pair" then return chatUnavailable
             -- Use only the dedicated Main Bot control, never a named conversation.
-            set currentComposer to group 1 of group 1 of group 1 of group 2 of group 2 of group 2 of base
+            set currentComposer to my grokComposer(group 2 of group 2 of group 2 of base)
             set currentPrompt to my promptEditor(currentComposer)
             set existingText to value of currentPrompt as text
             if existingText is not "" and existingText is not linefeed then return "draft"
             if not (exists (first button of group 2 of currentComposer whose description is "Start voice input")) then return "loading"
             set mainBot to button 1 of group 1 of group 1 of group 1 of group 1 of base
-            if description of mainBot is not "Grok Bot, Main Bot" then return "open"
+            if (description of mainBot as text) is not in {"Grok Bot, Main Bot", "Grok Bot, Main Bot, Unread activity"} then return "open"
             if (runningApp's isTerminated() as boolean) or unix id of proc is not originalPID or (count windows of proc) is not 1 then return "changed"
             if (value of currentPrompt as text) is not existingText then return "draft"
             perform action "AXPress" of mainBot
             return "selected"
         end if
-        if modeName is "selected" then set modeName to "pair"
         set main to group 2 of group 2 of base
-        set composer to group 1 of group 1 of group 1 of group 2 of main
+        set composer to my grokComposer(group 2 of main)
         set editor to my promptEditor(composer)
     else
         if bundle identifier of proc is not "com.meta.endo" then return "open"
         set base to group 1 of UI element 1 of scroll area 1 of group 1 of group 1 of group 1 of group 1 of group 1 of window 1 of proc
         set chatLink to UI element 2 of group 3 of base
         if name of chatLink is not "Chat" or value of attribute "AXARIACurrent" of chatLink is not "page" then return chatUnavailable
+        if (count text areas of base) is not 1 then return chatUnavailable
         set editor to text area 1 of base
-        set threadUI to group 6 of group 4 of base
-        if name of editor is not "Message" or name of threadUI is not "Chat thread" then return chatUnavailable
+        if name of editor is not "Message" then
+            -- A project chat can also mark Chat as the current page. Go home once before pairing.
+            if modeName is not "pair" or (name of editor as text) does not start with "Message in " then return chatUnavailable
+            if (value of editor as text) is not "" then return "draft"
+            repeat with controlButton in (every button of last group of base)
+                if (name of controlButton as text) starts with "Stop" or (description of controlButton as text) starts with "Stop" then return "loading"
+            end repeat
+            if (runningApp's isTerminated() as boolean) or unix id of proc is not originalPID or (count windows of proc) is not 1 then return "changed"
+            if (value of editor as text) is not "" or name of chatLink is not "Chat" then return "changed"
+            perform action "AXPress" of chatLink
+            return "selected"
+        end if
+        set threads to every group of group 4 of base whose name is "Chat thread"
+        if (count threads) is not 1 then return chatUnavailable
+        set threadUI to item 1 of threads
     end if
+    if modeName is "selected" then set modeName to "pair"
     set findingEditor to false
     if guardMarker is not "" then
         if grok then
@@ -170,7 +199,7 @@ tell application "System Events"
                 if description of UI element 1 of group 1 of group 1 of group 2 of base is not "Grok Bot" then return "changed"
                 set submit to first button of group 2 of composer whose description is "Send message"
             else
-                if value of attribute "AXARIACurrent" of chatLink is not "page" then return "changed"
+                if name of editor is not "Message" or value of attribute "AXARIACurrent" of chatLink is not "page" then return "changed"
                 set submit to first button of last group of base whose name is "Send"
             end if
             set readyToSend to enabled of submit

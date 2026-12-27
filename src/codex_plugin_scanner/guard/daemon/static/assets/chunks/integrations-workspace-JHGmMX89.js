@@ -132,6 +132,9 @@ function withRouteStatus(summary, read) {
       detail: "Guard does not stop browser steps in these AI tools. Browsers your AI tools use shows which ones."
     };
   }
+  if (read.status.state === "none") {
+    return summary.tone === "clear" ? { ...summary, title: read.status.headline, detail: "Guard checks browser steps once an AI tool with a browser is set up." } : summary;
+  }
   if (read.status.state === "on") {
     const answered = read.status.routes.some((row) => row.state === "protected" && row.lastAnsweredUnix !== null);
     return answered && summary.tone === "clear" ? { ...summary, title: read.status.headline } : summary;
