@@ -40,6 +40,8 @@ mod steps;
 mod tests;
 
 use refusal::{failed, record, unavailable, Refusal, NOT_APPLIED, REFUSED};
+pub(crate) use steps::save_folder;
+use steps::saves_past;
 
 pub(crate) const COMMAND: &str = "contained-box-windows";
 /// Under the Guard home, beside the Unix journal's own folder.
@@ -219,7 +221,7 @@ fn eligible(plan: &Value, guard_home: &Path) -> bool {
             }
             Some("run") => {
                 changed = true;
-                if copies_environment(&step["plan"]) {
+                if copies_environment(&step["plan"]) || saves_past(step, root, &withholding) {
                     return false;
                 }
             }

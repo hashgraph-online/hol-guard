@@ -9,7 +9,7 @@
 
 #![cfg_attr(unix, allow(dead_code))]
 
-use super::super::super::windows_workspace::{self, Action, Chain, Program};
+use super::super::super::windows_workspace::{self, Action, Chain, Program, Run};
 use super::super::super::{workspace_contained, PathContext};
 use super::budget;
 use crate::{contained_box_refusal, contained_entry, CanonicalCommandV1};
@@ -66,6 +66,12 @@ fn boxable(chain: &Chain, guard_home: &Path) -> bool {
     }
     let mut changed = false;
     let fits = chain.steps.iter().all(|step| match &step.action {
+        // The copy has no place for a file saved in a folder it leaves out.
+        Action::Run(Run {
+            redirect: Some(file),
+            scratch_log: false,
+            ..
+        }) if !copied(&chain.root, file) => false,
         Action::Run(run) => match &run.program {
             Program::Reader { stages } => !changed || !reads_past_the_copy(stages),
             // It is started from the environment the workspace holds.

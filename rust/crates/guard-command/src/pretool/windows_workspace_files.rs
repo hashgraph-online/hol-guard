@@ -298,22 +298,63 @@ pub(super) fn save_in_new_folder(operand: &str, current: &Path, root: &Path) -> 
     inside(operand, current, root).filter(|file| file.parent().is_some_and(absent))
 }
 
-/// Whether a run saves into a folder that is not there and that no earlier
-/// `mkdir` of the list makes. The shell would not start that program at all.
+/// Whether a run saves into a folder that is not there when it starts: one no
+/// earlier `mkdir` of the list makes, or one the list took away before. The
+/// shell would not start that program at all.
 pub(super) fn saves_without_folder(chain: &Chain) -> bool {
-    let mut made: Vec<&Path> = Vec::new();
-    chain.steps.iter().any(|step| match &step.action {
-        Action::Files(FileStep::Mkdir { paths, .. }) => {
-            made.extend(paths.iter().map(PathBuf::as_path));
-            false
+    let mut changes = Folders::default();
+    for step in &chain.steps {
+        match &step.action {
+            Action::Files(FileStep::Mkdir { paths, parents }) => {
+                for path in paths {
+                    changes.make(path, *parents);
+                }
+            }
+            Action::Files(FileStep::Move { from: paths, .. }) | Action::Remove { paths, .. } => {
+                changes
+                    .0
+                    .extend(paths.iter().map(|path| (folded(path), false)));
+            }
+            Action::Run(run) if !run.scratch_log => {
+                let folder = run.redirect.as_deref().and_then(Path::parent);
+                if folder.is_some_and(|folder| !changes.hold(folder)) {
+                    return true;
+                }
+            }
+            _ => {}
         }
-        Action::Run(run) if !run.scratch_log => run
-            .redirect
-            .as_deref()
-            .and_then(Path::parent)
-            .is_some_and(|folder| absent(folder) && !made.contains(&folder)),
-        _ => false,
-    })
+    }
+    false
+}
+
+/// The folders a list makes (`true`) and takes away (`false`), in order.
+#[derive(Default)]
+struct Folders(Vec<(String, bool)>);
+
+impl Folders {
+    fn make(&mut self, path: &Path, parents: bool) {
+        if parents {
+            self.0
+                .extend(path.ancestors().map(|folder| (folded(folder), true)));
+        } else if path.parent().is_some_and(|parent| self.hold(parent)) {
+            self.0.push((folded(path), true));
+        }
+    }
+
+    /// Whether `folder` is there after these changes.
+    fn hold(&self, folder: &Path) -> bool {
+        let name = folded(folder);
+        let last = self.0.iter().rev().find(|(path, made)| {
+            name.strip_prefix(path.as_str())
+                .is_some_and(|rest| rest.is_empty() || (!made && rest.starts_with('/')))
+        });
+        last.map_or_else(|| !absent(folder), |(_, made)| *made)
+    }
+}
+
+/// A path as Windows compares names.
+fn folded(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/").to_lowercase()
 }
 
 fn absent(folder: &Path) -> bool {
@@ -324,7 +365,6 @@ fn absent(folder: &Path) -> bool {
 /// Whether a run starts a script an earlier file step wrote. The hook judged
 /// the file that was there, so such a list keeps its review.
 pub(super) fn starts_what_it_wrote(chain: &Chain) -> bool {
-    let folded = |path: &Path| path.to_string_lossy().replace('\\', "/").to_lowercase();
     let mut written: Vec<String> = Vec::new();
     for step in &chain.steps {
         match &step.action {

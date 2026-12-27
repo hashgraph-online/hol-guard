@@ -8,13 +8,13 @@
 
 use super::redirect_projection::project_saved_list;
 use crate::contained_entry;
-use crate::pretool::windows_workspace::{Action, Chain, Program};
+use crate::pretool::windows_workspace::{Action, Chain, FileStep, Program};
 use crate::pretool::workspace_contained::host_triggers::is_host_trigger;
 use crate::pretool::workspace_contained::{entry, mark_contained, REASON};
 use crate::pretool::PathContext;
 use guard_contracts::PreToolResultV1;
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What a list is held for when nothing but its save is wrong with it.
 const HELD_FOR_ITS_FILE: [&str; 2] = [
@@ -91,9 +91,14 @@ fn same_evidence(raw: &PreToolResultV1, judged: &PreToolResultV1) -> bool {
 /// Whether one program's output is saved and the list only reads and prints
 /// from there on: a program started later could load the file, and what it
 /// holds was never judged. A file that tools outside the sandbox act on is
-/// not saved to.
+/// not saved to, and neither is one that is there already: the judgement
+/// without the save cannot tell what would be lost. A list that removes that
+/// file itself is judged for the removal. A note written by the shell reads as
+/// a print once its redirect is gone, and a moved file may stand where the
+/// save goes, so neither is in such a list.
 pub(super) fn saves_last(chain: &Chain) -> bool {
     let mut saved = false;
+    let mut removed: Vec<&Path> = Vec::new();
     chain.steps.len() > 1
         && chain.steps.iter().all(|step| match &step.action {
             Action::Run(run) => {
@@ -105,9 +110,17 @@ pub(super) fn saves_last(chain: &Chain) -> bool {
                     return true;
                 };
                 saved = true;
-                !is_host_trigger(&file.to_string_lossy().replace('\\', "/"))
+                let free = std::fs::symlink_metadata(file)
+                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                    || removed.iter().any(|path| file.starts_with(path));
+                free && !is_host_trigger(&file.to_string_lossy().replace('\\', "/"))
             }
-            Action::Files(_) | Action::Remove { .. } | Action::Host(_) => !saved,
+            Action::Remove { paths, .. } => {
+                removed.extend(paths.iter().map(PathBuf::as_path));
+                !saved
+            }
+            Action::Files(FileStep::Write { .. } | FileStep::Move { .. }) => false,
+            Action::Files(_) | Action::Host(_) => !saved,
             Action::Enter { .. }
             | Action::Print { .. }
             | Action::PrintStatus { .. }

@@ -27,6 +27,9 @@ impl Bench {
         put("gen.js", "console.log(1)\n");
         put("data.json", "{\"a\": 1}\n");
         put("notes.txt", "kept nowhere else\n");
+        std::fs::create_dir_all(work.join("there")).unwrap();
+        std::fs::create_dir_all(work.join("__pycache__")).unwrap();
+        put("there/kept.txt", "kept nowhere else\n");
         put(
             "key.py",
             "import pathlib\nprint((pathlib.Path.home() / '.ssh/id_rsa').read_text())\n",
@@ -77,7 +80,7 @@ fn asks(verdict: &(String, String)) -> bool {
 
 /// Each row is the list and the same list without its save, which the
 /// sandbox has to take first: the save alone never opens the route.
-const SAVED: [(&str, &str); 7] = [
+const SAVED: [(&str, &str); 10] = [
     (
         "python3 calc.py > run.log 2>&1; echo \"rc $?\"; tail -3 run.log",
         "python3 calc.py 2>&1; echo \"rc $?\"; tail -3 run.log",
@@ -105,6 +108,18 @@ const SAVED: [(&str, &str); 7] = [
     (
         "touch note.txt && python3 calc.py > run.log && grep -c 4 run.log",
         "touch note.txt && python3 calc.py && grep -c 4 run.log",
+    ),
+    (
+        "mkdir -p out/deep && python3 calc.py > out/run.log",
+        "mkdir -p out/deep && python3 calc.py",
+    ),
+    (
+        "mkdir out && mkdir out/deep && python3 calc.py > out/deep/run.log",
+        "mkdir out && mkdir out/deep && python3 calc.py",
+    ),
+    (
+        "mkdir -p Out && python3 calc.py > out/run.log",
+        "mkdir -p Out && python3 calc.py",
     ),
 ];
 
@@ -140,6 +155,12 @@ fn a_save_that_leaves_the_project_or_can_be_run_keeps_its_review() {
     let let_through: Vec<_> = [
         // It would write over the only copy of a file.
         "python3 calc.py > notes.txt; echo \"rc $?\"",
+        "python3 calc.py > NOTES.txt; echo \"rc $?\"",
+        "python3 calc.py > notes.txt 2>&1; echo \"rc $?\"; tail -3 notes.txt",
+        "python3 calc.py > there/kept.txt; echo \"rc $?\"",
+        "mv notes.txt run.log && python3 calc.py > run.log",
+        // The shell writes a file first, which a print does not show.
+        "echo 5 > input.txt; python3 calc.py > run.log",
         "python3 calc.py >> run.log; echo \"rc $?\"",
         "python3 calc.py > ../run.log; echo \"rc $?\"",
         "python3 calc.py > ~/run.log; echo \"rc $?\"",
@@ -160,6 +181,14 @@ fn a_save_that_leaves_the_project_or_can_be_run_keeps_its_review() {
         // The shell would not start this one: nothing makes the folder.
         "python3 calc.py > gone/run.log; echo \"rc $?\"",
         "mkdir -p other && python3 calc.py > gone/run.log",
+        "mkdir out/deep; python3 calc.py > out/deep/run.log",
+        "mkdir -p out && rm -rf out && python3 calc.py > out/run.log",
+        "mkdir -p out && rm -rf Out && python3 calc.py > out/run.log",
+        "rm -rf there && python3 calc.py > there/run.log",
+        // The private copy leaves these folders out.
+        "python3 calc.py > __pycache__/run.log; echo \"rc $?\"",
+        "mkdir -p __pycache__ && python3 calc.py > __pycache__/run.log",
+        "mkdir -p node_modules && python3 calc.py > node_modules/run.log",
     ]
     .into_iter()
     .map(|command| (command, bench.weigh("claude-code", true, command)))

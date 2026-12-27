@@ -430,3 +430,26 @@ fn scratch_log(file: &Path) -> Option<PathBuf> {
     let plain = file.is_absolute() && !name.to_string_lossy().starts_with('.');
     (plain && parent == temporary && folder("TMP")? == temporary).then(|| temporary.join(name))
 }
+
+/// The folder of a saved file that is checked against the root. Only a list
+/// the box runs whole may save into a folder it makes first: the planner found
+/// the step that makes it, so the nearest folder that is there is the one.
+pub(crate) fn save_folder(file: &Path, boxed: bool) -> Option<&Path> {
+    let absent = |folder: &Path| {
+        std::fs::symlink_metadata(folder)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    };
+    file.ancestors()
+        .skip(1)
+        .find(|folder| !boxed || !absent(folder))
+}
+
+/// Whether `step` saves its output where the copy has no place for it.
+pub(super) fn saves_past(step: &Value, root: &Path, withholding: &Withholding) -> bool {
+    step["scratch_log"] != true
+        && step["redirect"].as_str().is_some_and(|file| {
+            !Path::new(file)
+                .strip_prefix(root)
+                .is_ok_and(|file| !withholding.names(file))
+        })
+}
