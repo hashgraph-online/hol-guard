@@ -48,7 +48,7 @@ fn protected(root: &Path) -> bool {
     })
 }
 
-fn python_named(path: &Path) -> bool {
+pub(super) fn python_named(path: &Path) -> bool {
     path.file_name()
         .is_some_and(|name| regex_is_match(&PYTHON_EXECUTABLE_PATTERN, &name.to_string_lossy()))
 }
@@ -99,13 +99,13 @@ fn entries_are_venv_only(root: &Path) -> bool {
 }
 
 /// The canonical `home` of a single regular `pyvenv.cfg`.
-fn configured_home(root: &Path) -> Option<PathBuf> {
+pub(super) fn configured_home(root: &Path) -> Option<PathBuf> {
     let config = root.join("pyvenv.cfg");
     let metadata = fs::symlink_metadata(&config).ok()?;
     if !metadata.is_file() || metadata.len() > PYVENV_CFG_MAX_BYTES {
         return None;
     }
-    let text = fs::read_to_string(&config).ok()?;
+    let text = crate::pretool::regular_file::read_regular_to_string(&config).ok()?;
     let mut homes = text.lines().filter_map(|line| {
         let (key, value) = line.split_once('=')?;
         (key.trim() == "home").then(|| value.trim().to_owned())

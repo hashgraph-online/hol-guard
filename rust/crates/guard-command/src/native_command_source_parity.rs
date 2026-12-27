@@ -15,7 +15,7 @@ struct Request {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Case {
+pub(super) struct Case {
     id: String,
     payload: Value,
     controls: Vec<Value>,
@@ -23,7 +23,7 @@ struct Case {
     managed_controls: Vec<Value>,
 }
 
-fn evaluate(
+pub(super) fn evaluate(
     program: Arc<NativeCommandProgram>,
     case: &Case,
 ) -> Result<PreToolResultV1, &'static str> {
@@ -52,7 +52,7 @@ fn evaluate(
     ))
 }
 
-fn normalized(mut result: PreToolResultV1) -> PreToolResultV1 {
+pub(super) fn normalized(mut result: PreToolResultV1) -> PreToolResultV1 {
     // Only these three authority identities intentionally change in migration.
     // Compare every decision, reason, observation, segment, evidence, count, and
     // observation digest. This does NOT test authenticated approval continuity.
@@ -60,6 +60,9 @@ fn normalized(mut result: PreToolResultV1) -> PreToolResultV1 {
         extensions.binding.program_digest.clear();
         extensions.binding.catalog_digest.clear();
         extensions.binding.control_effective_digest.clear();
+        // Wall-clock time, not evidence: two runs of one program differ here
+        // whenever an evaluation crosses a millisecond boundary.
+        extensions.evaluation_elapsed_ms = None;
     }
     result
 }

@@ -1,4 +1,5 @@
 use super::is_reference;
+use crate::line_view::OwnedLine;
 use crate::scan_text;
 use guard_rules::MAX_SCAN_BYTES;
 
@@ -20,7 +21,8 @@ fn credential_assignment(text: &str) -> bool {
 }
 
 fn reference(value: &str) -> bool {
-    is_reference(&format!("token={value}"), "", "")
+    let matched = format!("token={value}");
+    is_reference(&matched, &OwnedLine::new("", &matched, "").view())
 }
 
 #[test]

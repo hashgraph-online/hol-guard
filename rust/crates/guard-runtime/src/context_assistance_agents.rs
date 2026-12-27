@@ -59,10 +59,28 @@ pub(crate) struct ProposalArguments {
 #[serde(deny_unknown_fields)]
 pub(crate) struct EmptyArguments {}
 
+#[cfg(feature = "agent_network_mls")]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ThreadRead {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) thread_id: Option<String>,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Input {
     Discover {},
+    #[cfg(feature = "agent_network_mls")]
+    ReadClusterThread {
+        credential: Credential,
+        arguments: ThreadRead,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    ReplyClusterThread {
+        credential: Credential,
+        arguments: ThreadReply,
+    },
     Begin {},
     Status {
         credential: Credential,
@@ -96,9 +114,19 @@ pub(crate) enum Input {
     Close {
         credential: Credential,
     },
+    Watch {
+        credential: Credential,
+    },
 }
 impl Input {
     pub(crate) fn uses_context(&self) -> bool {
+        #[cfg(feature = "agent_network_mls")]
+        if matches!(
+            self,
+            Self::ReadClusterThread { .. } | Self::ReplyClusterThread { .. }
+        ) {
+            return true;
+        }
         matches!(
             self,
             Self::Compile { .. }
@@ -110,8 +138,17 @@ impl Input {
     }
 }
 
+#[cfg(feature = "agent_network_mls")]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ThreadReply {
+    pub(crate) thread_id: String,
+    pub(crate) text: String,
+}
+
 struct Session {
     secret_hash: [u8; 32],
+    single_turn: bool,
     scope_id: Option<String>,
     expires: Instant,
     snapshots: BTreeSet<String>,
@@ -122,11 +159,38 @@ pub(crate) struct Sessions {
 }
 
 impl Sessions {
+    #[cfg(feature = "agent_network_mls")]
+    pub(crate) fn paired(&self, id: &str, scope: &str) -> bool {
+        self.sessions
+            .get(id)
+            .is_some_and(|s| s.expires > Instant::now() && s.scope_id.as_deref() == Some(scope))
+    }
     pub(crate) fn sweep(&mut self, now: Instant) -> BTreeSet<String> {
         self.sessions.retain(|_, s| s.expires > now);
         self.sessions.keys().cloned().collect()
     }
     pub(crate) fn begin(&mut self, now: Instant) -> Result<Value, RuntimeError> {
+        self.create(now, false)
+    }
+    #[cfg(all(unix, feature = "agent_network_mls"))]
+    pub(crate) fn begin_turn(&mut self, now: Instant) -> Result<Value, RuntimeError> {
+        self.create(now, true)
+    }
+    #[cfg(feature = "agent_network_mls")]
+    pub(crate) fn single_turn(&self, id: &str) -> bool {
+        self.sessions.get(id).is_some_and(|s| s.single_turn)
+    }
+    #[cfg(all(unix, feature = "agent_network_mls"))]
+    pub(crate) fn start_turn(&mut self, id: &str) {
+        let now = Instant::now();
+        if let Some(session) = self.sessions.get_mut(id) {
+            // Only the resident can start a live reserved turn, once at dispatch.
+            if session.single_turn && session.expires > now {
+                session.expires = now + PENDING_TTL;
+            }
+        }
+    }
+    fn create(&mut self, now: Instant, single_turn: bool) -> Result<Value, RuntimeError> {
         self.sessions.retain(|_, session| session.expires > now);
         if self.sessions.len() >= CAPACITY {
             return Err(RuntimeError::ResourceLimit);
@@ -141,6 +205,7 @@ impl Sessions {
         self.sessions.insert(
             id.clone(),
             Session {
+                single_turn,
                 secret_hash: Sha256::digest(credential.as_bytes()).into(),
                 scope_id: None,
                 expires: now + PENDING_TTL,
@@ -207,6 +272,16 @@ impl Sessions {
         session.expires = now + if shared { PENDING_TTL } else { ACTIVE_TTL };
         Ok(())
     }
+    pub(crate) fn reset_views<'a>(&'a mut self, scope: &'a str) -> impl Iterator<Item = &'a str> {
+        let now = Instant::now();
+        self.sessions.iter_mut().filter_map(move |(id, session)| {
+            if session.expires <= now || session.scope_id.as_deref() != Some(scope) {
+                return None;
+            }
+            session.snapshots.clear();
+            Some(id.as_str())
+        })
+    }
     pub(crate) fn expires(&self, id: &str) -> Result<Instant, RuntimeError> {
         self.sessions
             .get(id)
@@ -255,9 +330,39 @@ impl Sessions {
         }
     }
     pub(crate) fn metadata(&self, now: Instant) -> Value {
-        json!(self.sessions.iter().filter(|(_, session)| session.expires > now).map(|(id, session)|
+        // A temporary worker cannot pick up another request, even while it is closing.
+        json!(self.sessions.iter().filter(|(_, session)| !session.single_turn && session.expires > now).map(|(id, session)|
             json!({"session_id":id,"scope_id":session.scope_id,"phase":if session.scope_id.is_some() {"authorized"} else {"pending"},
                 "expires_in_seconds":session.expires.saturating_duration_since(now).as_secs()})).collect::<Vec<_>>())
+    }
+}
+
+#[cfg(feature = "agent_network_mls")]
+pub(crate) fn valid_thread_text(text: &str) -> bool {
+    !text.trim().is_empty() && text.len() <= 4096 && !text.contains('\0')
+}
+
+#[cfg(feature = "agent_network_mls")]
+impl Input {
+    pub(crate) fn check_turn(&self, thread: &str, due: bool) -> Result<(), RuntimeError> {
+        match self {
+            Self::ReadClusterThread { arguments, .. } => {
+                if arguments
+                    .thread_id
+                    .as_deref()
+                    .is_some_and(|id| id != thread || !due)
+                {
+                    return Err(RuntimeError::ScopeDenied);
+                }
+            }
+            Self::ReplyClusterThread { arguments, .. } => {
+                if arguments.thread_id != thread || !valid_thread_text(&arguments.text) {
+                    return Err(RuntimeError::RequestInvalid);
+                }
+            }
+            _ => return Err(RuntimeError::RequestInvalid),
+        }
+        Ok(())
     }
 }
 

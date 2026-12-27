@@ -1,5 +1,5 @@
-//! `runner_authority` kind `harness_settings_file`: the Devin `config.json`
-//! and Muse `settings.json` rewrite of `DevinHarnessAdapter` and
+//! `runner_authority` kind `harness_settings_file`: the Devin `config.json`,
+//! Muse `settings.json` and Gemini `settings.json` rewrite of `DevinHarnessAdapter` and
 //! `MuseHarnessAdapter` install and uninstall, over the hook plan of
 //! `harness_hook_settings`.
 //!
@@ -16,8 +16,8 @@
 //!   not be read) answers `{"text", "notes"}`, `text` being `null` when the
 //!   file stays as it is.
 //!
-//! Devin's file is JSONC: Guard refuses to rewrite one carrying comments or
-//! trailing commas. Muse's is strict JSON and must carry `schema_version`.
+//! Devin's and Gemini's files are JSONC: Guard refuses to rewrite one carrying
+//! comments or trailing commas. Muse's is strict JSON and must carry `schema_version`.
 
 use std::cell::Cell;
 
@@ -38,6 +38,8 @@ const DEVIN_PRESERVED: &str =
     "User permissions, read_config_from, MCP servers, and any pre-existing hooks were preserved";
 const MUSE_PRESERVED: &str =
     "User model, skills, MCP servers, and any pre-existing hooks were preserved";
+const GEMINI_PRESERVED: &str =
+    "User model, extensions, MCP servers, and any pre-existing hooks were preserved";
 
 /// How the captured settings read.
 enum Read {
@@ -119,6 +121,7 @@ fn install(harness: Harness, map: &Map<String, Value>) -> KindResult {
     }
     let state_key = match harness {
         Harness::Devin => "managed_config_path",
+        Harness::Gemini => "managed_settings_path",
         Harness::Muse => {
             // Muse refuses a settings file without schema_version; a file
             // Guard creates (or repairs) must carry it.
@@ -152,19 +155,13 @@ fn uninstall(harness: Harness, map: &Map<String, Value>) -> KindResult {
     let unreadable = match harness {
         Harness::Devin => "Devin config could not be parsed; Guard left the file untouched.",
         Harness::Muse => "Muse settings could not be parsed; Guard left the file untouched.",
+        Harness::Gemini => "Gemini settings could not be parsed; Guard left the file untouched.",
     };
     let (text, notes) = match read {
         // A JSONC or unparseable file is never rewritten: pruning would
         // silently strip the user's comments or data.
         Read::Unreadable | Read::Unparsed => (None, vec![unreadable]),
-        Read::Commented => (
-            None,
-            vec![
-                "Devin config is JSONC (comments or trailing commas); Guard left its managed hook \
-                 entries in place rather than rewriting the file. Remove the entries under the \
-                 hooks key manually.",
-            ],
-        ),
+        Read::Commented => (None, vec![commented(harness)]),
         Read::NotObject => (None, removed_notes(harness)),
         Read::Payload(mut payload, lone) => match lookup(&payload, "hooks") {
             Some(PyVal::Dict(hooks)) => {
@@ -205,7 +202,7 @@ fn read(harness: Harness, bytes: Vec<u8>) -> Result<Read, &'static str> {
         return Ok(Read::Unreadable);
     };
     match harness {
-        Harness::Devin => {
+        Harness::Devin | Harness::Gemini => {
             let mapped = Cell::new(false);
             let parsed = devin_jsonc::parse_with(&text, |text| {
                 parse_mapping_lone_surrogates(text).map(|parse| {
@@ -261,6 +258,29 @@ fn install_refusal(harness: Harness, read: &Read) -> &'static str {
             "Muse settings at ~/.config/muse/settings.json could not be parsed as a JSON object; \
              Guard will not rewrite it. Fix the file, then rerun hol-guard install muse."
         }
+        (Harness::Gemini, Read::Commented) => {
+            "Gemini settings at ~/.gemini/settings.json contain comments or trailing commas; \
+             Guard will not rewrite them. Remove the comments, then rerun hol-guard install gemini."
+        }
+        (Harness::Gemini, _) => {
+            "Gemini settings at ~/.gemini/settings.json could not be parsed as a JSON object; \
+             Guard will not rewrite them. Fix the file, then rerun hol-guard install gemini."
+        }
+    }
+}
+
+fn commented(harness: Harness) -> &'static str {
+    match harness {
+        Harness::Gemini => {
+            "Gemini settings are JSONC (comments or trailing commas); Guard left its managed hook \
+             entries in place rather than rewriting the file. Remove the entries under the hooks \
+             key manually."
+        }
+        _ => {
+            "Devin config is JSONC (comments or trailing commas); Guard left its managed hook \
+             entries in place rather than rewriting the file. Remove the entries under the hooks \
+             key manually."
+        }
     }
 }
 
@@ -268,6 +288,9 @@ fn hooks_not_object(harness: Harness) -> &'static str {
     match harness {
         Harness::Devin => "Devin config has a non-object hooks value; Guard will not rewrite it.",
         Harness::Muse => "Muse settings have a non-object hooks value; Guard will not rewrite it.",
+        Harness::Gemini => {
+            "Gemini settings have a non-object hooks value; Guard will not rewrite them."
+        }
     }
 }
 
@@ -282,6 +305,10 @@ fn install_notes(harness: Harness) -> Vec<&'static str> {
             MUSE_PRESERVED,
             "Approving a blocked Muse tool call resumes that exact call inside the pending hook",
         ],
+        Harness::Gemini => vec![
+            "Guard's prompt hook added to ~/.gemini/settings.json under the hooks section",
+            GEMINI_PRESERVED,
+        ],
     }
 }
 
@@ -293,6 +320,10 @@ fn unwritable(harness: Harness) -> &'static str {
         }
         Harness::Muse => {
             "Muse settings hold a lone surrogate escape Guard cannot write back; Guard left its \
+             managed hook entries in place. Remove the entries under the hooks key manually."
+        }
+        Harness::Gemini => {
+            "Gemini settings hold a lone surrogate escape Guard cannot write back; Guard left its \
              managed hook entries in place. Remove the entries under the hooks key manually."
         }
     }
@@ -307,6 +338,10 @@ fn removed_notes(harness: Harness) -> Vec<&'static str> {
         Harness::Muse => vec![
             "Guard-managed hook entries removed from ~/.config/muse/settings.json",
             MUSE_PRESERVED,
+        ],
+        Harness::Gemini => vec![
+            "Guard-managed hook entries removed from ~/.gemini/settings.json",
+            GEMINI_PRESERVED,
         ],
     }
 }

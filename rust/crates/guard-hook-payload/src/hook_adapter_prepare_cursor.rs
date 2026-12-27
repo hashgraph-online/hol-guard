@@ -68,7 +68,73 @@ fn cursor_mcp_payload(normalized: &OMap, event: &str) -> Result<OMap, AdapterErr
         }
         None => payload.set_default("tool_name", OValue::str("MCP")),
     }
+    if event == "afterMCPExecution" {
+        cursor_mcp_output(&mut payload);
+    }
     Ok(payload)
+}
+
+/// Cursor reports an MCP call's result as `result_json`, a JSON text, and no key the post-tool
+/// review reads output from. Without it every Cursor MCP result read as no output and was held, so
+/// the result is offered as `tool_response`: the parsed value, or the text when it does not parse.
+/// A parsed value is offered only when the post-tool review reads all of it (text, or text parts
+/// under `content` and nothing else). Any other shape, such as one with `structuredContent`, is
+/// left unoffered and stays held, as before.
+///
+/// Cursor reports every MCP result with the protocol's boolean `isError` status beside `content`.
+/// The status carries no output of its own, so it is set aside and the text parts are offered
+/// alone; a non-boolean `isError` is not a status and keeps the result unoffered.
+fn cursor_mcp_output(payload: &mut OMap) {
+    let Some(text) = payload.get("result_json").and_then(OValue::non_blank_str) else {
+        return;
+    };
+    let output = match parse_python_json(text).map(without_error_status) {
+        Ok(value) if read_in_full(&value) => value,
+        Ok(_) => return,
+        Err(_) => OValue::str(text),
+    };
+    payload.set_default("tool_response", output);
+}
+
+/// `value` without a boolean `isError` status beside its `content`.
+fn without_error_status(value: OValue) -> OValue {
+    let OValue::Map(map) = &value else {
+        return value;
+    };
+    let status = matches!(map.get("isError"), Some(OValue::Bool(_)));
+    if !status || map.len() != 2 || !map.contains_key("content") {
+        return value;
+    }
+    let mut kept = OMap::new();
+    for (key, part) in map.iter().filter(|(key, _)| *key != "isError") {
+        kept.insert(key, part.clone());
+    }
+    OValue::Map(kept)
+}
+
+/// Whether the post-tool review reads every part of an MCP result `value`.
+fn read_in_full(value: &OValue) -> bool {
+    const MAX_TEXT_PARTS: usize = 24;
+    fn text_parts(value: &OValue) -> bool {
+        value.as_list().is_some_and(|items| {
+            items.len() <= MAX_TEXT_PARTS
+                && items.iter().all(|item| {
+                    item.as_map().is_some_and(|part| {
+                        part.len() == 2
+                            && part.get("type").and_then(OValue::as_str) == Some("text")
+                            && part.get("text").and_then(OValue::as_str).is_some()
+                    })
+                })
+        })
+    }
+    match value {
+        OValue::Null | OValue::Str(_) => true,
+        OValue::List(_) => text_parts(value),
+        OValue::Map(map) => {
+            map.is_empty() || (map.len() == 1 && map.get("content").is_some_and(text_parts))
+        }
+        _ => false,
+    }
 }
 
 fn infer_cursor_event(payload: &OMap) -> OMap {
@@ -172,3 +238,7 @@ pub(crate) fn prepare_cursor(payload: &OMap) -> Result<OMap, AdapterError> {
         _ => Ok(normalized),
     }
 }
+
+#[cfg(test)]
+#[path = "hook_adapter_prepare_cursor_tests.rs"]
+mod tests;

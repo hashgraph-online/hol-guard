@@ -7,6 +7,32 @@ import json
 from collections.abc import Mapping
 
 
+def native_receipt_is_valid(receipt: Mapping[str, object], *, edge: Mapping[str, object] | None = None) -> bool:
+    """Ask the resident to validate a test receipt, optionally against its edge."""
+    from codex_plugin_scanner.guard.native_context import context_digest_guard_home, native_context_digest
+
+    guard_home = context_digest_guard_home()
+    assert guard_home is not None, "receipt validation requires the test resident"
+    binding = (
+        None
+        if edge is None
+        else {
+            field: edge[field]
+            for field in ("harness", "event_name", "payload_kind", "request_id", "result")
+            if edge.get(field) is not None
+        }
+    )
+    reply = native_context_digest(
+        "native_decision_receipt_validation",
+        {"receipt": dict(receipt), "edge": binding},
+        guard_home=guard_home,
+    )
+    assert reply is not None, "the resident did not answer receipt validation"
+    valid = reply["native_decision_receipt_valid"]
+    assert isinstance(valid, bool)
+    return valid
+
+
 def _identity_payload(receipt: Mapping[str, object]) -> dict[str, object]:
     identity = {
         "schema": "guard-native-hook-decision-identity.v1",

@@ -341,7 +341,10 @@ fn a_stage_that_names_a_file_or_runs_a_program_is_not_rejoined() {
 #[test]
 fn a_quoted_operator_passes_the_source_read_and_fails_the_word_read() {
     assert!(plain_source("tr '|' x"));
-    assert!(!rejoined_words("tr", &words(&["|", "x"])));
+    // The sink single-quotes a `|` back whole on POSIX, so only Windows,
+    // whose quoting is not shown to keep it, refuses it.
+    assert_eq!(rejoined_words("tr", &words(&["|", "x"])), !cfg!(windows));
+    assert_eq!(rejoined_words("grep", &words(&["a\\|b"])), !cfg!(windows));
     assert!(rejoined_words("tr", &words(&["a-z", "A-Z"])));
     assert!(!rejoined_words("grep", &words(&["a;b"])));
     assert!(!rejoined_words("sort", &words(&["-t", "&"])));

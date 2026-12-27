@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! A store read that another install's resident predates, answered here.
+//! Read-only requests that another install's resident predates, answered here.
 //!
 //! Two Guard installs can share one home, for example a CLI updated ahead of
 //! the Desktop app's bundled runtime. The older install keeps the resident
@@ -20,7 +20,10 @@
 
 use std::time::Instant;
 
-use guard_contracts::GuardStoreRequestV1;
+use guard_contracts::{
+    GuardStoreRequestV1, GuardStoreResultV1, RunnerAuthorityRequestV1, GUARD_STORE_REQUEST_SCHEMA,
+    RUNNER_AUTHORITY_RESULT_SCHEMA,
+};
 use serde_json::Value;
 
 use crate::guard_store_op_kind::answerable_in_isolation;
@@ -31,9 +34,22 @@ const INVALID_CODE: &str = "native_guard_store_invalid";
 const METHOD_UNKNOWN: &str = "native_guard_store_method_unknown";
 
 /// `response` from a resident of another runtime, or this runtime's answer
-/// when that resident did not know the read it was sent.
+/// when that resident did not know a compatible read or refused the new
+/// workspace fix verification write before doing any work.
 pub(super) fn reply(payload: &[u8], response: Vec<u8>, deadline: Instant) -> Vec<u8> {
-    match answer_unknown_read(payload, &response, deadline) {
+    let Ok(decoded) = crate::strict_json_value(&response) else {
+        return response;
+    };
+    if let Some(answer) = answer_unknown_continuation_projection(payload, &decoded, deadline) {
+        return answer;
+    }
+    if let Some(answer) = answer_legacy_review_event(payload, &decoded, deadline) {
+        return answer;
+    }
+    if let Some(answer) = defer_unknown_fix_verification(payload, &decoded, deadline) {
+        return answer;
+    }
+    match answer_unknown_read(payload, &decoded, deadline) {
         Some(answer) => {
             crate::resident_diagnostics::note("client_state_foreign_store_read_local", 1);
             answer
@@ -42,7 +58,61 @@ pub(super) fn reply(payload: &[u8], response: Vec<u8>, deadline: Instant) -> Vec
     }
 }
 
-fn answer_unknown_read(payload: &[u8], response: &[u8], deadline: Instant) -> Option<Vec<u8>> {
+/// An older foreign resident cannot answer the new verification methods.
+/// Its exact bound unknown-method refusal permits a non-mutating compatibility
+/// reply, never local execution of the write or an unbound preflight.
+/// Uncertain or malformed responses remain errors.
+fn defer_unknown_fix_verification(
+    payload: &[u8],
+    response: &Value,
+    deadline: Instant,
+) -> Option<Vec<u8>> {
+    if Instant::now() >= deadline || !reports_unknown_method(response) {
+        return None;
+    }
+    let envelope = crate::strict_json_value(payload).ok()?;
+    if envelope["operation"] != STORE_OPERATION {
+        return None;
+    }
+    let request: GuardStoreRequestV1 =
+        serde_json::from_value(envelope.get("request")?.clone()).ok()?;
+    let pending = request.method == "workspace_fix_verification_pending";
+    if request.schema != GUARD_STORE_REQUEST_SCHEMA
+        || (!pending && request.method != "verify_workspace_fix_proposals")
+        || request.args.len() != (if pending { 2 } else { 3 })
+        || !request
+            .args
+            .get("codebase_key")
+            .is_some_and(Value::is_string)
+        || !request
+            .args
+            .get("worktree_key")
+            .is_some_and(Value::is_string)
+        || (!pending && !request.args.get("now_ms").is_some_and(Value::is_i64))
+    {
+        return None;
+    }
+    let mut refusal: GuardStoreResultV1 = serde_json::from_value(response.clone()).ok()?;
+    if refusal.schema != STORE_RESULT_SCHEMA
+        || refusal.request_id != request.request_id
+        || refusal.request_sha256 != crate::guard_store_op::request_digest(&request).ok()?
+        || refusal.status != "error"
+        || refusal.code != INVALID_CODE
+        || refusal.payload != Some(serde_json::json!({"message": METHOD_UNKNOWN}))
+        || refusal.outbox_generation.is_some()
+        || Instant::now() >= deadline
+    {
+        return None;
+    }
+    refusal.status = "ok".to_owned();
+    refusal.code = "ok".to_owned();
+    // The same finite compatibility marker on both methods distinguishes
+    // an authenticated foreign refusal from a real current native false.
+    refusal.payload = Some(Value::from("workspace_fix_verification_unsupported"));
+    serde_json::to_vec(&refusal).ok()
+}
+
+fn answer_unknown_read(payload: &[u8], response: &Value, deadline: Instant) -> Option<Vec<u8>> {
     if !reports_unknown_method(response) {
         return None;
     }
@@ -52,12 +122,25 @@ fn answer_unknown_read(payload: &[u8], response: &[u8], deadline: Instant) -> Op
     }
     let request: GuardStoreRequestV1 =
         serde_json::from_value(envelope.get("request")?.clone()).ok()?;
-    if !answerable_in_isolation(&request.method) {
+    if request.method == "workspace_fix_verification_pending"
+        || !answerable_in_isolation(&request.method)
+    {
+        // The new preflight accepts only its exact bound compatibility
+        // refusal above; generic isolated read handling must not mask a
+        // stale, malformed or unbound response.
         return None;
     }
     // The caller's digest covers the request as sent; the local busy wait
     // only gets the time that discovery and the resident exchange left.
     let request_sha256 = crate::guard_store_op::request_digest(&request).ok()?;
+    // The new local CLI projection requires an exact refusal of its request.
+    // Do not grant a second execution on stale or malformed foreign replies.
+    // Older snapshot methods retain their established compatibility contract.
+    if request.method == crate::guard_store_sync_state::fleet_posture_state::CLI_STATUS_METHOD
+        && !bound_cloud_cli_refusal(response, &request, &request_sha256)
+    {
+        return None;
+    }
     let left_ms = u64::try_from(
         deadline
             .saturating_duration_since(Instant::now())
@@ -79,19 +162,106 @@ fn answer_unknown_read(payload: &[u8], response: &[u8], deadline: Instant) -> Op
     serde_json::to_vec(&answer).ok()
 }
 
-fn reports_unknown_method(response: &[u8]) -> bool {
-    crate::strict_json_value(response).is_ok_and(|response| {
-        response.get("schema").and_then(Value::as_str) == Some(STORE_RESULT_SCHEMA)
-            && response.get("status").and_then(Value::as_str) == Some("error")
-            && response.get("code").and_then(Value::as_str) == Some(INVALID_CODE)
-            && response
-                .get("payload")
-                .and_then(|payload| payload.get("message"))
-                .and_then(Value::as_str)
-                == Some(METHOD_UNKNOWN)
-    })
+fn bound_cloud_cli_refusal(
+    response: &Value,
+    request: &GuardStoreRequestV1,
+    request_sha256: &str,
+) -> bool {
+    let Ok(refusal) = serde_json::from_value::<GuardStoreResultV1>(response.clone()) else {
+        return false;
+    };
+    refusal.schema == STORE_RESULT_SCHEMA
+        && refusal.request_id == request.request_id
+        && refusal.request_sha256 == request_sha256
+        && refusal.status == "error"
+        && refusal.code == INVALID_CODE
+        && refusal.payload == Some(serde_json::json!({"message": METHOD_UNKNOWN}))
+        && refusal.outbox_generation.is_none()
+}
+
+fn reports_unknown_method(response: &Value) -> bool {
+    response["schema"] == STORE_RESULT_SCHEMA
+        && response["status"] == "error"
+        && response["code"] == INVALID_CODE
+        && response["payload"]["message"] == METHOD_UNKNOWN
+}
+
+fn answer_unknown_continuation_projection(
+    payload: &[u8],
+    response: &Value,
+    deadline: Instant,
+) -> Option<Vec<u8>> {
+    use crate::runner_authority_op::{evaluate_runner_authority, request_digest, ERR_KIND};
+
+    if response["schema"] != RUNNER_AUTHORITY_RESULT_SCHEMA
+        || response["status"] != "error"
+        || response["code"] != ERR_KIND
+        || Instant::now() >= deadline
+    {
+        return None;
+    }
+    let envelope = crate::strict_json_value(payload).ok()?;
+    if envelope["operation"] != "runner_authority" {
+        return None;
+    }
+    let request: RunnerAuthorityRequestV1 =
+        serde_json::from_value(envelope.get("request")?.clone()).ok()?;
+    // This projection has no store or delivery effects. A foreign resident
+    // that predates it can still own the home and all of its write operations.
+    if !matches!(
+        request.kind.as_str(),
+        "continuation_replay_plan"
+            | "continuation_replay_source_plan"
+            | "continuation_request_offer"
+            | "continuation_resolution_copy"
+            | "continuation_offer_target"
+            | "continuation_store_coordinate"
+    ) || response["request_id"] != request.request_id
+        || response["request_sha256"] != request_digest(&request).ok()?
+    {
+        return None;
+    }
+    evaluate_runner_authority(&request).ok()
+}
+
+// Re-decode the authenticated row when an older resident returned the event
+// before it supplied all continuation and terminal evidence fields.
+fn answer_legacy_review_event(
+    payload: &[u8],
+    response: &Value,
+    deadline: Instant,
+) -> Option<Vec<u8>> {
+    use crate::runner_authority_op::{evaluate_runner_authority, request_digest};
+
+    let event = response["payload"]["event"].as_object()?;
+    if response["schema"] != RUNNER_AUTHORITY_RESULT_SCHEMA
+        || response["status"] != "ok"
+        || response["code"] != "ok"
+        || (event.contains_key("continuation_snapshot") && event.contains_key("terminal_fields"))
+        || Instant::now() >= deadline
+    {
+        return None;
+    }
+    let envelope = crate::strict_json_value(payload).ok()?;
+    if envelope["operation"] != "runner_authority" {
+        return None;
+    }
+    let request: RunnerAuthorityRequestV1 =
+        serde_json::from_value(envelope.get("request")?.clone()).ok()?;
+    if request.kind != "review_event_decode"
+        || response["request_id"] != request.request_id
+        || response["request_sha256"] != request_digest(&request).ok()?
+        || Instant::now() >= deadline
+    {
+        return None;
+    }
+    evaluate_runner_authority(&request).ok()
 }
 
 #[cfg(test)]
 #[path = "managed_resident_store_fallback_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "managed_resident_store_fallback_fix_verify_tests.rs"]
+mod fix_verify_tests;

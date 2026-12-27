@@ -7,6 +7,7 @@ success.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -185,6 +186,28 @@ def test_package_intent_parse_requiring_an_answer_raises_without_one(
         _status(),
         b'{"schema":"guard-package-authority-result.v1","status":"ok","payload":null}',
     )
+    with pytest.raises(unavailable, match="native_package_intent_unbound"):
+        parse("echo hi", guard_home=home, require_answer=True)
+
+    def bound_no_intent(**kwargs: object) -> bytes:
+        payload = kwargs["payload"]
+        assert isinstance(payload, bytes)
+        envelope = json.loads(payload)
+        request = envelope["request"]
+        digest = native_package_authority._canonical_request_sha256(
+            {key: value for key, value in request.items() if value is not None}
+        )
+        return json.dumps(
+            {
+                "schema": "guard-package-authority-result.v1",
+                "status": "ok",
+                "payload": None,
+                "request_id": request["request_id"],
+                "request_sha256": "sha256:" + digest,
+            }
+        ).encode()
+
+    monkeypatch.setattr(native_package_authority, "native_resident_client_request", bound_no_intent)
     assert parse("echo hi", guard_home=home, require_answer=True) is None
 
 

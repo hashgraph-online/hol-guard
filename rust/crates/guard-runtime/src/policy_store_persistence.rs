@@ -308,7 +308,7 @@ pub(crate) fn read_private_file(
             let mut options = OpenOptions::new();
             options
                 .read(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
             options
         };
         #[cfg(not(unix))]

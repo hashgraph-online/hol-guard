@@ -9,7 +9,7 @@ import pytest
 
 from tests.pi_continuation_support import _decode_json_object, _node_executable, _run_child
 from tests.pi_extension_support import managed_extension_source, previous_managed_extension_source
-from tests.pi_extension_template import TOOL_APPROVAL_RESUME_SOURCE
+from tests.pi_extension_template import DUMMY_VALUES, TOOL_APPROVAL_RESUME_SOURCE, render
 
 
 def _source(tmp_path: Path, harness: str, *, previous: bool = False) -> str:
@@ -36,6 +36,44 @@ def test_only_the_active_omp_extension_resumes_after_a_safe_alternative_approval
         _source(tmp_path, "pi", previous=True),
     ):
         assert "scheduleToolApprovalResume" not in source
+
+
+def test_expired_request_stops_before_any_later_decision(tmp_path: Path) -> None:
+    node = _node_executable()
+    if node is None:
+        pytest.skip("Node is required to execute the generated helper")
+    source = render("active", "omp", DUMMY_VALUES)
+    start = source.index("async function pollApprovalResolution(")
+    poll = source[start : source.index("\n}", start) + 2]
+    script = (
+        poll
+        + """
+const GUARD_APPROVAL_RESUME_MAX_WAIT_MS = 1000;
+const GUARD_APPROVAL_RESUME_FETCH_TIMEOUT_MS = 50;
+const GUARD_APPROVAL_RESUME_POLL_INTERVAL_MS = 1;
+const continuationIsActive = () => true;
+const loadGuardDaemonConnection = () => ({});
+const waitForApprovalPollInterval = async () => {};
+let replies = [];
+const fetch = async () => replies.shift() ?? {status: 404};
+const reply = (status, resolution_action) => ({ok: true, json: async () => ({status, resolution_action})});
+const results = {};
+for (const status of ['expired', 'pending', 'resolved', 'missing']) {
+  replies = [status === 'missing' ? {status: 404} : reply(status, 'block'), reply('resolved', 'allow')];
+  results[status] = [await pollApprovalResolution('fixture', '/v1/requests/fixture'), replies.length];
+}
+console.log(JSON.stringify(results));
+"""
+    )
+    harness = tmp_path / "watch.mts"
+    harness.write_text(script, encoding="utf-8")
+    completed = _run_child([node, "--experimental-strip-types", str(harness)], timeout=10)
+    assert _decode_json_object(completed.stdout) == {
+        "expired": ["expired", 1],
+        "pending": ["allow", 0],
+        "resolved": ["block", 1],
+        "missing": ["timeout", 1],
+    }
 
 
 def test_an_approval_starts_one_turn_that_asks_for_the_identical_call(tmp_path: Path) -> None:
@@ -176,6 +214,16 @@ async function run() {
   await settle();
   results.rewatched = sent.splice(0).length;
   notices.splice(0);
+  polls = 0; pollQueue = ['expired', 'allow'];
+  for (let i = 0; i < 2; i++) {
+    scheduleToolApprovalResume(blocked('a'.repeat(32)), ctx(), snapshot({ memory: 'withheld' }));
+    await settle();
+  }
+  results.expired = { polls, sent: sent.splice(0), notices: notices.splice(0) };
+  pollQueue = ['expired'];
+  scheduleToolApprovalResume(blocked('untrusted text'), ctx(), snapshot({ memory: 'withheld' }));
+  await settle();
+  results.untrusted = sent.splice(0);
   for (const state of [null, 'daemon-b']) {
     pollQueue = ['allow'];
     scheduleToolApprovalResume(blocked(`daemon-${state}`), ctx(), snapshot({ memory: String(state) }));
@@ -247,6 +295,16 @@ run();
     assert stopped["sent"] == 0
     assert [kind for kind, _ in stopped["notices"]] == ["warning", "warning"]
     assert all("will not rerun it on its own" in message for _, message in stopped["notices"])
+    expired = results["expired"]
+    assert isinstance(expired, dict)
+    assert expired["polls"] == 1
+    ((notice, delivery),) = expired["sent"]
+    assert delivery == {"triggerTurn": False, "deliverAs": "nextTurn"}
+    assert notice["customType"] == "hol_guard_approval_expired"
+    assert "withheld" not in json.dumps(notice)
+    assert "a" * 32 in notice["content"] and "expired" in notice["content"]
+    assert expired["notices"] == []
+    assert "untrusted text" not in json.dumps(results["untrusted"])
     assert stopped["moved_on"] == [], "a watcher the user moved on from ends silently"
     assert results["rewatched"] == 1, "a request whose watcher stopped is watched again"
     daemon_changed = results["daemon_changed"]

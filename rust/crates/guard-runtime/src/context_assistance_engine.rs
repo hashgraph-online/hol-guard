@@ -35,10 +35,12 @@ mod cache;
 mod policy;
 #[path = "context_assistance_engine_prompt.rs"]
 mod prompt;
+#[path = "context_assistance_engine_scoped.rs"]
+mod scoped;
 use policy::{allowed, current_sources, effective, policy_current, policy_document, revision};
 pub(crate) use prompt::{
-    definition, opened, project_context_on, prose, quick_excerpts, screened_texts, withheld_texts,
-    PickedExcerpt,
+    definition, opened, picked_paths, project_context_on, prose, quick_excerpts, screened_texts,
+    withheld_texts, written_name, PickedExcerpt,
 };
 #[cfg(target_os = "macos")]
 #[path = "context_assistance_engine_execution.rs"]
@@ -52,82 +54,15 @@ mod receipts;
 #[cfg(target_os = "macos")]
 pub(crate) use execution::Lane as ExecutionLane;
 
-#[derive(Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum Request {
-    List,
-    ListAgents,
-    Data,
-    ForgetHistory,
-    ForgetSaved,
-    ResumeErasure,
-    Proposals {
-        scope_id: String,
-    },
-    Proposal {
-        scope_id: String,
-        proposal_id: String,
-    },
-    AdmitProposal {
-        scope_id: String,
-        proposal_id: String,
-    },
-    RejectProposal {
-        scope_id: String,
-        proposal_id: String,
-    },
-    ClearNotes {
-        scope_id: String,
-    },
-    History {
-        scope_id: String,
-        #[serde(default)]
-        decision_id: Option<String>,
-    },
-    HistoryDetail {
-        scope_id: String,
-        history_id: String,
-    },
-    Grant {
-        workspace: PathBuf,
-        app: String,
-        sources: Vec<String>,
-        #[serde(default)]
-        shared_notes: NotesAccess,
-    },
-    Refresh {
-        scope_id: String,
-    },
-    Withdraw {
-        scope_id: String,
-        source_id: String,
-    },
-    Revoke {
-        scope_id: String,
-    },
-    Compile {
-        scope_id: String,
-        query: String,
-    },
-    Explain {
-        scope_id: String,
-        snapshot_id: String,
-    },
-    Action {
-        scope_id: String,
-        decision_id: String,
-        #[serde(default)]
-        snapshot_id: Option<String>,
-    },
-    Clear,
-    AuthorizeAgent {
-        session_id: String,
-        scope_id: String,
-    },
-    RevokeAgent {
-        session_id: String,
-    },
-}
+#[path = "context_assistance_engine_request.rs"]
+mod request;
+pub(crate) use request::Request;
+#[cfg(feature = "agent_network_mls")]
+#[path = "context_assistance_engine_network_work.rs"]
+mod network_work;
+#[cfg(feature = "agent_network_mls")]
+#[path = "context_assistance_engine_thread.rs"]
+mod thread;
 
 struct Scope {
     root: SourceRoot,
@@ -139,6 +74,8 @@ struct Scope {
     contexts: BTreeMap<String, Context>,
     agent_contexts: BTreeMap<String, BTreeMap<String, Context>>,
     action_context: Option<actions::ActionContext>,
+    #[cfg(feature = "agent_network_mls")]
+    network_review: Option<network_work::Candidate>,
     history: crate::context_assistance_history::History,
     revoked: bool,
     epoch: guard_context_assistance::ContextEpoch,
@@ -148,7 +85,12 @@ struct Scope {
 
 impl Scope {
     fn context_count(&self) -> usize {
+        #[cfg(feature = "agent_network_mls")]
+        let network = usize::from(self.network_review.is_some());
+        #[cfg(not(feature = "agent_network_mls"))]
+        let network = 0;
         self.contexts.len()
+            + network
             + usize::from(self.action_context.is_some())
             + self
                 .agent_contexts
@@ -160,6 +102,10 @@ impl Scope {
         self.epoch.invalidate();
         self.contexts.clear();
         self.action_context = None;
+        #[cfg(feature = "agent_network_mls")]
+        {
+            self.network_review = None;
+        }
         self.agent_contexts.clear();
     }
     fn reserve_context(&mut self) {
@@ -169,13 +115,7 @@ impl Scope {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
-#[path = "context_assistance_engine_cleanup_test.rs"]
-mod cleanup_test;
-
 pub(crate) struct Engine {
-    #[cfg(all(test, target_os = "macos"))]
-    pub(crate) cleanup_test: cleanup_test::Hook,
     home: PathBuf,
     runtime_id: String,
     storage_mode: guard_context_assistance::StorageMode,
@@ -186,6 +126,8 @@ pub(crate) struct Engine {
     notifications: Option<Arc<Notifications>>,
     receipt_epoch: Epoch,
     agents: crate::context_assistance_agents::Sessions,
+    #[cfg(feature = "agent_network_mls")]
+    threads: BTreeMap<String, thread::Conversation>,
     #[cfg(target_os = "macos")]
     execution_lane: Option<execution::Lane>,
     cache: Option<guard_context_assistance::EvidenceCache>,
@@ -233,6 +175,8 @@ impl Engine {
         engine.expire_notes(runtime)?;
         engine.restore_picked(runtime);
         engine.publish_hands();
+        #[cfg(feature = "agent_network_mls")]
+        engine.expire_network_reviews();
         #[cfg(target_os = "macos")]
         engine.maintain_execution_lane(runtime)?;
         Ok(())
@@ -243,8 +187,6 @@ impl Engine {
         notifications: Option<Arc<Notifications>>,
     ) -> Self {
         Self {
-            #[cfg(all(test, target_os = "macos"))]
-            cleanup_test: Default::default(),
             home,
             runtime_id: config.runtime_id.clone(),
             storage_mode: config.storage.mode,
@@ -255,6 +197,8 @@ impl Engine {
             notifications,
             receipt_epoch: Epoch::default(),
             agents: Default::default(),
+            #[cfg(feature = "agent_network_mls")]
+            threads: Default::default(),
             #[cfg(target_os = "macos")]
             execution_lane: None,
             cache: None,
@@ -297,6 +241,51 @@ impl Engine {
             self.drain_receipts(runtime)?;
         }
         let result = match request {
+            #[cfg(feature = "agent_network_mls")]
+            Request::GrantClusterProjects {
+                network_id,
+                device_ref,
+                workspace,
+                apps,
+            } => self.grant_cluster_projects(runtime, &network_id, &device_ref, workspace, apps),
+            #[cfg(feature = "agent_network_mls")]
+            Request::StartClusterThread {
+                network_id,
+                device_ref,
+                participants,
+                message,
+                attachment,
+            } => self.start_thread(
+                runtime,
+                network_id,
+                device_ref,
+                participants,
+                message,
+                attachment,
+            ),
+            #[cfg(feature = "agent_network_mls")]
+            Request::ClusterThread { network_id } => self.thread_status(runtime, &network_id),
+            #[cfg(feature = "agent_network_mls")]
+            Request::StopClusterThread {
+                network_id,
+                thread_id,
+            } => self.stop_thread(runtime, &network_id, &thread_id),
+            #[cfg(feature = "agent_network_mls")]
+            Request::SaveClusterBrief {
+                network_id,
+                device_ref,
+                scope_id,
+                text,
+            } => self.save_cluster_brief(runtime, &network_id, &device_ref, &scope_id, &text),
+            #[cfg(feature = "agent_network_mls")]
+            Request::SaveClusterReply {
+                network_id,
+                thread_id,
+                app,
+                text,
+            } => self.save_cluster_reply(runtime, &network_id, &thread_id, &app, &text),
+            #[cfg(feature = "agent_network_mls")]
+            Request::ClusterNotes { scope_id } => self.cluster_notes(runtime, &scope_id),
             Request::ListAgents => {
                 Ok(json!({"agent_sessions":self.agents.metadata(std::time::Instant::now())}))
             }
@@ -309,17 +298,65 @@ impl Engine {
             | Request::AdmitProposal { .. }
             | Request::RejectProposal { .. }
             | Request::ClearNotes { .. } => self.proposal_request(runtime, request),
+            #[cfg(feature = "agent_network_mls")]
+            Request::AdmitNetworkContext {
+                scope_id,
+                package_id,
+                ciphertext_digest,
+            } => {
+                let scope = self
+                    .scopes
+                    .get_mut(&scope_id)
+                    .ok_or(RuntimeError::ScopeDenied)?;
+                policy_current(&self.home, scope, runtime)?;
+                if scope.revoked {
+                    return Err(RuntimeError::ScopeDenied);
+                }
+                scope.graph.admit_network_context(
+                    runtime,
+                    &self.home,
+                    &package_id,
+                    &ciphertext_digest,
+                    scope.app == "dashboard",
+                )
+            }
+            #[cfg(feature = "agent_network_mls")]
+            Request::ApproveNetworkContextSend { .. }
+            | Request::PrepareNetworkWork { .. }
+            | Request::LaunchNetworkWork { .. } => Err(RuntimeError::ScopeDenied),
             Request::List => {
                 for scope in self.scopes.values_mut().filter(|scope| !scope.revoked) {
-                    match policy_current(&self.home, scope, runtime) {
-                        Ok(()) | Err(RuntimeError::ScopeDenied) => {}
+                    // List only reads metadata after invalidated contexts have been cleared.
+                    match policy::refresh_scope(&self.home, scope, runtime) {
+                        Ok(_) | Err(RuntimeError::ScopeDenied) => {}
                         Err(error) => return Err(error),
                     }
                 }
-                Ok(
-                    json!({"scopes":self.scopes.iter().map(|(id, scope)| metadata(id,scope)).collect::<Vec<_>>(),
-                    "agent_sessions":self.agents.metadata(std::time::Instant::now())}),
-                )
+                #[cfg(feature = "agent_network_mls")]
+                let networks_enabled = crate::guard_config_load::network_alpha_eligible()
+                    && crate::guard_config_load::agent_networks_enabled(&self.home);
+                let scopes = self
+                    .scopes
+                    .iter()
+                    .map(|(id, scope)| {
+                        let result = metadata(id, scope);
+                        #[cfg(feature = "agent_network_mls")]
+                        if networks_enabled {
+                            let mut result = result;
+                            result["network_context_admission"] = json!(
+                                !scope.revoked && scope.graph.can_admit_network_context(runtime)
+                            );
+                            result["network_context_workspace_id"] =
+                                json!(scope.graph.network_workspace_id());
+                            result["network_execution_verified"] =
+                                json!(runtime.status().execution_handoff_verified);
+                            return result;
+                        }
+                        result
+                    })
+                    .collect::<Vec<_>>();
+                Ok(json!({"scopes":scopes,
+                    "agent_sessions":self.agents.metadata(std::time::Instant::now())}))
             }
             Request::Grant {
                 workspace,
@@ -338,6 +375,8 @@ impl Engine {
                 #[cfg(target_os = "macos")]
                 self.close_execution_lane(runtime)?;
                 self.scopes.clear();
+                #[cfg(feature = "agent_network_mls")]
+                self.threads.clear();
                 self.forget_saved(removal)?;
                 self.forget_picks();
                 self.agents = Default::default();
@@ -354,7 +393,22 @@ impl Engine {
                 self.revoke_agent(runtime, &session_id)?;
                 Ok(json!({"session_id":session_id,"revoked":true}))
             }
-            Request::Revoke { scope_id } => {
+            Request::Revoke {
+                scope_id,
+                keep_scope_id,
+            } => {
+                // A pairing review must retain another grant in the selected
+                // project. Check inside the actor before changing saved picks.
+                if let Some(keep) = keep_scope_id {
+                    if keep == scope_id {
+                        return Err(RuntimeError::ScopeDenied);
+                    }
+                    let retained = self
+                        .scopes
+                        .get_mut(&keep)
+                        .ok_or(RuntimeError::ContextStale)?;
+                    policy_current(&self.home, retained, runtime)?;
+                }
                 // The live folder closes even when its record cannot be updated.
                 let forgotten = self.forget_pick(&scope_id);
                 let scope = self
@@ -372,113 +426,6 @@ impl Engine {
             self.receipts_current(read_scope.as_deref())?;
         }
         Ok(json!({"schema":"guard-cigar-workspace-result.v1", "data_role":true, "result":result}))
-    }
-
-    fn scoped(
-        &mut self,
-        runtime: &mut VerifiedRuntime,
-        request: Request,
-    ) -> Result<Value, RuntimeError> {
-        let scope_id = match &request {
-            Request::Refresh { scope_id }
-            | Request::Withdraw { scope_id, .. }
-            | Request::Compile { scope_id, .. }
-            | Request::Explain { scope_id, .. } => scope_id,
-            _ => return Err(RuntimeError::RequestInvalid),
-        };
-        if let Request::Withdraw { source_id, .. } = &request {
-            return self.reset_scope(runtime, scope_id, Some(source_id));
-        }
-        let scope = self
-            .scopes
-            .get_mut(scope_id)
-            .ok_or(RuntimeError::ScopeDenied)?;
-        policy_current(&self.home, scope, runtime)?;
-        match request {
-            Request::Refresh { scope_id } => {
-                let mut updated = BTreeMap::new();
-                for source in scope.sources.values() {
-                    let fresh = scope.root.read(&source.relative_path)?;
-                    scope.graph.replace_source(
-                        runtime,
-                        &fresh.source_id,
-                        fresh.documents.clone(),
-                    )?;
-                    updated.insert(fresh.source_id.clone(), fresh);
-                }
-                scope.clear_contexts();
-                scope.sources = updated;
-                Ok(metadata(&scope_id, scope))
-            }
-            Request::Withdraw {
-                scope_id,
-                source_id,
-            } => {
-                if !scope.sources.contains_key(&source_id) {
-                    return Err(RuntimeError::ScopeDenied);
-                }
-                scope
-                    .graph
-                    .replace_source(runtime, &source_id, Vec::new())?;
-                scope.sources.remove(&source_id);
-                scope.clear_contexts();
-                scope
-                    .graph
-                    .narrow_sources(runtime, allowed(&scope.sources, &scope.policy))?;
-                scope.graph.create_view(
-                    runtime,
-                    "app",
-                    allowed(&scope.sources, &scope.policy),
-                    &scope.revision,
-                    false,
-                )?;
-                scope.history.clear();
-                Ok(metadata(&scope_id, scope))
-            }
-            Request::Compile { scope_id, query } => {
-                if scope.app == "dashboard" && !scope.policy.features.review_briefs {
-                    return Err(RuntimeError::ScopeDenied);
-                }
-                current_sources(scope)?;
-                let required = if scope.policy.sources.native_policy_facts {
-                    vec!["guard-policy-facts".into()]
-                } else {
-                    Vec::new()
-                };
-                scope.reserve_context();
-                let context = scope
-                    .graph
-                    .compile(runtime, "app", &query, required, None)?;
-                current_sources(scope)?;
-                policy_current(&self.home, scope, runtime)?;
-                let brief = context.brief().clone();
-                let dependencies = context.dependencies(runtime)?;
-                scope.contexts.insert(brief.snapshot_id.clone(), context);
-                scope.history.expire(scope.policy.storage.retention_hours);
-                scope.history.record_with_dependencies(
-                    brief.clone(),
-                    &scope.sources,
-                    None,
-                    &runtime.status().package_version,
-                    &runtime.status().worker_fingerprint,
-                    &dependencies,
-                );
-                Ok(json!({"brief":brief, "scope":metadata(&scope_id, scope), "current":true}))
-            }
-            Request::Explain { snapshot_id, .. } => {
-                current_sources(scope)?;
-                let context = scope
-                    .contexts
-                    .get(&snapshot_id)
-                    .ok_or(RuntimeError::ContextStale)?;
-                let explanation = scope.graph.explain(runtime, context)?;
-                let brief = context.brief().clone();
-                current_sources(scope)?;
-                policy_current(&self.home, scope, runtime)?;
-                Ok(json!({"brief":brief, "explanation":explanation, "current":true}))
-            }
-            _ => Err(RuntimeError::RequestInvalid),
-        }
     }
 }
 

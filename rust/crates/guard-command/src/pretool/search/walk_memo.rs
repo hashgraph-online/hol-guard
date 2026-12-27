@@ -67,7 +67,7 @@ pub(in crate::pretool) fn with_walk_memo<T>(evaluate: impl FnOnce() -> T) -> T {
         MEMO.with(|memo| memo.replace(Some(HashMap::new()))),
         KEYED.with(|memo| memo.replace(Some(HashMap::new()))),
     );
-    evaluate()
+    super::super::search_scope_listing::with_listings(evaluate)
 }
 
 /// The result of `walk` for this tree, walking it only on first use within
@@ -133,7 +133,17 @@ pub(in crate::pretool) fn memoized_keyed(key: String, walk: impl FnOnce() -> boo
 /// proof is remembered: a later reading that asks again walks again, with
 /// whatever budget it has, exactly as it would without the memo.
 pub(in crate::pretool) fn memoized_proof(key: String, walk: impl FnOnce() -> bool) -> bool {
-    keyed(key, || (walk(), 0, 0), |proven| proven).0
+    #[cfg(test)]
+    let label = key.clone();
+    let prove = || {
+        let proven = walk();
+        #[cfg(test)]
+        if proven {
+            count_walk("proof", Path::new(&label));
+        }
+        (proven, 0, 0)
+    };
+    keyed(key, prove, |proven| proven).0
 }
 
 /// [`memoized_keyed`] for a walk that charges counters the caller carries
@@ -184,14 +194,12 @@ pub(super) fn cleared(
     (git_metadata, follow_links, skip_hidden): (bool, bool, bool),
     clearance: &crate::pretool::search_pattern_clearance::PatternClearance,
 ) -> bool {
-    let (spent, files) = clearance.charged();
     let key = format!(
         "cleared\0{root:?}\0{excluded_files:?}\0{excluded_directories:?}\0\
-         {git_metadata}\0{follow_links}\0{skip_hidden}\0{spent}\0{files}\0{}",
-        clearance.expression()
+         {git_metadata}\0{follow_links}\0{skip_hidden}"
     );
-    let (proven, spent, files) = memoized_charged(key, || {
-        let proven = super::tree::walk_uncached(
+    memoized_cleared(key, clearance, || {
+        super::tree::walk_uncached(
             root,
             excluded_files,
             excluded_directories,
@@ -199,7 +207,26 @@ pub(super) fn cleared(
             follow_links,
             Some(clearance),
             skip_hidden,
-        );
+        )
+    })
+}
+
+/// A proof that charges `clearance`, once per evaluation for each `key`,
+/// pattern and clearance count, leaving the counters where the proof itself
+/// would have.
+pub(in crate::pretool) fn memoized_cleared(
+    key: String,
+    clearance: &crate::pretool::search_pattern_clearance::PatternClearance,
+    prove: impl FnOnce() -> bool,
+) -> bool {
+    let (spent, files) = clearance.charged();
+    let key = format!(
+        "{key}\0{spent}\0{files}\0{}\0{}",
+        clearance.stops_at_binary(),
+        clearance.expression()
+    );
+    let (proven, spent, files) = memoized_charged(key, || {
+        let proven = prove();
         let (spent, files) = clearance.charged();
         (proven, spent, files)
     });

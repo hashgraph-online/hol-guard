@@ -371,3 +371,31 @@ fn a_writer_that_loses_the_race_reads_the_winners_key() {
     assert!(leftovers.is_empty());
     let _ = fs::remove_dir_all(&home);
 }
+
+#[test]
+fn an_oh_my_pi_composite_tool_call_id_is_derived_from() {
+    // Oh My Pi's Responses providers report `{call_id}|{item_id}`. Refusing
+    // it left every omp pre-tool activity unrecordable, so the direct-hook
+    // queue could never finish and shutdown could not drain it.
+    let key = fixed_key();
+    let id = "call_Kq7Zr2mW9xVb4TnP8sLd3Hf6|fc_0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+    for event in ["PreToolUse", "PostToolUse"] {
+        let handle = derive_proven_request_correlation(
+            "omp",
+            event,
+            &payload(&[("tool_call_id", json!(id))]),
+            &key,
+        )
+        .expect("derived")
+        .expect("handle");
+        assert_eq!(handle.harness, "omp");
+    }
+    // The separator does not make a guessable value strong.
+    assert!(derive_proven_request_correlation(
+        "omp",
+        "PreToolUse",
+        &payload(&[("tool_call_id", json!("|aaaaaaaaaaaaaaaaaaaa"))]),
+        &key,
+    )
+    .is_err());
+}

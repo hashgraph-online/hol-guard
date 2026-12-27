@@ -33,6 +33,7 @@ from codex_plugin_scanner.guard.store import (
 )
 from tests.native_detector_support import NativeDetector
 from tests.policy_store_support import resolve_policy
+from tests.support.native_cloud_read_shims import list_events_after
 
 
 def _store(tmp_path: Path) -> GuardStore:
@@ -1090,7 +1091,7 @@ def test_gr120_clearing_approval_history_does_not_delete_evidence(tmp_path: Path
 
     cleared_policies = store.clear_policy_decisions("codex")
     cleared_requests = store.clear_approval_requests(harness="codex", status="resolved")
-    events = store.list_events_after(0, limit=10)
+    events = list_events_after(store, 0, limit=10)
 
     assert cleared_policies == 1
     assert cleared_requests == 1
@@ -1306,7 +1307,7 @@ def test_gr124_resolution_events_can_wake_polling_harness_clients(tmp_path: Path
         now="2026-05-13T00:01:00+00:00",
     )
 
-    events = store.list_events_after(0, limit=10, event_names=("approval.resolved",))
+    events = list_events_after(store, 0, limit=10, event_names=("approval.resolved",))
 
     assert events[0]["payload"]["request_id"] == "req-event"
     assert events[0]["payload"]["action"] == "allow"
@@ -1341,7 +1342,7 @@ def test_gr122_duplicate_resolution_returns_idempotent_already_resolved_result(t
 
 
 def test_gr123_request_resolution_requires_local_auth_token(native_approval_reuse_runtime: Path) -> None:
-    from codex_plugin_scanner.guard.native_daemon_route import native_route_facts
+    from tests.native_daemon_route_scenarios import native_route_facts
 
     for path in ("/v1/requests/req-auth/approve", "/v1/requests/req-auth/resume"):
         assert native_route_facts("POST", path, guard_home=native_approval_reuse_runtime).requires_header_token

@@ -6,12 +6,9 @@ fn observations(command: &str) -> CompatibilityObservations {
     )
     .unwrap();
     let mut result = CompatibilityObservations::default();
-    observe_with_context(
-        &model.segments[0],
-        0,
-        &mut result,
-        crate::pretool::PathContext::default(),
-    );
+    let context = crate::pretool::PathContext::default();
+    let routes = Routes::unmoved(context);
+    observe_routed(&model.segments[0], 0, &mut result, &routes, context);
     result
 }
 
@@ -22,15 +19,12 @@ fn observations_in(command: &str, cwd: &std::path::Path) -> CompatibilityObserva
     .unwrap();
     let mut result = CompatibilityObservations::default();
     let cwd = cwd.to_string_lossy().into_owned();
-    observe_with_context(
-        &model.segments[0],
-        0,
-        &mut result,
-        crate::pretool::PathContext {
-            cwd: Some(cwd.as_str()),
-            ..crate::pretool::PathContext::default()
-        },
-    );
+    let context = crate::pretool::PathContext {
+        cwd: Some(cwd.as_str()),
+        ..crate::pretool::PathContext::default()
+    };
+    let routes = Routes::unmoved(context);
+    observe_routed(&model.segments[0], 0, &mut result, &routes, context);
     result
 }
 
@@ -60,6 +54,10 @@ fn present_pathspec_operands_do_not_raise_the_index_owner() {
         "git diff --cached .",
         "git diff --cached --stat web/package.json",
         "git diff --cached ':!web/package.json'",
+        // A search filter only chooses which staged files are reported.
+        "git diff --cached -G'status|note' --stat",
+        "git diff --cached -S 'release note' --name-only web/package.json",
+        "git diff --cached -Gnote --pickaxe-all --stat -- docs",
     ] {
         assert!(!owns_index(command), "{command}");
     }
@@ -71,6 +69,9 @@ fn present_pathspec_operands_do_not_raise_the_index_owner() {
         "git diff --cached missing/report.json",
         "git diff --cached --output=/tmp/staged.diff web/package.json",
         "git diff --cached web/package.json --ext-diff",
+        "git diff --cached --stat -G",
+        "git diff --cached -Gnote origin/main",
+        "git diff --cached -Snote --output=/tmp/staged.diff",
     ] {
         assert!(owns_index(command), "{command}");
     }
@@ -681,7 +682,7 @@ fn the_unstaged_index_comparison_reads_what_diff_owns() {
 #[test]
 fn a_home_variable_route_needs_a_home_that_reaches_git_as_one_word() {
     let root = tempfile::tempdir().unwrap();
-    let root = std::fs::canonicalize(root.path()).unwrap();
+    let root = crate::runtime_read_paths::canonicalize_text(root.path()).unwrap();
     let route = |home: &str| {
         let home = root.join(home);
         let project = home.join("proj");
@@ -710,7 +711,10 @@ fn a_home_variable_route_needs_a_home_that_reaches_git_as_one_word() {
         Some(vec!["status".to_owned(), "--short".to_owned()])
     );
     assert_eq!(route("guard home"), None);
-    assert_eq!(route("guard*home"), None);
+    // Windows cannot hold a folder whose name has a `*`.
+    if cfg!(unix) {
+        assert_eq!(route("guard*home"), None);
+    }
 }
 
 /// `git-stage(1)` is documented as a synonym of `git-add(1)`. The rule owner
@@ -767,11 +771,12 @@ fn status_uncertain(command: &str) -> bool {
 
 /// Agents name a folder once and reuse it: `out_dir=/tmp/report; git status`.
 /// A lowercase shell variable is not one Git or a program it starts reads, so
-/// the later Git read is not steered by it. Git's own settings, curl's proxy
+/// the later Git read is not steered by it, nor by a capitalised name no
+/// program reads to choose what it runs. Git's own settings, curl's proxy
 /// names and the names a shell ties to its state still steer it, and any
 /// non-Git program after the assignment stays steered.
 #[test]
-fn a_lowercase_shell_variable_does_not_steer_a_later_git_read() {
+fn a_plain_shell_variable_does_not_steer_a_later_git_read() {
     for command in [
         "out_dir=/tmp/report; git status --short",
         "work_dir=\"$HOME/projects\"; git status --short",
@@ -780,11 +785,24 @@ fn a_lowercase_shell_variable_does_not_steer_a_later_git_read() {
         assert!(!status_uncertain(command), "{command}");
     }
     for command in [
+        // `git status` can write the index and run the `post-index-change`
+        // or fsmonitor hook, which reads any name the session exported.
+        "REF=HEAD; git status --short",
+        "N=3; X=1; git status --short",
         "PAGER=/tmp/x; git status --short",
         "GIT_DIR=/tmp/elsewhere; git status --short",
         "http_proxy=http://127.0.0.1:9; git status --short",
         "cdpath=/tmp; git status --short",
         "out_dir=/tmp/r; EDITOR=/tmp/x; git status --short",
+        "LESS=-R; git status --short",
+        "MANPAGER=/tmp/x; git status --short",
+        "GNUPGHOME=/tmp/x; git status --short",
+        "FZF_DEFAULT_COMMAND=/tmp/x; git status --short",
+        "MALLOC_CONF=x; git status --short",
+        "USERPROFILE=/tmp/x; git status --short",
+        "PERL5LIB=/tmp/x; git status --short",
+        "SSL_CERT_FILE=/tmp/x; git status --short",
+        "NO_PROXY=x; git status --short",
     ] {
         assert!(status_uncertain(command), "{command}");
     }

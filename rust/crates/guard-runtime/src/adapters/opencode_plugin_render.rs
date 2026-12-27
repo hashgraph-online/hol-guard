@@ -9,7 +9,7 @@
 
 use serde_json::{Map, Value};
 
-use super::bounded_hook_bridge::BRIDGE_COMMAND;
+use super::bounded_hook_bridge::{opencode, BRIDGE_COMMAND};
 use super::pyjson::{
     float_repr, in_surrogate_plane, parse_marking_lone_surrogates, PyVal, LONE_SURROGATE_MARK,
     SURROGATE_PLANE_BASE,
@@ -19,8 +19,7 @@ use super::runner_authority_op::{KindResult, ERR_INVALID};
 // The plugin template is split in two; only the first part carries placeholders.
 const TEMPLATE: &str = include_str!("opencode_plugin_render.ts.txt");
 const TEMPLATE_HOOK: &str = include_str!("opencode_plugin_render_hook.ts.txt");
-const HOOK_ARGV_ENV: &str = "HOL_GUARD_HOOK_ARGV";
-const HOOK_TIMEOUT_SECONDS: u32 = 25;
+const TEMPLATE_WINDOWS: &str = include_str!("opencode_plugin_render_windows.ts.txt");
 const INTERCEPT_TOOLS: &[&str] = &[
     "bash",
     "ctx_shell",
@@ -60,6 +59,10 @@ const STAT_FIELDS: &[(&str, &str)] = &[
 /// `{"guard_home", "python", "frozen", "native_bridge_argv", "import_roots",
 /// "taskkill_path"}` to `{"source": <plugin text>}`.
 pub(crate) fn render(args: &Value) -> KindResult {
+    render_for_platform(args, cfg!(windows))
+}
+
+pub(super) fn render_for_platform(args: &Value, windows: bool) -> KindResult {
     let fields = args
         .as_object()
         .filter(|fields| fields.len() == 6)
@@ -71,6 +74,7 @@ pub(crate) fn render(args: &Value) -> KindResult {
         .and_then(Value::as_bool)
         .ok_or(ERR_INVALID)?;
     let bridge = native_bridge(fields.get("native_bridge_argv").ok_or(ERR_INVALID)?)?;
+    let windows_bridge = windows && !frozen && !matches!(&bridge, PyVal::Null);
     let import_roots = texts(fields.get("import_roots").ok_or(ERR_INVALID)?)?;
     let taskkill = match fields.get("taskkill_path").ok_or(ERR_INVALID)? {
         Value::Null => PyVal::Null,
@@ -91,6 +95,11 @@ pub(crate) fn render(args: &Value) -> KindResult {
             .map(|(key, value)| ((*key).to_owned(), str_val(value)))
             .collect(),
     );
+    let mut inherit_env = INHERIT_ENV_KEYS.to_vec();
+    if windows_bridge {
+        // The bounded bridge needs the Windows home to recover a stopped daemon.
+        inherit_env.extend(["USERPROFILE", "HOMEDRIVE", "HOMEPATH"]);
+    }
     let replacements = [
         ("__GUARD_HOME__", str_val(guard_home)),
         ("__GUARD_PYTHON__", python),
@@ -101,13 +110,25 @@ pub(crate) fn render(args: &Value) -> KindResult {
             PyVal::Str(hook_launcher_code(&import_roots)),
         ),
         ("__GUARD_HOOK_ENV__", env),
-        ("__GUARD_INHERIT_ENV_KEYS__", strings(INHERIT_ENV_KEYS)),
+        ("__GUARD_INHERIT_ENV_KEYS__", strings(&inherit_env)),
         ("__GUARD_TASKKILL_PATH__", taskkill),
         ("__INTERCEPT_TOOLS__", strings(INTERCEPT_TOOLS)),
     ];
-    let mut source = TEMPLATE.to_owned();
+    // Choose the launch path before substituting caller-derived values. Keep
+    // existing POSIX and frozen plugins byte-for-byte stable.
+    let (exclusion, spawn) = if windows_bridge {
+        ("", "spawnGuardProcessDirect")
+    } else {
+        (" || process.platform === \"win32\"", "spawnGuardProcess")
+    };
+    let mut source = TEMPLATE
+        .replacen("__WINDOWS_LEGACY_BRIDGE_EXCLUSION__", exclusion, 1)
+        .replacen("__GUARD_SPAWN_FUNCTION__", spawn, 1);
     for (placeholder, value) in replacements {
         source = source.replace(placeholder, &dumps(&value));
+    }
+    if windows_bridge {
+        source.push_str(TEMPLATE_WINDOWS);
     }
     source.push_str(TEMPLATE_HOOK);
     Ok(serde_json::json!({ "source": source }))
@@ -228,7 +249,7 @@ fn hook_launcher_code(import_roots: &[String]) -> String {
             .collect(),
     );
     [
-        "import json,os,sys;".to_owned(),
+        "import os,sys;".to_owned(),
         format!("trusted={};", dumps(&trusted)),
         "sys.path[:0]=trusted;".to_owned(),
         "from codex_plugin_scanner.guard.codex_hook_windows_job import ".to_owned(),
@@ -240,17 +261,12 @@ fn hook_launcher_code(import_roots: &[String]) -> String {
         "sys.stderr.flush() if _windows_job is not None else None;".to_owned(),
         "from pathlib import Path;".to_owned(),
         "import codex_plugin_scanner;".to_owned(),
-        "from codex_plugin_scanner.guard.bounded_cli_hook_bridge import main_from_argv;"
-            .to_owned(),
-        format!("argv=json.loads(os.environ['{HOOK_ARGV_ENV}']);"),
-        "guard_index=argv.index('--guard-home');".to_owned(),
-        "guard_home=argv[guard_index+1];".to_owned(),
-        "package_root=Path(codex_plugin_scanner.__file__).resolve().parent.parent;".to_owned(),
-        "config={'python_executable':sys.executable,'package_root':str(package_root),".to_owned(),
+        "from codex_plugin_scanner.guard.bounded_cli_hook_bridge import forward_native;".to_owned(),
+        "root=Path(codex_plugin_scanner.__file__).resolve().parent.parent;".to_owned(),
         format!(
-            "'guard_home':guard_home,'cli_args':argv,'harness':'opencode','timeout_seconds':{HOOK_TIMEOUT_SECONDS}}};"
+            "sys.exit(forward_native([sys.executable,str(root)],'{}','--opencode-forward',{}))",
+            opencode::FEATURE, opencode::TIMEOUT
         ),
-        "raise SystemExit(main_from_argv([json.dumps(config)]))".to_owned(),
     ]
     .concat()
 }

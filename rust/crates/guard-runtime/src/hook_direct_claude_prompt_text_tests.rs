@@ -1,5 +1,5 @@
 //! Parity vectors first recorded from Guard's Python prompt copy
-//! (`scripts/record_claude_prompt_notice_vectors.py`). Since prompt reviews
+//! (updated fixture at ce40b118ca4f). Since prompt reviews
 //! wait for the tool call, a held prompt shows its reason and a flagged
 //! prompt Guard sent on (`warn/…`) carries the briefing; the vectors were
 //! rewritten for that, since the Python copy is retired.

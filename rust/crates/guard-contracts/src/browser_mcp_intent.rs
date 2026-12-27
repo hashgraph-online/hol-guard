@@ -90,6 +90,19 @@ pub struct BrowserAutomationIntentV1 {
     pub mcp_schema_hash: Option<String>,
     pub sensitive_surface_flags: Vec<BrowserSensitiveSurfaceV1>,
     pub volatile_fields_dropped: Vec<String>,
+    /// The target's site group, so a grant made on another route can match the filed intent.
+    /// Left out when the target names no site.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_group: Option<String>,
+    /// The high-stakes step an interaction takes (PRD B3): paying, deleting, sending, signing in,
+    /// granting access, changing a security setting or installing. No site grant covers one, and
+    /// an Always allow is bound to it. Left out when the call takes no such step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_kind: Option<crate::BrowserStepKindV1>,
+    /// The kind of secret the call moves (PRD B4). No site grant covers one, and an Always allow
+    /// is bound to it. Left out when the call moves none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_kind: Option<crate::BrowserSecretKindV1>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

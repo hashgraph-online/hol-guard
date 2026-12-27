@@ -132,20 +132,21 @@ pub(crate) fn is_code_value(matched: &str, rest_of_line: &str) -> bool {
 /// condition must read as code rather than prose: `for the admin password:`
 /// is a sentence, not a loop. The caller still scans the next line on its
 /// own, so a key there (`if not password:\n    password = "..."`) is kept.
-pub(crate) fn is_block_header(matched: &str, preceding: &str) -> bool {
+///
+/// `line` is the text in front of the match after the last `\n`.
+pub(crate) fn is_block_header(matched: &str, line: &str) -> bool {
     let Some(index) = matched.find([':', '=']) else {
         return false;
     };
-    let line = &preceding[preceding.rfind('\n').map_or(0, |at| at + 1)..];
     let swallowed = matched[index + 1..].trim_start_matches([' ', '\t']);
+    if matched.as_bytes()[index] != b':' || !swallowed.starts_with(['\r', '\n']) {
+        return false;
+    }
     let Some(keyword) = BLOCK_HEADER.find(line) else {
         return false;
     };
     let condition = format!("{}{}", &line[keyword.end()..], &matched[..index]);
-    matched.as_bytes()[index] == b':'
-        && swallowed.starts_with(['\r', '\n'])
-        && !swallowed.trim_start().starts_with(['"', '\''])
-        && reads_as_code(&without_literals(&condition))
+    !swallowed.trim_start().starts_with(['"', '\'']) && reads_as_code(&without_literals(&condition))
 }
 
 /// Python words that join names in a condition (`while not token`,

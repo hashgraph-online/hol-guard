@@ -17,10 +17,18 @@ pub(crate) fn evaluate(
             | "linux_elf_loader"
             | "linux_socket_filter"
             | "linux_mount_targets"
+            | "linux_node_option"
             | "linux_validate_records"
     ) {
         let result = crate::restricted_linux_launch::evaluate(operation, input, budget.deadline());
-        budget.check()?;
+        if let Err(spent) = budget.check() {
+            // Only the preparation walks the host's folders; it names the step it was in.
+            return Err(if operation == "linux_readonly_argv" {
+                crate::restricted_linux_launch::budget_spent_code()
+            } else {
+                spent
+            });
+        }
         return Ok(result);
     }
     if operation == "contained_test_request" {
@@ -28,10 +36,25 @@ pub(crate) fn evaluate(
         budget.check()?;
         return Ok(result);
     }
+    if operation == "contained_anchor_argv" {
+        let result = crate::contained_run_directory::anchor_request(input);
+        budget.check()?;
+        return Ok(result);
+    }
+    if operation == "contained_run_directory" {
+        let result = crate::contained_run_directory::directory_request(input);
+        budget.check()?;
+        return Ok(result);
+    }
     // The grant reading lives with the workspace sink, which is contained on
     // Unix only. Where there is no sink the operation falls through to the
     // platform's own answer below, which reports no enforceable backend
     // rather than a grant nothing can hold.
+    // The check of Git's data after a run, for the launcher outside this runtime.
+    #[cfg(unix)]
+    if let Some(result) = crate::git_data_links::evaluate(operation, input) {
+        return Ok(result);
+    }
     #[cfg(unix)]
     if operation == "workspace_grant_script_roots" {
         let result = crate::contained_workspace_grant_plan::evaluate(input);
@@ -64,6 +87,7 @@ pub(crate) fn evaluate(
     let result = if let Some(result) = guard_command::contained_argv::evaluate(operation, input)
         .or_else(|| guard_command::vite_output::evaluate(operation, input))
         .or_else(|| guard_command::node_build_output::evaluate(operation, input))
+        .or_else(|| guard_command::windows_script_ops::evaluate(operation, input))
     {
         result
     } else if operation == "prepare_git" {
@@ -82,6 +106,30 @@ pub(crate) fn evaluate(
     } else if cfg!(windows) && operation == "prepare" {
         #[cfg(windows)]
         let result = crate::windows_pytest::prepare(input);
+        #[cfg(not(windows))]
+        let result = Value::Null;
+        result
+    } else if cfg!(windows) && operation == "prepare_vitest" {
+        #[cfg(windows)]
+        let result = crate::windows_node_test::prepare_vitest(input);
+        #[cfg(not(windows))]
+        let result = Value::Null;
+        result
+    } else if cfg!(windows) && operation == "prepare_node" {
+        #[cfg(windows)]
+        let result = crate::windows_node_test::prepare_node(input);
+        #[cfg(not(windows))]
+        let result = Value::Null;
+        result
+    } else if cfg!(windows) && operation == "prepare_workspace_contained" {
+        #[cfg(windows)]
+        let result = crate::windows_workspace::prepare(input);
+        #[cfg(not(windows))]
+        let result = Value::Null;
+        result
+    } else if cfg!(windows) && operation == "read_workspace" {
+        #[cfg(windows)]
+        let result = crate::windows_workspace_read::read(input);
         #[cfg(not(windows))]
         let result = Value::Null;
         result

@@ -71,6 +71,15 @@ fn argv(parts: &[&str]) -> Vec<String> {
 }
 
 #[test]
+fn real_health_probe_reports_enforced_containment() {
+    if !provisioned() {
+        return;
+    }
+    let health = super::health::probe_containment_health(&"a".repeat(64)).expect("health probe");
+    assert!(health.probe_enforced);
+}
+
+#[test]
 fn real_backend_preserves_child_exit_status() {
     if !provisioned() {
         return;

@@ -35,6 +35,10 @@ use winapi::um::winbase::{
 };
 use winapi::um::winnt::{FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_WRITE};
 
+#[path = "owned_browser_child.rs"]
+mod owned_browser_child;
+pub use owned_browser_child::{spawn_owned_browser_child, OwnedBrowserChild};
+
 #[path = "bound_open.rs"]
 mod bound_open;
 #[path = "windows/capture.rs"]
@@ -45,8 +49,12 @@ mod child_tree;
 mod directory_binding;
 #[path = "file_identity.rs"]
 mod file_identity;
+#[path = "image_machine.rs"]
+mod image_machine;
 #[path = "windows/job_guard.rs"]
 mod job_guard;
+#[path = "package_links.rs"]
+mod package_links;
 #[path = "private_files.rs"]
 mod private_files;
 #[path = "process_command_line.rs"]
@@ -56,16 +64,17 @@ mod process_identity;
 #[path = "process_lifecycle.rs"]
 mod process_lifecycle;
 pub use bound_open::{
-    directory_file_id, handle_file_id, handle_final_path, link_stat, open_bound_executable_file,
-    open_bound_regular_file, open_bound_replaceable_file, open_skill_directory, path_stat,
-    regular_file_id, FileId, PathStat,
+    directory_file_id, exact_handle_file_id, handle_file_id, handle_final_path, link_stat,
+    open_bound_executable_file, open_bound_regular_file, open_bound_replaceable_file,
+    open_skill_directory, path_stat, regular_file_id, FileId, PathStat,
 };
 pub use capture::{
     capture as capture_managed_child, capture_owned_child, capture_pipes, CaptureCommand,
     CapturePipes, CapturedOutput, InheritWindow,
 };
 pub use child_tree::{
-    disinherit_standard_handles, ChildTree, ChildTreeOptions, CHILD_TREE_CREATION_FLAGS,
+    disinherit_standard_handles, spawn_contained_file_child, spawn_contained_output_child,
+    ChildTree, ChildTreeOptions, CHILD_TREE_CREATION_FLAGS,
 };
 pub use directory_binding::{
     bind_directory, bind_private_directory, bind_readonly_directory, create_private_directory,
@@ -74,7 +83,9 @@ pub use directory_binding::{
 pub use file_identity::{
     is_single_link_file, is_single_link_handle, remove_file_if_same, rename_no_replace,
 };
+pub use image_machine::runs_emulated;
 pub use job_guard::{attach_suspended_process, ChildJobGuard, ResourceLimits};
+pub use package_links::{links_stay_in_package_stores, PackageStores};
 pub use private_files::{
     create_private_file, delete_private_file_handle, mark_handle_for_delete,
     open_private_directory, open_private_file, rename_into_directory,
@@ -84,9 +95,9 @@ pub use process_identity::{
     command_line_to_argv, process_creation_time, process_owner_sid, terminate_if_creation_time,
 };
 pub use process_lifecycle::{
-    process_liveness, process_parent_ids, process_start_marker, running_process_image_path,
-    running_process_start_marker, terminate_process, terminate_process_verified,
-    wait_for_process_exit,
+    process_is_gone_or_replaced, process_liveness, process_parent_ids, process_start_marker,
+    running_process_image_path, running_process_start_marker, terminate_process,
+    terminate_process_verified, wait_for_process_exit, wait_for_process_exit_or_replacement,
 };
 
 // SAFETY: This module is the sole Win32 FFI boundary; borrowed handles remain valid
@@ -184,7 +195,12 @@ impl ManagedChild {
         if process_lifecycle::process_is_running(&self.process)? {
             // SAFETY: The process handle is owned and termination is followed by a wait.
             if unsafe { TerminateProcess(self.process.as_raw_handle() as HANDLE, 1) } == FALSE {
-                return Err(io::Error::last_os_error());
+                let error = io::Error::last_os_error();
+                // Windows refuses to end a process that is already ending, as it is once its job
+                // was terminated above. The wait below says whether it did end.
+                if self.job.is_none() || error.kind() != io::ErrorKind::PermissionDenied {
+                    return Err(error);
+                }
             }
         }
         let millis = process_lifecycle::duration_to_wait_millis(timeout);
@@ -307,13 +323,14 @@ pub(crate) fn create_suspended_managed_child(
         &executable_w,
         &mut command_line_w,
         &handles,
+        &[],
         job_list.as_ref().map(|list| &list[..]),
     );
     let mut in_job = job_list.is_some();
     if created.is_err() && in_job {
         // Older Windows releases refuse the job-list attribute; fall back to
         // assigning the job right after creation.
-        created = create_suspended_process(&executable_w, &mut command_line_w, &handles, None);
+        created = create_suspended_process(&executable_w, &mut command_line_w, &handles, &[], None);
         in_job = false;
     }
     let (process, thread) = created?;
@@ -340,14 +357,18 @@ pub(crate) fn create_suspended_managed_child(
     Ok(suspended)
 }
 
+/// Starts the program with `standard` as its standard handles. It inherits those and `extra`,
+/// and no other handle.
 fn create_suspended_process(
     executable_w: &[u16],
     command_line_w: &mut [u16],
-    handles: &[HANDLE; 3],
+    standard: &[HANDLE; 3],
+    extra: &[HANDLE],
     job_list: Option<&[HANDLE]>,
 ) -> io::Result<(OwnedHandle, OwnedHandle)> {
     let mut attributes = AttributeList::new(if job_list.is_some() { 2 } else { 1 })?;
-    attributes.set_handle_list(handles)?;
+    let inherited = [standard, extra].concat();
+    attributes.set_handle_list(&inherited)?;
     if let Some(job_list) = job_list {
         attributes.set_job_list(job_list)?;
     }
@@ -356,9 +377,9 @@ fn create_suspended_process(
     let mut startup = unsafe { zeroed::<STARTUPINFOEXW>() };
     startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as DWORD;
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    startup.StartupInfo.hStdInput = handles[0];
-    startup.StartupInfo.hStdOutput = handles[1];
-    startup.StartupInfo.hStdError = handles[2];
+    startup.StartupInfo.hStdInput = standard[0];
+    startup.StartupInfo.hStdOutput = standard[1];
+    startup.StartupInfo.hStdError = standard[2];
     startup.lpAttributeList = attributes.as_mut_ptr();
 
     // SAFETY: PROCESS_INFORMATION is a plain C struct where an all-zero value is valid.

@@ -65,7 +65,8 @@ def native_mcp_policy_admission(request: pytest.FixtureRequest, monkeypatch: pyt
     module = request.module.__name__.rsplit(".", 1)[-1]
     if module.startswith("test_native") and module != "test_native_mcp_tool_policy_lookup_inprocess":
         return
-    from codex_plugin_scanner.guard import native_mcp_tool_policy, native_runtime
+    from codex_plugin_scanner.guard import native_runtime
+    from tests.legacy_mcp_driver import legacy_policy as native_mcp_tool_policy
 
     real_request = native_mcp_tool_policy._resident_request
 

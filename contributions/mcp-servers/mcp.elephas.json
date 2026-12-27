@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.elephas",
+  "version": "1.0.0",
+  "name": "Elephas",
+  "description": "Elephas stores decisions, corrections and images in a local SQLite notebook. Review memory writes, content retrieval, correction tools, handoff checks and unlisted tools. Checking local revision status keeps Guard's usual handling. Off until enabled locally.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.roldychn",
+    "displayName": "Elephas",
+    "url": "https://github.com/roldychn/elephas"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCube",
+    "background": "#27465B"
+  },
+  "homepage": "https://github.com/roldychn/elephas",
+  "license": "Apache-2.0",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "uvx",
+    "package": "elephas-mcp"
+  },
+  "riskClasses": [
+    "local-data-access",
+    "local-sqlite-write",
+    "local-file-read",
+    "local-file-write",
+    "external-network-read"
+  ],
+  "tools": [
+    { "name": "remember", "state": "review" },
+    { "name": "resume", "state": "review" },
+    { "name": "recall", "state": "review" },
+    { "name": "learn_correction", "state": "review" },
+    { "name": "review_claims", "state": "review" },
+    { "name": "withdraw_correction", "state": "review" },
+    { "name": "replay_corrections", "state": "review" },
+    { "name": "context_pack", "state": "review" },
+    { "name": "checkpoint", "state": "review" },
+    { "name": "preflight", "state": "review" },
+    { "name": "check_revisions", "state": "inherit" },
+    { "name": "revert_memory", "state": "review" },
+    { "name": "fetch_evidence", "state": "review" },
+    { "name": "spill_observation", "state": "review" },
+    { "name": "expand_observation", "state": "review" },
+    { "name": "revisions", "state": "review" },
+    { "name": "attach_image", "state": "review" },
+    { "name": "find_images", "state": "review" },
+    { "name": "original_image", "state": "review" },
+    { "name": "remember_from_turn", "state": "review" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://github.com/roldychn/elephas/blob/43946aba19237eb5e4693270ea8cf6ec01426728/server.json",
+    "https://github.com/roldychn/elephas/blob/43946aba19237eb5e4693270ea8cf6ec01426728/elephas/agent.py",
+    "https://github.com/roldychn/elephas/blob/43946aba19237eb5e4693270ea8cf6ec01426728/elephas/store.py",
+    "https://github.com/roldychn/elephas/blob/43946aba19237eb5e4693270ea8cf6ec01426728/docs/corrections.md",
+    "https://github.com/roldychn/elephas/blob/43946aba19237eb5e4693270ea8cf6ec01426728/elephas/preflight.py",
+    "https://pypi.org/project/elephas-mcp/"
+  ],
+  "saferAlternatives": [
+    "Start with a separate notebook for each project. Review the full message sent to remember and check that the user wants it retained.",
+    "Use check_revisions when you only need revision status. A resume brief can still contain exact quotes. Review what the calling client may receive before sharing notebook content.",
+    "Leave transcript access disabled unless the user has selected a transcript for remember_from_turn. Only attach images the receiving client may process.",
+    "Use local receipts when possible. Checkpoint and correction tools can look up receipt IDs and their history on a configured external service.",
+    "Use learn_correction only for a verified owner correction. Withdrawing a correction removes its search cues and keeps the original note. Advice from review_claims or preflight never authorizes an action.",
+    "This entry covers uvx elephas-mcp over stdio. Check the package source and pin a reviewed release before connecting a notebook."
+  ]
+}

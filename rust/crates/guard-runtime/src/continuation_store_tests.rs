@@ -138,3 +138,63 @@ fn persisted_continuation_evidence_matches_original_python_bytes() {
         r#"[{"correlationId":"corr-\u00e91","evidenceId":"ev-1","status":"completed"}]"#
     );
 }
+
+#[test]
+fn publication_requires_bound_evidence_and_only_notifies_the_winning_owner() {
+    let mut args = json!({
+        "offer":{"correlation_id":"gcr_00000000-0000-4000-8000-000000000001",
+            "capability":"retry-only","harness":"pi","original_hook_attached":false,
+            "contract_version":"guard.harness-continuation.v2","opaque_target_id":null,"wait_deadline":null},
+        "action":"allow_once","claim_id":"owner","result":{"evidence_id":"evidence-owner"}
+    });
+    let hash = crate::continuation_authority_op::replay_plan(&args).unwrap()["offer_hash"].take();
+    let mut prior = json!({"continuation_offer_hash":hash,"continuation_action":"allow_once",
+        "continuation_status":"manual_retry_required","continuation_reason":"manual",
+        "continuation_completed_at":"2026-05-01T03:00:00+03:00",
+        "continuation_evidence":[{"evidenceId":"evidence-owner"}]});
+    let first = publication(&args, &prior, true).unwrap();
+    assert_eq!(first["localManualRetryNotification"], true);
+    assert_eq!(
+        first["continuationCompletedAt"],
+        "2026-05-01T00:00:00+00:00"
+    );
+    for (timestamp, utc) in [
+        ("2026-05-01T03:00:00+03:00:30", "2026-04-30T23:59:30+00:00"),
+        ("2026-05-01T03:00:00-03:00:30", "2026-05-01T06:00:30+00:00"),
+        (
+            "2026-05-01T03:00:00,125+03:00",
+            "2026-05-01T00:00:00.125000+00:00",
+        ),
+    ] {
+        let mut legacy = prior.clone();
+        legacy["continuation_completed_at"] = json!(timestamp);
+        let result = publication(&args, &legacy, true).unwrap();
+        assert_eq!(result["continuationCompletedAt"], utc);
+        assert_eq!(result["continuationEvidenceId"], "evidence-owner");
+    }
+    for timestamp in [
+        "2026-05-01T03:00:00",
+        "invalid",
+        "2026-05-01T03:00:00+03:00:30.5",
+    ] {
+        let mut invalid = prior.clone();
+        invalid["continuation_completed_at"] = json!(timestamp);
+        assert!(publication(&args, &invalid, true).is_err());
+    }
+    args["claim_id"] = Value::Null;
+    assert!(publication(&args, &prior, true)
+        .unwrap()
+        .get("localManualRetryNotification")
+        .is_none());
+    args["claim_id"] = json!("loser");
+    args["result"]["evidence_id"] = json!("evidence-loser");
+    assert!(publication(&args, &prior, true).is_err());
+    let winner = publication(&args, &prior, false).unwrap();
+    assert_eq!(winner["continuationEvidenceId"], "evidence-owner");
+    assert!(winner.get("localManualRetryNotification").is_none());
+    prior["continuation_action"] = json!("block");
+    assert!(publication(&args, &prior, false).is_err());
+    prior["continuation_action"] = json!("allow_once");
+    prior["continuation_offer_hash"] = json!("other");
+    assert!(publication(&args, &prior, false).is_err());
+}

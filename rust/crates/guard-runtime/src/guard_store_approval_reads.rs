@@ -48,10 +48,11 @@ pub(crate) fn get_approval_request(
         payloads(
             vec![(&row, projection)],
             args.opt_str("cwd")?,
+            connection,
             owner.map(|owner| (connection, owner)),
         )?
     } else {
-        let (mut payload, contract_error) = draft(&row, &projection)?;
+        let (mut payload, contract_error) = draft(&row, &projection, connection)?;
         if let Some(error) = contract_error {
             payload.insert("decision_contract_error".to_owned(), Value::String(error));
         }
@@ -135,6 +136,7 @@ pub(crate) fn list_approval_requests(
     filter.after(args.strings("cursor")?)?;
     filter.continue_after(args.raw("after"))?;
     filter.search(args.opt_str("search")?);
+    filter.exclude_quiet_holds(args.flag("exclude_quiet_holds")?);
     let (filter, mut params) = filter.finish();
     params.push(Value::from(page));
     let rows = query_all(
@@ -152,6 +154,7 @@ pub(crate) fn list_approval_requests(
         let item = payloads(
             vec![(row, projection)],
             cwd,
+            connection,
             owner.map(|owner| (connection, owner)),
         )?
         .remove(0);
@@ -180,11 +183,12 @@ pub(crate) fn continuation(row: &Row) -> Value {
 pub(crate) fn payloads(
     rows: Vec<(&Row, Value)>,
     cwd: Option<&str>,
+    store: &Connection,
     owner: Option<(&Connection, &crate::policy_store::PolicySnapshotStore)>,
 ) -> StoreResult<Vec<Map<String, Value>>> {
     let drafts = rows
         .iter()
-        .map(|(row, projection)| draft(row, projection))
+        .map(|(row, projection)| draft(row, projection, store))
         .collect::<StoreResult<Vec<_>>>()?;
     let contracts = drafts
         .iter()

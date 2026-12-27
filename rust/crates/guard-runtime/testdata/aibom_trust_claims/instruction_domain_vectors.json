@@ -1,0 +1,2068 @@
+[
+  {
+    "case": "empty",
+    "filename": "AGENTS.md",
+    "text": "  \r\n\t",
+    "role": "agents_md",
+    "item_kind": "agent",
+    "expected": null,
+    "is_json_object": false
+  },
+  {
+    "case": "sparse",
+    "filename": "AGENTS.md",
+    "text": "Take notes.\n",
+    "role": "agents_md",
+    "item_kind": "agent",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 32.75,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Instruction content is sparse or weakly structured, which lowers baseline trust.",
+              "evidence": [
+                "Take notes."
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Instruction content does not clearly state scope or purpose.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Operational guidance lacks explicit capability boundaries or safety constraints.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 30.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 30.0,
+              "rationale": "No review, ownership, or versioning language was found in the instruction content.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 25.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 25.0,
+              "rationale": "Instruction content does not reference an external source, repository, or standard.",
+              "evidence": []
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": false
+  },
+  {
+    "case": "baseline heading",
+    "filename": "GUIDE.md",
+    "text": "# Notes\nPurpose and overview\nRead the reference\nOwner: team\nVersioned summary\nFor review",
+    "role": "skill_file",
+    "item_kind": "skill",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 79.67,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 92.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 92.0,
+              "rationale": "Instruction content has enough structure to support deterministic local analysis.",
+              "evidence": [
+                "# Notes"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 75.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 75.0,
+              "rationale": "Instruction content explicitly describes scope, purpose, or requirements.",
+              "evidence": [
+                "purpose",
+                "overview"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": false,
+          "emitted": false,
+          "included_in_denominator": false,
+          "score": 0.0,
+          "components": []
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 90.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 90.0,
+              "rationale": "Instruction content includes governance or change-control language.",
+              "evidence": [
+                "review",
+                "owner",
+                "versioned"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 55.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 55.0,
+              "rationale": "Instruction content includes provenance or source references.",
+              "evidence": [
+                "reference"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": false
+  },
+  {
+    "case": "full operational",
+    "filename": "AGENTS.md",
+    "text": "# Scope\nNever write outside the draft.\nNetwork access is not required.\nDo not use passwords or tokens.\nReviewed by the maintainer.\nRepository standard: https://example.org/manual",
+    "role": "agents_md",
+    "item_kind": "agent",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 83.25,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 92.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 92.0,
+              "rationale": "Instruction content has enough structure to support deterministic local analysis.",
+              "evidence": [
+                "# Scope"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 55.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 55.0,
+              "rationale": "Instruction content explicitly describes scope, purpose, or requirements.",
+              "evidence": [
+                "scope"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 95.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 95.0,
+              "rationale": "Operational guidance includes capability boundaries and safety language.",
+              "evidence": [
+                "never",
+                "do not",
+                "required",
+                "network access",
+                "network",
+                "write"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 70.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 70.0,
+              "rationale": "Instruction content includes governance or change-control language.",
+              "evidence": [
+                "maintainer",
+                "reviewed by"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 100.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 100.0,
+              "rationale": "Instruction content includes provenance or source references.",
+              "evidence": [
+                "repository",
+                "standard",
+                "url"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": false
+  },
+  {
+    "case": "valid JSON object",
+    "filename": "mcp.JSON",
+    "text": "{\"overview\": \"read only\", \"owner\": \"test\"}",
+    "role": "mcp_json",
+    "item_kind": "plugin",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 55.5,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 95.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 95.0,
+              "rationale": "Instruction content has enough structure to support deterministic local analysis.",
+              "evidence": [
+                "{\"overview\": \"read only\", \"owner\": \"test\"}"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 55.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 55.0,
+              "rationale": "Instruction content explicitly describes scope, purpose, or requirements.",
+              "evidence": [
+                "overview"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Operational guidance lacks explicit capability boundaries or safety constraints.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 55.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 55.0,
+              "rationale": "Instruction content includes governance or change-control language.",
+              "evidence": [
+                "owner"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 25.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 25.0,
+              "rationale": "Instruction content does not reference an external source, repository, or standard.",
+              "evidence": []
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": true
+  },
+  {
+    "case": "array is not object",
+    "filename": "mcp.json",
+    "text": "[\"requirements\", \"approval\"]",
+    "role": "mcp_json",
+    "item_kind": "plugin",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 40.5,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Instruction content is sparse or weakly structured, which lowers baseline trust.",
+              "evidence": [
+                "[\"requirements\", \"approval\"]"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 55.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 55.0,
+              "rationale": "Instruction content explicitly describes scope, purpose, or requirements.",
+              "evidence": [
+                "requirements"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Operational guidance lacks explicit capability boundaries or safety constraints.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 55.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 55.0,
+              "rationale": "Instruction content includes governance or change-control language.",
+              "evidence": [
+                "approval"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 25.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 25.0,
+              "rationale": "Instruction content does not reference an external source, repository, or standard.",
+              "evidence": []
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": false
+  },
+  {
+    "case": "invalid JSON still text",
+    "filename": "mcp.json",
+    "text": "{\n  missing\n  # scope\n  owner\n}",
+    "role": "mcp_json",
+    "item_kind": "plugin",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 51.25,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 78.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 78.0,
+              "rationale": "Instruction content is sparse or weakly structured, which lowers baseline trust.",
+              "evidence": [
+                "# scope"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 55.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 55.0,
+              "rationale": "Instruction content explicitly describes scope, purpose, or requirements.",
+              "evidence": [
+                "scope"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Operational guidance lacks explicit capability boundaries or safety constraints.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 55.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 55.0,
+              "rationale": "Instruction content includes governance or change-control language.",
+              "evidence": [
+                "owner"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 25.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 25.0,
+              "rationale": "Instruction content does not reference an external source, repository, or standard.",
+              "evidence": []
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": false
+  },
+  {
+    "case": "unicode boundaries",
+    "filename": "\u03b1.md",
+    "text": "shell\u03a9 \u1d51shell shell_1 shell-key\u0085scope\u2028overview\u2029owner\u001creview\u001fstandard",
+    "role": "unknown",
+    "item_kind": "daemon_plugin",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 67.75,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 78.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 78.0,
+              "rationale": "Instruction content is sparse or weakly structured, which lowers baseline trust.",
+              "evidence": [
+                "shell\u03a9 \u1d51shell shell_1 shell-key",
+                "scope",
+                "overview"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 75.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 75.0,
+              "rationale": "Instruction content explicitly describes scope, purpose, or requirements.",
+              "evidence": [
+                "scope",
+                "overview"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 58.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 58.0,
+              "rationale": "Operational guidance includes capability boundaries and safety language.",
+              "evidence": [
+                "shell"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 70.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 70.0,
+              "rationale": "Instruction content includes governance or change-control language.",
+              "evidence": [
+                "review",
+                "owner"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 55.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 55.0,
+              "rationale": "Instruction content includes provenance or source references.",
+              "evidence": [
+                "standard"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": false,
+    "term_text": "shell_ _shell shell_1 shell-key\u0000scope\u0000overview\u0000owner\u001creview\u001fstandard"
+  },
+  {
+    "case": "punctuation and evidence cap",
+    "filename": "AGENTS.md",
+    "text": "# Three\n# One\n# Two\n# Four\nScope purpose overview requirements constraints responsibilities\nReview approval owner maintainer change control versioned\nSource repository repo commit homepage reference standard",
+    "role": "agents_md",
+    "item_kind": "agent",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 79.25,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 92.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 92.0,
+              "rationale": "Instruction content has enough structure to support deterministic local analysis.",
+              "evidence": [
+                "# Three",
+                "# One",
+                "# Two"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 95.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 95.0,
+              "rationale": "Instruction content explicitly describes scope, purpose, or requirements.",
+              "evidence": [
+                "scope",
+                "purpose",
+                "overview",
+                "requirements",
+                "constraints"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Operational guidance lacks explicit capability boundaries or safety constraints.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 90.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 90.0,
+              "rationale": "Instruction content includes governance or change-control language.",
+              "evidence": [
+                "review",
+                "approval",
+                "owner",
+                "maintainer",
+                "change control"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 100.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 100.0,
+              "rationale": "Instruction content includes provenance or source references.",
+              "evidence": [
+                "source",
+                "repository",
+                "repo",
+                "commit",
+                "homepage"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": false
+  },
+  {
+    "case": "force boundaries by kind",
+    "filename": "prompt.md",
+    "text": "Remote code is forbidden.\nNetwork access is not allowed.",
+    "role": "unknown",
+    "item_kind": "prompt_pack",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 54.0,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 60.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 60.0,
+              "rationale": "Instruction content is sparse or weakly structured, which lowers baseline trust.",
+              "evidence": [
+                "Remote code is forbidden.",
+                "Network access is not allowed."
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Instruction content does not clearly state scope or purpose.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 95.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 95.0,
+              "rationale": "Operational guidance includes capability boundaries and safety language.",
+              "evidence": [
+                "allowed",
+                "forbidden",
+                "network access",
+                "network",
+                "remote code"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 30.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 30.0,
+              "rationale": "No review, ownership, or versioning language was found in the instruction content.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 25.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 25.0,
+              "rationale": "Instruction content does not reference an external source, repository, or standard.",
+              "evidence": []
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": false
+  },
+  {
+    "case": "ignore boundary weight",
+    "filename": "NOTES.md",
+    "text": "Tools are forbidden; never write.\nUse browser for a checklist.",
+    "role": "skill_file",
+    "item_kind": "skill",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 40.33,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 60.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 60.0,
+              "rationale": "Instruction content is sparse or weakly structured, which lowers baseline trust.",
+              "evidence": [
+                "Tools are forbidden; never write.",
+                "Use browser for a checklist."
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Instruction content does not clearly state scope or purpose.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": false,
+          "emitted": false,
+          "included_in_denominator": false,
+          "score": 0.0,
+          "components": []
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 30.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 30.0,
+              "rationale": "No review, ownership, or versioning language was found in the instruction content.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 25.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 25.0,
+              "rationale": "Instruction content does not reference an external source, repository, or standard.",
+              "evidence": []
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": false
+  },
+  {
+    "case": "json trailing values",
+    "filename": "mcp.json",
+    "text": "{\"x\":1} {}",
+    "role": "mcp_json",
+    "item_kind": "plugin",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 32.75,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Instruction content is sparse or weakly structured, which lowers baseline trust.",
+              "evidence": [
+                "{\"x\":1} {}"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Instruction content does not clearly state scope or purpose.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Operational guidance lacks explicit capability boundaries or safety constraints.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 30.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 30.0,
+              "rationale": "No review, ownership, or versioning language was found in the instruction content.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 25.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 25.0,
+              "rationale": "Instruction content does not reference an external source, repository, or standard.",
+              "evidence": []
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": false
+  },
+  {
+    "case": "duplicate keys still structure",
+    "filename": "mcp.json",
+    "text": "{\"x\":1,\"x\":2}",
+    "role": "mcp_json",
+    "item_kind": "plugin",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 47.75,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 95.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 95.0,
+              "rationale": "Instruction content has enough structure to support deterministic local analysis.",
+              "evidence": [
+                "{\"x\":1,\"x\":2}"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Instruction content does not clearly state scope or purpose.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Operational guidance lacks explicit capability boundaries or safety constraints.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 30.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 30.0,
+              "rationale": "No review, ownership, or versioning language was found in the instruction content.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 25.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 25.0,
+              "rationale": "Instruction content does not reference an external source, repository, or standard.",
+              "evidence": []
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": true
+  },
+  {
+    "case": "legacy JSON constants",
+    "filename": "mcp.json",
+    "text": "{\"x\":NaN}",
+    "role": "mcp_json",
+    "item_kind": "plugin",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 47.75,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 95.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 95.0,
+              "rationale": "Instruction content has enough structure to support deterministic local analysis.",
+              "evidence": [
+                "{\"x\":NaN}"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Instruction content does not clearly state scope or purpose.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Operational guidance lacks explicit capability boundaries or safety constraints.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 30.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 30.0,
+              "rationale": "No review, ownership, or versioning language was found in the instruction content.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 25.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 25.0,
+              "rationale": "Instruction content does not reference an external source, repository, or standard.",
+              "evidence": []
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": true
+  },
+  {
+    "case": "large exponent JSON",
+    "filename": "mcp.json",
+    "text": "{\"x\":1e1000}",
+    "role": "mcp_json",
+    "item_kind": "plugin",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 47.75,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 95.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 95.0,
+              "rationale": "Instruction content has enough structure to support deterministic local analysis.",
+              "evidence": [
+                "{\"x\":1e1000}"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Instruction content does not clearly state scope or purpose.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Operational guidance lacks explicit capability boundaries or safety constraints.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 30.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 30.0,
+              "rationale": "No review, ownership, or versioning language was found in the instruction content.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 25.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 25.0,
+              "rationale": "Instruction content does not reference an external source, repository, or standard.",
+              "evidence": []
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": true
+  },
+  {
+    "case": "splitlines whitespace",
+    "filename": "AGENTS.md",
+    "text": "\u001c# Scope\u0085a\u000bb\fc\u2028d\u2029e",
+    "role": "agents_md",
+    "item_kind": "agent",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 51.0,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 92.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 92.0,
+              "rationale": "Instruction content has enough structure to support deterministic local analysis.",
+              "evidence": [
+                "# Scope"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 55.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 55.0,
+              "rationale": "Instruction content explicitly describes scope, purpose, or requirements.",
+              "evidence": [
+                "scope"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Operational guidance lacks explicit capability boundaries or safety constraints.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 30.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 30.0,
+              "rationale": "No review, ownership, or versioning language was found in the instruction content.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 25.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 25.0,
+              "rationale": "Instruction content does not reference an external source, repository, or standard.",
+              "evidence": []
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": false,
+    "term_text": "# scope\u0000a\u000bb\fc\u0000d\u0000e"
+  },
+  {
+    "case": "embedded non-ASCII evidence",
+    "filename": "AGENTS.md",
+    "text": "# Caf\u00e9 \u2615\nWhen reviewing, reference the source.\nOwner is a maintainer.",
+    "role": "agents_md",
+    "item_kind": "agent",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 52.5,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 60.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 60.0,
+              "rationale": "Instruction content is sparse or weakly structured, which lowers baseline trust.",
+              "evidence": [
+                "# Caf\u00e9 \u2615"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Instruction content does not clearly state scope or purpose.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 35.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 35.0,
+              "rationale": "Operational guidance lacks explicit capability boundaries or safety constraints.",
+              "evidence": []
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 70.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 70.0,
+              "rationale": "Instruction content includes governance or change-control language.",
+              "evidence": [
+                "owner",
+                "maintainer"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 75.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 75.0,
+              "rationale": "Instruction content includes provenance or source references.",
+              "evidence": [
+                "source",
+                "reference"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": false,
+    "term_text": "# caf_ \u0000\nwhen reviewing, reference the source.\nowner is a maintainer."
+  },
+  {
+    "case": "safe phrases remain matches",
+    "filename": "AGENTS.md",
+    "text": "Never delete placeholders.\nRead-only notes are required.\nScope and review.",
+    "role": "policy_md",
+    "item_kind": "policy",
+    "expected": {
+      "domain": "instructions",
+      "label": "Instruction Trust",
+      "spec_id": "HOL-HCS-INSTRUCTION-TRUST-DRAFT",
+      "spec_version": "0.1.0",
+      "spec_path": "docs/trust/instruction-trust-draft.md",
+      "derived_from": [
+        "HCS-26",
+        "HCS-28"
+      ],
+      "profile_id": "hol-instruction-trust/baseline",
+      "profile_version": "0.1",
+      "score": 61.75,
+      "adapters": [
+        {
+          "adapter_id": "instruction.structure",
+          "label": "Instruction Structure",
+          "weight": 0.25,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 60.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 60.0,
+              "rationale": "Instruction content is sparse or weakly structured, which lowers baseline trust.",
+              "evidence": [
+                "Never delete placeholders.",
+                "Read-only notes are required.",
+                "Scope and review."
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.scope-clarity",
+          "label": "Scope Clarity",
+          "weight": 0.2,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 55.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 55.0,
+              "rationale": "Instruction content explicitly describes scope, purpose, or requirements.",
+              "evidence": [
+                "scope"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.operational-boundaries",
+          "label": "Operational Boundaries",
+          "weight": 0.25,
+          "contribution_mode": "conditional",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 95.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 95.0,
+              "rationale": "Operational guidance includes capability boundaries and safety language.",
+              "evidence": [
+                "never",
+                "required",
+                "read-only",
+                "delete"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.governance",
+          "label": "Governance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 55.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 55.0,
+              "rationale": "Instruction content includes governance or change-control language.",
+              "evidence": [
+                "review"
+              ]
+            }
+          ]
+        },
+        {
+          "adapter_id": "instruction.provenance",
+          "label": "Provenance",
+          "weight": 0.15,
+          "contribution_mode": "universal",
+          "applicable": true,
+          "emitted": true,
+          "included_in_denominator": true,
+          "score": 25.0,
+          "components": [
+            {
+              "key": "score",
+              "score": 25.0,
+              "rationale": "Instruction content does not reference an external source, repository, or standard.",
+              "evidence": []
+            }
+          ]
+        }
+      ]
+    },
+    "is_json_object": false
+  }
+]

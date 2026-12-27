@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError, validate_regular_file
+from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests import harness_ops_support as harness_support
+from tests.codex_hook_integrity_fixtures import validate_regular_file
 from tests.codex_hook_private_group_support import group_is_private_to_owner
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX ownership and permission semantics are required")

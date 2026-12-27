@@ -2,8 +2,40 @@ use serde::Deserialize;
 
 use super::*;
 use crate::policy_integrity_resolver::{
-    finalization_state, normalize_policy_integrity_control_state,
+    finalization_state, normalize_policy_integrity_control_state, POLICY_INTEGRITY_STATE_KEY,
 };
+
+/// Commit the signed answer and invalidate the other store workers' cached
+/// control state together. A worker can then reconcile from the vault's
+/// pending generation and publish the new trust status after the write.
+pub(crate) fn save_vault_question(
+    request: &HookAuthorityStateRequestV1,
+    cache_marker: &str,
+    wait: Duration,
+) -> Result<Value, &'static str> {
+    if request.schema != HOOK_AUTHORITY_STATE_REQUEST_SCHEMA || request.op != "claude_question_save"
+    {
+        return Err(ERROR_INVALID);
+    }
+    transaction::write(request, wait, |env| {
+        let saved = env.dispatch(request)?;
+        let generation = saved["next_control_state"]["generation"]
+            .as_i64()
+            .ok_or(ERROR_STORE)?;
+        let changed = env
+            .connection
+            .execute(
+                "update sync_state set payload_json = json_set(payload_json, '$.pending_generation', ?1), \
+                 updated_at = ?2 where state_key = ?3 and payload_json = ?4",
+                params![generation, request.now, POLICY_INTEGRITY_STATE_KEY, cache_marker],
+            )
+            .map_err(|_| ERROR_STORE)?;
+        if changed != 1 {
+            return Err(ERROR_STORE);
+        }
+        Ok(saved)
+    })
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

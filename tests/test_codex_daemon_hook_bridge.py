@@ -20,7 +20,10 @@ import pytest
 from ci.native_daemon_harness import NativeGuardDaemon as GuardDaemonServer
 from codex_plugin_scanner.guard import native_daemon_manage as daemon_manager
 from codex_plugin_scanner.guard.config import load_guard_config
-from codex_plugin_scanner.guard.hook_execution_environment import stamp_hook_input_text
+from codex_plugin_scanner.guard.hook_execution_environment import (
+    HOOK_EXECUTION_ENVIRONMENT_KEY,
+    collect_hook_execution_environment,
+)
 from codex_plugin_scanner.guard.store import GuardStore
 from scripts import daemon_hook_auth as hook_auth
 from scripts import daemon_hook_client as hook_client
@@ -91,12 +94,13 @@ def _daemon_hook_response(
             headers={"Content-Type": "application/json", "Connection": "keep-alive"},
         )
         challenge = json.loads(connection.getresponse().read())
-        # Native Git-helper checks need the environment the command will run
-        # in, so the hook body reaches the daemon stamped with it.
+        # This fixture sends HTTP directly. Include the execution context
+        # that the native bridge supplies to the Git-helper checks.
+        stamped = {**payload, HOOK_EXECUTION_ENVIRONMENT_KEY: collect_hook_execution_environment()}
         connection.request(
             "POST",
             f"/v1/hooks/codex?{query}",
-            body=stamp_hook_input_text(json.dumps(payload)),
+            body=json.dumps(stamped, separators=(",", ":")),
             headers={
                 "Content-Type": "application/json",
                 "Connection": "close",
@@ -141,7 +145,7 @@ def _native_bridge_response(
     argv = signed_native_bridge_argv(runtime, guard_home, registered)
     completed = subprocess.run(
         argv,
-        input=stamp_hook_input_text(json.dumps(payload)),
+        input=json.dumps(payload),
         capture_output=True,
         text=True,
         timeout=timeout_seconds + 15,

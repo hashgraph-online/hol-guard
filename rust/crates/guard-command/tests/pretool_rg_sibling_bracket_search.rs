@@ -7,8 +7,8 @@
 //! The class matches nothing, so `rg` receives the word as typed and the
 //! sibling screens read it as the path it spells.
 
-use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
-use guard_contracts::PreToolResultV1;
+use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
+use guard_contracts::{GuardExecutionEnvironmentV1, PreToolResultV1};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -91,14 +91,28 @@ fn fixture() -> Fixture {
 
 fn check(f: &Fixture, command: &str, want_allow: bool) {
     let cwd = f.home.join("portal");
-    let result: PreToolResultV1 = evaluate_pre_tool_envelope_with_context(
+    // A hook stamps the shell's own HOME, the fixture home here, so an
+    // unquoted `~` names the declared home.
+    let environment = GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap_or_default(),
+        environment_names: vec!["GIT_CONFIG_NOSYSTEM".to_owned()],
+        environment_digest: "0".repeat(64),
+        home: f.home.to_str().map(str::to_owned),
+        git_config_no_system: true,
+        ..Default::default()
+    };
+    let result: PreToolResultV1 = evaluate_pre_tool_envelope_with_execution_context(
         "claude-code",
         "PreToolUse",
         &json!({"tool_name": "Bash", "tool_input": {"command": command}}),
         None,
         None,
-        f.home.to_str(),
-        cwd.to_str(),
+        PathContext {
+            home_dir: f.home.to_str(),
+            cwd: cwd.to_str(),
+            ..PathContext::default()
+        },
+        Some(&environment),
     );
     assert_eq!(
         result.minimum_action,

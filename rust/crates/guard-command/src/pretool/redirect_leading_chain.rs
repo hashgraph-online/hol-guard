@@ -21,7 +21,7 @@ use crate::CanonicalCommandV1;
 /// directory, renames a file or creates a link.
 const READERS: &[&str] = &[
     "base64", "cat", "cut", "diff", "echo", "grep", "head", "jq", "ls", "nl", "printf", "rg",
-    "sort", "tail", "tr", "true", "uniq", "wc",
+    "sort", "tail", "tr", "true", "false", ":", "uniq", "wc",
 ];
 
 /// Whether every step after the first is a plain reader spelled by name, with

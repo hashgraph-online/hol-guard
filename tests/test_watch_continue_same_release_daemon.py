@@ -258,7 +258,10 @@ def test_watch_unavailable_pretool_records_command_activity(
         workspace=tmp_path / "workspace",
     )
     assert result["decision"] == "deny"
-    writer.submit_pre_tool_activity.assert_called_once()
-    recorded = writer.submit_pre_tool_activity.call_args.kwargs
-    assert recorded["response"]["policy_action"] == "block"
+    writer.submit_hook_edge_evidence.assert_called_once()
+    recorded = writer.submit_hook_edge_evidence.call_args.kwargs["activity"]
+    assert isinstance(recorded, dict)
+    response = recorded.get("response")
+    assert isinstance(response, dict)
+    assert response["policy_action"] == "block"
     assert recorded["settled"] is False

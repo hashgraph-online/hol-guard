@@ -3,8 +3,9 @@
 //! `sed -i '' 's|old|new|' src/app/page.tsx` is the same bounded file edit an
 //! agent's own edit tool makes. Each target gets the edit tool's workspace
 //! write screen and stricter checks on top:
-//! - an existing regular file inside the current workspace (no linked
-//!   worktree, home or temporary directory), not a symlink, not executable;
+//! - an existing regular file inside the current workspace or a linked
+//!   worktree its repository registers (no home or temporary directory),
+//!   not a symlink, not executable;
 //! - no hidden component in the spelled or resolved path, which keeps `.git`,
 //!   `.github/workflows`, hook directories and dotfiles reviewed;
 //! - no agent instruction file such as `AGENTS.md` or `CLAUDE.md`;
@@ -25,8 +26,9 @@
 //!   backup must be a new or ordinary workspace file under the same rules.
 //! - `sed -i [-E] -e SCRIPT FILE...` with one script. BSD sed keeps a backup
 //!   named `FILE-e` (or `FILE-E`) next to the edited file.
-//! - `sed -i [-E] SCRIPT FILE...` only on Linux. BSD sed would read the first
-//!   file name as its script.
+//! - `sed -i [-E] SCRIPT FILE...` on Linux. BSD sed would read the first file
+//!   name as its script, so Windows, where either may be found, takes one
+//!   file whose name does nothing as a script.
 //!
 //! A chain of plain peers may also edit a scratch copy it stages in a private
 //! temporary directory: `cp /tmp/a.ts /tmp/b.ts && sed -i '' 's|x|y|' /tmp/b.ts`.
@@ -40,6 +42,12 @@ use std::path::{Component, Path};
 
 #[path = "sed_append_scripts.rs"]
 mod append_scripts;
+#[path = "sed_other_reading.rs"]
+mod other_reading;
+#[path = "sed_perl_edits.rs"]
+pub(super) mod perl;
+#[path = "sed_edit_roots.rs"]
+mod roots;
 
 const MAX_TARGETS: usize = 16;
 const MAX_SCRIPT: usize = 1024;
@@ -122,8 +130,9 @@ pub(crate) fn proven_in_place_segment(
     segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
-    segment.executable.as_deref() == Some("sed")
-        && in_place_segment(segment)
+    (segment.executable.as_deref() == Some("sed") && in_place_segment(segment)
+        || perl::perl_in_place_targets(&segment.arguments).is_some()
+            && segment.executable.as_deref() == Some("perl"))
         && super::segment_proof::exact_safe_segment_with_context(model, segment, false, context)
 }
 
@@ -228,10 +237,11 @@ fn in_place_edit_with(arguments: &[String], scratch: bool) -> Option<InPlaceEdit
         scripts.push(script);
         rest = tail;
     }
+    let script_first = !portable && scripts.is_empty();
     if scripts.is_empty() {
         // After a bare `-i`, BSD sed would take this script as the backup
         // suffix and read the first file name as its script.
-        if !portable && !cfg!(target_os = "linux") {
+        if !portable && !cfg!(any(target_os = "linux", windows)) {
             return None;
         }
         let (script, tail) = rest.split_first()?;
@@ -252,6 +262,9 @@ fn in_place_edit_with(arguments: &[String], scratch: bool) -> Option<InPlaceEdit
         // After a bare `-i`, BSD sed takes the first `-e` as the suffix and
         // stops reading options at the first script, so a later `-e` becomes
         // a file name.
+        return None;
+    }
+    if script_first && cfg!(windows) && !other_reading::changes_nothing(rest) {
         return None;
     }
     let targets_plain = !rest.is_empty()
@@ -395,13 +408,10 @@ fn target_safe(value: &str, workspace: &Path, context: super::PathContext<'_>) -
         return false;
     }
     let supplied = Path::new(value);
-    let (joined, spelled) = if supplied.is_absolute() {
-        let Ok(spelled) = supplied.strip_prefix(workspace) else {
-            return false;
-        };
-        (supplied.to_path_buf(), spelled)
+    let joined = if supplied.is_absolute() {
+        supplied.to_path_buf()
     } else {
-        (workspace.join(supplied), supplied)
+        workspace.join(supplied)
     };
     // `symlink_metadata` refuses a symlink in the final component; the
     // resolved path below covers symlinked parent directories.
@@ -414,9 +424,19 @@ fn target_safe(value: &str, workspace: &Path, context: super::PathContext<'_>) -
     let Ok(canonical) = std::fs::canonicalize(&joined) else {
         return false;
     };
-    canonical
-        .strip_prefix(workspace)
-        .is_ok_and(|resolved| plain_parts(resolved) && plain_parts(spelled))
+    let Some((root, resolved)) = roots::resolved_in_edit_root(&canonical, workspace) else {
+        return false;
+    };
+    if !plain_parts(resolved) {
+        return false;
+    }
+    if !supplied.is_absolute() {
+        return plain_parts(supplied);
+    }
+    // An absolute spelling must name the root itself and then exactly the
+    // names the file resolves to, so a link or a hidden name anywhere in it
+    // cannot hide behind the resolved path.
+    roots::spelled_at_root(value, root, resolved)
 }
 
 /// Every component is a plain name: no `..`, no hidden name and no agent

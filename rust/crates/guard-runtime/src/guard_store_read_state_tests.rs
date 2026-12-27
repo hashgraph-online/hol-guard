@@ -1,4 +1,4 @@
-//! Read marks answer as `store_read_state.py` did.
+//! Native read-mark persistence and compatibility tests.
 
 use rusqlite::Connection;
 use serde_json::json;
@@ -70,6 +70,31 @@ fn marks_read_newest_first_and_a_repeat_moves_to_the_front() {
     .unwrap();
     assert_eq!(read_ids(&connection)[0], json!("a"));
     assert_eq!(read_ids(&connection).as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn bounded_calls_preserve_all_ids_with_their_shared_timestamp() {
+    let connection = store();
+    for ids in [["aaaa", "bbbb"], ["cccc", "dddd"]] {
+        call(
+            &connection,
+            mark_read,
+            json!({"request_ids": ids, "now": "t1"}),
+        )
+        .unwrap();
+    }
+    let before = call(&connection, ids, json!({})).unwrap();
+    assert_eq!(
+        before["marks"],
+        json!([
+            ["aaaa", "t1"],
+            ["bbbb", "t1"],
+            ["cccc", "t1"],
+            ["dddd", "t1"]
+        ])
+    );
+    call(&connection, mark_read, json!({"request_ids": []})).unwrap();
+    assert_eq!(call(&connection, ids, json!({})).unwrap(), before);
 }
 
 #[test]

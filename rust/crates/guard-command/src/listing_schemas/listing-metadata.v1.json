@@ -1,0 +1,107 @@
+{
+  "category_labels": {
+    "core-safety": "Core safety",
+    "browser-web": "Browser and web automation",
+    "cloud-infrastructure": "Cloud and infrastructure",
+    "data-resilience": "Data and resilience",
+    "delivery-remote": "Delivery and remote operations",
+    "managed-services": "Managed services",
+    "package-supply-chain": "Package supply chain",
+    "specialized-tools": "Specialized tools",
+    "other": "Other extensions"
+  },
+  "category_rules": [
+    {
+      "category": "core-safety",
+      "exact": [
+        "command.container-runtime",
+        "command.data-protection",
+        "command.encoded-execution",
+        "command.filesystem",
+        "command.git",
+        "command.guard-self-protection",
+        "command.kubernetes-secrets",
+        "command.shell-mutations",
+        "command.system",
+        "command.windows"
+      ],
+      "prefix": []
+    },
+    {
+      "category": "cloud-infrastructure",
+      "exact": [
+        "command.api-gateway",
+        "command.cdn",
+        "command.infrastructure-as-code",
+        "command.kubernetes-operations",
+        "command.load-balancer"
+      ],
+      "prefix": [
+        "command.cloud.",
+        "command.dns."
+      ]
+    },
+    {
+      "category": "data-resilience",
+      "exact": [],
+      "prefix": [
+        "command.backup.",
+        "command.database.",
+        "command.storage."
+      ]
+    },
+    {
+      "category": "delivery-remote",
+      "exact": [
+        "command.github"
+      ],
+      "prefix": [
+        "command.cicd.",
+        "command.platform.",
+        "command.remote."
+      ]
+    },
+    {
+      "category": "managed-services",
+      "exact": [
+        "command.email",
+        "command.feature-flags",
+        "command.monitoring",
+        "command.payment"
+      ],
+      "prefix": [
+        "command.messaging.",
+        "command.search."
+      ]
+    },
+    {
+      "category": "package-supply-chain",
+      "exact": [],
+      "prefix": [
+        "command.package."
+      ]
+    },
+    {
+      "category": "specialized-tools",
+      "exact": [
+        "command.skill-sunset",
+        "command.tui-runner"
+      ],
+      "prefix": [
+        "command.mcp-",
+        "mcp."
+      ]
+    }
+  ],
+  "default_category": "other",
+  "template": {
+    "mcp_category": "specialized-tools",
+    "default_category": "other",
+    "tagline_limit": 140,
+    "icon_url": "https://example.com/icon.svg",
+    "limitations": [
+      "Coverage is limited to the reviewed operations and the surrounding Guard policy.",
+      "A maintainer profile is not a security certification or an official upstream endorsement."
+    ]
+  }
+}

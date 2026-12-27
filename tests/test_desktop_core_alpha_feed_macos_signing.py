@@ -243,6 +243,11 @@ def _run_notarization(tmp_path: Path, outcomes: dict[str, str]) -> subprocess.Co
     # Every submission waits until both have started, so a serial run times out instead of passing.
     xcrun.write_text(
         "#!/bin/bash\n"
+        'if [[ "$2" == "log" ]]; then\n'
+        '  [[ "$3" == "id-no-log.zip" ]] && exit 5\n'
+        '  echo "{\\"statusSummary\\": \\"reason for $3\\"}"\n'
+        "  exit 0\n"
+        "fi\n"
         'archive=$(basename "$3")\n'
         'echo "$archive" >> "$STATE/submitted.txt"\n'
         'touch "$STATE/started.$archive"\n'
@@ -254,7 +259,9 @@ def _run_notarization(tmp_path: Path, outcomes: dict[str, str]) -> subprocess.Co
         'outcome=$(jq -r --arg archive "$archive" \'.[$archive]\' "$OUTCOMES")\n'
         'if [[ "$outcome" == "crash" ]]; then exit 3; fi\n'
         'if [[ "$outcome" == "accepted-then-exit" ]]; then jq -n \'{status: "Accepted"}\'; exit 4; fi\n'
-        "jq -n --arg status \"$outcome\" '{status: $status}'\n",
+        'id="id-$archive"\n'
+        'if [[ "$outcome" == "In Progress" ]]; then id="id-no-log.zip"; fi\n'
+        'jq -n --arg status "$outcome" --arg id "$id" \'{id: $id, status: $status}\'\n',
         encoding="utf-8",
     )
     xcrun.chmod(0o755)
@@ -321,3 +328,32 @@ def test_notarization_fails_when_either_archive_is_not_accepted(tmp_path: Path, 
     result = _run_notarization(tmp_path, outcomes)
     assert result.returncode != 0
     assert "submissions ran serially" not in result.stderr
+
+
+def test_a_rejected_archive_prints_apples_reason_for_each_one(tmp_path: Path) -> None:
+    result = _run_notarization(tmp_path, {ONEFILE_ZIP: "Rejected", ONEDIR_ZIP: "Invalid"})
+    assert result.returncode != 0
+    assert f"reason for id-{ONEFILE_ZIP}" in result.stderr
+    assert f"reason for id-{ONEDIR_ZIP}" in result.stderr
+
+
+def test_only_the_rejected_archive_is_explained(tmp_path: Path) -> None:
+    result = _run_notarization(tmp_path, {ONEFILE_ZIP: "Accepted", ONEDIR_ZIP: "Rejected"})
+    assert result.returncode != 0
+    assert f"reason for id-{ONEFILE_ZIP}" not in result.stderr
+    assert f"reason for id-{ONEDIR_ZIP}" in result.stderr
+
+
+def test_a_missing_log_or_submission_still_fails_with_a_plain_message(tmp_path: Path) -> None:
+    result = _run_notarization(tmp_path, {ONEFILE_ZIP: "In Progress", ONEDIR_ZIP: "crash"})
+    assert result.returncode != 0
+    assert "Apple has no log for this submission yet." in result.stderr
+    assert "Apple returned no submission to look up." in result.stderr
+
+
+def test_the_wait_for_apple_ends_before_the_job_does() -> None:
+    script = NOTARIZE_SCRIPT.read_text(encoding="utf-8")
+    minutes = int(script.split('NOTARY_WAIT="', 1)[1].split('m"', 1)[0])
+    job = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["publish-macos-arm64"]
+    assert '--timeout "$NOTARY_WAIT"' in script
+    assert minutes + 40 <= job["timeout-minutes"]

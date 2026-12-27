@@ -6,6 +6,7 @@ use std::time::Instant;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::command_ascii_comparison::lowercase_for_ascii_comparison;
 use crate::command_option_parsing::{python_is_alphanumeric, python_is_whitespace};
 use crate::command_structured_matchers::{
     check_deadline, leading_flags_and_operands, normalize_lower_set, normalize_option_set,
@@ -36,6 +37,12 @@ pub(crate) struct CommandSequenceConfig {
     options_with_values: BTreeSet<String>,
     #[serde(default)]
     forbidden_flags: BTreeSet<String>,
+    #[serde(default)]
+    ignore_forbidden_flags_after_delimiter: bool,
+    #[serde(default)]
+    required_delimiter_positions: Vec<usize>,
+    #[serde(default)]
+    non_ascii_operands_are_data: bool,
     #[serde(skip)]
     arities: BTreeMap<String, usize>,
 }
@@ -214,7 +221,16 @@ impl CommandSequenceConfig {
         if !segment_matches_executable(segment, &self.executables)? {
             return Ok(false);
         }
-        for argument in &segment.arguments {
+        let arguments = if self.ignore_forbidden_flags_after_delimiter {
+            segment
+                .arguments
+                .iter()
+                .take_while(|argument| argument.as_str() != "--")
+                .collect::<Vec<_>>()
+        } else {
+            segment.arguments.iter().collect::<Vec<_>>()
+        };
+        for argument in arguments {
             if self.forbidden_flags.contains(&normalize_option_token(
                 argument.split('=').next().unwrap_or(""),
             )?) {
@@ -223,10 +239,22 @@ impl CommandSequenceConfig {
         }
         let (_, operands) =
             leading_flags_and_operands(&segment.arguments, &self.options_with_values)?;
+        if !self.required_delimiter_positions.is_empty()
+            && !self
+                .required_delimiter_positions
+                .iter()
+                .any(|position| operands.get(*position).map(String::as_str) == Some("--"))
+        {
+            return Ok(false);
+        }
         let mut position = 0usize;
         while let Some(argument) = operands.get(position) {
             check_deadline(deadline)?;
-            let token = ascii_lower(python_trim(argument))?;
+            let token = if self.non_ascii_operands_are_data {
+                lowercase_for_ascii_comparison(python_trim(argument))
+            } else {
+                ascii_lower(python_trim(argument))?
+            };
             let mut candidates = self
                 .arities
                 .iter()

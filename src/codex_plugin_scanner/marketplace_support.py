@@ -89,14 +89,14 @@ def validate_marketplace_path_requirements(context: MarketplaceContext, plugin: 
     if source_ref is None:
         return 'missing "source.source"'
     if not source_reference_is_safe(context, source_ref):
-        return f'"source.source" is unsafe: {source_ref}'
+        return '"source.source" is unsafe'
     if is_remote_reference(source_ref):
         if source_path is None:
             return None
     elif source_path is None:
         return 'missing "source.path"'
     if source_path is not None and not is_dot_relative_path(source_path):
-        return f'"source.path" must start with "./": {source_path}'
+        return '"source.path" must start with "./"'
     if source_path is not None and not source_path_is_safe(context, source_path):
-        return f'"source.path" escapes the repository root: {source_path}'
+        return '"source.path" escapes the repository root'
     return None

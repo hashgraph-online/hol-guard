@@ -175,7 +175,7 @@ fn cloud_workspace_id(connection: &Connection) -> StoreResult<Option<String>> {
 
 /// The cached bundle's `bundle` value, or `null` when Guard Cloud has no
 /// workspace or the cache holds no bundle for it.
-fn cached_bundle(connection: &Connection) -> StoreResult<Value> {
+pub(crate) fn cached_bundle(connection: &Connection) -> StoreResult<Value> {
     let Some(workspace_id) = cloud_workspace_id(connection)? else {
         return Ok(Value::Null);
     };

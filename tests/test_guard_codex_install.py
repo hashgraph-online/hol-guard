@@ -20,20 +20,18 @@ from codex_plugin_scanner.guard import codex_harness_client as codex_adapter
 from codex_plugin_scanner.guard import native_codex_ops as codex_ops
 from codex_plugin_scanner.guard import native_harness_ops as harness_ops
 from codex_plugin_scanner.guard.codex_harness_client import codex_paths
-from codex_plugin_scanner.guard.codex_hook_file_integrity import (
-    CodexHookIntegrityError,
-    describe_executable_file,
-    describe_regular_file,
-    validate_regular_file,
-)
+from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.config import MAX_APPROVAL_WAIT_TIMEOUT_SECONDS
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.mcp_server_client import managed_stdio_servers
 from tests import codex_hook_publication_helpers as publication_helpers
 from tests import harness_ops_support as harness_support
 from tests.codex_hook_integrity_fixtures import (
+    describe_executable_file,
+    describe_regular_file,
     load_or_create_hook_secret,
     sign_hook_manifest,
+    validate_regular_file,
     write_hook_manifest,
 )
 from tests.codex_hook_paths_support import hook_manifest_path, hook_secret_path
@@ -183,6 +181,15 @@ def test_guard_codex_hook_command_uses_lightweight_authenticated_daemon_bridge(t
         )
     )
     tokens = shlex.split(command)
+    if os.name != "nt":
+        # The shell guard stops the call when Guard's own hook cannot answer.
+        assert tokens[:2] == ["/bin/sh", "-c"]
+        assert tokens[3:6] == [
+            "hol-guard-hook",
+            str(guard_home / "native-runtime" / "codex-watch-v1"),
+            str(home_dir / ".codex" / "config.toml"),
+        ]
+        tokens = tokens[6:]
     bridge_config = json.loads(tokens[2])
 
     assert len(tokens) == 3

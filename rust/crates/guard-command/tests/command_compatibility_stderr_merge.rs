@@ -101,3 +101,28 @@ fn a_quoted_merge_operand_is_still_an_argument() {
     assert!(observed.rule_matches[0].uncertainty);
     assert!(!reads_remote(&observed));
 }
+
+#[test]
+fn a_pytest_keyword_expression_names_no_credential() {
+    let writes_sensitive = |command: &str| {
+        observe(command)
+            .rule_matches
+            .iter()
+            .any(|matched| matched.rule_id == "command.shell-mutations.sensitive-file-write")
+    };
+    // A `-k` value selects tests by name; pytest opens no file named by it.
+    for command in [
+        "pytest tests/test_urlutils.py -k password 2>&1 | head -50",
+        "pytest tests -k \"get_authority or password\" 2>&1 | tail -5",
+        "pytest -q tests -k api_token 2>/dev/null",
+    ] {
+        assert!(!writes_sensitive(command), "{command}");
+    }
+    // A credential word outside the expression, or after `--`, keeps the review.
+    for command in [
+        "pytest tests -k password secrets/api_token 2>&1",
+        "pytest tests -- -k password 2>&1",
+    ] {
+        assert!(writes_sensitive(command), "{command}");
+    }
+}

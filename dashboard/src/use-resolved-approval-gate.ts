@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
+import { createAnswerOrder } from "./use-automatic-retry";
 
 type ApprovalGateFetcher = () => Promise<{
   settings: { approval_gate?: GuardApprovalGatePublicConfig | null };
@@ -21,10 +22,13 @@ export function useResolvedApprovalGate(initialGate: GuardApprovalGatePublicConf
     setResolvedApprovalGate(initialGate);
   }, [initialGate]);
 
+  const answerOrderRef = useRef(createAnswerOrder());
   const refreshApprovalGate = useCallback(async (options?: { failClosed?: boolean }) => {
+    const mayShow = answerOrderRef.current.begin();
     try {
       const gate = await fetchResolvedApprovalGate();
-      setResolvedApprovalGate(gate);
+      // An older answer could close an approval form that a newer one opened.
+      if (mayShow()) setResolvedApprovalGate(gate);
       return gate;
     } catch (error) {
       if (options?.failClosed) {

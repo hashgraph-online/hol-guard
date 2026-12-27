@@ -193,15 +193,86 @@ pub(crate) fn bind_events_for_request(
     Ok(true)
 }
 
+/// Whether a same-subject outbox binding refresh has zero rows to update or
+/// quarantine, allowing the caller to skip an exclusive write transaction.
+pub(crate) fn refresh_is_noop(
+    connection: &Connection,
+    source: &str,
+    expected: Option<&Binding>,
+) -> StoreResult<bool> {
+    let Some(binding) = load_binding(connection, source)? else {
+        return Ok(true);
+    };
+    if let Some(supplied) = expected {
+        if *supplied != binding {
+            return Ok(true);
+        }
+    }
+    if query_one(
+        connection,
+        "select 1 as present from guard_review_outbox_events \
+         where oauth_source = ? and oauth_subject_hash = ? and workspace_id = ? \
+         and binding_status = 'ready' \
+         and (machine_id is not ? or machine_installation_id is not ?) \
+         limit 1",
+        &[
+            Value::from(source),
+            Value::from(binding.subject_hash.clone()),
+            Value::from(binding.workspace_id.clone()),
+            Value::from(binding.machine_id.clone()),
+            Value::from(binding.installation_id.clone()),
+        ],
+    )?
+    .is_some()
+    {
+        return Ok(false);
+    }
+    if query_one(
+        connection,
+        "select 1 as present from guard_review_outbox_request_sequences \
+         where oauth_source = ? and oauth_subject_hash = ? and workspace_id = ? \
+         and (machine_id is not ? or machine_installation_id is not ?) \
+         limit 1",
+        &[
+            Value::from(source),
+            Value::from(binding.subject_hash.clone()),
+            Value::from(binding.workspace_id.clone()),
+            Value::from(binding.machine_id.clone()),
+            Value::from(binding.installation_id.clone()),
+        ],
+    )?
+    .is_some()
+    {
+        return Ok(false);
+    }
+    let needs_quarantine = query_one(
+        connection,
+        "select 1 as present from guard_review_outbox_events \
+         where oauth_source = ? and binding_status = 'ready' \
+         and (oauth_subject_hash is not ? or workspace_id is not ?) \
+         limit 1",
+        &[
+            Value::from(source),
+            Value::from(binding.subject_hash.clone()),
+            Value::from(binding.workspace_id.clone()),
+        ],
+    )?
+    .is_some();
+    Ok(!needs_quarantine)
+}
+
 /// Refresh machine metadata only when the subject and workspace are unchanged;
 /// events of any other identity are quarantined.
 pub(crate) fn refresh_same_subject(connection: &Connection, source: &str) -> StoreResult<i64> {
     let Some(binding) = load_binding(connection, source)? else {
         return Ok(0);
     };
-    let candidates = query_all(
+    // Select only `stream_sequence` first so SQLite satisfies the scan via
+    // covering index `idx_guard_review_outbox_ready` without fetching
+    // `payload_json` pages for the entire outbox table.
+    let candidate_sequences = query_all(
         connection,
-        "select stream_sequence, payload_json from guard_review_outbox_events \
+        "select stream_sequence from guard_review_outbox_events \
          where oauth_source = ? and oauth_subject_hash = ? and workspace_id = ? \
          and binding_status = 'ready' \
          and (machine_id is not ? or machine_installation_id is not ?)",
@@ -213,8 +284,18 @@ pub(crate) fn refresh_same_subject(connection: &Connection, source: &str) -> Sto
             Value::from(binding.installation_id.clone()),
         ],
     )?;
-    for candidate in &candidates {
-        let digest = binding.digest(source, text(candidate, "payload_json"));
+    let mut refreshed = 0_i64;
+    for candidate in &candidate_sequences {
+        let sequence = int(candidate, "stream_sequence");
+        let Some(row) = query_one(
+            connection,
+            "select payload_json from guard_review_outbox_events where stream_sequence = ?",
+            &[Value::from(sequence)],
+        )?
+        else {
+            continue;
+        };
+        let digest = binding.digest(source, text(&row, "payload_json"));
         exec(
             connection,
             "update guard_review_outbox_events set payload_hash = ?, machine_id = ?, \
@@ -224,20 +305,24 @@ pub(crate) fn refresh_same_subject(connection: &Connection, source: &str) -> Sto
                 Value::from(digest),
                 Value::from(binding.machine_id.clone()),
                 Value::from(binding.installation_id.clone()),
-                Value::from(int(candidate, "stream_sequence")),
+                Value::from(sequence),
             ],
         )?;
+        refreshed += 1;
     }
     exec(
         connection,
         "update guard_review_outbox_request_sequences set machine_id = ?, machine_installation_id = ? \
-         where oauth_source = ? and oauth_subject_hash = ? and workspace_id = ?",
+         where oauth_source = ? and oauth_subject_hash = ? and workspace_id = ? \
+         and (machine_id is not ? or machine_installation_id is not ?)",
         &[
             Value::from(binding.machine_id.clone()),
             Value::from(binding.installation_id.clone()),
             Value::from(source),
             Value::from(binding.subject_hash.clone()),
             Value::from(binding.workspace_id.clone()),
+            Value::from(binding.machine_id.clone()),
+            Value::from(binding.installation_id.clone()),
         ],
     )?;
     let quarantined = exec(
@@ -252,7 +337,7 @@ pub(crate) fn refresh_same_subject(connection: &Connection, source: &str) -> Sto
             Value::from(binding.workspace_id.clone()),
         ],
     )?;
-    Ok(candidates.len() as i64 + quarantined.max(0))
+    Ok(refreshed + quarantined.max(0))
 }
 
 fn reassignment_filter(
@@ -405,3 +490,7 @@ pub(crate) fn row_matches(row: &crate::guard_store_db::Row, binding: &Binding) -
         .zip(binding.tuple())
         .all(|(name, expected)| row.get(*name).and_then(Value::as_str) == Some(expected))
 }
+
+#[cfg(test)]
+#[path = "guard_store_outbox_binding_tests.rs"]
+mod tests;

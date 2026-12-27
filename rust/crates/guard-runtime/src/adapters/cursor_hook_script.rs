@@ -36,7 +36,7 @@ GUARD_RECOVERY_COMMAND = __GUARD_RECOVERY_COMMAND__
 GUARD_HOOK_ARGV = __GUARD_HOOK_ARGV__
 GUARD_INHERIT_ENV_KEYS = __GUARD_INHERIT_ENV_KEYS__
 GUARD_HOOK_TIMEOUT_SECONDS = __GUARD_HOOK_TIMEOUT_SECONDS__
-_OBSERVER_EVENTS = frozenset({"aftershellexecution", "aftermcpexecution"})
+_OBSERVER_EVENTS = frozenset({"aftershellexecution", "aftermcpexecution", "sessionstart"})
 _UNAVAILABLE_REASON = "HOL Guard could not complete the native hook decision safely."
 
 
@@ -85,7 +85,7 @@ const INHERIT_ENV_KEYS: [&str; 19] = [
 ];
 /// The Cursor timeout of each managed hook entry; the client gives its own
 /// hook three seconds less so Cursor never kills it first.
-const HOOK_ENTRY_TIMEOUT_SECONDS: u64 = 45;
+pub(crate) const HOOK_ENTRY_TIMEOUT_SECONDS: u64 = 45;
 /// CLI names that expose `hook` without a `guard` prefix.
 const TOP_LEVEL_NAMES: [&str; 7] = [
     "hol-guard",
@@ -175,7 +175,7 @@ fn render(map: &Map<String, Value>) -> KindResult {
     if !uses_top_level_hook_command(&guard_cli) {
         argv.insert(0, "guard");
     }
-    let timeout = HOOK_ENTRY_TIMEOUT_SECONDS.saturating_sub(3).max(1);
+    let timeout = hook_budget_seconds();
     let source = TEMPLATE
         .replace("__GUARD_HOME__", &dumps(&PyVal::Str(resolved.to_owned())))
         .replace("__GUARD_CLI__", &dumps_list(&guard_cli))
@@ -184,6 +184,10 @@ fn render(map: &Map<String, Value>) -> KindResult {
         .replace("__GUARD_INHERIT_ENV_KEYS__", &dumps_list(&INHERIT_ENV_KEYS))
         .replace("__GUARD_HOOK_TIMEOUT_SECONDS__", &timeout.to_string());
     Ok(json!({ "source": source }))
+}
+
+pub(crate) const fn hook_budget_seconds() -> u64 {
+    HOOK_ENTRY_TIMEOUT_SECONDS - 3
 }
 
 /// `_cursor_recovery_command` for an attested interpreter: `python` is its

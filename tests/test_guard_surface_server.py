@@ -6,20 +6,21 @@ import base64
 import hashlib
 import json
 import os
-import sqlite3
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from ci.guard_daemon_harness import GuardDaemonServer
 from ci.native_daemon_harness import NativeGuardDaemon
 from codex_plugin_scanner.guard import native_harness_ops as harness_ops
 from codex_plugin_scanner.guard.approvals import primary_approval_browser_url
+from codex_plugin_scanner.guard.cli import daemon_serve
+from codex_plugin_scanner.guard.cli.install_commands import apply_managed_install, grok_hooks_protection_ready
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
@@ -37,12 +38,12 @@ from codex_plugin_scanner.guard.runtime.surface_server import GuardSurfaceRuntim
 from codex_plugin_scanner.guard.schemas import build_surface_server_contract
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.conftest import guard_commands_module
-from tests.daemon_control_patching import patch_daemon_global
 from tests.daemon_hook_test_client import open_authenticated_claude_request
-from tests.dashboard_bundle_support import dashboard_chunk
+from tests.dashboard_bundle_support import dashboard_chunk, installed_dashboard_chunks_dir
 from tests.guard_daemon_state_signing import load_authenticated_daemon_state
 from tests.native_store_shims import list_guard_operation_items
 from tests.support.network import urlopen_json
+from tests.surface_session_fixtures import seed_session
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 
@@ -200,6 +201,8 @@ class TestGuardSurfaceServer:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+        # Exercise the containment library fallback used without a runtime fingerprint.
+        monkeypatch.setattr(daemon_serve, "_daemon_fingerprint", lambda: None)
         monkeypatch.setattr(
             GuardStore,
             "setup_policy_integrity",
@@ -223,37 +226,31 @@ class TestGuardSurfaceServer:
                 )
             },
         )
-        maintained: list[bool] = []
-        monkeypatch.setattr(
-            GuardStore,
-            "maintain_command_activity",
-            lambda self, **_kwargs: maintained.append(True),
+        store.record_command_activity_persistence_failure(
+            error_code="pre_record_failed", occurred_at=datetime.now(timezone.utc)
         )
-        monkeypatch.setattr(
-            GuardStore, "get_command_activity_persistence_health", lambda self: SimpleNamespace(active_error_count=0)
-        )
-        monkeypatch.setattr(GuardStore, "count_command_activities", lambda self: 0)
-        patch_daemon_global(
-            monkeypatch,
-            "_repair_command_activity_persistence_health",
-            lambda _store: None,
-        )
-        patch_daemon_global(monkeypatch, "repair_failing_managed_harness_hooks", lambda _store: ((), ()))
-        monkeypatch.setattr(GuardStore, "list_managed_installs", lambda self: [{"harness": "codex", "active": True}])
+        home = tmp_path / "home"
+        monkeypatch.setattr(Path, "home", lambda: home)
+        monkeypatch.delenv("GROK_HOME", raising=False)
+        context = HarnessContext(home_dir=home, workspace_dir=None, guard_home=store.guard_home)
+        apply_managed_install("install", "grok", False, context, store, None, "2026-08-17T12:00:00+00:00")
         daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
         daemon.start()
-        request = urllib.request.Request(
-            f"http://127.0.0.1:{daemon.port}/v1/protection/repair",
-            data=json.dumps({"check_id": "all"}).encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "X-Guard-Token": daemon._server.auth_token,
-            },
-            method="POST",
-        )
         try:
+            (home / ".grok" / "config.toml").unlink()
+            assert not grok_hooks_protection_ready(context)
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{daemon.port}/v1/protection/repair",
+                data=json.dumps({"check_id": "all"}).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Guard-Token": daemon._server.auth_token,
+                },
+                method="POST",
+            )
             with urllib.request.urlopen(request, timeout=5) as response:
                 payload = json.loads(response.read().decode("utf-8"))
+            assert grok_hooks_protection_ready(context)
         finally:
             daemon.stop()
         assert payload["repaired"] is True
@@ -271,7 +268,8 @@ class TestGuardSurfaceServer:
         assert payload["pending_check_ids"] == []
         assert payload["check_reasons"] == {}
         assert payload["message"] == "Integrity protection restored."
-        assert maintained
+        assert store.get_command_activity_persistence_health().active_error_count == 0
+        assert store.count_command_activities() == 0
         assert containment_probes == [True]
 
     def test_protection_repair_converts_recovery_type_errors_to_inline_failure(
@@ -310,18 +308,13 @@ class TestGuardSurfaceServer:
     def test_protection_repair_converts_command_store_errors_to_inline_failure(
         self,
         tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
-
-        def fail_probe(_store: GuardStore) -> None:
-            raise sqlite3.OperationalError("write failed")
-
-        patch_daemon_global(
-            monkeypatch,
-            "_repair_command_activity_persistence_health",
-            fail_probe,
-        )
+        with store._connect() as connection:
+            connection.execute(
+                "create trigger fail_activity before insert on command_activity "
+                "begin select raise(abort, 'write failed'); end"
+            )
         daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
         daemon.start()
         request = urllib.request.Request(
@@ -692,9 +685,9 @@ class TestGuardSurfaceServer:
             daemon.stop()
 
         runtime_overview_chunk = dashboard_bundle
-        feed_health_chunk = dashboard_chunk(
-            "feed-health-workspace", daemon_server_module._STATIC_DIR / "assets" / "chunks"
-        ).read_text(encoding="utf-8")
+        feed_health_chunk = dashboard_chunk("feed-health-workspace", installed_dashboard_chunks_dir()).read_text(
+            encoding="utf-8"
+        )
 
         assert "Open Guard Cloud" in dashboard_bundle
         assert "Open pairing flow" not in dashboard_bundle
@@ -985,6 +978,7 @@ class TestGuardSurfaceServer:
         daemon.start()
 
         try:
+            assert daemon.wait_for_hook_worker()
             hook_request = urllib.request.Request(
                 (
                     f"http://127.0.0.1:{daemon.port}/v1/hooks/claude-code?"
@@ -1140,6 +1134,7 @@ class TestGuardSurfaceServer:
         daemon.start()
 
         try:
+            assert daemon.wait_for_hook_worker()
             pretool_request = urllib.request.Request(
                 (
                     f"http://127.0.0.1:{daemon.port}/v1/hooks/claude-code?"
@@ -1457,6 +1452,7 @@ class TestGuardSurfaceServer:
         daemon.start()
 
         try:
+            assert daemon.wait_for_hook_worker()
             request = urllib.request.Request(
                 (
                     f"http://127.0.0.1:{daemon.port}/v1/hooks/claude-code?"
@@ -1513,6 +1509,8 @@ class TestGuardSurfaceServer:
             "cloud_user_profile": None,
             "workspace_id": None,
             "plan_id": None,
+            "plan_name": None,
+            "plan_credits": None,
             "dashboard_url": "https://hol.org/guard",
             "inbox_url": "https://hol.org/guard/inbox",
             "fleet_url": "https://hol.org/guard/protect",
@@ -2026,6 +2024,7 @@ class TestGuardSurfaceServer:
         daemon.start()
 
         try:
+            assert daemon.wait_for_hook_worker()
             hook_request = urllib.request.Request(
                 (
                     f"http://127.0.0.1:{daemon.port}/v1/hooks/claude-code?"
@@ -2064,6 +2063,7 @@ class TestGuardSurfaceServer:
         daemon.start()
 
         try:
+            assert daemon.wait_for_hook_worker()
             hook_request = urllib.request.Request(
                 (
                     f"http://127.0.0.1:{daemon.port}/v1/hooks/claude-code?"
@@ -2103,6 +2103,7 @@ class TestGuardSurfaceServer:
         daemon.start()
 
         try:
+            assert daemon.wait_for_hook_worker()
             hook_request = urllib.request.Request(
                 (
                     f"http://127.0.0.1:{daemon.port}/v1/hooks/claude-code?"
@@ -2215,7 +2216,8 @@ class TestGuardSurfaceServer:
         store = GuardStore(tmp_path / "guard-home")
         runtime = GuardSurfaceRuntime(store)
 
-        session = runtime.start_session(
+        session = seed_session(
+            store,
             harness="codex",
             surface="cli",
             workspace=str(tmp_path / "workspace"),
@@ -2268,7 +2270,8 @@ class TestGuardSurfaceServer:
     def test_surface_runtime_rejects_invalid_block_payload_without_persisting_operation(self, tmp_path) -> None:
         store = GuardStore(tmp_path / "guard-home")
         runtime = GuardSurfaceRuntime(store)
-        session = runtime.start_session(
+        session = seed_session(
+            store,
             harness="codex",
             surface="cli",
             workspace=str(tmp_path / "workspace"),
@@ -2295,7 +2298,8 @@ class TestGuardSurfaceServer:
         store = GuardStore(tmp_path / "guard-home")
         runtime = GuardSurfaceRuntime(store)
         opened_urls: list[str] = []
-        session = runtime.start_session(
+        session = seed_session(
+            store,
             harness="pi",
             surface="harness-adapter",
             workspace=str(tmp_path / "workspace"),
@@ -2399,7 +2403,8 @@ class TestGuardSurfaceServer:
                 "request_summary": "Codex prompt for `.env`: read .env",
             },
         )
-        session = runtime.start_session(
+        session = seed_session(
+            store,
             harness="codex",
             surface="harness-adapter",
             workspace=str(workspace_dir),
@@ -3333,7 +3338,7 @@ class TestGuardDaemonFastHookPath:
 
         assert result["decision"] == "allow"
         assert result["policy_action"] == "allow"
-        assert result["reason_code"] == "daemon_worker_exception"
+        assert result["reason_code"] == "native_post_tool_unavailable"
 
     @pytest.mark.usefixtures("native_hook_force")
     def test_fast_path_secret_source_file_is_denied(self, tmp_path, monkeypatch) -> None:

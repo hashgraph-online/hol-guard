@@ -13,13 +13,12 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_workspace_assessment_runner import AUDIT, SCANNED, T0, queued_run, snapshots
 from tests.test_native_supply_chain_eval import _Artifact, _bind, _store
 
-# Every GuardStore write that records an enforcement outcome: receipts, decision
-# receipts, evidence, approvals and the events the Cloud sync sends on.
+# GuardStore writes that record enforcement receipts, evidence, approvals and
+# the events the Cloud sync sends on.
 RECORDING_METHODS = (
     "add_receipt",
     "add_evidence",
     "record_tool_call_evidence",
-    "record_native_decision_receipt",
     "record_local_once_approval",
     "add_approval_request",
     "queue_native_review",
@@ -79,7 +78,7 @@ def test_the_workspace_audit_passes_the_evidence_choice_to_the_evaluator(
         asked.update(kwargs)
         return SimpleNamespace(to_dict=lambda: {"decision": "block"})
 
-    scanned = SimpleNamespace(inventory_digest="digest", scan_targets=())
+    scanned = SimpleNamespace(inventory_digest="digest", scan_targets=(), audit_target_chunks=None)
     monkeypatch.setattr(audit, "native_workspace_inventory", lambda *args, **kwargs: scanned)
     monkeypatch.setattr(audit, "build_package_request_artifact", lambda *args, **kwargs: _Artifact())
     monkeypatch.setattr(audit._lsc, "evaluate_package_request_artifact", evaluate)

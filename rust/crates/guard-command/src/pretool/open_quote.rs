@@ -32,6 +32,24 @@ pub(super) fn leaves_quote_open(command: &str) -> bool {
     quote.is_some()
 }
 
+/// The operator a command ends on with nothing after it. bash and sh reject
+/// such a command and zsh drops the operator, so it is unfinished either way. Like [`leaves_quote_open`], this only
+/// chooses the wording of a stop. Escapes, comments, heredocs and command
+/// substitutions are skipped, because the last characters may then be text.
+pub(super) fn ends_on_operator(command: &str) -> Option<&'static str> {
+    if ["<<", "$'", "$(", "`", "\\", "#"]
+        .iter()
+        .any(|marker| command.contains(marker))
+        || leaves_quote_open(command)
+    {
+        return None;
+    }
+    let command = command.trim_end();
+    ["&&", "||", "|"]
+        .into_iter()
+        .find(|operator| command.ends_with(operator))
+}
+
 #[cfg(test)]
 #[path = "open_quote_tests.rs"]
 mod tests;

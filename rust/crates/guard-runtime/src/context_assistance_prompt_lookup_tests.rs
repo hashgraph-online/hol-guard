@@ -9,6 +9,7 @@ fn request(root: &Path, query: &str) -> Request {
         found: vec!["src/cart.ts".into()],
         earlier: Vec::new(),
         names: Vec::new(),
+        folders: Vec::new(),
     }
 }
 
@@ -148,9 +149,11 @@ fn quoted_text_and_paths_outside_the_project_point_at_nothing() {
     use crate::context_assistance_prompt_files::{named, phrases, walk_exact};
     use crate::context_assistance_prompt_words::{spellings, terms};
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join("app")).unwrap();
+    // The reader takes no path through a link, and a Mac's temporary folder is one.
+    let root = &dir.path().canonicalize().unwrap();
+    std::fs::create_dir(root.join("app")).unwrap();
     std::fs::write(
-        dir.path().join("app/cli.py"),
+        root.join("app/cli.py"),
         "def count(value):\n    raise BadParameter(\"Invalid value for count\")\n",
     )
     .unwrap();
@@ -158,7 +161,7 @@ fn quoted_text_and_paths_outside_the_project_point_at_nothing() {
         let budget = Duration::from_secs(5);
         let (words, quoted) = (terms(prompt), phrases(prompt));
         let walk = walk_exact(
-            dir.path(),
+            root,
             &words,
             &quoted,
             &named(prompt),
@@ -166,7 +169,7 @@ fn quoted_text_and_paths_outside_the_project_point_at_nothing() {
             budget,
         );
         assert!(walk.complete, "{prompt}");
-        points_nowhere(prompt, dir.path(), &walk.quoting, walk.complete)
+        points_nowhere(prompt, root, &walk.quoting, walk.complete)
     };
     for prompt in [
         "Do this task here: \u{201c}lockfile marks run partial\u{201d}",
@@ -178,7 +181,7 @@ fn quoted_text_and_paths_outside_the_project_point_at_nothing() {
     }
     // A walk cut short may have missed the file that holds the quote.
     let title = "Do this task here: \u{201c}lockfile marks run partial\u{201d}";
-    assert!(!points_nowhere(title, dir.path(), &[0], false));
+    assert!(!points_nowhere(title, root, &[0], false));
     for prompt in [
         "the error says \"Invalid value for count\"",
         "In cli.py the count says \"nope\"",
@@ -270,4 +273,109 @@ Already shown earlier in this session: approve.py (lines 1-2)";
         config
     ));
     assert!(!unshown("fix the rail fallback", &[], config));
+    // A save path in backticks is the file to write, not text to find; a
+    // quote beside it still counts.
+    let save = "Write the follow-up email. Save it in `outbox/client-followup.md`.";
+    assert!(!unshown(save, &[0], config));
+    let both =
+        "Write the email with \"spring sale\" in it. Save it in `outbox/client-followup.md`.";
+    assert!(unshown(both, &[0, 0], config));
+}
+
+#[test]
+fn plain_words_point_at_documents_but_not_at_code() {
+    let root = Path::new("/nonexistent-guard-root");
+    let words = |list: &[&str]| list.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+    let prompt = "Write a follow-up email to the client after this week's call";
+    let docs = words(&[
+        "meetings/2026-11-24-client.md",
+        "crm/accounts.csv",
+        "plans/2027.json",
+    ]);
+    assert!(pointed(
+        prompt,
+        root,
+        (&[], true),
+        &docs,
+        &words(&["follow", "email", "client"])
+    ));
+    // One code file among the matches: plain words stay a guess, as before.
+    let mixed = words(&["README.md", "src/client.py"]);
+    assert!(!pointed(
+        prompt,
+        root,
+        (&[], true),
+        &mixed,
+        &words(&["email", "client"])
+    ));
+    // A single word is too little to go on, and no match is nothing to show.
+    assert!(!pointed(
+        "so is it fixed?",
+        root,
+        (&[], true),
+        &docs,
+        &words(&["fixed"])
+    ));
+    assert!(!pointed(
+        prompt,
+        root,
+        (&[], true),
+        &[],
+        &words(&["email", "client"])
+    ));
+    // A new file to save the work in is not an anchor that points nowhere.
+    assert!(pointed(
+        "Write a follow-up email to the client. Save it in outbox/client-followup.md.",
+        root,
+        (&[], true),
+        &docs,
+        &words(&["follow", "email", "client"])
+    ));
+    // Agents often write the path in backticks; that quote is the file, not text.
+    assert!(pointed(
+        "Write a follow-up email to the client. Save it in `outbox/client-followup.md`.",
+        root,
+        (&[0], true),
+        &docs,
+        &words(&["follow", "email", "client"])
+    ));
+    // A quoted phrase beside it is still text no file holds.
+    assert!(!pointed(
+        "Write the email with \"spring sale\" in it. Save it in `outbox/client-followup.md`.",
+        root,
+        (&[0, 0], true),
+        &docs,
+        &words(&["email", "spring", "sale"])
+    ));
+    assert!(!pointed(
+        "Fix the client in outbox/client.py.",
+        root,
+        (&[], true),
+        &mixed,
+        &words(&["fix", "client"])
+    ));
+    // A quote no file holds still points nowhere, documents or not.
+    let quoted = "you can use the word \"password\" to approve the count";
+    assert!(!pointed(
+        quoted,
+        root,
+        (&[0], true),
+        &docs,
+        &words(&["password", "count"])
+    ));
+    assert!(document("brand/Voice.MD") && document("data/rows.tsv") && !document("src/app.ts"));
+}
+
+/// Two sessions of one project can send the same words from two folders. The
+/// second must not be handed what was kept for the first one's folder.
+#[test]
+fn a_lookup_is_shared_only_by_prompts_that_work_in_the_same_folder() {
+    let root = Path::new("project");
+    let asks = |folder: &str| {
+        let mut request = request(root, "Work in src/ and fix the cart");
+        request.folders = vec![folder.to_owned()];
+        asked(&request)
+    };
+    assert_eq!(asks("web/src"), asks("web/src"));
+    assert_ne!(asks("web/src"), asks("api/src"));
 }

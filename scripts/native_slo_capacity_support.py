@@ -132,7 +132,7 @@ def _hook_capacity_view(session: AdapterSession) -> dict[str, int]:
     """Report the daemon's hook scheduler's aggregate capacity as target/workers/ready/busy."""
 
     stats = session.daemon.hook_capacity()
-    limit = stats["active_limit"]
+    limit = stats["limit"]
     active = stats["active"]
     return {"target": limit, "workers": limit, "ready": max(0, limit - active), "busy": active}
 

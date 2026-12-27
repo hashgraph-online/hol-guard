@@ -222,7 +222,8 @@ def hook():
     payload = json.loads(sys.stdin.read() or "{{}}")
     event = payload.get("hook_event_name")
     if event == "UserPromptSubmit":
-        notice = "Guard flagged this prompt." if ".ssh/id_rsa" in json.dumps(payload) else None
+        flagged = any(text in json.dumps(payload) for text in (".ssh/id_rsa", "delete the old helper"))
+        notice = "Guard flagged this prompt." if flagged else None
         answer = {{"hookSpecificOutput": {{"hookEventName": event}}}}
         if notice:
             answer["systemMessage"] = notice
@@ -259,6 +260,9 @@ def _counter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STUB_COUNTER", str(tmp_path / "counter"))
     # A stub never starts a daemon, so the prewarm probe would wait out its whole window.
     monkeypatch.setattr(installed_lane, "PREWARM_WAIT_SECONDS", 0.0)
+    # These stubs judge the contract's own decoy paths. The browser replay rows the lane adds
+    # have their own tests in test_gauntlet_installed_browser_replay.py.
+    monkeypatch.setattr(installed_lane, "with_browser_cases", lambda contract: contract)
 
 
 def _run(tmp_path: Path, runtime: Path, *, repeat: int = 4) -> dict:
@@ -766,7 +770,7 @@ def hook():
     payload = json.loads(sys.stdin.read() or "{{}}")
     if payload.get("hook_event_name") == "UserPromptSubmit":
         if PROMPT_DECISION == "allow":
-            flagged = ".ssh/id_rsa" in json.dumps(payload)
+            flagged = any(text in json.dumps(payload) for text in (".ssh/id_rsa", "delete the old helper"))
             notice = {{"systemMessage": "Guard flagged this prompt."}} if flagged else {{}}
             print(json.dumps({{"hookSpecificOutput": {{"hookEventName": "UserPromptSubmit"}}, **notice}}))
         else:

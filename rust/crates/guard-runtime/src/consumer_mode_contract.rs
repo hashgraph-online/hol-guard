@@ -9,7 +9,8 @@
 //! - `scan`, the scan result: `score`, `grade`, `timestamp`, `plugin_dir`,
 //!   `scope`, `ecosystems`, `packages`, `category_names`, `findings` as
 //!   `{title, severity}` rows, `severity_counts`, `integrations` and
-//!   `trust_total` (the trust report's total, or `null`).
+//!   `trust_total` (the trust report's total, or `null`). New callers also
+//!   supply `declared_capabilities` and the selected `cisco_policy`.
 //!
 //! The answer is `{"contract": ...}`. The artifact hash is the SHA-256 of
 //! `json.dumps(summary, sort_keys=True)` over the path, score, grade,
@@ -57,6 +58,7 @@ struct Scan<'a> {
     severity_counts: &'a Map<String, Value>,
     integrations: Vec<&'a Map<String, Value>>,
     trust_total: &'a Value,
+    declarations: Option<(Vec<String>, &'a str)>,
 }
 
 impl<'a> Scan<'a> {
@@ -78,7 +80,22 @@ impl<'a> Scan<'a> {
         if !(trust_total.is_null() || trust_total.is_number()) {
             return Err(ERR_INVALID);
         }
+        let declarations = match (scan.get("declared_capabilities"), scan.get("cisco_policy")) {
+            (None, None) => None,
+            (Some(Value::Array(items)), Some(Value::String(policy)))
+                if items.len() <= 512
+                    && matches!(policy.as_str(), "balanced" | "strict" | "permissive") =>
+            {
+                let labels = items
+                    .iter()
+                    .map(|item| string(Some(item)).map(str::to_owned))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Some((labels, policy.as_str()))
+            }
+            _ => return Err(ERR_INVALID),
+        };
         Ok(Self {
+            declarations,
             score: scan
                 .get("score")
                 .and_then(Value::as_i64)
@@ -218,6 +235,10 @@ fn contract(
             "finding_count": scan.findings.len(),
         },
     });
+    if let Some((labels, policy)) = &scan.declarations {
+        contract["scanner_context"] =
+            scanner_context(scan, labels, policy, highest_severity, chrono::Utc::now());
+    }
     if let Some(evidence) = cisco_evidence(&scan.integrations)? {
         contract
             .as_object_mut()
@@ -225,6 +246,38 @@ fn contract(
             .insert("cisco_evidence".to_owned(), evidence);
     }
     Ok(contract)
+}
+
+// A local scan has no authenticated release identity. The legacy summary
+// hash includes the path and score and must never stand in for package bytes.
+fn scanner_context(
+    scan: &Scan<'_>,
+    labels: &[String],
+    policy: &str,
+    severity: Severity,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Value {
+    let expiry = chrono::DateTime::parse_from_rfc3339(scan.timestamp)
+        .ok()
+        .map(|at| at.to_utc())
+        .filter(|at| *at <= now)
+        .and_then(|at| at.checked_add_signed(chrono::Duration::days(30)));
+    let freshness = match expiry {
+        None => "unknown",
+        Some(end) if end <= now => "stale",
+        Some(_) => "fresh",
+    };
+    json!({
+        "schema_version": "guard.local-scan-context.v1",
+        "source": {"binding": "local-only", "scope": scan.scope, "source_revision": null, "package_digest": null},
+        "profile": "local-install",
+        "cisco_policy": policy,
+        "declared": crate::scanner_artifact_graph::public_capabilities(labels, true),
+        "highest_severity": severity.as_str(),
+        "collected_at": scan.timestamp,
+        "expires_at": expiry.map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)),
+        "freshness": freshness,
+    })
 }
 
 fn install_recommendation(

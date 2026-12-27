@@ -1,15 +1,5 @@
 use super::policy_enforcement_helpers::FloorCause;
 
-/// The package script setting holds lifecycle scripts, not the install. These
-/// are the forms `no_script_install_command` proves, which the setting skips.
-pub(super) const NO_SCRIPT_INSTALL_ALTERNATIVE: &str =
-    "This setting holds package lifecycle scripts. \
-An install of the committed lockfile with scripts turned off is not held by it: run \
-`bun install --frozen-lockfile --ignore-scripts`, `npm ci --ignore-scripts` or \
-`pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile` on its own, choosing the \
-manager whose lockfile the project commits (`bun.lock`, `package-lock.json` or `pnpm-lock.yaml`), \
-then run tests or builds as separate commands.";
-
 /// Whether the raised result is a prompt and, if so, whether the native
 /// detector found wording that asks to override or reveal its instructions.
 #[derive(Clone, Copy, PartialEq, Eq)]

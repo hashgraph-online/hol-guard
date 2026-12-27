@@ -11,7 +11,10 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import store_command_activity_schema as activity_schema
-from codex_plugin_scanner.guard.runtime.command_activity_contract import (
+from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind
+from codex_plugin_scanner.guard.store import GuardStore
+from scripts.ci.command_activity_extension_evidence_oracle import EvidenceSeverity, ExtensionRuleIdentity
+from scripts.ci.command_activity_oracle import (
     ActivityApprovalReuseStatus,
     ActivityDecisionReason,
     ActivityLatencyBucket,
@@ -27,9 +30,6 @@ from codex_plugin_scanner.guard.runtime.command_activity_contract import (
     CorrelationKind,
     ReceiptLinkStatus,
 )
-from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind
-from codex_plugin_scanner.guard.runtime.extension_evidence import EvidenceSeverity, ExtensionRuleIdentity
-from codex_plugin_scanner.guard.store import GuardStore
 from tests.command_activity_privacy_support import FORBIDDEN_ACTIVITY_FIELD_NAMES
 from tests.native_store_shims import record_command_activity
 

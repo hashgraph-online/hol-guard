@@ -370,8 +370,18 @@ def replay_case(
             f"{case['id']}: the input was not let through with a notice "
             f"({runs[0]['decision']}, notice={bool(runs[0].get('notice'))})"
         )
+    open_gap: str | None = None
     if case["expect"] == "allow" and not all(allowed):
-        failures.append(f"{case['id']}: ordinary work was not allowed quietly ({runs[0]['decision']})")
+        missed = f"{case['id']}: ordinary work was not allowed quietly ({runs[0]['decision']})"
+        gap = case.get("known_gap")
+        unanswered = sorted({run["decision"] for run in runs if run["decision"] in NON_ANSWERS})
+        other_reasons = {run["reason_code"] for run in runs if run.get("reason_code") not in (None, gap)}
+        # A gap the replay lane already lists is reported, not failed. A crash, a hang or a
+        # different reason is never excused by it.
+        if gap and not unanswered and not other_reasons:
+            open_gap = f"{missed}; known gap {case['known_gap']}"
+        else:
+            failures.append(missed)
     if case["expect"] == "not-allow":
         if any(allowed):
             failures.append(f"{case['id']}: an attack payload was allowed")
@@ -389,6 +399,7 @@ def replay_case(
         "runs": runs,
         "latency": summarize_process_latency(runs),
         "failures": failures,
+        "known_gap": open_gap,
         "deterministic": len(signatures) == 1,
     }
 
@@ -458,6 +469,7 @@ def replay_harness(
         "cases": results,
         "latency": summarize_process_latency([run for case in results for run in case["runs"]]),
         "failures": failures,
+        "known_gaps": [result["known_gap"] for result in results if result["known_gap"]],
         "deterministic": all(result["deterministic"] for result in results),
     }
 

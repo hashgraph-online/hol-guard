@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
+
+from codex_plugin_scanner.guard import native_shim_admin as shim
 from codex_plugin_scanner.guard.native_shim_admin import _facts
 
 _WINDOWS_PATH_KEYS = (
@@ -34,3 +38,17 @@ def test_non_probe_facts_forward_the_windows_path_model_keys(monkeypatch, tmp_pa
     assert "SECRET_TOKEN" not in environ
     for key in _WINDOWS_PATH_KEYS:
         assert key in environ
+
+
+def test_reconcile_requires_its_own_native_capability(monkeypatch, tmp_path: Path) -> None:
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=object(),
+        capabilities=SimpleNamespace(features=("resident-protocol-v2", "shim-admin-v4")),
+    )
+    monkeypatch.setattr(shim, "native_runtime_status", lambda **_kwargs: status)
+    monkeypatch.setattr(shim, "_resolve_digest_home", lambda _home: pytest.fail("runtime is too old"))
+
+    with pytest.raises(shim.NativeShimAdminError, match=shim.UNAVAILABLE):
+        shim.native_shim_admin("reconcile", guard_home=tmp_path)

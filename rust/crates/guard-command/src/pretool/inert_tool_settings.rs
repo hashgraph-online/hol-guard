@@ -96,7 +96,10 @@ const NPM_DISPLAY_SETTINGS: &[(&str, &[&str])] = &[
 /// word is a literal assignment in front of a command.
 pub(crate) fn inert_tool_setting(name: &str, value: &str) -> bool {
     let upper = name.to_ascii_uppercase();
-    if tool_switch_inert(&upper, value) || port_number_setting(&upper, value) {
+    if tool_switch_inert(&upper, value)
+        || port_number_setting(&upper, value)
+        || hash_seed_setting(&upper, value)
+    {
         return true;
     }
     match upper.as_str() {
@@ -125,6 +128,32 @@ fn port_number_setting(upper: &str, value: &str) -> bool {
         && !value.is_empty()
         && value.chars().all(|character| character.is_ascii_digit())
         && matches!(value.parse::<u32>(), Ok(1..=65_535))
+}
+
+/// `PYTHONHASHSEED`, carrying one of the two values Python reads for it:
+/// `random`, or a whole number from 0 to 4294967295 that fixes the seed for
+/// `str`, `bytes` and `datetime` hashes. The setting only decides the order a
+/// set or a dict built from hashed keys comes out in; it names no file, no
+/// module and no program, and Python refuses to start on any other value.
+/// Agents set it to make a probe print the same order twice
+/// (`PYTHONHASHSEED=0 python3 - <<'PY'`), and reading the name alone sent
+/// each such probe to review.
+fn hash_seed_setting(upper: &str, value: &str) -> bool {
+    if upper != "PYTHONHASHSEED" {
+        return false;
+    }
+    if value == "random" {
+        return true;
+    }
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return false;
+    }
+    let significant = value.trim_start_matches('0');
+    significant.is_empty()
+        || (significant.len() <= 10
+            && significant
+                .parse::<u64>()
+                .is_ok_and(|seed| seed <= u64::from(u32::MAX)))
 }
 
 /// One of the switches above, written with one of the words that switch

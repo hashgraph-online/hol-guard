@@ -36,6 +36,10 @@ _REPORT_STATES = frozenset({"protected", "partial", "degraded"})
 _CHECK_STATUSES = frozenset({"pass", "unknown", "fail"})
 _CHECK_KEYS = frozenset({"check_id", "status", "reason_code"})
 _APP_KEYS = frozenset({"harness", "state", "label", "detail", "evidence_gap", "checks", "reason_codes"})
+# The mode each harness runs in, from the native resolver `hol-guard sandbox
+# mode` uses. Older runtimes leave both keys out.
+_APP_MODE_KEYS = frozenset({"enforcement_mode", "enforcement_reasons"})
+_ENFORCEMENT_MODES = frozenset({"enforced", "harness-contained", "advisory"})
 # A handful of facts and the managed installs' identities; the op's own bound
 # is 256 KiB and the wire envelope carries the same material plus framing.
 _MAX_WIRE_BYTES = 512 * 1024
@@ -145,10 +149,25 @@ def _well_formed_verdict(row: Mapping[str, Any]) -> bool:
     )
 
 
+def _well_formed_mode(row: dict[str, Any]) -> bool:
+    keys = set(row)
+    if keys == _APP_KEYS:
+        return True
+    if keys != _APP_KEYS | _APP_MODE_KEYS:
+        return False
+    reasons = row["enforcement_reasons"]
+    return (
+        _is_word(row["enforcement_mode"], _ENFORCEMENT_MODES)
+        and isinstance(reasons, list)
+        and all(isinstance(reason, str) for reason in reasons)
+        and (row["enforcement_mode"] != "enforced" or not reasons)
+    )
+
+
 def _well_formed_apps(value: Any) -> bool:
     return isinstance(value, list) and all(
         isinstance(row, dict)
-        and set(row) == _APP_KEYS
+        and _well_formed_mode(row)
         and isinstance(row["harness"], str)
         and _well_formed_verdict(row)
         for row in value

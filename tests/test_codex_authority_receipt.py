@@ -6,16 +6,15 @@ import time
 from pathlib import Path
 
 import pytest
-import tomllib
 
 from codex_plugin_scanner.guard import codex_harness_client as adapter
-from codex_plugin_scanner.guard import codex_hook_integrity as integrity
 from codex_plugin_scanner.guard import codex_hook_manifest as manifests
 from codex_plugin_scanner.guard import codex_hook_recovery as recovery
 from codex_plugin_scanner.guard import native_caller
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
 from tests import harness_ops_support as harness_support
 from tests.codex_hook_paths_support import hook_authority_receipt_path, hook_manifest_path
+from tests.codex_publication_steps import build_hook_authority_receipt
 
 from .test_codex_hook_recovery import installed  # noqa: F401 -- shared isolated fixture
 from .test_codex_publication_preparation import _tree
@@ -102,8 +101,7 @@ def test_signed_receipt_does_not_authenticate_inconsistent_manifest(
     installed,
     failure,
 ):
-    from codex_plugin_scanner.guard.codex_hook_integrity import load_hook_secret
-    from tests.codex_hook_integrity_fixtures import sign_hook_manifest
+    from tests.codex_hook_integrity_fixtures import load_hook_secret, sign_hook_manifest
     from tests.codex_hook_paths_support import canonical_manifest_bytes
 
     context, config, manifest = installed
@@ -114,7 +112,7 @@ def test_signed_receipt_does_not_authenticate_inconsistent_manifest(
         embedded.pop("authentication")
         embedded = sign_hook_manifest(embedded, load_hook_secret(context.guard_home))
     encoded_manifest = original if failure == "outer_target" else canonical_manifest_bytes(embedded) + b"\n"
-    encoded = recovery.build_hook_authority_receipt(
+    encoded = build_hook_authority_receipt(
         context.guard_home,
         config.with_name("other-config.toml") if failure == "outer_target" else config,
         config_bytes=config.read_bytes(),
@@ -132,7 +130,7 @@ def test_replaced_key_refuses_the_receipt_and_preserves_it(
     installed,
     tmp_path,
 ):
-    from tests.codex_hook_integrity_fixtures import load_or_create_hook_secret
+    from tests.codex_hook_integrity_fixtures import load_hook_secret, load_or_create_hook_secret
     from tests.codex_hook_paths_support import hook_secret_path
 
     context, config, manifest = installed
@@ -143,7 +141,7 @@ def test_replaced_key_refuses_the_receipt_and_preserves_it(
     with pytest.raises(CodexHookIntegrityError) as failure:
         recovery.load_hook_authority_receipt(context.guard_home, config)
     assert failure.value.reason.startswith("codex_hook_recovery_")
-    assert integrity.load_hook_secret(context.guard_home) == replacement
+    assert load_hook_secret(context.guard_home) == replacement
     assert (manifest.read_bytes(), config.read_bytes()) == before
 
 
@@ -153,11 +151,8 @@ def test_missing_manifest_repair_preparation_pins_authority_without_publication(
 ):
     context, config, manifest = installed
     expected = manifest.read_bytes()
-    # Install reads its live hook state in the runtime, so nothing has asked
-    # this Guard home's resident to verify a manifest yet. Verify once before
-    # the snapshot so the resident's own store is not counted as a write.
-    hooks = tomllib.loads(config.read_text(encoding="utf-8")).get("hooks")
-    manifests.verify_live_hook_manifest(adapter._hook_manifest_spec(context), hooks=hooks)
+    # Warm the resident's store before checking for writes during preparation.
+    assert adapter.codex_native_hook_state(context)["shell_protection_active"] is True
     manifest.unlink()
     before = _tree(tmp_path)
     prepared = manifests.prepare_authenticated_hook_manifest_repair(adapter._hook_manifest_spec(context))
@@ -244,7 +239,7 @@ def retained_installation(tmp_path, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(context.home_dir))
     source_root = Path(adapter.__file__).resolve().parents[2]
     adapter_relative = Path(adapter.__file__).relative_to(source_root)
-    sources = {path for role, path in adapter._hook_manifest_spec(context).packaged_file_paths if role != "bridge"} | {
+    sources = set(harness_support.codex_generation_sources(adapter._hook_manifest_spec(context))) | {
         Path(adapter.__file__)
     }
     bridges = []
@@ -326,15 +321,14 @@ def test_frozen_retained_repair_pins_both_physical_executables(tmp_path, monkeyp
 
 
 def _replace_generated_receipt(context, config, payload):
-    from codex_plugin_scanner.guard.codex_hook_integrity import load_hook_secret
-    from tests.codex_hook_integrity_fixtures import sign_hook_manifest
+    from tests.codex_hook_integrity_fixtures import load_hook_secret, sign_hook_manifest
     from tests.codex_hook_paths_support import canonical_manifest_bytes
 
     payload.pop("authentication")
     signed = sign_hook_manifest(payload, load_hook_secret(context.guard_home))
     receipt = hook_authority_receipt_path(context.guard_home, config)
     receipt.write_bytes(
-        recovery.build_hook_authority_receipt(
+        build_hook_authority_receipt(
             context.guard_home,
             config,
             config_bytes=config.read_bytes(),

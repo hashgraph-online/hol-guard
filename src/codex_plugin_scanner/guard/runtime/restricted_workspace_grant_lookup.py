@@ -37,14 +37,30 @@ _STORE_UNANSWERED = (sqlite3.Error, ValueError, RuntimeError, OSError, TimeoutEr
 _STORE: ContextVar[GuardStore | None] = ContextVar("restricted_workspace_grant_store", default=None)
 
 
+_HARNESS: ContextVar[str | None] = ContextVar("restricted_workspace_harness", default=None)
+
+
 @contextmanager
-def grant_store(store: GuardStore) -> Iterator[None]:
-    """Let contained runs inside this block look grants up in `store`."""
+def grant_store(store: GuardStore, harness: str | None = None) -> Iterator[None]:
+    """Let contained runs inside this block look grants up in `store`, for `harness`."""
     token = _STORE.set(store)
+    harness_token = _HARNESS.set(harness)
     try:
         yield
     finally:
+        _HARNESS.reset(harness_token)
         _STORE.reset(token)
+
+
+def contained_harness() -> str | None:
+    """The harness this run was started for, which names its sandbox switch."""
+    return _HARNESS.get()
+
+
+def contained_guard_home() -> Path | None:
+    """The Guard home of the store this run is inside, which no contained run may read or write."""
+    guard_home = getattr(_STORE.get(), "guard_home", None)
+    return None if guard_home is None else Path(guard_home).resolve()
 
 
 def decided_grant(command: str, *, workspace: Path, home: Path) -> ContainedGrant | None:

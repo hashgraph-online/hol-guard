@@ -84,6 +84,10 @@ pub struct ProviderSummaryV1 {
     pub name: String,
     pub summary: String,
     pub verified: bool,
+    /// True for the loopback test provider a live test run serves (`provider.fixture-` ids only).
+    /// The Integrations page marks it so nobody mistakes it for a real integration.
+    #[serde(default)]
+    pub fixture: bool,
     pub state: ProviderConnectionStateV1,
     pub capabilities: Vec<ProviderCapabilityV1>,
 }
@@ -93,6 +97,16 @@ pub struct ProviderSummaryV1 {
 #[serde(deny_unknown_fields)]
 pub struct ProviderDetailV1 {
     pub summary: ProviderSummaryV1,
+    /// Who publishes the manifest. `summary.verified` says whether HOL checked that claim.
+    pub publisher_name: String,
+    pub publisher_url: Option<String>,
+    pub surfaces: Vec<String>,
+    /// The only hosts Guard calls for this provider.
+    pub hosts: Vec<String>,
+    pub privacy_url: String,
+    pub terms_url: String,
+    /// Where a person gets a key. The dashboard adds a static referral parameter and nothing else.
+    pub obtain_url: Option<String>,
     pub auth_kind: ProviderAuthKindV1,
     pub shares: Vec<ProviderShareableFactV1>,
     pub enabled_opt_in_facts: Vec<ProviderShareableFactV1>,
@@ -100,6 +114,56 @@ pub struct ProviderDetailV1 {
     pub last_verified_at_ms: Option<u64>,
     /// Cached signal count per capability id.
     pub cache_counts: BTreeMap<String, u64>,
+    /// Digest of the stored settings and opt-in facts. A settings preview that names it is
+    /// refused when the stored state has changed since this read.
+    #[serde(default)]
+    pub settings_baseline: String,
+    /// What the provider did to decisions over the last seven days.
+    #[serde(default)]
+    pub noise: ProviderNoiseV1,
+    /// Reason codes the person allowed through three times in seven days and may stop being asked
+    /// about (BP-T177). Accepting one goes through `quiet/preview` and `quiet`.
+    #[serde(default)]
+    pub quiet_offers: Vec<String>,
+    /// The capabilities that only record findings now, with how their answers compare with
+    /// Guard's own decisions (BPN-T100). Left out when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comparisons: Vec<ProviderComparisonV1>,
+}
+
+/// How a provider's answers for one capability compare with Guard's own decisions while the
+/// capability only records findings. Counts only, one per subject.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderComparisonV1 {
+    pub capability: ProviderCapabilityV1,
+    /// Subjects compared.
+    pub compared: u64,
+    /// Both warned, or neither did.
+    pub agreed: u64,
+    /// The provider warned where Guard let the action through: the asks it would add.
+    pub provider_only: u64,
+    /// Guard stopped the action and the provider had no warning.
+    pub guard_only: u64,
+    /// Subjects to compare before a person can let the capability ask or block.
+    pub needed: u64,
+}
+
+/// The noise view of one provider (BP-T182): counts only, never a URL, path or page text.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderNoiseV1 {
+    /// The span counted, in days.
+    pub window_days: u32,
+    /// Reviews the provider caused.
+    pub reviews: u64,
+    /// Of those reviews, how many the user allowed through.
+    pub allowed_through: u64,
+    pub blocks: u64,
+    /// Reviews an `observe` setting held back.
+    pub would_have_reviewed: u64,
+    /// How often each reason code was quieted to a finding.
+    pub quieted_reason_codes: BTreeMap<String, u64>,
 }
 
 /// `POST .../connect/preview` response: the exact share set and a one-use proof challenge.

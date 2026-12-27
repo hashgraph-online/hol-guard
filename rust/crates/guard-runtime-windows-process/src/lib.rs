@@ -16,19 +16,27 @@ use std::path::Path;
 #[cfg(windows)]
 mod boot_environment;
 #[cfg(windows)]
+mod console_input;
+#[cfg(windows)]
 mod drives;
 #[cfg(windows)]
 mod host_name;
 #[cfg(windows)]
 mod known_folders;
 #[cfg(windows)]
+mod null_device;
+#[cfg(windows)]
 mod owner;
 #[cfg(windows)]
 mod path_forms;
 #[cfg(windows)]
+mod private_desktop;
+#[cfg(windows)]
 mod registry;
 #[cfg(windows)]
 mod secure_storage;
+#[cfg(windows)]
+mod socket_io;
 #[cfg(windows)]
 mod trusted_directories;
 #[cfg(all(test, windows))]
@@ -38,30 +46,37 @@ mod unique_nanos;
 mod windows;
 
 #[cfg(windows)]
-pub use windows::ManagedChild;
-#[cfg(windows)]
 pub use windows::{
     attach_suspended_process, capture_managed_child, capture_owned_child, capture_pipes,
-    disinherit_standard_handles, CaptureCommand, CapturePipes, CapturedOutput, ChildJobGuard,
-    ChildTree, ChildTreeOptions, InheritWindow, ResourceLimits, CHILD_TREE_CREATION_FLAGS,
+    disinherit_standard_handles, spawn_contained_file_child, spawn_contained_output_child,
+    CaptureCommand, CapturePipes, CapturedOutput, ChildJobGuard, ChildTree, ChildTreeOptions,
+    InheritWindow, ResourceLimits, CHILD_TREE_CREATION_FLAGS,
 };
+#[cfg(windows)]
+pub use windows::{spawn_owned_browser_child, ManagedChild, OwnedBrowserChild};
 
 #[cfg(windows)]
 pub use windows::{
     bind_directory, bind_private_directory, bind_readonly_directory, create_private_directory,
-    create_private_file, delete_private_file_handle, directory_file_id, handle_file_id,
-    handle_final_path, is_single_link_file, is_single_link_handle, link_stat,
-    mark_handle_for_delete, open_bound_executable_file, open_bound_regular_file,
-    open_bound_replaceable_file, open_private_directory, open_private_file, open_skill_directory,
-    path_is_within, path_stat, process_ids, process_liveness, process_parent_ids,
-    process_start_marker, regular_file_id, remove_file_if_same, rename_into_directory,
-    rename_no_replace, running_process_image_path, running_process_start_marker, terminate_process,
-    terminate_process_verified, wait_for_process_exit, FileId, PathStat, PrivateDirectoryBinding,
-    ProcessQuery,
+    create_private_file, delete_private_file_handle, directory_file_id, exact_handle_file_id,
+    handle_file_id, handle_final_path, is_single_link_file, is_single_link_handle, link_stat,
+    links_stay_in_package_stores, mark_handle_for_delete, open_bound_executable_file,
+    open_bound_regular_file, open_bound_replaceable_file, open_private_directory,
+    open_private_file, open_skill_directory, path_is_within, path_stat, process_ids,
+    process_is_gone_or_replaced, process_liveness, process_parent_ids, process_start_marker,
+    regular_file_id, remove_file_if_same, rename_into_directory, rename_no_replace,
+    running_process_image_path, running_process_start_marker, runs_emulated, terminate_process,
+    terminate_process_verified, wait_for_process_exit, wait_for_process_exit_or_replacement,
+    FileId, PackageStores, PathStat, PrivateDirectoryBinding, ProcessQuery,
 };
 
 #[cfg(windows)]
 pub use boot_environment::{boot_identifier, tick_count_ms};
+#[cfg(windows)]
+pub use socket_io::cancel_socket_io;
+
+#[cfg(windows)]
+pub use console_input::with_raw_console_input;
 
 #[cfg(windows)]
 pub use drives::local_drive_letters;
@@ -80,9 +95,12 @@ pub use trusted_directories::{
 };
 
 #[cfg(windows)]
+pub use null_device::low_privilege_container_opens_null_device;
+
+#[cfg(windows)]
 pub use owner::{
-    create_owner_only_directory, owned_by_current_user, owned_exactly_by_current_user,
-    writable_only_by_trusted,
+    closed_to_replacement, create_owner_only_directory, owned_by_current_user,
+    owned_exactly_by_current_user, writable_only_by_trusted,
 };
 
 #[cfg(windows)]
@@ -92,6 +110,15 @@ pub use windows::{
 
 #[cfg(windows)]
 pub use path_forms::{long_path_name, short_path_name};
+
+#[cfg(windows)]
+pub use private_desktop::{private_desktop_available, PrivateDesktop};
+
+/// Only Windows starts contained commands on a private desktop.
+#[cfg(not(windows))]
+pub fn private_desktop_available() -> bool {
+    false
+}
 
 #[cfg(windows)]
 pub use registry::{read_machine_registry_string, MachineRegistryString};

@@ -118,6 +118,17 @@ def shares_match_request(manifest: dict[str, Any]) -> bool:
     )
 
 
+# Mirrors ProviderCapabilityV1::may_receive.
+_CHECKER = "browser.action-check"
+_NEVER_FOR_A_CHECKER = {"page.script_hashes", "download.sha256"}
+
+
+def _facts_not_for(capability: dict[str, Any]) -> set[str]:
+    """Facts this capability may never receive: page content for a checker, the asked line for others."""
+    refused = _NEVER_FOR_A_CHECKER if capability["id"] == _CHECKER else {"asked.line"}
+    return refused & set(capability["shares"])
+
+
 def provider_cross_field_errors(manifest: dict[str, Any]) -> list[str]:
     """Rules a JSON schema cannot express. The native compiler must apply each before admission."""
     errors = [] if shares_match_request(manifest) else ["shares differ from the facts the request uses"]
@@ -131,6 +142,8 @@ def provider_cross_field_errors(manifest: dict[str, Any]) -> list[str]:
         ttl = capability["response"].get("ttlSeconds")
         if ttl and ttl["min"] > ttl["max"]:
             errors.append("ttlSeconds min exceeds max")
+        if _facts_not_for(capability):
+            errors.append("a capability shares a fact it may not receive")
     return errors
 
 
@@ -218,6 +231,14 @@ def _first_capability(document: dict[str, Any]) -> dict[str, Any]:
     return document["capabilities"][0]
 
 
+def _send(document: dict[str, Any], capability_id: str, *facts: str) -> None:
+    """Make the first capability `capability_id`, sending exactly `facts`."""
+    capability = _first_capability(document)
+    capability["id"] = capability_id
+    capability["request"]["body"] = {f"field{index}": {"fact": fact} for index, fact in enumerate(facts)}
+    capability["shares"] = list(facts)
+
+
 @pytest.mark.parametrize(
     "edit",
     [
@@ -275,9 +296,11 @@ def test_provider_schema_rejects(edit) -> None:
     assert not PROVIDER.is_valid(_mutated(PROVIDER_EXAMPLE, edit))
 
 
-def test_provider_icon_accepts_react_icon_names_and_none() -> None:
-    for icon in ("FiShield", "none"):
+def test_provider_icon_accepts_only_the_closed_icon_names_and_none() -> None:
+    for icon in ("HiMiniGlobeAlt", "HiMiniCloud", "none"):
         assert PROVIDER.is_valid(_mutated(PROVIDER_EXAMPLE, lambda d, icon=icon: d.update(icon=icon)))
+    for icon in ("FiShield", "NotARealIconComponent", "https://exampleshield.example/icon.png"):
+        assert not PROVIDER.is_valid(_mutated(PROVIDER_EXAMPLE, lambda d, icon=icon: d.update(icon=icon)))
 
 
 def test_provider_accepts_root_and_plain_paths_and_urls() -> None:
@@ -348,12 +371,33 @@ def test_a_self_declared_verified_publisher_is_not_trusted() -> None:
             "ttlSeconds min exceeds max",
             id="inverted-ttl",
         ),
+        pytest.param(
+            lambda d: _send(d, _CHECKER, "action.intent", "page.script_hashes"),
+            "a capability shares a fact it may not receive",
+            id="checker-reads-the-page",
+        ),
+        pytest.param(
+            lambda d: _send(d, _CHECKER, "asked.line", "download.sha256"),
+            "a capability shares a fact it may not receive",
+            id="checker-reads-a-download",
+        ),
+        pytest.param(
+            lambda d: _send(d, _first_capability(d)["id"], "asked.line"),
+            "a capability shares a fact it may not receive",
+            id="asked-line-outside-the-checker",
+        ),
     ],
 )
 def test_provider_cross_field_rules(edit, error: str) -> None:
     document = _mutated(PROVIDER_EXAMPLE, edit)
     assert PROVIDER.is_valid(document)
     assert provider_cross_field_errors(document) == [error]
+
+
+def test_a_checker_may_receive_action_facts_and_the_asked_line() -> None:
+    document = _mutated(PROVIDER_EXAMPLE, lambda d: _send(d, _CHECKER, "action.intent", "asked.line"))
+    assert PROVIDER.is_valid(document)
+    assert provider_cross_field_errors(document) == []
 
 
 def test_driver_tool_names_must_be_unique() -> None:

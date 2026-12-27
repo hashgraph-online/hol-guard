@@ -6,14 +6,19 @@ import json
 import os
 import shutil
 import subprocess
+import sys
+import threading
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.bounded_cli_hook_native import NATIVE_BOUNDED_HOOK_FEATURE
+from codex_plugin_scanner.guard.bounded_cli_hook_bridge import NATIVE_BOUNDED_HOOK_FEATURE
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.native_daemon_manage import write_guard_daemon_state
+from tests.codex_daemon_hook_bridge_fixtures import _DaemonHandler
 from tests.native_runtime_stamp import stamp_native_runtime
-from tests.opencode_test_support import pretool_plugin_source
+from tests.opencode_test_support import pretool_plugin_test_module
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="the native bounded bridge is POSIX-only")
 
@@ -60,7 +65,7 @@ def _run_plugin(tmp_path: Path, source: str, body: str) -> subprocess.CompletedP
 def test_plugin_runs_the_native_bridge_with_the_workspace_argv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = _fake_runtime(tmp_path)
     _offer_native(monkeypatch, runtime)
-    source = pretool_plugin_source(_context(tmp_path))
+    source = pretool_plugin_test_module(_context(tmp_path))
     workspace = tmp_path / "workspace"
     workspace.mkdir()
 
@@ -77,12 +82,10 @@ def test_plugin_runs_the_native_bridge_with_the_workspace_argv(tmp_path: Path, m
     assert completed.stdout.strip() == "allowed"
     argv = (tmp_path / "argv.txt").read_text(encoding="utf-8").splitlines()
     assert argv[0] == "bounded-hook-bridge"
-    assert argv[2:4] == ["-I", "-c"]
-    assert "bounded_cli_hook_bridge" in argv[4]
-    config = json.loads(argv[5])
+    assert len(argv) == 2
+    config = json.loads(argv[1])
     assert config["harness"] == "opencode"
-    assert config["python_executable"] == argv[1]
-    assert Path(argv[1]).resolve() == Path(argv[1])
+    assert config["python_executable"] == str(Path(sys.executable).resolve())
     assert config["cli_args"][:2] == ["guard", "hook"]
     assert config["cli_args"][config["cli_args"].index("--workspace") + 1] == str(workspace)
     assert config["timeout_seconds"] == 25
@@ -90,10 +93,73 @@ def test_plugin_runs_the_native_bridge_with_the_workspace_argv(tmp_path: Path, m
     assert payload["tool_input"]["command"] == "ls"
 
 
+def test_recovery_launcher_passes_stdin_and_workspace_to_rust(tmp_path: Path, native_hook_force: Path) -> None:
+    context = _context(tmp_path)
+    source = pretool_plugin_test_module(context)
+    launcher = json.loads(source.split("const GUARD_HOOK_LAUNCHER = ", 1)[1].split(";\n", 1)[0])
+    argv = [
+        "guard",
+        "hook",
+        "--guard-home",
+        str(context.guard_home),
+        "--harness",
+        "opencode",
+        "--workspace",
+        str(tmp_path / "space é"),
+        "--json",
+    ]
+    config = dict(json.loads(source.split("} | null = ", 1)[1].split(";\n", 1)[0])["config"], cli_args=argv)
+
+    def run(command: list[str], payload: bytes = b"[]") -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(
+            command,
+            env={**os.environ, "HOL_GUARD_HOOK_ARGV": json.dumps(argv)},
+            input=payload,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+
+    direct = run([str(native_hook_force), "bounded-hook-bridge", json.dumps(config)])
+    assert direct.stdout and direct.returncode != 0
+    recovery = [sys.executable, "-I", "-S", "-s", "-c", launcher]
+    fallback = run(recovery)
+    assert (fallback.returncode, fallback.stdout) == (direct.returncode, direct.stdout), fallback.stderr
+
+    class Handler(_DaemonHandler):
+        response_body = b'{"policy_action":"allow","decision":"allow"}'
+
+        def do_POST(self) -> None:  # noqa: N802 - HTTP handler method
+            assert self.path == "/v1/hooks/opencode"
+            super().do_POST()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as daemon:
+        write_guard_daemon_state(context.guard_home, daemon.server_port, Handler.auth_token, pid=os.getpid())
+        thread = threading.Thread(target=daemon.serve_forever, daemon=True)
+        thread.start()
+        try:
+            payload = {"hook_event_name": "PreToolUse", "tool_name": "bash", "tool_input": {"command": "ls"}}
+            allowed = run(recovery, json.dumps(payload).encode())
+        finally:
+            daemon.shutdown()
+            thread.join(timeout=5)
+    assert allowed.returncode == 0, (allowed.stdout, allowed.stderr)
+    assert json.loads(allowed.stdout)["decision"] == "allow"
+    assert Handler.captured_guard_token == Handler.auth_token
+    assert Handler.captured_hook_body is not None
+    assert json.loads(Handler.captured_hook_body)["tool_input"] == payload["tool_input"]
+
+    argv[5] = "other"
+    invalid = run(recovery)
+    assert invalid.returncode == 2
+    assert invalid.stdout == b""
+    assert b"invalid or expired hook launch" in invalid.stderr
+
+
 def test_plugin_keeps_the_python_launcher_without_the_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = _fake_runtime(tmp_path)
     _offer_native(monkeypatch, runtime)
-    source = pretool_plugin_source(_context(tmp_path))
+    source = pretool_plugin_test_module(_context(tmp_path))
     runtime.unlink()
 
     completed = _run_plugin(
@@ -110,7 +176,7 @@ def test_non_executable_runtime_keeps_the_python_launcher(tmp_path: Path, monkey
     runtime = _fake_runtime(tmp_path)
     runtime.chmod(0o644)
     _offer_native(monkeypatch, runtime)
-    source = pretool_plugin_source(_context(tmp_path))
+    source = pretool_plugin_test_module(_context(tmp_path))
 
     completed = _run_plugin(
         tmp_path,
@@ -129,7 +195,7 @@ def test_unrunnable_native_runtime_falls_back_to_python(tmp_path: Path, monkeypa
     runtime.write_text("#!/no/such/hol-guard-interpreter\n", encoding="utf-8")
     runtime.chmod(0o755)
     _offer_native(monkeypatch, runtime)
-    source = pretool_plugin_source(_context(tmp_path))
+    source = pretool_plugin_test_module(_context(tmp_path))
     resolved = _run_plugin(
         tmp_path,
         source,

@@ -11,6 +11,7 @@ from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliComman
 from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
 from codex_plugin_scanner.guard.sqlite_recovery import salvage_quarantined_state
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.guard_sqlite_recovery_support import damage_unrelated_table
 from tests.local_cli_store_support import upsert_local_cli_command_states
 
 
@@ -146,16 +147,9 @@ def test_salvage_ignores_unreadable_quarantine(tmp_path: Path) -> None:
     assert destination.read_local_cli_grant(_identity().cli_id) is None
 
 
-def test_fatal_recovery_salvages_grants_when_full_restore_fails(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
+def test_fatal_recovery_salvages_grants_when_full_restore_fails(tmp_path: Path) -> None:
     store = _grant_store(tmp_path / "guard")
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.store_connection_schema.restore_readable_sqlite_store",
-        lambda **_kwargs: False,
-    )
-    monkeypatch.setattr(store, "_store_is_proven_unusable", lambda _error: True)
+    damage_unrelated_table(store.path)
     recovered = store._recover_fatal_sqlite_store(  # pyright: ignore[reportPrivateUsage]
         sqlite3.DatabaseError("database disk image is malformed")
     )

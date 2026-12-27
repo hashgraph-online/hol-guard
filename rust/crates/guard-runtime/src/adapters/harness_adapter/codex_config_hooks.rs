@@ -222,6 +222,20 @@ pub(super) fn trust_stale(
         .is_none_or(|stale| !stale.is_empty()))
 }
 
+pub(super) fn shell_ready(
+    ctx: &Ctx,
+    fields: &Map<String, Value>,
+    hooks: &PyVal,
+    tokens: &Map<String, Value>,
+    config: &Path,
+) -> Step<bool> {
+    let PyVal::Dict(entries) = hooks else {
+        return Ok(false);
+    };
+    let request = table_request(ctx, fields, "stale", entries, None, tokens, config)?;
+    Ok(codex_hook_trust::shell_ready(Value::Object(request)))
+}
+
 /// `codex_hook_trust._table_request`.
 fn table_request(
     ctx: &Ctx,

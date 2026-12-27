@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
+from collections.abc import Callable, Mapping
 
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 
@@ -48,7 +49,12 @@ def guard_hooks_state(context: HarnessContext, *, verified: bool, reason: str | 
     return state
 
 
-def fixed_hook_state(*, verified: bool, reason: str | None = None) -> Callable[[HarnessContext], dict[str, object]]:
-    """A `codex_native_hook_state` stand-in that answers `guard_hooks_state`."""
+def legacy_live_hook_reply(*, verified: bool, reason: str | None = None) -> Callable[..., dict[str, object]]:
+    """An older runtime sends hook state even when doctor requests its projection."""
 
-    return lambda context: guard_hooks_state(context, verified=verified, reason=reason)
+    def reply(op: str, context: HarnessContext, *, doctor: Mapping[str, object] | None = None) -> dict[str, object]:
+        assert op == "live_hook_state"
+        assert doctor is not None
+        return {"state": json.dumps(guard_hooks_state(context, verified=verified, reason=reason))}
+
+    return reply

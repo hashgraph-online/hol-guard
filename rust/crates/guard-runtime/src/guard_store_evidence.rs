@@ -85,11 +85,8 @@ const SCHEMA: &str = "create table if not exists guard_evidence (
        summary text not null default '', details_json text not null default '{}',
        action_identity text, created_at text not null);
      create index if not exists idx_evidence_created on guard_evidence(created_at desc);
-     create index if not exists idx_evidence_request on guard_evidence(request_id);
      create index if not exists idx_evidence_action on guard_evidence(action_id);
-     create index if not exists idx_evidence_category_severity on guard_evidence(category, severity);
      create index if not exists idx_evidence_harness_workspace on guard_evidence(harness, workspace);
-     create index if not exists idx_evidence_identity on guard_evidence(action_identity);
      create index if not exists idx_evidence_request_created
        on guard_evidence(request_id, created_at desc);
      create index if not exists idx_evidence_identity_created

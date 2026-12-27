@@ -23,6 +23,16 @@ pub fn critical_floor_action(
     Ok(decision.action)
 }
 
+/// Whether a command in `script` meets one of the destructive critical floors:
+/// a forced recursive delete of anything but a routine build output, or a
+/// remote delete the floors name.
+pub(crate) fn meets_a_destructive_floor(script: &str, cwd: Option<&Path>) -> bool {
+    let command = parse_floor_command(script, cwd, None);
+    command_critical_floor_factors(&command, None, &[])
+        .iter()
+        .any(|factor| factor.reason_code.contains("destructive"))
+}
+
 pub(crate) fn parse_floor_command(
     script: &str,
     cwd: Option<&Path>,

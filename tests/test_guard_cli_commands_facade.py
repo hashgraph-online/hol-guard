@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from codex_plugin_scanner.guard.cli import commands as guard_commands_module
+from tests.guard_cli_facade_isolation import _support_overrides
 
 
 def test_commands_facade_exports_legacy_symbols() -> None:
@@ -71,8 +72,54 @@ def test_commands_facade_restores_overrides_captured_by_modules_imported_inside_
     probe = ModuleType(probe_name)
     monkeypatch.setitem(sys.modules, probe_name, probe)
 
-    with guard_commands_module._support_overrides():
+    with _support_overrides():
         probe.queue_blocked_approvals = shared_commands.queue_blocked_approvals
         assert probe.queue_blocked_approvals is replacement
 
     assert probe.queue_blocked_approvals is real_queue
+
+
+def test_clean_process_dispatch_does_not_rebind_command_modules() -> None:
+    repository_root = Path(__file__).resolve().parents[1]
+    probe = """
+import argparse
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(sys.argv[1]) / "src"))
+from codex_plugin_scanner.guard.cli import commands, commands_support
+
+def unexpected(*_args, **_kwargs):
+    raise AssertionError("dispatch rebuilt the command module exports")
+
+args = argparse.Namespace()
+commands_support._build_export_map = unexpected
+commands_support._sync_namespace = unexpected
+commands_support.run_guard_command = lambda actual, **_kwargs: 47 if actual is args else 48
+assert commands.run_guard_command(args) == 47
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", probe, str(repository_root)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_lazy_synced_helper_scopes_test_overrides(monkeypatch) -> None:
+    from codex_plugin_scanner.guard.cli import commands_support as support
+    from codex_plugin_scanner.guard.cli import commands_support_runtime_resolution as owner
+
+    marker = object()
+    original = owner.schedule_guard_daemon_ensure
+
+    def probe():
+        return owner.schedule_guard_daemon_ensure
+
+    monkeypatch.setattr(owner, "_run_hermes_mcp_proxy", probe)
+    monkeypatch.setattr(support, "_run_hermes_mcp_proxy", probe)
+    monkeypatch.setattr(guard_commands_module, "schedule_guard_daemon_ensure", marker)
+
+    assert guard_commands_module._run_hermes_mcp_proxy() is marker
+    assert owner.schedule_guard_daemon_ensure is original

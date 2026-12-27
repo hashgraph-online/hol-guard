@@ -10,7 +10,9 @@
 //!   `cat src/a.js`;
 //! - the expression is flat and has `-type f`. Under find's default `-P` a
 //!   symlink has type `l`, so a workspace symlink to a secret is never listed,
-//!   and `-L`, `-H` and `-follow` are not part of the shape;
+//!   and `-L`, `-H` and `-follow` are not part of the shape. A metadata child
+//!   that describes a link where it is (`ls -l`, `stat`) needs no `-type f`
+//!   (`fanout_metadata`);
 //! - a child that reads file contents needs a `-name '*.ext'` test with a
 //!   source or documentation extension, so `.env`, `.env.local`, `.npmrc`
 //!   and key files are not reachable by a broad `find`;
@@ -24,6 +26,7 @@
 //! `xargs -I`, `sh -c`, `-delete`, `-fprint`, `-ok` and non-`find` producers
 //! never reach this module; the parser leaves them uncertain.
 
+use super::fanout_metadata as metadata;
 use super::safe_reads::{bounded_read_target, verified_path_context};
 use super::segment_proof::exact_safe_segment_with_context;
 use super::PathContext;
@@ -34,7 +37,7 @@ fn plain_extension_pattern(pattern: &str) -> bool {
     pattern.strip_prefix("*.").is_some_and(source_extension)
 }
 
-fn contained_roots(shape: &FindShape<'_>, context: PathContext<'_>) -> bool {
+pub(super) fn contained_roots(shape: &FindShape<'_>, context: PathContext<'_>) -> bool {
     roots_contained(shape.roots, context)
 }
 
@@ -77,7 +80,7 @@ fn producer_allowed(
 ) -> bool {
     // A file passes a group of names by matching any one of them, so a group
     // bounds what the child reads only when each of its names does.
-    shape.regular_files_only
+    (shape.regular_files_only || metadata::lists_entries_in_place(child))
         && (!fanout::child_reads_contents(child)
             || shape
                 .patterns
@@ -88,90 +91,8 @@ fn producer_allowed(
                 .iter()
                 .any(|names| names.iter().all(|pattern| plain_extension_pattern(pattern))))
         && (contained_roots(shape, context)
-            || (metadata_child(child) && metadata_roots(shape.roots, producer, context)))
-}
-
-/// A child that prints only what the directory entry says about each file:
-/// its name, size, owner and times. `basename` opens nothing and prints the
-/// last component of each name the walk already lists. `wc` reads the bytes
-/// to count them, so it stays bound to the workspace with the readers.
-fn metadata_child(child: &[String]) -> bool {
-    child.first().is_some_and(|name| {
-        matches!(
-            crate::parser_executables::executable_basename(name),
-            "ls" | "stat" | "basename"
-        )
-    })
-}
-
-/// A root outside the workspace for a metadata child.
-///
-/// `find ROOT -type f` already lists every name below a root that passes
-/// the bounded read-target proof, and a metadata child adds only what `ls -l`
-/// shows about each of those names. The root still has to resolve to a
-/// directory strictly below the home directory with no hidden component on
-/// the way, so a home dot-directory, the home directory itself and paths
-/// outside home keep review whatever the child. A `~/` root needs the shell's
-/// own home to be the declared one as well: where they differ the shell walks
-/// a tree this proof never resolved.
-fn metadata_roots<R: AsRef<str>>(
-    roots: &[R],
-    producer: &CommandSegmentV1,
-    context: PathContext<'_>,
-) -> bool {
-    let (Some(home), Some(cwd)) = (context.home_dir, context.cwd) else {
-        return false;
-    };
-    if !verified_path_context(Some(home), Some(cwd))
-        || !std::path::Path::new(home).is_absolute()
-        || !std::path::Path::new(cwd).is_absolute()
-    {
-        return false;
-    }
-    let Ok(home_root) = std::fs::canonicalize(home) else {
-        return false;
-    };
-    // A quoted or escaped `~` never reaches the shell as the home directory.
-    // The word stays the literal relative name `~/...`, which `find` looks for
-    // under the working directory -- the one place the agent writes without
-    // review -- so resolving it against home here would prove a path the
-    // command never walks.
-    if !super::directory_targets::home_targets_unquoted(producer) {
-        return false;
-    }
-    roots.iter().all(|root| {
-        // `$HOME` and `${HOME}` name the directory `~` names, and
-        // `home_targets_unquoted` has already turned back a segment that
-        // keeps either spelling literal. Unlike `~`, the variable is split on
-        // the shell's IFS: it has to stand inside double quotes as a path
-        // segment, and a home holding whitespace or a glob character keeps
-        // its review all the same.
-        let tilde = super::directory_targets::home_variable::tilde_spelling(root.as_ref());
-        if tilde.is_some()
-            && (!crate::native_command_controls::parameters_only_root_paths(&producer.text)
-                || !super::directory_targets::home_variable::home_expands_to_one_word(Some(home)))
-        {
-            return false;
-        }
-        let root = tilde.as_deref().unwrap_or(root.as_ref());
-        let spelled = match root.strip_prefix("~/") {
-            Some(rest) => std::path::Path::new(home).join(rest),
-            None => std::path::Path::new(cwd).join(root),
-        };
-        !root.starts_with(['\\', '-'])
-            && (!root.starts_with('~') || (context.shell_home_matches && root.starts_with("~/")))
-            && bounded_read_target(root, Some(home), Some(cwd), true)
-            && std::fs::canonicalize(spelled).is_ok_and(|resolved| {
-                resolved.is_dir()
-                    && resolved.strip_prefix(&home_root).is_ok_and(|below| {
-                        below.components().next().is_some()
-                            && below.components().all(|part| {
-                                matches!(part, std::path::Component::Normal(name)
-                                    if !name.to_string_lossy().starts_with('.'))
-                            })
-                    })
-            })
-    })
+            || (metadata::metadata_child(child)
+                && metadata::metadata_roots(shape.roots, producer, context)))
 }
 
 /// The child as it will run, with one stand-in file operand last.
@@ -227,7 +148,7 @@ fn child_segment(
     }
 }
 
-fn plain(segment: &CommandSegmentV1) -> bool {
+pub(super) fn plain(segment: &CommandSegmentV1) -> bool {
     segment.environment_names.is_empty()
         && segment.wrapper_chain.is_empty()
         && !segment.path_overridden
@@ -240,7 +161,7 @@ fn plain(segment: &CommandSegmentV1) -> bool {
 /// +` is read here as one pattern and a `cat` child, while `find` receives a
 /// `-delete` action of its own. A segment whose words the shell would split,
 /// or whose expansion this reader does not follow, keeps review.
-fn words_as_written(segment: &CommandSegmentV1) -> bool {
+pub(super) fn words_as_written(segment: &CommandSegmentV1) -> bool {
     segment
         .arguments
         .iter()
@@ -259,6 +180,7 @@ pub(super) fn safe_find_exec(
             producer_allowed(&exec.shape, segment, exec.child, context)
                 && child_proven(model, segment, exec.child, context)
         })
+        || metadata::safe_find_ls(segment, context)
 }
 
 /// `fd ... -x CHILD` with a proven producer scope and child.
@@ -476,54 +398,4 @@ pub(super) fn whitespace_split_reason(model: &CanonicalCommandV1) -> Option<Stri
             "HOL Guard requires review because xargs splits file names on whitespace, so a crafted directory name can add another path. Use find DIR -type f -name '*.ext' -exec cat {} +, or find ... -print0 | xargs -0 cat, which Guard can prove read-only."
                 .to_owned()
         })
-}
-
-#[cfg(all(test, unix))]
-mod shell_home_tests {
-    use super::*;
-
-    fn parsed(command: &str) -> CanonicalCommandV1 {
-        crate::parse_command(
-            &serde_json::from_value(serde_json::json!({
-                "command": command,
-                "dialect": "posix",
-                "transport": "shell_string",
-                "provenance": "pre-tool-generic",
-            }))
-            .unwrap(),
-        )
-        .unwrap()
-    }
-
-    /// A `~/` root is resolved against the home the hook declares. When the
-    /// shell runs with another `HOME` the command walks a different tree, so
-    /// the proof would stand for a path that is never read.
-    #[test]
-    fn a_tilde_root_needs_the_shell_to_use_the_declared_home() {
-        let home = std::env::temp_dir().join(format!(
-            "guard-fanout-home-{}-{}",
-            std::process::id(),
-            line!()
-        ));
-        let sibling = home.join("Code/org/service-api/src");
-        std::fs::create_dir_all(&sibling).unwrap();
-        let cwd = home.join("Code/org/app-portal");
-        std::fs::create_dir_all(&cwd).unwrap();
-        let home_text = home.to_str().unwrap().to_owned();
-        let cwd_text = cwd.to_str().unwrap().to_owned();
-        let model = parsed(r"find ~/Code/org/service-api/src -type f -exec stat {} \;");
-        let producer = model.segments.first().unwrap();
-        let roots = ["~/Code/org/service-api/src"];
-        let context = |shell_home_matches| PathContext {
-            home_dir: Some(&home_text),
-            cwd: Some(&cwd_text),
-            shell_home_matches,
-            ..Default::default()
-        };
-
-        assert!(metadata_roots(&roots, producer, context(true)));
-        assert!(!metadata_roots(&roots, producer, context(false)));
-
-        std::fs::remove_dir_all(&home).ok();
-    }
 }

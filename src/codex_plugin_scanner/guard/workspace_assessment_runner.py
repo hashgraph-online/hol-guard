@@ -35,12 +35,7 @@ from .native_supply_chain_egress import offline_egress
 from .native_workspace_inventory import AuditDeadlineError, audit_deadline
 from .native_workspace_snapshot import WorkspaceSnapshot, WorkspaceSnapshotError, workspace_snapshot
 from .store_workspace_assessment_schema import FINDINGS_BYTE_BUDGET, MAX_FINDINGS
-from .workspace_ci_workflow_findings import CI_WORKFLOW_DETECTOR
-from .workspace_editor_task_findings import EDITOR_TASK_DETECTOR
-from .workspace_hook_config_findings import HOOK_CONFIG_DETECTOR
-from .workspace_instruction_findings import INSTRUCTION_DETECTOR
-from .workspace_mcp_config_findings import MCP_CONFIG_DETECTOR, assess_workspace_mcp_configs
-from .workspace_plugin_manifest_findings import PLUGIN_MANIFEST_DETECTOR
+from .workspace_mcp_config_findings import assess_workspace_mcp_configs
 from .workspace_rule_findings import rule_findings
 from .workspace_runtime_findings import (
     RUNTIME_DETECTOR,
@@ -53,23 +48,23 @@ from .workspace_runtime_findings import (
     with_runtime_coverage,
 )
 from .workspace_secret_findings import SECRET_DETECTOR, load_fingerprint_key, project_secret_findings, secret_coverage
-from .workspace_skill_findings import SKILL_DETECTOR
 from .workspace_supply_chain_findings import SUPPLY_CHAIN_DETECTOR
 
+# Rust checks this ordered projection of the rule registry at build-test time.
+# Use the packaged copy so scheduling never has to launch a resident.
+_RULE_SOURCES: Final[tuple[tuple[str, str | None], ...]] = tuple(
+    (detector, field)
+    for detector, field in json.loads(
+        (Path(__file__).parent / "contracts" / "workspace-rule-sources.v1.json").read_text(encoding="utf-8")
+    )
+)
 DETECTOR_SET: Final = (
     SUPPLY_CHAIN_DETECTOR,
     SECRET_DETECTOR,
     RUNTIME_DETECTOR,
-    SKILL_DETECTOR,
-    MCP_CONFIG_DETECTOR,
-    HOOK_CONFIG_DETECTOR,
-    PLUGIN_MANIFEST_DETECTOR,
-    CI_WORKFLOW_DETECTOR,
-    EDITOR_TASK_DETECTOR,
-    INSTRUCTION_DETECTOR,
+    *(detector for detector, _ in _RULE_SOURCES),
 )
-# The content scans every snapshot runs.
-_CONTENT_SCANS: Final = ("secrets", "skills", "hooks", "plugins", "workflows", "editor_tasks", "instructions")
+_CONTENT_SCANS: Final = ("secrets", *(field for _, field in _RULE_SOURCES if field is not None))
 DETECTOR_SET_DIGEST: Final = hashlib.sha256(
     ("guard.workspace-detectors.v1\0" + "\0".join(DETECTOR_SET)).encode("utf-8")
 ).hexdigest()
@@ -197,15 +192,8 @@ def execute(
     )
     rule, coverage = rule_findings(
         coverage,
-        [
-            (SKILL_DETECTOR, before.skills),
-            (MCP_CONFIG_DETECTOR, mcp_configs),
-            (HOOK_CONFIG_DETECTOR, before.hooks),
-            (PLUGIN_MANIFEST_DETECTOR, before.plugins),
-            (CI_WORKFLOW_DETECTOR, before.workflows),
-            (EDITOR_TASK_DETECTOR, before.editor_tasks),
-            (INSTRUCTION_DETECTOR, before.instructions),
-        ],
+        [(detector, getattr(before, field) if field is not None else mcp_configs) for detector, field in _RULE_SOURCES],
+        snapshot_sources=[field for _, field in _RULE_SOURCES],
     )
     findings, merge_truncated = merge_findings(
         supply.findings, project_secret_findings(before.secrets), runtime_findings, rule

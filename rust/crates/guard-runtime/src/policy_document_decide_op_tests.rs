@@ -4,7 +4,7 @@ use guard_contracts::{
 };
 use serde_json::Value;
 
-use super::evaluate;
+use super::{evaluate, PreparedPolicyDocument};
 
 const NOW: &str = "2026-10-17T12:00:00Z";
 
@@ -26,14 +26,33 @@ fn event() -> PolicyDocumentEventV1 {
 }
 
 fn decide(rows: Vec<PolicyDocumentRowV1>, event: PolicyDocumentEventV1) -> Value {
-    evaluate(&PolicyDocumentDecisionRequestV1 {
+    let summary = PreparedPolicyDocument::new(&rows)
+        .unwrap()
+        .summary(&event, NOW)
+        .unwrap();
+    let rich = evaluate(&PolicyDocumentDecisionRequestV1 {
         schema: POLICY_DOCUMENT_DECISION_REQUEST_SCHEMA.to_owned(),
         request_id: "policy-document-decision-test".to_owned(),
         rows,
         event,
         now: NOW.to_owned(),
     })
-    .expect("decision")
+    .expect("decision");
+    for field in [
+        "effect",
+        "ruleId",
+        "ambiguous",
+        "matchLimitExceeded",
+        "tiedRuleIds",
+    ] {
+        assert_eq!(
+            summary[field], rich[field],
+            "compact outcome mismatch for {field}"
+        );
+    }
+    assert!(summary.get("candidates").is_none());
+    assert!(summary.get("lookup").is_none());
+    rich
 }
 
 fn candidate(decision: &Value, index: usize) -> &Value {

@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard.native_mcp_proxy_decision import native_mcp_proxy_decide
+from tests.legacy_mcp_proxy_decision_driver import native_mcp_proxy_decide
 
 DOCUMENT = json.loads(
     (Path(__file__).parent / "fixtures" / "mcp_sensitive_read" / "parity_vectors.json").read_text(encoding="utf-8")

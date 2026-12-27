@@ -50,7 +50,7 @@ pub(crate) fn revalidate(
     disposition: Option<Disposition>,
 ) -> Flow<Decision> {
     let (fresh, refresh_failed) = fresh_subject(ctx, initial)?;
-    let fresh_current = evaluate_current(&fresh)?;
+    let fresh_current = evaluate_current(&fresh, ctx.page_url)?;
     let Pass::Final(fresh_decision) = evaluate_pass(ctx, &fresh, Phase::Fresh, false)? else {
         return Err(Stop::Fail(ERR_INTERNAL));
     };

@@ -84,3 +84,43 @@ fn other_sed_and_perl_runs_keep_their_reason() {
         );
     }
 }
+
+#[test]
+fn an_xargs_rename_names_the_spellings_that_run_without_review() {
+    for command in [
+        "rg -l '_reset' tests | xargs sed -i 's/_reset/_reset_impl/g'",
+        "grep -rl old src | xargs sed -i.bak 's/old/new/g'",
+        "rg -l old src | xargs -r sed -i -e 's/old/new/g'",
+        "rg -l '_reset' --glob '!*.pyc' | xargs sed -i 's/_reset/_reset_impl/g' && rg -n '_reset' src tests docs",
+        "cd src; rg -l old | xargs sed -i 's/old/new/g'",
+    ] {
+        let (action, code, reason) = decision(command);
+        assert_eq!(action, "review", "{command}");
+        assert_eq!(code, "native_command_review_required", "{command}");
+        assert!(
+            reason.contains("because `xargs` hands `sed -i` file names"),
+            "{command}: {reason}"
+        );
+        assert!(
+            reason.contains("your file edit tool"),
+            "{command}: {reason}"
+        );
+        assert!(!reason.contains("Splitting it"), "{command}: {reason}");
+    }
+    assert!(super::xargs_edit_reason(true).contains("xargs -0 sed -i.bak"));
+    assert!(super::xargs_edit_reason(true).contains("where your agent supports"));
+    assert!(!super::xargs_edit_reason(false).contains("sandbox"));
+}
+
+#[test]
+fn other_xargs_runs_keep_their_reason() {
+    for command in [
+        "rg -l old src | xargs sed 's/old/new/g'",
+        "rg -l old src | xargs rm",
+        "rg -l old src | xargs -I{} sed -i 's/a/b/' {}",
+        "rg -l old src | xargs sh -c 'sed -i s/a/b/ \"$@\"' _",
+    ] {
+        let (_, _, reason) = decision(command);
+        assert!(!reason.contains("`xargs` hands"), "{command}: {reason}");
+    }
+}

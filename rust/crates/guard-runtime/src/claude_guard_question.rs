@@ -49,7 +49,7 @@ struct Contract {
 }
 
 /// Case- and whitespace-insensitive form used for every comparison.
-fn normalize(text: &str) -> String {
+pub(crate) fn normalize(text: &str) -> String {
     python_lower(python_strip(text))
         .split(is_python_space)
         .filter(|word| !word.is_empty())

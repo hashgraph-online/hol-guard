@@ -531,7 +531,7 @@ fn installed_typescript_identity(
 
 /// `_read_json` (:246-252).
 fn read_json(path: &Path) -> (Option<Map<String, Value>>, Option<String>) {
-    let content = match std::fs::read(path) {
+    let content = match crate::pretool::regular_file::read_regular(path) {
         Ok(c) => c,
         Err(_) => return (None, None),
     };

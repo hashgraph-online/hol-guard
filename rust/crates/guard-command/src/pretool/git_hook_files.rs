@@ -251,7 +251,7 @@ fn husky_shim(
 
 fn read_script(path: &Path) -> Option<String> {
     let mut bytes = Vec::new();
-    fs::File::open(path)
+    crate::pretool::regular_file::open_regular(path)
         .ok()?
         .take(SCRIPT_LIMIT + 1)
         .read_to_end(&mut bytes)

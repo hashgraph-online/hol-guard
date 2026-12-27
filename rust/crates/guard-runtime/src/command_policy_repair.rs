@@ -20,7 +20,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use crate::native_review_link::{repair_page_url, RepairPage};
+use crate::native_review_link::{signed_page_url, RepairPage, PROTECTION_REPAIR_SURFACE};
 
 const AUTHORITY_BLOCK_REASON: &str = "native_command_control_authority_block";
 /// `AuthorityHealth.TAMPERED` and `AuthorityHealth.RECOVERY_REQUIRED`. The
@@ -154,9 +154,11 @@ fn repair_url(guard_home: &Path) -> Result<Option<String>, Unreproducible> {
         return Ok(None);
     };
     let page = format!("{}/protection/repair", daemon_url.trim_end_matches('/'));
-    match repair_page_url(
+    match signed_page_url(
         &page,
-        || crate::daemon_policy_authority::load_guard_daemon_auth_token(guard_home),
+        PROTECTION_REPAIR_SURFACE,
+        // Agent text: no session once presence is enrolled (GSB-T120).
+        || crate::native_review_link::agent_link_token(guard_home),
         now,
     ) {
         RepairPage::Signed(url) => Ok(Some(url)),

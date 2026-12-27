@@ -23,7 +23,7 @@ pub(super) fn segment_without_messages(segment: &CommandSegmentV1) -> Option<Str
     if offset == 0 || segment.tokens[offset..] != segment.arguments[..] {
         return None;
     }
-    let positions = message_positions(&segment.arguments)?;
+    let positions = message_positions(&segment.arguments, shell_text_quoted(&segment.text))?;
     if positions.is_empty() {
         return None;
     }
@@ -44,8 +44,10 @@ pub(super) fn segment_without_messages(segment: &CommandSegmentV1) -> Option<Str
 }
 
 /// Positions in `arguments`, the tokens after `git`, that hold a literal
-/// message value. `None` when a message value could expand.
-fn message_positions(arguments: &[String]) -> Option<Vec<usize>> {
+/// message value. `None` when a message value could expand. `quoted` says
+/// every redirect, glob and brace character in the segment's own text sits
+/// inside quotes, where the shell reads it as a plain character.
+fn message_positions(arguments: &[String], quoted: bool) -> Option<Vec<usize>> {
     let start = super::git_search_text::subcommand_position(arguments)?;
     let mut first = start + 1;
     let subcommand = arguments[start].as_str();
@@ -134,12 +136,67 @@ fn message_positions(arguments: &[String]) -> Option<Vec<usize>> {
     // The tokenizer keeps a redirect it does not drop as a word, so an
     // attached `<~/.ssh/id_rsa` after `-m` is a file the shell opens, not a
     // message; a value holding `<` or `>` stays under the screen too.
-    if positions.iter().any(|position| {
-        arguments[*position].contains(['$', '`', '{', '}', '*', '?', '[', '<', '>'])
-    }) {
+    //
+    // Inside quotes the shell neither redirects nor expands those characters,
+    // so a quoted trailer such as `Co-Authored-By: Name <address>` is message
+    // text. When no such character appears unquoted anywhere in the segment's
+    // text, none of them can reach a message value as shell syntax; `$` and a
+    // backtick still expand inside double quotes and keep the screen.
+    let shell_syntax: &[char] = if quoted {
+        &['$', '`']
+    } else {
+        &['$', '`', '{', '}', '*', '?', '[', '<', '>']
+    };
+    if positions
+        .iter()
+        .any(|position| arguments[*position].contains(shell_syntax))
+    {
         return None;
     }
     Some(positions)
+}
+
+/// Whether every redirect, glob and brace character in `text` sits inside
+/// single or double quotes. A backslash-escaped one outside quotes, or an
+/// unclosed quote, counts as unquoted so the segment keeps its screen.
+///
+/// ANSI-C (`$'...'`) and locale (`$"..."`) strings also count as unquoted:
+/// inside `$'...'` the shell reads `\'` as an escaped quote, so a scanner that
+/// treats every `'` as a toggle would lose track of which text is quoted.
+/// A command substitution (`$(...)` or a backtick) and a parameter expansion
+/// (`${...}`) count as unquoted too, quoted or not: the quotes inside them do
+/// not close the ones around them, so `"${x:-"'"}"` holds a single `'`.
+fn shell_text_quoted(text: &str) -> bool {
+    const SYNTAX: [char; 9] = ['{', '}', '*', '?', '[', ']', '<', '>', '\\'];
+    let mut quote: Option<char> = None;
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        match quote {
+            Some('\'') => {
+                if character == '\'' {
+                    quote = None;
+                }
+            }
+            Some(_) => match character {
+                '$' if matches!(characters.peek(), Some('(' | '{')) => return false,
+                '`' => return false,
+                '"' => quote = None,
+                // `\"` and `\\` inside double quotes do not close the quote.
+                '\\' => {
+                    characters.next();
+                }
+                _ => {}
+            },
+            None => match character {
+                '$' if matches!(characters.peek(), Some('\'' | '"' | '(' | '{')) => return false,
+                '`' => return false,
+                '\'' | '"' => quote = Some(character),
+                _ if SYNTAX.contains(&character) => return false,
+                _ => {}
+            },
+        }
+    }
+    quote.is_none()
 }
 
 /// Short flags of the commit, tag, merge and stash commands that take no

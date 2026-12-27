@@ -25,6 +25,7 @@ from codex_plugin_scanner.guard.runtime.local_cli_commands import (
     slug_local_cli_command_ids,
 )
 from codex_plugin_scanner.guard.runtime.local_cli_help import (
+    LOCAL_CLI_CATALOG_PRESENTATION_FEATURE,
     LOCAL_CLI_DISCOVER_COMMAND,
     LOCAL_CLI_DISCOVER_FEATURE,
     discover_local_cli_commands,
@@ -126,6 +127,46 @@ def test_discovery_sends_the_verified_argv(monkeypatch: pytest.MonkeyPatch, tmp_
     ]
 
 
+def test_current_runtime_presents_the_catalog_once(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    raw = (_command("deploy"), _command("deploy.preview", parent_id="deploy"), _command("--dry-run"))
+    expected = merge_discovered_commands("wrangler", raw)
+    rows = [{key: value for key, value in row.to_dict().items() if key != "state"} for row in expected]
+    sent = _native(
+        monkeypatch,
+        tmp_path,
+        {"ok": True, "result": {"commands": rows, "status": "ok", "catalogPresentation": True}},
+        features=(LOCAL_CLI_DISCOVER_FEATURE, LOCAL_CLI_CATALOG_PRESENTATION_FEATURE),
+    )
+    commands, status = discover_local_cli_commands(_identity(), ("/opt/wrangler", "--help"))
+    assert (commands, status) == (expected, "ok")
+    assert len(sent) == 1
+    assert sent[0]["catalogPresentation"] is True
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"commands": [_row("deploy")], "status": "ok"},
+        {"commands": [_row("deploy")], "status": "ok", "catalogPresentation": True},
+        {"commands": [_row("root"), _row("root"), _row("other")], "status": "ok", "catalogPresentation": True},
+        {"commands": [_row("root"), _row("-xy"), _row("other")], "status": "ok", "catalogPresentation": True},
+    ],
+)
+def test_current_malformed_catalog_does_not_repeat_probe(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, result: dict[str, object]
+) -> None:
+    sent = _native(
+        monkeypatch,
+        tmp_path,
+        {"ok": True, "result": result},
+        features=(LOCAL_CLI_DISCOVER_FEATURE, LOCAL_CLI_CATALOG_PRESENTATION_FEATURE),
+    )
+    commands, status = discover_local_cli_commands(_identity(), ("/opt/wrangler", "--help"))
+    assert (commands, status) == (merge_discovered_commands("wrangler", ()), "failed")
+    assert len(sent) == 1
+    assert sent[0]["catalogPresentation"] is True
+
+
 def test_a_cli_that_names_nothing_is_still_empty(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _native(monkeypatch, tmp_path, {"ok": True, "result": {"commands": [], "status": "empty"}})
     commands, status = discover_local_cli_commands(_identity(), ("/opt/wrangler", "--help"))
@@ -215,3 +256,13 @@ def test_option_ids_are_catalog_ids_but_never_tool_slugs() -> None:
 def test_a_catalog_without_options_keeps_its_root_wording() -> None:
     plain = merge_discovered_commands("tool", (_command("deploy"),))
     assert plain[0].description == "Run tool without a subcommand."
+
+
+def test_catalog_presentation_matches_recorded_python_vectors() -> None:
+    fixture = FIXTURE.with_name("guard-local-cli-catalog-presentation.v1.json")
+    vectors = json.loads(fixture.read_text(encoding="utf-8"))
+    assert vectors["schema"] == "guard-local-cli-catalog-presentation.v1"
+    for case in vectors["cases"]:
+        discovered = tuple(LocalCliCommand(**row) for row in case["discovered"])
+        expected = tuple(LocalCliCommand(**row) for row in case["expected"])
+        assert merge_discovered_commands(case["tool_name"], discovered) == expected, case["name"]

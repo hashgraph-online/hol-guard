@@ -132,8 +132,63 @@ fn only_a_pre_tool_review_the_short_budget_may_cause_goes_to_the_daemon() {
             "{reason}"
         );
     }
+    assert_eq!(
+        budget_bound_review(&pre_edge(json!({
+            "decision": "deny",
+            "minimum_action": "review",
+            "reason_code": "native_command_extension_evaluation_failed",
+            "command_extensions": { "deadline_expired": true },
+        }))),
+        Some(HookDirectDefer::ExtensionTimedOut)
+    );
+    assert_eq!(
+        budget_bound_review(&pre_edge(json!({
+            "decision": "deny",
+            "minimum_action": "block",
+            "reason_code": "native_command_extension_evaluation_failed",
+            "command_extensions": { "deadline_expired": true },
+        }))),
+        None
+    );
     assert_eq!(budget_bound_review(&edge("deny", "review")), None);
     assert_eq!(budget_bound_review(b"not json"), None);
+}
+
+#[test]
+fn only_a_typed_deferred_containment_block_retries_without_an_approval() {
+    let denied = json!({
+        "decision": "deny",
+        "minimum_action": "block",
+        "policy_action": "block",
+        "explicitly_benign": false,
+        "reason_code": "native_shell_deferred_text_containment_timed_out",
+    });
+    let edge = pre_edge(denied.clone());
+    assert_eq!(
+        budget_bound_review(&edge),
+        Some(HookDirectDefer::ExtensionTimedOut)
+    );
+    // If the longer route is unavailable, this is still a terminal denial.
+    assert_eq!(
+        pre_tool_answer(&edge, false).unwrap()["result"]["minimum_action"],
+        "block"
+    );
+    assert_eq!(budget_bound_review(&post_edge(denied.clone())), None);
+    for (field, value) in [
+        ("minimum_action", json!("review")),
+        ("minimum_action", json!("require-reapproval")),
+        ("policy_action", json!("review")),
+        ("decision", json!("allow")),
+        ("explicitly_benign", json!(true)),
+        (
+            "reason_code",
+            json!("native_shell_deferred_text_containment_conflict"),
+        ),
+    ] {
+        let mut malformed = denied.clone();
+        malformed[field] = value;
+        assert_eq!(budget_bound_review(&pre_edge(malformed)), None, "{field}");
+    }
 }
 
 #[test]

@@ -3,6 +3,7 @@
 use std::time::Instant;
 
 use guard_command::bash_approval::graph::Graph;
+use guard_command::pretool::git_session_directory::COMMAND_DIRECTORY_FIELD;
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use guard_contracts::{NativeBashCaptureV1, PreToolActionTypeV1, PreToolResultV1};
 use serde_json::json;
@@ -46,6 +47,8 @@ pub(crate) fn assess(
                 return Err("bash_policy_deadline_exceeded".into());
             }
             payload["cwd"] = json!(request.cwd);
+            // The capture names the folder the command runs in, not the session's.
+            payload[COMMAND_DIRECTORY_FIELD] = json!(true);
             let mut intrinsic = evaluate_pre_tool_envelope_with_execution_context(
                 &request.harness,
                 "PreToolUse",

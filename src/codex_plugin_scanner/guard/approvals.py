@@ -30,14 +30,15 @@ from .approval_scope_support import (
     resolve_request_workspace_scope,
     scope_payload_for_request,
 )
+from .browser_site_deny import parse_browser_site_deny_selection, record_browser_site_deny
 from .cli.connect_flow import (
     connect_retry_refresh_race_from_state,
     connect_retry_required_from_state,
     resolve_guard_cloud_state,
 )
+from .cloud_plan import cloud_plan_credits, cloud_plan_name
 from .config import load_guard_config, maybe_auto_revert_watch
 from .consumer.projection import wire_artifact
-from .continuation_payload import parse_aware_timestamp
 from .continuation_runtime import continuation_offer_facts
 from .desktop_notifications import (
     DesktopApprovalNotification,
@@ -65,6 +66,7 @@ from .native_approval_resolution import (
 )
 from .native_approval_scope import UNAVAILABLE as APPROVAL_SCOPE_UNAVAILABLE
 from .native_approval_scope import ApprovalScopeUnavailableError
+from .native_continuation_authority import parse_aware_timestamp
 from .native_daemon_manage import load_guard_daemon_auth_token
 from .native_harness_ops import approval_flow
 from .native_package_workspace_scope import NativePackageWorkspaceScopeError
@@ -455,7 +457,16 @@ def apply_approval_resolution(
         raise ValueError("incomplete_temporary_mcp_approval")
     if mcp_grant_target is not None and local_tool_grant_target is not None:
         raise ValueError("mixed_temporary_grant_modes")
-    if mcp_grant_target is not None:
+    site_deny_selection = parse_browser_site_deny_selection(
+        request,
+        target=mcp_grant_target,
+        duration=mcp_grant_duration,
+        action=action,
+        scope=scope,
+        now=resolved_at,
+        guard_home=store.guard_home,
+    )
+    if mcp_grant_target is not None and site_deny_selection is None:
         if action != "allow" or scope != "artifact":
             raise ValueError("temporary_mcp_approval_requires_artifact_allow")
         temporary_mcp_selection = parse_temporary_mcp_grant_selection(
@@ -533,11 +544,16 @@ def apply_approval_resolution(
 
     # The resident refuses every request until this home's verifier key exists.
     # A store that cannot derive one may still have a key from an earlier run, so
-    # try the plan anyway and name the missing integrity backend if it fails.
+    # allow an existing key, but never let snapshot validation open a second
+    # store to provision one from a different integrity backend.
     integrity_unavailable = False
     try:
         provision_native_verifier_key_for_store(store)
-    except NativePolicySnapshotError:
+    except NativePolicySnapshotError as error:
+        from .native_policy_snapshot_constants import NATIVE_POLICY_VERIFIER_KEY_NAME, NATIVE_RUNTIME_STATE_DIRECTORY
+
+        if not (store.guard_home / NATIVE_RUNTIME_STATE_DIRECTORY / NATIVE_POLICY_VERIFIER_KEY_NAME).is_file():
+            raise ApprovalResolutionPlanUnavailableError(INTEGRITY_UNAVAILABLE) from error
         integrity_unavailable = True
     try:
         plan = native_approval_resolution_plan(
@@ -549,7 +565,8 @@ def apply_approval_resolution(
             temporary_mcp=temporary_mcp_selection is not None,
             local_tool=local_tool_selection is not None,
             resolve_scope_matches=resolve_scope_matches,
-            requires_local_once=action == "allow" and requires_local_once_approval(request),
+            requires_local_once=action == "allow"
+            and requires_local_once_approval(request, guard_home=store.guard_home),
             resolved_workspace=resolved_workspace,
             native_exact_token=exact_token if persist_policy is True and scope == "artifact" else None,
             resolved_at=resolved_at,
@@ -616,6 +633,16 @@ def apply_approval_resolution(
             request_id=request_id,
             row=local_once_row,
             created_at=resolved_at,
+        )
+    site_deny_result: dict[str, object] | None = None
+    if site_deny_selection is not None:
+        site_deny_result = record_browser_site_deny(
+            store,
+            harness=str(request["harness"]),
+            selection=site_deny_selection,
+            reason=reason,
+            resolved_at=resolved_at,
+            approval_gate_grant=resolved_gate_grant,
         )
 
     temporary_mcp_result: dict[str, object] | None = None
@@ -721,6 +748,8 @@ def apply_approval_resolution(
             result["scope_warning"] = selection.warning
         if changed_cli is not None:
             result["changed_cli"] = changed_cli
+        if site_deny_result is not None:
+            result["browser_site_deny"] = site_deny_result
         if temporary_mcp_selection is not None:
             result["temporary_mcp_grant"] = _temporary_mcp_grant_result(temporary_mcp_selection)
             if temporary_mcp_resolved_ids:
@@ -771,6 +800,8 @@ def apply_approval_resolution(
         updated["local_tool_grant"] = _local_tool_grant_result(local_tool_selection)
     if changed_cli is not None:
         updated["changed_cli"] = changed_cli
+    if site_deny_result is not None:
+        updated["browser_site_deny"] = site_deny_result
     return updated
 
 
@@ -1029,11 +1060,22 @@ def approval_center_hint(
     review_url: str | None = None,
 ) -> str:
     del context
-    flow = approval_prompt_flow(harness, managed_install=managed_install)
-    count = len(queued)
-    risk_summary = _queue_risk_summary(queued)
-    resolved_review_url = review_url or (
-        primary_approval_url(
+    answer = _approval_link(
+        "hint",
+        queued,
+        harness=harness,
+        approval_center_url=approval_center_url,
+        request_id=request_id,
+        artifact_id=artifact_id,
+        review_url=review_url,
+        flow=approval_prompt_flow(harness, managed_install=managed_install),
+        signals=[_string_list(item.get("risk_signals")) for item in queued],
+    )
+    # Older residents can still bind the link even without the hint renderer.
+    return (
+        _text(answer.get("hint"))
+        or review_url
+        or primary_approval_url(
             queued,
             harness=harness,
             approval_center_url=approval_center_url,
@@ -1041,13 +1083,6 @@ def approval_center_hint(
             artifact_id=artifact_id,
         )
         or approval_center_url
-    )
-    return (
-        f"Guard queued {count} approval request{'s' if count != 1 else ''} for {harness}. "
-        f"{flow['summary']} "
-        f"Review them in the Guard approval center at {resolved_review_url}. "
-        f"{risk_summary} "
-        f"{flow['fallback_hint']}"
     )
 
 
@@ -1296,13 +1331,18 @@ def approval_prompt_flow(
     }
 
 
+def approval_prompt_plan(flow: Mapping[str, object], policy: str) -> dict[str, object]:
+    prompt = _approval_link("prompt", None, flow=dict(flow), policy=policy)
+    if not prompt:
+        # Preserve the adapter's display fields without inventing a destination
+        # or granting permission to open a browser.
+        return {"delivery": {key: flow[key] for key in ("summary", "prompt_channel") if key in flow}}
+    return prompt
+
+
 def approval_delivery_payload(flow: dict[str, object]) -> dict[str, object]:
-    auto_open_browser = bool(flow.get("auto_open_browser"))
-    return {
-        "destination": "browser" if auto_open_browser else "harness",
-        "prompt_channel": str(flow.get("prompt_channel") or "browser"),
-        "summary": str(flow.get("summary") or ""),
-    }
+    delivery = approval_prompt_plan(flow, "notify-only").get("delivery")
+    return delivery if isinstance(delivery, dict) else {}
 
 
 def wait_for_approval_requests(
@@ -1470,6 +1510,10 @@ def _build_runtime_cloud_context(
             "cloud_user_profile": cloud_user_profile,
             "workspace_id": cloud_workspace_id,
             "plan_id": cloud_plan_id,
+            "plan_name": cloud_plan_name(cloud_user_profile, cloud_plan_id),
+            "plan_credits": None
+            if oauth_repair_required or connect_retry_required or status_rows.account_details_stale
+            else cloud_plan_credits(cloud_user_profile),
             **guard_urls,
         },
         **guard_urls,
@@ -1799,16 +1843,3 @@ def _optional_string(value: object) -> str | None:
 
 
 _non_negative_int = coerce_non_negative_int
-
-
-def _queue_risk_summary(queued: list[dict[str, object]]) -> str:
-    signals: list[str] = []
-    for item in queued:
-        for signal in _string_list(item.get("risk_signals")):
-            if signal not in signals:
-                signals.append(signal)
-    if len(signals) == 0:
-        return "No obvious secret-access or network signal was detected."
-    if len(signals) == 1:
-        return f"Risk signal: {signals[0]}."
-    return f"Risk signals: {signals[0]}, {signals[1]}."

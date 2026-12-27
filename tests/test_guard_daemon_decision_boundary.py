@@ -19,6 +19,7 @@ from codex_plugin_scanner.guard.receipts.manager import build_receipt
 from codex_plugin_scanner.guard.runtime.decisions import AUTHORITATIVE_DECISION_INCONSISTENT
 from codex_plugin_scanner.guard.schemas.guard_event_v1 import GuardEventV1
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.support.native_cloud_read_shims import list_receipts_for_command_detail_backfill
 
 
 def _request(
@@ -331,7 +332,7 @@ def test_legacy_receipt_envelope_contradiction_is_flagged_without_rewriting_hist
     assert analytics["allowed"] == 0
     assert analytics["blocked"] == 1
     assert store.receipt_decision_counts(receipt.harness, receipt.artifact_id) == {"block": 1}
-    command_detail_candidates = store.list_receipts_for_command_detail_backfill(days=1)
+    command_detail_candidates = list_receipts_for_command_detail_backfill(store, days=1)
     assert [item["receipt_id"] for item in command_detail_candidates] == [receipt.receipt_id]
     with store._connect() as connection:
         connection.execute("delete from receipt_aggregate_totals where totals_key = 'global'")

@@ -71,6 +71,88 @@ SCREEN_ROUTE_MAP_RE = re.compile(r"\bscreens\s*:\s*\{(?P<body>[^{}]{1,4096})\}")
 SCREEN_ROUTE_ENTRY_RE = re.compile(r"""\s*([A-Z][A-Za-z]*)\s*:\s*(["'])([a-z]+(?:-[a-z]+)*)\2\s*""")
 
 
+_TOKEN_KIND = r"""(?:'[a-z]{1,24}'|"[a-z]{1,24}")"""
+_TOKEN_INTERFACE = re.compile(
+    r"\s*(?:export\s+)?interface\s+[A-Za-z_$][\w$]{0,127}\s*\{\s*"
+    r"(?:readonly\s+)?token\s*:\s*"
+    rf"{_TOKEN_KIND}(?:\s*\|\s*{_TOKEN_KIND}){{1,15}}"
+    r"\s*(?:;\s*)?\}[ \t]*(?=\r?\n|\Z)"
+)
+
+
+_STEP_TABLE = re.compile(
+    r"\s*export\s+interface\s+(?P<type>[A-Za-z_]\w{0,96}Step)\s*\{\s*"
+    r"readonly\s+id\s*:\s*string\s*;\s*readonly\s+docsLabel\s*:\s*string\s*;\s*"
+    r"readonly\s+protocolToken\s*:\s*string\s*;\s*\}\s*"
+    r"export\s+const\s+[A-Za-z_]\w{0,96}\s*=\s*\[(?P<rows>[^\]]{1,16384})\]"
+    r"\s*as\s+const\s+satisfies\s+readonly\s+(?P=type)\[\]\s*;"
+)
+_STEP_ROW = re.compile(r"\{([^{}]{1,512})\}")
+_STEP_FIELD = re.compile(r"""\s*(id|docsLabel|protocolToken)\s*:\s*(['"])([`a-zA-Z_ -]{1,82})\2\s*""")
+
+
+# Public QA pipeline vocabulary verified against source blob 132a5a1fee8fc905f9559ebcb55d2b58f11b6cdc.
+# Repository metadata must never be able to add trusted words to this set.
+_PUBLIC_STEP_LABELS = {
+    "syntax_check": "syntax_check",
+    "placeholder_scan": "placeholder_scan",
+    "build_check": "build_check",
+    "pre_check_batch": "pre_check_batch",
+    "reviewer": "reviewer",
+    "security_reviewer": "security-reviewer",
+    "test_engineer_verification": "testengineer-verification",
+    "regression_sweep": "regression-sweep",
+    "test_drift": "test-drift",
+    "test_engineer_adversarial": "ADVERSARIAL TEST STEP",
+    "coverage_check": "COVERAGE CHECK",
+    "pre_commit_checklist": "PRE-COMMIT RULE",
+}
+
+
+def _documented_step_spans(relative_path: Path, content: str) -> tuple[tuple[int, int], ...]:
+    """Only inspect a leading typed table of literal rows, never arbitrary source fragments."""
+    if relative_path.suffix.lower() not in {".ts", ".tsx", ".mts", ".cts"}:
+        return ()
+    table = _STEP_TABLE.match(content)
+    if not table:
+        return ()
+    spans = []
+    cursor = table.start("rows")
+    for row in _STEP_ROW.finditer(content, cursor, table.end("rows")):
+        if content[cursor : row.start()].strip() != ("" if cursor == table.start("rows") else ","):
+            return ()
+        cursor = row.end()
+        values = {}
+        start = row.start(1)
+        for part in row[1].rstrip().removesuffix(",").split(","):
+            end = start + len(part)
+            field = _STEP_FIELD.fullmatch(content, start, end)
+            if not field or field[1] in values:
+                return ()
+            values[field[1]] = field
+            start = end + 1
+        if len(values) != 3:
+            return ()
+        token = values["protocolToken"]
+        identifier = values["id"][3]
+        docs = values["docsLabel"][3].replace(" ", "_").replace("-", "_")
+        if docs == f"`{identifier}`" and _PUBLIC_STEP_LABELS.get(identifier) == token[3]:
+            spans.append(token.span())
+    return tuple(spans) if content[cursor : table.end("rows")].strip() in {"", ","} else ()
+
+
+def _token_union_spans(relative_path: Path, content: str) -> tuple[tuple[int, int], ...]:
+    """Only consume leading type declarations so a template string cannot qualify."""
+    if relative_path.suffix.lower() not in {".ts", ".tsx", ".mts", ".cts"}:
+        return ()
+    spans: list[tuple[int, int]] = []
+    offset = 0
+    while match := _TOKEN_INTERFACE.match(content, offset):
+        spans.append(match.span())
+        offset = match.end()
+    return tuple(spans)
+
+
 def _python_symbolic_reference_spans(relative_path: Path, content: str) -> frozenset[tuple[int, int]]:
     """Prove complete Python assignment values before allowing newline termination."""
     if relative_path.suffix.lower() != ".py" or "$ARGUMENTS" not in content or len(content) > 1_048_576:

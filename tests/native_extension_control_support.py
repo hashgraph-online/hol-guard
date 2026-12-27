@@ -24,6 +24,7 @@ from codex_plugin_scanner.guard.runtime.extension_control_contract import (
     ExtensionControlLayer,
     ResolverFailureCode,
 )
+from tests import native_extension_control_scenarios as scenario_bridge
 
 DIGEST = "a" * 64
 EXTENSION = "command.git"
@@ -158,13 +159,13 @@ def resolve_extension_controls(
     surface: ControlSurface,
     authority_failure: ResolverFailureCode | None = None,
     guard_home: Path | None = None,
-) -> bridge.ControlAnswer:
+) -> scenario_bridge.ControlAnswer:
     """Resolve one set of catalog identities against ``layers``."""
 
-    scenario = bridge.ControlScenario(
+    scenario = scenario_bridge.ControlScenario(
         tuple(layers),
-        (bridge.ControlItem(extension_ids, permission_ids),),
+        (scenario_bridge.ControlItem(extension_ids, permission_ids),),
         surface,
         authority_failure,
     )
-    return bridge.resolve_scenarios(registry, (scenario,), guard_home=guard_home)[0].items[0]
+    return scenario_bridge.resolve_scenarios(registry, (scenario,), guard_home=guard_home)[0].items[0]

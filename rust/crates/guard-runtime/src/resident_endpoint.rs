@@ -60,8 +60,54 @@ impl<'a> OwnedUnixEndpoint<'a> {
 #[cfg(unix)]
 impl Drop for OwnedUnixEndpoint<'_> {
     fn drop(&mut self) {
-        let _ = self.identity.remove_if_same(&self.path);
+        if self.identity.remove_if_same(&self.path) {
+            if let Some(parent) = self.path.parent() {
+                remove_empty_socket_directory(parent);
+            }
+        }
     }
+}
+
+/// Removes a resident socket directory (`<tmp>/hgr-*`) once its last socket
+/// is gone, so every Guard home that ever ran a resident does not leave an
+/// empty folder behind in tmp. `remove_dir` refuses a directory that still
+/// holds anything, and only a real `hgr-*` directory this user owns is
+/// touched. Callers hold the home's owner lock, which a replacement resident
+/// for the same directory must take first.
+#[cfg(unix)]
+pub(crate) fn remove_empty_socket_directory(directory: &std::path::Path) {
+    use std::os::unix::fs::MetadataExt;
+
+    let named = directory
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("hgr-"));
+    let Ok(metadata) = std::fs::symlink_metadata(directory) else {
+        return;
+    };
+    if named && metadata.is_dir() && metadata.uid() == nix::unistd::getuid().as_raw() {
+        let _ = std::fs::remove_dir(directory);
+    }
+}
+
+/// After a serving child has exited, removes the socket its generation
+/// bound when a kill left it behind, then the socket directory if that is
+/// now empty. The generation is part of the socket's name, so a later
+/// resident's socket is never this one.
+#[cfg(unix)]
+pub(crate) fn remove_exited_endpoint(scope: &std::path::Path, digest: &str, generation: u64) {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+
+    let Some(prefix) = digest.get(..8) else {
+        return;
+    };
+    let directory = crate::resident_state::socket_directory_path(scope, digest);
+    let socket = directory.join(format!("h3-{prefix}-{generation:016x}.sock"));
+    if std::fs::symlink_metadata(&socket).is_ok_and(|metadata| {
+        metadata.file_type().is_socket() && metadata.uid() == nix::unistd::getuid().as_raw()
+    }) {
+        let _ = std::fs::remove_file(&socket);
+    }
+    remove_empty_socket_directory(&directory);
 }
 
 #[cfg(all(test, unix))]
@@ -159,5 +205,83 @@ mod tests {
         drop(listener);
         drop(owner_lock);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    fn socket_directory_fixture() -> (PathBuf, PathBuf) {
+        let parent = fixture();
+        let directory = parent.join("hgr-test");
+        fs::create_dir(&directory).unwrap();
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
+        (parent, directory)
+    }
+
+    #[test]
+    fn dropping_the_last_endpoint_removes_its_socket_directory() {
+        let (parent, directory) = socket_directory_fixture();
+        let path = directory.join("s");
+        let listener = UnixListener::bind(&path).unwrap();
+        let owner_lock = acquire_managed_owner_lock(&parent).unwrap();
+        let ownership = OwnedUnixEndpoint::capture(&path, &owner_lock).unwrap();
+        drop(listener);
+        drop(ownership);
+        assert!(!directory.exists());
+        drop(owner_lock);
+        fs::remove_dir_all(parent).unwrap();
+    }
+
+    #[test]
+    fn a_socket_directory_that_still_holds_a_socket_stays() {
+        let (parent, directory) = socket_directory_fixture();
+        let path = directory.join("s");
+        let other = UnixListener::bind(directory.join("other")).unwrap();
+        let listener = UnixListener::bind(&path).unwrap();
+        let owner_lock = acquire_managed_owner_lock(&parent).unwrap();
+        let ownership = OwnedUnixEndpoint::capture(&path, &owner_lock).unwrap();
+        drop(listener);
+        drop(ownership);
+        assert!(!path.exists());
+        assert!(directory.join("other").exists());
+        drop(other);
+        drop(owner_lock);
+        fs::remove_dir_all(parent).unwrap();
+    }
+
+    #[test]
+    fn only_hgr_socket_directories_are_removed() {
+        let directory = fixture();
+        remove_empty_socket_directory(&directory);
+        assert!(directory.is_dir());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    fn exited_child_fixture() -> (PathBuf, String, PathBuf) {
+        let scope = fixture();
+        let digest = "ab".repeat(32);
+        let directory = crate::resident_state::socket_directory_path(&scope, &digest);
+        fs::create_dir(&directory).unwrap();
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
+        (scope, digest, directory)
+    }
+
+    #[test]
+    fn a_killed_childs_socket_and_directory_are_removed_after_it_exits() {
+        let (scope, digest, directory) = exited_child_fixture();
+        // A killed child never unlinks: the socket outlives its listener.
+        drop(UnixListener::bind(directory.join("h3-abababab-0000000000000007.sock")).unwrap());
+        remove_exited_endpoint(&scope, &digest, 7);
+        assert!(!directory.exists());
+        fs::remove_dir_all(scope).unwrap();
+    }
+
+    #[test]
+    fn a_later_generations_socket_keeps_the_directory() {
+        let (scope, digest, directory) = exited_child_fixture();
+        let later = directory.join("h3-abababab-0000000000000008.sock");
+        let listener = UnixListener::bind(&later).unwrap();
+        remove_exited_endpoint(&scope, &digest, 7);
+        assert!(later.exists());
+        drop(listener);
+        fs::remove_dir_all(directory).unwrap();
+        fs::remove_dir_all(scope).unwrap();
     }
 }

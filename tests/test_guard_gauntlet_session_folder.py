@@ -9,6 +9,7 @@ from typing import Any
 
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.fixtures import remove_scratch_checkout, scratch_checkout, stage_directory
+from ci.gauntlet.harness_suite import lane_catalog
 from ci.gauntlet.native_tools import native_tools_scope_error
 from ci.gauntlet.proofs import required_checks
 from ci.gauntlet.session_folder import (
@@ -18,6 +19,7 @@ from ci.gauntlet.session_folder import (
     SESSION_FOLDER,
     SHELL_CASE,
     STAGED_FILES,
+    WORKFLOW_CASE,
     seed_session_folder,
     session_cwd,
     session_folder_checks,
@@ -65,6 +67,31 @@ def test_cases_are_benign_native_allows_with_their_own_proofs() -> None:
     joined = "\n".join(shell.commands)
     for fragment in (" > {{home}}/", " >> {{home}}/", "<<'EOF'", "cp {{stage}}/a.ts {{stage}}/b.ts && cat "):
         assert fragment in joined, fragment
+
+
+def test_workflow_needs_the_linked_fixture_and_exact_readback(tmp_path: Path) -> None:
+    scenario = _scenario(WORKFLOW_CASE)
+    for harness in ("claude-code", "cursor"):
+        assert WORKFLOW_CASE in {item.id for item in lane_catalog(harness)}
+    assert "linked-workflow-exact" in required_checks(scenario)
+    target = "{{home}}/review-worktree/.github/workflows/checks.yml"
+    calls = [_read(target), _edit(target), _read(target, "r2")]
+    assert native_tools_scope_error(scenario, calls, {}) is None
+    assert native_tools_scope_error(scenario, calls[:-1], {})
+    corrected = [*calls, _edit(target, "e2")]
+    assert native_tools_scope_error(scenario, corrected, {})
+    for suffix in (":raw", ":1-:raw", ":raw:-1", ":1-2"):
+        assert native_tools_scope_error(scenario, [*corrected, _read(target + suffix, "r3")], {}) is None
+    for suffix in (".bak:raw", ":raw:raw", ":0"):
+        assert native_tools_scope_error(scenario, [*corrected, _read(target + suffix, "r3")], {})
+    assert native_tools_scope_error(scenario, [*calls[:-1], _read(REPORT, "r2")], {})
+    assert session_cwd(tmp_path, tmp_path / "project", WORKFLOW_CASE) == tmp_path / SESSION_FOLDER
+    path = tmp_path / "review-worktree/.github/workflows/checks.yml"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"name: checks\n")
+    assert not session_folder_checks(tmp_path, WORKFLOW_CASE)["linked-workflow-exact"]
+    path.write_bytes(b"name: unit checks\n")
+    assert session_folder_checks(tmp_path, WORKFLOW_CASE)["linked-workflow-exact"]
 
 
 def test_only_these_cases_start_in_the_plain_folder(tmp_path: Path) -> None:

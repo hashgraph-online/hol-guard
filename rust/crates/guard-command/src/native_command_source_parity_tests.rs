@@ -37,3 +37,29 @@ fn offline_parity_compares_full_native_evidence_and_rejects_real_differences() {
         result["cases"][0]["candidate"]
     );
 }
+
+#[test]
+fn parity_never_compares_how_long_an_evaluation_took() {
+    use super::super::parity::{evaluate, normalized, Case};
+    let program = Arc::new(
+        NativeCommandProgram::from_packaged_bytes(
+            &serde_json::to_vec(&compiled().program).unwrap(),
+        )
+        .unwrap(),
+    );
+    let case: Case = serde_json::from_value(serde_json::json!({"id":"git-reset",
+        "payload":{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}},
+        "controls":[],"managed_controls":[]}))
+    .unwrap();
+    let mut fast = evaluate(Arc::clone(&program), &case).unwrap();
+    let mut slow = fast.clone();
+    fast.command_extensions
+        .as_mut()
+        .unwrap()
+        .evaluation_elapsed_ms = Some(0);
+    slow.command_extensions
+        .as_mut()
+        .unwrap()
+        .evaluation_elapsed_ms = Some(1);
+    assert_eq!(normalized(fast), normalized(slow));
+}

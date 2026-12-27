@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::super::library;
-use super::super::reads::NativeReads;
+use super::super::reads::{NativeReads, ReadConfig};
 
 /// One background job's schedule.
 pub(super) struct Job {
@@ -37,35 +37,36 @@ const fn seconds(value: u64) -> Duration {
     Duration::from_secs(value)
 }
 
-/// The jobs the Python daemon ran on its own threads, with its intervals.
+/// The jobs the Python daemon ran on its own threads, staggered off startup so
+/// cold start publishes readiness before heavy maintenance and scans begin.
 pub(super) const JOBS: [Job; 7] = [
     Job {
         call: "worker.cloud_sync",
-        first: seconds(0),
+        first: seconds(5),
         interval: seconds(30),
         backoff: seconds(10),
     },
     Job {
         call: "worker.bundle_refresh",
-        first: seconds(0),
+        first: seconds(15),
         interval: seconds(15 * 60),
         backoff: seconds(60),
     },
     Job {
         call: "worker.maintain_activity",
-        first: seconds(0),
+        first: seconds(25),
         interval: seconds(3_600),
         backoff: seconds(5),
     },
     Job {
         call: "worker.aibom_inventory",
-        first: seconds(0),
+        first: seconds(45),
         interval: seconds(15 * 60),
         backoff: seconds(60),
     },
     Job {
         call: "worker.onefile_reclaim",
-        first: seconds(0),
+        first: seconds(60),
         interval: seconds(3_600),
         backoff: seconds(3_600),
     },
@@ -73,7 +74,7 @@ pub(super) const JOBS: [Job; 7] = [
         call: "worker.extension_catalog",
         first: seconds(30),
         interval: seconds(300),
-        backoff: seconds(300),
+        backoff: seconds(5),
     },
     Job {
         call: "worker.plugin_telemetry",
@@ -145,6 +146,20 @@ pub(super) fn start(reads: &Arc<NativeReads>, registration: Registration) {
             let _ = pass(&heartbeat_reads, "worker.runtime_heartbeat", args.clone());
             thread::sleep(HEARTBEAT_INTERVAL);
         });
+    let reconcile_reads = Arc::clone(reads);
+    let reconcile_port = registration.port;
+    let _ = thread::Builder::new()
+        .name("daemon-reconcile-periodic".into())
+        .spawn(move || {
+            thread::sleep(seconds(90));
+            loop {
+                let user_home = reconcile_reads
+                    .config()
+                    .and_then(|config| config.user_home.clone());
+                reconcile_artifacts(&reconcile_reads, user_home.as_deref(), reconcile_port);
+                thread::sleep(seconds(3600));
+            }
+        });
     let host_reads = Arc::clone(reads);
     let (ready, host_ready) = mpsc::channel();
     let started = thread::Builder::new()
@@ -195,25 +210,36 @@ pub(super) fn exit_when_idle(
                 Some(&session_id),
                 Some(port),
             );
+            crate::contained_denial_collector::stop();
             std::process::exit(0);
         });
 }
 
 fn run_job(reads: &NativeReads, job: &Job, mut sleep: impl FnMut(Duration)) -> ! {
     sleep(job.first);
+    let mut failed = 0;
     loop {
-        let wait = next_wait(job, pass(reads, job.call, json!({})));
+        let wait = next_wait(job, pass(reads, job.call, json!({})), &mut failed);
         sleep(wait);
     }
 }
 
 /// The wait after one pass: its interval when it succeeded, its backoff when
-/// it failed or could not run.
-pub(super) fn next_wait(job: &Job, answer: Option<Value>) -> Duration {
-    match answer.and_then(|answer| answer.get("ok").and_then(Value::as_bool)) {
-        Some(true) => job.interval,
-        _ => job.backoff,
+/// it failed or could not run. `failed` counts the failures in a row.
+///
+/// Hooks refuse every command while the catalog pass has not finished checking
+/// the active packs, so that job retries soon and doubles its wait up to its
+/// interval. The other jobs hold nothing up and keep one backoff.
+pub(super) fn next_wait(job: &Job, answer: Option<Value>, failed: &mut u32) -> Duration {
+    if answer.and_then(|answer| answer.get("ok").and_then(Value::as_bool)) == Some(true) {
+        *failed = 0;
+        return job.interval;
     }
+    let doublings = if job.call == RESIDENT_JOB { *failed } else { 0 };
+    *failed = failed.saturating_add(1);
+    job.backoff
+        .saturating_mul(1 << doublings.min(16))
+        .min(job.interval.max(job.backoff))
 }
 
 /// Refreshes the artifacts Guard already manages for the active runtime
@@ -228,11 +254,69 @@ pub(super) fn reconcile_artifacts(reads: &NativeReads, user_home: Option<&str>, 
         return;
     };
     let args = reconcile_args(user_home, port);
-    let call = "worker.reconcile_artifacts";
-    if ticks::native(reads, &config, call, &args).is_some() {
-        return;
-    }
-    let _ = library::call_resident_within(&config, call, args, RECONCILE_CALL_WAIT);
+    let _ = reconcile_native_artifacts(&config, args, RECONCILE_CALL_WAIT);
+}
+
+fn reconcile_native_artifacts(
+    config: &ReadConfig,
+    args: Value,
+    wait: Duration,
+) -> Result<Value, library::CallError> {
+    let deadline = Instant::now() + wait;
+    reconcile_artifacts_with(config.guard_home(), deadline, args, |name, args| {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(library::CallError::NoAnswer);
+        }
+        library::call_resident_within(config, name, args, remaining)
+    })
+}
+
+fn reconcile_artifacts_with(
+    guard_home: &std::path::Path,
+    deadline: Instant,
+    args: Value,
+    mut call: impl FnMut(&str, Value) -> Result<Value, library::CallError>,
+) -> Result<Value, library::CallError> {
+    use crate::harness_adapter::{reconcile_daemon_artifact, repair_daemon_hooks};
+
+    const FACTS: &str = "worker.artifact_facts";
+    let facts = match call(FACTS, args.clone()) {
+        Ok(Value::Object(facts)) => facts,
+        Ok(_) => return Err(library::CallError::NoAnswer),
+        Err(error) if error.is_unknown_call() => return call("worker.reconcile_artifacts", args),
+        Err(error) => return Err(error),
+    };
+    let launchers = reconcile_daemon_artifact(guard_home, "shim_refresh", facts.clone(), deadline)
+        .unwrap_or_else(|error| json!({"errors": [error]}));
+    let hooks = repair_daemon_hooks(guard_home, deadline, |harness, workspace| {
+        let mut request = args.clone();
+        request["harness"] = json!(harness);
+        request["workspace"] = json!(workspace);
+        call(FACTS, request).ok()
+    });
+    let cursor = reconcile_daemon_artifact(guard_home, "cursor_hooks_reconcile", facts, deadline)
+        .unwrap_or_else(
+            |error| json!({"reason": "cursor_hook_script_rebind_failed", "error": error}),
+        );
+    let package = call("worker.reconcile_package_artifacts", args)
+        .unwrap_or_else(|_| json!({"failed": true}));
+    let request = serde_json::Map::from_iter([
+        ("launcher_errors".into(), launchers["errors"].clone()),
+        ("repaired_harnesses".into(), json!(hooks.repaired)),
+        ("failed_harnesses".into(), json!(hooks.failed)),
+        ("cursor_rebind".into(), cursor),
+        ("package".into(), package),
+    ]);
+    let report = crate::guard_repair_report::reconcile(&request)
+        .map_err(|_| library::CallError::NoAnswer)?;
+    let healthy = !hooks.unknown
+        && [&report["errors"], &report["failed_harnesses"]]
+            .iter()
+            .all(|items| items.as_array().is_some_and(Vec::is_empty));
+    Ok(
+        json!({"ok": true, "healthy": healthy, "repaired_harnesses": report["repaired_harnesses"], "failed_harnesses": report["failed_harnesses"]}),
+    )
 }
 
 /// The reconcile call's arguments: the user's home and this daemon's own URL.
@@ -353,8 +437,15 @@ fn supervise_host(
             .config()
             .and_then(|config| library::run_host(&config, ready.take()))
             .is_some();
+        if ran && library::restart_requested_since(started) {
+            // Every hook is waiting on the replacement.
+            wait = HOST_RESTART_MIN;
+            continue;
+        }
         wait = next_host_wait(wait, ran.then(|| started.elapsed()));
-        sleep(wait);
+        if library::wait_or_restart(wait, started, &mut sleep) {
+            wait = HOST_RESTART_MIN;
+        }
     }
 }
 
@@ -375,10 +466,23 @@ fn watch_idle(reads: &NativeReads, timeout: Duration, mut sleep: impl FnMut(Dura
             sleep(IDLE_POLL);
             continue;
         }
+        let has_evidence = || {
+            reads
+                .config()
+                .is_some_and(|config| library::has_pending_evidence(&config))
+        };
+        if has_evidence() {
+            sleep(Duration::from_millis(50));
+            continue;
+        }
         let held = pass(reads, "worker.idle_holds", json!({}))
             .and_then(|answer| answer.get("hold").and_then(Value::as_bool))
             .unwrap_or(false);
-        if !held && reads.active_connections() == 0 && reads.idle_for() >= timeout {
+        if !held
+            && reads.active_connections() == 0
+            && reads.idle_for() >= timeout
+            && !has_evidence()
+        {
             return;
         }
         sleep(IDLE_HOLD);

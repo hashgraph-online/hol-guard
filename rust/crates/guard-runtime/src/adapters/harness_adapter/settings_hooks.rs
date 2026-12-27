@@ -1,4 +1,4 @@
-//! Devin and Muse: Guard's hook groups in the user settings file, with a
+//! Devin, Muse and Gemini: Guard's hook groups in the user settings file, with a
 //! backup and an install state under the Guard home. `harness_settings_file`
 //! reads and renders the settings; this module picks the paths, snapshots the
 //! files and builds the plan.
@@ -28,7 +28,15 @@ struct Layout {
 }
 
 fn layout(spec: &Spec) -> Layout {
-    if spec.harness == "muse" {
+    if spec.harness == "gemini" {
+        Layout {
+            config_file: "settings.json",
+            project_dir: ".gemini",
+            label: "Gemini",
+            unsafe_message:
+                "Gemini settings could not be parsed safely; Guard will not rewrite them.",
+        }
+    } else if spec.harness == "muse" {
         Layout {
             config_file: "settings.json",
             project_dir: ".muse",
@@ -46,6 +54,9 @@ fn layout(spec: &Spec) -> Layout {
 }
 
 fn config_dir(spec: &Spec, ctx: &Ctx) -> PathBuf {
+    if spec.harness == "gemini" {
+        return ctx.home.join(".gemini");
+    }
     let default = ctx.home.join(".config").join(spec.harness);
     if spec.harness == "muse" {
         // XDG_CONFIG_HOME only redirects the caller's own home.
@@ -109,6 +120,46 @@ fn hook_timeout(spec: &Spec, ctx: &Ctx) -> Step<i64> {
     }
 }
 
+/// Devin's limit is this wait plus a grace. A shorter approval wait would end the hook before
+/// Guard's own bridge answers.
+fn devin_wait(ctx: &Ctx) -> Step<i64> {
+    Ok(approval_wait(ctx)?.max(HOOK_TIMEOUT_SECONDS))
+}
+
+/// Whether a hook of Guard's in the settings of `harness` still ends before Guard's bridge
+/// answers, as older releases installed it. Settings that cannot be read are left to the next
+/// install.
+pub(super) fn limit_is_stale(ctx: &Ctx, harness: &str) -> bool {
+    use crate::harness_hook_settings::Harness;
+    let (kind, wait) = match harness {
+        "devin" => (Harness::Devin, devin_wait(ctx)),
+        "muse" => (Harness::Muse, muse_bridge_seconds(ctx)),
+        _ => return false,
+    };
+    let groups = wait.ok().and_then(|wait| kind.groups(wait).ok());
+    let settings = super::describe::spec(harness)
+        .and_then(|spec| std::fs::read(ctx.absolute(&user_config(spec, ctx))).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let (Some(groups), Some(settings)) = (groups, settings) else {
+        return false;
+    };
+    let limit = |event: &str| {
+        let same = groups.iter().filter(|group| group.event == event);
+        same.map(|group| group.timeout).max()
+    };
+    groups.iter().any(|group| {
+        settings["hooks"][group.event]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|written| written["hooks"].as_array())
+            .flatten()
+            .filter(|handler| kind.owns(handler.get("command")))
+            .filter_map(|handler| handler["timeout"].as_i64())
+            .any(|seconds| Some(seconds) < limit(group.event))
+    })
+}
+
 fn settings_file(request: Value) -> Step<Map<String, Value>> {
     match crate::harness_settings_file::dispatch(&request).map_err(|_| Failure::Invalid)? {
         Value::Object(answer) => Ok(answer),
@@ -145,7 +196,7 @@ fn prepare_install(spec: &Spec, ctx: &Ctx, fields: &Map<String, Value>) -> Step<
     let (timing_key, timing) = if spec.harness == "muse" {
         ("bridge_seconds", muse_bridge_seconds(ctx)?)
     } else {
-        ("wait_seconds", approval_wait(ctx)?)
+        ("wait_seconds", devin_wait(ctx)?)
     };
     let command = hook_command(ctx, fields)?;
     let (backup, state) = state_paths(spec, ctx)?;
@@ -236,6 +287,11 @@ pub(crate) fn dispatch(
     ctx: &Ctx,
     fields: &Map<String, Value>,
 ) -> Step<Value> {
+    if spec.harness == "gemini" && matches!(op, "policy_path" | "detect") {
+        // Gemini keeps the policy path and detection it had as a launcher-only
+        // install; the settings file now also carries its prompt hook.
+        return super::simple::dispatch(spec, op, ctx, fields);
+    }
     match op {
         "policy_path" => {
             let project = ctx

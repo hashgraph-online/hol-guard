@@ -1,21 +1,15 @@
-"""Transport for the native MCP proxy decision owner.
+"""Bound native archive decision transport for local supply-chain protection.
 
-The resident decides the authoritative outcomes of the MCP proxy: the
-``tools/list`` catalog state machine, how one ``tools/call`` is routed, the
-execution-boundary revalidation after a saved approval was claimed, and how a
-package policy composes with the tool policy that carries it. Python frames the
-stream, gathers facts from its collaborators (stores, claims, prompts) and
-renders the answer. It never recomputes or overrides a verdict.
-
-Facts only a collaborator can supply are requested lazily: the resident replies
-``{"need": <name>}``, the caller supplies exactly that fact, and the identical
-request is repeated. A supplier receives the resident's ``need`` reply. Anything but a bound, well-formed answer raises
-``NativeMcpProxyDecisionError`` so callers fail closed.
+The resident determines whether an archive binding is required and verifies
+and binds approved local archive downloads. This adapter preserves the native
+request/response identity, error and circuit behavior and applies only the
+resident's returned edits. The old Python MCP proxy decision drivers live in
+the regression checkout; installed MCP sessions use the Rust relay.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -27,27 +21,13 @@ from .native_resident_prerequisite_reason import prerequisite_unavailable_code
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
-MCP_PROXY_DECISION_FEATURE = "mcp-proxy-decision-v1"
 MCP_PROXY_ARCHIVE_VERIFY_FEATURE = "mcp-proxy-archive-verify-v1"
 MCP_PROXY_ARCHIVE_BINDING_REQUIRED_FEATURE = "mcp-proxy-archive-binding-required-v1"
-# The resident also classifies the answer to an inline approval prompt.
-MCP_PROXY_INLINE_APPROVAL_REPLY_FEATURE = "mcp-proxy-inline-approval-reply-v1"
-# The resident spells the sensitive read's artifact content hash itself, from
-# the artifact fields the context query carries. An older resident rejects
-# those fields as unknown, so a caller asks for it by name.
-MCP_SENSITIVE_READ_ARTIFACT_FEATURE = "mcp-sensitive-read-artifact-v1"
-# The resident also writes the text and payload a stopped package-lane call
-# answers with. An older resident rejects that query as an unknown check, so a
-# caller asks for it by name.
-MCP_PROXY_PACKAGE_ANSWER_FEATURE = "mcp-proxy-package-answer-v1"
 _REQUEST_SCHEMA = "guard-mcp-proxy-decision-request.v1"
 _RESULT_SCHEMA = "guard-mcp-proxy-decision-result.v1"
 _OPERATION = "mcp_proxy_decide"
 _MAX_REQUEST_BYTES = 5 * 1024 * 1024
-_MAX_NEED_ROUNDS = 4
 _TIMEOUT_SECONDS = 10.0
-
-Supplier = Callable[[Mapping[str, Any]], Mapping[str, object]]
 
 
 class NativeMcpProxyDecisionError(ValueError):
@@ -105,28 +85,15 @@ def _round_trip(
     return payload, digest, str(request["request_id"])
 
 
-def native_mcp_proxy_decide(
-    query: Mapping[str, object],
-    *,
-    guard_home: Path,
-    supply: Mapping[str, Supplier] | None = None,
-    required_feature: str = MCP_PROXY_DECISION_FEATURE,
-) -> dict[str, Any]:
-    """Return the resident's payload for ``query``, resolving ``need`` replies."""
+def _archive_decide(query: Mapping[str, object], *, guard_home: Path, required_feature: str) -> dict[str, Any]:
+    """Return one fully decided archive answer; archive callers supply no lazy facts."""
 
-    current = dict(query)
-    for _ in range(_MAX_NEED_ROUNDS):
-        payload, _digest, _request_id = _round_trip(current, guard_home, required_feature)
-        need = payload.get("need")
-        if need is None:
-            _record_success(guard_home)
-            return payload
-        supplier = (supply or {}).get(need) if isinstance(need, str) else None
-        if supplier is None:
-            # A caller-side gap, not a resident failure: it never trips the circuit.
-            raise _fail("native_mcp_proxy_decision_need_unsupplied")
-        current = {**current, **supplier(payload)}
-    raise _fail("native_mcp_proxy_decision_need_loop")
+    payload, _digest, _request_id = _round_trip(dict(query), guard_home, required_feature)
+    if payload.get("need") is not None:
+        # The previous no-supplier route rejected this without tripping the circuit.
+        raise _fail("native_mcp_proxy_decision_need_unsupplied")
+    _record_success(guard_home)
+    return payload
 
 
 def _record_success(guard_home: Path) -> None:
@@ -139,39 +106,6 @@ def _record_failure(guard_home: Path, reason: str) -> None:
     status = native_runtime_status()
     if status.identity is not None:
         native_record_resident_failure(status.identity.sha256, guard_home, reason=reason)
-
-
-def tool_facts(decision: Any) -> dict[str, object]:
-    """The decision-relevant facts of one ``ToolCallDecision``."""
-
-    return {
-        "action": decision.action,
-        "source": decision.source,
-        "current_action": decision.current_action,
-        "saved_action": decision.saved_action,
-        "approval_reuse_status": decision.approval_reuse_status,
-        "approval_reuse_reason_code": decision.approval_reuse_reason_code,
-        "has_pending": decision.pending_approval_reuse_decision is not None,
-    }
-
-
-def package_facts(resolution: Any) -> dict[str, object]:
-    """The decision-relevant facts of one package policy resolution."""
-
-    return {
-        "saved_policy_blocks": bool(resolution.saved_policy_blocks),
-        "current_action": resolution.current_action,
-        "policy_action": resolution.evaluation.policy_action,
-        "has_pending": resolution.pending_approval_reuse_decision is not None,
-    }
-
-
-def cursor_fact(cursor: object) -> dict[str, object]:
-    if cursor is None:
-        return {"kind": "none"}
-    if isinstance(cursor, str):
-        return {"kind": "string", "value": cursor}
-    return {"kind": "other"}
 
 
 def native_external_archive_bind(
@@ -189,7 +123,7 @@ def native_external_archive_bind(
     formatting of the forwarded request stay what the client sent.
     """
 
-    payload = native_mcp_proxy_decide(
+    payload = _archive_decide(
         {
             "check": "external_archive_bind",
             "params": params,
@@ -243,7 +177,7 @@ def native_external_archive_binding_required(evaluation: object, *, guard_home: 
     """
 
     try:
-        payload = native_mcp_proxy_decide(
+        payload = _archive_decide(
             {
                 "check": "external_archive_binding_required",
                 "evaluation": {
@@ -258,123 +192,3 @@ def native_external_archive_binding_required(evaluation: object, *, guard_home: 
         return True
     required = payload.get("required")
     return required if isinstance(required, bool) else True
-
-
-def native_package_answer(
-    kind: str,
-    *,
-    tool_name: str,
-    server_name: str,
-    guard_home: Path,
-    policy_action: str | None = None,
-    package_request: bool = False,
-    signals: Sequence[str] = (),
-    evaluation: Mapping[str, object] | None = None,
-) -> dict[str, Any]:
-    """What a stopped package-lane call answers with, as the resident writes it.
-
-    ``kind`` names the stop the precheck, compose or postclaim decided. A block
-    answers with its message, payload, event label and receipt signals; a
-    queued package request answers with its decision and the restatement its
-    safe-alternative block carries. Anything else raises so the caller fails
-    closed before it records a receipt.
-    """
-
-    query: dict[str, object] = {
-        "check": "package_answer",
-        "kind": kind,
-        "tool_name": tool_name,
-        "server_name": server_name,
-        "package_request": package_request,
-        "signals": list(signals),
-    }
-    if policy_action is not None:
-        query["policy_action"] = policy_action
-    if evaluation is not None:
-        query["evaluation"] = dict(evaluation)
-    payload = native_mcp_proxy_decide(
-        query,
-        guard_home=guard_home,
-        required_feature=MCP_PROXY_PACKAGE_ANSWER_FEATURE,
-    )
-    if payload.get("kind") not in {"block", "queue"}:
-        raise _fail("native_mcp_proxy_decision_payload_invalid")
-    return payload
-
-
-def native_inline_approval_reply(
-    payload: object,
-    *,
-    tool_name: str,
-    server_name: str,
-    guard_home: Path,
-) -> dict[str, Any]:
-    """What the client's answer to one inline approval prompt means.
-
-    The resident owns the classification and the block a refused or malformed
-    answer produces, so the proxy reads neither a second time. It answers with
-    the ``inline_approval`` fact the route consumes and, for a block, the
-    decision source, event decision and reason that name it.
-    """
-
-    answer = native_mcp_proxy_decide(
-        {
-            "check": "inline_approval_reply",
-            "payload": _inline_approval_payload(payload),
-            "tool_name": tool_name,
-            "server_name": server_name,
-        },
-        guard_home=guard_home,
-        required_feature=MCP_PROXY_INLINE_APPROVAL_REPLY_FEATURE,
-    )
-    classified = answer.get("inline_approval")
-    block = answer.get("block")
-    if classified not in _INLINE_APPROVAL_KINDS or not _block_matches(classified, block):
-        raise _fail("native_mcp_proxy_decision_payload_invalid")
-    return {"inline_approval": classified, "block": block}
-
-
-def _inline_approval_payload(result: object) -> Any:
-    """The two fields the resident classifies an inline answer on.
-
-    The client wrote the rest of the elicitation result, so forwarding it whole
-    sends unbounded foreign data through the request digest: a ``_meta`` block
-    or an integer wider than 64 bits round-trips differently on the resident's
-    side and reads as a resident failure rather than the answer the user gave.
-    Only ``action`` and ``content.decision`` decide anything, so only those are
-    sent, each kept when it is the string the classifier reads and dropped
-    otherwise -- which is the same answer the resident gave reading the field
-    itself. A result that is not a mapping stays one the resident reads as
-    invalid.
-    """
-
-    if not isinstance(result, Mapping):
-        return None
-    projected: dict[str, Any] = {}
-    action = result.get("action")
-    if isinstance(action, str):
-        projected["action"] = action
-    content = result.get("content")
-    if isinstance(content, Mapping):
-        decision = content.get("decision")
-        projected["content"] = {"decision": decision} if isinstance(decision, str) else {}
-    return projected
-
-
-_INLINE_APPROVAL_KINDS = frozenset({"allow", "denied", "fallthrough"})
-
-
-def _block_matches(classified: str, block: object) -> bool:
-    """Whether the block agrees with the classification it arrived with.
-
-    Only a denial carries a block, and a denial carries nothing else. Reading
-    the two independently let an answer that classified as ``allow`` arrive
-    beside a fully named denial block: the route would take the allow and drop
-    the block. A classification and a block that disagree are no answer at all.
-    """
-
-    if classified != "denied":
-        return block is None
-    return isinstance(block, dict) and all(
-        isinstance(block.get(field), str) for field in ("decision_source", "event_decision", "reason")
-    )

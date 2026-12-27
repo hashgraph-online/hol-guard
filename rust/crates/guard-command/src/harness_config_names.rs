@@ -78,6 +78,29 @@ pub(crate) fn path_parts_protected<'a>(parts: impl IntoIterator<Item = &'a str>)
     false
 }
 
+/// True when a workspace-relative path, given as its components, is harness
+/// configuration or an agent instruction file. The effect summary counts a
+/// box's changes to these apart from its other workspace changes.
+pub fn steers_harness<'a>(parts: impl IntoIterator<Item = &'a str>) -> bool {
+    let parts: Vec<&str> = parts.into_iter().collect();
+    path_parts_protected(parts.iter().copied())
+        || parts.last().is_some_and(|name| {
+            HARNESS_INSTRUCTION_FILES.contains(&name.to_ascii_lowercase().as_str())
+        })
+}
+
+/// True when `relative`, a file of the workspace, is harness configuration or
+/// an agent instruction file, or lies in a folder named like one. Windows
+/// drops the dots and spaces a name ends in, so they are not read.
+pub fn saved_file_steers_harness(relative: &std::path::Path) -> bool {
+    let path = relative.to_string_lossy().replace('\\', "/");
+    let parts: Vec<&str> = path
+        .split('/')
+        .map(|part| part.trim_end_matches(['.', ' ']))
+        .collect();
+    steers_harness(parts.iter().copied()) || parts.iter().any(|part| steers_harness([*part]))
+}
+
 /// True when a write to `canonical` (the resolved target) or to `supplied`
 /// (the spelling the caller used) lands on harness configuration inside
 /// `workspace`. Both count: a link such as `AGENTS.md -> docs/rules.md`

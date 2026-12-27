@@ -14,7 +14,8 @@ from pathlib import Path
 from ..native_restricted_pytest import restricted_native
 from .contained_authority import settled_authority
 from .contained_denial_note import denial_note
-from .contained_worktree_add import WORKTREE_ADD_REASON, run_worktree_add
+from .contained_test_request import receipt_route, workspace_evidence
+from .contained_worktree_add import run_worktree_add
 from .git_execution_safety import trusted_git_binary_for_cwd
 from .host_steps import run_on_host
 from .restricted_pytest_model import (
@@ -28,7 +29,9 @@ from .restricted_pytest_sandbox import (
     _run_backend_process,
     link_private_caches,
 )
+from .restricted_workspace_git_links import GitDataWatch, watched_git_data
 from .restricted_workspace_grant_lookup import (
+    contained_guard_home,
     decided_grant,
     expected_grant,
     granted_denial_note,
@@ -39,18 +42,13 @@ from .restricted_workspace_grants import PLAN_FIELDS, ExpectedGrant, grant_scrip
 
 WORKSPACE_REASON = "native_workspace_containment_required"
 WORKSPACE_PROFILE = "workspace-contained-v1"
-# The reason Rust gives a chain whose checks run contained and whose trailing
-# Git steps run after them, once proven again. It must match Rust exactly.
-WORKSPACE_PUBLISH_REASON = (
-    "HOL Guard runs the checks in this command in a protected workspace sandbox "
-    "(no network, no home access, no PTY or Docker socket), then runs the Git "
-    "steps that follow directly, outside the sandbox, once it proves them again. "
-    "Every program the checks start, including children of an interpreter, runs "
-    "contained and can write only the workspace, $TMPDIR and a private "
-    "scratch $HOME."
-)
 _IDENTITY_KEYS = {"user.name": "NAME", "user.email": "EMAIL"}
 _BACKENDS = {"darwin": "macos-seatbelt", "linux": "linux-bubblewrap"}
+# The words before the text, as the native planner spells them on each backend.
+_SHELLS = {
+    "macos-seatbelt": (["/bin/sh", "-c"],),
+    "linux-bubblewrap": (["/bin/bash", "--posix", "-c"], ["/usr/bin/bash", "--posix", "-c"]),
+}
 # The Linux overlay probe proves this filesystem, so overlays live here too.
 _OVERLAY_PARENT = "/tmp"
 _BOOTSTRAP_SECONDS = 30
@@ -58,15 +56,7 @@ _BOOTSTRAP_SECONDS = 30
 
 def receipt_matches(receipt: object) -> bool:
     """Whether `receipt` is a live workspace-sandbox requirement."""
-    return (
-        isinstance(receipt, Mapping)
-        and receipt.get("decision") == "deny"
-        and receipt.get("policy_action") == "sandbox-required"
-        and receipt.get("reason_code") == WORKSPACE_REASON
-        and receipt.get("required_execution_profile") == WORKSPACE_PROFILE
-        and receipt.get("observe_mode") is not True
-        and isinstance(receipt.get("command_binding_digest"), str)
-    )
+    return receipt_route(receipt) == "workspace"
 
 
 def _host_backend() -> str | None:
@@ -89,7 +79,13 @@ def _checks(command: str, suffix: object) -> str | None:
 
 
 def _validated_plan(
-    plan: object, command: str, workspace: Path, *, publish: bool = False, grant: ExpectedGrant | None = None
+    plan: object,
+    command: str,
+    workspace: Path,
+    *,
+    publish: bool = False,
+    grant: ExpectedGrant | None = None,
+    home: Path | None = None,
 ) -> dict[str, object]:
     # A base plan without a decided grant; with one, a plan widened by exactly it.
     if not isinstance(plan, dict) or set(plan) != PLAN_FIELDS:
@@ -98,6 +94,7 @@ def _validated_plan(
     if scripts is None:
         raise _reject("Invalid workspace sandbox plan.")
     argv = plan["command"]
+    shell, script = (argv[:-1], argv[-1]) if isinstance(argv, list) and argv else ([], None)
     prefix = plan["prefix_command"]
     if publish:
         checks = _checks(command, plan["native_suffix"])
@@ -108,24 +105,22 @@ def _validated_plan(
         raise _reject("The workspace sandbox plan does not match the authorized command.")
     if (
         plan["backend"] != _host_backend()
-        or not isinstance(argv, list)
-        or len(argv) != 3
-        or argv[:2] != ["/bin/sh", "-c"]
-        or not isinstance(argv[2], str)
-        or plan["command_sha256"] != hashlib.sha256(argv[2].encode()).hexdigest()
-        or not (argv[2] == command if plan["bootstrap_git"] is None else command.endswith(argv[2]))
+        or not isinstance(script, str)
+        or shell not in _SHELLS.get(plan["backend"], ())
+        or plan["command_sha256"] != hashlib.sha256(script.encode()).hexdigest()
+        or not (script == command if plan["bootstrap_git"] is None else command.endswith(script))
         or not (
             prefix is None
             or (
                 isinstance(prefix, str)
                 and plan["bootstrap_git"] is not None
                 and command.startswith(prefix)
-                and len(prefix) + len(argv[2]) < len(command)
+                and len(prefix) + len(script) < len(command)
             )
         )
         or Path(str(plan["workspace"])) != workspace.resolve(strict=True)
         or plan["allowed_executables"] != []
-        or not read_grants_valid(scripts, command)
+        or not read_grants_valid(scripts, command, workspace=workspace.resolve(strict=True), home=home)
         or not (plan["linked_git"] is None or _linked_git(plan["linked_git"]))
     ):
         raise _reject("The workspace sandbox plan does not match the authorized command.")
@@ -222,10 +217,14 @@ def run_workspace_contained(
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
         raise _reject("Invalid workspace sandbox request.")
     command = tool_input["command"]
-    publish = first_receipt.get("reason") == WORKSPACE_PUBLISH_REASON
+    first_receipt = dict(first_receipt)
+    chain = workspace_evidence("chain", first_receipt)
+    if chain not in ("sandbox", "publish", "worktree"):
+        raise _reject("Invalid workspace sandbox request.")
+    publish = chain == "publish"
     if cwd.resolve(strict=True) != workspace.resolve(strict=True):
         raise _reject("The workspace sandbox runs only from the workspace root.")
-    if first_receipt.get("reason") == WORKTREE_ADD_REASON:
+    if chain == "worktree":
         return run_worktree_add(
             payload,
             workspace=workspace,
@@ -260,14 +259,14 @@ def run_workspace_contained(
         workspace,
         publish=publish,
         grant=expected,
+        home=home,
     )
     # A second receipt taken after planning must still bind the same evidence.
     second = settled_authority(authorize, payload)
-    if not receipt_matches(second) or not isinstance(second, Mapping):
+    result = workspace_evidence("recheck", second, first=first_receipt)
+    if result == "reject":
         raise _reject("Guard could not re-authorize this workspace sandbox execution.")
-    if second.get("command_binding_digest") != first_receipt.get("command_binding_digest") or (
-        (second.get("reason") == WORKSPACE_PUBLISH_REASON) != publish
-    ):
+    if result != "same":
         raise _reject("The command evidence changed before launch.")
     if not publish:
         require_unchanged(grant, command, workspace=workspace, home=home)
@@ -279,6 +278,12 @@ def run_workspace_contained(
     exec_roots = _plan_paths(plan["exec_roots"])
     read_files = _plan_paths(plan["read_only_roots"])
     write_denials = _plan_paths(plan["write_denials"])
+    # The native backends hide a Guard home that sits inside the workspace,
+    # and the overlay refuses any change under it, as the native sink does.
+    guard_home = contained_guard_home()
+    hidden_home: dict[str, object] = {} if guard_home is None else {"guard_home": guard_home}
+    if guard_home is not None and guard_home.is_relative_to(workspace.resolve(strict=True)):
+        write_denials.append(guard_home)
     with tempfile.TemporaryDirectory(prefix="hol-guard-workspace-") as temporary_directory:
         private_root = Path(temporary_directory).resolve()
         private_home = private_root / "home"
@@ -287,6 +292,8 @@ def run_workspace_contained(
         private_tmp.mkdir(mode=0o700)
         link_state_dir(private_home, plan, expected)
         link_private_caches(private_tmp, exec_roots)
+
+        git_data = GitDataWatch()
 
         def contained(argv_to_run: list[str]) -> int:
             launch_env = _restricted_environment(
@@ -318,53 +325,60 @@ def run_workspace_contained(
                     env=launch_env,
                     timeout_seconds=timeout_seconds,
                     merge_stderr=merge_stderr,
+                    hidden_home=hidden_home,
                 )
-            profile = restricted_native(
-                "macos_profile",
-                {
-                    "profile_version": plan["profile_version"],
-                    "capabilities": plan["capabilities"],
-                    "home": home,
-                    "workspace": workspace,
-                    "cwd": cwd,
-                    "private_root": private_root,
-                    "allowed_executables": [],
-                    "read_only_roots": read_files,
-                    "output_roots": [],
-                    "exec_roots": exec_roots,
-                    "write_denials": write_denials,
-                    "linked_git": plan["linked_git"],
-                    "command": argv_to_run,
-                    "backend_executable": Path(str(plan["backend_executable"])),
-                },
-                str,
-            )
-            argv = [str(plan["backend_executable"]), "-p", profile, "--", *argv_to_run]
-            return _run_backend_process(
-                argv,
-                env=launch_env,
-                timeout_seconds=timeout_seconds,
-                cwd=cwd,
-                merge_stderr=merge_stderr,
-                write_denial_note=granted_denial_note(grant),
-            )
+            with watched_git_data(git_data, plan, workspace=workspace, guard_home=guard_home) as box_marks:
+                profile = restricted_native(
+                    "macos_profile",
+                    {
+                        "profile_version": plan["profile_version"],
+                        "capabilities": plan["capabilities"],
+                        "home": home,
+                        "workspace": workspace,
+                        "cwd": cwd,
+                        "private_root": private_root,
+                        "allowed_executables": [],
+                        "read_only_roots": read_files,
+                        "output_roots": [],
+                        "exec_roots": exec_roots,
+                        "write_denials": write_denials,
+                        "linked_git": plan["linked_git"],
+                        "command": argv_to_run,
+                        "backend_executable": Path(str(plan["backend_executable"])),
+                        **hidden_home,
+                        **box_marks,
+                    },
+                    str,
+                )
+                argv = [str(plan["backend_executable"]), "-p", profile, "--", *argv_to_run]
+                return _run_backend_process(
+                    argv,
+                    env=launch_env,
+                    timeout_seconds=timeout_seconds,
+                    cwd=cwd,
+                    merge_stderr=merge_stderr,
+                    write_denial_note=granted_denial_note(grant),
+                )
 
         if isinstance(prefix, str):
             # `prefix && git init && rest`: a failed prefix ends the command.
-            exit_code = contained(["/bin/sh", "-c", prefix])
+            exit_code = contained([*sandbox_argv[:-1], prefix])
             if exit_code != 0:
                 return exit_code
         if plan["bootstrap_git"] is not None:
+            git_data.require()
             _bootstrap_init(plan["bootstrap_git"], workspace=workspace, private_root=private_root)
-            if not sandbox_argv[2]:
+            if not sandbox_argv[-1]:
                 return 0
         exit_code = contained(sandbox_argv)
     suffix = plan["native_suffix"]
     if exit_code != 0 or not isinstance(suffix, str):
         return exit_code
+    git_data.require()
     return _run_publish_steps(
         payload,
         suffix,
+        shell=sandbox_argv[:-1],
         workspace=workspace,
         authorize=authorize,
         timeout_seconds=timeout_seconds,
@@ -376,6 +390,7 @@ def _run_publish_steps(
     payload: dict[str, object],
     suffix: str,
     *,
+    shell: list[str],
     workspace: Path,
     authorize: Callable[[dict[str, object]], object],
     timeout_seconds: int,
@@ -391,16 +406,17 @@ def _run_publish_steps(
     tool_input = payload["tool_input"]
     if not isinstance(tool_input, dict):
         raise _reject("Invalid workspace sandbox request.")
-    response = settled_authority(authorize, {**payload, "tool_input": {**tool_input, "command": suffix}})
-    if (
-        not isinstance(response, Mapping)
-        or response.get("decision") != "allow"
-        or response.get("policy_action") != "allow"
-        or response.get("observe_mode") is True
-    ):
-        raise _reject("Guard could not prove the Git steps again after the checks ran; they did not run.")
+    refusal = "Guard could not prove the Git steps again after the checks ran; they did not run."
+    try:
+        response = settled_authority(authorize, {**payload, "tool_input": {**tool_input, "command": suffix}})
+        result = workspace_evidence("host", response)
+    except RestrictedPytestError as error:
+        raise RestrictedPytestError(error.reason_code, f"{error} {refusal}", exit_code=error.exit_code) from error
+    if result != "allow":
+        raise _reject(refusal)
     return run_on_host(
         suffix,
+        shell=shell,
         cwd=workspace,
         workspace=workspace,
         timeout_seconds=timeout_seconds,
@@ -428,6 +444,7 @@ def _run_overlay(
     env: Mapping[str, str],
     timeout_seconds: int,
     merge_stderr: bool,
+    hidden_home: Mapping[str, object] | None = None,
 ) -> int:
     """Run in a bubblewrap overlay, then apply the changes Guard admits."""
     overlay_root = Path(tempfile.mkdtemp(prefix="hol-guard-overlay-", dir=_OVERLAY_PARENT))
@@ -455,6 +472,7 @@ def _run_overlay(
                 "exec_roots": exec_roots,
                 "read_files": read_files,
                 "command": command,
+                **(hidden_home or {}),
                 **({**linked, "shared_work": overlay_root / "shared" / "work"} if linked else {}),
             },
             list,

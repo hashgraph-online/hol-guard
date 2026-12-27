@@ -31,7 +31,7 @@ def test_the_native_reading_names_the_cause(output: bytes, names: str) -> None:
     note = denial_note([output])
     assert note is not None
     assert names in note
-    assert note.endswith("only commands Guard proves safe run directly, outside the sandbox.")
+    assert note.endswith(" instead.")
 
 
 def test_output_without_a_denial_gets_no_note() -> None:

@@ -89,7 +89,7 @@ fn listing_layout(word: &str) -> bool {
 /// instead. `%%G` is a literal percent followed by a `G` rather than a
 /// placeholder; it is refused with the rest, which costs a listing nobody
 /// writes.
-fn verifies_a_signature(word: &str) -> bool {
+pub(super) fn verifies_a_signature(word: &str) -> bool {
     let bytes = word.as_bytes();
     bytes.iter().enumerate().any(|(index, byte)| {
         *byte == b'%'

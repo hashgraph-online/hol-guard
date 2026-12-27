@@ -75,6 +75,7 @@ fn expected_intent() -> PackageIntent {
         execution_context_cwds: vec!["/work".to_owned()],
         execution_context_reason_codes: Vec::new(),
         routine_local_runner: false,
+        launch_keeps_npm_environment: false,
     }
 }
 

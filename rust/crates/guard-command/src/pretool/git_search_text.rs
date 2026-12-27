@@ -52,12 +52,14 @@ pub(super) fn segment_sensitive(
     let text = names::segment_screen_text(model, segment, text, cwd);
     let rest = segment_without_patterns(segment)
         .or_else(|| super::git_message_text::segment_without_messages(segment))
+        .or_else(|| super::sqlite_reads::segment_without_query_literals(segment))
         .or_else(|| {
             let index = model
                 .segments
                 .iter()
                 .position(|candidate| std::ptr::eq(candidate, segment))?;
             super::name_pattern_text::segment_without_patterns(model, index)
+                .or_else(|| super::literal_text_args::segment_without_text(model, index))
         })
         .map(|rest| names::screened(model, rest, names::segment_words(segment), cwd));
     sensitive_beyond_patterns(&text, rest)
@@ -74,7 +76,12 @@ pub(super) fn segment_without_patterns(segment: &CommandSegmentV1) -> Option<Str
     {
         return None;
     }
-    let positions = pattern_positions(&segment.arguments);
+    // A plain source file a Git read names is set aside the same way: its
+    // name describes code, as it does for `cat` of the same file.
+    let mut positions = pattern_positions(&segment.arguments);
+    positions.extend(super::source_reads::git_source_path_positions(
+        &segment.arguments,
+    ));
     if positions.is_empty() {
         return None;
     }

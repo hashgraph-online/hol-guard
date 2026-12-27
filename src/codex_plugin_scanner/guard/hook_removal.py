@@ -1,42 +1,35 @@
 """Remove every Guard hook from every known harness, recorded or not.
 
-Two passes per affected harness:
-
-1. The harness adapter's own ``uninstall`` (through ``apply_managed_install``),
-   which owns authenticated manifests, hook scripts, shims, and store state.
-2. ``hook_removal_sweep``, which strips any Guard-signed handler still left in
-   the harness's JSON/TOML config files (hooks Guard no longer has a record of).
-
-Every config file of a harness is copied to a private backup directory before
-anything edits it; a harness whose files cannot be copied is skipped.
-Copies of files that did not change are dropped afterwards.
-Non-Guard hook handlers are never touched. This module performs no
-authorization; callers must have already passed step-up.
+Rust backs up each harness before managed uninstall and the sweep for
+unrecorded Guard handlers. It skips a harness if backup fails and preserves
+unrelated handlers. Callers must authorize removal before dispatch.
 """
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, cast
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
 
 from .harness_context import HarnessContext
 from .hook_removal_sweep import (
-    BackupError,
     SweepUnavailableError,
-    backup_harness_files,
-    finalize_backups,
-    harness_hook_files,
+    removal_plan_request,
     removal_plans,
-    removal_report,
-    sweep_harness,
+    removal_scan,
 )
 from .native_harness_ops import list_harnesses
 
 if TYPE_CHECKING:
     from .store import GuardStore
 
-REINSTALL_COMMAND = "hol-guard install --all"
+_OFFLINE_PATH = Path(__file__).with_name("contracts") / "hook-removal-offline.v1.json"
+_OFFLINE: dict[str, Any] = json.loads(_OFFLINE_PATH.read_text(encoding="utf-8"))
+if _OFFLINE.get("schema") != "hook-removal-offline.v1":
+    raise ValueError("invalid offline removal contract")
+REINSTALL_COMMAND: str = _OFFLINE["partial"]["reinstall_command"]
 _MAX_ERROR_CHARS = 160
 
 
@@ -56,34 +49,62 @@ class HarnessPlan:
         }
 
 
-def plan_hook_removal(context: HarnessContext, store: GuardStore) -> list[HarnessPlan]:
-    """List the harnesses removal would touch, without changing anything."""
+def removal_post_state(context: HarnessContext, store: GuardStore) -> dict[str, object]:
+    """Require a fresh native verdict, including scan failures in the remaining scope."""
+    harnesses, active = _plan_inputs(store)
+    try:
+        report = removal_scan(context, harnesses, active)
+        for row in cast("list[object]", report["remaining_harnesses"]):
+            if _decode_plan(row, harnesses).to_dict() != row:
+                raise SweepUnavailableError("native hook removal verification malformed")
+        return report
+    except SweepUnavailableError:
+        return {"remaining_harnesses": [p.to_dict() for p in _unavailable_plans(harnesses, active)], "clean": False}
 
+
+def confirm_hook_removal(context: HarnessContext, store: GuardStore) -> None:
+    """Confirm on the inherited terminal using the current removal scope."""
+
+    from .hook_removal_presence import require_typed_presence
+
+    harnesses, active = _plan_inputs(store)
+
+    require_typed_presence(plan=removal_plan_request(context, harnesses, active))
+
+
+def _plan_inputs(store: GuardStore) -> tuple[tuple[str, ...], set[str]]:
     active = {
         str(item["harness"])
         for item in store.list_managed_installs()
         if bool(item.get("active")) and isinstance(item.get("harness"), str)
     }
-    harnesses = list_harnesses()
+    return list_harnesses(), active
+
+
+def _plan_hook_removal(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> list[HarnessPlan]:
     try:
         return [_decode_plan(row, harnesses) for row in removal_plans(context, harnesses, active)]
     except SweepUnavailableError:
         # An unavailable scanner leaves the config state unknown.
-        return [
-            HarnessPlan(
-                harness=harness,
-                reasons=(["managed_install"] if harness in active else []) + ["hook_scan_unavailable"],
-            )
-            for harness in harnesses
-        ]
+        return _unavailable_plans(harnesses, active)
 
 
-def _decode_plan(row: object, harnesses: tuple[str, ...]) -> HarnessPlan:
+def _unavailable_plans(harnesses: tuple[str, ...], active: set[str]) -> list[HarnessPlan]:
+    return [
+        HarnessPlan(
+            harness=harness,
+            reasons=list(_OFFLINE["unknown_reasons"][int(harness in active)]),
+        )
+        for harness in harnesses
+    ]
+
+
+def _decode_plan(row: object, harnesses: tuple[str, ...], *, target: bool = False) -> HarnessPlan:
     if not isinstance(row, dict):
         raise SweepUnavailableError("native hook removal plan malformed")
     harness = row.get("harness")
     reasons = row.get("reasons")
-    files = row.get("files_with_hooks")
+    files = [] if target else row.get("files_with_hooks")
     count = row.get("hook_count")
     if (
         not isinstance(harness, str)
@@ -104,6 +125,19 @@ def _error_text(error: BaseException) -> str:
     return f"{type(error).__name__}: {str(error)[:_MAX_ERROR_CHARS]}".strip()
 
 
+def _native_target_facts(context: HarnessContext, harness: str) -> dict[str, Any]:
+    from .native_install_facts import install_facts
+    from .native_owned import owner_request
+
+    try:
+        return {
+            **owner_request(context.guard_home, actor="managed.uninstall"),
+            **install_facts(context, [harness], uninstall=True),
+        }
+    except Exception as error:  # The resident can still back up and sweep this harness.
+        return {"adapter_error": _error_text(error)}
+
+
 def remove_all_guard_hooks(
     *,
     context: HarnessContext,
@@ -113,125 +147,42 @@ def remove_all_guard_hooks(
 ) -> dict[str, object]:
     """Remove all Guard hooks; return a report with per-harness results."""
 
+    from .hook_removal_preflight import prepare_removal
+
     moment = now or datetime.now(timezone.utc)
-    stamp = moment.strftime("%Y%m%dT%H%M%SZ")
-    plans = plan_hook_removal(context, store)
-    base: dict[str, object] = {
-        "dry_run": dry_run,
-        "harnesses": [plan.to_dict() for plan in plans],
-        "reinstall_command": REINSTALL_COMMAND,
-    }
-    if dry_run:
-        return {**base, "status": "planned" if plans else "nothing_to_remove", "removed_hook_count": 0}
-    if not plans:
-        return {**base, "status": "nothing_to_remove", "removed_hook_count": 0, "backup_dir": None}
-    if any("hook_scan_unavailable" in plan.reasons for plan in plans):
-        return {
-            **base,
-            "status": "partial",
-            "harnesses": [
-                {
-                    "harness": plan.harness,
-                    "reasons": list(plan.reasons),
-                    "adapter_uninstall": "skipped",
-                    "backup_error": "native hook removal plan unavailable",
-                }
-                for plan in plans
-            ],
-            "removed_hook_count": 0,
-            "backup_dir": None,
-            "backups": [],
-            "remaining": [{"harness": plan.harness, "path": "", "hook_count": 0} for plan in plans],
-            "affected_harness_count": 0,
-        }
-
-    from .cli.install_commands import apply_managed_install
-
-    backup_dir = context.guard_home / "backups" / f"hook-removal-{stamp}"
-    backed_up: dict[str, dict[str, str]] = {}
-    workspace = str(context.workspace_dir) if context.workspace_dir is not None else None
-    results: list[dict[str, object]] = []
-    for plan in plans:
-        entry: dict[str, object] = {"harness": plan.harness, "reasons": list(plan.reasons)}
-        try:
-            files = harness_hook_files(plan.harness, context)
-            copies = backup_harness_files(backup_dir, plan.harness, files, skip=backed_up.keys())
-        except (BackupError, SweepUnavailableError) as error:
-            # Never edit a config file we could not restore.
-            entry["adapter_uninstall"] = "skipped"
-            entry["backup_error"] = str(error)
-            results.append(entry)
-            continue
-        backed_up.update((copy["original_path"], copy) for copy in copies)
-        try:
-            apply_managed_install("uninstall", plan.harness, False, context, store, workspace, moment.isoformat())
-            entry["adapter_uninstall"] = "ok"
-        except Exception as error:  # one harness failing must not strand the others
-            entry["adapter_uninstall"] = "error"
-            entry["adapter_error"] = _error_text(error)
-        try:
-            swept = sweep_harness(plan.harness, context, dry_run=False)
-        except SweepUnavailableError:
-            entry["swept_hook_count"] = 0
-            entry["sweep_errors"] = ["runtime_unavailable"]
-        else:
-            entry["swept_hook_count"] = swept.removed
-            entry["sweep_errors"] = [f"{item.path.name}:{item.error}" for item in swept.files if item.error]
-        results.append(entry)
-
-    final_backup_dir, backups = finalize_backups(backup_dir, list(backed_up.values()), stamp=stamp)
-    outcomes = [
-        {"harness": plan.harness, "hook_count": plan.hook_count, "adapter_uninstall": result["adapter_uninstall"]}
-        for plan, result in zip(plans, results, strict=True)
-    ]
-    try:
-        verification = removal_report(context, outcomes)
-    except SweepUnavailableError:
-        verification = {
-            "status": "partial",
-            "remaining": [{"harness": plan.harness, "path": "", "hook_count": plan.hook_count} for plan in plans],
-            "removed_hook_count": 0,
-            "affected_harness_count": sum(result["adapter_uninstall"] == "ok" for result in results),
-        }
-    return {
-        **base,
-        **verification,
-        "harnesses": results,
-        "backup_dir": str(final_backup_dir) if final_backup_dir is not None else None,
-        "backups": backups,
-    }
+    return prepare_removal(context, store, dry_run=dry_run, now=moment.isoformat())
 
 
 def format_removal_summary(report: dict[str, object]) -> str:
-    """Human-readable result of ``remove_all_guard_hooks``."""
+    """Render a completed report without rerunning removal or restarting the daemon."""
+    from .hook_removal_sweep import removal_summary
 
-    harnesses = report.get("harnesses")
-    items = [item for item in harnesses if isinstance(item, dict)] if isinstance(harnesses, list) else []
-    names = ", ".join(str(item.get("harness")) for item in items) or "none"
-    status = report.get("status")
-    if report.get("dry_run"):
-        if not items:
-            return "No Guard hooks found. Nothing would be removed."
-        return f"Dry run. Guard hooks would be removed from {len(items)} app(s): {names}."
-    if status == "nothing_to_remove":
-        return "No Guard hooks found. Nothing to remove."
-    lines = [
-        f"Guard hooks removed from {report.get('affected_harness_count', len(items))} app(s): {names}.",
-        f"Hook handlers removed from config files: {report.get('removed_hook_count', 0)}.",
-    ]
-    backup_dir = report.get("backup_dir")
-    if backup_dir:
-        lines.append(f"Backups of every modified file: {backup_dir}")
-    if status == "partial":
-        lines.append("Some hooks could not be removed; see `--json` for details, then re-run this command.")
-    lines.append(f"Reinstall: {report.get('reinstall_command', REINSTALL_COMMAND)}")
-    return "\n".join(lines)
+    fields = (
+        "status",
+        "dry_run",
+        "backup_dir",
+        "possible_backup_dir",
+        "removed_hook_count",
+        "reinstall_command",
+        "affected_harness_count",
+        "outcome_unconfirmed",
+        "reason",
+    )
+    display = {key: report[key] for key in fields if key in report}
+    rows = report.get("harnesses")
+    if isinstance(rows, list):
+        display["harnesses"] = [{"harness": row.get("harness")} for row in rows if isinstance(row, dict)]
+    try:
+        return removal_summary(display)
+    except (OSError, RuntimeError, ValueError):
+        return json.dumps(display, sort_keys=True)
 
 
 __all__ = [
     "REINSTALL_COMMAND",
     "HarnessPlan",
+    "confirm_hook_removal",
     "format_removal_summary",
-    "plan_hook_removal",
+    "removal_post_state",
     "remove_all_guard_hooks",
 ]

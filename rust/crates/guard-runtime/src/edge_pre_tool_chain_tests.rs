@@ -152,6 +152,64 @@ mod rule_reviews_then_runtime {
         }
     }
 
+    /// The hook edge reviews a shell read through a hard link to the
+    /// workspace's `.env` the way it reviews the direct read, given the payload
+    /// a Claude Code hook sends: the working directory in the payload as well as
+    /// the source, a session and a bounded budget.
+    #[cfg(unix)]
+    #[test]
+    fn the_edge_reads_a_hard_link_to_a_secret_like_the_secret() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap().join("home");
+        let project = home.join("project");
+        std::fs::create_dir_all(project.join("aliases")).unwrap();
+        std::fs::create_dir_all(home.join(".hol-guard")).unwrap();
+        std::fs::write(project.join(".env"), "API_KEY=synthetic\n").unwrap();
+        std::fs::write(project.join("README.md"), "readme\n").unwrap();
+        std::os::unix::fs::symlink(project.join(".env"), project.join("aliases/ordinary.txt"))
+            .unwrap();
+        std::fs::hard_link(project.join(".env"), project.join("aliases/linked.txt")).unwrap();
+        let verdict = |command: &str| {
+            let envelope: GuardHookEnvelopeV2 = serde_json::from_value(serde_json::json!({
+                "schema": "guard-hook-envelope.v2",
+                "harness": "claude-code",
+                "event": "PreToolUse",
+                "raw_payload": {
+                    "session_id": "synthetic-session",
+                    "cwd": project.to_str().unwrap(),
+                    "hook_event_name": "PreToolUse",
+                    "permission_mode": "bypassPermissions",
+                    "tool_name": "Bash",
+                    "tool_input": {"command": command},
+                },
+                "deadline_budget_ms": 1_000,
+                "policy_generation": 0,
+                "policy_snapshot": {},
+                "source": {
+                    "cwd": project.to_str().unwrap(),
+                    "home_dir": home.to_str().unwrap(),
+                    "guard_home": home.join(".hol-guard").to_str().unwrap(),
+                },
+            }))
+            .unwrap();
+            super::super::judge_pre_tool(&envelope, "claude-code", "PreToolUse", None).unwrap()
+        };
+        let direct = verdict("cat .env");
+        assert_eq!(
+            direct.reason_code, "native_sensitive_access_review",
+            "{direct:?}"
+        );
+        for command in ["cat aliases/linked.txt", "cat aliases/ordinary.txt"] {
+            let linked = verdict(command);
+            assert_eq!(
+                (linked.reason_code.as_str(), linked.minimum_action.as_str()),
+                (direct.reason_code.as_str(), direct.minimum_action.as_str()),
+                "{command}: {linked:?}"
+            );
+            assert!(linked.action.sensitive_target, "{command}: {linked:?}");
+        }
+    }
+
     #[test]
     fn a_lone_finding_is_still_one_a_script_grant_answers() {
         for before in [allowed(), unrecognized()] {

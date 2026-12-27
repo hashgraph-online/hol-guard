@@ -70,10 +70,13 @@ export function joinList(values: string[], limit = 3): string {
   return rest > 0 ? `${shown.join(", ")} and ${rest} more` : list;
 }
 
-/** Code or a command with control and bidi characters removed but its lines kept. */
+// Characters JavaScript or Python end a line at. A "//" comment stops at any of them, so the card must break there too.
+const LINE_BREAKS = /\r\n?|[\u2028\u2029]/g;
+
+/** Code or a command with control and bidi characters removed but its lines kept, including lines a lone CR or a Unicode separator ends. */
 export function codeOf(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const text = value.replace(UNSAFE_CODE_CHARACTERS, " ").trim();
+  const text = value.replace(LINE_BREAKS, "\n").replace(UNSAFE_CODE_CHARACTERS, " ").trim();
   return text.length > 0 ? text : null;
 }
 
@@ -159,7 +162,7 @@ function looksLikeCutObject(text: string): boolean {
 }
 
 /** Writes bidi controls as `\uXXXX` so the disclosure shows what they are instead of reordering the text. */
-function escapeBidi(text: string): string {
+export function escapeBidi(text: string): string {
   return text.replace(BIDI_CONTROLS, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 

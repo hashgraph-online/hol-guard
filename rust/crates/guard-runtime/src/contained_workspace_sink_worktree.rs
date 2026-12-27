@@ -75,7 +75,7 @@ pub(super) fn run(
     // every failure names the rest to retry on its own.
     let rest = wrapper::with_text(payload, &parts.entered);
     ask(&rest)
-        .ok_or_else(Failure::unauthorized)
+        .ok_or_else(|| Failure::unauthorized_at("worktree_chain_authorize"))
         .and_then(|answer| {
             if split::proven(&answer) {
                 split::run_on_host(
@@ -95,19 +95,6 @@ pub(super) fn run(
                 failure.message, parts.entered
             ),
             ..failure
-        })
-}
-
-/// Whether `receipt` is still the worktree chain's own sandbox requirement,
-/// bound to the evidence `first` was.
-fn same_chain(receipt: &Map<String, Value>, first: &Map<String, Value>) -> bool {
-    let text = |name: &str| receipt.get(name).and_then(Value::as_str);
-    text("decision") == Some("deny")
-        && text("policy_action") == Some("sandbox-required")
-        && host_split(receipt.get("reason"))
-        && receipt.get("observe_mode") != Some(&Value::Bool(true))
-        && text("command_binding_digest").is_some_and(|digest| {
-            first.get("command_binding_digest").and_then(Value::as_str) == Some(digest)
         })
 }
 

@@ -138,6 +138,9 @@ fn imported_modules_must_stay_off_the_network() {
 }
 
 fn shell(text: &str) -> Vec<String> {
+    #[cfg(unix)]
+    return crate::restricted_pytest::workspace_shell_argv(text).unwrap();
+    #[cfg(not(unix))]
     vec!["/bin/sh".into(), "-c".into(), text.into()]
 }
 
@@ -170,7 +173,7 @@ fn the_sandbox_reads_the_ports_from_the_command_it_runs() {
         assert!(launch_ports(&shell(text)).is_empty(), "{text}");
     }
     let mut other = shell("node -e \"fetch('http://127.0.0.1:3000/')\"");
-    other[0] = "/bin/bash".into();
+    other[0] = "/bin/zsh".into();
     assert!(launch_ports(&other).is_empty());
 }
 

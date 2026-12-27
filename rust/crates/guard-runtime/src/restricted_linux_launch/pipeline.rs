@@ -110,6 +110,8 @@ mod tests {
                 read_identities: BTreeMap::new(),
                 write_identities: BTreeMap::new(),
                 mapping_records: serde_json::json!([]),
+                linked_files: Default::default(),
+                shared_memory: None,
             };
             let mut backend = Backend {
                 failure,

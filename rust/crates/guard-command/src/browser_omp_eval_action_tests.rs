@@ -14,6 +14,24 @@ fn action(code: &str) -> BrowserActionV2 {
 }
 
 #[test]
+fn only_a_complete_inventory_probe_has_no_browser_action() {
+    let probe = "const ready = typeof browser !== 'undefined'; print({ hasPreview: ready }); if (ready) print(Object.keys(browser));";
+    assert!(omp_eval_browser_action(probe, "omp", &[]).is_none());
+    assert!(omp_eval_browser_action(probe, "pi", &[]).is_some());
+    for code in [
+        "print(Object.values(browser))",
+        "print(Object.keys(browser)); browser['open']({})",
+        "if (typeof browser !== 'undefined') print(browser.cookies())",
+        "print(Object.keys(browser)); print(browser)",
+    ] {
+        assert!(
+            omp_eval_browser_action(code, "omp", &[]).is_some(),
+            "{code}"
+        );
+    }
+}
+
+#[test]
 fn a_page_check_projects_its_strongest_step_on_the_opened_page() {
     let code = "const tab = await browser.open({name:'demo',url:'http://localhost:4173'}); display(await tab.title()); await tab.click('#start'); await tab.screenshot();";
     assert!(loopback_browser_program(code, None));

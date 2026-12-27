@@ -12,7 +12,11 @@ from pathlib import Path
 
 import pytest
 
+# Hold on to the top-level ``ci`` folder. It has no ``__init__.py``, so once a
+# test puts ``scripts`` on the import path, a first import would find ``scripts/ci``.
+import ci  # noqa: F401
 from tests.daemon_control_patching import patch_daemon_global
+from tests.disk_sync import skip_disk_flushes
 from tests.durable_fixture_root import durable_tmp_path  # noqa: F401
 from tests.guard_test_invariants import TEST_INVARIANTS, invariant_markers_for_nodeid
 from tests.home_isolation import isolate_user_home
@@ -20,12 +24,14 @@ from tests.outbound_network_guard import outbound_network_attempts
 
 # Before any Guard module computes a default home or a test spawns a helper.
 isolate_user_home()
+skip_disk_flushes()
 
 pytest_plugins = [
     "tests.bundle_first_cloud",
     "tests.approval_mode_fixtures",
     "tests.approval_reuse_fixtures",
     "tests.containment_resident",
+    "tests.hook_environment_fixtures",
     "tests.native_runtime_fixtures",
     "tests.native_object_runtime",
     "tests.native_resident_teardown",
@@ -43,6 +49,10 @@ if not use_installed_package and str(SRC_PATH) not in sys.path:
 if str(SUPPORT_PATH) not in sys.path:
     sys.path.insert(0, str(SUPPORT_PATH))
 
+
+# `scripts/ci` is a regular package and the root `ci` is not, so once a test puts
+# `scripts` on the path a later `import ci.gauntlet` would find the wrong one.
+import ci.native_runtime  # noqa: E402, F401
 
 # The runtime refuses to compile an uninstalled bundle unless a caller that owns
 # a checkout stages it. The suite runs against this checkout, so it registers one.
@@ -123,6 +133,17 @@ def _fresh_alpha_tag_answers() -> Iterator[None]:
     forget_alpha_tag_answers()
     yield
     forget_alpha_tag_answers()
+
+
+@pytest.fixture(autouse=True)
+def _offline_core_build_lookup(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Leave Core build availability unknown, so no test asks GitHub about it."""
+    from codex_plugin_scanner.guard.cli import update_desktop_core_published as published
+
+    published.forget_core_build_answers()
+    monkeypatch.setattr(published, "lookup_core_build", lambda _url, _policy, *, deadline: None)
+    yield
+    published.forget_core_build_answers()
 
 
 @pytest.fixture(autouse=True)
@@ -291,7 +312,11 @@ def _python_mcp_proxy_launcher(request: pytest.FixtureRequest, monkeypatch: pyte
         runtime = advertised()
         if runtime is None:
             return None
-        features = [feature for feature in runtime["features"] if feature != "mcp-stdio-relay-v1"]  # type: ignore[union-attr]
+        features = [
+            feature
+            for feature in runtime["features"]  # type: ignore[union-attr]
+            if feature not in {"mcp-stdio-relay-v1", "mcp-stdio-relay-no-python-handoff-v1"}
+        ]
         return {**runtime, "features": features}
 
     monkeypatch.setattr(native_caller, "_native_runtime", without_relay)
@@ -391,6 +416,16 @@ def _isolate_native_resident_launch(request: pytest.FixtureRequest, monkeypatch:
     from codex_plugin_scanner.guard import native_resident_stream
 
     monkeypatch.setattr(native_resident_stream, "subprocess", types.SimpleNamespace(**vars(subprocess)))
+
+
+@pytest.fixture(autouse=True)
+def _scoped_guard_cli_facade_test_overrides(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    from tests.guard_cli_facade_isolation import scoped_guard_cli_overrides
+
+    with scoped_guard_cli_overrides(monkeypatch, request.module):
+        yield
 
 
 class _GuardCommandsProxy:
@@ -611,30 +646,6 @@ def _isolate_lifecycle_authority_home(
 
 
 @pytest.fixture(autouse=True)
-def _isolate_hook_cli_loader_search_paths(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the runner's loader search paths out of `hol-guard hook` reviews.
-
-    The hook CLI stamps the caller's environment like a bridge does. CI's Python
-    exports LD_LIBRARY_PATH, which the native review rightly treats as a loader
-    override, so hook tests would answer for the runner rather than the fixture.
-    Child processes still inherit the variable.
-    """
-    from codex_plugin_scanner.guard.cli import commands_hook_native_authority as hook_authority
-    from codex_plugin_scanner.guard.hook_execution_environment import LIBRARY_SEARCH_PATH_NAMES
-
-    collect = hook_authority.collect_hook_execution_environment
-
-    def collect_without_runner_loader_paths() -> dict[str, object]:
-        stamped = collect()
-        names = stamped.get("environment_names")
-        if isinstance(names, list):
-            stamped["environment_names"] = [name for name in names if name not in LIBRARY_SEARCH_PATH_NAMES]
-        return {**stamped, "library_search_paths": {}}
-
-    monkeypatch.setattr(hook_authority, "collect_hook_execution_environment", collect_without_runner_loader_paths)
-
-
-@pytest.fixture(autouse=True)
 def _isolate_trust_attestation_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Clear trust attestation env vars so tests don't inherit the developer's shell config."""
     for key in (
@@ -727,6 +738,24 @@ class _FakeSystemKeyringModule:
             secrets = self._load()
             secrets.pop((service_name, secret_id), None)
             self._persist(secrets)
+
+
+@pytest.fixture
+def simulated_native_posture_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Model the posture receipts in tests whose synthetic resident only returns in-memory ACKs."""
+    from codex_plugin_scanner.guard import native_policy_snapshot_publication as publication
+
+    from .native_resident_confirmation_support import resident_confirmed
+
+    def commit(_path, home, *, postures, resident_confirmation, **_kwargs):
+        samples = resident_confirmation["before"] or resident_confirmation["observed"]
+        if samples and not resident_confirmed(home, **resident_confirmation):
+            raise publication.NativePolicySnapshotError("native_policy_snapshot_resident_changed")
+        return postures
+
+    monkeypatch.setattr(publication, "posture_commit_runtime", lambda path, _features: path)
+    monkeypatch.setattr(publication, "sidecar_generation_to_retire", lambda *_a, **_kw: None)
+    monkeypatch.setattr(publication, "commit_native_harness_postures", commit)
 
 
 @pytest.fixture

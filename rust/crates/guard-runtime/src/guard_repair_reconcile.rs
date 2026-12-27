@@ -6,7 +6,7 @@ use serde_json::{json, Map, Value};
 use super::*;
 
 /// The reconciliation pass's result from what each of its repairs returned.
-pub(super) fn reconcile(request: &Map<String, Value>) -> Result<Value, String> {
+pub(crate) fn reconcile(request: &Map<String, Value>) -> Result<Value, String> {
     let mut errors: Vec<String> = strings(request.get("launcher_errors"))
         .into_iter()
         .map(|error| format!("launcher:{error}"))

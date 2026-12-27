@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.release_workflow_helpers import load_workflow
+from tests.support.ci_workflow import load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/ci/setup_test_linker.sh"
@@ -64,7 +65,7 @@ def test_missing_linker_fails_immediately_without_a_network_fallback(tmp_path):
 
 
 def test_normal_and_instrumented_builds_use_the_same_linker_setup():
-    workspace = load_workflow(ROOT / ".github/workflows/ci.yml")["jobs"]["native-workspace"]["steps"]
+    workspace = load_ci_workflow()["jobs"]["native-workspace"]["steps"]
     coverage = load_workflow(ROOT / ".github/actions/prepare-rust-coverage/action.yml")["runs"]["steps"]
     for steps in (workspace, coverage):
         step = next(step for step in steps if "test linker" in step.get("name", ""))

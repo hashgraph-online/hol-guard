@@ -51,8 +51,13 @@ pub(super) fn grok_dispatch(payload: &Value, harness: &str) -> Result<bool, Stri
 /// it is the call's identity, written `mcp__<server>__<tool>` as the observed
 /// tool list records it. The adapter's prepared form says the same in
 /// `mcp_server` and `mcp_tool`. Every name the call carries must be complete
-/// and name the same tool, or the call names no tool.
+/// and name the same tool, or the call names no tool. A command-line browser
+/// driver's command goes by the browser tool it stands for, so a choice for
+/// that tool answers both routes.
 pub(super) fn mcp_tool_name(payload: &Value, harness: &str) -> Result<Option<String>, String> {
+    if let Some(call) = guard_command::browser_cli_driver::cli_browser_call(payload) {
+        return Ok(Some(call.tool_name()));
+    }
     if !grok_dispatch(payload, harness)? {
         return outer_tool_name(payload);
     }

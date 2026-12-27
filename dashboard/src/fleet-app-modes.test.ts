@@ -54,7 +54,7 @@ same(
 
 // CIGAR availability.
 assert(!cigarAvailable(settings(), "cursor"), "an app without a prompt context hook cannot use CIGAR");
-for (const app of ["devin", "muse", "zcode", "kimi", "cline"]) {
+for (const app of ["devin", "muse", "zcode", "kimi", "cline", "grok", "copilot", "opencode", "gemini"]) {
   assert(cigarAvailable(settings(), app), `${app}'s prompt hook carries CIGAR's context`);
 }
 const clinePlugin = settings({ cigar_apps: ["claude-code", "codex", "kimi"] });
@@ -65,12 +65,12 @@ assert(
   cigarUnavailableReason(clinePlugin, "cline", "Cline")?.includes("native hooks") === true,
   "Cline through its plugin says to use its native hooks",
 );
-for (const app of ["copilot", "grok", "cursor", "hermes"]) {
+for (const app of ["cursor", "hermes"]) {
   assert(!cigarAvailable(settings(), app), `${app} drops or has no prompt hook context`);
 }
 same(
-  cigarUnavailableReason(settings(), "grok", "Grok"),
-  "Grok doesn't let Guard add context to its prompts yet.",
+  cigarUnavailableReason(settings(), "cursor", "Cursor"),
+  "Cursor doesn't let Guard add context to its prompts yet.",
   "an app CIGAR cannot reach says why in plain words",
 );
 assert(!cigarAvailable(settings({ context_assistance: { ...cigarOn, enabled: false } }), "codex"), "CIGAR off machine-wide");

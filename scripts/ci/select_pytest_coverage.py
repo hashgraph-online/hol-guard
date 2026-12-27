@@ -25,6 +25,8 @@ CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 Fetch = Callable[[str, float], object]
+# Coverage is current only when it started after both of these jobs finished.
+_PREREQUISITES = ("native-command-evaluators", "pytest-shard-plan")
 
 
 class _InventoryPendingError(ValueError):
@@ -80,13 +82,18 @@ def _execution(job: dict, run_id: int, attempt: int, head_sha: str) -> tuple[dat
 
 
 def _original_executions(
-    base: str, run_id: int, attempt: int, head_sha: str, fetch: Fetch,
-    *, required: frozenset[str] | None = None,
+    base: str,
+    run_id: int,
+    attempt: int,
+    head_sha: str,
+    fetch: Fetch,
+    *,
+    required: frozenset[str] | None = None,
 ) -> dict:
     """Prove inherited jobs against their real source attempts, not cloned IDs."""
     shard_names = [f"coverage (3.12, {index})" for index in range(barrier.SHARD_COUNT)]
     if required is None:
-        required = frozenset({*shard_names, "native-command-evaluators"})
+        required = frozenset({*shard_names, *_PREREQUISITES})
     current: dict[str, dict] = {}
     intervals: dict[str, tuple[datetime, datetime]] = {}
     origins: dict[str, tuple[int, dict]] = {}
@@ -129,7 +136,7 @@ def _original_executions(
 def _coverage_artifacts(base: str, run_id: int, head_sha: str, origins: dict, fetch: Fetch) -> list[dict]:
     """Bind one immutable coverage artifact to each successful producer."""
     shard_names = [f"coverage (3.12, {index})" for index in range(barrier.SHARD_COUNT)]
-    prerequisite_finished = _time(origins["native-command-evaluators"][1]["completed_at"])
+    prerequisite_finished = max(_time(origins[name][1]["completed_at"]) for name in _PREREQUISITES)
     artifacts = _pages(f"{base}/artifacts", "artifacts", fetch)
     selected = []
     for index, name in enumerate(shard_names):
@@ -279,7 +286,10 @@ def main(argv: list[str] | None = None) -> int:
         # Each inventory spans several API pages. Polling every second exhausts
         # the repository's shared Actions quota while other shards are running.
         barrier.wait_for_shards(
-            repository, run_id, attempt, poll_seconds=30,
+            repository,
+            run_id,
+            attempt,
+            poll_seconds=30,
             execution_validator=lambda _job, _label: None,
             plan_skippable=os.environ.get("GITHUB_EVENT_NAME", "") != "pull_request",
         )

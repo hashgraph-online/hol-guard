@@ -5,7 +5,7 @@
 // every response (a header), so the page can tell when it is stale and load
 // the matching bundle instead of rendering a broken screen.
 
-import { browserSessionStorage } from "./lazy-workspace";
+import { browserSessionStorage, hasUnsavedWork } from "./lazy-workspace";
 
 export const DASHBOARD_BUILD_HEADER = "X-Guard-Dashboard-Build";
 export const DASHBOARD_BUILD_META_NAME = "guard-dashboard-build";
@@ -113,17 +113,6 @@ export function observeDashboardBuild(response: Pick<Response, "headers" | "url"
   if (typeof document !== "undefined" && document.visibilityState === "hidden") {
     reloadWhenIdle();
   }
-}
-
-/**
- * Whether any screen has work a reload would lose. Screens with drafts already
- * cancel `beforeunload`, so asking them the same question needs no registry.
- */
-function hasUnsavedWork(): boolean {
-  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") {
-    return false;
-  }
-  return !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 }
 
 /** A reload nobody asked for: it never discards unsaved work and never spends the claim then. */

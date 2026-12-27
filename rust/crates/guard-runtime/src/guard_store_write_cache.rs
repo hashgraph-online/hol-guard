@@ -21,7 +21,14 @@ use std::sync::Mutex;
 use rusqlite::{Connection, OpenFlags};
 
 /// Idle connections kept across every store; the oldest is closed for more.
-const MAX_IDLE: usize = 2;
+const MAX_IDLE: usize = 4;
+
+/// Connection-level pragmas already applied to a kept connection.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct PragmaState {
+    pub(crate) base_applied: bool,
+    pub(crate) wal_synchronous_applied: bool,
+}
 
 /// The file a connection was opened on. Never made where std names no
 /// file identity.
@@ -36,6 +43,7 @@ struct FileKey {
 struct Idle {
     key: FileKey,
     connection: Connection,
+    pragmas: PragmaState,
 }
 
 static IDLE: Mutex<Vec<Idle>> = Mutex::new(Vec::new());
@@ -46,6 +54,13 @@ pub(crate) struct CachedConnection {
     connection: Option<Connection>,
     /// `None` for a connection that is never kept.
     key: Option<FileKey>,
+    pragmas: PragmaState,
+}
+
+impl CachedConnection {
+    pub(crate) fn pragmas_mut(&mut self) -> &mut PragmaState {
+        &mut self.pragmas
+    }
 }
 
 impl Deref for CachedConnection {
@@ -64,7 +79,7 @@ impl Drop for CachedConnection {
             return;
         };
         if let Ok(mut idle) = IDLE.lock() {
-            keep(&mut idle, key, connection);
+            keep(&mut idle, key, connection, self.pragmas);
         }
     }
 }
@@ -83,13 +98,15 @@ pub(crate) fn open_read_write_cached(store_path: &Path) -> rusqlite::Result<Cach
         return Ok(CachedConnection {
             connection: Some(open(store_path)?),
             key: None,
+            pragmas: PragmaState::default(),
         });
     };
     let reused = IDLE.lock().ok().and_then(|mut idle| take(&mut idle, &key));
-    if let Some(connection) = reused {
+    if let Some((connection, pragmas)) = reused {
         return Ok(CachedConnection {
             connection: Some(connection),
             key: Some(key),
+            pragmas,
         });
     }
     let connection = open(store_path)?;
@@ -98,19 +115,21 @@ pub(crate) fn open_read_write_cached(store_path: &Path) -> rusqlite::Result<Cach
     Ok(CachedConnection {
         connection: Some(connection),
         key: kept,
+        pragmas: PragmaState::default(),
     })
 }
 
 /// A kept connection to `key`'s file, the most recently returned first.
-fn take(idle: &mut Vec<Idle>, key: &FileKey) -> Option<Connection> {
+fn take(idle: &mut Vec<Idle>, key: &FileKey) -> Option<(Connection, PragmaState)> {
     forget_replaced(idle, key);
     let at = idle.iter().rposition(|held| held.key == *key)?;
-    Some(idle.remove(at).connection)
+    let entry = idle.remove(at);
+    Some((entry.connection, entry.pragmas))
 }
 
 /// Keep `connection` for a later call on `key`'s file. A transaction its
 /// call left open is never handed to another call.
-fn keep(idle: &mut Vec<Idle>, key: FileKey, connection: Connection) {
+fn keep(idle: &mut Vec<Idle>, key: FileKey, connection: Connection, pragmas: PragmaState) {
     if !connection.is_autocommit() {
         return;
     }
@@ -118,7 +137,11 @@ fn keep(idle: &mut Vec<Idle>, key: FileKey, connection: Connection) {
     if idle.len() >= MAX_IDLE {
         idle.remove(0);
     }
-    idle.push(Idle { key, connection });
+    idle.push(Idle {
+        key,
+        connection,
+        pragmas,
+    });
 }
 
 /// Close the kept connections to a file no longer at `key`'s path.

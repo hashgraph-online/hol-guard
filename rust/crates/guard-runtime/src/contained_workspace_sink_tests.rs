@@ -167,7 +167,7 @@ fn plan(workspace: &str, command: &str) -> Map<String, Value> {
         "workspace": workspace,
         "cwd": workspace,
         "executable": "/bin/sh",
-        "command": ["/bin/sh", "-c", command],
+        "command": guard_command::restricted_pytest::workspace_shell_argv(command),
         "command_sha256": digest(command.as_bytes()),
         "allowed_executables": [],
         "read_only_roots": [],
@@ -198,7 +198,7 @@ fn validate_granted(
     command: &str,
     grant: Option<&crate::contained_workspace_grant_plan::ExpectedGrant>,
 ) -> Result<(), String> {
-    validated_plan(Value::Object(plan), command, "/w", false, grant)
+    validated_plan(Value::Object(plan), command, "/w", false, grant, None)
         .map(|_| ())
         .map_err(|failure| failure.message)
 }
@@ -275,6 +275,7 @@ fn a_bootstrapped_plan_runs_the_rest_after_git_init() {
         "/w",
         false,
         None,
+        None,
     )
     .unwrap();
     assert_eq!(accepted.profile_version, WORKSPACE_PROFILE);
@@ -297,7 +298,7 @@ fn a_bootstrapped_plan_runs_the_rest_after_git_init() {
 fn a_publish_plan_runs_only_the_checks_before_its_git_steps() {
     let command = "  pytest -q &&  git push origin main ";
     let publish = |plan: &Map<String, Value>| {
-        validated_plan(Value::Object(plan.clone()), command, "/w", true, None)
+        validated_plan(Value::Object(plan.clone()), command, "/w", true, None, None)
             .map(|plan| plan.suffix)
             .map_err(|failure| failure.message)
     };
@@ -355,6 +356,45 @@ fn an_operation_reply_is_a_value_or_a_named_failure() {
         unavailable
     );
     assert_eq!(envelope(json!([1])), unavailable);
+}
+
+#[test]
+fn a_refused_copy_back_reports_a_run_that_happened() {
+    let refused = envelope(json!({
+        "reason_code": super::overlay::COPY_BACK_DENIED,
+        "message": "A change under a protected path was refused."
+    }))
+    .unwrap_err();
+    let reported = super::overlay::copy_back_failure(refused, false);
+    assert_eq!(reported.reason, super::overlay::COPY_BACK_DENIED);
+    assert!(reported
+        .message
+        .starts_with("The command ran in the workspace sandbox"));
+    assert!(reported
+        .message
+        .contains("A change under a protected path was refused."));
+    assert!(!reported.message.contains("not started"));
+    // An unreadable reply still says the command ran, without its preparation
+    // text.
+    let unreadable = super::overlay::copy_back_failure(unavailable("invalid_reply"), false);
+    assert_eq!(unreadable.reason, SANDBOX_UNAVAILABLE);
+    assert!(!unreadable.message.contains("not started"));
+    assert!(unreadable.message.contains("could not finish copying"));
+    // After a sandbox outage the run is uncertain, so the message never says
+    // the command ran, nor that it did not start.
+    let refused_again = envelope(json!({
+        "reason_code": super::overlay::COPY_BACK_DENIED,
+        "message": "A change under a protected path was refused."
+    }))
+    .unwrap_err();
+    let uncertain = super::overlay::copy_back_failure(refused_again, true);
+    assert_eq!(uncertain.reason, super::overlay::COPY_BACK_DENIED);
+    assert!(uncertain.message.contains("may have run"));
+    assert!(!uncertain.message.contains("The command ran"));
+    assert!(!uncertain.message.contains("not started"));
+    assert!(uncertain
+        .message
+        .contains("A change under a protected path was refused."));
 }
 
 #[test]
@@ -498,4 +538,79 @@ fn an_overlay_root_holds_only_the_layers_its_run_needs() {
     }
     drop(linked);
     assert!(!path.exists());
+}
+
+/// A granted file swapped or linked between the check and the run stops the
+/// run; one that only grew, or a granted directory that gained a file, does
+/// not.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_pin_the_box_cannot_compare_refuses_the_launch() {
+    use super::plan_check::{pin_for_test, pin_path_for_test, pins_for_box};
+    use std::os::unix::ffi::OsStrExt;
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("read.txt");
+    std::fs::write(&file, "read").unwrap();
+    assert!(pins_for_box(&pin_for_test(&file)).is_ok());
+    let missing = directory.path().join("absent.txt");
+    assert!(pins_for_box(&pin_for_test(&missing)).is_err());
+    let odd = directory
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"read-\xff.txt"));
+    std::fs::write(&odd, "read").unwrap();
+    assert!(pins_for_box(&pin_path_for_test(&odd)).is_err());
+}
+
+#[test]
+fn a_granted_file_that_changed_before_the_run_is_refused() {
+    use super::plan_check::{pin_for_test, reads_unchanged};
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("granted.log");
+    let other = directory.path().join("other.log");
+    let third = directory.path().join("third.log");
+    std::fs::write(&file, "one").unwrap();
+    std::fs::write(&other, "two").unwrap();
+    let pinned = pin_for_test(&file);
+    let folder = pin_for_test(directory.path());
+    std::fs::write(&file, "one\nmore\n").unwrap();
+    std::fs::write(&third, "new").unwrap();
+    assert!(reads_unchanged(&pinned));
+    assert!(reads_unchanged(&folder));
+    std::fs::rename(&other, &file).unwrap();
+    assert!(!reads_unchanged(&pinned));
+    let pinned = pin_for_test(&file);
+    std::fs::hard_link(&file, &other).unwrap();
+    assert!(!reads_unchanged(&pinned));
+    std::fs::remove_file(&file).unwrap();
+    std::os::unix::fs::symlink(&other, &file).unwrap();
+    assert!(!reads_unchanged(&pinned));
+}
+
+/// A granted home file opens under the private home by the same relative path.
+#[test]
+fn a_granted_home_file_is_linked_into_the_private_home() {
+    use super::plan_check::{link_home_reads, pin_for_test};
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let private_home = root.join("private-home");
+    std::fs::create_dir_all(home.join("notes")).unwrap();
+    std::fs::create_dir_all(&private_home).unwrap();
+    std::fs::write(home.join("notes/run.txt"), "one").unwrap();
+    std::fs::write(root.join("outside.txt"), "two").unwrap();
+    link_home_reads(
+        &private_home,
+        &home,
+        &pin_for_test(&home.join("notes/run.txt")),
+    );
+    link_home_reads(
+        &private_home,
+        &home,
+        &pin_for_test(&root.join("outside.txt")),
+    );
+    assert_eq!(
+        std::fs::read_to_string(private_home.join("notes/run.txt")).unwrap(),
+        "one"
+    );
+    assert_eq!(std::fs::read_dir(&private_home).unwrap().count(), 1);
 }

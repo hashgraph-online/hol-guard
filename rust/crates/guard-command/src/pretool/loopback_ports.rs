@@ -125,6 +125,21 @@ pub(crate) fn daemon_state_port(guard_home: &Path) -> Option<u16> {
     state_port(guard_home)
 }
 
+/// Every port the Guard daemon whose home is `guard_home` may answer on: the
+/// one `GUARD_DAEMON_PORT` names, the one its state file records, and, while
+/// nothing records one, its whole default range. The egress broker refuses
+/// each of these as a destination, pinned or not (GSB-T073).
+pub fn guard_daemon_ports(guard_home: &Path) -> std::collections::BTreeSet<u16> {
+    let mut ports: std::collections::BTreeSet<u16> = fixed_port().into_iter().collect();
+    match state_port(guard_home) {
+        Some(recorded) => {
+            ports.insert(recorded);
+        }
+        None => ports.extend(GUARD_DAEMON_PORTS),
+    }
+    ports
+}
+
 /// The approval center's first choice when nothing records another port.
 pub(crate) const GUARD_DAEMON_DEFAULT_PORT: u16 = *GUARD_DAEMON_PORTS.start();
 
@@ -158,7 +173,8 @@ fn state_port(guard_home: &Path) -> Option<u16> {
     if std::fs::metadata(&path).ok()?.len() > 64 * 1024 {
         return None;
     }
-    let state: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let state: serde_json::Value =
+        serde_json::from_slice(&crate::pretool::regular_file::read_regular(path).ok()?).ok()?;
     u16::try_from(state.get("port")?.as_u64()?).ok()
 }
 

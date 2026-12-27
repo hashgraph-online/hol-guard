@@ -14,6 +14,21 @@ fn unavailable(harness: &str, event: &str) -> Value {
 }
 
 #[test]
+fn worker_failure_uses_the_same_refusal_across_upgrades() {
+    let contract: Value =
+        serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
+    let legacy = contract["library_refusals"]["review"].as_object().unwrap();
+    assert_eq!(review_refusal(legacy), Some(WORKER_FAILURE));
+    let marker = json!({"worker_failed": true, "answer": {"decision": "allow"}});
+    assert_eq!(
+        review_refusal(marker.as_object().unwrap()),
+        Some(WORKER_FAILURE)
+    );
+    let malformed = json!({"worker_failed": "true"});
+    assert_eq!(review_refusal(malformed.as_object().unwrap()), None);
+}
+
+#[test]
 fn routes_name_the_harness_and_the_readiness_check() {
     assert_eq!(route("/v1/hooks/codex"), Some(("codex", false)));
     assert_eq!(route("/v1/hooks/pi/readiness"), Some(("pi", true)));
@@ -60,6 +75,70 @@ fn a_lifecycle_event_carries_no_verdict() {
     assert_eq!(body["reason_code"], WORKER_UNAVAILABLE_CODE);
 }
 
+/// Time a hook spent waiting on the resident's direct lane comes off the
+/// client's hint. On a Windows test machine a cold resident held the first
+/// prompt for the lane's whole second, the review then took a fresh 2.85 s
+/// deadline, and the extension had aborted at 3.1 s.
+#[test]
+fn the_direct_lane_wait_comes_off_the_clients_hint() {
+    let spent = Duration::from_millis(1_000);
+    assert_eq!(hint_after(Some(3.1), spent), Some(3.1 - 1.0));
+    assert_eq!(hint_after(Some(0.5), spent), Some(0.0));
+    assert_eq!(hint_after(None, spent), None);
+    assert_eq!(hint_after(Some(3.1), Duration::ZERO), Some(3.1));
+    let now = 100.0;
+    let fresh = expires_at(now, Some(3.1), false, true, false);
+    let after = expires_at(now, hint_after(Some(3.1), spent), false, true, false);
+    assert!(fresh - after >= 0.999, "{fresh} {after}");
+    // The review's deadline, direct lane included, now ends inside the
+    // client's 3.1 s instead of a full second past it.
+    assert!(1.0 + (after - now) <= 3.1 + 1e-9, "{after}");
+    assert!(1.0 + (fresh - now) > 3.1, "{fresh}");
+}
+
+/// A step left unanswered once the hook's deadline and grace were spent ran
+/// out of time, and says so; one that failed with time still left is a worker
+/// fault. Under host load the first read "could not complete the native hook
+/// decision safely", so agents gave up on actions a retry would have cleared.
+#[test]
+fn an_unanswered_step_names_the_deadline_only_once_it_is_spent() {
+    for spent in [Duration::ZERO, Duration::from_millis(1), DEADLINE_SLACK] {
+        assert_eq!(
+            unanswered_code(spent),
+            hook_scheduler::DEADLINE_EXHAUSTED,
+            "{spent:?}"
+        );
+    }
+    for left in [
+        DEADLINE_SLACK + Duration::from_millis(1),
+        Duration::from_millis(400),
+        Duration::from_secs(5),
+    ] {
+        assert_eq!(unanswered_code(left), WORKER_UNAVAILABLE_CODE, "{left:?}");
+    }
+    let reason = capacity_reason(
+        hook_scheduler::DEADLINE_EXHAUSTED,
+        Path::new("/home/user/.hol-guard"),
+        "/home/user",
+    );
+    assert!(reason.contains("within the hook deadline"), "{reason}");
+    assert!(reason.contains("Retry this action"), "{reason}");
+    // Repair needs the user's terminal; an agent that runs it itself is held
+    // and re-plans.
+    assert!(
+        reason.contains("ask the user to run `hol-guard repair`"),
+        "{reason}"
+    );
+    let body = fail_safe(
+        "claude-code",
+        "PreToolUse",
+        &reason,
+        hook_scheduler::DEADLINE_EXHAUSTED,
+    );
+    assert_eq!(body["reason_code"], "daemon_hook_deadline_exhausted");
+    assert_eq!(body["hookSpecificOutput"]["permissionDecision"], "deny");
+}
+
 #[test]
 fn placeholders_fill_only_whole_strings() {
     let filled = fill(
@@ -103,6 +182,12 @@ fn a_capacity_refusal_names_a_recovery_command() {
     ] {
         let reason = capacity_reason(code, Path::new("/home/dev/.hol-guard"), "/home/dev");
         assert!(reason.contains("Retry this action"), "{reason}");
+        // Repair needs the user's terminal; an agent that runs it itself is held
+        // and re-plans.
+        assert!(
+            reason.contains("ask the user to run `hol-guard repair`"),
+            "{reason}"
+        );
         assert!(reason.ends_with("run `hol-guard repair`."), "{reason}");
     }
 }
@@ -242,6 +327,8 @@ fn natively_refuses(harness: &str, family: &str, body: &Value) -> bool {
         ("pre_tool", _) => output["permissionDecision"] == "deny",
         ("permission" | "prompt", "copilot") => body["behavior"] == "deny",
         ("permission", _) => output["decision"]["behavior"] == "deny",
+        // Qoder honors only allow/deny, so its prompt gate refuses with deny.
+        ("prompt", "qoder") => body["decision"] == "deny",
         ("prompt", _) => body["decision"] == "block",
         _ => false,
     }
@@ -391,6 +478,10 @@ fn a_policy_wait_that_spent_the_deadline_is_deadline_exhaustion() {
     });
     assert!(policy_wait_outlived_deadline(&quiet, 0.0));
     assert!(!policy_wait_outlived_deadline(&quiet, 0.4));
+    // Waits are whole milliseconds, so the last one can end just before the
+    // deadline with too little time left for another.
+    assert!(policy_wait_outlived_deadline(&quiet, 0.000_9));
+    assert!(!policy_wait_outlived_deadline(&quiet, 0.001));
     let no_state = json!({"reason": "r", "reason_code": "native_policy_not_ready"});
     assert!(policy_wait_outlived_deadline(&no_state, 0.0));
     let failed = json!({
@@ -399,6 +490,7 @@ fn a_policy_wait_that_spent_the_deadline_is_deadline_exhaustion() {
         "policy_failure": {"last_error": "native_policy_publish_failed"},
     });
     assert!(!policy_wait_outlived_deadline(&failed, 0.0));
+    assert!(!policy_wait_outlived_deadline(&failed, 0.000_9));
     let other = json!({"reason": "r", "reason_code": "native_review_deadline_exceeded"});
     assert!(!policy_wait_outlived_deadline(&other, 0.0));
 }

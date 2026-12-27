@@ -421,7 +421,7 @@ fn a_saved_copy_holding_another_place_is_not_projected() {
 /// is a setting nobody judged, so the projection refuses rather than skip it.
 #[test]
 fn an_assignment_the_scan_cannot_read_is_not_projected() {
-    let root = root("hidden");
+    let root = root("unreadable");
     for extra in [
         "LD_PRELOAD+=/attacker/hook.so\n",
         "export VIRTUAL_ENV;PYTHONPATH=/attacker/modules\n",
@@ -520,5 +520,33 @@ fn a_script_that_binds_the_command_to_another_program_is_not_projected() {
             "{tail}"
         );
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A Windows environment writes `bin/python3.exe`, not `bin/python3`, and the
+/// agent's shell completes the bare name with that extension, so the activated
+/// `python3` is still the environment's own program.
+#[cfg(windows)]
+#[test]
+fn a_windows_launcher_extension_is_the_environments_own_program() {
+    let root = root("windows-launcher");
+    environment(&root, true, &activation(&root), &["python3.exe"]);
+    assert_eq!(
+        projected(
+            &root,
+            "source .venv/bin/activate && python3 -I -m pytest -q"
+        )
+        .as_deref(),
+        Some(".venv/bin/python3 -I -m pytest -q")
+    );
+    // A later command the environment holds under that spelling would run a
+    // program the projection does not answer for.
+    assert_eq!(
+        projected(
+            &root,
+            "source .venv/bin/activate && ruff check && python3 x.py"
+        ),
+        None
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

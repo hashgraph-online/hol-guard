@@ -54,6 +54,41 @@ fn an_unreadable_construct_is_left_alone() {
     }
 }
 
+/// A `(` that only opens a substitution leaves the labels readable, and the
+/// substitution itself stays exactly as written.
+#[test]
+fn a_substitution_beside_the_construct_keeps_the_labels_readable() {
+    assert_eq!(
+        without_case_labels(
+            "for f in $(ls); do case \"$f\" in *.md) echo md ;; *) echo other ;; esac; done"
+        ),
+        "for f in $(ls); do case \"$f\" in     ; echo md ;;  ; echo other ;; esac; done"
+    );
+    assert_eq!(
+        without_case_labels(
+            "case \"$(git rev-parse --abbrev-ref HEAD)\" in main|dev) echo a;; esac"
+        ),
+        "case \"$(git rev-parse --abbrev-ref HEAD)\" in         ; echo a;; esac"
+    );
+}
+
+/// A substitution that is arithmetic, holds a nested parenthesis or never
+/// closes, any other `(` beside it, and a construct inside the substitution
+/// leave the text as it was.
+#[test]
+fn a_substitution_that_cannot_be_covered_leaves_the_text_alone() {
+    for text in [
+        "for f in $((1 + 2)); do case $f in *) echo a;; esac; done",
+        "for f in $( (ls) ); do case $f in *) echo a;; esac; done",
+        "for f in $(ls; do case $f in *) echo a;; esac; done",
+        "for f in $(ls); do case $f in *) (echo a);; esac; done",
+        "echo $(case x in *) echo a;; esac)",
+        "echo '$(' ; case x in *) echo a;; esac",
+    ] {
+        assert_eq!(without_case_labels(text), text, "{text}");
+    }
+}
+
 /// A `)` outside any construct is not a label either, and a nested construct
 /// keeps its own labels and its outer one apart.
 #[test]

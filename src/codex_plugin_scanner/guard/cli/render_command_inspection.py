@@ -14,6 +14,12 @@ from rich.table import Table
 from rich.text import Text
 
 PayloadDict = dict[str, object]
+# Inspection never runs the command or writes state, so it cannot apply your
+# policy. Say where the policy does run, so the line reads as scope, not a gap.
+_POLICY_NOTE = (
+    "Applied when an agent runs the command through Guard's hooks (`hol-guard install <agent>`). "
+    "This inspection runs nothing and creates no approvals or receipts."
+)
 
 
 def _coerce_object_dict(value: object) -> PayloadDict:
@@ -71,7 +77,7 @@ def render_command_inspection(console: Console, payload: dict[str, object]) -> N
         summary.add_row("Rule", Text(str(rules[0].get("rule_id") or "unknown"), style="cyan"))
     if risk_classes:
         summary.add_row("Risk classes", Text(", ".join(risk_classes)))
-    summary.add_row("Policy", Text("Not evaluated; this inspection creates no approvals or receipts", style="dim"))
+    summary.add_row("Policy", Text(_POLICY_NOTE, style="dim"))
     _print(console, Panel(summary, title="HOL Guard command inspection", border_style=border_style))
     _print(console, Panel(Syntax(str(payload.get("command") or ""), "bash", word_wrap=True), title="Command"))
     reason = classification.get("reason")
@@ -87,6 +93,9 @@ def render_command_inspection(console: Console, payload: dict[str, object]) -> N
         alternatives = _coerce_string_list(extensions[0].get("safer_alternatives"))
         if alternatives:
             _print(console, Panel("\n".join(f"{bullet()} {item}" for item in alternatives), title="Safer approaches"))
+    reach_lines = effect_reach_lines(payload)
+    if reach_lines:
+        _print(console, Panel("\n".join(f"{bullet()} {line}" for line in reach_lines), title=_REACH_TITLE))
     if str(payload.get("mode") or "") == "explain":
         trace = _coerce_dict_list(payload.get("trace"))
         trace_table = Table(title="Evaluation trace", box=box.SIMPLE_HEAD, show_lines=False)
@@ -100,6 +109,38 @@ def render_command_inspection(console: Console, payload: dict[str, object]) -> N
                 str(item.get("detail") or ""),
             )
         _print(console, trace_table)
+
+
+_REACH_TITLE = "Effect classes in enforced mode"
+
+
+def effect_reach_lines(payload: PayloadDict) -> list[str]:
+    """One line per class the command can reach in enforced mode, and its tier."""
+    if "effect_reach" not in payload:
+        return []
+    reach = _coerce_object_dict(payload.get("effect_reach"))
+    if reach.get("status") != "ok":
+        return ["Not reported: the native runtime did not answer."]
+    lines = [
+        f"{entry.get('class')} ({entry.get('tier')})"
+        for entry in _coerce_dict_list(reach.get("classes"))
+        if isinstance(entry.get("class"), str)
+    ]
+    if reach.get("per_request") is True:
+        names = sorted(
+            {
+                str(program.get("program"))
+                for program in _coerce_dict_list(reach.get("programs"))
+                if program.get("per_request") is True and isinstance(program.get("program"), str)
+            }
+        )
+        named = f" ({', '.join(names)})" if names else ""
+        lines.append(
+            f"Guard has no model for part of this command{named}: the broker names the class of each request it sends."
+        )
+    if not lines:
+        lines.append("None: everything this command does stays in the box.")
+    return lines
 
 
 def _shows_minimum_action(payload: PayloadDict) -> bool:
@@ -151,7 +192,7 @@ def plain_text_command_inspection(payload: PayloadDict) -> str:
         f"Command: {payload.get('command') or ''}",
         f"Action class: {action_class}",
         f"Reason: {classification.get('reason') or ''}",
-        "Policy: Not evaluated; this inspection creates no approvals or receipts.",
+        f"Policy: {_POLICY_NOTE}",
     ]
     if _shows_minimum_action(payload):
         lines.insert(3, f"Minimum action: {str(payload.get('minimum_action') or 'review').upper()}")
@@ -161,6 +202,9 @@ def plain_text_command_inspection(payload: PayloadDict) -> str:
     recovery_commands = _command_inspection_recovery_commands(payload)
     if recovery_commands:
         lines.append(f"Recovery commands: {'; '.join(recovery_commands)}")
+    reach_lines = effect_reach_lines(payload)
+    if reach_lines:
+        lines.append(f"{_REACH_TITLE}: {'; '.join(reach_lines)}")
     if extensions:
         lines.insert(3, f"Extension: {extensions[0].get('extension_id') or 'unknown'}")
     if rules:

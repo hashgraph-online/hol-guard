@@ -27,6 +27,7 @@ def _evaluate(
     tmp_path: Path,
     targets: tuple[PackageIntentTarget, ...],
     verdicts: dict[str, str],
+    native_plan: tuple[tuple[PackageIntentTarget, ...], ...] | None = None,
 ) -> tuple[dict[str, object], list[tuple[PackageIntentTarget, ...]]]:
     """Run the workspace evaluation with a resident stand-in that answers per intent."""
 
@@ -49,7 +50,7 @@ def _evaluate(
         }
         return SimpleNamespace(to_dict=lambda: result)
 
-    scanned = SimpleNamespace(inventory_digest="digest", scan_targets=targets)
+    scanned = SimpleNamespace(inventory_digest="digest", scan_targets=targets, audit_target_chunks=native_plan)
     monkeypatch.setattr(audit, "native_workspace_inventory", lambda *args, **kwargs: scanned)
     monkeypatch.setattr(audit, "build_package_request_artifact", build)
     monkeypatch.setattr(audit._lsc, "evaluate_package_request_artifact", evaluate)
@@ -117,3 +118,27 @@ def test_a_target_no_chunk_can_carry_fails_the_audit_closed(tmp_path: Path, monk
     targets = (_target(0), oversized, _target(1))
     with pytest.raises(audit.NativeWorkspaceInventoryError, match="exceeds the request bound"):
         _evaluate(monkeypatch, tmp_path, targets, {})
+
+
+def test_local_audit_uses_the_native_plan_without_repartitioning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    targets = tuple(_target(index) for index in range(3))
+    plan = (targets[:1], targets[1:])
+
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("an explicit native audit chunk plan was repartitioned by Python")
+
+    monkeypatch.setattr(audit, "_target_chunks", unexpected)
+    seen: list[list[dict[str, object]]] = []
+
+    def native_reduce(evaluations: list[dict[str, object]], store: object) -> dict[str, object]:
+        seen.append(evaluations)
+        return audit._merged_evaluation(evaluations)
+
+    monkeypatch.setattr(audit, "native_merge_workspace_evaluations", native_reduce)
+    payload, intents = _evaluate(monkeypatch, tmp_path, targets, {targets[2].package_name: "block"}, plan)
+    assert intents == list(plan)
+    assert payload["decision"] == "block"
+    assert payload["risk_summary"] == "chunk 2"
+    assert len(seen) == 1 and len(seen[0]) == 2

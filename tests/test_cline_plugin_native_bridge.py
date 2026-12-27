@@ -7,11 +7,12 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.bounded_cli_hook_native import NATIVE_BOUNDED_HOOK_COMMAND, NATIVE_BOUNDED_HOOK_FEATURE
+from codex_plugin_scanner.guard.bounded_cli_hook_bridge import NATIVE_BOUNDED_HOOK_COMMAND, NATIVE_BOUNDED_HOOK_FEATURE
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests.cline_test_support import install_plugin
 from tests.cline_test_support import plugin_source as _plugin_source
@@ -62,7 +63,7 @@ def _run_plugin(source: str, tmp_path: Path, expression: str) -> subprocess.Comp
     )
 
 
-def _answering(body: dict[str, object], status: int) -> list[str]:
+def _answering(body: Mapping[str, object], status: int) -> list[str]:
     return [
         sys.executable,
         "-c",

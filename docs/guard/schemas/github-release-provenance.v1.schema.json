@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/hashgraph-online/hol-guard/main/docs/guard/schemas/github-release-provenance.v1.schema.json",
+  "title": "Plugin Scanner GitHub release provenance result v1",
+  "description": "The redacted output of plugin-scanner verify-release --format json. Schema validation alone does not establish the authenticity of the result.",
+  "type": "object",
+  "required": ["schemaVersion", "status", "reason", "artifactSha256", "bundleSha256", "expected"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {"const": "github-release-provenance.v1"},
+    "status": {"enum": ["verified", "unverified", "unavailable"]},
+    "reason": {"type": "string"},
+    "artifactSha256": {"anyOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+    "bundleSha256": {"anyOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+    "expected": {
+      "type": "object",
+      "required": ["repository", "repositoryId", "sourceRevision", "sourceRef", "signerWorkflow"],
+      "additionalProperties": false,
+      "properties": {
+        "repository": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}(?![\\s\\S])"},
+        "repositoryId": {"type": "string", "pattern": "^[1-9][0-9]{0,19}(?![\\s\\S])"},
+        "sourceRevision": {"type": "string", "minLength": 40, "maxLength": 40, "pattern": "^[a-f0-9]{40}$"},
+        "sourceRef": {
+          "type": "string",
+          "pattern": "^refs/tags/[^/]+(?:/[^/]+)*$",
+          "not": {"pattern": "\\.\\.|@\\{|[\\u0000-\\u0020\\u007f~^:?*\\[\\\\]|/\\.|\\.lock(?:/|$)|\\.$"}
+        },
+        "signerWorkflow": {"type": "string", "pattern": "^\\.github/workflows/[A-Za-z0-9_.-]{1,100}\\.ya?ml(?![\\s\\S])"}
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "status": {"const": "verified"},
+        "reason": {"const": "expected_build_verified"},
+        "artifactSha256": {"$ref": "#/$defs/sha256"},
+        "bundleSha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    {
+      "properties": {
+        "status": {"const": "unverified"},
+        "reason": {"enum": ["provenance_not_verified", "repository_id_not_verified"]},
+        "artifactSha256": {"$ref": "#/$defs/sha256"},
+        "bundleSha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    {
+      "properties": {
+        "status": {"const": "unavailable"},
+        "reason": {"enum": ["verifier_unavailable", "invalid_verifier_response", "github_cli_version_unsupported"]},
+        "artifactSha256": {"$ref": "#/$defs/sha256"},
+        "bundleSha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    {
+      "properties": {
+        "status": {"const": "unavailable"},
+        "reason": {"const": "github_cli_missing"},
+        "artifactSha256": {"type": "null"},
+        "bundleSha256": {"type": "null"}
+      }
+    },
+    {
+      "properties": {
+        "status": {"const": "unavailable"},
+        "reason": {"const": "release_input_unreadable"}
+      },
+      "anyOf": [
+        {"properties": {"bundleSha256": {"type": "null"}}},
+        {"properties": {"artifactSha256": {"$ref": "#/$defs/sha256"}}}
+      ]
+    }
+  ],
+  "$defs": {
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"}
+  }
+}

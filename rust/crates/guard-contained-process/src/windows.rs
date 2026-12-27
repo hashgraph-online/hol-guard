@@ -13,8 +13,8 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 use winapi::shared::ntdef::HANDLE;
 use winapi::um::accctrl::{
-    EXPLICIT_ACCESS_W, NO_MULTIPLE_TRUSTEE, SET_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID,
-    TRUSTEE_IS_USER,
+    EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SET_ACCESS, SE_FILE_OBJECT,
+    TRUSTEE_IS_SID, TRUSTEE_IS_USER,
 };
 use winapi::um::aclapi::{GetSecurityInfo, SetEntriesInAclW, SetSecurityInfo};
 use winapi::um::handleapi::INVALID_HANDLE_VALUE;
@@ -38,6 +38,7 @@ const HANDLE_LIST: usize = 0x0002_0002;
 const SECURITY_CAPABILITIES: usize = 0x0002_0009;
 // LPAC excludes ALL_APPLICATION_PACKAGES. Only explicitly granted snapshot
 // objects and the OS's ALL_RESTRICTED_APPLICATION_PACKAGES runtime remain readable.
+// A Winsock run (`AppContainer::allow_winsock`) leaves it out.
 const ALL_APPLICATION_PACKAGES_POLICY: usize = 0x0002_000f;
 const ALL_APPLICATION_PACKAGES_OPT_OUT: u32 = 1;
 const FILE_READ_EXECUTE: u32 = 0x0012_00a9;
@@ -53,9 +54,13 @@ struct SecurityCapabilities {
 
 mod app_container;
 pub use app_container::AppContainer;
-mod desktop;
+pub mod box_layer;
 mod publish;
+pub(crate) mod publish_changes;
 pub(crate) mod readonly;
+mod restricted;
+pub(crate) mod withheld_left;
+use restricted::{create_process, restricted_token};
 
 /// Builds and releases the activation context of a DLL's embedded manifest
 /// (resource 2) without loading the DLL.
@@ -167,7 +172,22 @@ pub(crate) fn capture(
     cap: usize,
     deadline: Instant,
     cancel: &AtomicBool,
+    isolation: Isolation,
+) -> io::Result<CapturedOutput> {
+    let started = std::cell::Cell::new(false);
+    capture_noted(command, input, cap, deadline, cancel, isolation, &started)
+}
+
+/// [`capture`], which also sets `started` once the program may have run. An
+/// error with it unset is one the launch itself ended with.
+pub(crate) fn capture_noted(
+    command: PinnedCommand,
+    input: &[u8],
+    cap: usize,
+    deadline: Instant,
+    cancel: &AtomicBool,
     mut isolation: Isolation,
+    started: &std::cell::Cell<bool>,
 ) -> io::Result<CapturedOutput> {
     if isolation.resources.is_some() {
         return Err(io::Error::new(
@@ -184,7 +204,7 @@ pub(crate) fn capture(
         ));
     }
     command.verify_bindings()?;
-    let result = capture_native(&command, &isolation, input, cap, deadline, cancel);
+    let result = capture_native(&command, &isolation, input, cap, deadline, cancel, started);
     let cleanup = isolation
         .app_container
         .as_mut()
@@ -212,6 +232,7 @@ fn capture_native(
     cap: usize,
     deadline: Instant,
     cancel: &AtomicBool,
+    started: &std::cell::Cell<bool>,
 ) -> io::Result<CapturedOutput> {
     let container = isolation.app_container.as_ref();
     let job_limits = isolation.job_limits;
@@ -222,7 +243,20 @@ fn capture_native(
             "AppContainer deadline before launch",
         ));
     }
-    let pipes = guard_runtime_windows_process::capture_pipes()?;
+    // x64 programs that ARM64 Windows emulates fail inside an LPAC container
+    // (STATUS_NO_MEMORY at startup); a plain AppContainer runs them.
+    if container.is_some_and(AppContainer::lpac)
+        && guard_runtime_windows_process::runs_emulated(&command.executable_path)?
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "this program is built for x64 and this ARM64 machine runs it only through emulation, which Guard's sandbox does not allow; install the ARM64 build to run it contained",
+        ));
+    }
+    let mut pipes = guard_runtime_windows_process::capture_pipes()?;
+    if isolation.errors_to_output {
+        pipes.share_output()?;
+    }
     let mut handles = [
         pipes.child_stdin.as_raw_handle() as HANDLE,
         pipes.child_stdout.as_raw_handle() as HANDLE,
@@ -243,9 +277,11 @@ fn capture_native(
     let mut lpac = ALL_APPLICATION_PACKAGES_OPT_OUT;
     let mut attributes = Attributes::new(if container.is_some() { 3 } else { 1 })?;
     attributes.add(HANDLE_LIST, &mut handles)?;
-    if container.is_some() {
+    if let Some(container) = container {
         attributes.add(SECURITY_CAPABILITIES, &mut capabilities)?;
-        attributes.add(ALL_APPLICATION_PACKAGES_POLICY, &mut lpac)?;
+        if container.lpac() {
+            attributes.add(ALL_APPLICATION_PACKAGES_POLICY, &mut lpac)?;
+        }
     }
     let executable = wide(command.executable_path.as_os_str())?;
     let cwd = wide(command.cwd.path().as_os_str())?;
@@ -263,9 +299,15 @@ fn capture_native(
         ));
     }
     let mut env = environment_block(&command.environment)?;
-    // Held until the child exits; see `desktop` for why a container needs it.
+    // Held until the child exits; see `PrivateDesktop` for why a container
+    // needs it.
     let mut desktop = container
-        .map(|container| desktop::PrivateDesktop::create(container.sid))
+        .map(|container| {
+            guard_runtime_windows_process::PrivateDesktop::create(
+                &app_container::sid_string(container.sid)?,
+                &app_container::sid_string(container.run_sid)?,
+            )
+        })
         .transpose()?;
     let mut startup: STARTUPINFOEXW = unsafe { zeroed() };
     startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
@@ -275,7 +317,7 @@ fn capture_native(
     startup.StartupInfo.hStdError = handles[2];
     startup.lpAttributeList = attributes.storage.as_mut_ptr().cast();
     if let Some(desktop) = desktop.as_mut() {
-        startup.StartupInfo.lpDesktop = desktop.path.as_mut_ptr();
+        startup.StartupInfo.lpDesktop = desktop.startup_name();
     }
     let mut process: PROCESS_INFORMATION = unsafe { zeroed() };
     if Instant::now() >= deadline || cancel.load(std::sync::atomic::Ordering::Acquire) {
@@ -285,8 +327,18 @@ fn capture_native(
         ));
     }
     let window = pipes.inheritable_window()?;
+    // `registryRead` would also open the user's hive, which grants that
+    // capability. A restricting-SID pass that names only Users, Everyone and
+    // the run's own SID closes HKCU (granted to the user, SYSTEM, Administrators
+    // and RESTRICTED alone) while machine keys and installed files that grant
+    // Users stay readable.
+    let restricted = container
+        .filter(|container| !container.registry_read.is_null())
+        .map(|container| restricted_token(container.run_sid))
+        .transpose()?;
     let created = unsafe {
-        CreateProcessW(
+        create_process(
+            restricted.as_ref(),
             executable.as_ptr(),
             argv.as_mut_ptr(),
             null_mut(),
@@ -306,6 +358,7 @@ fn capture_native(
     }
     let process_handle = unsafe { OwnedHandle::from_raw_handle(process.hProcess) };
     let thread_handle = unsafe { OwnedHandle::from_raw_handle(process.hThread) };
+    // An error here comes before the program runs its first instruction.
     let guard = guard_runtime_windows_process::attach_suspended_process(
         process_handle,
         thread_handle,
@@ -313,6 +366,7 @@ fn capture_native(
         deadline,
         cancel,
     )?;
+    started.set(true);
     guard_runtime_windows_process::capture_owned_child(
         guard, pipes, input, cap, per_stream, deadline, cancel,
     )

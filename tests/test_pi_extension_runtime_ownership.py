@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import extension_runtime
-from codex_plugin_scanner.guard.hook_execution_environment import _DEFAULT_EQUIVALENT_PAGER
 from tests.pi_extension_support import managed_extension_source
 
 
@@ -30,7 +29,6 @@ def test_pi_extension_keeps_fallbacks_inside_outer_hook_deadline(tmp_path: Path)
     pager_rule = '/^(?:cat|less(?: -[ABCEFGIJKLMNQRSUVWXacdefgimnqrsuw~]+)*|sh -c "head -n 10000 [|] cat")?$/'
     assert f"{pager_rule}.test(process.env.GIT_PAGER)" in source
     assert f"{pager_rule}.test(process.env.PAGER)" in source
-    assert pager_rule == f"/^{_DEFAULT_EQUIVALENT_PAGER.pattern}$/"
     assert "let payloadToSend = {" in source
     for constant in (
         "const GUARD_TIMEOUT_MS = 4250;",

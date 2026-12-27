@@ -12,7 +12,6 @@ import pytest
 from codex_plugin_scanner.guard import workspace_assessment_runner as runner
 from codex_plugin_scanner.guard import workspace_assessment_store as assessments
 from codex_plugin_scanner.guard import workspace_assessment_worker as worker
-from codex_plugin_scanner.guard import workspace_skill_findings as skill_findings
 from codex_plugin_scanner.guard.config import load_guard_config
 from codex_plugin_scanner.guard.runtime import workspace_assessment_sync as sync
 from codex_plugin_scanner.guard.store import GuardStore
@@ -115,7 +114,7 @@ def test_a_skill_the_scan_could_not_read_leaves_the_run_partial(tmp_path: Path, 
 
 def test_a_skill_scan_at_its_cap_marks_findings_truncated() -> None:
     coverage = with_rule_coverage(
-        skill_findings.SKILL_DETECTOR,
+        "skill_content_v1",
         {"status": "complete", "reasons": [], "detectors": {}},
         skills_result(native_finding(), status="incomplete", truncation_reasons=["max_findings"]),
     )
@@ -136,9 +135,7 @@ def test_a_skill_scan_at_its_cap_marks_findings_truncated() -> None:
     ],
 )
 def test_an_unreadable_skill_result_is_an_error(payload: dict[str, object]) -> None:
-    coverage = with_rule_coverage(
-        skill_findings.SKILL_DETECTOR, {"status": "complete", "reasons": [], "detectors": {}}, payload
-    )
+    coverage = with_rule_coverage("skill_content_v1", {"status": "complete", "reasons": [], "detectors": {}}, payload)
     assert (coverage["status"], coverage["reasons"]) == ("partial", ["skills_incomplete"])
     assert coverage["detectors"]["skill_content_v1"] == "error"
 
@@ -172,20 +169,18 @@ def test_an_unreadable_skill_result_is_an_error(payload: dict[str, object]) -> N
 )
 def test_a_malformed_finding_is_dropped_and_leaves_the_scan_incomplete(bad: dict[str, object]) -> None:
     result = skills_result(native_finding(**bad))
-    assert project_rule_findings(skill_findings.SKILL_DETECTOR, result) == []
-    coverage = with_rule_coverage(
-        skill_findings.SKILL_DETECTOR, {"status": "complete", "reasons": [], "detectors": {}}, result
-    )
+    assert project_rule_findings("skill_content_v1", result) == []
+    coverage = with_rule_coverage("skill_content_v1", {"status": "complete", "reasons": [], "detectors": {}}, result)
     assert coverage["detectors"]["skill_content_v1"] == "incomplete"
     assert coverage["skills"]["truncation_reasons"] == ["invalid_finding"]
 
 
 def test_merged_findings_order_skills_by_severity_with_the_rest() -> None:
     low = project_rule_findings(
-        skill_findings.SKILL_DETECTOR,
+        "skill_content_v1",
         skills_result(native_finding(finding_id="f" * 32, severity="low", rule_id="skill.hide-actions")),
     )
-    critical = project_rule_findings(skill_findings.SKILL_DETECTOR, skills_result(native_finding()))
+    critical = project_rule_findings("skill_content_v1", skills_result(native_finding()))
     supply, _ = runner.project_supply_chain_findings("w" * 64, AUDIT)
     merged, truncated = runner.merge_findings(supply.findings, low, critical)
     assert not truncated

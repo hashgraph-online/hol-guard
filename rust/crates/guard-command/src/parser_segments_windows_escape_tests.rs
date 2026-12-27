@@ -252,3 +252,60 @@ fn only_a_redirection_carries_the_escape_past_the_operator() {
         assert!(!escapes(rest), "{rest}");
     }
 }
+
+/// Git Bash reads `\'` and `\"` as the quote character and never opens a quote
+/// there. Opening one swallowed every command up to the next quote into the
+/// first word, so `rm -rf ~/notes` read as an argument to a quiet `echo`.
+#[test]
+fn an_escaped_quote_is_the_quote_character_and_opens_nothing() {
+    for (command, expected) in [
+        (
+            "echo \\' ; rm -rf ~/notes ; echo \\'",
+            vec!["echo \\'", "rm -rf ~/notes", "echo \\'"],
+        ),
+        (
+            "echo \\\" ; docker ps ; echo \\\"",
+            vec!["echo \\\"", "docker ps", "echo \\\""],
+        ),
+        // `\\'` is one literal backslash, and the quote after it opens.
+        ("echo a\\\\'b ; c' ; ls", vec!["echo a\\\\'b ; c'", "ls"]),
+    ] {
+        let texts: Vec<String> = segment_texts(command)
+            .iter()
+            .map(|text| text.trim().to_owned())
+            .collect();
+        assert_eq!(texts, expected, "{command}");
+    }
+    for (command, expected) in [
+        ("echo don\\'t", vec!["echo", "don't"]),
+        ("echo \\\"hi\\\"", vec!["echo", "\"hi\""]),
+        ("type src\\main.rs", vec!["type", "src\\main.rs"]),
+    ] {
+        assert_eq!(preserved_tokens(command), expected, "{command}");
+        assert_eq!(windows_shell_tokens(command).0, expected, "{command}");
+    }
+}
+
+/// The model api reads `$'…'` as the word it spells, as the segment reader
+/// does, so `$'rm'` is the program `rm` to every floor that compares names.
+#[test]
+fn an_ansi_c_word_reads_as_the_text_it_spells_in_the_model_api() {
+    for (command, expected) in [
+        ("$'rm' -rf ~/notes", vec!["rm", "-rf", "~/notes"]),
+        ("$'\\x72m' -rf ~/notes", vec!["rm", "-rf", "~/notes"]),
+        (
+            "sh -c $'rm -rf ~/notes'",
+            vec!["sh", "-c", "rm -rf ~/notes"],
+        ),
+        ("echo $$'x'", vec!["echo", "$$x"]),
+    ] {
+        let (tokens, exact) = windows_shell_tokens(command);
+        assert_eq!(tokens, expected, "{command}");
+        assert!(exact, "{command}");
+        assert_eq!(tokens, preserved_tokens(command), "{command}");
+    }
+    // After a backslash kept literal, Git Bash may read the quote another
+    // way, so the word is not read at all.
+    assert!(!windows_shell_tokens("dir src\\x $'rm' -rf ~/notes").1);
+    assert!(!windows_shell_tokens("echo $'unclosed").1);
+}

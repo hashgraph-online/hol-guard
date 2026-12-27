@@ -48,11 +48,12 @@ pub(super) const SKIPPED_DIRS: &[&str] = &[
     "DerivedData",
 ];
 const TEXT_EXTENSIONS: &[&str] = &[
-    "adoc", "astro", "c", "cc", "cjs", "clj", "cpp", "cs", "css", "dart", "erl", "ex", "exs", "go",
-    "gradle", "graphql", "h", "hpp", "html", "java", "js", "json", "jsx", "kt", "kts", "less",
-    "lua", "m", "md", "mdx", "mjs", "mm", "nix", "php", "proto", "py", "r", "rb", "rs", "rst",
-    "sass", "scala", "scss", "sh", "sql", "svelte", "swift", "toml", "ts", "tsx", "txt", "vue",
-    "xml", "yaml", "yml", "zig",
+    "adoc", "astro", "c", "cc", "cjs", "clj", "cpp", "cs", "css", "csv", "cts", "cxx", "dart",
+    "eml", "erl", "ex", "exs", "go", "gradle", "graphql", "h", "hh", "hpp", "htm", "html", "hxx",
+    "java", "js", "json", "jsx", "kt", "kts", "less", "lua", "m", "markdown", "md", "mdx", "mjs",
+    "mm", "mts", "nix", "php", "proto", "py", "pyi", "r", "rb", "rs", "rst", "sass", "scala",
+    "scss", "sh", "sql", "svelte", "svg", "swift", "toml", "ts", "tsv", "tsx", "txt", "vue", "xml",
+    "yaml", "yml", "zig",
 ];
 const SKIPPED_FILES: &[&str] = &[
     "package-lock.json",
@@ -66,34 +67,9 @@ const SKIPPED_FILES: &[&str] = &[
     "uv.lock",
 ];
 
-/// The folder a hook's working directory belongs to: the nearest enclosing
-/// repository, or the folder itself. Never the home folder, a drive root,
-/// or anything inside Guard's own home.
-pub(crate) fn project_root(cwd: &Path, home: &Path, guard_home: &Path) -> Option<PathBuf> {
-    let cwd = plain(fs::canonicalize(cwd).ok()?);
-    let home = fs::canonicalize(home)
-        .map(plain)
-        .unwrap_or_else(|_| home.into());
-    let guard_home = fs::canonicalize(guard_home)
-        .map(plain)
-        .unwrap_or_else(|_| guard_home.into());
-    let mut root = cwd.clone();
-    for dir in cwd.ancestors().take(16) {
-        if dir == home || dir.parent().is_none() {
-            break;
-        }
-        if fs::symlink_metadata(dir.join(".git")).is_ok() {
-            root = dir.to_path_buf();
-            break;
-        }
-    }
-    let refused = root == home
-        || home.starts_with(&root)
-        || root.starts_with(&guard_home)
-        || root.components().count() < 3
-        || credential_directory_path(&root);
-    (!refused).then_some(root)
-}
+#[path = "context_assistance_prompt_files_root.rs"]
+mod root;
+pub(crate) use root::project_root;
 
 /// What one file matched, kept until the walk ends because a word's weight
 /// depends on how many files contain it.
@@ -136,6 +112,13 @@ pub(crate) struct Walk {
     /// How many files hold each name `walk_exact` was given, as a word, when
     /// the walk read them all; empty when it did not.
     pub(crate) exact: Vec<(String, usize)>,
+    /// The first paths of the files holding each of `exact`, in its order.
+    pub(crate) exact_in: Vec<Vec<String>>,
+    /// Whether the bounded walk found no test indicators or uncertain entries.
+    pub(crate) untested: bool,
+    /// Whether it saw a test indicator or an entry that may hide one. Neither
+    /// holds for a walk that did not run, or stopped before it saw any.
+    pub(crate) tested: bool,
 }
 
 impl Walk {
@@ -184,6 +167,20 @@ pub(crate) fn walk_exact(
     terms: &[String],
     phrases: &[String],
     named: &[String],
+    exact: (&[String], &dyn Fn() -> Vec<String>),
+    budget: Duration,
+) -> Walk {
+    walk_in(&[], root, terms, phrases, named, exact, budget)
+}
+
+/// `walk_exact`, matching only what `folders`, the ones the prompt says to
+/// work in, cover, and reading them first.
+pub(crate) fn walk_in(
+    folders: &[String],
+    root: &Path,
+    terms: &[String],
+    phrases: &[String],
+    named: &[String],
     (exact, searched): (&[String], &dyn Fn() -> Vec<String>),
     budget: Duration,
 ) -> Walk {
@@ -195,9 +192,10 @@ pub(crate) fn walk_exact(
     let Ok(rules) = root_chain(root) else {
         return Walk::default();
     };
-    let mut reading = Reading::new(terms, phrases, named, exact);
+    let mut reading = Reading::new(terms, phrases, named, exact, folders);
     let mut stack = vec![(root.to_path_buf(), String::new(), 0_usize, rules.clone())];
     let (mut visited, mut stopped) = (0_usize, false);
+    let mut prose = Vec::new();
     'walk: while let Some((dir, prefix, depth, rules)) = stack.pop() {
         let Ok(entries) = fs::read_dir(&dir) else {
             reading.complete = false;
@@ -206,19 +204,28 @@ pub(crate) fn walk_exact(
         // Test folders go deepest in the stack, so source is read first when
         // the walk runs out of time.
         let mut inside = Vec::new();
-        for entry in entries.flatten() {
+        for entry in entries {
+            let Ok(entry) = entry else {
+                reading.omitted();
+                continue;
+            };
             visited += 1;
             if visited > MAX_VISITED || started.elapsed() >= budget {
                 stopped = true;
                 break 'walk;
             }
-            let name = entry.file_name().to_string_lossy().into_owned();
+            let raw_name = entry.file_name();
+            if raw_name.to_str().is_none() {
+                reading.omitted();
+            }
+            let name = raw_name.to_string_lossy().into_owned();
             // `file_type` never follows a link, so a linked folder or file is skipped.
             let Ok(kind) = entry.file_type() else {
                 reading.complete = false;
                 continue;
             };
             if name.starts_with('.') {
+                reading.hidden(&name, kind);
                 continue;
             }
             let relative = if prefix.is_empty() {
@@ -227,8 +234,10 @@ pub(crate) fn walk_exact(
                 format!("{prefix}/{name}")
             };
             if ignored(&rules, &relative, kind.is_dir()) {
+                reading.omitted();
                 continue;
             }
+            reading.passed(&relative, kind.is_dir());
             if kind.is_dir() {
                 reading.complete &= depth < MAX_DEPTH;
                 if depth < MAX_DEPTH
@@ -239,21 +248,46 @@ pub(crate) fn walk_exact(
                     let path = entry.path();
                     if let Ok(inner) = extend(rules.clone(), &path.join(".gitignore"), &relative) {
                         let tests = TEST_DIRS.contains(&name.as_str());
-                        inside.push((tests, (path, relative, depth + 1, inner)));
+                        let asked = folder::leads_to(folders, &relative);
+                        inside.push(((asked, !tests), (path, relative, depth + 1, inner)));
                     } else {
                         reading.complete = false;
                     }
+                } else {
+                    reading.omitted();
                 }
                 continue;
             }
-            if !kind.is_file() || !wanted_file(&name) || credential_named_path(Path::new(&relative))
-            {
+            if !kind.is_file() || credential_named_path(Path::new(&relative)) {
+                reading.omitted();
+                continue;
+            }
+            if !wanted_file(&name) {
+                // Known lockfiles/media need not be opened. Unread settings
+                // and unknown file kinds were already accounted for above.
+                if name.ends_with(".min.js") || name.ends_with(".min.css") {
+                    reading.omitted();
+                }
+                continue;
+            }
+            if prose_file(&name) {
+                prose.push((entry.path(), relative));
                 continue;
             }
             reading.file(&entry.path(), relative, entry.metadata().ok());
         }
-        inside.sort_by_key(|(tests, _)| !tests);
+        inside.sort_by_key(|(order, _)| *order);
         stack.extend(inside.into_iter().map(|(_, dir)| dir));
+    }
+    // Prose is read last: a busy machine that runs out of time has then read
+    // the code, not a changelog that names every function once.
+    for (path, relative) in prose {
+        if stopped || started.elapsed() >= budget {
+            stopped = true;
+            break;
+        }
+        let metadata = fs::metadata(&path).ok();
+        reading.file(&path, relative, metadata);
     }
     // A walk that ran to the end read every file it may read.
     if stopped {
@@ -415,6 +449,17 @@ pub(crate) fn wanted_file(name: &str) -> bool {
         .is_some_and(|ext| TEXT_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
+/// Docs and notes, as opposed to code or config.
+fn prose_file(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| PROSE_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
+}
+
+/// Data and mail exports go with them: a CRM export names every account once.
+const PROSE_EXTENSIONS: &[&str] = &["md", "markdown", "rst", "txt", "adoc", "csv", "tsv", "eml"];
+
 /// The path without Windows' `\\?\` prefix, as grants spell it.
 pub(crate) fn plain(path: PathBuf) -> PathBuf {
     #[cfg(windows)]
@@ -430,12 +475,23 @@ pub(crate) fn plain(path: PathBuf) -> PathBuf {
     path
 }
 
+#[path = "context_assistance_prompt_files_drafts.rs"]
+mod drafts;
 #[path = "context_assistance_prompt_files_finish.rs"]
 mod finish;
+#[path = "context_assistance_prompt_files_folder.rs"]
+mod folder;
+pub(crate) use folder::{covers, worked_in};
 #[path = "context_assistance_prompt_files_read.rs"]
 mod read;
 use read::Reading;
 
 #[cfg(test)]
+#[path = "context_assistance_prompt_files_prose_tests.rs"]
+mod prose_tests;
+#[cfg(test)]
 #[path = "context_assistance_prompt_files_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "context_assistance_prompt_files_untested_tests.rs"]
+mod untested_tests;

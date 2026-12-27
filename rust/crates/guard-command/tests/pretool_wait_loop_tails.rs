@@ -323,3 +323,65 @@ fn a_wait_for_several_log_lines_reads_each_probe() {
         }
     }
 }
+
+/// A wait whose probe is a pipeline silences the first stage into the pipe.
+///
+/// `while gh pr checks 12 2>&1 | grep -q pending; do sleep 30; done` holds the
+/// next step until a pull request's checks settle. The `2>&1` sits before the
+/// `|`, so the reading that only took inert redirections off the end of the
+/// whole probe saw a redirection it could not explain and kept the review.
+/// Each stage is now read on its own: a stage that copies stderr into the
+/// pipe or silences it opens nothing, and a stage that writes or reads a
+/// file keeps the review.
+#[test]
+fn a_wait_whose_probe_pipes_a_silenced_stage_reads_each_stage() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/wait-loop-tail-fixtures")
+        .join(format!("piped-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let root = std::fs::canonicalize(root).unwrap();
+    std::fs::write(root.join("status.txt"), "pending\n").unwrap();
+    for harness in ["omp", "zcode", "claude-code"] {
+        for (command, allowed) in [
+            (
+                "while cat status.txt 2>&1 | grep -q pending; do sleep 1; done",
+                true,
+            ),
+            (
+                "until cat status.txt 2>/dev/null | grep -q ready; do sleep 5; done; echo settled",
+                true,
+            ),
+            // A stage that writes a file reaches it again on every pass.
+            (
+                "while cat status.txt 2>wait.log | grep -q pending; do sleep 1; done",
+                false,
+            ),
+            (
+                "while cat status.txt 2>&1 | grep -q pending > wait.log; do sleep 1; done",
+                false,
+            ),
+            // The body still has to be a pause.
+            (
+                "while cat status.txt 2>&1 | grep -q pending; do rm -rf build; done",
+                false,
+            ),
+        ] {
+            let result = evaluate_pre_tool_envelope_with_context(
+                harness,
+                "PreToolUse",
+                &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+                None,
+                None,
+                root.to_str(),
+                root.to_str(),
+            );
+            assert_eq!(
+                result.minimum_action == "allow",
+                allowed,
+                "{harness}: {command} -> {} {}",
+                result.minimum_action,
+                result.reason
+            );
+        }
+    }
+}

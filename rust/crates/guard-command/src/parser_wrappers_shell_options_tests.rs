@@ -165,3 +165,116 @@ fn a_refused_shell_offers_plain_dash_c_only_when_guard_reads_it() {
         assert_eq!(super::refused_inline_shell(command), None, "{command}");
     }
 }
+
+fn file_script(command: &str) -> Option<String> {
+    let words = command
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    super::file_shell_script(command, Some(&words[0]), &words[1..]).map(str::to_owned)
+}
+
+/// A quoted or escaped `~` is not expanded, so the word names a path under
+/// the working directory even though quote removal leaves `~/bin/run.sh`.
+/// Only the bare spelling is read as the home script.
+#[test]
+fn a_quoted_home_script_is_not_the_home_file() {
+    for command in [
+        "bash '~/bin/run.sh'",
+        "bash -e \"~/bin/run.sh\"",
+        "bash \\~/bin/run.sh",
+        "bash ~'/bin/run.sh'",
+        "bash ~\"/bin/run.sh\"",
+        "sh -x '~/bin/run.sh' arg",
+        "bash '~/bin/run.sh' ~/bin/run.sh",
+    ] {
+        let model = parse(command);
+        let segment = model.segments.first();
+        let script = segment.and_then(|segment| {
+            super::file_shell_script(
+                &segment.text,
+                segment.executable.as_deref(),
+                &segment.arguments,
+            )
+        });
+        assert_eq!(script, None, "{command}");
+    }
+    let model = parse("bash -e ~/bin/run.sh");
+    let segment = &model.segments[0];
+    assert_eq!(
+        super::file_shell_script(
+            &segment.text,
+            segment.executable.as_deref(),
+            &segment.arguments
+        ),
+        Some("~/bin/run.sh")
+    );
+}
+
+#[test]
+fn startup_options_in_front_of_a_script_file_keep_that_file_the_program() {
+    for (command, script) in [
+        ("bash -e ./preflight.sh", "./preflight.sh"),
+        ("bash -x ./preflight.sh fixture", "./preflight.sh"),
+        ("bash -eu ./preflight.sh", "./preflight.sh"),
+        ("bash -euo pipefail ./preflight.sh", "./preflight.sh"),
+        ("bash -e -u -o pipefail ./preflight.sh", "./preflight.sh"),
+        ("bash +x ./preflight.sh", "./preflight.sh"),
+        ("bash -O globstar ./preflight.sh", "./preflight.sh"),
+        ("bash --noprofile --norc ./preflight.sh", "./preflight.sh"),
+        ("bash --norc -e -- ./preflight.sh", "./preflight.sh"),
+        ("sh -eux ./configure --prefix=/tmp/fixture", "./configure"),
+        ("zsh -f scripts/bootstrap", "scripts/bootstrap"),
+        ("dash ./preflight.sh", "./preflight.sh"),
+        ("dash -e ./preflight.sh", "./preflight.sh"),
+        ("ash -- ./preflight.sh", "./preflight.sh"),
+        ("fish ./preflight.fish", "./preflight.fish"),
+        ("bash ~/bin/preflight.sh", "~/bin/preflight.sh"),
+        ("bash -e ~/bin/preflight.sh arg", "~/bin/preflight.sh"),
+        ("/bin/bash -x ./preflight.sh", "./preflight.sh"),
+    ] {
+        assert_eq!(file_script(command).as_deref(), Some(script), "{command}");
+        let model = parse(command);
+        assert_eq!(model.confidence, "exact", "{command}");
+        assert!(model.wrapper_chain.is_empty(), "{command}");
+    }
+    for command in [
+        // Inline code, standard input, a syntax check, and the startup
+        // files a login or interactive shell reads are not this file.
+        "bash -c ./preflight.sh",
+        "bash -ec ./preflight.sh",
+        "bash -s ./preflight.sh",
+        "bash -n ./preflight.sh",
+        "bash -i ./preflight.sh",
+        "bash -l ./preflight.sh",
+        "bash --login ./preflight.sh",
+        "bash --rcfile ./rc ./preflight.sh",
+        "bash -e --norc ./preflight.sh",
+        // Exporting every assignment, keyword assignments, privileged and
+        // restricted modes, and options outside the inert lists.
+        "bash -a ./preflight.sh",
+        "bash -k ./preflight.sh",
+        "bash -p ./preflight.sh",
+        "bash -r ./preflight.sh",
+        "bash -o posix ./preflight.sh",
+        "bash -O expand_aliases ./preflight.sh",
+        "bash -O nullglob ./preflight.sh",
+        "bash -oe pipefail ./preflight.sh",
+        "bash -o",
+        "bash -e",
+        "bash - ./preflight.sh",
+        // Another account's home, a bare home, and expansions.
+        "bash ~other/preflight.sh",
+        "bash ~/",
+        "bash ~",
+        "bash ~/$SCRIPT",
+        // fish spells its options its own way.
+        "fish -C ./init.fish ./preflight.fish",
+        "fish -n ./preflight.fish",
+        // Not a shell this reader knows.
+        "ksh ./preflight.sh",
+        "pwsh ./preflight.ps1",
+    ] {
+        assert_eq!(file_script(command), None, "{command}");
+    }
+}

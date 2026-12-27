@@ -1,5 +1,5 @@
-//! The bounded-bridge harnesses render a connector setup reason as Python
-//! does: the default mode with no approval link, `ask` mode with the link.
+//! Connector setup preserves the legacy Python response bytes in both modes.
+//! OpenCode uses the native CLI's exit contract for its review and block responses.
 
 use serde_json::Value;
 
@@ -15,7 +15,7 @@ fn field<'a>(case: &'a Value, key: &str) -> &'a str {
 }
 
 #[test]
-fn every_bridge_harness_renders_both_modes_as_python_does() {
+fn every_bridge_harness_renders_both_modes_with_the_expected_exit_status() {
     let cases: Value = serde_json::from_str(VECTORS).expect("vectors");
     for case in cases.as_array().expect("cases") {
         let Ok(response) = pyjson::parse(field(case, "response")) else {
@@ -23,7 +23,12 @@ fn every_bridge_harness_renders_both_modes_as_python_does() {
         };
         let response = response.as_dict().expect("object");
         let harness = field(case, "harness");
-        let exit_code = i32::try_from(case["exit_code"].as_i64().expect("exit")).expect("i32");
+        let exit_code = if harness == "opencode" {
+            // Both OpenCode connector setup vectors stop PreToolUse.
+            1
+        } else {
+            i32::try_from(case["exit_code"].as_i64().expect("exit")).expect("i32")
+        };
         let stdout = if harness == "grok" {
             let (payload, code) = to_native(response, "PreToolUse").expect("grok render");
             assert_eq!(code, exit_code, "{case}");

@@ -9,6 +9,7 @@ pub(crate) struct Limit {
     kind: Resource,
     value: libc::rlimit,
     enabled: bool,
+    required: bool,
 }
 pub(crate) type Limits = [Limit; 6];
 
@@ -112,6 +113,19 @@ pub(crate) fn prepare(
     node: bool,
     absolute_processes: bool,
 ) -> io::Result<Limits> {
+    prepare_with(resources, node, absolute_processes, true)
+}
+
+pub(crate) fn prepare_restricted(resources: ResourceLimits, node: bool) -> io::Result<Limits> {
+    prepare_with(resources, node, true, false)
+}
+
+fn prepare_with(
+    resources: ResourceLimits,
+    node: bool,
+    absolute_processes: bool,
+    require_all: bool,
+) -> io::Result<Limits> {
     let processes = if absolute_processes {
         resources.processes
     } else {
@@ -140,6 +154,10 @@ pub(crate) fn prepare(
             rlim_max: value as libc::rlim_t,
         },
         enabled: true,
+        required: require_all
+            || (cfg!(target_os = "linux")
+                && node
+                && matches!(kind, libc::RLIMIT_AS | libc::RLIMIT_DATA)),
     });
     limits[5].enabled = cfg!(target_os = "linux") && node;
     for limit in &mut limits {
@@ -151,7 +169,11 @@ pub(crate) fn prepare(
             rlim_max: 0,
         };
         if unsafe { libc::getrlimit(limit.kind, &mut current) } != 0 {
-            return Err(io::Error::last_os_error());
+            if limit.required {
+                return Err(io::Error::last_os_error());
+            }
+            limit.enabled = false;
+            continue;
         }
         limit.value.rlim_max = limit.value.rlim_max.min(current.rlim_max);
         limit.value.rlim_cur = limit
@@ -168,7 +190,11 @@ pub(crate) unsafe fn apply(limits: &Limits) -> bool {
         if !limit.enabled {
             continue;
         }
-        if unsafe { libc::setrlimit(limit.kind, &limit.value) } != 0 {
+        let failed = unsafe { libc::setrlimit(limit.kind, &limit.value) } != 0;
+        if !limit.required {
+            continue;
+        }
+        if failed {
             return false;
         }
         let mut actual = libc::rlimit {
@@ -183,4 +209,128 @@ pub(crate) unsafe fn apply(limits: &Limits) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn resources() -> ResourceLimits {
+        ResourceLimits {
+            cpu_seconds: 1200,
+            memory_bytes: 4 * 1024 * 1024 * 1024,
+            file_bytes: 256 * 1024 * 1024,
+            open_files: 64,
+            processes: 4096,
+        }
+    }
+
+    #[test]
+    fn strict_launches_keep_every_enabled_limit_required() {
+        let limits = prepare(resources(), true, true).unwrap();
+        assert!(limits
+            .iter()
+            .filter(|limit| limit.enabled)
+            .all(|limit| limit.required));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn restricted_node_headroom_requires_both_memory_limits() {
+        let limits = prepare_restricted(resources(), true).unwrap();
+        for kind in [libc::RLIMIT_DATA, libc::RLIMIT_AS] {
+            let limit = limits.iter().find(|limit| limit.kind == kind).unwrap();
+            assert!(limit.enabled && limit.required);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn restricted_node_child_has_both_memory_limits() {
+        let limits = prepare_restricted(resources(), true).unwrap();
+        let expected = [
+            limits[1].value.rlim_cur / 1024,
+            limits[5].value.rlim_cur / 1024,
+        ];
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "ulimit -v; ulimit -d"]);
+        crate::configure_restricted_session(&mut command, resources(), true).unwrap();
+        let output = command.output().unwrap();
+        assert!(output.status.success());
+        let actual: Vec<u64> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(|line| line.parse().unwrap())
+            .collect();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn restricted_limits_never_raise_inherited_bounds() {
+        for node in [false, true] {
+            let limits = prepare_restricted(resources(), node).unwrap();
+            for limit in limits.iter().filter(|limit| limit.enabled) {
+                let mut current: libc::rlimit = unsafe { std::mem::zeroed() };
+                assert_eq!(unsafe { libc::getrlimit(limit.kind, &mut current) }, 0);
+                assert!(limit.value.rlim_cur <= current.rlim_cur);
+                assert!(limit.value.rlim_max <= current.rlim_max);
+                assert!(limit.value.rlim_cur <= limit.value.rlim_max);
+            }
+        }
+    }
+
+    #[test]
+    fn required_limits_reject_kernel_failure() {
+        let mut limits: Limits = std::array::from_fn(|_| Limit {
+            kind: 9999,
+            value: libc::rlimit {
+                rlim_cur: 1,
+                rlim_max: 1,
+            },
+            enabled: false,
+            required: true,
+        });
+        limits[0].enabled = true;
+        assert!(!unsafe { apply(&limits) });
+        limits[0].required = false;
+        assert!(unsafe { apply(&limits) });
+    }
+
+    #[test]
+    fn restricted_session_preserves_spawn_errors() {
+        let scratch = tempfile::tempdir().unwrap();
+        let mut command = std::process::Command::new(scratch.path().join("absent-program"));
+        crate::configure_restricted_session(&mut command, resources(), false).unwrap();
+        assert_eq!(command.spawn().unwrap_err().kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn restricted_session_applies_limits_only_to_the_child() {
+        let expected = prepare_restricted(resources(), false).unwrap()[3]
+            .value
+            .rlim_cur;
+        let mut before: libc::rlimit = unsafe { std::mem::zeroed() };
+        assert_eq!(
+            unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut before) },
+            0
+        );
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "ulimit -n"]);
+        crate::configure_restricted_session(&mut command, resources(), false).unwrap();
+        let output = command.output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap().trim(),
+            expected.to_string()
+        );
+        let mut after: libc::rlimit = unsafe { std::mem::zeroed() };
+        assert_eq!(
+            unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut after) },
+            0
+        );
+        assert_eq!(
+            (before.rlim_cur, before.rlim_max),
+            (after.rlim_cur, after.rlim_max)
+        );
+    }
 }

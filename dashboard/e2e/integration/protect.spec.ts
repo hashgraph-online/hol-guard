@@ -69,15 +69,13 @@ test("Protect explains what is failing and gates repair behind the approval pass
   // Where containment is unsupported (Linux), Guard repairs only the layers it
   // can and says so in the heading and the repair button.
   await expect(recovery.getByRole("heading", { name: /^(Restore local|Repair supported) protection$/ })).toBeVisible();
-  await expect(recovery.getByRole("button", { name: /^Repair (supported )?protection$/ })).toBeEnabled();
+  const repair = recovery.getByRole("button", { name: /^Repair (supported )?protection$/ });
+  await expect(repair).toBeEnabled();
   // An app with an inactive install record was disconnected: Home offers to
   // connect it, so Protect must not offer to repair (reinstall) it.
   for (const harness of home.inactiveApps) {
     await expect(recovery.getByRole("button", { name: `Open ${APP_LABELS[harness]} repair` })).toHaveCount(0);
   }
-  await expect(recovery.getByText("Guard Cloud policy proof", { exact: true })).toBeVisible();
-  await expect(recovery.getByRole("button", { name: "Connect Guard Cloud" })).toBeEnabled();
-
   // Repair details stay collapsed until asked for, then list each failing check.
   const details = recovery.getByRole("button", { name: "View repair details" });
   await expect(details).toHaveAttribute("aria-expanded", "false");
@@ -86,12 +84,14 @@ test("Protect explains what is failing and gates repair behind the approval pass
   const failing = recovery.getByRole("listitem").filter({ hasText: "App hooks" });
   await expect(failing).toContainText("Failed");
   await expect(failing).toContainText("One or more managed app hooks are inactive.");
+  await expect(recovery.getByText("Guard Cloud policy proof", { exact: true })).toBeVisible();
+  await expect(recovery.getByRole("button", { name: "Connect Guard Cloud" })).toBeEnabled();
   await details.click();
   await expect(details).toHaveAttribute("aria-expanded", "false");
 
   // Repair asks for local approval proof first. Open and cancel it, since a
   // repair would rewrite hooks and restart the daemon under test.
-  await recovery.getByRole("button", { name: "Repair Guard" }).click();
+  await repair.click();
   const dialog = page.getByRole("dialog", { name: "Repair Guard" });
   await expect(dialog.getByText("Enter local approval proof before Guard repairs")).toBeVisible();
   await expect(dialog.getByLabel("Approval password")).toBeEmpty();

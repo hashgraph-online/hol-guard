@@ -1,6 +1,6 @@
 use super::*;
 
-fn input(workspace: &str) -> Input {
+pub(super) fn input(workspace: &str) -> Input {
     Input {
         profile_version: WORKSPACE_CONTAINED_PROFILE.into(),
         workspace: PathBuf::from(workspace),
@@ -12,6 +12,29 @@ fn input(workspace: &str) -> Input {
 
 fn git_regex(workspace: &str) -> Regex {
     Regex::new(&workspace_profile::git_exec_pattern(Path::new(workspace)).unwrap()).unwrap()
+}
+
+#[test]
+fn a_nested_repositorys_withheld_hooks_cannot_start_in_any_folder() {
+    let pattern = workspace_profile::withheld_hook_pattern(Path::new("/w/proj")).unwrap();
+    let re = Regex::new(&pattern).unwrap();
+    for denied in [
+        "/w/proj/vendor/lib/.githooks/post-merge",
+        "/w/proj/.git/modules/lib/hooks/Post-Merge",
+        "/w/proj/.git/hooks/post-checkout",
+    ] {
+        assert!(re.is_match(denied), "{denied}");
+    }
+    for quiet in [
+        "/w/proj/vendor/lib/.githooks/pre-commit",
+        "/w/proj/.git/hooks/commit-msg",
+        "/w/proj/.git/hooks/prepare-commit-msg",
+        "/w/proj/.git/hooks/pre-push",
+        "/w/proj/vendor/lib/.githooks/post-merge.sample",
+        "/w/other/.githooks/post-merge",
+    ] {
+        assert!(!re.is_match(quiet), "{quiet}");
+    }
 }
 
 #[test]
@@ -65,6 +88,34 @@ fn protected_paths_are_denied_for_writes() {
     assert!(denied("/w/proj/.mcp.json"));
     assert!(denied("/w/proj/.github/workflows/ci.yml"));
     assert!(!denied("/w/proj/src/main.rs"));
+}
+
+#[test]
+fn attribute_files_are_host_triggers_at_any_depth() {
+    let patterns = workspace_profile::protected_patterns(Path::new("/w/proj")).unwrap();
+    let denied = |path: &str| {
+        patterns
+            .iter()
+            .any(|p| Regex::new(p).unwrap().is_match(path))
+    };
+    for path in [
+        "/w/proj/.gitattributes",
+        "/w/proj/pkg/.GitAttributes",
+        "/w/proj/a/b/.gitattributes",
+        "/w/proj/.vscode/tasks.json",
+        "/w/proj/.devcontainer/devcontainer.json",
+        "/w/proj/sub/.hg/hgrc",
+    ] {
+        assert!(denied(path), "{path}");
+    }
+    for path in [
+        "/w/proj/.gitattributes.bak",
+        "/w/proj/docs/gitattributes.md",
+        "/w/proj/.gitignore",
+        "/w/other/.gitattributes",
+    ] {
+        assert!(!denied(path), "{path}");
+    }
 }
 
 #[test]
@@ -126,7 +177,8 @@ fn composed_profile_orders_denials_last_and_covers_credentials() {
         &lines[..3],
         ["(version 1)", "(deny default)", "(deny file-link)"]
     );
-    assert!(!profile.contains("network"));
+    let network: Vec<&&str> = lines.iter().filter(|l| l.contains("network")).collect();
+    assert_eq!(network, [&super::super::workspace_grant::TCP_BIND_ONLY]);
     let credential = lines
         .iter()
         .rposition(|line| line.starts_with("(deny file-read* file-write* (regex"))
@@ -542,11 +594,21 @@ fn a_committed_key_named_page_is_reopened_for_reading_only() {
         format!("(deny file-write* (literal \"{path}\"))")
     };
     let reopened = format!("(allow file-read* (literal \"{page}\"))");
-    // After every denial, each directory on the way to the page is pinned
-    // and the page is reopened for reading only.
+    // A protected-named link points at the page, so the page is withheld
+    // under its own name as well, with its directories pinned. The reopening
+    // still comes last, so the page stays readable and no more.
+    let withheld = format!("(deny file-read* file-write* (literal \"{page}\"))");
+    let docs = workspace.join("docs").to_string_lossy().into_owned();
+    let evidence = workspace
+        .join("docs/auth-evidence")
+        .to_string_lossy()
+        .into_owned();
+    let ancestors = format!("(deny file-write* (literal \"{docs}\") (literal \"{evidence}\"))");
     assert_eq!(
         &lines[denial + 1..],
         [
+            withheld.as_str(),
+            ancestors.as_str(),
             pin("docs").as_str(),
             pin("docs/auth-evidence").as_str(),
             reopened.as_str()
@@ -561,7 +623,7 @@ fn a_committed_key_named_page_is_reopened_for_reading_only() {
 
 /// Runs `script` under the composed profile in `workspace`.
 #[cfg(target_os = "macos")]
-fn contained(workspace: &Path, profile: &str, script: &str) -> bool {
+pub(super) fn contained(workspace: &Path, profile: &str, script: &str) -> bool {
     std::process::Command::new("/usr/bin/sandbox-exec")
         .arg("-p")
         .arg(profile)

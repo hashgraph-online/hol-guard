@@ -107,7 +107,8 @@ pub struct ApprovalExtensionRecommendedPermissionV1 {
     pub rule_id: Option<String>,
     pub risk_tier: String,
     pub caution: bool,
-    /// `critical`, `destructive` or `sensitive` when `caution` is set.
+    /// `critical`, `remote_execution`, `destructive` or `sensitive` when
+    /// `caution` is set.
     pub caution_reason: Option<String>,
     pub caution_detail: Option<String>,
     pub cli_command: String,

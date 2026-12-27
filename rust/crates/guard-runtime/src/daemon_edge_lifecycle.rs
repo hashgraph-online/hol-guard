@@ -1,7 +1,6 @@
 //! The daemon lifecycle journal (`<guard home>/daemon-lifecycle/`): one small
 //! private JSON file per event, read back by `load_events` without opening
-//! Guard SQLite. Writing is best effort, as it was for the daemon.
-//!
+//! Guard SQLite. Writing is best effort.
 //! Every hook that cannot reach the daemon asks for recovery, so recovery
 //! events keep their own short ring (`*.recovery.json`). They no longer push
 //! the daemon's own start, exit and retirement history out of the journal.
@@ -24,14 +23,12 @@ const MAX_LOADED_ENTRIES: usize = 128;
 const MAX_EVENT_BYTES: u64 = 2048;
 const MAX_INCIDENT_SCAN: usize = MAX_LIFECYCLE_ENTRIES + MAX_RECOVERY_ENTRIES + 256;
 const MAX_INCIDENT_ENTRIES: usize = 20;
-/// How many recent lifecycle records a starting daemon reads to find the
-/// daemons before it that stopped without saying why.
+/// Recent records a starting daemon reads to find ones that stopped silently.
 const MAX_PREDECESSOR_SCAN: usize = 256;
 const MAX_LOCATION_BYTES: usize = 96;
 
 /// Records that give a daemon's run a known end. `death_observed` is
-/// written when a launcher finds the published daemon gone; it names no
-/// cause, but the exit is already on record.
+/// written when a launcher finds the daemon gone, without a cause.
 pub(crate) const TERMINAL_EVENTS: [&str; 6] = [
     "death_observed",
     "exiting",
@@ -41,16 +38,17 @@ pub(crate) const TERMINAL_EVENTS: [&str; 6] = [
     "unclean_exit_detected",
 ];
 /// Records only a daemon that published its state writes.
-const STARTED_EVENTS: [&str; 6] = [
+const STARTED_EVENTS: [&str; 7] = [
     "published",
     "workers_started",
     "hook_worker_warming",
+    "hook_worker_warmed",
     "ready",
     "reconciled",
     "reconcile_deferred",
 ];
 /// Records also written to `logs/daemon.log`, where people look first.
-const LOGGED_EVENTS: [&str; 10] = [
+const LOGGED_EVENTS: [&str; 13] = [
     "published",
     "ready",
     "reconcile_deferred",
@@ -60,6 +58,9 @@ const LOGGED_EVENTS: [&str; 10] = [
     "shutdown_requested",
     "unclean_exit_detected",
     "repair_requested",
+    "publishers_restarted",
+    "resident_replaced",
+    "resident_not_replaced",
     "leftover_left_alone",
 ];
 
@@ -75,6 +76,10 @@ pub(crate) struct Details<'a> {
     pub(crate) by_parent_pid: Option<u32>,
     /// `file.rs:line` of the panic that ended a daemon.
     pub(crate) location: Option<&'a str>,
+    /// Recovery/repair trigger class (e.g. `transient_load`, `daemon_down`, `control_plane`).
+    pub(crate) trigger_class: Option<&'a str>,
+    /// Whether the published daemon PID was alive when recovery was requested.
+    pub(crate) daemon_alive: Option<bool>,
 }
 
 /// Records `event` for this process; failures are ignored.
@@ -216,6 +221,9 @@ fn write(guard_home: &Path, pid: u32, event: &str, details: &Details<'_>) -> Opt
         || details
             .location
             .is_some_and(|location| !safe_location(location))
+        || details
+            .trigger_class
+            .is_some_and(|class| !safe_label(class))
     {
         return None;
     }
@@ -240,6 +248,9 @@ fn write(guard_home: &Path, pid: u32, event: &str, details: &Details<'_>) -> Opt
     if let Some(by_pid) = details.by_pid {
         payload.insert("by_pid".into(), by_pid.into());
     }
+    if let Some(daemon_alive) = details.daemon_alive {
+        payload.insert("daemon_alive".into(), daemon_alive.into());
+    }
     payload.insert("event".into(), event.into());
     if let Some(location) = details.location {
         payload.insert("location".into(), location.into());
@@ -257,6 +268,9 @@ fn write(guard_home: &Path, pid: u32, event: &str, details: &Details<'_>) -> Opt
     );
     if let Some(session_id) = details.session_id {
         payload.insert("session_id".into(), session_id.into());
+    }
+    if let Some(trigger_class) = details.trigger_class {
+        payload.insert("trigger_class".into(), trigger_class.into());
     }
     payload.insert("version".into(), 1.into());
     let mut nonce = [0u8; 16];

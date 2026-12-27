@@ -346,15 +346,16 @@ fn literal_pattern_operands(arguments: &[String]) -> Option<Vec<&str>> {
 /// `credential` section, no key or value marker, and no URL with userinfo or a
 /// query string. Screening each lowercased line is a superset of the entries.
 pub(super) fn file_text_free(text: &str) -> bool {
-    text.lines()
-        .all(|line| !line.trim().to_ascii_lowercase().starts_with("[credential"))
-        && text.lines().all(|line| {
-            let line = line.to_ascii_lowercase();
-            !KEY_MARKERS.iter().any(|marker| line.contains(marker))
-                && !VALUE_MARKERS.iter().any(|marker| line.contains(marker))
-                && !url_with_userinfo(&line)
-                && !url_with_query(&line)
-        })
+    text.lines().all(|line| {
+        let line = line.to_ascii_lowercase();
+        // Git permits another section on the same physical line. Screening
+        // only the first section misses a later credential section.
+        !line.contains("[credential")
+            && !KEY_MARKERS.iter().any(|marker| line.contains(marker))
+            && !VALUE_MARKERS.iter().any(|marker| line.contains(marker))
+            && !url_with_userinfo(&line)
+            && !url_with_query(&line)
+    })
 }
 
 fn entries_free(listing: &str, printed: &Printed) -> bool {

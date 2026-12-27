@@ -251,21 +251,8 @@ fn a_do_not_remember_allow_grants_one_shot_only_to_requests_that_need_it() {
     assert!(plan["local_once"].is_null());
 }
 
-#[test]
-fn an_always_allow_on_a_package_review_is_saved_under_its_package_key() {
-    use guard_contracts::{
-        ApprovalResolutionPlanEnvelopeV1, ContextDigestComponentsV1, PackageApprovalKeyV1,
-    };
-    use serde_json::json;
-    let token = crate::context_digest::build_context_token(&ContextDigestComponentsV1 {
-        identity: json!({}),
-        content: json!({}),
-        capabilities: json!({}),
-        policy: json!({}),
-        sandbox: json!({}),
-        extension_control_digest: "b".repeat(64),
-    })
-    .unwrap();
+/// A review of one exact action that a person answered with Always allow.
+fn always_allow_request() -> ApprovalResolutionPlanRequestV1 {
     let vectors = gunzip_json(VECTORS);
     let mut wire = vectors["cases"]
         .as_array()
@@ -282,7 +269,25 @@ fn an_always_allow_on_a_package_review_is_saved_under_its_package_key() {
         .expect("an Always allow vector")["wire"]
         .clone();
     wire["schema"] = Value::String(APPROVAL_RESOLUTION_PLAN_REQUEST_SCHEMA.to_owned());
-    let mut request: ApprovalResolutionPlanRequestV1 = serde_json::from_value(wire).unwrap();
+    serde_json::from_value(wire).unwrap()
+}
+
+#[test]
+fn an_always_allow_on_a_package_review_is_saved_under_its_package_key() {
+    use guard_contracts::{
+        ApprovalResolutionPlanEnvelopeV1, ContextDigestComponentsV1, PackageApprovalKeyV1,
+    };
+    use serde_json::json;
+    let token = crate::context_digest::build_context_token(&ContextDigestComponentsV1 {
+        identity: json!({}),
+        content: json!({}),
+        capabilities: json!({}),
+        policy: json!({}),
+        sandbox: json!({}),
+        extension_control_digest: "b".repeat(64),
+    })
+    .unwrap();
+    let mut request = always_allow_request();
     let harness = request.approval.harness.clone().unwrap();
     let key = PackageApprovalKeyV1 {
         harness: harness.clone(),
@@ -350,4 +355,143 @@ fn an_always_allow_on_a_package_review_is_saved_under_its_package_key() {
         });
         assert!(evaluate(&changed).unwrap()["package_decision"].is_null());
     }
+}
+
+/// An Always allow on held text is saved for the exact call and, beside it, for the two places.
+/// Allow once and a block save neither.
+#[test]
+fn an_always_allow_on_held_text_is_saved_for_its_two_places_too() {
+    let mut request = always_allow_request();
+    let key = format!("browser-leaving:v1:{}", "c".repeat(64));
+    let with = |request: &ApprovalResolutionPlanRequestV1, key: &str| {
+        let mut request = request.clone();
+        let mut envelope = request.approval.envelope.clone().unwrap_or_default();
+        envelope.package_approval = None;
+        envelope.browser_leaving = Some(key.to_owned());
+        request.approval.envelope = Some(envelope);
+        request
+    };
+    request = with(&request, &key);
+    let plan = evaluate(&request).unwrap();
+    assert_eq!(plan["persistence"], "persisted");
+    assert_eq!(plan["package_decision"]["artifact_id"], key);
+    assert_eq!(plan["package_decision"]["action"], "allow");
+    assert_eq!(plan["package_decision"]["workspace"], Value::Null);
+
+    let bad = with(&request, "browser-leaving:v1:not-a-digest");
+    assert!(evaluate(&bad).unwrap()["package_decision"].is_null());
+    let mut once = request.clone();
+    once.persist_policy = Some(false);
+    assert!(evaluate(&once).unwrap()["package_decision"].is_null());
+    let mut block = request;
+    block.action = "block".to_owned();
+    if let Ok(plan) = evaluate(&block) {
+        assert!(plan["package_decision"].is_null(), "{plan}");
+    }
+}
+
+/// A call with no URL of its own files the origin of the page the relay last
+/// reported, and the exact allow saved from that review binds it, so the allow
+/// never answers the same call on another site.
+#[test]
+fn a_page_origin_is_bound_into_the_saved_browser_exact_key() {
+    let approval = |intent: Value| -> guard_contracts::ApprovalResolutionPlanApprovalV1 {
+        serde_json::from_value(serde_json::json!({
+            "artifact_id": "codex:project:mcp-tool:playwright:browser_tabs",
+            "artifact_type": "tool_call",
+            "browser_intent": intent,
+        }))
+        .expect("approval")
+    };
+    let base = serde_json::json!({
+        "intent": "browser.inspect",
+        "operation": "tabs.list",
+        "mcp_server_identity_hash": "server",
+        "mcp_tool_identity_hash": "tool",
+        "mcp_schema_hash": "schema",
+        "sensitive_surface_flags": [],
+    });
+    let mut paged = base.clone();
+    paged["target_origin"] = Value::from("https://docs.example.test");
+    paged["origin_source"] = Value::from("page");
+    let mut named = paged.clone();
+    named["origin_source"] = Value::Null;
+
+    let mut elsewhere = paged.clone();
+    elsewhere["target_origin"] = Value::from("https://other.example.test");
+
+    let unscoped = super::browser_key(&approval(base), "artifact").expect("key");
+    let from_page = super::browser_key(&approval(paged), "artifact").expect("key");
+    let from_call = super::browser_key(&approval(named), "artifact").expect("key");
+    let other_site = super::browser_key(&approval(elsewhere), "artifact").expect("key");
+    assert_ne!(from_page, unscoped);
+    assert_eq!(from_page, from_call);
+    assert_ne!(from_page, other_site);
+}
+
+#[test]
+fn a_page_scoped_filed_intent_saves_the_context_its_lookup_reads() {
+    use guard_contracts::{BrowserMcpArtifactV1, McpToolArgumentsV1};
+    let artifact = BrowserMcpArtifactV1 {
+        name: "playwright".to_owned(),
+        command: Some("browser_tabs".to_owned()),
+        metadata: serde_json::json!({
+            "server_name": "playwright",
+            "mcp_server_identity": {"identity_hash": "server"},
+            "mcp_tool_identity": {"schema_hash": "schema", "identity_hash": "tool"},
+        })
+        .as_object()
+        .cloned()
+        .unwrap(),
+    };
+    let args = serde_json::json!({"action": "list"})
+        .as_object()
+        .cloned()
+        .unwrap();
+    let filed =
+        crate::mcp_proxy_projection::browser_intent(artifact.clone(), &args).expect("filed");
+    let scoped = crate::browser_grant_scope::scoped_intent(
+        &filed,
+        Some("driver"),
+        &args,
+        "codex",
+        Some("https://docs.example.test/guide/article"),
+    );
+    let pick = |key: &str| scoped.get(key).cloned().unwrap_or(Value::Null);
+    let glue = serde_json::json!({
+        "intent": pick("intent"), "operation": pick("operation"),
+        "target_origin": pick("target_origin"), "origin_source": pick("origin_source"),
+        "target_path_prefix": pick("target_path_prefix"), "profile_mode": pick("profile_mode"),
+        "mcp_server_identity_hash": pick("mcp_server_identity_hash"),
+        "mcp_tool_identity_hash": pick("mcp_tool_identity_hash"),
+        "mcp_schema_hash": pick("mcp_schema_hash"),
+        "sensitive_surface_flags": pick("sensitive_surface_flags"),
+    });
+    let approval: guard_contracts::ApprovalResolutionPlanApprovalV1 =
+        serde_json::from_value(serde_json::json!({
+            "artifact_id": "codex:project:mcp-tool:playwright:browser_tabs",
+            "artifact_type": "tool_call",
+            "browser_intent": glue.clone(),
+        }))
+        .expect("approval");
+    let saved_ctx = crate::mcp_tool_policy_grants::saved_browser_context(
+        approval.browser_intent.as_ref().unwrap(),
+    );
+    let arguments = McpToolArgumentsV1::Mapping {
+        entries: args.clone().into_iter().collect(),
+    };
+    let normalized =
+        crate::mcp_tool_policy_grants::normalized_browser_intent(&artifact, &arguments)
+            .expect("normalize");
+    let lookup = |page: Option<&str>| {
+        crate::mcp_tool_policy_grants::lookup_context(normalized.as_ref(), &arguments, page)
+    };
+    let lookup_ctx = lookup(Some("https://docs.example.test/other/page"));
+    assert_eq!(saved_ctx, lookup_ctx, "filed={filed}\nscoped={scoped}");
+    // The same call on another site, or on a page the relay does not know, is not answered.
+    assert_ne!(
+        saved_ctx,
+        lookup(Some("https://other.example.test/guide/article"))
+    );
+    assert_ne!(saved_ctx, lookup(None));
 }

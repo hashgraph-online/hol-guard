@@ -104,7 +104,8 @@ jobs:
           home_chunk="$(find "$assets/chunks" -maxdepth 1 -name 'home-dashboard-*.js' -print -quit)"
           test -n "$home_chunk"
           test -s "$home_chunk"
-          grep -q 'Open recovery' "$home_chunk"
+          # The recovery card is shared, so the bundler decides which chunk holds it.
+          grep -rqF 'Open recovery' "$assets"
           if grep -Ern '^(<<<<<<<|=======|>>>>>>>)' "$assets"; then
             echo "Generated Dashboard assets contain merge markers" >&2
             exit 1

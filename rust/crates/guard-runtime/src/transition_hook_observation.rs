@@ -40,6 +40,11 @@ fn probe(payload: &Value) -> Option<(&str, &str)> {
         .then_some((operation, request))
 }
 
+/// The request identity a valid transition probe asks the edge to echo.
+pub(crate) fn probe_request_id(payload: &Value) -> Option<&str> {
+    probe(payload).map(|(_, request)| request)
+}
+
 /// The observation a native receipt makes of the probe it answers: valid, and
 /// a live, enforcing `PreToolUse` of exactly that probe.
 fn observation(operation: &str, request: &str, receipt: &Value) -> Option<Value> {
@@ -72,6 +77,19 @@ pub(crate) fn observe(payload: &Value, receipt: &Value) -> Option<Value> {
         "request_id": request,
         "observation": observation(operation, request, receipt),
     }))
+}
+
+/// Carry a checked probe observation on the final harness response.
+pub(crate) fn attach(reply: &mut Value, transition: Option<&Value>) {
+    let observation = transition
+        .and_then(|transition| transition.get("observation"))
+        .filter(|observation| observation.is_object());
+    if let (Some(reply), Some(observation)) = (reply.as_object_mut(), observation) {
+        reply.insert(
+            "guard_transition_observation".to_owned(),
+            observation.clone(),
+        );
+    }
 }
 
 #[cfg(test)]

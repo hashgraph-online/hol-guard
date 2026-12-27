@@ -101,6 +101,7 @@ def _transport(
     feature: str = _APPROVAL_HASH_FEATURE,
     error: type[RuntimeError] = NativePackageApprovalHashError,
     max_request_bytes: int = _MAX_REQUEST_BYTES,
+    deadline_monotonic: float | None = None,
 ) -> dict[str, Any]:
     """Send one package-authority request and return the strictly checked payload."""
 
@@ -118,6 +119,7 @@ def _transport(
         request=request,
         guard_home=guard_home,
         timeout_seconds=2.0,
+        deadline_monotonic=deadline_monotonic,
         required_features=(feature,),
         max_request_bytes=max_request_bytes,
     )

@@ -60,6 +60,7 @@ fn parses_the_installed_codex_proxy_argv() {
 #[test]
 fn harness_defaults_follow_the_proxy_command() {
     for (proxy, harness, transport, elicitation) in [
+        ("claude-code-mcp-proxy", "claude-code", "stdio", true),
         ("cline-mcp-proxy", "cline", "stdio", true),
         ("codex-mcp-proxy", "codex", "stdio", true),
         ("copilot-mcp-proxy", "copilot", "stdio", true),
@@ -233,4 +234,20 @@ fn expands_the_home_prefix() {
     assert_eq!(expand_user("~/projects/app"), home.join("projects/app"));
     assert_eq!(expand_user("~other/app"), PathBuf::from("~other/app"));
     assert_eq!(expand_user("/abs/~"), PathBuf::from("/abs/~"));
+}
+
+#[cfg(windows)]
+#[test]
+fn normalizing_a_windows_workspace_uses_the_lane_spelling() {
+    let system = std::env::var("SystemRoot").unwrap();
+    let plain = normalize_workspace(&system).unwrap();
+    let expected = crate::mcp_relay_ready::settled_directory(&system).unwrap();
+    assert_eq!(plain.to_str(), Some(expected.as_str()));
+    assert!(!expected.starts_with(r"\\?\"), "{expected}");
+
+    let explicit = format!(r"\\?\{system}");
+    let normalized = normalize_workspace(&explicit).unwrap();
+    let expected = crate::mcp_relay_ready::settled_directory(&explicit).unwrap();
+    assert_eq!(normalized.to_str(), Some(expected.as_str()));
+    assert!(expected.starts_with(r"\\?\"), "{expected}");
 }

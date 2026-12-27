@@ -6,9 +6,8 @@ use super::super::sections::{
     written_name, Section,
 };
 use super::super::seen::Span;
-use super::{
-    docstring, Asked, Entry, File, Kind, Pick, LONG_SECTION, MAX_LINE_CHARS, MAX_MEMBERS_CHARS,
-};
+use super::{docstring, pick, Asked, Entry, File, Kind, Pick};
+use super::{LONG_SECTION, MAX_LINE_CHARS, MAX_MEMBERS_CHARS};
 use crate::context_assistance_engine::prose;
 use crate::context_assistance_prompt_words::term_form;
 use std::collections::BTreeSet;
@@ -25,7 +24,7 @@ const MAX_OUTLINE: usize = 8;
 /// The most lines of a definition shown whole.
 const MAX_SHOWN_LINES: usize = 80;
 /// The most characters of code one map shows whole for their tests.
-const MAX_SHOWN_CHARS: usize = 1_600;
+const MAX_SHOWN_CHARS: usize = 3_200;
 /// The most characters of named definitions one map shows whole. The agent
 /// opens a named definition before editing it, and that read costs a whole
 /// request, so even a long one is cheaper to show.
@@ -126,6 +125,7 @@ pub(super) fn tests(
     mentioned: &[String],
     asked: &Asked,
     earlier: &[Span],
+    sources: &[String],
 ) -> Vec<Entry> {
     if mentioned.is_empty() {
         return Vec::new();
@@ -206,7 +206,7 @@ pub(super) fn tests(
             _ => test_name(file.opening(*at)).unwrap_or_default(),
         };
         found.push((
-            best,
+            super::tested::boosted(file.path, sources, best),
             close,
             format!(
                 "{}: {close} related tests, last {name} {}-{}",
@@ -221,11 +221,13 @@ pub(super) fn tests(
     } else {
         MAX_SHOWN_CHARS
     };
+    let top = (scored.iter()).fold(0.0, |top, (.., score)| f64::max(top, *score));
     let mut listed = Vec::new();
     for (_, _, line, near) in found.into_iter().take(MAX_TEST_FILES) {
         let mut entry = Entry::plain(line);
-        for (file, at, _) in near.into_iter().take(MAX_SHOWN_TESTS) {
-            let Some((span, code)) = whole(file, at) else {
+        for (file, at, score) in near.into_iter().take(MAX_SHOWN_TESTS) {
+            // Room left goes to other files' tests that match nearly as well.
+            let Some((span, code)) = whole(file, at).filter(|_| score * 2.0 >= top) else {
                 continue;
             };
             if code.len() <= room && !earlier.contains(&span) {
@@ -242,8 +244,6 @@ pub(super) fn tests(
                 entry.shown.push(span);
             }
         }
-        // Only the best file's tests are shown.
-        room = 0;
         listed.push(entry);
     }
     listed
@@ -456,8 +456,9 @@ pub(super) fn listed(files: &[File], chosen: &[Pick], asked: &Asked) -> Vec<Entr
     };
     let mut said = docstring::Said::default();
     let mut shown_any = false;
-    for pick in chosen {
-        let mut item = Entry::plain(entry(files, pick));
+    for (at, pick) in chosen.iter().enumerate() {
+        let note = pick::overriding(files, &chosen[..at], pick).unwrap_or_default();
+        let mut item = Entry::plain(entry(files, pick) + &note);
         let code = (pick.whole).then(|| docstring::shown(&files[pick.file], pick.at, asked, said));
         if let Some((span, code, note)) = code.flatten() {
             let first = docstring::whole_here(asked, shown_any, &code);

@@ -20,6 +20,8 @@ pub(crate) fn empty_target() -> BrowserTargetV2 {
         is_loopback: false,
         is_guard_origin: false,
         url_redacted: None,
+        address_class: None,
+        address_flags: Vec::new(),
     }
 }
 
@@ -27,8 +29,14 @@ pub(crate) fn empty_target() -> BrowserTargetV2 {
 pub(crate) fn browser_target(url: &str, guard_origins: &[&str]) -> BrowserTargetV2 {
     // The URL parser strips only what a browser strips (leading and trailing C0 controls and
     // spaces, inner tabs and newlines); a wider trim would drop a trailing U+00A0 the browser keeps.
+    let address_class = crate::browser_address::address_class(url);
+    let address_flags = crate::browser_address::address_flags(url);
     let Some(parts) = split_http_url(url) else {
-        return empty_target();
+        return BrowserTargetV2 {
+            address_class,
+            address_flags,
+            ..empty_target()
+        };
     };
     let origin = match parts.port {
         Some(port) => format!("{}://{}:{port}", parts.scheme, parts.host),
@@ -51,6 +59,8 @@ pub(crate) fn browser_target(url: &str, guard_origins: &[&str]) -> BrowserTarget
         is_guard_origin,
         origin: Some(origin),
         url_redacted,
+        address_class,
+        address_flags,
     }
 }
 
@@ -103,6 +113,13 @@ fn split_http_url(url: &str) -> Option<HttpUrl> {
     })
 }
 
+/// `text` when it holds no web address, else the address with no user name, query value or
+/// fragment. An address that is too long keeps its site only.
+pub(crate) fn without_address_values(text: &str) -> Option<String> {
+    let target = browser_target(text, &[]);
+    target.url_redacted.or(target.origin)
+}
+
 fn redacted_query(query: &str) -> String {
     query
         .split('&')
@@ -124,17 +141,12 @@ fn path_prefix(path: &str) -> String {
     format!("/{first}")
 }
 
-/// The last two DNS labels, or the whole host for an IP literal, `localhost` or a single label.
-/// This is a display grouping, not a public-suffix decision: grants key on the origin.
+/// The registrable domain from the pinned public-suffix snapshot (`shop.example-org.co.uk` groups
+/// as `example-org.co.uk`). An IP literal, a single-label host, or a host that is itself a public
+/// suffix groups as the whole host.
 fn site_group(host: &str) -> String {
-    if host.starts_with('[') || host.parse::<std::net::Ipv4Addr>().is_ok() {
-        return host.to_owned();
-    }
-    let labels: Vec<&str> = host.trim_end_matches('.').split('.').collect();
-    if labels.len() <= 2 {
-        return labels.join(".");
-    }
-    labels[labels.len() - 2..].join(".")
+    crate::public_suffix::registrable_domain(host)
+        .unwrap_or_else(|| host.trim_end_matches('.').to_owned())
 }
 
 fn host_is_loopback(host: &str) -> bool {
@@ -194,7 +206,7 @@ pub(crate) fn input_preview_class(text: &str) -> BrowserInputPreviewClassV1 {
     BrowserInputPreviewClassV1::Plain
 }
 
-fn looks_like_card_number(text: &str) -> bool {
+pub(crate) fn looks_like_card_number(text: &str) -> bool {
     if !text
         .chars()
         .all(|ch| ch.is_ascii_digit() || ch == ' ' || ch == '-')

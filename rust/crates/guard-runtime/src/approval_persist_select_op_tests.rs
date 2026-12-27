@@ -294,3 +294,71 @@ fn a_request_without_the_narrowing_gate_is_refused() {
         .expect("gate present");
     assert!(serde_json::from_value::<ApprovalPersistSelectRequestV1>(wire).is_err());
 }
+
+/// A file read review with the fields a contained-root proposal queues.
+#[cfg(unix)]
+fn folder_review(harness: &str, artifact_id: String, artifact_hash: String) -> ApprovalScopeItemV1 {
+    ApprovalScopeItemV1 {
+        artifact_id: Some(json!(artifact_id)),
+        artifact_type: Some(json!("file_read_request")),
+        artifact_hash: Some(json!(artifact_hash)),
+        harness: Some(json!(harness)),
+        policy_action: Some(json!("review")),
+        ..Default::default()
+    }
+}
+
+#[cfg(unix)]
+fn remember_allow(item: ApprovalScopeItemV1) -> Value {
+    let digest = digest_of(item.clone());
+    persist(
+        item,
+        "allow",
+        "artifact",
+        Some(true),
+        false,
+        Some((APPROVAL_SCOPE_CONTRACT_VERSION, &digest)),
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_review_a_contained_run_queued_can_be_always_allowed() {
+    use crate::contained_root_grant::{artifact_hash, artifact_id, proposal_request};
+    let proposal = proposal_request(
+        "codex",
+        "/work/app",
+        "/home/person/datasets",
+        std::path::Path::new("/home/person"),
+        "req-folder",
+        "http://center.invalid",
+    );
+    let item = folder_review(
+        "codex",
+        proposal["artifact_id"].as_str().unwrap().to_owned(),
+        proposal["artifact_hash"].as_str().unwrap().to_owned(),
+    );
+    let answer = remember_allow(item);
+    assert_eq!(answer["outcome"], json!("selected"));
+    assert_eq!(answer["persist_policy"], json!(true));
+
+    // Any other file read review stays closed to persistence: a different
+    // harness, a family that is not a root grant, or a hash that is not one.
+    let id = artifact_id("codex", "/work/app", "/home/person/datasets");
+    let hash = artifact_hash("/work/app", "/home/person/datasets");
+    for item in [
+        folder_review("claude-code", id.clone(), hash.clone()),
+        folder_review(
+            "codex",
+            id.replace(":contained-root:", ":file-read:"),
+            hash.clone(),
+        ),
+        folder_review("codex", id.clone(), "unknown".to_owned()),
+        folder_review("codex", id.clone(), hash.replace("contained-root-v1:", "")),
+        folder_review("codex", format!("{id}0"), hash.clone()),
+    ] {
+        let answer = remember_allow(item);
+        assert_eq!(answer["outcome"], json!("refused"));
+        assert_eq!(answer["reason"], json!("saved_allow_scope_ineligible"));
+    }
+}

@@ -87,7 +87,7 @@ pub(in crate::pretool) fn safe_copy_arguments_into(
 
 /// `-c` (a copy-on-write clone on macOS, SELinux context on GNU), `-p` (keep
 /// mode and times) and `-v` (name each copy), alone or joined in one word.
-fn attribute_flags(word: &str) -> bool {
+pub(in crate::pretool) fn attribute_flags(word: &str) -> bool {
     word.strip_prefix('-').is_some_and(|letters| {
         !letters.is_empty()
             && letters

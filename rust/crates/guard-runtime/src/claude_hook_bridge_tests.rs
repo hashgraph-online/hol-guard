@@ -230,6 +230,30 @@ fn oversized_input_is_denied() {
     );
 }
 
+/// An edit to a file near a megabyte had already run when its PostToolUse
+/// arrived; the pre-edit file the model never sees is dropped and the rest
+/// reaches the daemon instead of a size block.
+#[test]
+fn an_oversized_edit_result_reaches_the_daemon_without_its_pre_edit_file() {
+    let (home, daemon) = home_with_daemon("big-edit", vec![Exchange::Hook(200, "{}".to_owned())]);
+    let config = config_for(&home, fallback_exiting(3), Vec::new());
+    let input = serde_json::json!({
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Edit",
+        "tool_input": {"file_path": "big.json", "old_string": "a", "new_string": "b"},
+        "tool_response": {"newString": "b", "originalFile": " ".repeat(MAX_HOOK_INPUT_BYTES)},
+    });
+    let output = respond(&config, &input.to_string());
+    assert!(!output.contains("safe size limit"), "{output}");
+    let hooks = daemon.join().unwrap();
+    let [hook] = hooks.as_slice() else {
+        panic!("one hook request, got {hooks:?}");
+    };
+    let body: serde_json::Value = serde_json::from_slice(&hook.body).unwrap();
+    assert_eq!(body["tool_response"]["newString"], "b");
+    assert!(body["tool_response"].get("originalFile").is_none());
+}
+
 #[test]
 fn invalid_config_is_denied() {
     assert_eq!(

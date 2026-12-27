@@ -31,6 +31,11 @@ _PAYLOAD_KEYS = (
     # Cursor's route probe: the preToolUse for Shell that Guard answers without a receipt,
     # leaving beforeShellExecution as the reviewed check; see harness_judge.guard_decisions.
     "cursor_route_probe",
+    # Cursor names an MCP call by its bare tool. The event it sent (beforeMCPExecution) and the
+    # server's launch command or URL tell the judge which server ran it; see
+    # harness_judge.guard_decisions.
+    "cursor_source_hook_event",
+    "url",
 )
 # How long leaving the tap waits for reviews that are still running to finish.
 _DRAIN_SECONDS = 15.0

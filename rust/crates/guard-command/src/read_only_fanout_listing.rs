@@ -162,6 +162,11 @@ fn listing_tool(tool: &str) -> bool {
     listing_options(tool).is_some()
 }
 
+/// Whether the word after `word` is the value of that option.
+pub(crate) fn takes_value(tool: &str, word: &str) -> bool {
+    listing_options(tool).is_some_and(|options| options.values.contains(&word))
+}
+
 /// Whether the word names only short flags this reading carries.
 fn listing_cluster(word: &str, options: &ListingOptions) -> bool {
     word.len() > 2

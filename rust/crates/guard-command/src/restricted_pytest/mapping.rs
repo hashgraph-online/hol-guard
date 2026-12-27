@@ -4,7 +4,6 @@ use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{Metadata, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
@@ -44,6 +43,14 @@ impl Default for Input {
     }
 }
 type Result<T> = std::result::Result<T, &'static str>;
+/// The most files one plan may map.
+const MAX_MAPPINGS: usize = 1024;
+
+#[cfg(test)]
+thread_local! {
+    /// The files `inspect` went on to open, so a test can tell a skipped file from a refused one.
+    pub(super) static OPENED: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
 fn check(deadline: Instant) -> Result<()> {
     if Instant::now() >= deadline {
@@ -70,14 +77,24 @@ struct Inspector<'a> {
     parents: BTreeSet<PathBuf>,
 }
 impl Inspector<'_> {
+    fn byte_budget(&self) -> u64 {
+        self.input.max_mapping_bytes.min(1024 * 1024 * 1024)
+    }
+    /// Whether no further file can be admitted. `inspect` refuses every uncached file from here
+    /// on, so opening and parsing the remaining optional modules would only spend the deadline.
+    fn spent(&self) -> bool {
+        self.cache.len() >= MAX_MAPPINGS || self.total >= self.byte_budget()
+    }
     fn inspect(&mut self, path: &Path) -> Result<(Value, Vec<String>)> {
         check(self.deadline)?;
         if let Some(value) = self.cache.get(path) {
             return Ok(value.clone());
         }
-        if self.cache.len() >= 1024 {
+        if self.cache.len() >= MAX_MAPPINGS {
             return Err("Too many executable mappings.");
         }
+        #[cfg(test)]
+        OPENED.with_borrow_mut(|opened| opened.push(path.to_path_buf()));
         let mut file = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
@@ -119,13 +136,13 @@ impl Inspector<'_> {
             .total
             .checked_add(before.len())
             .ok_or("Executable mapping memory budget exceeded.")?;
-        if self.total > self.input.max_mapping_bytes.min(1024 * 1024 * 1024) {
+        if self.total > self.byte_budget() {
             return Err("Executable mapping memory budget exceeded.");
         }
         use std::io::{Seek, SeekFrom};
         file.seek(SeekFrom::Start(0))
             .map_err(|_| "Invalid executable mapping file.")?;
-        let mut hasher = Sha256::new();
+        let mut hasher = ring::digest::Context::new(&ring::digest::SHA256);
         let mut buffer = vec![0u8; 1024 * 1024];
         let mut count = 0u64;
         loop {
@@ -148,7 +165,8 @@ impl Inspector<'_> {
         if identity(&before) != identity(&after) {
             return Err("Executable mapping changed during inspection.");
         }
-        let record = json!({"path":path,"identity":identity(&before),"sha256":format!("{:x}",hasher.finalize())});
+        let record =
+            json!({"path":path,"identity":identity(&before),"sha256":hex::encode(hasher.finish())});
         self.cache
             .insert(path.to_path_buf(), (record.clone(), dependencies.clone()));
         Ok((record, dependencies))
@@ -228,6 +246,9 @@ fn collect(input: &Input, deadline: Instant) -> Result<Value> {
         if !(module.starts_with(&input.workspace)
             || input.runtime_roots.iter().any(|p| module.starts_with(p)))
         {
+            continue;
+        }
+        if inspector.spent() && !inspector.cache.contains_key(module) {
             continue;
         }
         match inspector.closure(vec![module.clone()]) {

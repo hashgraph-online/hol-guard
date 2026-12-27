@@ -22,13 +22,17 @@ use serde::Deserialize;
 
 #[path = "browser_driver_compile_error.rs"]
 mod error;
+#[path = "browser_driver_compile_probe.rs"]
+mod probe;
 #[path = "browser_driver_compile_raw.rs"]
 mod raw;
 #[path = "browser_driver_compile_text.rs"]
 mod text;
 
 pub use error::BrowserDriverCompileError;
+pub use probe::CompiledBrowserPageProbeV1;
 use raw::{RawDriver, RawOperation, RawTool};
+pub use text::manifest_verb_names;
 
 /// The only accepted `schemaVersion`.
 pub const BROWSER_DRIVER_SCHEMA_VERSION: &str = "guard.browser-driver.v1";
@@ -63,9 +67,22 @@ pub fn browser_verb_intent(verb: BrowserVerbV1) -> BrowserIntentV1 {
         BrowserVerbV1::Read | BrowserVerbV1::Screenshot | BrowserVerbV1::Scroll => {
             BrowserIntentV1::Inspect
         }
-        BrowserVerbV1::Click | BrowserVerbV1::Type | BrowserVerbV1::Key | BrowserVerbV1::Select => {
-            BrowserIntentV1::Interact
-        }
+        // A delegated tool runs steps Guard cannot see one by one (PRD B2). A read-only one
+        // (extract, observe) reads like a page read, so it is quiet on an isolated browser once the
+        // site is allowed. On a shared or remote-debugging browser it asks on every call:
+        // `browser_mcp_intent.rs` raises it to privileged there. An acting one stays privileged.
+        // One answer can cover it, for one site in one agent session and only on a browser of the
+        // agent's own (BPN-T041a, `browser_delegated_task.rs` in the runtime).
+        BrowserVerbV1::DelegateRead => BrowserIntentV1::Inspect,
+        // Emulating a device, viewport, media type or network speed changes how the page renders
+        // for the agent only, like a click, so a site grant covers it (PRD B1). Sign-in headers
+        // sent through emulation still raise the auth-headers surface, and a shared profile still
+        // asks.
+        BrowserVerbV1::Click
+        | BrowserVerbV1::Type
+        | BrowserVerbV1::Key
+        | BrowserVerbV1::Select
+        | BrowserVerbV1::Emulate => BrowserIntentV1::Interact,
         BrowserVerbV1::Upload | BrowserVerbV1::Download => BrowserIntentV1::Transfer,
         BrowserVerbV1::Evaluate
         | BrowserVerbV1::CookieRead
@@ -76,6 +93,12 @@ pub fn browser_verb_intent(verb: BrowserVerbV1) -> BrowserIntentV1 {
         | BrowserVerbV1::Permission
         | BrowserVerbV1::TabControl
         | BrowserVerbV1::Attach
+        | BrowserVerbV1::ExtensionManage
+        | BrowserVerbV1::ProfileManage
+        | BrowserVerbV1::AuthenticatorManage
+        | BrowserVerbV1::AppInstall
+        | BrowserVerbV1::Record
+        | BrowserVerbV1::Delegate
         | BrowserVerbV1::Other => BrowserIntentV1::Privileged,
     }
 }
@@ -146,6 +169,10 @@ pub struct CompiledBrowserDriverV1 {
     pub profile_flags: CompiledBrowserProfileFlagsV1,
     pub tools: BTreeMap<String, CompiledBrowserToolV1>,
     pub volatile_fields: Vec<String>,
+    /// The read-only call that reports the current page. First-party profiles only.
+    pub page_probe: Option<CompiledBrowserPageProbeV1>,
+    /// Who runs the browser, when it does not run on this computer. First-party profiles only.
+    pub cloud_provider: Option<String>,
 }
 
 /// Compile one profile.
@@ -266,6 +293,12 @@ fn compile_raw(
     {
         return Err(E::IconInvalid);
     }
+    let page_probe = probe::compile_page_probe(driver.page_probe, origin, &tools)?;
+    text::check_cloud_provider(
+        driver.cloud_provider.as_deref(),
+        origin,
+        profile_mode_default,
+    )?;
     Ok(CompiledBrowserDriverV1 {
         id: driver.id,
         name: driver.name,
@@ -280,6 +313,8 @@ fn compile_raw(
         profile_flags,
         tools,
         volatile_fields: driver.volatile_fields,
+        page_probe,
+        cloud_provider: driver.cloud_provider,
     })
 }
 

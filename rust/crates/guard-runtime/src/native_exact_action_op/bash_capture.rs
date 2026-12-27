@@ -13,7 +13,7 @@ pub(crate) use platform::CapturedBash;
 /// of tests at once on small CI runners, so the same bounded work gets more
 /// time there; release builds keep one second.
 #[cfg(target_os = "macos")]
-const ANALYSIS_BUDGET_CAP_MS: u64 = if cfg!(test) { 10_000 } else { 1000 };
+const ANALYSIS_BUDGET_CAP_MS: u64 = if cfg!(test) { 10_000 } else { 5_000 };
 
 #[cfg(target_os = "macos")]
 pub(crate) fn capture_for_launch(

@@ -41,6 +41,64 @@ enum Quote {
 /// stood at its end, so the clause body keeps the command position the label
 /// used to hold and nothing else moves.
 pub(super) fn without_case_labels(text: &str) -> String {
+    // `for f in $(ls); do case "$f" in *.md) ...` holds a `(` that opens
+    // only a substitution. The labels are found in the text with each such
+    // substitution covered over, then taken out of the text as written, so a
+    // second arm's `*)` no longer reads as a program the shell builds.
+    let Some(covered) = substitutions_covered(text) else {
+        return text.to_owned();
+    };
+    if covered == text {
+        return labels_taken_out(text);
+    }
+    let taken = labels_taken_out(&covered);
+    text.chars()
+        .zip(covered.chars())
+        .zip(taken.chars())
+        .map(|((original, before), after)| if before == after { original } else { after })
+        .collect()
+}
+
+/// The text with every `$(...)` outside single quotes covered by `_`
+/// characters of the same count, so nothing in it reads as a keyword, a
+/// separator or a label. `None` when one does not close on a plain `)`, holds
+/// a nested parenthesis, or is arithmetic: those keep the text as written,
+/// where the `(` still refuses the label read.
+fn substitutions_covered(text: &str) -> Option<String> {
+    let mut characters: Vec<char> = text.chars().collect();
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut index = 0;
+    while index < characters.len() {
+        let character = characters[index];
+        if single {
+            single = character != '\'';
+        } else if escaped {
+            escaped = false;
+        } else if character == '\\' {
+            escaped = true;
+        } else if character == '\'' && !double {
+            single = true;
+        } else if character == '"' {
+            // A substitution inside double quotes still runs and is covered
+            // the same way.
+            double = !double;
+        } else if character == '$' && characters.get(index + 1) == Some(&'(') {
+            if characters.get(index + 2) == Some(&'(') {
+                return None;
+            }
+            let close = super::substitution::closing_parenthesis(&characters, index + 2)?;
+            for slot in &mut characters[index..=close] {
+                *slot = '_';
+            }
+            index = close + 1;
+            continue;
+        }
+        index += 1;
+    }
+    Some(characters.into_iter().collect())
+}
+
+fn labels_taken_out(text: &str) -> String {
     if text.contains('(') || !text.contains(')') {
         return text.to_owned();
     }

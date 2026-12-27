@@ -1,8 +1,28 @@
 use super::*;
-use crate::context_assistance_agents::Input;
+use crate::context_assistance_agents::{Credential, Input};
 use std::time::Instant;
 
 impl Engine {
+    pub(crate) fn agent_tool_names(
+        &self,
+        credential: &Credential,
+    ) -> Result<Vec<&'static str>, RuntimeError> {
+        let (_session, scope_id) = self.agents.authenticate(credential, Instant::now())?;
+        match scope_id {
+            Some(id) => self
+                .scopes
+                .get(&id)
+                .filter(|scope| {
+                    !scope.revoked
+                        && scope.app != "dashboard"
+                        && scope.policy.features.agent_context
+                })
+                .map(|scope| self.session_tools(scope, &_session))
+                .ok_or(RuntimeError::ScopeDenied),
+            None => Ok(vec!["get_context_status"]),
+        }
+    }
+
     pub(crate) fn agent(
         &mut self,
         runtime: &mut VerifiedRuntime,
@@ -16,6 +36,9 @@ impl Engine {
             Input::Begin {} => self.agents.begin(now)?,
             input => {
                 let credential = match &input {
+                    #[cfg(feature = "agent_network_mls")]
+                    Input::ReadClusterThread { credential, .. }
+                    | Input::ReplyClusterThread { credential, .. } => credential,
                     Input::Status { credential, .. }
                     | Input::Compile { credential, .. }
                     | Input::Explain { credential, .. }
@@ -27,6 +50,22 @@ impl Engine {
                     _ => return Err(RuntimeError::RequestInvalid),
                 };
                 let (id, scope_id) = self.agents.authenticate(credential, now)?;
+                #[cfg(feature = "agent_network_mls")]
+                if matches!(
+                    input,
+                    Input::ReadClusterThread { .. } | Input::ReplyClusterThread { .. }
+                ) {
+                    let finished = self.agents.single_turn(&id)
+                        && matches!(input, Input::ReplyClusterThread { .. });
+                    let result = self.take_turn(runtime, &id, input)?;
+                    self.agents.require_live(&id, Instant::now())?;
+                    if finished {
+                        self.revoke_agent(runtime, &id)?;
+                    }
+                    return Ok(
+                        json!({"schema":"guard-cigar-agent-data.v1","data_role":true,"result":result}),
+                    );
+                }
                 let closing = matches!(&input, Input::Close { .. });
                 let result = if closing {
                     self.revoke_agent(runtime, &id)?;
@@ -43,24 +82,19 @@ impl Engine {
                     let shared = scope.graph.is_shared();
                     match input {
                         Input::Status { .. } => {
-                            let mut tools = vec![
-                                "get_context_status",
-                                "get_guard_context",
-                                "explain_guard_context",
-                            ];
-                            if scope.policy.sources.native_policy_facts {
-                                tools.push("explain_guard_action");
-                            }
-                            if shared && scope.graph.access().propose {
-                                tools.extend([
-                                    "propose_guard_context_note",
-                                    "get_guard_context_proposal_status",
-                                    "forget_guard_context_proposal",
-                                ]);
-                            }
-                            json!({"phase":"authorized", "session_id":id, "scope_id":scope_id,
-                            "app":scope.app,"identity_binding":"human_paired_mcp_process", "harness_route_qualification":"not_established",
-                            "tools":tools,"sharing":scope.graph.metadata()})
+                            let status = json!({"phase":"authorized", "session_id":id, "scope_id":scope_id,
+                            "app":self.scopes[&scope_id].app,"identity_binding":"human_paired_mcp_process", "harness_route_qualification":"not_established",
+                            "tools":self.session_tools(&self.scopes[&scope_id],&id),"sharing":self.scopes[&scope_id].graph.metadata()});
+                            #[cfg(feature = "agent_network_mls")]
+                            let status = if let Some(thread_id) = self.turn_due(&id) {
+                                let mut status = status;
+                                status["cluster_turn"] = json!(true);
+                                status["cluster_thread_id"] = json!(thread_id);
+                                status
+                            } else {
+                                status
+                            };
+                            status
                         }
                         Input::Compile { arguments, .. } => {
                             let context = if shared {
@@ -220,13 +254,16 @@ impl Engine {
         runtime: &mut VerifiedRuntime,
         id: &str,
     ) -> Result<(), RuntimeError> {
+        // Invalidate access even when a project cannot release its view.
+        let revoked = self.agents.revoke(id);
+        let mut cleanup = Ok(());
         for scope in self.scopes.values_mut() {
             if !scope.revoked {
-                scope.graph.remove_view(runtime, id)?;
+                cleanup = cleanup.and(scope.graph.remove_view(runtime, id));
             }
             scope.agent_contexts.remove(id);
         }
-        self.agents.revoke(id)
+        cleanup.and(revoked)
     }
     fn shared_agent_context(
         &mut self,
@@ -288,5 +325,30 @@ impl Engine {
             "brief":brief,"explanation":explanation,"scope":metadata(scope_id,scope),"sharing":scope.graph.metadata(),"current":true}});
         self.receipts_current(Some(scope_id))?;
         Ok(value)
+    }
+}
+
+impl Engine {
+    fn session_tools(&self, scope: &Scope, _session: &str) -> Vec<&'static str> {
+        let mut tools = vec![
+            "get_context_status",
+            "get_guard_context",
+            "explain_guard_context",
+        ];
+        if scope.policy.sources.native_policy_facts {
+            tools.push("explain_guard_action");
+        }
+        if scope.graph.is_shared() && scope.graph.access().propose {
+            tools.extend([
+                "propose_guard_context_note",
+                "get_guard_context_proposal_status",
+                "forget_guard_context_proposal",
+            ]);
+        }
+        #[cfg(feature = "agent_network_mls")]
+        if self.thread_for(_session).is_some() {
+            tools.extend(["read_cluster_thread", "reply_cluster_thread"]);
+        }
+        tools
     }
 }

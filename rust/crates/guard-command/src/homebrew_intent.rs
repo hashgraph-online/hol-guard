@@ -103,6 +103,7 @@ fn build_brew_intent(
         execution_context_cwds: Vec::new(),
         execution_context_reason_codes: Vec::new(),
         routine_local_runner: false,
+        launch_keeps_npm_environment: false,
     }
 }
 
@@ -182,7 +183,7 @@ fn brewfile_targets(
         if !candidate.starts_with(&workspace_root) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&candidate) else {
+        let Ok(text) = crate::pretool::regular_file::read_regular_to_string(&candidate) else {
             continue;
         };
         targets.extend(brewfile_line_targets(&text));

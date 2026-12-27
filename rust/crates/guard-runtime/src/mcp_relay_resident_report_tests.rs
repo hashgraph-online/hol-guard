@@ -96,6 +96,45 @@ fn a_superseded_report_does_not_wait_for_its_attempt() {
 }
 
 #[test]
+fn a_decision_waits_for_the_attempt_in_flight_to_land() {
+    let (sender, answer) = mpsc::channel();
+    let mut report = report(never_finishes);
+    report.answer = Some(answer);
+    report.attempts = 1;
+    let landing = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(30));
+        sender.send(true).unwrap();
+    });
+    assert_eq!(report.await_flight(), Progress::Recorded);
+    landing.join().unwrap();
+    assert_eq!(report.attempts, 1, "waiting starts no new attempt");
+}
+
+#[test]
+fn a_decision_waits_a_bounded_time_for_an_attempt_that_never_lands() {
+    let (sender, answer) = mpsc::channel::<bool>();
+    let mut report = report(never_finishes);
+    report.answer = Some(answer);
+    let started = Instant::now();
+    assert_eq!(report.await_flight(), Progress::Pending);
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(
+        report.answer.is_some(),
+        "the attempt stays readable by poll"
+    );
+    drop(sender);
+}
+
+#[test]
+fn a_decision_with_no_attempt_in_flight_does_not_wait() {
+    let mut report = report(never_finishes);
+    let started = Instant::now();
+    assert_eq!(report.await_flight(), Progress::Pending);
+    assert!(started.elapsed() < Duration::from_millis(50));
+    assert_eq!(report.attempts, 0);
+}
+
+#[test]
 fn only_a_recorded_answer_counts() {
     let answer = |value: serde_json::Value| serde_json::to_vec(&value).unwrap();
     assert!(recorded(&answer(

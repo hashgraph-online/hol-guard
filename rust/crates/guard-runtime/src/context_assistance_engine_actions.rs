@@ -79,6 +79,10 @@ impl Engine {
             // action view and retained snapshot per scope bound memory and
             // prevent a generic selection explanation bypassing this fence.
             scope.reserve_context();
+            #[cfg(feature = "agent_network_mls")]
+            {
+                scope.network_review = None;
+            }
             scope.action_context = None;
             scope.contexts.clear();
             scope

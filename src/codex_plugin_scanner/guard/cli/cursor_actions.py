@@ -7,11 +7,13 @@ only name the context and pass the store's home and managed-install rows in.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..harness_context import HarnessContext
 from ..native_harness_client import ask
-from ..store import GuardStore
+
+if TYPE_CHECKING:
+    from ..store import GuardStore
 
 
 def _cursor_ask(op: str, context: HarnessContext, **fields: Any) -> dict[str, Any]:

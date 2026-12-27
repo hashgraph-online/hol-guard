@@ -11,16 +11,8 @@ import pytest
 import codex_plugin_scanner.guard.local_supply_chain as local_supply_chain_module
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.local_supply_chain import package_request_policy_hash
-from codex_plugin_scanner.guard.mcp_tool_calls import (
-    build_tool_call_artifact,
-    build_tool_call_hash,
-    evaluate_tool_call,
-)
 from codex_plugin_scanner.guard.models import GuardAction, GuardArtifact, PolicyDecision
 from codex_plugin_scanner.guard.package_execution_context import build_package_execution_context
-from codex_plugin_scanner.guard.runtime.approval_context import (
-    build_approval_context_token,
-)
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
 from codex_plugin_scanner.guard.runtime.package_intent_common import PackageIntent, build_package_request_artifact
 from codex_plugin_scanner.guard.runtime.package_request_evaluation import (
@@ -28,6 +20,12 @@ from codex_plugin_scanner.guard.runtime.package_request_evaluation import (
     SupplyChainUserCopy,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.approval_context_scenarios import build_approval_context_token
+from tests.legacy_mcp_driver.legacy_tool_calls import (
+    build_tool_call_artifact,
+    build_tool_call_hash,
+    evaluate_tool_call,
+)
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 
@@ -455,7 +453,7 @@ def test_tool_call_hash_cannot_mint_approval_when_native_digest_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     configured: bool,
 ) -> None:
-    from codex_plugin_scanner.guard import native_mcp_tool_call_identity
+    from tests.legacy_mcp_driver import legacy_identity as native_mcp_tool_call_identity
 
     artifact = GuardArtifact(
         artifact_id="codex:runtime:project:filesystem:read_file",

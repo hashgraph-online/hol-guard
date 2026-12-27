@@ -28,7 +28,16 @@ def _fake_runtime(
 ) -> list[tuple[dict[str, object], int]]:
     requests: list[tuple[dict[str, object], int]] = []
 
-    def fake_answer(request: dict[str, object], *, output_limit: int, feature: str) -> dict[str, object] | None:
+    def fake_answer(
+        request: dict[str, object],
+        *,
+        output_limit: int,
+        feature: str,
+        resident_only: bool,
+        deadline_monotonic: float | None,
+    ) -> dict[str, object] | None:
+        assert not resident_only
+        assert deadline_monotonic is None
         # Directories have their own feature, so a runtime without them is unavailable.
         ensure = request["op"] == "ensure"
         assert feature == ("native-windows-private-directory-v1" if ensure else "native-windows-private-state-v1")

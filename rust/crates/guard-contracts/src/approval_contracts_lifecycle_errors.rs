@@ -2,6 +2,7 @@
 /// boundary. Keep this list exact: arbitrary strings can contain paths,
 /// platform diagnostics, or other runtime data and must be redacted.
 pub const NATIVE_RESIDENT_LIFECYCLE_ERROR_CODES: &[&str] = &[
+    "native_agent_network_disabled",
     "native_client_auth_nonce_failed",
     "native_client_auth_rejected",
     "native_client_auth_timeout_failed",

@@ -65,6 +65,33 @@ fn count(entry: &mut Entry, day: Option<String>, counts: Counts) {
     }
 }
 
+/// Counts one request, and at most how much of its input the chat had already
+/// gone on with after its latest summary: the size of the first request after
+/// that summary, or the whole request when it is smaller.
+fn count_request(entry: &mut Entry, day: Option<String>, mut counts: Counts) {
+    let sent =
+        counts.uncached_input_tokens + counts.cached_input_tokens + counts.cache_write_tokens;
+    if let Some(size) = entry.restart.filter(|_| sent > 0) {
+        let size = if size == 0 { sent } else { size };
+        entry.restart = Some(size);
+        counts.after_summary_tokens = size.min(sent);
+        counts.after_summary_requests = 1;
+    }
+    count(entry, day, counts);
+}
+
+/// Counts one summary. A helper agent's says nothing about the main chat.
+fn count_summary(entry: &mut Entry, day: Option<String>, helper: bool) {
+    if !helper {
+        entry.restart = Some(0);
+    }
+    let counts = Counts {
+        compactions: 1,
+        ..Counts::default()
+    };
+    count(entry, day, counts);
+}
+
 fn object(value: Option<&Value>) -> Option<&Map<String, Value>> {
     value.and_then(Value::as_object)
 }
@@ -106,18 +133,11 @@ pub(super) fn codex_line(entry: &mut Entry, record: &Map<String, Value>) {
                 cache_write_tokens: written,
                 output_tokens: read("output_tokens"),
                 requests: 1,
-                compactions: 0,
-            };
-            count(entry, day, counts);
-        }
-        Some("compacted") => count(
-            entry,
-            day,
-            Counts {
-                compactions: 1,
                 ..Counts::default()
-            },
-        ),
+            };
+            count_request(entry, day, counts);
+        }
+        Some("compacted") => count_summary(entry, day, false),
         Some("turn_context") => {
             let (model, cwd) = (field("model").cloned(), field("cwd").cloned());
             describe(entry, model.as_ref(), cwd.as_ref());
@@ -166,17 +186,12 @@ impl Seen {
 pub(super) fn claude_line(entry: &mut Entry, seen: &mut Seen, record: &Map<String, Value>) {
     let day = local_day(record.get("timestamp"));
     let kind = record.get("type").and_then(Value::as_str);
+    // A helper agent logged in the same file has a chat of its own.
+    let helper = record.get("isSidechain") == Some(&Value::Bool(true));
     if kind == Some("system")
         && record.get("subtype").and_then(Value::as_str) == Some("compact_boundary")
     {
-        count(
-            entry,
-            day,
-            Counts {
-                compactions: 1,
-                ..Counts::default()
-            },
-        );
+        count_summary(entry, day, helper);
         return;
     }
     let Some(message) = object(record.get("message")) else {
@@ -206,7 +221,11 @@ pub(super) fn claude_line(entry: &mut Entry, seen: &mut Seen, record: &Map<Strin
         cache_write_tokens: read("cache_creation_input_tokens"),
         output_tokens: read("output_tokens"),
         requests: 1,
-        compactions: 0,
+        ..Counts::default()
     };
-    count(entry, day, counts);
+    if helper {
+        count(entry, day, counts);
+    } else {
+        count_request(entry, day, counts);
+    }
 }

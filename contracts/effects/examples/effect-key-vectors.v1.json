@@ -1,0 +1,77 @@
+{
+  "schema": "guard.effect-key-vectors.v1",
+  "description": "Canonical effect key and effect digest vectors. Targets, credentials and payloads are SHA-256 of synthetic text.",
+  "vectors": [
+    {
+      "name": "routine push",
+      "class": "git.push.routine",
+      "target": "6e0a3f972fa7a9a9660b097340d05076943e34dfbd4fce0f5d197768a59e98b9",
+      "credential": "bad4f6ebf2335d0df1d84b8a10d975a264511888591c64353f55d1acc652336e",
+      "conditions": [
+        "fast-forward",
+        "pinned-remote"
+      ],
+      "key": "58525d196f5ec10cf431bf027818cdac5f2a5231886092b6959d63a8aa0505ff",
+      "payload": "80a8ca056d2c78dfa80eafa3c6513086ac670832a860663d48deb161ed63a6fd",
+      "digest": "09c66ee0864491bcf42c38e87dd83dd88b52ff042f2055a3fc012882556ef428"
+    },
+    {
+      "name": "routine push, conditions reordered and repeated",
+      "class": "git.push.routine",
+      "target": "6e0a3f972fa7a9a9660b097340d05076943e34dfbd4fce0f5d197768a59e98b9",
+      "credential": "bad4f6ebf2335d0df1d84b8a10d975a264511888591c64353f55d1acc652336e",
+      "conditions": [
+        "pinned-remote",
+        "fast-forward",
+        "pinned-remote"
+      ],
+      "key": "58525d196f5ec10cf431bf027818cdac5f2a5231886092b6959d63a8aa0505ff",
+      "payload": "80a8ca056d2c78dfa80eafa3c6513086ac670832a860663d48deb161ed63a6fd",
+      "digest": "09c66ee0864491bcf42c38e87dd83dd88b52ff042f2055a3fc012882556ef428"
+    },
+    {
+      "name": "force push to the same target",
+      "class": "git.push.force",
+      "target": "6e0a3f972fa7a9a9660b097340d05076943e34dfbd4fce0f5d197768a59e98b9",
+      "credential": "bad4f6ebf2335d0df1d84b8a10d975a264511888591c64353f55d1acc652336e",
+      "conditions": [
+        "pinned-remote"
+      ],
+      "key": "2d648a824a541840f2a3de312166a50491b3046778fe0c6a3f43d8f78ccbbc1a",
+      "payload": "80a8ca056d2c78dfa80eafa3c6513086ac670832a860663d48deb161ed63a6fd",
+      "digest": "cd204c93ba7dd81cf85311f2b167a0a74776160c3d2b60eee210996ad82b69f1"
+    },
+    {
+      "name": "same key, another payload",
+      "class": "git.push.force",
+      "target": "6e0a3f972fa7a9a9660b097340d05076943e34dfbd4fce0f5d197768a59e98b9",
+      "credential": "bad4f6ebf2335d0df1d84b8a10d975a264511888591c64353f55d1acc652336e",
+      "conditions": [
+        "pinned-remote"
+      ],
+      "key": "2d648a824a541840f2a3de312166a50491b3046778fe0c6a3f43d8f78ccbbc1a",
+      "payload": "a8c82393e02a3d0d36dbc995fa485095b882838c528cd4407a12b3af99df47a4",
+      "digest": "6c05e0b177217820c3819e9f5ce5f8a2cedffe5ff64a5d233a7b233f460d0c09"
+    },
+    {
+      "name": "local remote, no credential",
+      "class": "git.push.tag",
+      "target": "6e0a3f972fa7a9a9660b097340d05076943e34dfbd4fce0f5d197768a59e98b9",
+      "credential": null,
+      "conditions": [],
+      "key": "9769f6c58b44a6f766dc2739070b717c15d0cb401947ff01502cf9cb49c1feec",
+      "payload": "80a8ca056d2c78dfa80eafa3c6513086ac670832a860663d48deb161ed63a6fd",
+      "digest": "e97c506126e753c8b447edf5aa3b89c4e63d5cc40d168e2c4f1e72e8d3fae757"
+    },
+    {
+      "name": "cloud delete",
+      "class": "cloud.delete.held",
+      "target": "8969ded66b684d9440d9f7d6dedc80d0c2ed38ae8a51c5612e20d3cf6f56dd5b",
+      "credential": "62ec8f349e4f71e1c261121588d05fab8fa74cb6ab41c4ba0041f0ad1109b18d",
+      "conditions": [],
+      "key": "5fbf1f6c84aacc2abe596484ad634c73e380d75708012679c3cef13a5655df41",
+      "payload": "80a8ca056d2c78dfa80eafa3c6513086ac670832a860663d48deb161ed63a6fd",
+      "digest": "2940a52f84bc5f7ff5e1e50e5ee25000e53d2b8560a6db64df514053bea62e9f"
+    }
+  ]
+}

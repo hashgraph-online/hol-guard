@@ -21,6 +21,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 SEED_MODULES: tuple[str, ...] = (
     "home",
     "inbox",
+    "browser",
     "evidence",
     "extensions",
     "custom_cli_options",

@@ -12,8 +12,6 @@ from codex_plugin_scanner.guard.aibom_detection import (
     NativeAibomError,
     discover_codex_skill_artifacts,
     discover_shared_workspace_aibom_artifacts,
-    extend_codex_runtime_inventory,
-    extend_detection_with_workspace_aibom,
 )
 from codex_plugin_scanner.guard.consumer.service import artifact_hash, diff_artifact
 from codex_plugin_scanner.guard.harness_context import HarnessContext
@@ -368,43 +366,6 @@ def test_marketplace_escape_path_does_not_read_outside_workspace(tmp_path: Path)
     assert "content_hash" not in evil_plugins[0].metadata
 
 
-def test_extend_detection_replaces_legacy_rules_collision_with_workspace_claude_md(tmp_path: Path) -> None:
-    workspace = tmp_path / "repo"
-    workspace.mkdir()
-    root_claude_md = workspace / "CLAUDE.md"
-    root_claude_md.write_text("# root instructions\n", encoding="utf-8")
-    legacy_rule = workspace / ".claude" / "rules" / "claude-md.md"
-    legacy_rule.parent.mkdir(parents=True)
-    legacy_rule.write_text("# legacy rule id\n", encoding="utf-8")
-
-    base = HarnessDetection(
-        harness="claude-code",
-        installed=True,
-        command_available=True,
-        config_paths=(str(legacy_rule),),
-        artifacts=(
-            GuardArtifact(
-                artifact_id="claude-code:project:instruction:claude-md",
-                name="claude-md",
-                harness="claude-code",
-                artifact_type="instruction",
-                source_scope="project",
-                config_path=str(legacy_rule),
-                metadata={"instructionRole": "cursor_rules"},
-            ),
-        ),
-    )
-    extended = extend_detection_with_workspace_aibom(
-        base,
-        home_dir=tmp_path,
-        workspace_dir=workspace,
-    )
-    artifacts = {artifact.artifact_id: artifact for artifact in extended.artifacts}
-
-    assert artifacts["claude-code:project:instruction:claude-md"].config_path == str(root_claude_md)
-    assert artifacts["claude-code:project:instruction:claude-md"].metadata.get("instructionRole") == "claude_md"
-
-
 def test_extend_detection_does_not_replace_colliding_mcp_server_with_claude_md(
     tmp_path: Path,
     native_context_digest: Path,
@@ -452,27 +413,6 @@ def test_extend_detection_prefers_workspace_root_claude_md_on_legacy_id_collisio
     assert artifacts["claude-code:project:instruction:rules-claude-md"].config_path == str(colliding_rule)
 
 
-def test_extend_detection_does_not_mark_harness_installed_from_workspace_files(tmp_path: Path) -> None:
-    workspace = tmp_path / "repo"
-    workspace.mkdir()
-    (workspace / "AGENTS.md").write_text("policy\n", encoding="utf-8")
-
-    extended = extend_detection_with_workspace_aibom(
-        HarnessDetection(
-            harness="codex",
-            installed=False,
-            command_available=False,
-            config_paths=(),
-            artifacts=(),
-        ),
-        home_dir=tmp_path,
-        workspace_dir=workspace,
-    )
-
-    assert extended.installed is False
-    assert any(artifact.artifact_type == "instruction" for artifact in extended.artifacts)
-
-
 def test_cursor_detect_extends_workspace_aibom(tmp_path: Path) -> None:
     workspace = tmp_path / "repo"
     workspace.mkdir()
@@ -480,13 +420,7 @@ def test_cursor_detect_extends_workspace_aibom(tmp_path: Path) -> None:
     context = HarnessContext(home_dir=tmp_path, workspace_dir=workspace, guard_home=tmp_path / ".hol-guard")
 
     detection = harness_ops.detect("cursor", context)
-    extended = extend_detection_with_workspace_aibom(
-        detection,
-        home_dir=context.home_dir,
-        workspace_dir=context.workspace_dir,
-    )
-
-    assert any(artifact.artifact_type == "instruction" for artifact in extended.artifacts)
+    assert any(artifact.artifact_type == "instruction" for artifact in detection.artifacts)
 
 
 def test_workspace_skills_excluded_for_hermes(tmp_path: Path) -> None:
@@ -581,21 +515,6 @@ def _recording_native(
     return calls
 
 
-def _detection(
-    *artifacts: GuardArtifact,
-    config_paths: tuple[str, ...] = (),
-    harness: str = "claude-code",
-) -> HarnessDetection:
-    return HarnessDetection(
-        harness=harness,
-        installed=True,
-        command_available=True,
-        config_paths=config_paths,
-        artifacts=artifacts,
-        warnings=(),
-    )
-
-
 def test_discovery_fails_closed_when_native_is_unavailable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _unavailable_native(monkeypatch)
     (tmp_path / "AGENTS.md").write_text("instructions\n", encoding="utf-8")
@@ -604,83 +523,6 @@ def test_discovery_fails_closed_when_native_is_unavailable(tmp_path: Path, monke
         discover_shared_workspace_aibom_artifacts("codex", home_dir=tmp_path, workspace_dir=tmp_path)
     with pytest.raises(NativeAibomError):
         discover_codex_skill_artifacts("codex", home_dir=tmp_path, workspace_dir=tmp_path)
-    with pytest.raises(NativeAibomError):
-        extend_detection_with_workspace_aibom(_detection(), home_dir=tmp_path, workspace_dir=tmp_path)
-    with pytest.raises(NativeAibomError):
-        extend_codex_runtime_inventory(_detection(harness="codex"), home_dir=tmp_path, workspace_dir=tmp_path)
-
-
-def test_merge_applies_native_plan_to_callers_artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def wire(artifact_id: str, config_path: str) -> dict[str, object]:
-        return {
-            "artifact_id": artifact_id,
-            "name": artifact_id,
-            "harness": "claude-code",
-            "artifact_type": "instruction",
-            "source_scope": "project",
-            "config_path": config_path,
-            "command": None,
-            "args": [],
-            "url": None,
-            "transport": None,
-            "publisher": None,
-            "metadata": {"instructionRole": "claude_md"},
-        }
-
-    kept = GuardArtifact(
-        artifact_id="kept",
-        name="kept",
-        harness="claude-code",
-        artifact_type="mcp_server",
-        source_scope="project",
-        config_path="/kept",
-        runtime_private_metadata={"signed_url": "private"},
-    )
-    replaced = GuardArtifact(
-        artifact_id="rules-old",
-        name="old",
-        harness="claude-code",
-        artifact_type="instruction",
-        source_scope="project",
-        config_path="/old",
-    )
-    calls = _recording_native(
-        monkeypatch,
-        {
-            "extra_count": 2,
-            "replacements": [{"index": 1, "artifact": wire("rules-old", "/new/CLAUDE.md")}],
-            "appended": [wire("added", "/new/AGENTS.md")],
-            "found_paths": ["/new/CLAUDE.md", "/new/AGENTS.md"],
-        },
-    )
-
-    merged = extend_detection_with_workspace_aibom(
-        _detection(kept, replaced, config_paths=("/kept", "/new/AGENTS.md")),
-        home_dir=tmp_path,
-        workspace_dir=tmp_path,
-    )
-
-    assert [artifact.artifact_id for artifact in merged.artifacts] == ["kept", "rules-old", "added"]
-    assert merged.artifacts[0] is kept
-    assert merged.artifacts[0].runtime_private_metadata == {"signed_url": "private"}
-    assert merged.artifacts[1].config_path == "/new/CLAUDE.md"
-    assert merged.config_paths == ("/kept", "/new/AGENTS.md", "/new/CLAUDE.md")
-    kind, request = calls[0]
-    assert kind == "aibom_workspace_plan"
-    assert request["workspace_dir"] == str(tmp_path)
-    assert request["existing"] == [
-        {"artifact_id": "kept", "artifact_type": "mcp_server", "harness": "claude-code", "config_path": "/kept"},
-        {"artifact_id": "rules-old", "artifact_type": "instruction", "harness": "claude-code", "config_path": "/old"},
-    ]
-
-
-def test_merge_returns_detection_unchanged_when_native_finds_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _recording_native(monkeypatch, {"extra_count": 0, "replacements": [], "appended": [], "found_paths": []})
-    detection = _detection()
-
-    assert extend_detection_with_workspace_aibom(detection, home_dir=tmp_path, workspace_dir=tmp_path) is detection
 
 
 @pytest.mark.parametrize(
@@ -699,17 +541,6 @@ def test_malformed_native_answers_are_refused(
 
     with pytest.raises(NativeAibomError, match="native_runner_authority_result_invalid"):
         discover_shared_workspace_aibom_artifacts("codex", home_dir=tmp_path, workspace_dir=tmp_path)
-
-
-def test_malformed_merge_plans_are_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    for plan in (
-        {"extra_count": 1, "replacements": [{"index": 5, "artifact": {}}], "appended": [], "found_paths": []},
-        {"extra_count": 1, "replacements": [], "appended": [], "found_paths": [3]},
-        {"extra_count": "1", "replacements": [], "appended": [], "found_paths": []},
-    ):
-        _recording_native(monkeypatch, plan)
-        with pytest.raises(NativeAibomError):
-            extend_detection_with_workspace_aibom(_detection(), home_dir=tmp_path, workspace_dir=tmp_path)
 
 
 def test_native_walk_serves_every_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

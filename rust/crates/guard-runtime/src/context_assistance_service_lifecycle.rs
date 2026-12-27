@@ -51,6 +51,9 @@ pub(super) fn configure(
         state.settings = settings;
         state.error = None;
         state.last_check = None;
+        // A crash streak belongs to the worker these settings replace.
+        state.crashes = 0;
+        state.crashed_at = None;
         // New settings start fresh: the next request may wake the worker
         // they describe without waiting out an earlier wake's retry window.
         state.woke = None;
@@ -96,7 +99,7 @@ pub(super) fn start_watcher(
                 if !runtime.status().active {
                     // The actor owns heartbeats/SDK calls. Only atomic liveness is
                     // read while holding the settings state.
-                    state.error = Some(wake::closed(&state).into());
+                    wake::record_closed(&mut state);
                     (revoke_runtime(&mut state), None)
                 } else if idle_elapsed(&state) {
                     (None, Some(Arc::clone(runtime)))
@@ -135,7 +138,7 @@ pub(super) fn start_watcher(
                         state.last_used = Instant::now();
                         None
                     } else if holds == Some(false) && idle_elapsed(&state) {
-                        state.error = Some("runtime_idle".into());
+                        wake::record_idle(&mut state);
                         revoke_runtime(&mut state)
                     } else {
                         None
@@ -171,6 +174,8 @@ impl Service {
             state.settings.effective.enabled = false;
             state.error = None;
             state.last_check = None;
+            state.crashes = 0;
+            state.crashed_at = None;
             revoke_runtime(&mut state)
         };
         await_cleanup(old);

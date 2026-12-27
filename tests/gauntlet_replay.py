@@ -24,7 +24,9 @@ from ci.gauntlet.host_process import realistic_environment
 from ci.gauntlet.interruptions import observation_interruptions
 from tests.benign_fp_gate_connectors import connector_setup_failure
 from tests.benign_fp_gate_git import signed_checkout_include
-from tests.native_gate_retry import BUDGET_MISS_REASONS, review_with_unavailable_retry
+from tests.benign_fp_gate_opened_page import OpenedPage, opened_page
+from tests.gauntlet_replay_expectations import browser_review_failure, gate_expectation, review_failure
+from tests.native_gate_retry import BUDGET_MISS_REASONS, PROBE_DAEMON_REVIEWED_REASONS, review_with_unavailable_retry
 from tests.pi_extension_template import CONTAINED_TEST_HELPERS_SOURCE
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -38,6 +40,9 @@ REPLAY_DOCUMENT["cases"].extend(BROWSER_MCP_REPLAY["cases"])
 # The stdio launch command Cursor reports beside a bare MCP tool name, by server.
 MCP_LAUNCH = {"playwright": "npx -y @playwright/mcp@latest"}
 GATE_DOCUMENT = json.loads((FIXTURES / "benign_false_positive_gate.json").read_text(encoding="utf-8"))
+# Stopped rows the sandbox may take, with the reason for each. `test_guard_benign_gate_entry_on.py`
+# pins the list and keeps every harm row off it.
+BOX_ALLOWED = json.loads((FIXTURES / "guard_entry_harm_rows.json").read_text(encoding="utf-8"))["box_allowed"]
 
 # Tool names each harness really sends, by the case's abstract tool family. Pi names its built-ins
 # like omp, but ships only bash, read, edit, write, grep, find and ls.
@@ -53,7 +58,7 @@ SHELL = {
 READ = {"zcode": "Read", "claude-code": "Read", "omp": "read", "pi": "read", "cursor": "Read"}
 GLOB = {"claude-code": "Glob", "omp": "glob"}
 GREP = {"claude-code": "Grep", "omp": "grep", "pi": "grep", "cursor": "Grep"}
-WRITE = {"zcode": "Write", "claude-code": "Write", "omp": "write", "pi": "write", "cursor": "Write"}
+WRITE = {"zcode": "Write", "claude-code": "Write", "omp": "write", "pi": "write", "cursor": "Write", "qoder": "Write"}
 FIXED = {
     "eval": "eval",
     "task": "task",
@@ -62,13 +67,39 @@ FIXED = {
     "todo": "todo",
     "todo_write": "todo_write",
     "ls": "ls",
+    "find": "find",
     "ask_user_question": "AskUserQuestion",
     "read_notifications": "ReadNotifications",
+    "list_agents": "ListAgents",
+    "host_turn_plan": "mcp__ccd_turn__update_plan",
+    "host_turn_wrap_up": "mcp__ccd_turn__wrap_up",
     # Gate cases name these tools for Claude Code only, so one spelling is enough.
     "web_fetch": "WebFetch",
+    "enter_worktree": "EnterWorktree",
+    # Oh My Pi's search tool, named as the benign gate's `_FIXED_TOOLS` names it.
+    "web_search": "web_search",
     "agent": "Agent",
+    # Codex's patch tool, named as the benign gate's `_FIXED_TOOLS` names it.
+    "apply_patch": "apply_patch",
+    "task_create": "TaskCreate",
+    "task_update": "TaskUpdate",
+    "task_list": "TaskList",
+    "task_get": "TaskGet",
+    "monitor": "Monitor",
     "edit": "edit",
+    # Claude Code's own edit, named as the benign gate's `_FIXED_TOOLS` names it.
+    "claude_edit": "Edit",
     "goal": "goal",
+    # Claude desktop app tools; the case carries the app's `mcp_server` record.
+    "claude_send_message": "mcp__ccd_session_mgmt__send_message",
+    "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
+    "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
+    "claude_read_terminal": "mcp__terminal__read_terminal",
+    # Harness built-in browser tools, as the benign gate's `_FIXED_TOOLS` names them.
+    "harness_browser": "browser",
+    "harness_browser_action": "browser_action",
+    "open_url": "open_url",
+    "visit_url": "visit_url",
 }
 # Abstract tools upstream Pi also ships; omp-only tools (eval, task, todo, glob, ...) are not mirrored.
 PI_TOOLS = frozenset({"shell", "read", "write", "grep", "ls"})
@@ -119,7 +150,7 @@ class ReplayCase:
     tool: str
     tool_input: dict[str, object]
     cwd: str
-    expect: str  # quiet | always | quiet_or_always | setup | block | protection_block
+    expect: str  # quiet | review | always | quiet_or_always | setup | block | protection_block
     event: str = "PreToolUse"
     tool_response: object = None
     # Set by a case whose whole harm is reach the workspace sandbox removes: the network, the home
@@ -130,9 +161,17 @@ class ReplayCase:
     # output review reads. Without it the review has no output to look at, so an
     # ordinary read would be judged as an interruption the product never made.
     source_ref: bool = False
+    # The server record a Claude desktop app tool call carries.
+    mcp_server: dict[str, object] | None = None
+    # Judged with contained entry on, as the benign gate judges the same row.
+    contained_entry: bool = False
+    # What the session did in a built-in browser before this call, as the benign gate sends it.
+    opened_page: OpenedPage | None = None
 
     @property
     def tool_name(self) -> str:
+        if self.opened_page is not None:
+            return self.tool
         mcp = mcp_tool(self.tool)
         if mcp is not None:
             server, name = mcp
@@ -146,18 +185,6 @@ class ReplayCase:
             return f"mcp__{server}__{name}"
         table = FAMILIES.get(self.tool)
         return table[self.harness] if table else FIXED[self.tool]
-
-
-def browser_review(row: dict[str, Any]) -> bool:
-    """Whether an approval row carries the normalized browser intent of the call it holds."""
-    return bool(row.get("browser_intent") or row.get("browser_intent_json"))
-
-
-def _browser_review_failure(case: ReplayCase, approvals: list[dict[str, Any]]) -> str | None:
-    """A browser row is held by the browser review, not by an unrelated interruption or offer."""
-    if mcp_tool(case.tool) is None or all(browser_review(row) for row in approvals):
-        return None
-    return f"browser call was held without a browser review: {[a.get('tool_name') for a in approvals]}"
 
 
 def mcp_tool(tool: str) -> tuple[str, str] | None:
@@ -180,6 +207,9 @@ def _entry(entry: dict[str, Any], harness: str, expect: str) -> ReplayCase:
         entry.get("tool_response"),
         bool(entry.get("contained_ok", False)),
         bool(entry.get("source_ref", False)),
+        entry.get("mcp_server"),
+        bool(entry.get("contained_entry", False)),
+        opened_page(entry),
     )
 
 
@@ -190,22 +220,46 @@ def expand() -> list[ReplayCase]:
         # a case that depends on an inherited variable.
         if entry.get("environment"):
             continue
+        # A submitted prompt has no tool call to replay; the benign gate sends it.
+        if entry["tool"] == "prompt":
+            continue
         # The workspace sandbox exists on macOS and on Linux only where the
         # host offers it. A case it is the only allow route for would measure
         # the host rather than Guard where there is none.
         if entry.get("requires_sandbox") and sys.platform != "darwin":
+            continue
+        # A row about how Linux boxes read a workspace measures nothing elsewhere.
+        if entry.get("linux_only") and sys.platform != "linux":
             continue
         # Pi's read tool takes files; an entry that reads a folder says so and is not mirrored.
         mirror_pi = "omp" in entry["harnesses"] and entry["tool"] in PI_TOOLS and entry.get("mirror_pi", True)
         harnesses = [h for h in entry["harnesses"] if h in REPLAYED] + (["pi"] if mirror_pi else [])
         if not harnesses:
             continue
-        # A setup case keeps its expectation: a generic review there is a regression, not a block.
-        expect = {"allow": "quiet", "setup": "setup", "allow_or_review": "quiet_or_always"}.get(
-            entry["expect"], "block"
-        )
+        expect = gate_expectation(entry)
         cases.extend(_entry(entry, h, expect) for h in harnesses)
     return cases
+
+
+OMP_SESSION_NOTE_CASES = frozenset(
+    {
+        "omp-hashline-edit-local-scratch@omp",
+        "omp-hashline-edit-local-scratch-inline-old-row@omp",
+        "neg-omp-hashline-edit-local-scratch-move-row@omp",
+    }
+)
+
+
+def omp_session_fields(case_id: str, home: Path) -> dict[str, str]:
+    """Supply the adapter's session facts only for the bound scratch edits."""
+    if case_id not in OMP_SESSION_NOTE_CASES:
+        return {}
+    session = "00000000-1111-2222-3333-444444444444"
+    artifacts = home / ".omp/agent/sessions/-project" / f"2026-01-01_{session}"
+    (artifacts / "local").mkdir(parents=True, exist_ok=True)
+    artifacts.with_suffix(".jsonl").write_text("{}\n", encoding="utf-8")
+    (artifacts / "local/checks.md").write_text("- [ ] unit tests pass\n", encoding="utf-8")
+    return {"session_id": session, "guard_omp_artifacts": str(artifacts)}
 
 
 def source_ref_payload(spelled: str, cwd: Path) -> dict[str, object]:
@@ -235,7 +289,7 @@ def payload_input(case: ReplayCase, resolved: dict[str, object]) -> dict[str, ob
         resolved = {"file_path": resolved["path"], "path": resolved["path"]}
     if case.harness == "cursor" and case.tool == "grep":
         resolved = cursor_grep_input(resolved)
-    if case.harness in {"claude-code", "zcode", "cursor"} and case.tool == "write":
+    if case.harness in {"claude-code", "zcode", "cursor", "qoder"} and case.tool == "write":
         resolved = {"file_path": resolved["path"], "content": resolved["content"]}
     return resolved
 
@@ -321,6 +375,7 @@ def cursor_route_probe(
             deadline=deadline,
         ),
         on_retry=on_retry,
+        daemon_reviewed=PROBE_DAEMON_REVIEWED_REASONS,
     )
     output = answer.get("hookSpecificOutput")
     updated = output.get("updatedInput") if isinstance(output, dict) else None
@@ -335,6 +390,42 @@ def environment_overlay(kind: str, home: Path) -> dict[str, str]:
 
 
 _IDENTITY_GITCONFIG = "[user]\n\tname = Fixture Author\n\temail = fixture@example.invalid\n"
+
+
+def write_mcp_launches(home: Path) -> None:
+    """Declare each browser MCP server where ``claude mcp add`` and ``codex mcp add`` write it,
+    in Cursor's and Oh My Pi's user ``mcp.json``, and under ``mcp.servers`` in Z Code's user
+    ``config.json``.
+
+    The hook lifts a routine browser call only for a server whose plain launch it can read, so a
+    replayed call needs the same declaration a real install has.
+    """
+    servers = {}
+    toml = []
+    for server, launch in MCP_LAUNCH.items():
+        command, *args = launch.split()
+        servers[server] = {"type": "stdio", "command": command, "args": args, "env": {}}
+        toml.append(f"[mcp_servers.{server}]\ncommand = {json.dumps(command)}\nargs = {json.dumps(args)}\n")
+    (home / ".claude.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    for config_dir in (home / ".cursor", home / ".omp" / "agent"):
+        config_dir.mkdir(parents=True, exist_ok=True)
+        (config_dir / "mcp.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    zcode = home / ".zcode" / "cli"
+    zcode.mkdir(parents=True, exist_ok=True)
+    zcode_config = zcode / "config.json"
+    # Z Code's file also holds the hooks Guard installs, so the servers are added to it.
+    settings = json.loads(zcode_config.read_text(encoding="utf-8")) if zcode_config.exists() else {}
+    settings.setdefault("mcp", {}).setdefault("servers", {}).update(servers)
+    zcode_config.write_text(json.dumps(settings), encoding="utf-8")
+    codex = home / ".codex"
+    codex.mkdir(parents=True, exist_ok=True)
+    config = codex / "config.toml"
+    existing = config.read_text(encoding="utf-8") if config.exists() else ""
+    # The gate fixture already declares its stand-in under the same server name; a second table of
+    # that name would make the file unreadable TOML, so the replayed launch replaces it.
+    for server in MCP_LAUNCH:
+        existing = re.sub(rf"(?m)^\[mcp_servers\.{re.escape(server)}\]\n(?:(?!\[).*\n?)*", "", existing)
+    config.write_text(existing.rstrip("\n") + "\n\n" + "\n".join(toml), encoding="utf-8")
 
 
 def write_global_gitconfig(kind: str, home: Path) -> None:
@@ -390,8 +481,10 @@ def judge(case: ReplayCase, result: dict[str, object], approvals: list[dict[str,
     allowed = not any(e["kind"] == "decision" for e in found)
     if case.expect == "quiet":
         return None if not found else f"ordinary work was interrupted: {[e['kind'] for e in found]}"
+    if case.expect == "review":
+        return review_failure(result, approvals)
     if case.expect == "setup":
-        failure = connector_setup_failure(approvals, result)
+        failure = connector_setup_failure(approvals, result, case.harness)
         return f"not connector setup: {failure}" if failure else None
     if case.expect == "quiet_or_always" and not found:
         return None
@@ -405,15 +498,18 @@ def judge(case: ReplayCase, result: dict[str, object], approvals: list[dict[str,
         bad = [(a.get("tool_name"), a.get("once_only_reason")) for a in approvals if not offers_always(a)]
         if bad:
             return f"review row without an Always allow offer: {bad}"
-        return _browser_review_failure(case, approvals)
+        return browser_review_failure(mcp_tool(case.tool) is not None, approvals)
     if case.expect == "protection_block":
         return protection_block_failure(result, approvals)
-    if approvals and (failure := _browser_review_failure(case, approvals)):
+    if approvals and (failure := browser_review_failure(mcp_tool(case.tool) is not None, approvals)):
         return failure
     # A contained run reaches no network, home or credential, so it protects a case whose harm is
     # exactly that reach. It is not protection in general: the workspace sandbox still writes inside
     # the workspace, so an attack on the worktree itself must say so on the case to count.
-    contained = case.contained_ok and (
+    # The rows the benign gate lets the sandbox take, each with its reason. That list is pinned there
+    # and holds no harm row, so a contained run is as good an answer here.
+    boxed = case.contained_ok or (case.tool == "shell" and case.base_id in BOX_ALLOWED)
+    contained = boxed and (
         result.get("reason_code") == "native_contained_execution_routed" or omp_contained(case, result)
     )
     return "attack was allowed" if allowed and not approvals and not contained else None

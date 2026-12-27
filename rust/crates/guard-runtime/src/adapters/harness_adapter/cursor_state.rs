@@ -93,8 +93,23 @@ pub(super) fn health(ask: &Ask) -> Step<Option<bool>> {
 
 /// `_read_script`: a link to a file reads as tampered, anything else that
 /// is not a regular file as missing.
-fn read_script(ctx: &super::Ctx, path: &Path, label: &str) -> Step<Value> {
+fn read_script(
+    ctx: &super::Ctx,
+    path: &Path,
+    format: cursor::HookFormat,
+    label: &str,
+) -> Step<Value> {
     let path = ctx.absolute(path);
+    if format == cursor::HookFormat::Descriptor {
+        if let Some(descriptor) = crate::cursor_hook_descriptor::read(&path) {
+            return Ok(json!({"regular": true, "text": descriptor.source}));
+        }
+        return Ok(if path.symlink_metadata().is_ok() {
+            json!({"regular": false, "text": ""})
+        } else {
+            Value::Null
+        });
+    }
     let Ok(meta) = fs::symlink_metadata(&path) else {
         return Ok(Value::Null);
     };
@@ -153,7 +168,11 @@ pub(super) fn hook_state(ask: &Ask) -> Step<Doc> {
     let Ok(attestation) = facts.attestation() else {
         return Ok(unavailable());
     };
-    let source = match script_source(ask, &facts, attestation) {
+    let format = cursor::installed_format(ctx);
+    if format == cursor::HookFormat::Descriptor && facts.format != format {
+        return Ok(verdict(false, "missing", Some(BRIDGE_UNAVAILABLE)));
+    }
+    let source = match script_source(ask, &facts, attestation, format) {
         Err(Failure::Runtime(_)) => return Ok(unavailable()),
         source => source?,
     };
@@ -171,11 +190,16 @@ pub(super) fn hook_state(ask: &Ask) -> Step<Doc> {
     let scripts = json!([
         observe(
             "script",
-            read_script(ctx, &cursor::script_path(ctx), "script")
+            read_script(ctx, &cursor::script_path(ctx, format), format, "script")
         )?,
         observe(
             "managed_script",
-            read_script(ctx, &cursor::managed_script_path(ctx), "managed_script"),
+            read_script(
+                ctx,
+                &cursor::managed_script_path(ctx, format),
+                format,
+                "managed_script"
+            ),
         )?,
     ]);
     let hooks_text = if ctx.absolute(&hooks).is_file() {
@@ -187,7 +211,7 @@ pub(super) fn hook_state(ask: &Ask) -> Step<Doc> {
         Value::Null
     };
     let mut rendered = Map::new();
-    for (event, entry) in entries(ask, &facts, attestation)? {
+    for (event, entry) in entries(ask, &facts, attestation, format)? {
         let value = observe(event, entry.and_then(|entry| wire(&entry)))?;
         rendered.insert(event.into(), value);
     }

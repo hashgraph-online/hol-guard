@@ -15,7 +15,7 @@ pub fn risk_classes_for_command_action(action_class: &str) -> &'static [&'static
 }
 
 /// `COMMAND_ACTION_RISK_CLASSES` — the merged table. Ordered; linear scan is
-/// fine (80 entries, called once per composition).
+/// fine (89 entries, called once per composition).
 pub static COMMAND_ACTION_RISK_CLASSES: &[(&str, &[&str])] = &[
     ("local secret read shell command", &["local_secret_read"]),
     ("local script execution shell command", &["execution"]),
@@ -138,6 +138,40 @@ pub static COMMAND_ACTION_RISK_CLASSES: &[(&str, &[&str])] = &[
     (
         "ssh configured execution command",
         &["execution", "network_egress"],
+    ),
+    (
+        "ssh port forwarding command",
+        &["network_exposure", "network_egress"],
+    ),
+    (
+        "ssh credential forwarding command",
+        &["credential_access", "network_egress"],
+    ),
+    (
+        "ssh host key verification bypass",
+        &["policy_bypass", "network_egress"],
+    ),
+    (
+        "ssh password automation command",
+        &["credential_access", "execution", "network_egress"],
+    ),
+    (
+        "ssh authorized key installation",
+        &["credential_access", "network_egress"],
+    ),
+    (
+        "ssh known host key removal",
+        &["policy_bypass", "destructive_shell"],
+    ),
+    ("ssh agent identity removal", &["destructive_shell"]),
+    ("ssh client status command", &["network_egress"]),
+    (
+        "persistent ssh session command",
+        &["execution", "network_exposure", "network_egress"],
+    ),
+    (
+        "sftp batch command",
+        &["destructive_shell", "network_egress"],
     ),
     (
         "scp overwrite command",

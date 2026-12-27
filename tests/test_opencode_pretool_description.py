@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from tests.opencode_test_support import pretool_plugin_source
+from tests.opencode_test_support import pretool_plugin_test_module
 
 
 def _bun_executable() -> str | None:
@@ -62,7 +62,7 @@ def test_only_the_bash_tool_forwards_a_string_description(tmp_path: Path) -> Non
         workspace_dir=None,
         guard_home=tmp_path / "guard-home",
     )
-    (tmp_path / "guard-description-plugin.ts").write_text(pretool_plugin_source(context), encoding="utf-8")
+    (tmp_path / "guard-description-plugin.ts").write_text(pretool_plugin_test_module(context), encoding="utf-8")
     runner = tmp_path / "guard-description-runner.ts"
     runner.write_text(RUNNER, encoding="utf-8")
     completed = subprocess.run(

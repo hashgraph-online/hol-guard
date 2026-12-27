@@ -7,7 +7,6 @@ Adapters must retain the logical operation id after an uncertain delivery.
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 import time
@@ -15,7 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
-from ..native_bash_protocol import NativeBashError, execute, observe_host, prepare, request_id
+from ..mdm.runtime_request import runtime_answer
+from ..native_bash_protocol import MAX_REQUEST_BYTES, NativeBashError, execute, observe_host, prepare, request_id
 from ..store_base import _workspace_policy_key
 
 if TYPE_CHECKING:
@@ -96,9 +96,7 @@ def run_bound_bash(
     host_owner_pid: int | None = None,
     tool_call_id: str | None = None,
 ) -> int:
-    from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
     from ..hook_review.hook_worker import HookWorker
-    from ..native_hook_edge import _encode_hook_envelope
 
     if (
         harness not in {"omp", "pi"}
@@ -116,13 +114,6 @@ def run_bound_bash(
     if not isinstance(command, str) or not command:
         raise NativeBashError("native_bash_sink_request_invalid")
     cwd = Path.cwd().resolve(strict=True)
-    # The host has already applied a tool-level cwd. Do not interpret it twice
-    # or judge the launch against the earlier session directory's overlays.
-    payload = {
-        **payload,
-        "cwd": str(cwd),
-        "tool_input": {key: value for key, value in tool_input.items() if key != "cwd"},
-    }
     capture = observe_host(
         {
             "harness": harness,
@@ -153,22 +144,38 @@ def run_bound_bash(
         snapshot = worker.prepare_workspace_policy(cwd, deadline=time.monotonic() + 25)
         if snapshot is None:
             raise NativeBashError("native_bash_policy_not_ready")
-        encoded = _encode_hook_envelope(
-            payload={**payload, HOOK_EXECUTION_ENVIRONMENT_KEY: capture["execution_environment"]},
-            harness=harness,
-            event="PreToolUse",
-            guard_home=Path(store.guard_home),
-            home_dir=home,
-            cwd=cwd,
-            source_ref_external_allowed=False,
-            deadline_budget_ms=5000,
-            snapshot=snapshot,
-            execution_context_supported=True,
-            request_id=request_id(),
-        )
-        if encoded is None:
+        envelope_id = request_id()
+        try:
+            envelope = runtime_answer(
+                "native-bound-bash-envelope-v1",
+                "bound-bash-envelope",
+                {
+                    "request_id": envelope_id,
+                    "harness": harness,
+                    "payload": payload,
+                    "cwd": str(cwd),
+                    "guard_home": str(store.guard_home),
+                    "home_dir": str(home),
+                    "execution_environment": capture["execution_environment"],
+                    "snapshot": snapshot,
+                },
+                deadline=time.monotonic() + 5,
+                output_limit=MAX_REQUEST_BYTES,
+                bounded_input=True,
+                allow_bundled_helper=True,
+            )
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            raise NativeBashError("native_bash_envelope_unavailable") from exc
+        if (
+            envelope is None
+            or envelope.get("schema") != "guard-hook-envelope.v2"
+            or envelope.get("request_id") != envelope_id
+        ):
             raise NativeBashError("native_bash_envelope_unavailable")
-        envelope = json.loads(encoded)
+        normalized = envelope.get("raw_payload")
+        if not isinstance(normalized, dict):
+            raise NativeBashError("native_bash_envelope_unavailable")
+        payload = normalized
         prepared = prepare(
             {
                 "schema": "guard-native-bash-prepare-request.v1",

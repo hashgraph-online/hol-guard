@@ -201,8 +201,10 @@ fn moved_workspace(
             return None;
         }
     }
-    let root = workspace.canonicalize().ok()?;
-    let moved = workspace.join(directory).canonicalize().ok()?;
+    let root = crate::grok_executable_paths::strip_verbatim(workspace.canonicalize().ok()?);
+    let moved = crate::grok_executable_paths::strip_verbatim(
+        workspace.join(directory).canonicalize().ok()?,
+    );
     (moved.is_dir() && moved.starts_with(&root)).then_some(moved)
 }
 

@@ -62,7 +62,7 @@ fn input_from_wire(w: &ApprovalGateInputWireV1) -> ApprovalGateInputV1 {
     }
 }
 
-fn grant_from_wire(w: &ApprovalGateGrantWireV1) -> ApprovalGateGrantV1 {
+pub(crate) fn grant_from_wire(w: &ApprovalGateGrantWireV1) -> ApprovalGateGrantV1 {
     ApprovalGateGrantV1 {
         grant_id: w.grant_id.clone(),
         purpose: w.purpose.clone(),
@@ -510,6 +510,39 @@ mod tests {
             device_label: None,
             session_signals: vec!["sid=test".to_owned()],
         }
+    }
+
+    #[cfg(feature = "agent_network_mls")]
+    #[test]
+    fn network_launch_consumes_only_the_exact_fresh_local_proof() {
+        use crate::approval_gate_state::{load_state, write_state};
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let mut state = load_state(home);
+        let passphrase = crate::approval_gate_verify::token_urlsafe(24);
+        state["enabled"] = json!(true);
+        state["verifier"] = settings::create_verifier(&passphrase).unwrap();
+        write_state(home, &state, None).unwrap();
+        let digest = "a".repeat(64);
+        let nonce = "b".repeat(64);
+        let mut request = base_request(ApprovalGateMethodV1::RequireHighRisk, home);
+        request.purpose = Some("network_launch".into());
+        request.params =
+            Some(json!({"action":"allow","scope":"once","subject":digest,"session_nonce":nonce}));
+        request.approval_gate_input = Some(ApprovalGateInputWireV1 {
+            password: Some(passphrase),
+            ..Default::default()
+        });
+        let wire: ApprovalGateGrantWireV1 =
+            serde_json::from_value(evaluate(&request).unwrap()["grant"].clone()).unwrap();
+        assert!(wire.strict && !wire.used_cooldown);
+        let consume = |subject: &str, session: &str| {
+            consumers::consume_network_launch(home, &wire, subject, session)
+        };
+        assert!(consume(&nonce, &nonce).is_err());
+        assert!(consume(&digest, &digest).is_err());
+        consume(&digest, &nonce).unwrap();
+        assert!(consume(&digest, &nonce).is_err());
     }
 
     /// `public_config` returns the 11-key disabled snapshot for a fresh home.

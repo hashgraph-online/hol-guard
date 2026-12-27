@@ -51,7 +51,12 @@ pub(super) fn safe_lookup_arguments(executable: &str, arguments: &[String]) -> b
 /// handled lookups use their own narrowly scoped proofs above.
 pub(super) fn safe_path_lookup(executable: &str, arguments: &[String]) -> bool {
     let letters = match executable {
-        "which" => return false,
+        // zsh runs on Windows too (MSYS2, Cygwin), and nothing in the hook
+        // proves which shell the harness started. Windows has no sandboxed
+        // shell to answer the lookup, so only names that resolve to a
+        // program on the session's `PATH` pass there; elsewhere the
+        // workspace sandbox answers it.
+        "which" => return super::which_on_path::program_lookup(arguments, plain_name),
         "whence" => "ap",
         _ => return safe_lookup_arguments(executable, arguments),
     };
@@ -81,4 +86,32 @@ fn plain_name(argument: &str) -> bool {
         && argument
             .chars()
             .all(|letter| letter.is_ascii_alphanumeric() || "._+-".contains(letter))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_path_lookup;
+
+    fn words(text: &str) -> Vec<String> {
+        text.split_whitespace().map(str::to_owned).collect()
+    }
+
+    /// `which` may be zsh's builtin, which prints function bodies and alias
+    /// expansions, on every platform. A Windows host does not prove the
+    /// shell is Git Bash, so a name no `PATH` directory holds, or a flag
+    /// other than `-a`, is never a path-only lookup there either. `whence -p`
+    /// stays one.
+    #[test]
+    fn which_of_a_session_definition_is_never_a_path_only_lookup() {
+        for arguments in [
+            "hol_probe_func",
+            "-a hol_probe_func",
+            "-- hol_probe_func",
+            "-s hol_probe_func",
+            "-i ls",
+        ] {
+            assert!(!safe_path_lookup("which", &words(arguments)), "{arguments}");
+        }
+        assert!(safe_path_lookup("whence", &words("-p ls")));
+    }
 }

@@ -11,6 +11,7 @@
 //! keep the review.
 
 use super::super::git_remote_config::GitConfig;
+use super::super::git_session_probe::Probe;
 
 /// The hooks a merge or cherry-pick runs.
 pub(super) const HOOKS: &[&str] = super::super::git_remote_ops::pull::MERGE_HOOKS;
@@ -22,9 +23,28 @@ pub(super) fn merge(rest: &[&str]) -> bool {
     let mut words = rest.iter();
     while let Some(word) = words.next() {
         match *word {
-            "--no-edit" | "--ff" | "--no-ff" | "--ff-only" | "-q" | "--quiet" | "--stat" | "-n"
-            | "--no-stat" | "--log" | "--no-log" | "--no-verify" | "--no-gpg-sign"
-            | "--no-progress" => {}
+            "--no-edit"
+            | "--ff"
+            | "--no-ff"
+            | "--ff-only"
+            | "-q"
+            | "--quiet"
+            | "--stat"
+            | "-n"
+            | "--no-stat"
+            | "--log"
+            | "--no-log"
+            | "--no-verify"
+            | "--no-gpg-sign"
+            | "--no-progress"
+            | "--progress"
+            | "-v"
+            | "--verbose"
+            | "--commit"
+            | "--no-commit"
+            | "--no-squash"
+            | "--no-autostash"
+            | "--no-verify-signatures" => {}
             "-m" | "--message" => {
                 if words.next().is_none() {
                     return false;
@@ -80,15 +100,62 @@ fn revision(word: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '~' | '^'))
 }
 
+/// Whether any merge or cherry-pick among `writes` commits its result, and so
+/// signs it when the configuration asks for signed commits.
+pub(super) fn commits(
+    model: &crate::CanonicalCommandV1,
+    writes: &[(usize, &'static [&'static str])],
+) -> bool {
+    writes.iter().any(|(index, hooks)| {
+        *hooks == HOOKS && !writes_no_commit(&model.segments[*index].arguments)
+    })
+}
+
+/// Whether these arguments, `merge` and the words after it, write no merge
+/// commit: `--no-commit` stops before it, and `--ff-only` moves the branch or
+/// refuses. Git reads the last of each group of options.
+fn writes_no_commit(arguments: &[String]) -> bool {
+    let Some((verb, rest)) = arguments.split_first() else {
+        return false;
+    };
+    let (mut stops, mut forwards) = (false, false);
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "-m" | "--message" => {
+                words.next();
+            }
+            "--no-commit" => stops = true,
+            "--commit" => stops = false,
+            "--ff-only" => forwards = true,
+            "--ff" | "--no-ff" => forwards = false,
+            _ => {}
+        }
+    }
+    verb == "merge" && (stops || forwards)
+}
+
 /// Whether the configuration lets a merge or cherry-pick start no program
-/// beyond what the local write proof already refuses.
-pub(super) fn inert(effective: &GitConfig, repository: &GitConfig) -> bool {
-    super::super::git_remote_ops::pull::merge_inert(effective, repository)
+/// beyond what the local write proof already refuses. `commits` is false
+/// when every one of them stops before writing a commit, so none is signed.
+pub(super) fn inert(
+    effective: &GitConfig,
+    repository: &GitConfig,
+    probe: &Probe,
+    commits: bool,
+) -> bool {
+    use super::super::git_remote_ops::pull;
+    probe.finds_the_system_true(effective)
+        && if commits {
+            pull::merge_inert(effective, repository)
+        } else {
+            pull::uncommitted_merge_inert(effective, repository)
+        }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{cherry_pick, merge};
+    use super::{cherry_pick, merge, writes_no_commit};
 
     #[test]
     fn merge_takes_one_revision_and_no_program_choosing_option() {
@@ -98,6 +165,8 @@ mod tests {
             &["origin/main"],
             &["--no-ff", "-m", "Merge main", "feat/x"],
             &["--ff-only", "-q", "36b51d1428"],
+            &["--no-commit", "--no-ff", "origin/main"],
+            &["--no-squash", "--commit", "-v", "origin/main"],
         ];
         for rest in allowed {
             assert!(merge(rest), "{rest:?}");
@@ -121,6 +190,28 @@ mod tests {
         ];
         for rest in reviewed {
             assert!(!merge(rest), "{rest:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_last_no_commit_or_ff_only_option_writes_no_commit() {
+        let stops = |line: &str| {
+            let words: Vec<String> = line.split(' ').map(str::to_owned).collect();
+            writes_no_commit(&words)
+        };
+        assert!(stops("merge --no-commit --no-ff origin/main"));
+        assert!(stops("merge --commit origin/main --no-commit"));
+        assert!(stops("merge --ff-only origin/main"));
+        assert!(stops("merge --no-ff --ff-only origin/main"));
+        for line in [
+            "merge origin/main",
+            "merge --no-commit --commit origin/main",
+            "merge -m --no-commit origin/main",
+            "merge --ff-only --no-ff origin/main",
+            "merge --ff-only --ff origin/main",
+            "cherry-pick --no-commit 36b51d1428",
+        ] {
+            assert!(!stops(line), "{line}");
         }
     }
 

@@ -24,6 +24,7 @@ from .config_file_io import ConfigFileTrustError
 GUARD_CONFIG_LOAD_COMMAND = "guard-config-load"
 GUARD_CONFIG_LOAD_FEATURE = "native-guard-config-load-v1"
 GUARD_CONFIG_LOAD_SCHEMA = "guard-config-load.v1"
+GUARD_CONFIG_LOAD_RESIDENT_FEATURE = "guard-config-load-resident-v1"
 GUARD_CONFIG_LOAD_TIMEOUT_SECONDS = 10.0
 GUARD_CONFIG_UPDATE_COMMAND = "guard-config-update"
 GUARD_CONFIG_UPDATE_FEATURE = "native-guard-config-update-v1"
@@ -49,11 +50,12 @@ _MEMO_LOCK = threading.Lock()
 class _Flight:
     """One in-progress native load that concurrent identical loads wait on."""
 
-    __slots__ = ("config", "done")
+    __slots__ = ("config", "done", "failure_reason")
 
     def __init__(self) -> None:
         self.done = threading.Event()
         self.config: dict[str, Any] | None = None
+        self.failure_reason: str | None = None
 
 
 # Concurrent first loads of one exact configuration (a burst of hook requests
@@ -176,8 +178,23 @@ def _raise_failure(response: Mapping[str, object]) -> None:
     raise ConfigFileTrustError(reason if isinstance(reason, str) and reason else "native_guard_config_invalid")
 
 
-def _spawn(request_text: str, path: Path, deadline_monotonic: float) -> dict[str, Any]:
-    response = _run(GUARD_CONFIG_LOAD_COMMAND, request_text, path, deadline_monotonic)
+def _spawn(
+    request_text: str, path: Path, runtime_sha: str, deadline_monotonic: float, guard_home: Path
+) -> dict[str, Any]:
+    from .native_resident_command import resident_command_answer
+
+    # An idle resident runs the same loader for its own Guard home without a
+    # process spawn; the command stays the fallback and the authority.
+    response = resident_command_answer(
+        operation="guard_config_load",
+        feature=GUARD_CONFIG_LOAD_RESIDENT_FEATURE,
+        executable=path,
+        runtime_sha256=runtime_sha,
+        guard_home=guard_home,
+        request=json.loads(request_text),
+        deadline_monotonic=deadline_monotonic,
+        valid_success=lambda reply: isinstance(reply.get("config"), dict),
+    ) or _run(GUARD_CONFIG_LOAD_COMMAND, request_text, path, deadline_monotonic)
     if response.get("ok") is not True:
         _raise_failure(response)
     config = response.get("config")
@@ -241,8 +258,46 @@ def resolve_native_guard_config(op: str, fields: Mapping[str, object]) -> dict[s
     )
     deadline = time.monotonic() + GUARD_CONFIG_LOAD_TIMEOUT_SECONDS
     path, runtime_sha = _runtime_identity(deadline, GUARD_CONFIG_RESOLVE_FEATURE)
+    return _resolve_text(request_text, path, runtime_sha, deadline)
+
+
+def resolve_optional_guard_config(op: str, fields: Mapping[str, object], *, feature: str) -> dict[str, Any] | None:
+    """An explicitly versioned pure read, with predispatch prior selection."""
+    from .native_runtime import native_runtime_status
+
+    deadline = time.monotonic() + GUARD_CONFIG_LOAD_TIMEOUT_SECONDS
+    status = native_runtime_status(deadline_monotonic=deadline)
+    if (
+        not status.available
+        or not status.compatible
+        or status.identity is None
+        or status.capabilities is None
+        or GUARD_CONFIG_RESOLVE_FEATURE not in status.capabilities.features
+    ):
+        raise ConfigFileTrustError("native_guard_config_unavailable")
+    if feature not in status.capabilities.features:
+        return None
+    request_text = json.dumps(
+        {"schema": GUARD_CONFIG_RESOLVE_SCHEMA, "op": op, **fields},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    # The two legacy reads have independent request bounds. Never make a
+    # formerly readable configuration fail merely because we combined them.
+    # json.dumps produces ASCII by default, so character count is byte count.
+    if len(request_text) > 512 * 1024:
+        return None
+    # Use exactly the identity whose feature was checked. A failed command
+    # is never interpreted as old-runtime compatibility.
+    return _resolve_text(request_text, status.identity.path, status.identity.sha256, deadline, share_failure=True)
+
+
+def _resolve_text(
+    request_text: str, path: Path, runtime_sha: str, deadline: float, *, share_failure: bool = False
+) -> dict[str, Any]:
     # Prefixed so a resolution can never share a flight with a load.
-    key = f"resolve\0{runtime_sha}\0{path}\0{request_text}"
+    scope = "resolve-optional" if share_failure else "resolve"
+    key = f"{scope}\0{runtime_sha}\0{path}\0{request_text}"
     with _MEMO_LOCK:
         cached = _RESOLVE_MEMO.get(key)
         if cached is not None:
@@ -254,12 +309,15 @@ def resolve_native_guard_config(op: str, fields: Mapping[str, object]) -> dict[s
             flight = _Flight()
             _FLIGHTS[key] = flight
     if not leader:
-        # Identical resolutions arriving together share one process; a waiter
-        # whose leader failed or outlived its deadline resolves for itself.
-        flight.done.wait(max(0.0, deadline - time.monotonic()))
+        # The existing required-read recovery remains unchanged. Optional
+        # reads share a failed dispatch too; no waiter submits another one.
+        finished = flight.done.wait(max(0.0, deadline - time.monotonic()))
         shared = flight.config
         if shared is not None:
             return cast("dict[str, Any]", json.loads(json.dumps(shared)))
+        if share_failure:
+            reason = flight.failure_reason if finished else None
+            raise ConfigFileTrustError(reason or "native_guard_config_unavailable")
         return _spawn_resolve(request_text, path, deadline)
     try:
         result = _spawn_resolve(request_text, path, deadline)
@@ -269,6 +327,10 @@ def resolve_native_guard_config(op: str, fields: Mapping[str, object]) -> dict[s
             while len(_RESOLVE_MEMO) > _MEMO_LIMIT:
                 _RESOLVE_MEMO.popitem(last=False)
         return result
+    except ConfigFileTrustError as error:
+        if share_failure:
+            flight.failure_reason = str(error)
+        raise
     finally:
         with _MEMO_LOCK:
             _FLIGHTS.pop(key, None)
@@ -307,7 +369,7 @@ def load_native_guard_config(
     path, runtime_sha = _runtime_identity(deadline)
     before = _signatures(guard_home, workspace)
     if before is None:
-        return _spawn(request_text, path, deadline)
+        return _spawn(request_text, path, runtime_sha, deadline, guard_home)
     key = f"{runtime_sha}\0{path}\0{request_text}\0{before!r}"
     cached = _memo_get(key)
     if cached is not None:
@@ -328,9 +390,9 @@ def load_native_guard_config(
         cached = _memo_get(key)
         if cached is not None:
             return cached
-        return _spawn(request_text, path, deadline)
+        return _spawn(request_text, path, runtime_sha, deadline, guard_home)
     try:
-        config = _spawn(request_text, path, deadline)
+        config = _spawn(request_text, path, runtime_sha, deadline, guard_home)
         if _signatures(guard_home, workspace) == before:
             flight.config = cast("dict[str, Any]", json.loads(json.dumps(config)))
             with _MEMO_LOCK:

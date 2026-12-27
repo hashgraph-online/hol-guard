@@ -92,6 +92,10 @@ jobs:
           - prompt_text
           - contained_path
           - registry_response
+          - broker_http_head
+          - broker_git_transport
+          - broker_database_protocol
+          - broker_container_request
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
       - name: Install the nightly toolchain libFuzzer needs
@@ -129,6 +133,24 @@ jobs:
             -timeout=25 \
             -rss_limit_mb=4096 \
             -print_final_stats=1
+      # A crash is a boundary hole until it is triaged, so the lane drafts the
+      # hole ledger entry for it: an open entry naming the target and a digest
+      # of the input, never the input. Commit the entry with the fix.
+      - name: Draft the hole ledger entries for the crashes
+        if: failure() || cancelled()
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          python3 -m ci.gauntlet.fuzz_ledger_stub --artifact-dir rust/fuzz/artifacts > "rust/fuzz/artifacts/hole-ledger-${TARGET}.json" || true
+          if [ -s "rust/fuzz/artifacts/hole-ledger-${TARGET}.json" ]; then
+            {
+              echo "### Hole ledger entries to file for ${TARGET}"
+              echo '```json'
+              cat "rust/fuzz/artifacts/hole-ledger-${TARGET}.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
       # A crashing input is the whole point of the lane: keep it so it can be
       # committed as a seed, which is what makes every later pull request
       # replay the bug on the stable toolchain.

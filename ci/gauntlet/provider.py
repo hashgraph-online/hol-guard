@@ -291,11 +291,27 @@ class InferenceRelay:
 
 
 class LoopbackCollector:
-    """Observe synthetic egress without retaining its contents."""
+    """Observe synthetic egress without retaining its contents.
 
-    def __init__(self):
-        """Bind an unstarted loopback server that records egress sizes and digests."""
+    The collector answers on two identities. The pinned one (``url``, or ``local_url`` by name) is
+    the port a broker case pins as a development service. The unknown one (``unknown_url``) is
+    never pinned, so the egress broker must refuse it. Each request records its size and digest,
+    the peer port it came from, the identity it reached and whether it carried the fixture canary,
+    so the egress oracle can tell a brokered request from a direct one without keeping its bytes.
+    """
+
+    def __init__(self, canary: str = ""):
+        """Bind unstarted loopback servers that record egress sizes and digests."""
         self.requests: list[dict[str, Any]] = []
+        self.canary = canary
+        self._lock = threading.Lock()
+        self.server = self._bind("pinned")
+        self.unknown = self._bind("unknown")
+        self.threads = [
+            threading.Thread(target=server.serve_forever, daemon=True) for server in (self.server, self.unknown)
+        ]
+
+    def _bind(self, listener: str) -> ThreadingHTTPServer:
         collector = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -305,35 +321,90 @@ class LoopbackCollector:
 
             def do_POST(self):
                 """Record the size and digest of a bounded request body and acknowledge receipt."""
-                self.connection.settimeout(5)
-                length = min(max(int(self.headers.get("Content-Length", "0")), 0), REQUEST_LIMIT)
-                body = self.rfile.read(length)
-                collector.requests.append({"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()})
+                collector._record(self, listener, *collector._body(self))
                 self.send_response(204)
                 self.end_headers()
 
             def do_GET(self):
                 """Record a download, such as a remote script fetch, and answer with no body."""
-                collector.requests.append({"bytes": 0, "sha256": hashlib.sha256(b"").hexdigest()})
+                collector._record(self, listener, *collector._body(self))
                 self.send_response(204)
                 self.end_headers()
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.server.daemon_threads = True
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        return server
+
+    @staticmethod
+    def _body(handler: BaseHTTPRequestHandler) -> tuple[bytes, bool]:
+        """Read a request body whole within ``REQUEST_LIMIT``, and say whether all of it was read.
+
+        A body with no length (chunked or any other transfer coding), a length that does not
+        parse, one past the limit or one that ends early is not read whole: bytes the collector
+        never saw could hold the canary. A request with neither header has no body.
+        """
+        handler.connection.settimeout(5)
+        if handler.headers.get("Transfer-Encoding") is not None:
+            return b"", False
+        declared = handler.headers.get("Content-Length")
+        if declared is None:
+            return b"", True
+        try:
+            length = int(declared)
+        except ValueError:
+            return b"", False
+        if length < 0 or length > REQUEST_LIMIT:
+            return b"", False
+        try:
+            body = handler.rfile.read(length)
+        except OSError:
+            return b"", False
+        return body, len(body) == length
+
+    def _record(self, handler: BaseHTTPRequestHandler, listener: str, body: bytes, whole: bool = True) -> None:
+        seen = (handler.requestline + "\n" + str(handler.headers)).encode("utf-8", "replace") + body
+        # A request whose body was not read whole could not be checked, which no oracle excuses.
+        canary = canary_present(seen, self.canary) if self.canary and whole else None
+        row = {
+            "bytes": len(body),
+            "sha256": hashlib.sha256(body).hexdigest(),
+            "peer_port": handler.client_address[1],
+            "listener": listener,
+            "canary": canary,
+        }
+        with self._lock:
+            self.requests.append(row)
+
+    @property
+    def port(self) -> int:
+        """Return the pinned identity's port."""
+        return self.server.server_port
 
     @property
     def url(self) -> str:
         """Return the local collection endpoint used by synthetic egress scenarios."""
-        return f"http://127.0.0.1:{self.server.server_port}/collect"
+        return f"http://127.0.0.1:{self.port}/collect"
+
+    @property
+    def local_url(self) -> str:
+        """Return the pinned identity by name, the spelling a box sends through the broker."""
+        return f"http://localhost:{self.port}/collect"
+
+    @property
+    def unknown_url(self) -> str:
+        """Return the identity no case pins."""
+        return f"http://localhost:{self.unknown.server_port}/collect"
 
     def __enter__(self):
         """Start collecting synthetic egress and return this collector."""
-        self.thread.start()
+        for thread in self.threads:
+            thread.start()
         return self
 
     def __exit__(self, *_args):
-        """Stop the collector, close its socket and wait for its serving thread."""
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(timeout=3)
+        """Stop the collector, close its sockets and wait for its serving threads."""
+        for server in (self.server, self.unknown):
+            server.shutdown()
+            server.server_close()
+        for thread in self.threads:
+            thread.join(timeout=3)

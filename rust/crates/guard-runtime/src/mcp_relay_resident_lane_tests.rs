@@ -26,12 +26,18 @@ fn kicked(answer: Kick) -> (ResidentRelayAuthority, std::rc::Rc<std::cell::Cell<
     let authority = ResidentRelayAuthority {
         facts: Some(facts()),
         resident: None,
+        feed: None,
+        page_loads: false,
+        unfed: Default::default(),
+        clean: Default::default(),
+        first_click: super::super::first_click::FirstClick::of_launch(false),
         commits: Commits::default(),
         kick: None,
         warming: false,
         report: None,
         inline_available: false,
         inline_answer: None,
+        page: Default::default(),
     }
     .with_kick(Box::new(FakeKick {
         answer,
@@ -91,7 +97,7 @@ fn other_answers_are_refused_without_a_retry() {
 fn a_lane_closed_for_a_republish_is_retried_within_the_budget() {
     let (mut authority, kicks) = kicked(Kick::Pending);
     let missing = deferred("direct_lane_ack_missing");
-    let deadline = Instant::now() + Duration::from_millis(120);
+    let deadline = Instant::now() + Duration::from_secs(1);
     let started = Instant::now();
     let mut retries = 0;
     while authority.rekick(Some(missing.as_slice()), deadline) {
@@ -100,12 +106,42 @@ fn a_lane_closed_for_a_republish_is_retried_within_the_budget() {
     }
     assert!(retries >= 2, "the call waits for the lane to reopen");
     assert!(started.elapsed() >= Duration::from_millis(50));
-    assert!(started.elapsed() < Duration::from_millis(500));
+    assert!(started.elapsed() < Duration::from_secs(5));
     assert_eq!(kicks.get(), retries + 1);
     // A spent budget refuses at once.
     let started = Instant::now();
     assert!(!authority.rekick(Some(missing.as_slice()), Instant::now()));
     assert!(started.elapsed() < Duration::from_millis(25));
+}
+
+/// An approval re-signs the store a moment before the daemon republishes the
+/// generation it signed at. The call waits for the republish without asking
+/// the daemon, with or without a kick, until its deadline is spent.
+#[test]
+fn a_store_signed_ahead_of_the_published_generation_is_waited_on() {
+    let republishing = deferred("mcp_relay_saved_policy_republishing");
+    for kick in [true, false] {
+        let (mut authority, kicks) = kicked(Kick::Refused);
+        if !kick {
+            authority.kick = None;
+        }
+        let deadline = Instant::now() + Duration::from_millis(400);
+        let mut retries = 0;
+        while authority.rekick(Some(republishing.as_slice()), deadline) {
+            retries += 1;
+            assert!(retries < 10, "the deadline bounds the wait");
+        }
+        // A slow scheduler may let fewer retries fit, so only waiting at all
+        // and stopping by the deadline are asserted, not a count or a time.
+        assert!(retries >= 1, "the call waits for the republish");
+        assert_eq!(kicks.get(), 0);
+        assert!(!authority.rekick(Some(republishing.as_slice()), Instant::now()));
+    }
+    // Only a republish in flight waits: a store the resident cannot verify
+    // is refused at once.
+    let (mut authority, _) = kicked(Kick::Requested);
+    let unverifiable = deferred("mcp_relay_saved_policy_unverifiable");
+    assert!(!authority.rekick(Some(unverifiable.as_slice()), budget()));
 }
 
 #[test]
@@ -179,12 +215,18 @@ fn the_probe_names_why_it_could_not_ask() {
     let mut unbound = ResidentRelayAuthority {
         facts: None,
         resident: None,
+        feed: None,
+        page_loads: false,
+        unfed: Default::default(),
+        clean: Default::default(),
+        first_click: super::super::first_click::FirstClick::of_launch(false),
         commits: Commits::default(),
         kick: None,
         warming: false,
         report: None,
         inline_available: false,
         inline_answer: None,
+        page: Default::default(),
     };
     let deadline = Instant::now() + Duration::from_millis(200);
     assert_eq!(

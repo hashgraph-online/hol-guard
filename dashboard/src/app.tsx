@@ -25,25 +25,34 @@ import {
   ensureGuardDashboardSession,
 } from "./guard-api";
 import { ApprovalCenterLayout, type BulkGateCredentials } from "./approval-center-layout";
+import { EffectReviewsPanel } from "./effect-review-card";
+import { EffectPolicyPanel } from "./effect-policy-panel";
 import { bulkApprovalProof, bulkApproveCooldownOpen } from "./queue-bulk-approval-credentials";
 import type { AppView } from "./approval-center-primitives";
 import { buildClearPayload } from "./clear-policy-payload";
 import { harnessDisplayName, normalizeHarnessSlug } from "./approval-center-utils";
+import { localAppStatus } from "./network-app-status";
 import { ErrorBoundary } from "./error-boundary";
 import { lazyWorkspace } from "./lazy-workspace";
 import { runAutomaticProtectionRepair } from "./protection-repair-flow";
+import { createAnswerOrder } from "./use-automatic-retry";
 import { selectNextAfterResolution, type QueueGroup } from "./queue-state";
 import { BulkBlockError, blockRequestsOnce, bulkBlockFailureMessage, bulkBlockSummary } from "./bulk-block-requests";
 import { useRouteFocus } from "./use-route-focus";
 import { commitDashboardLocation, useDashboardPathname } from "./dashboard-location";
+import { browserConnectPath, parseBrowserConnectPath } from "./browser-connect/browser-connect-api";
 import { openRecoveryView } from "./service-recovery";
 import { RuntimeGate } from "./runtime-error-state";
+import { useGuardReturns } from "./use-guard-returns";
+import { keepLoading } from "./use-panel-load";
 
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-workspace").then((m) => ({ default: m.SwarmWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => import("./network-workspace").then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => import("./home-dashboard").then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => import("./fleet-workspace").then((m) => ({ default: m.FleetWorkspace })));
 const SettingsWorkspace = lazyWorkspace("settings-workspace", () => import("./settings-workspace").then((m) => ({ default: m.SettingsWorkspace })));
+const VaultWorkspace = lazyWorkspace("vault-workspace", () => import("./vault-workspace").then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace("extensions-workspace", () =>
   import("./extensions-workspace").then((module) => ({ default: module.ExtensionsWorkspace }))
 );
@@ -61,6 +70,9 @@ const AboutWorkspace = lazyWorkspace("about-workspace", () =>
 const ReleasesWorkspace = lazyWorkspace("releases-workspace", () =>
   import("./releases/releases-workspace").then((m) => ({ default: m.ReleasesWorkspace }))
 );
+const BrowserConnectPage = lazyWorkspace("browser-connect-page", () =>
+  import("./browser-connect/browser-connect-page").then((m) => ({ default: m.BrowserConnectPage }))
+);
 const ProtectionRepairPage = lazyWorkspace("protection-repair-page", () =>
   import("./protection-repair-page").then((m) => ({ default: m.ProtectionRepairPage }))
 );
@@ -74,6 +86,8 @@ function LazyFallback() {
 }
 import type {
   GuardApprovalGatePublicConfig,
+  GuardSettings,
+  GuardSettingsPayload,
   GuardApprovalRequest,
   GuardArtifactDiff,
   GuardCodexResumeResult,
@@ -84,6 +98,7 @@ import type {
   DecisionScope,
 } from "./guard-types";
 import { PulseApprovalOverlay } from "./pulse-approval-overlay";
+import { NetworkUnavailable } from "./network-unavailable";
 
 type RequestState =
   | { kind: "loading" }
@@ -113,6 +128,15 @@ type RuntimeState =
   | { kind: "loading" }
   | { kind: "error"; message: string }
   | { kind: "ready"; snapshot: GuardRuntimeSnapshot };
+
+function networkProfile(runtime: RuntimeState) {
+  if (runtime.kind !== "ready") return undefined;
+  const { cloud_user_profile, cloud_state, oauth_storage_health } = runtime.snapshot;
+  if (cloud_user_profile) return cloud_user_profile;
+  // Local-only mode can also mean the credential store is locked.
+  if (oauth_storage_health?.configured && oauth_storage_health.state === "degraded") return undefined;
+  return cloud_state === "local_only" ? null : undefined;
+}
 
 type PolicyState =
   | { kind: "loading" }
@@ -155,11 +179,13 @@ export const TODAY_EVIDENCE_ROUTE = "/evidence?time=today";
 
 export function viewTitle(view: AppView): string {
   if (view === "swarm") return "Swarm";
+  if (view === "clusters") return "Clusters";
   if (view === "home") return "Home";
   if (view === "inbox") return "Inbox";
   if (view === "fleet") return "Protect";
   if (view === "evidence") return "Evidence";
   if (view === "settings") return "Settings";
+  if (view === "vault") return "Vault";
   if (view === "cigar") return "CIGAR";
   if (view === "supply-chain") return "Supply Chain";
   if (view === "audit") return "Audit";
@@ -185,8 +211,14 @@ export function parseAppDetail(pathname: string): string | null {
   }
 }
 
+// Older bookmarks and Desktop invite links still use the original route.
+function clusterPath(pathname: string): string {
+  return pathname.replace(/^\/networks(?=\/|$)/, "/clusters");
+}
+
 export function resolveView(pathname: string): AppView {
   if (pathname === "/swarm") return "swarm";
+  if (/^\/clusters(?:\/|$)/.test(clusterPath(pathname))) return "clusters";
   if (pathname === "/cigar") return "cigar";
   if (parseAppDetail(pathname) !== null) {
     return "app-detail";
@@ -202,6 +234,9 @@ export function resolveView(pathname: string): AppView {
   }
   if (pathname === "/settings") {
     return "settings";
+  }
+  if (pathname === "/vault") {
+    return "vault";
   }
   if (pathname === PROTECT_ROUTE) {
     return "fleet";
@@ -298,16 +333,26 @@ export function shouldFetchArtifactDiff(artifactType: string): boolean {
 }
 
 export function App() {
-  const pathname = useDashboardPathname();
+  const pathname = clusterPath(useDashboardPathname());
   const view = resolveView(pathname);
   useRouteFocus(view);
   const requestId = parseRequestId(pathname);
   const appDetailHarness = parseAppDetail(pathname);
+  const browserConnect = parseBrowserConnectPath(pathname);
   const [requests, setRequests] = useState<RequestState>({ kind: "loading" });
   const [detail, setDetail] = useState<DetailState>({ kind: "idle" });
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
   const [receipts, setReceipts] = useState<ReceiptsState>({ kind: "loading" });
   const [runtime, setRuntime] = useState<RuntimeState>({ kind: "loading" });
+  const guardReturns = useGuardReturns(runtime.kind);
+  // Some requests answer only one of the two, so each keeps its own order.
+  const [runtimeOrder] = useState(createAnswerOrder);
+  const [queueOrder] = useState(createAnswerOrder);
+  const [policyOrder] = useState(createAnswerOrder);
+  const [receiptOrder] = useState(createAnswerOrder);
+  /** Goes up when a refresh after a change failed, so the lists are read again without a click. */
+  const [listRetry, setListRetry] = useState(0);
+  const [cigarStopFailed, setCigarStopFailed] = useState(false);
   const [policies, setPolicies] = useState<PolicyState>({ kind: "loading" });
   const [inventory, setInventory] = useState<InventoryState>({ kind: "idle" });
   const [resolutionMessage, setResolutionMessage] = useState<string | null>(null);
@@ -316,6 +361,53 @@ export function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [clearConfirm, setClearConfirm] = useState<{ harness?: string; all?: boolean } | null>(null);
   const [approvalGate, setApprovalGate] = useState<GuardApprovalGatePublicConfig | null>(null);
+  const [networkAccess, setNetworkAccess] = useState<{ alphaEligible: boolean; enabled: boolean } | null>();
+  const networkAvailable = !!networkAccess?.alphaEligible && networkAccess.enabled;
+  const [enrollmentAgent, setEnrollmentAgent] = useState<string>();
+  useEffect(() => {
+    if (!networkAvailable || pathname !== "/clusters") setEnrollmentAgent(undefined);
+  }, [networkAvailable, pathname]);
+  const wasAvailable = useRef(false);
+  const [returnedToDevice, setReturnedToDevice] = useState(false);
+  useEffect(() => {
+    if (wasAvailable.current && !networkAvailable && view === "clusters") {
+      setReturnedToDevice(true);
+      navigate("/swarm");
+    } else if (networkAvailable || view !== "swarm") {
+      setReturnedToDevice(false);
+    }
+    wasAvailable.current = networkAvailable;
+  }, [networkAvailable, view]);
+  const networkSettings = useRef({ version: 0, pendingWrites: 0, reconcile: false });
+  const updateNetworkAccess = useCallback((settings: GuardSettings) => {
+    setNetworkAccess({
+      alphaEligible: settings.network_alpha_eligible === true,
+      enabled: settings.experimental_agent_networks_enabled === true,
+    });
+  }, []);
+  const performSettingsWrite = useCallback(async (write: () => Promise<GuardSettingsPayload>) => {
+    const state = networkSettings.current;
+    const version = ++state.version;
+    state.pendingWrites += 1;
+    if (state.pendingWrites > 1) state.reconcile = true;
+    try {
+      const payload = await write();
+      if (version === state.version) updateNetworkAccess(payload.settings);
+      return payload;
+    } catch (error) {
+      state.reconcile = true;
+      throw error;
+    } finally {
+      state.pendingWrites -= 1;
+      if (state.pendingWrites === 0 && state.reconcile) {
+        state.reconcile = false;
+        const readVersion = ++state.version;
+        void fetchSettings().then(({ settings }) => {
+          if (readVersion === state.version) updateNetworkAccess(settings);
+        }).catch(() => {});
+      }
+    }
+  }, [updateNetworkAccess]);
   const [guardVersion, setGuardVersion] = useState<string | null>(null);
   const resolutionInFlight = useRef(false);
   const refreshSequence = useRef(0);
@@ -394,15 +486,16 @@ export function App() {
       const queueErrorMessage = "Unable to load the local approval queue.";
       const runtimeErrorMessage = "Unable to load the local runtime snapshot.";
       let pendingRequests: Promise<void>;
+      const isNewestQueue = queueOrder.begin();
       if (needsFullQueue) {
         pendingRequests = fetchAllPendingRequests()
           .then((items) => {
-            if (!cancelled && !resolutionInFlight.current) {
+            if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
               setRequests({ kind: "ready", items });
             }
           })
           .catch((error: unknown) => {
-            if (!cancelled && !resolutionInFlight.current) {
+            if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
               const message = error instanceof Error ? error.message : queueErrorMessage;
               setRequests({ kind: "error", message });
             }
@@ -410,12 +503,12 @@ export function App() {
       } else if (needsQueuePage) {
         pendingRequests = fetchApprovalPage({ status: "pending", limit: 200 })
           .then((page) => {
-            if (!cancelled && !resolutionInFlight.current) {
+            if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
               setRequests({ kind: "ready", items: page.items });
             }
           })
           .catch((error: unknown) => {
-            if (!cancelled && !resolutionInFlight.current) {
+            if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
               const message = error instanceof Error ? error.message : queueErrorMessage;
               setRequests({ kind: "error", message });
             }
@@ -424,31 +517,32 @@ export function App() {
         // Home previews the first few paused actions and their age; a failed preview leaves Home usable.
         pendingRequests = fetchApprovalPage({ status: "pending", limit: HOME_QUEUE_PREVIEW_LIMIT })
           .then((page) => {
-            if (!cancelled && !resolutionInFlight.current) {
+            if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
               setRequests({ kind: "ready", items: page.items });
             }
           })
           .catch(() => {
-            if (!cancelled && !resolutionInFlight.current) {
+            if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
               setRequests({ kind: "ready", items: [] });
             }
           });
       } else {
         pendingRequests = Promise.resolve().then(() => {
-          if (!cancelled && !resolutionInFlight.current && !clearedQueue) {
+          if (!cancelled && !resolutionInFlight.current && !clearedQueue && isNewestQueue()) {
             setRequests({ kind: "ready", items: [] });
             clearedQueue = true;
           }
         });
       }
+      const isNewestRuntime = runtimeOrder.begin();
       const runtimeSnapshot = fetchRuntimeSnapshot({ includeItems: false, includeReceipts: needsRuntimeReceipts })
         .then((snapshot) => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
             setRuntime({ kind: "ready", snapshot });
           }
         })
         .catch((error: unknown) => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
             const message = error instanceof Error ? error.message : runtimeErrorMessage;
             setRuntime({ kind: "error", message });
           }
@@ -472,32 +566,32 @@ export function App() {
     if (!needsInventory) {
       return;
     }
-    let cancelled = false;
-    fetchInventory()
-      .then((items) => {
-        if (!cancelled) {
-          setInventory({ kind: "ready", items });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setInventory({ kind: "ready", items: [] });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [view]);
+    return keepLoading({
+      load: fetchInventory,
+      onLoaded: (items) => setInventory({ kind: "ready", items }),
+      onFailing: (reason) => { if (reason !== null) setInventory({ kind: "ready", items: [] }); },
+    });
+  }, [view, guardReturns]);
 
   useEffect(() => {
     let cancelled = false;
-    fetchSettings()
-      .then((payload) => {
-        if (!cancelled && payload.settings.approval_gate !== undefined) {
-          setApprovalGate(payload.settings.approval_gate);
+    let latest = 0;
+    function refreshSettings() {
+      const { version, pendingWrites } = networkSettings.current;
+      const request = ++latest;
+      void fetchSettings().then(({ settings }) => {
+        if (cancelled || request !== latest) return;
+        if (settings.approval_gate !== undefined) setApprovalGate(settings.approval_gate);
+        if (pendingWrites === 0 && version === networkSettings.current.version) updateNetworkAccess(settings);
+      }).catch(() => {
+        if (!cancelled && request === latest && version === networkSettings.current.version) {
+          setNetworkAccess(current => current ?? null);
         }
-      })
-      .catch(() => {});
+      });
+    }
+    refreshSettings();
+    const checkScope = view === "clusters" || view === "swarm";
+    if (checkScope) window.addEventListener("focus", refreshSettings);
     if (view === "about" || view === "releases") {
       fetchGuardUpdateStatus()
         .then((status) => {
@@ -507,8 +601,11 @@ export function App() {
         })
         .catch(() => {});
     }
-    return () => { cancelled = true; };
-  }, [view]);
+    return () => {
+      cancelled = true;
+      if (checkScope) window.removeEventListener("focus", refreshSettings);
+    };
+  }, [view, updateNetworkAccess]);
 
   useEffect(() => {
     const needsReceipts =
@@ -526,70 +623,36 @@ export function App() {
       view === "audit" ||
       view === "feed-health" ||
       view === "policy";
-    if (!needsReceipts && !needsPolicies) {
-      return;
-    }
-    let cancelled = false;
-    Promise.allSettled([
-      needsReceipts ? fetchReceipts() : Promise.resolve<GuardReceipt[] | null>(null),
-      needsPolicies ? fetchPolicies() : Promise.resolve<GuardPolicyDecision[] | null>(null),
-    ])
-      .then(([receiptsResult, policiesResult]) => {
-        if (cancelled) {
-          return;
-        }
-        if (needsReceipts) {
-          if (receiptsResult.status === "fulfilled" && receiptsResult.value !== null) {
-            setReceipts({ kind: "ready", items: receiptsResult.value });
-          } else {
-            const reason = receiptsResult.status === "rejected" ? receiptsResult.reason : null;
-            setReceipts({
-              kind: "error",
-              message: reason instanceof Error ? reason.message : "Unable to load local approval history."
-            });
-          }
-        }
-        if (needsPolicies) {
-          if (policiesResult.status === "fulfilled" && policiesResult.value !== null) {
-            setPolicies({ kind: "ready", items: policiesResult.value });
-          } else {
-            const reason = policiesResult.status === "rejected" ? policiesResult.reason : null;
-            setPolicies({
-              kind: "error",
-              message: reason instanceof Error ? reason.message : "Unable to load saved approvals."
-            });
-          }
-        }
-      });
+    // Each list has its own retries, so a slow or failing one never holds back the other.
+    const stopReceipts = needsReceipts ? keepLoading({
+      load: fetchReceipts,
+      order: receiptOrder,
+      onLoaded: (items) => setReceipts({ kind: "ready", items }),
+      onFailing: (reason) => { if (reason !== null) setReceipts({ kind: "error", message: reason }); },
+    }) : undefined;
+    const stopPolicies = needsPolicies ? keepLoading({
+      load: fetchPolicies,
+      order: policyOrder,
+      onLoaded: (items) => setPolicies({ kind: "ready", items }),
+      onFailing: (reason) => { if (reason !== null) setPolicies({ kind: "error", message: reason }); },
+    }) : undefined;
     return () => {
-      cancelled = true;
+      stopReceipts?.();
+      stopPolicies?.();
     };
-  }, [view]);
+  }, [view, guardReturns, listRetry]);
 
   useEffect(() => {
     if (view !== "fleet") {
       return;
     }
-    let cancelled = false;
     setInventory({ kind: "loading" });
-    fetchInventory()
-      .then((items) => {
-        if (!cancelled) {
-          setInventory({ kind: "ready", items });
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setInventory({
-            kind: "error",
-            message: error instanceof Error ? error.message : "Unable to load watched app inventory."
-          });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [view]);
+    return keepLoading({
+      load: fetchInventory,
+      onLoaded: (items) => setInventory({ kind: "ready", items }),
+      onFailing: (reason) => { if (reason !== null) setInventory({ kind: "error", message: reason }); },
+    });
+  }, [view, guardReturns]);
 
   const handleOpenInbox = useCallback(() => navigate("/inbox"), []);
   const handleOpenFleet = useCallback(() => navigate(PROTECT_ROUTE), []);
@@ -614,8 +677,25 @@ export function App() {
     }
   }, []);
 
+  /** Reads the rules after a change. An older read that is still running can no longer put a removed rule back. */
+  const showSavedPolicies = useCallback(async () => {
+    const isNewest = policyOrder.begin();
+    try {
+      const items = await fetchPolicies();
+      if (isNewest()) setPolicies({ kind: "ready", items });
+    } catch (error) {
+      if (!isNewest()) return;
+      setPolicies({ kind: "error", message: error instanceof Error ? error.message : "Unable to load saved approvals." });
+      setListRetry((count) => count + 1);
+    }
+  }, [policyOrder]);
+
   const refreshStateAfterAction = useCallback(async (requireComplete = false) => {
     const sequence = ++refreshSequence.current;
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
+    const isNewestReceipts = receiptOrder.begin();
+    const isNewestPolicies = policyOrder.begin();
     const refresh = (async () => {
       const [inboxResult, receiptsResult, policiesResult, inventoryResult] = await Promise.allSettled([
         fetchInboxState(),
@@ -626,26 +706,32 @@ export function App() {
       if (sequence !== refreshSequence.current) {
         return latestRefresh.current!;
       }
+      const runtimeIsNewest = isNewestRuntime();
+      const queueIsNewest = isNewestQueue();
       if (inboxResult.status === "fulfilled") {
-        setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
-        setRequests({ kind: "ready", items: inboxResult.value.items });
+        if (runtimeIsNewest) setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
+        if (queueIsNewest) setRequests({ kind: "ready", items: inboxResult.value.items });
       } else if (!requireComplete) {
         const message =
           inboxResult.reason instanceof Error ? inboxResult.reason.message : "Unable to load the local approval queue.";
-        setRuntime({ kind: "error", message });
-        setRequests({ kind: "error", message });
+        if (runtimeIsNewest) setRuntime({ kind: "error", message });
+        if (queueIsNewest) setRequests({ kind: "error", message });
       }
+      // Only a result that is going to be shown may outdate an older read.
       if (receiptsResult.status === "fulfilled") {
-        setReceipts({ kind: "ready", items: receiptsResult.value });
-      } else if (!requireComplete) {
+        if (isNewestReceipts()) setReceipts({ kind: "ready", items: receiptsResult.value });
+      } else if (!requireComplete && isNewestReceipts()) {
+        setListRetry((count) => count + 1);
         setReceipts({
           kind: "error",
           message: receiptsResult.reason instanceof Error ? receiptsResult.reason.message : "Unable to load local approval history.",
         });
       }
+      // Only a result that is going to be shown may outdate an older read.
       if (policiesResult.status === "fulfilled") {
-        setPolicies({ kind: "ready", items: policiesResult.value });
-      } else if (!requireComplete) {
+        if (isNewestPolicies()) setPolicies({ kind: "ready", items: policiesResult.value });
+      } else if (!requireComplete && isNewestPolicies()) {
+        setListRetry((count) => count + 1);
         setPolicies({
           kind: "error",
           message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load remembered decisions.",
@@ -678,14 +764,16 @@ export function App() {
     await refreshStateAfterAction(requireComplete);
   }, [refreshStateAfterAction]);
 
+  // Reconnecting keeps the error state on screen until there is an answer:
+  // that state shows the progress, and a loading flash would hide it.
   const handleReconnectSession = useCallback(async () => {
-    setRuntime({ kind: "loading" });
-    setRequests({ kind: "loading" });
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
     const reminted = await ensureGuardDashboardSession();
     if (!reminted) {
       const message = "unauthorized (401)";
-      setRuntime({ kind: "error", message });
-      setRequests({ kind: "error", message });
+      if (isNewestRuntime()) setRuntime({ kind: "error", message });
+      if (isNewestQueue()) setRequests({ kind: "error", message });
       return;
     }
     await refreshStateAfterAction();
@@ -699,7 +787,7 @@ export function App() {
     if (clearConfirm === null) return;
     await clearPolicy({ ...clearConfirm, ...credentials });
     setClearConfirm(null);
-    const [inboxResult, policiesResult] = await Promise.allSettled([fetchInboxState(), fetchPolicies()]);
+    const [inboxResult] = await Promise.allSettled([fetchInboxState(), showSavedPolicies()]);
     if (inboxResult.status === "fulfilled") {
       setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
       setRequests({ kind: "ready", items: inboxResult.value.items });
@@ -709,15 +797,7 @@ export function App() {
       setRuntime({ kind: "error", message });
       setRequests({ kind: "error", message });
     }
-    if (policiesResult.status === "fulfilled") {
-      setPolicies({ kind: "ready", items: policiesResult.value });
-    } else {
-      setPolicies({
-        kind: "error",
-        message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load saved approvals.",
-      });
-    }
-  }, [clearConfirm, setRuntime, setRequests, setPolicies]);
+  }, [clearConfirm, setRuntime, setRequests, showSavedPolicies]);
 
   const handleCancelClear = useCallback(() => {
     setClearConfirm(null);
@@ -725,25 +805,18 @@ export function App() {
 
   const handleClearAppPolicies = useCallback(async (harness: string) => {
     await clearPolicy({ harness });
-    const [inboxResult, policiesResult] = await Promise.allSettled([fetchInboxState(), fetchPolicies()]);
+    const [inboxResult] = await Promise.allSettled([fetchInboxState(), showSavedPolicies()]);
     if (inboxResult.status === "fulfilled") {
       setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
       setRequests({ kind: "ready", items: inboxResult.value.items });
     }
-    if (policiesResult.status === "fulfilled") {
-      setPolicies({ kind: "ready", items: policiesResult.value });
-    } else {
-      setPolicies({
-        kind: "error",
-        message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load saved approvals.",
-      });
-    }
-  }, [setRuntime, setRequests, setPolicies]);
+  }, [setRuntime, setRequests, showSavedPolicies]);
 
   const handleRefreshPolicies = useCallback(async () => {
+    const isNewest = policyOrder.begin();
     try {
       const items = await fetchPolicies();
-      setPolicies({ kind: "ready", items });
+      if (isNewest()) setPolicies({ kind: "ready", items });
     } catch {
       // Keep the current policy list when refresh fails.
     }
@@ -751,22 +824,15 @@ export function App() {
 
   const handleClearPolicy = useCallback(async (policy: GuardPolicyDecision) => {
     await clearPolicy(buildClearPayload(policy));
-    const [inboxResult, policiesResult] = await Promise.allSettled([fetchInboxState(), fetchPolicies()]);
+    const [inboxResult] = await Promise.allSettled([fetchInboxState(), showSavedPolicies()]);
     if (inboxResult.status === "fulfilled") {
       setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
       setRequests({ kind: "ready", items: inboxResult.value.items });
     }
-    if (policiesResult.status === "fulfilled") {
-      setPolicies({ kind: "ready", items: policiesResult.value });
-    } else {
-      setPolicies({
-        kind: "error",
-        message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load saved approvals.",
-      });
-    }
-  }, [setRuntime, setRequests, setPolicies]);
+  }, [setRuntime, setRequests, showSavedPolicies]);
 
   const handleClearEvidence = useCallback(() => {
+    receiptOrder.begin()();
     setReceipts({ kind: "ready", items: [] });
   }, [setReceipts]);
 
@@ -911,18 +977,20 @@ export function App() {
   }, [refreshStateAfterAction, requests, setResolutionMessage]);
 
   const handleRetry = useCallback(() => {
-    setRuntime({ kind: "loading" });
-    setRequests({ kind: "loading" });
-    fetchInboxState()
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
+    // What is on screen stays until there is an answer. A loading flash would
+    // take the recovery card away, and its count of failed tries with it.
+    return fetchInboxState()
       .then(({ snapshot, items }) => {
-        setRuntime({ kind: "ready", snapshot });
-        setRequests({ kind: "ready", items });
+        if (isNewestRuntime()) setRuntime({ kind: "ready", snapshot });
+        if (isNewestQueue()) setRequests({ kind: "ready", items });
       })
       .catch((error: unknown) => {
         const message =
           error instanceof Error ? error.message : "Unable to load the local approval queue.";
-        setRuntime({ kind: "error", message });
-        setRequests({ kind: "error", message });
+        if (isNewestRuntime()) setRuntime({ kind: "error", message });
+        if (isNewestQueue()) setRequests({ kind: "error", message });
       });
   }, []);
 
@@ -930,10 +998,13 @@ export function App() {
   // Feed health. Their Retry must not wait on the approval queue, or a queue
   // failure would keep them behind the error state after Guard is back.
   const refreshHubRuntime = useCallback(async () => {
+    const isNewestRuntime = runtimeOrder.begin();
     try {
       const snapshot = await fetchRuntimeSnapshot({ includeItems: false, includeReceipts: true });
+      if (!isNewestRuntime()) return;
       setRuntime({ kind: "ready", snapshot });
     } catch (error: unknown) {
+      if (!isNewestRuntime()) return;
       setRuntime({ kind: "error", message: error instanceof Error ? error.message : "Unable to reach Guard." });
     }
   }, []);
@@ -941,16 +1012,18 @@ export function App() {
   const handleRepair = useCallback(async () => {
     await repairApprovalCenter();
     await new Promise<void>((resolve) => setTimeout(resolve, 1200));
-    fetchInboxState()
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
+    await fetchInboxState()
       .then(({ snapshot, items }) => {
-        setRuntime({ kind: "ready", snapshot });
-        setRequests({ kind: "ready", items });
+        if (isNewestRuntime()) setRuntime({ kind: "ready", snapshot });
+        if (isNewestQueue()) setRequests({ kind: "ready", items });
       })
       .catch((error: unknown) => {
         const message =
           error instanceof Error ? error.message : "Unable to reconnect to Guard daemon.";
-        setRuntime({ kind: "error", message });
-        setRequests({ kind: "error", message });
+        if (isNewestRuntime()) setRuntime({ kind: "error", message });
+        if (isNewestQueue()) setRequests({ kind: "error", message });
       });
   }, []);
 
@@ -1066,11 +1139,25 @@ export function App() {
       codexResume={codexResume}
       approvalGate={approvalGate}
       onRetryResume={handleRetryResume}
-      swarmContent={<Suspense fallback={<LazyFallback />}><SwarmWorkspace onNavigate={navigate} onOpenRequest={handleOpenRequest} reviews={requests.kind === "ready" ? requests.items : null} /></Suspense>}
+      swarmContent={<>
+        {returnedToDevice && <p role="status">Clusters are off. Local Swarm agents are still available.</p>}
+        <Suspense fallback={<LazyFallback />}><SwarmWorkspace onEnroll={networkAvailable ? ref => {
+          setEnrollmentAgent(ref);
+          navigate("/clusters");
+        } : undefined} onNavigate={navigate} onOpenRequest={handleOpenRequest} reviews={requests.kind === "ready" ? requests.items : null} /></Suspense>
+      </>}
       homeContent={
         <Suspense fallback={<LazyFallback />}>
+          {/* The reconnect card below speaks for these while Guard is away. They stay
+              mounted, so an answer that is still saving can report how it ended. */}
+          <div className={runtime.kind === "error" ? "hidden" : "contents"}>
+            <EffectReviewsPanel approvalGate={approvalGate} refreshKey={guardReturns} />
+            <EffectPolicyPanel refreshKey={guardReturns} />
+          </div>
           <HomeWorkspace
             onOpenCigar={() => navigate("/cigar")}
+            cigarStopFailed={cigarStopFailed}
+            onCigarStopFailed={setCigarStopFailed}
             requests={requests}
             runtime={runtime}
             receipts={receipts.kind === "ready" ? receipts.items : undefined}
@@ -1108,49 +1195,85 @@ export function App() {
       onRetryDetail={() => setDetailRefreshKey((key) => key + 1)}
       onRepair={handleRepair}
       onGuardReconnected={handleRetry}
+      guardReturns={guardReturns}
+      onReconnectSession={handleReconnectSession}
+      onRefreshRuntime={refreshHubRuntime}
       onClearEvidence={handleClearEvidence}
       fleetContent={
-        runtime.kind === "ready" ? (
-          <Suspense fallback={<LazyFallback />}>
-            <FleetWorkspace
-              runtime={runtime.snapshot}
-              policies={policies.kind === "ready" ? policies.items : []}
-              inventory={inventory}
-              onConnectHarness={handleConnectHarness}
-              onTestHarness={handleTestHarness}
-              onRepairHarness={handleRepairHarness}
-              onRepairProtection={handleRepairProtection}
-              onOpenAppDetail={handleOpenAppDetail}
-              onRuntimeRefresh={refreshStateWithoutResult}
-            />
-          </Suspense>
-        ) : null
+        <RuntimeGate
+          runtime={runtime}
+          loading={<LazyFallback />}
+          onReconnectSession={handleReconnectSession}
+          onRefreshRuntime={refreshHubRuntime}
+        >
+          {(snapshot) => (
+            <Suspense fallback={<LazyFallback />}>
+              <FleetWorkspace
+                runtime={snapshot}
+                policies={policies.kind === "ready" ? policies.items : []}
+                inventory={inventory}
+                onConnectHarness={handleConnectHarness}
+                onTestHarness={handleTestHarness}
+                onRepairHarness={handleRepairHarness}
+                onRepairProtection={handleRepairProtection}
+                onOpenAppDetail={handleOpenAppDetail}
+                onRuntimeRefresh={refreshStateWithoutResult}
+              />
+            </Suspense>
+          )}
+        </RuntimeGate>
       }
       appDetailContent={
         <ErrorBoundary onReset={handleGoHome}>
           <Suspense fallback={<LazyFallback />}>
-            {appDetailContent}
+            <RuntimeGate
+              runtime={runtime}
+              loading={<LazyFallback />}
+              onReconnectSession={handleReconnectSession}
+              onRefreshRuntime={refreshHubRuntime}
+            >
+              {() => appDetailContent}
+            </RuntimeGate>
           </Suspense>
         </ErrorBoundary>
       }
       extensionsContent={
         <ErrorBoundary onReset={handleGoHome}>
           <Suspense fallback={<LazyFallback />}>
-            <ExtensionsWorkspace runtime={runtime.kind === "ready" ? runtime.snapshot : null} onRefreshRuntime={refreshStateAfterAction} onNavigate={navigate} />
+            {browserConnect ? (
+              <BrowserConnectPage key={browserConnectPath(browserConnect)} target={browserConnect} onNavigate={navigate} />
+            ) : (
+              <ExtensionsWorkspace runtime={runtime.kind === "ready" ? runtime.snapshot : null} onRefreshRuntime={refreshStateAfterAction} onNavigate={navigate} />
+            )}
           </Suspense>
         </ErrorBoundary>
       }
       protectionRepairContent={
         <ErrorBoundary onReset={handleGoHome}>
           <Suspense fallback={<LazyFallback />}>
-            <ProtectionRepairPage onNavigate={navigate} />
+            <ProtectionRepairPage guardAway={runtime.kind === "error"} refreshKey={guardReturns} onNavigate={navigate} />
           </Suspense>
         </ErrorBoundary>
       }
       settingsContent={
         <Suspense fallback={<LazyFallback />}>
           <SettingsWorkspace key={view === "cigar" ? "cigar" : "settings"}
-            contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} />
+            contextOnly={view === "cigar"} guardReturns={guardReturns} onNavigate={navigate} onApprovalGateChange={setApprovalGate} performSettingsWrite={performSettingsWrite} />
+        </Suspense>
+      }
+      networkContent={
+        networkAvailable ? <Suspense fallback={<LazyFallback />}>
+          <NetworkWorkspace enrollmentAgent={enrollmentAgent} route={pathname} alphaEligible enabled onNavigate={navigate}
+            localApps={view === "clusters" && runtime.kind === "ready" ? localAppStatus(runtime.snapshot) : undefined}
+            onCheckApp={handleTestHarness}
+            cloudWorkspace={runtime.kind === "ready" ? runtime.snapshot.cloud_workspace_id : undefined}
+            cloudProfile={networkProfile(runtime)} />
+        </Suspense> : <NetworkUnavailable joining={pathname === "/clusters/join"} alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
+      }
+      networkAvailable={networkAvailable}
+      vaultContent={
+        <Suspense fallback={<LazyFallback />}>
+          <VaultWorkspace onNavigate={navigate} />
         </Suspense>
       }
       supplyChainHubContent={
@@ -1159,8 +1282,6 @@ export function App() {
           loading={<LazyFallback />}
           onReconnectSession={handleReconnectSession}
           onRefreshRuntime={refreshHubRuntime}
-          onOpenInbox={handleOpenInbox}
-          onOpenSettings={handleOpenSettings}
         >
           {(snapshot) => (
             <Suspense fallback={<LazyFallback />}>
@@ -1180,7 +1301,16 @@ export function App() {
           )}
         </RuntimeGate>
       }
-      policyContent={policyContent}
+      policyContent={
+        <RuntimeGate
+          runtime={runtime}
+          loading={<LazyFallback />}
+          onReconnectSession={handleReconnectSession}
+          onRefreshRuntime={refreshHubRuntime}
+        >
+          {() => policyContent}
+        </RuntimeGate>
+      }
       releasesContent={
         view === "releases" ? (
           <Suspense fallback={<LazyFallback />}>

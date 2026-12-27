@@ -152,7 +152,7 @@ console.log(JSON.stringify(output));
     assert result["snapshot"]["payload"]["tool_input"]["command"] == "python3 -m pytest -q"
 
 
-def test_windows_routes_python_and_pytest_through_the_fixed_sink_and_profile_temp(tmp_path: Path) -> None:
+def test_windows_routes_contained_runs_through_the_fixed_sink_and_profile_temp(tmp_path: Path) -> None:
     bun = shutil.which("bun")
     if bun is None:
         pytest.skip("requires the OMP Bun runtime")
@@ -192,17 +192,38 @@ const pytest = { decision: 'deny', policy_action: 'sandbox-required',
   reason_code: 'native_pytest_readonly_containment_required', required_execution_profile: 'pytest-readonly-v2' };
 const vitest = { decision: 'deny', policy_action: 'sandbox-required',
   reason_code: 'native_vitest_readonly_containment_required', required_execution_profile: 'vitest-readonly-v1' };
+const nodeTest = { decision: 'deny', policy_action: 'sandbox-required',
+  reason_code: 'native_node_test_readonly_containment_required', required_execution_profile: 'node-test-readonly-v1' };
+const packageTest = { decision: 'deny', policy_action: 'sandbox-required',
+  reason_code: 'native_package_test_readonly_containment_required',
+  required_execution_profile: 'package-test-readonly-v1' };
+const workspace = { decision: 'deny', policy_action: 'sandbox-required',
+  reason_code: 'native_workspace_containment_required', required_execution_profile: 'workspace-contained-v1' };
 const input = prepareContainedTestInput(python, snapshot('python-call', 'python3 test_calc.py'));
 const directory = containedTestRequests.get('python-call');
 const raw = directory ? readFileSync(join(directory, 'request.json'), 'utf8') : null;
 const pytestInput = prepareContainedTestInput(pytest, snapshot('pytest-call', 'nice -n 10 pytest -q'));
 const pytestDirectory = containedTestRequests.get('pytest-call');
-// Vitest has no Windows sink profile, so it keeps its block.
-const rejected = prepareContainedTestInput(vitest, snapshot('vitest-call', 'npx vitest run'));
+// Jest, Vitest and Cucumber runs go to the Windows sink's Node test profile.
+const jestInput = prepareContainedTestInput(vitest, snapshot('jest-call', 'npx jest --ci'));
+const jestDirectory = containedTestRequests.get('jest-call');
+// So does Node's own runner.
+const nodeTestInput = prepareContainedTestInput(nodeTest, snapshot('node-test-call', 'node --test'));
+const nodeTestDirectory = containedTestRequests.get('node-test-call');
+// The workspace sandbox's command lists run in the sink's AppContainer too.
+const workspaceInput = prepareContainedTestInput(
+  workspace, snapshot('workspace-call', 'node --max-old-space-size=4096 node_modules/jest/bin/jest.js --ci'));
+const workspaceDirectory = containedTestRequests.get('workspace-call');
+// So does a package script's test run.
+const packageInput = prepareContainedTestInput(packageTest, snapshot('package-call', 'npm test'));
+const packageDirectory = containedTestRequests.get('package-call');
 // A request root removed after install denies the route instead of throwing.
 rmSync(process.argv[2], { recursive: true, force: true });
 const gone = prepareContainedTestInput(python, snapshot('gone-call', 'python3 test_calc.py'));
-console.log(JSON.stringify({ input, directory, raw, pytestInput, pytestDirectory, rejected, gone }));
+console.log(JSON.stringify({
+  input, directory, raw, pytestInput, pytestDirectory, jestInput, jestDirectory,
+  nodeTestInput, nodeTestDirectory, workspaceInput, workspaceDirectory, packageInput, packageDirectory, gone,
+}));
 """,
         encoding="utf-8",
     )
@@ -211,7 +232,6 @@ console.log(JSON.stringify({ input, directory, raw, pytestInput, pytestDirectory
     )
     assert completed.returncode == 0, completed.stderr
     result = json.loads(completed.stdout)
-    assert result["rejected"] is None
     assert result["gone"] is None
     assert Path(result["directory"]).parent == request_root
     argv = shlex.split(result["input"]["command"])
@@ -223,6 +243,21 @@ console.log(JSON.stringify({ input, directory, raw, pytestInput, pytestDirectory
     assert pytest_argv[:6] == argv[:6]
     assert Path(result["pytestDirectory"]).parent == request_root
     assert pytest_argv[pytest_argv.index("--request-file") + 1] == str(Path(result["pytestDirectory"]) / "request.json")
+    jest_argv = shlex.split(result["jestInput"]["command"])
+    assert jest_argv[:6] == argv[:6]
+    assert Path(result["jestDirectory"]).parent == request_root
+    node_test_argv = shlex.split(result["nodeTestInput"]["command"])
+    assert node_test_argv[:6] == argv[:6]
+    assert Path(result["nodeTestDirectory"]).parent == request_root
+    workspace_argv = shlex.split(result["workspaceInput"]["command"])
+    assert workspace_argv[:6] == argv[:6]
+    assert Path(result["workspaceDirectory"]).parent == request_root
+    package_argv = shlex.split(result["packageInput"]["command"])
+    assert package_argv[:6] == argv[:6]
+    assert Path(result["packageDirectory"]).parent == request_root
+    assert package_argv[package_argv.index("--request-file") + 1] == str(
+        Path(result["packageDirectory"]) / "request.json"
+    )
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the runtime's own sink runs only on macOS and Linux")

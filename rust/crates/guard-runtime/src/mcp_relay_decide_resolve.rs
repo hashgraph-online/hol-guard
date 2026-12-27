@@ -1,9 +1,10 @@
 //! Resolving a relayed call: its identity, its tool policy over the saved
 //! rows the store holds, and its package leg, all on one read snapshot.
 
-use super::policy::run_policy;
+use super::live;
+use super::policy::{run_policy, Browser};
 use super::{
-    package_lane, package_leg, provider, store, subject, view, Admitted, Legged,
+    package_lane, package_leg, page, provider, store, subject, view, Admitted, Legged,
     McpRelayDecideRequestV1, PackageLeg, Resolved, BINDING_INCOMPLETE, IDENTITY_FAILED,
 };
 use crate::policy_decision_lookup_op::AuditEvent;
@@ -58,6 +59,9 @@ pub(super) fn resolve(
     if let (Some(saved), Some(generation)) = (saved.as_mut(), own_write) {
         saved.read_after_own_write(generation);
     }
+    if let Some(saved) = saved.as_ref() {
+        saved.require_settled_rows()?;
+    }
     let resolved = resolve_saved(
         request,
         admitted,
@@ -89,7 +93,21 @@ fn resolve_saved(
         guard_home: &request.guard_home,
         controls: admitted.snapshot.command_extensions.as_ref(),
     };
-    let mut decision = run_policy(&subject, saved, connection, &catalog)?;
+    let (page_url, page_scripts) = page_facts(request);
+    let fill = page::fill(request);
+    let (mut decision, noise, used) = run_policy(
+        &subject,
+        saved,
+        connection,
+        &catalog,
+        page_url,
+        page_scripts,
+        Browser {
+            fill: fill.as_ref(),
+            relayed: request.browser_relayed,
+            clean: page::first_click(request),
+        },
+    )?;
     let connector_setup = crate::mcp_tool_policy_connector::connector_setup_with_catalog(
         &subject,
         &decision,
@@ -167,8 +185,24 @@ fn resolve_saved(
             redaction_level: admitted
                 .redaction_level(view.receipt_redaction_level.as_deref())
                 .map(str::to_owned),
+            opened: opened_site(&subject)?,
+            noise,
+            live: live::call(request, &subject, page_url)?,
+            fill,
+            used,
         },
         packaged,
+    ))
+}
+
+/// The site `subject` opens, which its session may keep reading once the call is let through.
+fn opened_site(
+    subject: &guard_contracts::McpToolPolicySubjectV1,
+) -> Result<Option<crate::browser_read_sites::OpenedSite>, &'static str> {
+    let intent = crate::mcp_tool_policy_grants::browser_intent(subject)?;
+    Ok(crate::browser_read_sites::OpenedSite::of(
+        subject,
+        intent.as_ref(),
     ))
 }
 
@@ -179,6 +213,9 @@ pub(super) fn identity(
     control_digest: String,
     connection: Option<&Connection>,
 ) -> Result<McpToolCallIdentityPayloadV1, &'static str> {
+    // The risks below name Guard's own approval center, which is the call's home's.
+    let _guard_home =
+        guard_command::browser_guard_origin::scope_call_guard_home(Some(&request.guard_home));
     let mut build = request.build.clone();
     build.provider_catalog_hash = provider_catalog_hash(request, connection)?;
     let (artifact, private) =
@@ -216,4 +253,14 @@ pub(super) fn provider_catalog_hash(
         return Err(IDENTITY_FAILED);
     }
     provider::authority_hash(connection)
+}
+
+/// The page facts a decide reads: the page's URL, and its script hashes. BP-T086: script hashes
+/// count only on a page the probe confirmed just before this decide.
+pub(super) fn page_facts(request: &McpRelayDecideRequestV1) -> (Option<&str>, &[String]) {
+    let page = request.browser_page.as_ref();
+    let scripts = page
+        .filter(|page| page.confirmed)
+        .map_or(&[][..], |page| page.script_hashes.as_slice());
+    (page.map(|page| page.url.as_str()), scripts)
 }

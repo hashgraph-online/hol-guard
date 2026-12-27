@@ -4,7 +4,7 @@ use super::{
 use crate::pretool::search_pattern_clearance::PatternClearance;
 
 /// Which missing operands a proof may accept.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct AbsentOperands {
     plain: bool,
     recursive: bool,
@@ -67,12 +67,14 @@ pub(super) fn safe_stdin_arguments(arguments: &[String], literal_words: &[String
     arguments_pass(arguments, context, true, absent, false)
 }
 
-pub(in crate::pretool) use writes_nothing::creates_nothing;
+pub(in crate::pretool) use writes_nothing::{creates_nothing, redirects_to_no_file};
 
 mod exclusion;
 mod includes;
 mod missing;
+pub(super) use missing::unmatched_glob;
 mod reach;
+mod whole_tree;
 mod writes_nothing;
 pub(in crate::pretool) use reach::sensitive_reach_reason;
 
@@ -113,6 +115,10 @@ impl Scan {
 
 /// One pass over `grep` arguments. With `pattern_from_option`, every
 /// positional is a path, as it is when `-e` or `-f` appears anywhere.
+///
+/// The walks below are remembered, but each reading also resolves every
+/// operand and the folders around it, so the proof itself is remembered too.
+/// The key prints every input; the rest is read from the filesystem.
 fn arguments_pass(
     arguments: &[String],
     context: ReadContext<'_>,
@@ -120,7 +126,12 @@ fn arguments_pass(
     absent: AbsentOperands,
     pattern_from_option: bool,
 ) -> bool {
-    scan_arguments(arguments, context, stdin_only, absent, pattern_from_option).0
+    let key = format!(
+        "grep-proof\0{arguments:?}\0{context:?}\0{stdin_only}\0{absent:?}\0{pattern_from_option}"
+    );
+    super::walk_memo::memoized_proof(key, || {
+        scan_arguments(arguments, context, stdin_only, absent, pattern_from_option).0
+    })
 }
 
 /// [`arguments_pass`] with what it read.
@@ -162,6 +173,9 @@ fn scan_into(
     let mut includes_present = false;
     let mut includes = includes::Includes::default();
     let mut positional_started = false;
+    // Glob operands only the pattern clearance can prove, which is known
+    // once every pattern is read.
+    let mut cleared_globs: Vec<&str> = Vec::new();
     for argument in arguments {
         if let Some(proven) = exclusions.take_value(argument) {
             if !proven {
@@ -307,11 +321,18 @@ fn scan_into(
                 || proven_glob(argument, context)
                 // Without `-r` grep opens each match once, as `cat` would.
                 || ((!argument.starts_with('~') || context.shell_home_matches)
-                    && crate::pretool::safe_reads::glob_file_matches(argument, context).is_some())
+                    && (crate::pretool::safe_reads::glob_file_matches(argument, context).is_some()
+                        || crate::pretool::safe_reads::directory_glob_file_matches(
+                            argument, context,
+                        )
+                        .is_some()))
                 || sibling::named_path(argument, context, absent.plain)
                 || (absent.plain && missing::missing_operand(argument, context));
             if !proven && unsafe_search_value(SearchValueRole::Path, argument, context) {
-                return false;
+                if !argument.contains(['*', '?', '[']) {
+                    return false;
+                }
+                cleared_globs.push(argument.as_str());
             }
         } else {
             // The first positional is the pattern, and it meets the same
@@ -347,6 +368,11 @@ fn scan_into(
         .map(|name| (*name).to_owned())
         .collect();
     let clearance = scan.clearance();
+    let cleared_glob = |target: &str| {
+        clearance
+            .as_ref()
+            .is_some_and(|clearance| tree::safe_glob_search_cleared(target, context, clearance))
+    };
     pending_value.is_none()
         && !exclusions.pending()
         // Include/exclude precedence differs across grep implementations. Do not
@@ -355,8 +381,15 @@ fn scan_into(
         // exclude, so any `--exclude` beside an include keeps review too.
         // `--exclude-dir` is matched against directories only, so it holds.
         && (!includes_present || exclusions.leave_includes_exact())
-        && includes.scope_proven(&targets, context)
+        && (includes.scope_proven(&targets, context)
+            || (recursive
+                && !dereference
+                // Bash expands `--include {.env,x}` into extra file operands
+                // the tree proof never sees, so a braced include keeps review.
+                && !includes.globs().iter().any(|glob| glob.contains('{') && glob.contains('}'))
+                && whole_tree::proven(&targets, context, &exclusions.directories)))
         && (!stdin_only || (pattern_supplied && !recursive))
+        && cleared_globs.iter().all(|glob| cleared_glob(glob))
         && (!recursive || {
             let proven = |target: &str| {
                 tree::safe_recursive_target_excluding(
@@ -373,6 +406,7 @@ fn scan_into(
                         &exclusions.files,
                         &exclusions.directories,
                         true,
+                        None,
                     ) || proven_glob(target, context)))
                     // `app/[slug]/route.ts` names one route when its class
                     // matches nothing, and is walked as that path.
@@ -388,8 +422,18 @@ fn scan_into(
                             &exclusions.directories,
                             dereference,
                             clearance,
-                        )
+                        ) || (!dereference
+                            && sibling::grep_walk_root(
+                                target,
+                                context,
+                                &exclusions.files,
+                                &exclusions.directories,
+                                true,
+                                Some(clearance),
+                            ))
                     })
+                    // A glob reads a subset of the directory it expands below.
+                    || (!dereference && cleared_glob(target))
                     // An include opens only the files its globs select. This
                     // walks the tree again, so it is asked last: every reading
                     // above answers the same question without it.
@@ -432,14 +476,21 @@ fn recursive_file_operand(value: &str, context: ReadContext<'_>) -> bool {
 
 /// A shell glob operand whose every expansion is screened, and whose matched
 /// directories are walked like a recursive search root. This is how a glob
-/// into a sibling repository, such as `~/code/api/src/*.ts`, is proven.
+/// into a sibling repository, such as `~/code/api/src/*.ts`, is proven. A
+/// match whose word starts with `-`, as `*/*.py` gives for `-ve/a.py`, would
+/// reach grep as an option instead.
 fn proven_glob(value: &str, context: ReadContext<'_>) -> bool {
-    value.contains(['*', '?', '[']) && tree::safe_glob_search_operand(value, context)
+    value.contains(['*', '?', '['])
+        && !tree::glob_may_name_an_option(value, context)
+        && tree::safe_glob_search_operand(value, context)
 }
 
 #[cfg(test)]
 #[path = "grep_include_tests.rs"]
 mod include_tests;
+#[cfg(test)]
+#[path = "grep_parent_root_tests.rs"]
+mod parent_root_tests;
 #[cfg(test)]
 #[path = "grep_tests.rs"]
 mod tests;

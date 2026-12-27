@@ -64,7 +64,7 @@ pub(super) fn decided(request: &LocalCliHookRequestV1) -> Outcome<Option<Value>>
         (ALLOW_CONTAINED_WITH_GRANT, Some(grant)) => Ok(Some(grant)),
         ("block", _) => Err(Failure::new(AUTHORIZATION_FAILED, GRANT_BLOCKED)),
         ("sandbox-required", None) => Ok(None),
-        _ => Err(Failure::unauthorized()),
+        _ => Err(Failure::unauthorized_at("grant_action_unexpected")),
     }
 }
 

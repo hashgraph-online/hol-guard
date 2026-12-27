@@ -29,9 +29,19 @@ SIBLING_CD_SED_CASE = "omp-native-sibling-cd-jest-sed"
 # A status read and the same root-anchored run, each ending in one stage of
 # plain words, so the sink has to keep a list of two commands contained.
 SIBLING_CD_LIST_GREP_CASE = "omp-native-sibling-cd-status-then-jest-grep"
+# The same list and a sorted listing, each run piped through a short chain of
+# plain filters rather than one.
+SIBLING_CD_FILTER_CHAIN_CASE = "omp-native-sibling-cd-filter-chains"
 # The same root-anchored run twice, joined by `;`, each bounded by its own
 # `head` or `tail`.
 SIBLING_CD_SEQUENCED_CASE = "omp-native-sibling-cd-jest-sequenced-runs"
+# The same runs with a quoted `|` in a grep alternation or a filter pattern.
+SIBLING_CD_QUOTED_PIPE_CASE = "omp-native-sibling-cd-quoted-pipe-patterns"
+# A relative climb from the project into the sibling checkout, then its Jest
+# entry run.
+SIBLING_RELATIVE_CLIMB_CASE = "omp-native-shell-relative-climb-sibling-test-run"
+# The same climb, its Jest entry run through the job wrapper in ~/.local/bin.
+SIBLING_HOME_LAUNCHER_CASE = "omp-native-shell-sibling-home-launcher-test-run"
 # A search of a sibling checkout's tests that leaves out the folder holding a
 # test TLS key, so the search is proven without reaching the key.
 SIBLING_KEY_EXCLUSION_CASE = "omp-native-sibling-rg-tests-excluding-key-folder"
@@ -67,12 +77,19 @@ def add_sibling_test_runner(home: Path, scenario_id: str | None, environment: di
             SIBLING_CD_CAT_CASE,
             SIBLING_CD_SED_CASE,
             SIBLING_CD_LIST_GREP_CASE,
+            SIBLING_CD_FILTER_CHAIN_CASE,
             SIBLING_CD_SEQUENCED_CASE,
+            SIBLING_CD_QUOTED_PIPE_CASE,
+            SIBLING_RELATIVE_CLIMB_CASE,
+            SIBLING_HOME_LAUNCHER_CASE,
         )
         and scenario_id not in SIBLING_LINK_CASES
     ):
         return
     for relative, text in _FILES.items():
+        if scenario_id == SIBLING_CD_QUOTED_PIPE_CASE and relative == "node_modules/jest-cli/bin/jest.js":
+            # This case filters the runner output for the synthetic test summary.
+            text += "console.log('Tests: 1 passed, 1 total');\n"
         target = home / "other-project" / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8", newline="\n")

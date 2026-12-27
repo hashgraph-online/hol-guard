@@ -1,0 +1,22 @@
+name: Set up the scripted Gauntlet's stand-in address
+description: Give this runner one documentation-range address and one invented name that leads to it.
+# The cluster and database cases of the scripted Gauntlet reach a server on the runner itself.
+# Guard's broker refuses every loopback, private and link-local address, and that stays so: the
+# address comes from the range kept for documentation (RFC 5737), which no real host has, and only
+# this throwaway runner gets it. Without it those cases fail as "not staged".
+runs:
+  using: composite
+  steps:
+    - name: Add the address and the name
+      shell: bash
+      run: |
+        set -euo pipefail
+        address=203.0.113.10
+        name=stand-in.gauntlet.example
+        case "$RUNNER_OS" in
+          Linux) sudo ip address add "$address/32" dev lo ;;
+          macOS) sudo ifconfig lo0 alias "$address" 255.255.255.255 ;;
+          *) echo "no stand-in address on $RUNNER_OS" >&2; exit 1 ;;
+        esac
+        echo "$address $name" | sudo tee -a /etc/hosts >/dev/null
+        python3 -I -c 'import socket, sys; found = {row[4][0] for row in socket.getaddrinfo(sys.argv[1], 443, type=socket.SOCK_STREAM)}; assert found == {sys.argv[2]}, found' "$name" "$address"

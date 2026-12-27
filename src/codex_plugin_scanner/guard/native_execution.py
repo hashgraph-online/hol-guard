@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import threading
+import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast, get_args
@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, cast, get_args
 from .models import GuardAction
 from .native_hook_direct_contract import is_valid_direct_result
 from .native_resident_client import native_resident_client_request, record_native_resident_error_frame
+from .native_resident_uncertainty import is_uncertain_delivery_frame
 from .native_runtime import NativeRuntimeStatus, _isolated_environment, native_runtime_status
 from .native_runtime_resilience import (
     native_record_resident_failure,
@@ -37,26 +38,29 @@ _MAX_REQUEST_BYTES = 256 * 1024
 _RESIDENT_PROTOCOL_FEATURE = "resident-protocol-v2"
 _CONTAINED_EXECUTION_FEATURE = "contained-execution-v1"
 _MCP_STDIO_PROBE_FEATURE = "mcp-stdio-probe-v1"
-_MCP_STDIO_SESSION_FEATURE = "mcp-stdio-session-v1"
-_MCP_STDIO_SESSION_OPEN_SCHEMA = "guard-mcp-stdio-session-open-request.v1"
-_MCP_STDIO_SESSION_IO_SCHEMA = "guard-mcp-stdio-session-io-request.v1"
-_MCP_STDIO_SESSION_RESULT_SCHEMA = "guard-mcp-stdio-session-result.v1"
 # Result envelopes that carry more than ``schema`` and ``result``.
 _RESULT_KEYS = {
     "contained_node_execute": frozenset({"schema", "result", "refusal"}),
+    "hook_protection_admission": frozenset({"schema", "request_id", "result"}),
+    # Secret execution deliberately returns only child status and redacted
+    # metadata. The secret value never crosses this bridge.
+    "secret_execute": frozenset({"ok", "schema", "status", "redacted", "binding_digest"}),
 }
 
 
-# Terminal/vocab statuses each session op may legitimately return. A reported
-# "error"/"exited"/"eof" is a terminal native answer — the caller must see it
-# rather than get None and silently fall back to a Python subprocess.
-_MCP_SESSION_ACCEPTED_STATUS = {
-    "mcp_stdio_session_open": frozenset({"opened", "exited", "error"}),
-    "mcp_stdio_session_send": frozenset({"sent", "error"}),
-    "mcp_stdio_session_recv": frozenset({"event", "running", "timeout", "eof", "exited", "error"}),
-    "mcp_stdio_session_close": frozenset({"closed", "error"}),
-    "mcp_stdio_session_cancel": frozenset({"cancelled", "error"}),
-}
+def _valid_secret_execute_result(decoded: dict[str, object]) -> bool:
+    status = decoded.get("status")
+    binding_digest = decoded.get("binding_digest")
+    return (
+        decoded.get("ok") is True
+        and type(decoded.get("redacted")) is bool
+        and (status is None or type(status) is int)
+        and isinstance(binding_digest, str)
+        and len(binding_digest) == 64
+        and all(character in "0123456789abcdef" for character in binding_digest)
+    )
+
+
 _PROMPT_ANALYZE_FEATURE = "prompt-analyze-v2"
 
 
@@ -76,16 +80,21 @@ def _resident_request(
     record_success: bool = True,
     record_resilience: bool = True,
     status: NativeRuntimeStatus | None = None,
+    diagnostic: bool = False,
+    idle_only: bool = False,
+    deadline_monotonic: float | None = None,
+    on_send: Callable[[], None] | None = None,
+    on_response: Callable[[], None] | None = None,
+    on_uncertain_response: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     """Envelope + transport shared by all contained-execution ops.
 
-    ``status`` is the caller's already-resolved runtime status; resolving it is
-    a stat-heavy walk that a caller recording resident health needs too, so it
-    is passed along instead of being resolved twice per request.
+    ``on_response`` marks any received frame; ``on_uncertain_response`` marks only the
+    exact launcher uncertainty frame. Neither exposes bytes or grants authority.
+    ``status`` avoids resolving the caller's runtime status a second time.
 
-    Pass ``record_success=False`` when the caller validates the reply further
-    and records success itself; otherwise a resident that keeps sending
-    unusable replies would reset the failure streak on every call. With
+    Pass ``record_success=False`` when the caller validates the reply further and records
+    success itself; otherwise unusable replies would reset the failure streak. With
     ``record_success=False`` every resident-originated ``None`` (transport,
     malformed or non-object body, wrong schema, unaccepted status) records its
     own failure here, so the caller must not record those again.
@@ -103,6 +112,15 @@ def _resident_request(
         "request": request,
         "deadline_budget_ms": max(1, int(timeout_seconds * 1000)),
     }
+    restart_deadline = (
+        deadline_monotonic
+        if operation in {"hook_adapter", "codex_live_input"} and "hook-adapter-restart-wait-v1" in features
+        else None
+    )
+    if restart_deadline is not None:
+        now_micros = time.time_ns() // 1_000
+        remaining = max(0.0, restart_deadline - time.monotonic())
+        envelope["deadline_at_unix_micros"] = now_micros + int(remaining * 1_000_000)
     try:
         payload = json.dumps(envelope).encode("utf-8")
     except (TypeError, ValueError):
@@ -110,17 +128,31 @@ def _resident_request(
     if len(payload) > max_request_bytes:
         return None
     environment = _isolated_environment()
-    response = native_resident_client_request(
+    send = native_resident_client_request
+    if restart_deadline is not None:
+        send = partial(send, deadline_monotonic=restart_deadline, native_restart_wait=True)
+    elif operation == "hook_review_pause" and deadline_monotonic is not None:
+        send = partial(send, deadline_monotonic=deadline_monotonic)
+    if idle_only:
+        send = partial(send, idle_only=True, deadline_monotonic=deadline_monotonic)
+    if on_send is not None:
+        on_send()
+    response = send(
         executable=status.identity.path,
         guard_home=guard_home,
         environment=environment,
         payload=payload,
         timeout_seconds=timeout_seconds,
+        diagnostic=diagnostic,
     )
     if response is None:
         if record_resilience:
             native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_transport")
         return None
+    if on_response is not None:
+        on_response()
+    if on_uncertain_response is not None and is_uncertain_delivery_frame(response):
+        on_uncertain_response()
     try:
         decoded = json.loads(response.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -131,7 +163,7 @@ def _resident_request(
         if record_resilience and not record_success:
             native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_malformed")
         return None
-    if "schema" not in decoded:
+    if "schema" not in decoded and not diagnostic:
         record_native_resident_error_frame(decoded)
     if response_schema is not None and decoded.get("schema") != response_schema:
         if record_resilience:
@@ -149,7 +181,12 @@ def _resident_request(
         "hook_payload_facts": "guard-hook-payload-facts-result.v1",
         "hook_connector_facts": "guard-hook-connector-facts-result.v1",
         "hook_policy_fence_window": "guard-hook-policy-fence-window-result.v1",
+        "hook_policy_admission": "guard-hook-policy-admission-result.v1",
+        "hook_protection_admission": "guard-hook-protection-admission-result.v1",
         "hook_review_binding": "guard-hook-review-binding-result.v1",
+        "hook_review_pause": "guard-hook-review-pause-result.v1",
+        "hook_review_pause_effect": "guard-hook-review-pause-effect-result.v1",
+        "secret_execute": "guard.secret-exec-result.v1",
     }.get(operation)
     if operation == "hook_direct":
         if not is_valid_direct_result(decoded):
@@ -179,12 +216,16 @@ def _resident_request(
         result_keys = _RESULT_KEYS.get(operation, frozenset({"schema", "result"}))
         if decoded.get("schema") != result_schema or set(decoded) != result_keys:
             return None
+        if operation == "secret_execute" and not _valid_secret_execute_result(decoded):
+            if record_resilience:
+                native_record_resident_failure(
+                    status.identity.sha256,
+                    guard_home,
+                    reason="native_secret_execute_value",
+                )
+            return None
     else:
-        # Session/terminal ops report success under their own status, not
-        # "ok". Requiring "ok" dropped every successful mcp_stdio_session_open
-        # ("opened") / recv ("event") / close ("closed") and forced a silent
-        # Python fallback the resident should own.
-        accepted = _MCP_SESSION_ACCEPTED_STATUS.get(operation)
+        accepted = frozenset({"ok"})
         if operation in {
             "mcp_proxy_decide",
             "policy_decision_lookup",
@@ -193,11 +234,15 @@ def _resident_request(
             "connector_setup_context",
             "guard_store",
             "hook_evidence_writer",
+            "hook_post_tool_single_evidence",
+            "hook_post_tool_evidence",
+            "hook_post_tool_resume",
             "local_mcp_grant_decide",
             "contributed_mcp_decide",
             "approval_proof_decide",
             "hook_decide",
             "hook_adapter",
+            "codex_live_input",
             "request_context_build",
             "claim_approval_reuse_decisions",
             "approval_reuse_diagnostic",
@@ -229,14 +274,14 @@ def _resident_request(
             "tool_action_request_identity",
             "verified_read_execute",
             "adapter_state_integrity",
+            "local_cli_reallow",
         }:
             accepted = frozenset({"ok", "error"})
         elif operation == "mcp_tool_policy_decide":
             accepted = frozenset({"ok", "need", "error"})
         elif operation == "native_bash_prepare":
             accepted = frozenset({"ok", "error", "denied", "unavailable"})
-        accepted_statuses = accepted if accepted is not None else frozenset({"ok"})
-        if decoded.get("status") not in accepted_statuses:
+        if decoded.get("status") not in accepted:
             if record_resilience and not record_success:
                 native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_status")
             return None
@@ -765,99 +810,3 @@ def prompt_analyze_native(
     if decoded is None:
         return None
     return decoded.get("result")
-
-
-def mcp_stdio_session_open_native(
-    argv: Sequence[str],
-    *,
-    session_id: str,
-    home_dir: Path | None = None,
-    cwd: Path | None = None,
-    extra_env: Mapping[str, str] | None = None,
-    guard_home: Path,
-    timeout_seconds: float = 10.0,
-) -> dict[str, object] | None:
-    request: dict[str, object] = {
-        "schema": _MCP_STDIO_SESSION_OPEN_SCHEMA,
-        "session_id": session_id,
-        "owner_pid": os.getpid(),
-        "argv": list(argv),
-        "extra_env": dict(extra_env) if extra_env else None,
-        "home_dir": str(home_dir) if home_dir else None,
-        "cwd": str(cwd) if cwd else None,
-    }
-    return _resident_request(
-        operation="mcp_stdio_session_open",
-        request=request,
-        guard_home=guard_home,
-        timeout_seconds=timeout_seconds,
-        required_feature=_MCP_STDIO_SESSION_FEATURE,
-        response_schema=_MCP_STDIO_SESSION_RESULT_SCHEMA,
-    )
-
-
-def mcp_stdio_session_send_native(
-    session_id: str,
-    message: Mapping[str, object],
-    *,
-    guard_home: Path,
-    timeout_seconds: float = 10.0,
-) -> dict[str, object] | None:
-    request: dict[str, object] = {
-        "schema": _MCP_STDIO_SESSION_IO_SCHEMA,
-        "session_id": session_id,
-        "message": dict(message),
-    }
-    return _resident_request(
-        operation="mcp_stdio_session_send",
-        request=request,
-        guard_home=guard_home,
-        timeout_seconds=timeout_seconds,
-        required_feature=_MCP_STDIO_SESSION_FEATURE,
-        response_schema=_MCP_STDIO_SESSION_RESULT_SCHEMA,
-    )
-
-
-def mcp_stdio_session_recv_native(
-    session_id: str,
-    *,
-    guard_home: Path,
-    timeout_seconds: float = 30.0,
-    await_request_id: object = None,
-    poll_only: bool = False,
-) -> dict[str, object] | None:
-    request: dict[str, object] = {
-        "schema": _MCP_STDIO_SESSION_IO_SCHEMA,
-        "session_id": session_id,
-        "timeout_ms": int(timeout_seconds * 1000),
-        "await_request_id": await_request_id,
-        "poll_only": poll_only,
-    }
-    return _resident_request(
-        operation="mcp_stdio_session_recv",
-        request=request,
-        guard_home=guard_home,
-        timeout_seconds=timeout_seconds if poll_only else timeout_seconds + 2.0,
-        required_feature=_MCP_STDIO_SESSION_FEATURE,
-        response_schema=_MCP_STDIO_SESSION_RESULT_SCHEMA,
-    )
-
-
-def mcp_stdio_session_close_native(
-    session_id: str,
-    *,
-    guard_home: Path,
-    timeout_seconds: float = 5.0,
-) -> dict[str, object] | None:
-    request: dict[str, object] = {
-        "schema": _MCP_STDIO_SESSION_IO_SCHEMA,
-        "session_id": session_id,
-    }
-    return _resident_request(
-        operation="mcp_stdio_session_close",
-        request=request,
-        guard_home=guard_home,
-        timeout_seconds=timeout_seconds,
-        required_feature=_MCP_STDIO_SESSION_FEATURE,
-        response_schema=_MCP_STDIO_SESSION_RESULT_SCHEMA,
-    )

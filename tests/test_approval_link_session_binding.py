@@ -11,12 +11,12 @@ from typing import Any
 import pytest
 
 from ci.guard_daemon_harness import GuardDaemonServer
-from codex_plugin_scanner.guard import native_daemon_route
 from codex_plugin_scanner.guard.local_dashboard_session import (
     build_local_dashboard_session_token,
 )
 from codex_plugin_scanner.guard.models import GuardApprovalRequest
 from codex_plugin_scanner.guard.store import GuardStore
+from tests import native_daemon_route_scenarios as native_daemon_route
 
 AUTH = "test-daemon-auth-token"
 REQUEST_ID = "0123456789abcdef0123456789abcdef"

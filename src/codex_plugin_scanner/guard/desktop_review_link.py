@@ -1,68 +1,54 @@
-"""The HOL Guard Desktop link for a pending approval request.
-
-Mirrors ``rust/crates/guard-runtime/src/desktop_review_link.rs``: HOL Guard
-Desktop registers the ``hol-guard-desktop:`` URL scheme and writes
-``desktop-deep-link.json`` to the Guard home it manages. The marker only says
-whether to offer the link; a marker whose app is gone offers nothing.
-"""
+"""Bound transport for ephemeral approval links. Signing stays inside the resident."""
 
 from __future__ import annotations
 
-import json
-import re
 from pathlib import Path
 
-from .private_file_io import read_private_regular_text
 
-DESKTOP_LINK_SCHEME = "hol-guard-desktop"
-_MARKER_FILE = "desktop-deep-link.json"
-_MARKER_MAX_BYTES = 4 * 1024
-_MARKER_VERSION = 1
-_REQUESTS_ROUTE = "requests"
-_REQUEST_ID = re.compile(r"[0-9a-f]{32}")
+def _target(home: Path, mode: str, **fields: str) -> dict[str, object]:
+    from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
+
+    try:
+        return native_runner_authority("review_target", {"mode": mode, **fields}, guard_home=home)
+    except (NativeRunnerAuthorityError, OSError, RuntimeError):
+        return {}
+
+
+def _url(answer: dict[str, object], key: str = "url") -> str | None:
+    value = answer.get(key)
+    return value if isinstance(value, str) and value else None
 
 
 def desktop_opens_requests(guard_home: Path) -> bool:
-    """Whether Desktop's marker in ``guard_home`` says it opens request links."""
-
-    text = read_private_regular_text(
-        guard_home / _MARKER_FILE,
-        max_bytes=_MARKER_MAX_BYTES,
-        require_private_parent=True,
-    )
-    if text is None:
-        return False
-    try:
-        marker = json.loads(text)
-    except ValueError:
-        return False
-    if not isinstance(marker, dict):
-        return False
-    routes = marker.get("routes")
-    app_path = marker.get("app_path")
-    return (
-        marker.get("version") == _MARKER_VERSION
-        and marker.get("scheme") == DESKTOP_LINK_SCHEME
-        and isinstance(routes, list)
-        and _REQUESTS_ROUTE in routes
-        and isinstance(app_path, str)
-        and bool(app_path)
-        and Path(app_path).exists()
-    )
-
-
-def desktop_request_url(request_id: str) -> str | None:
-    """``hol-guard-desktop://requests/<id>`` for a queue-shaped request id."""
-
-    if _REQUEST_ID.fullmatch(request_id) is None:
-        return None
-    return f"{DESKTOP_LINK_SCHEME}://{_REQUESTS_ROUTE}/{request_id}"
+    return _target(guard_home, "desktop").get("installed") is True
 
 
 def desktop_review_url(guard_home: Path, request_id: str) -> str | None:
-    """The Desktop link for ``request_id`` when Desktop in ``guard_home`` opens it."""
+    return _url(_target(guard_home, "desktop", request_id=request_id))
 
-    url = desktop_request_url(request_id)
-    if url is None or not desktop_opens_requests(guard_home):
-        return None
-    return url
+
+def authenticated_approval_review_url(url: str, *, guard_home: Path) -> str | None:
+    return _url(_target(guard_home, "browser", url=url))
+
+
+def live_approval_review_url(url: str, *, guard_home: Path) -> str | None:
+    # MCP already bound this unsigned URL to its verified daemon locator.
+    answer = _target(guard_home, "live", url=url)
+    return _url(answer) if answer else url
+
+
+def shareable_signed_link(url: str, guard_home: Path) -> str | None:
+    return _url(_target(guard_home, "share", url=url))
+
+
+def protect_review_urls(url: str, guard_home: Path) -> tuple[str | None, str | None]:
+    answer = _target(guard_home, "protect", url=url)
+    if not answer:
+        # Keep the CLI's existing Cloud guidance when signing is offline.
+        from .cli.protect_approvals import _is_loopback_url
+
+        try:
+            return (None if _is_loopback_url(url) else url), None
+        except ValueError:
+            return None, None
+    return _url(answer), _url(answer, "desktop")

@@ -26,8 +26,13 @@ def test_live_codex_hook_waits_without_starting_a_continuation_process(
         raise AssertionError("a live hook continuation must not start a process")
 
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.continuation_contract.multiprocessing.get_context",
+        "multiprocessing.get_context",
         refuse_process_start,
+    )
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.codex_resume.run_store_continuation_plan",
+        lambda *_args, **_kwargs: pytest.fail("attached hook cannot dispatch a worker"),
     )
 
     payload = continue_request_after_application(store, request_row=request, action="allow_once", now=NOW)

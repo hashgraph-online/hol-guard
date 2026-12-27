@@ -13,6 +13,7 @@ from tests.pi_extension_response_source_support import _generated_source
     ("reason_code", "cause"),
     [
         ("output_secret_match", "credential-shaped text"),
+        ("source_secret_match", "credential-shaped text"),
         ("native_secret_exfiltration", "credential-shaped text"),
         ("native_prompt_injection_review", "instructions addressed to the agent"),
         ("native_post_tool_content", "HOL Guard recorded this as native_post_tool_content."),
@@ -38,6 +39,9 @@ def test_blocked_output_names_its_cause_without_quoting_the_output(
     assert "blocked this tool output" in text
     assert cause in text
     assert "Do not retry the same tool call automatically" in text
+    assert "Continue independent work without this output" in text
+    assert "approval" not in text.lower()
+    assert "wait for the user" not in text
     # The native reason can quote the blocked output; only the user notice carries it.
     assert "AKIAIOSFODNN7EXAMPLE" not in text
     assert "private fixture" not in text
@@ -84,6 +88,7 @@ def test_blocked_output_with_approval_url_retains_hint_but_not_the_native_reason
     assert result["result"]["isError"] is True
     assert "HOL Guard blocked this tool output" in visible
     assert "Human approval is pending in HOL Guard: https://guard.example.test/approve/1234." in visible
+    assert "Continue independent work without this output" in visible
     assert (
         "credential-shaped text" if reason_code == "output_secret_match" else "instructions addressed to the agent"
     ) in visible

@@ -191,14 +191,6 @@ def native_body_handler(kind: str, payload: Mapping[str, object], *, guard_home:
     return _ask(query, guard_home)
 
 
-def native_requests_list(query_string: str, *, guard_home: Path | None = None) -> HandlerDecision:
-    return _ask({"kind": "requests_list", "query": query_string}, guard_home)
-
-
-def native_events_cursor(query_string: str, *, guard_home: Path | None = None) -> HandlerDecision:
-    return _ask({"kind": "events_cursor", "query": query_string}, guard_home)
-
-
 def native_harness_action(
     action: str,
     payload: Mapping[str, object],
@@ -209,68 +201,6 @@ def native_harness_action(
         {"kind": "harness_action", "action": action, "dry_run": _field(payload.get("dry_run"))},
         guard_home,
     )
-
-
-def _fact(mapping: object, key: str) -> object:
-    return mapping.get(key) if isinstance(mapping, dict) else None
-
-
-def native_headless_action_error(
-    operation: str, error_code: str, *, guard_home: Path | None = None
-) -> tuple[int, dict[str, Any]]:
-    """The status and body of a failed headless app action."""
-
-    decision = _ask({"kind": "headless_error", "operation": operation, "error_code": error_code}, guard_home)
-    return decision.status, decision.body
-
-
-def native_headless_cursor_surface_error(*, guard_home: Path | None = None) -> tuple[int, dict[str, Any]]:
-    decision = _ask({"kind": "headless_cursor_surface"}, guard_home)
-    return decision.status, decision.body
-
-
-def native_headless_action_state(
-    harness: str,
-    operation: str,
-    result: Mapping[str, object],
-    *,
-    guard_home: Path | None = None,
-) -> dict[str, Any]:
-    """The app status, message, outcome and proof status of a completed headless app action."""
-
-    managed = result.get("managed_install")
-    verification = result.get("verification")
-    query: dict[str, object] = {
-        "kind": "headless_state",
-        "harness": harness,
-        "operation": operation,
-        "managed_install": {
-            "present": isinstance(managed, dict),
-            "active_truthy": bool(_fact(managed, "active")),
-            "active_is_false": isinstance(managed, dict) and managed.get("active") is False,
-        },
-        "verification": (
-            {
-                "installed": bool(verification.get("installed")),
-                "command_or_config": bool(verification.get("command_available"))
-                or bool(verification.get("config_paths")),
-            }
-            if isinstance(verification, dict)
-            else None
-        ),
-    }
-    return _ask(query, guard_home).fields
-
-
-def native_detection_app_statuses(values: list[object], *, guard_home: Path | None = None) -> list[str]:
-    """The app status for each detected harness status."""
-
-    statuses = _ask({"kind": "detection_statuses", "values": [str(value) for value in values]}, guard_home).fields[
-        "app_statuses"
-    ]
-    if len(statuses) != len(values):
-        raise NativeDaemonHandlerError(_OPERATION.invalid)
-    return list(statuses)
 
 
 def native_supply_chain_error(
@@ -308,12 +238,6 @@ __all__ = [
     "HandlerDecision",
     "NativeDaemonHandlerError",
     "native_body_handler",
-    "native_detection_app_statuses",
-    "native_events_cursor",
     "native_harness_action",
-    "native_headless_action_error",
-    "native_headless_action_state",
-    "native_headless_cursor_surface_error",
-    "native_requests_list",
     "native_supply_chain_error",
 ]

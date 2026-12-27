@@ -23,7 +23,18 @@ def add_arguments(run: argparse.ArgumentParser) -> None:
         "--guard-wheel",
         type=Path,
         metavar="PATH",
-        help="With --full-task-docker and --guard-pr-head: an arm64 native wheel built from that head",
+        help="With --full-task-docker and --guard-pr-head: a linux native wheel built from that commit",
+    )
+    run.add_argument(
+        "--full-task-real-browser",
+        action="store_true",
+        help="With --full-task-docker: add Chromium and the reference driver, and serve the synthetic sites",
+    )
+    run.add_argument(
+        "--full-task-platform",
+        choices=("linux/amd64", "linux/arm64"),
+        default="linux/amd64",
+        help="With --guard-pypi: the container platform (arm64 runs Chromium natively on an arm64 host)",
     )
     run.add_argument("--guard-build-sha", help="With --guard-pypi: build commit the release must report")
     run.add_argument("--github-owner", default=None, help="Account that owns every run-created repository")
@@ -45,6 +56,10 @@ def validate(args: argparse.Namespace) -> None:
         raise ValueError("--full-task-docker needs exactly one of --guard-pypi or --guard-pr-head")
     if args.guard_wheel and not (docker and args.guard_pr_head):
         raise ValueError("--guard-wheel needs --full-task-docker and --guard-pr-head")
+    if args.full_task_real_browser and not docker:
+        raise ValueError("--full-task-real-browser needs --full-task-docker")
+    if args.full_task_platform != "linux/amd64" and not (docker and args.guard_pypi):
+        raise ValueError("--full-task-platform needs --full-task-docker and --guard-pypi")
     if docker and not args.github_owner:
         raise ValueError("--full-task-docker needs --github-owner")
     if docker and args.guard_pypi and args.guard_pr_head:
@@ -109,16 +124,18 @@ def run_profile(args: argparse.Namespace, provider: dict[str, Any]) -> dict[str,
         if args.jobs != 1:
             raise ValueError("--full-task-docker tasks share one GitHub owner and run one at a time; omit --jobs")
         from .full_task_docker import run_docker_full_tasks
-        from .full_task_docker_inputs import ARM_PLATFORM, ensure_image, pr_head_source, pypi_source, wheel_source
+        from .full_task_docker_inputs import ensure_image, pr_head_source, pypi_source, wheel_platform, wheel_source
 
         # The guard source is resolved inside a scratch directory that run_docker_full_tasks owns.
         def source(inputs: Path) -> Any:
             if args.guard_wheel:
-                return wheel_source(args.guard_wheel, args.guard_pr_head, inputs, ensure_image(ARM_PLATFORM))
-            image = ensure_image()
+                return wheel_source(
+                    args.guard_wheel, args.guard_pr_head, inputs, ensure_image(wheel_platform(args.guard_wheel))
+                )
+            image = ensure_image(args.full_task_platform)
             if args.guard_pr_head:
                 return pr_head_source(args.guard_pr_head, inputs, image)
-            return pypi_source(args.guard_pypi, inputs, image, args.guard_build_sha)
+            return pypi_source(args.guard_pypi, inputs, image, args.guard_build_sha, args.full_task_platform)
 
         return run_docker_full_tasks(
             output=args.output,
@@ -128,6 +145,7 @@ def run_profile(args: argparse.Namespace, provider: dict[str, Any]) -> dict[str,
             owner=owner,
             timeout=args.timeout,
             selected_ids=args.cases,
+            real_browser=args.full_task_real_browser,
         )
     from .full_task_runner import RemoteWorld, run_full_tasks
 

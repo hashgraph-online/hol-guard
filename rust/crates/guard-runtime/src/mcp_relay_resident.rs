@@ -42,7 +42,6 @@ use crate::mcp_relay_authority::{
 };
 use crate::mcp_relay_catalog::{CatalogSnapshot, RelayCatalog};
 use crate::mcp_relay_decide::inline::Reply as InlineReply;
-use crate::mcp_relay_lane::RETRY_BUDGET;
 use crate::mcp_relay_launch::Launch;
 use crate::mcp_relay_package_eval::{evaluate_package_request, PackageEvalFacts};
 use crate::mcp_relay_pending::COMMIT_RESULT_SCHEMA;
@@ -79,6 +78,13 @@ pub(crate) struct RelayFacts {
     launcher_home: String,
     /// The relay's working directory, which the proxy reports as its own.
     cwd: Option<String>,
+    /// This relay's random agent-session id, sent on browser calls (BP-T127).
+    /// `None` when the random draw failed: the relay then sends no session
+    /// rather than refusing every call.
+    noise_session: Option<String>,
+    /// How many times the user had stopped every browser session when this relay started
+    /// (BPN-T070), sent on browser calls. `None` while the store cannot be read.
+    browser_stops: Option<i64>,
 }
 
 /// The process facts the proxy reads from its own environment.
@@ -117,8 +123,17 @@ pub(crate) struct ResidentRelayAuthority {
     /// The lane was not ready at startup and the first call has not waited
     /// for it yet.
     warming: bool,
+    /// Decides the page loads of a browser Guard started, so no answer it takes is read by the
+    /// agent (`browser_driver_page_load.rs`).
+    page_loads: bool,
     /// The relayed catalog's report, until the resident records it.
     report: Option<report::CatalogReport>,
+    /// The last browser answer, on its way to the resident.
+    feed: Option<leak::Feed>,
+    /// Answers the resident has not confirmed yet, oldest first.
+    unfed: std::collections::VecDeque<Vec<u8>>,
+    clean: clean::CleanSession,
+    first_click: first_click::FirstClick,
     /// `_inline_prompt_available`: the client declared the `elicitation`
     /// capability in its `initialize`, so a route may ask for the prompt.
     inline_available: bool,
@@ -126,6 +141,8 @@ pub(crate) struct ResidentRelayAuthority {
     /// of that same call carries. One slot: the relay hands the answer over
     /// with nothing else running, and the next request spends it.
     inline_answer: Option<InlineReply>,
+    /// BP-T062: the page the relayed browser session is on.
+    page: crate::mcp_relay_browser_page::BrowserPage,
 }
 
 /// What a commit request did with one ticket.
@@ -184,9 +201,17 @@ impl ResidentRelayAuthority {
             commits: Commits::default(),
             kick: None,
             warming: false,
+            page_loads: false,
             report: None,
+            feed: None,
+            unfed: Default::default(),
+            clean: clean::CleanSession::of_launch(&args.args, &launch.launch_env),
+            first_click: first_click::FirstClick::of_launch(
+                clean::CleanSession::of_launch(&args.args, &launch.launch_env).holds(),
+            ),
             inline_available: false,
             inline_answer: None,
+            page: Default::default(),
         }
     }
 
@@ -413,16 +438,26 @@ fn send(resident: &Resident, payload: &[u8], deadline: Instant) -> Result<Vec<u8
 
 #[path = "mcp_relay_resident_authority.rs"]
 mod authority;
+#[path = "mcp_relay_resident_browser.rs"]
+mod browser;
+#[path = "mcp_relay_resident_clean.rs"]
+mod clean;
 #[path = "mcp_relay_resident_defer.rs"]
-mod defer;
+pub(crate) mod defer;
+#[path = "mcp_relay_resident_first_click.rs"]
+mod first_click;
 #[path = "mcp_relay_resident_lane.rs"]
 mod lane;
+#[path = "mcp_relay_resident_leak.rs"]
+mod leak;
 #[path = "mcp_relay_python_wire.rs"]
 mod python_wire;
+#[path = "mcp_relay_resident_reclaim.rs"]
+mod reclaim;
 #[path = "mcp_relay_resident_report.rs"]
 mod report;
 #[path = "mcp_relay_resident_request.rs"]
-mod request;
+pub(crate) mod request;
 use authority::committed;
 #[cfg(test)]
 use authority::{prepare, reply, Reply};

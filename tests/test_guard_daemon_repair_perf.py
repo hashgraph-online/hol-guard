@@ -220,11 +220,157 @@ class TestReceiptAnalyticsIndexes:
                 """
             ).fetchall()
         names = {str(row["name"]) for row in rows}
-        assert "idx_receipts_harness_artifact" in names
+        assert "idx_receipts_harness_artifact" not in names
         assert "idx_receipts_timestamp_harness" in names
         assert "idx_receipts_timestamp_desc" in names
         assert "idx_receipts_harness_timestamp_desc" in names
         assert "idx_receipts_harness_artifact_timestamp_desc" in names
+
+    def test_hot_path_index_migration_adds_indexes_drops_redundant_and_refreshes_stats(self, tmp_path) -> None:
+        guard_home = tmp_path / "guard-home"
+        store = GuardStore(guard_home)
+        # Simulate a pre-v35 database that still holds the 5 redundant indexes
+        # and has not yet recorded migration 35.
+        with store._connect() as connection:
+            connection.execute(
+                "create index if not exists idx_receipts_harness_artifact on runtime_receipts(harness, artifact_id)"
+            )
+            connection.execute(
+                "create index if not exists idx_guard_review_outbox_request "
+                "on guard_review_outbox_events (local_request_id, request_sequence)"
+            )
+            connection.execute("create index if not exists idx_evidence_request on guard_evidence(request_id)")
+            connection.execute("create index if not exists idx_evidence_identity on guard_evidence(action_identity)")
+            connection.execute(
+                "create index if not exists idx_evidence_category_severity on guard_evidence(category, severity)"
+            )
+            connection.execute("delete from schema_migrations where version = 35")
+
+        # Re-open GuardStore so migration 35 runs against the legacy layout.
+        store = GuardStore(guard_home)
+        with store._connect() as connection:
+            all_indexes = {
+                str(row["name"])
+                for row in connection.execute("select name from sqlite_master where type = 'index'").fetchall()
+            }
+            for retired in (
+                "idx_guard_review_outbox_request",
+                "idx_receipts_harness_artifact",
+                "idx_evidence_request",
+                "idx_evidence_identity",
+                "idx_evidence_category_severity",
+            ):
+                assert retired not in all_indexes
+            for added in (
+                "idx_policy_decisions_artifact_harness",
+                "idx_policy_decisions_source",
+                "idx_guard_review_outbox_request_sequences_binding",
+            ):
+                assert added in all_indexes
+
+            artifact_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select 1 from policy_decisions "
+                    "where harness in ('claude', '*') and scope = 'artifact' limit 1"
+                ).fetchall()
+            )
+            assert "idx_policy_decisions_artifact_harness" in artifact_plan
+
+            source_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select 1 from policy_decisions where source = 'policy-bundle' limit 1"
+                ).fetchall()
+            )
+            assert "idx_policy_decisions_source" in source_plan
+
+            seq_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select 1 from guard_review_outbox_request_sequences "
+                    "where oauth_source = 'default' and oauth_subject_hash = 's' "
+                    "and workspace_id = 'w' and (machine_id is not 'm' or machine_installation_id is not 'i') limit 1"
+                ).fetchall()
+            )
+            assert "idx_guard_review_outbox_request_sequences_binding" in seq_plan
+
+    def test_outbox_approval_index_migration_upgrades_legacy_store(self, tmp_path) -> None:
+        guard_home = tmp_path / "guard-home"
+        store = GuardStore(guard_home)
+        v36_indexes = (
+            "idx_guard_review_outbox_unacked_ready",
+            "idx_guard_review_outbox_ready_sequence",
+            "idx_guard_review_outbox_quarantined_diag",
+            "idx_approval_created",
+            "idx_approval_last_seen",
+        )
+        # Simulate a pre-v36 database by dropping the v36 indexes and removing version 36.
+        with store._connect() as connection:
+            for name in v36_indexes:
+                connection.execute(f"drop index if exists {name}")
+            connection.execute("delete from schema_migrations where version = 36")
+
+        # Re-open GuardStore so migration 36 upgrades the legacy database.
+        store = GuardStore(guard_home)
+        with store._connect() as connection:
+            all_indexes = {
+                str(row["name"])
+                for row in connection.execute("select name from sqlite_master where type = 'index'").fetchall()
+            }
+            for added_v36 in v36_indexes:
+                assert added_v36 in all_indexes
+            applied = connection.execute("select 1 from schema_migrations where version = 36").fetchone()
+            assert applied is not None
+
+            outbox_status_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select count(*), min(occurred_at), max(attempt_count), "
+                    "max(last_error), min(next_attempt_at) from guard_review_outbox_events "
+                    "where oauth_source = 'default' and binding_status = 'ready' and acknowledged_at is null"
+                ).fetchall()
+            )
+            assert "COVERING INDEX idx_guard_review_outbox_unacked_ready" in outbox_status_plan
+
+            for suffix in ("and stream_sequence < 42", ""):
+                max_seq_plan = " ".join(
+                    str(row[3])
+                    for row in connection.execute(
+                        "explain query plan select max(stream_sequence) from guard_review_outbox_events "
+                        "where oauth_source = 'default' and oauth_subject_hash = 's' and workspace_id = 'w' "
+                        f"and machine_id = 'm' and machine_installation_id = 'i' and binding_status = 'ready' {suffix}"
+                    ).fetchall()
+                )
+                assert "COVERING INDEX idx_guard_review_outbox_ready_sequence" in max_seq_plan
+
+            outbox_diag_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select coalesce(count(*), 0) from guard_review_outbox_events "
+                    "where binding_status = 'quarantined'"
+                ).fetchall()
+            )
+            assert "COVERING INDEX idx_guard_review_outbox_quarantined_diag" in outbox_diag_plan
+
+            created_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select request_id from approval_requests order by created_at desc limit 50"
+                ).fetchall()
+            )
+            assert "idx_approval_created" in created_plan
+            assert "TEMP B-TREE" not in created_plan
+
+            last_seen_plan = " ".join(
+                str(row[3])
+                for row in connection.execute(
+                    "explain query plan select request_id from approval_requests "
+                    "order by last_seen_at desc, request_id desc limit 50"
+                ).fetchall()
+            )
+            assert "idx_approval_last_seen" in last_seen_plan
+            assert "TEMP B-TREE" not in last_seen_plan
 
     def test_guard_store_creates_receipt_rollup_tables(self, tmp_path) -> None:
         store = GuardStore(tmp_path / "guard-home")

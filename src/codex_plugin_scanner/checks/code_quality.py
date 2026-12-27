@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ..models import CheckResult, Finding, Severity
 from ..path_support import resolves_within_root
+from .code_syntax import python_dynamic_calls, script_without_comments
 
 CODE_EXTS = {".py", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs"}
 EXCLUDED_DIRS = {"node_modules", ".git", "dist", ".next", "coverage", "__pycache__", ".venv", "venv"}
@@ -14,7 +15,15 @@ EXCLUDED_DIRS = {"node_modules", ".git", "dist", ".next", "coverage", "__pycache
 # A direct eval call is dangerous.  The prior word-boundary matcher also
 # classified Puppeteer's $eval/$$eval and arbitrary member calls (client.eval)
 # as dynamic execution, although none invokes the global eval function.
-DIRECT_EVAL_RE = re.compile(r"(?<![\w$.#])eval\s*(?:\?\.)?\s*\(")
+# A noncapturing regex group cannot start a call argument.
+DIRECT_EVAL_RE = re.compile(r"(?<![\w$.#])eval\s*(?:\?\.)?\s*\((?!\?:)")
+# Advance only through complete labels. Searching from an arbitrary offset
+# could mistake a closing quote for the start of a label.
+STATIC_LABEL_RE = re.compile(
+    r"(?:[\w \t$={:]{0,160}[=:\[])?[ \t]{0,40}"
+    r"""(?P<quote>['"])(?:[\w ,./-]|\(\)){0,240}(?P=quote)"""
+    r"[ \t}\]]{0,40}(?:[,;]|\r?$)"
+)
 EXPLICIT_GLOBAL_EVAL_RE = re.compile(
     r"(?<![\w$.#])(?:globalThis|window|global|builtins|__builtins__)"
     r"\s*(?:\?\.|\.)\s*eval\s*(?:\?\.)?\s*\("
@@ -35,17 +44,21 @@ SHELL_RECEIVER_PATTERN = (
     r"(?<![\w$])(?:child_process|childProcess|cp|"
     r"require\s*\(\s*['\"](?:node:)?child_process['\"]\s*\))"
 )
+# ``"git log " + name`` builds the same command as a template does.
+QUOTED_TEXT_PATTERN = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')"""
+JOINED_TEXT_PATTERN = rf"(?:{QUOTED_TEXT_PATTERN}\s*\+\s*)+[A-Za-z_$(]"
+BUILT_TEXT_PATTERN = rf"(?:{INTERPOLATED_TEMPLATE_PATTERN}|{JOINED_TEXT_PATTERN})"
 DIRECT_SHELL_TEMPLATE_RE = re.compile(
-    rf"(?<![\w.]){SHELL_CALL_PATTERN}\s*\(\s*{INTERPOLATED_TEMPLATE_PATTERN}",
+    rf"(?<![\w.]){SHELL_CALL_PATTERN}\s*\(\s*{BUILT_TEXT_PATTERN}",
     re.S,
 )
 MEMBER_SHELL_TEMPLATE_RE = re.compile(
-    rf"{SHELL_RECEIVER_PATTERN}\s*\.\s*{SHELL_CALL_PATTERN}\s*\(\s*{INTERPOLATED_TEMPLATE_PATTERN}",
+    rf"{SHELL_RECEIVER_PATTERN}\s*\.\s*{SHELL_CALL_PATTERN}\s*\(\s*{BUILT_TEXT_PATTERN}",
     re.S,
 )
 INTERPOLATED_TEMPLATE_ASSIGNMENT_RE = re.compile(
     rf"\b(?:export\s+)?(?:const|let|var)\s+(?P<name>[A-Za-z_$][\w$]*)"
-    rf"(?:\s*:\s*[^=;\n]+)?\s*=\s*{INTERPOLATED_TEMPLATE_PATTERN}"
+    rf"(?:\s*:\s*[^=;\n]+)?\s*=\s*{BUILT_TEXT_PATTERN}"
     rf"{TS_TEMPLATE_SUFFIX_PATTERN}[ \t]*;?",
     re.S,
 )
@@ -65,7 +78,7 @@ def _find_code_files(plugin_dir: Path, files: tuple[Path, ...] | None = None) ->
     for p in plugin_dir.rglob("*"):
         if not p.is_file() or p.suffix not in CODE_EXTS:
             continue
-        if any(part in EXCLUDED_DIRS for part in p.parts):
+        if any(part in EXCLUDED_DIRS for part in p.relative_to(plugin_dir).parent.parts):
             continue
         if not resolves_within_root(plugin_dir, p, require_exists=True):
             continue
@@ -169,6 +182,44 @@ def _is_member_access_eval(content: str, match: re.Match[str]) -> bool:
     return index > 0 and content[index - 1] == "."
 
 
+def _standalone_script_comment(line: str) -> bool:
+    text = line.strip(" \t\r")
+    # Do not hide a block terminator, template expression, or JSX boundary.
+    if any(marker in text for marker in ("`", "{", "}", "<", ">")):
+        return False
+    if text.startswith("//"):
+        # These separators end a line comment but can also occur in a quoted string.
+        # Only mask the whole physical line when every segment is a comment.
+        segments = re.split(r"[\u2028\u2029]", text)
+        return "*/" not in text and all(part.lstrip(" \t").startswith("//") for part in segments)
+    return text.startswith("/*") and text.endswith("*/") and text.find("*/") == len(text) - 2
+
+
+def _mask_dynamic_call_labels(content: str, *, script_comments: bool) -> str:
+    if "eval" not in content and "Function" not in content:
+        return content
+    lines = content.split("\n")
+    continued = False
+    for index, line in enumerate(lines):
+        skip = continued
+        continued = line.removesuffix("\r").endswith("\\")
+        if skip or ("eval" not in line and "Function" not in line):
+            continue
+        if script_comments and _standalone_script_comment(line):
+            lines[index] = line.replace("eval", "    ").replace("Function", "        ")
+            continue
+        if "eval()" not in line and "new Function()" not in line:
+            continue
+        parts: list[str] = []
+        offset = 0
+        while match := STATIC_LABEL_RE.match(line, offset):
+            parts.append(match[0].replace("eval()", "      ").replace("new Function()", " " * len("new Function()")))
+            offset = match.end()
+        if parts:
+            lines[index] = "".join(parts) + line[offset:]
+    return "\n".join(lines)
+
+
 def _has_direct_eval_call(content: str) -> bool:
     for match in DIRECT_EVAL_RE.finditer(content):
         if _is_member_access_eval(content, match):
@@ -178,6 +229,24 @@ def _has_direct_eval_call(content: str) -> bool:
     return bool(EXPLICIT_GLOBAL_EVAL_RE.search(content))
 
 
+def _dynamic_calls(content: str, *, python: bool) -> tuple[bool, bool]:
+    """Whether a file calls ``eval`` and whether it calls ``new Function``."""
+    if "eval" not in content and "Function" not in content:
+        return False, False
+    labelled = _mask_dynamic_call_labels(content, script_comments=not python)
+    if python:
+        # Python cannot spell ``new Function``, so only text can hold it.
+        calls = python_dynamic_calls(content, DIRECT_EVAL_RE, FUNCTION_RE)
+        direct, constructor = _has_direct_eval_call(labelled), FUNCTION_RE.search(labelled) is not None
+        if calls is None:
+            return direct, constructor
+        return calls.direct_eval, calls.script_constructor and constructor
+    code = script_without_comments(content)
+    if code is not None:
+        labelled = _mask_dynamic_call_labels(code, script_comments=True)
+    return _has_direct_eval_call(labelled), bool(FUNCTION_RE.search(labelled))
+
+
 def check_no_eval(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> CheckResult:
     findings: list[str] = []
     for fpath in _find_code_files(plugin_dir, files):
@@ -185,9 +254,10 @@ def check_no_eval(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> Ch
             content = fpath.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        if _has_direct_eval_call(content):
+        direct, constructor = _dynamic_calls(content, python=fpath.suffix == ".py")
+        if direct:
             findings.append(f"{fpath.relative_to(plugin_dir)}: eval()")
-        if FUNCTION_RE.search(content):
+        if constructor:
             findings.append(f"{fpath.relative_to(plugin_dir)}: new Function()")
     if not findings:
         return CheckResult(
@@ -218,6 +288,11 @@ def check_no_eval(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> Ch
     )
 
 
+def _script_code(path: Path, content: str) -> str:
+    code = None if path.suffix == ".py" else script_without_comments(content)
+    return content if code is None else code
+
+
 def check_no_shell_injection(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> CheckResult:
     findings: list[str] = []
     for fpath in _find_code_files(plugin_dir, files):
@@ -225,7 +300,7 @@ def check_no_shell_injection(plugin_dir: Path, files: tuple[Path, ...] | None = 
             content = fpath.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        if _has_shell_injection_pattern(content):
+        if _has_shell_injection_pattern(content) and _has_shell_injection_pattern(_script_code(fpath, content)):
             findings.append(str(fpath.relative_to(plugin_dir)))
     if not findings:
         return CheckResult(

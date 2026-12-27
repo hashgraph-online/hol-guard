@@ -18,15 +18,15 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import native_mcp_tool_policy
 from codex_plugin_scanner.guard.config import GuardConfig
-from codex_plugin_scanner.guard.mcp_tool_calls import (
+from codex_plugin_scanner.guard.native_context import bind_context_digest_home
+from tests.legacy_mcp_driver import legacy_policy as native_mcp_tool_policy
+from tests.legacy_mcp_driver.legacy_tool_calls import (
     ToolCallDecision,
     build_tool_call_artifact,
     build_tool_call_hash,
     evaluate_tool_call,
 )
-from codex_plugin_scanner.guard.native_context import bind_context_digest_home
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "mcp_tool_policy" / "parity_vectors.json"
 _DOCUMENT = json.loads(_FIXTURE.read_text(encoding="utf-8"))

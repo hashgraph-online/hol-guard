@@ -13,6 +13,7 @@ import os
 import re
 import sqlite3
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -25,6 +26,7 @@ QUARANTINE_FORENSICS_SUFFIX = ".forensics.json"
 _QUARANTINE_FILE_LABELS = (("db", ""), ("wal", "-wal"), ("shm", "-shm"))
 _FORENSICS_PROCESS_PATTERN = re.compile(r"^[a-z][a-z-]{0,31}$")
 _FEATURE = "native-store-quarantine-forensics-v1"
+_FILE_STATS_FEATURE = "native-store-quarantine-file-stats-v1"
 _SCHEMA = "store-quarantine-forensics.v1"
 _TIMEOUT_SECONDS = 10.0
 
@@ -76,7 +78,7 @@ def write_quarantine_forensics(
     quarantined_at: datetime,
     error: BaseException,
     probe: SQLiteStoreProbeDetail | None,
-    files: dict[str, dict[str, int]],
+    files: dict[str, dict[str, int]] | None = None,
     store_path: Path | None = None,
 ) -> Path:
     """Persist why a store was quarantined before the store files move.
@@ -85,22 +87,34 @@ def write_quarantine_forensics(
     store's first page at `store_path` and writes the owner-only record.
     """
 
-    record: dict[str, object] = {
-        "store_path": None if store_path is None else str(store_path),
+    record = sqlite_quarantine_facts(error, quarantined_at)
+    record["store_path"] = None if store_path is None else str(store_path)
+    if probe is not None:
+        record["probe"] = {
+            "first_state": probe.first_state,
+            "second_state": probe.second_state,
+            "guard_home_accepts_write": probe.guard_home_accepts_write,
+            "identity_stable": probe.identity_stable,
+        }
+
+    def build(features: tuple[str, ...]) -> dict[str, object]:
+        facts = dict(record)
+        if files is not None:
+            facts["files"] = files
+        elif _FILE_STATS_FEATURE not in features:
+            facts["files"] = quarantine_file_stats(store_path) if store_path is not None else {}
+        return {"op": "record", "record": facts}
+
+    _record(guard_home, quarantine_id, build)
+    return quarantine_forensics_path(guard_home, quarantine_id)
+
+
+def sqlite_quarantine_facts(error: BaseException, quarantined_at: datetime) -> dict[str, object]:
+    """Facts supplied by the process that originally observed the error."""
+    return {
         "quarantined_at": quarantined_at.isoformat(),
         "error_class": type(error).__name__,
         "error_message": str(error).encode("utf-8", "replace").decode("utf-8"),
-        "probe": (
-            None
-            if probe is None
-            else {
-                "first_state": probe.first_state,
-                "second_state": probe.second_state,
-                "guard_home_accepts_write": probe.guard_home_accepts_write,
-                "identity_stable": probe.identity_stable,
-            }
-        ),
-        "files": files,
         "pid": os.getpid(),
         "guard_version": _guard_version(),
         "sqlite_version": sqlite3.sqlite_version,
@@ -108,8 +122,6 @@ def write_quarantine_forensics(
         "sqlite_errorname": _text_or_none(getattr(error, "sqlite_errorname", None)),
         "process": _forensics_process_name(),
     }
-    _record(guard_home, quarantine_id, {"op": "record", "record": record})
-    return quarantine_forensics_path(guard_home, quarantine_id)
 
 
 def update_quarantine_forensics_outcome(
@@ -136,13 +148,19 @@ def _text_or_none(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _record(guard_home: Path, quarantine_id: str, request: dict[str, object]) -> None:
-    from .mdm.runtime_request import runtime_answer
+def _record(
+    guard_home: Path, quarantine_id: str, request: dict[str, object] | Callable[[tuple[str, ...]], dict[str, object]]
+) -> None:
+    from .mdm.runtime_request import RequestWithFeatures, runtime_answer
+
+    def build(features: tuple[str, ...]) -> dict[str, object]:
+        body = request(features) if callable(request) else request
+        return {"schema": _SCHEMA, "guard_home": str(guard_home), "quarantine_id": quarantine_id, **body}
 
     answer = runtime_answer(
         _FEATURE,
         "store-quarantine-forensics",
-        {"schema": _SCHEMA, "guard_home": str(guard_home), "quarantine_id": quarantine_id, **request},
+        RequestWithFeatures(build),
         output_limit=256,
         timeout_seconds=_TIMEOUT_SECONDS,
     )

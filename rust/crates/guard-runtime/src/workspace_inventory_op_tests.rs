@@ -623,3 +623,6 @@ fn the_copy_the_manifest_range_selects_is_the_direct_one() {
         ]
     );
 }
+
+#[path = "workspace_audit_target_chunk_tests.rs"]
+mod audit_target_pages;

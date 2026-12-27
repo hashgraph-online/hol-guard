@@ -20,7 +20,6 @@ HARNESS_MODULES = (
     "native_harness_install_ops.py",
     "harness_context.py",
     "bounded_cli_hook_bridge.py",
-    "bounded_cli_hook_native.py",
 )
 
 
@@ -35,8 +34,11 @@ def test_harness_ops_lists_every_contract_harness_and_alias() -> None:
 def test_adapter_sources_remain_in_native_ownership_contract(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(ROOT)
     manifest = load_manifest(ROOT / "docs/guard/contracts/hook-data-plane-ownership.v2.json")
-    owner_globs = [pattern for node in manifest["nodes"] for pattern in node.get("paths", [])]
+    nodes = manifest["nodes"]
+    assert isinstance(nodes, list)
+    owner_globs = [pattern for node in nodes for pattern in node.get("paths", [])]
     protected_globs = manifest["protected_change_globs"]
+    assert isinstance(protected_globs, list)
     for module_name in HARNESS_MODULES:
         relative = (GUARD / module_name).relative_to(ROOT).as_posix()
         assert any(fnmatchcase(relative, pattern) for pattern in owner_globs), relative

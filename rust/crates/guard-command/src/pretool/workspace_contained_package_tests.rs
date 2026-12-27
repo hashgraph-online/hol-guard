@@ -118,6 +118,21 @@ fn exec_that_can_reach_a_registry_keeps_its_review() {
 #[test]
 fn a_version_probe_is_not_read_as_a_selector_hiding_an_option() {
     let ws = workspace("version-probe", true);
+    if !host() {
+        // Without the workspace sandbox (Windows, or Linux with no usable
+        // sandbox) this route never runs, so only the probes read as exactly
+        // safe on their own are admitted. `-V`, the usage probes, and the
+        // yarn and pnpm probes (which can launch a project-pinned manager)
+        // keep the review they have there.
+        for command in ["npm --version", "npm -v", "bun --version"] {
+            assert_ne!(
+                reason("omp", command, &ws, true),
+                "native_package_review",
+                "{command}"
+            );
+        }
+        return;
+    }
     for command in [
         "npm -V",
         "npm --version",
@@ -132,5 +147,37 @@ fn a_version_probe_is_not_read_as_a_selector_hiding_an_option() {
             "native_package_review",
             "{command}"
         );
+    }
+}
+
+/// A step that only names a literal starts nothing, so the package command
+/// after it is the one it would be alone, whichever way the literal is used.
+#[test]
+fn a_plain_setting_before_a_package_command_leaves_it_as_it_is() {
+    let ws = workspace("package-after-setting", true);
+    for command in [
+        "A=1; npm test",
+        "A=1 && pnpm run build",
+        "S=build; pnpm run $S",
+        "A=1; pnpm exec vitest run",
+        "OUT=out.txt; npm test > $OUT",
+    ] {
+        let got = reason("omp", command, &ws, true);
+        if host() {
+            assert!(claimed(&got, command), "{command}: {got}");
+        } else {
+            assert!(!contained(&got), "{command}");
+        }
+    }
+    for command in [
+        "A=1; npm install",
+        "P=left-pad; npm install $P",
+        "A=1; npm exec foo",
+        "npm_config_registry=https://registry.example; npm test",
+        "NODE_OPTIONS=--require=./x.js; npm test",
+        "S=$(cat name.txt); pnpm run $S",
+    ] {
+        let got = reason("omp", command, &ws, true);
+        assert!(!contained(&got), "{command}: {got}");
     }
 }

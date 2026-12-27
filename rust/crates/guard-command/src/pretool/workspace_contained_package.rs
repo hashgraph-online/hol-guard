@@ -260,7 +260,7 @@ const LAUNCHERS: &[&str] = &[
 const SHELL_SYNTAX: &str = "&|;<>()$`\\\"'*?[]{}!#~=";
 
 /// Whether `name` runs a manager this module decides a verb for.
-fn manager_program(name: &str) -> bool {
+pub(super) fn manager_program(name: &str) -> bool {
     NODE_MANAGERS.contains(&name)
         || PYTHON_MANAGERS.contains(&name)
         || super::vendored::VENDORED_MANAGERS.contains(&name)
@@ -311,13 +311,16 @@ pub(super) fn local_package_work(
     installed_runners: bool,
     workspace: &Path,
 ) -> bool {
+    if model.segments.is_empty() {
+        return false;
+    }
     let mut directory = Some(workspace.to_owned());
     model.segments.iter().all(|segment| {
         if installed_runners && super::runner::runner_arguments(segment).is_some() {
             return true;
         }
         let Some(executable) = segment.executable.as_deref() else {
-            return false;
+            return super::status::only_binds(model, segment);
         };
         let name = super::super::executable_basename(executable).to_ascii_lowercase();
         // Which project a manager works on is the directory the chain stands

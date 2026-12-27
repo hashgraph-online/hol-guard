@@ -9,6 +9,7 @@ from types import MappingProxyType
 
 import pytest
 
+from ci.native_runtime.receipt_store_fixtures import write_native_receipt_fixture
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_native_command_observations import _observations, _receipt
 
@@ -16,7 +17,7 @@ from tests.test_native_command_observations import _observations, _receipt
 def test_legacy_schema_upgrade_preserves_receipts_without_inventing_binding(tmp_path: Path) -> None:
     store = GuardStore(tmp_path)
     legacy = _receipt(None)
-    assert store.record_native_decision_receipt(legacy)
+    write_native_receipt_fixture(store, legacy)
     with store._connect() as connection:
         connection.execute("alter table native_hook_decision_receipts drop column command_extensions_json")
         connection.execute("delete from schema_migrations where version = 28")
@@ -24,7 +25,7 @@ def test_legacy_schema_upgrade_preserves_receipts_without_inventing_binding(tmp_
     reopened = GuardStore(tmp_path, daemon_managed_schema=True)
     assert reopened.get_native_decision_receipt(legacy["decision_id"]) == legacy
     current = _receipt(_observations())
-    assert reopened.record_native_decision_receipt(current)
+    write_native_receipt_fixture(reopened, current)
     reopened = GuardStore(tmp_path, daemon_managed_schema=True)
     assert reopened.get_native_decision_receipt(current["decision_id"]) == current
     assert reopened.get_native_decision_receipt(legacy["decision_id"]) == legacy
@@ -58,7 +59,7 @@ def test_changed_stored_binding_cannot_validate_against_the_original_receipt(
 ) -> None:
     store = GuardStore(tmp_path)
     receipt = _receipt(_observations())
-    store.record_native_decision_receipt(receipt)
+    write_native_receipt_fixture(store, receipt)
     changed = {**receipt["command_extensions"], field: value}
     with store._connect() as connection:
         connection.execute(
@@ -71,7 +72,7 @@ def test_changed_stored_binding_cannot_validate_against_the_original_receipt(
 def test_invalid_or_oversized_binding_is_not_accepted_as_persisted_evidence(tmp_path: Path) -> None:
     store = GuardStore(tmp_path)
     receipt = _receipt(_observations())
-    store.record_native_decision_receipt(receipt)
+    write_native_receipt_fixture(store, receipt)
     with store._connect() as connection:
         connection.execute(
             "update native_hook_decision_receipts set command_extensions_json = ?",
@@ -83,10 +84,10 @@ def test_invalid_or_oversized_binding_is_not_accepted_as_persisted_evidence(tmp_
     assert store.get_native_decision_receipt("missing") is None
 
 
-def test_a_receipt_carried_by_any_mapping_still_records(tmp_path: Path) -> None:
-    """A read-only view of a receipt stores the same row a plain dict does."""
+def test_fixture_preserves_nested_mapping_receipt_bytes(tmp_path: Path) -> None:
+    """A read-only view of a binding reaches Rust as its original object."""
     store = GuardStore(tmp_path)
     receipt = _receipt(_observations())
     binding = MappingProxyType(dict(receipt["command_extensions"]))
-    assert store.record_native_decision_receipt(MappingProxyType({**receipt, "command_extensions": binding}))
+    write_native_receipt_fixture(store, MappingProxyType({**receipt, "command_extensions": binding}))
     assert store.get_native_decision_receipt(receipt["decision_id"]) == receipt

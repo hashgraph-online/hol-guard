@@ -3,8 +3,7 @@
 //!
 //! `review_artifact_payload` and `_queue_artifact` build what the decision
 //! owner reads in the approval center, and `temporary_mcp_approval_payload`
-//! adds the 15m/1h/5h choices a routine browser capability offers. The block
-//! itself lives beside this module, which only shapes what it writes.
+//! adds the 15m/1h/5h choices a routine browser capability offers.
 
 use guard_command::effect_decision::GuardAction;
 use guard_command::package_intent_common::GuardArtifact;
@@ -12,6 +11,7 @@ use guard_contracts::{
     BrowserMcpArtifactV1, McpCallProjectionQueryV1, McpToolCallArtifactV1, McpToolRiskInputV1,
 };
 use serde_json::{json, Map, Value};
+use std::path::Path;
 
 use super::McpRelayDecideRequestV1;
 use crate::mcp_tool_policy_decision::Decision;
@@ -40,6 +40,7 @@ pub(super) fn project(
     request: &McpRelayDecideRequestV1,
     artifact: &McpToolCallArtifactV1,
 ) -> Result<Projection, &'static str> {
+    let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
     let projected = crate::mcp_proxy_projection::call_projection(&McpCallProjectionQueryV1 {
         tool_name: request.build.tool_name.clone(),
         params: request.params.clone(),
@@ -50,7 +51,14 @@ pub(super) fn project(
             artifact: BrowserMcpArtifactV1 {
                 name: artifact.name.clone(),
                 command: artifact.command.clone(),
-                metadata: artifact.metadata.clone(),
+                metadata: super::page::with_granted_site(
+                    crate::browser_page_scope::with_step_page(
+                        &artifact.metadata,
+                        &arguments,
+                        request.browser_page.as_ref().map(|page| page.url.as_str()),
+                    ),
+                    request.browser_page.as_ref(),
+                ),
             },
             arguments: request.arguments.clone(),
             risk_categories: None,
@@ -58,7 +66,70 @@ pub(super) fn project(
         }),
     })
     .map_err(|_| ASK_PROJECTION)?;
-    projection(&projected).ok_or(ASK_PROJECTION)
+    let mut found = projection(&projected).ok_or(ASK_PROJECTION)?;
+    scope_intent(
+        &mut found,
+        &request.guard_home,
+        &arguments,
+        &request.build.harness,
+        (
+            request.browser_page.as_ref().map(|page| page.url.as_str()),
+            request.noise_session.as_deref(),
+            request.workspace.as_deref().map(Path::new),
+        ),
+    );
+    if let (Some(page), Some(intent)) = (&request.browser_page, found.browser_intent.as_mut()) {
+        page.mark_intent(intent);
+    }
+    if let Some(intent) = found.browser_intent.as_mut() {
+        let names = artifact
+            .metadata
+            .get("mcp_server_identity")
+            .and_then(|server| server.get("env_keys"))
+            .and_then(Value::as_array);
+        crate::browser_own_gate::file_skips_prompt(
+            intent,
+            names.into_iter().flatten().filter_map(Value::as_str),
+        );
+    }
+    Ok(found)
+}
+
+/// BP-T065: file the intent with the facts its site grants key on, the
+/// driver's identity and the element and input of the action. Every row that
+/// files a browser intent goes through here. `page_url` is the page the driver
+/// last reported (BP-T062); None files no page origin.
+/// `session` is the relay's agent session. `workspace` is where uploads are read.
+pub(crate) fn scope_intent(
+    projection: &mut Projection,
+    guard_home: &str,
+    arguments: &Map<String, Value>,
+    harness: &str,
+    (page_url, session, workspace): (Option<&str>, Option<&str>, Option<&Path>),
+) {
+    projection.browser_intent = projection.browser_intent.take().map(|intent| {
+        let home = Path::new(guard_home);
+        let hash = crate::browser_grant_scope::driver_identity_hash(home, &intent);
+        let mut scoped = crate::browser_grant_scope::scoped_intent(
+            &intent,
+            hash.as_deref(),
+            arguments,
+            harness,
+            page_url,
+        );
+        crate::browser_site_upload::mark(&mut scoped, arguments, workspace);
+        crate::browser_grant_scope::with_session(&mut scoped, session);
+        crate::browser_own_gate::file_gate(home, harness, &mut scoped);
+        scoped
+    });
+}
+
+/// The grant offers and the sweep read the call's risk from the filed
+/// intent; the normalized intent carries none of its own.
+pub(crate) fn file_risk(item: &mut Map<String, Value>, risk_categories: &[String]) {
+    if let Some(Value::Object(intent)) = item.get_mut("browser_intent") {
+        intent.insert("risk_categories".to_owned(), json!(risk_categories));
+    }
 }
 
 /// The `McpCallProjection` fields the queued item reads, from a call
@@ -100,14 +171,37 @@ pub(super) fn review_item(
     policy_action: &str,
     decision: &Decision,
 ) -> Map<String, Value> {
-    item(
+    let mut item = item(
         &Named::tool(artifact),
         artifact_hash,
         signals,
         projection,
         policy_action,
         scanner_evidence(decision),
-    )
+    );
+    file_risk(&mut item, &decision.risk_categories);
+    bind_exact_tool_target(&mut item, artifact_hash);
+    crate::browser_leak_key::name_in_item(&mut item, &decision.source, &decision.summary);
+    item
+}
+
+/// The approval invariant: a queued tool call offers Always allow as well as
+/// Allow once. A relayed call has no command text, so the exact version it
+/// remembers is the call's own context token, which already binds the server,
+/// the tool and its arguments. The envelope names that token as the call's
+/// exact identity, as a hook-held tool call's does. A hash that is not a
+/// context token binds nothing, so the row stays once-only.
+fn bind_exact_tool_target(item: &mut Map<String, Value>, artifact_hash: &str) {
+    if crate::context_digest::parse_context_token(&json!(artifact_hash)).is_none() {
+        return;
+    }
+    item.insert(
+        "action_envelope_json".to_owned(),
+        json!({
+            "exact_context_token": artifact_hash,
+            "exact_identity_kind": "tool-target",
+        }),
+    );
 }
 
 /// The artifact fields `review_artifact_payload` names an item with.
@@ -210,12 +304,14 @@ pub(super) fn scanner_evidence(decision: &Decision) -> Vec<Value> {
 /// The `queue_blocked_approvals` arguments for this one item.
 pub(super) fn args(
     request: &McpRelayDecideRequestV1,
-    item: Map<String, Value>,
+    mut item: Map<String, Value>,
     artifact: &McpToolCallArtifactV1,
     center: &str,
     now: &str,
     redaction_level: &str,
 ) -> Map<String, Value> {
+    let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
+    crate::relay_row_browser_call::name_call(&mut item, &arguments, &artifact.metadata);
     queue_args(
         request,
         item,
@@ -251,7 +347,8 @@ pub(super) fn queue_args(
 
 /// The silent inbox row `record_unprompted_review` writes for a
 /// safe-alternative block: `review_artifact_payload` with no connector setup,
-/// queued with no prompt shown.
+/// queued with no prompt shown. The caller files the call's risk on its
+/// intent (`file_risk`), as a prompted row's carries.
 pub(crate) fn silent_review_args(
     queue: &Queue<'_>,
     artifact: &McpToolCallArtifactV1,
@@ -261,7 +358,7 @@ pub(crate) fn silent_review_args(
     policy_action: &str,
     evidence: Vec<Value>,
 ) -> Map<String, Value> {
-    let item = item(
+    let mut item = item(
         &Named::tool(artifact),
         artifact_hash,
         signals,
@@ -269,6 +366,7 @@ pub(crate) fn silent_review_args(
         policy_action,
         evidence,
     );
+    bind_exact_tool_target(&mut item, artifact_hash);
     queue.args(item, &artifact.artifact_id, queue_artifact(artifact))
 }
 

@@ -1,0 +1,2 @@
+# The C compiler for the macOS runtime that ordinary pull requests compile on Linux.
+ziglang==0.15.2 --hash=sha256:806316453d1ede7174ed3fefb8e5348154629089c3bb5fe812dfd0e172fac130

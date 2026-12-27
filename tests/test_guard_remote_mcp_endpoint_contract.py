@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact
 from codex_plugin_scanner.guard.runtime.mcp_server_contribution import normalized_remote_mcp_url
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 from tests.mcp_contribution_loader import load_mcp_contribution_payloads, remote_mcp_endpoint_identity
 from tests.runtime_wrapper_support import _copilot_runtime_server_identity, _CopilotMcpRuntimeServer
 

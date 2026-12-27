@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use super::{absolute, invalid, Request};
 
 const MAX_BACKUP_FILES: usize = 64;
-const MAX_FINALIZE_ENTRIES: usize = 1024;
+pub(super) const MAX_FINALIZE_ENTRIES: usize = 1024;
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_ERROR_CHARS: usize = 160;
 const MANIFEST_NAME: &str = "manifest.json";
@@ -27,9 +27,9 @@ const MANIFEST_NAME: &str = "manifest.json";
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct BackupEntry {
-    harness: String,
-    original_path: String,
-    backup_path: String,
+    pub(super) harness: String,
+    pub(super) original_path: String,
+    pub(super) backup_path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sha256: Option<String>,
 }
@@ -38,21 +38,35 @@ pub(super) struct BackupEntry {
 pub(super) fn backup(request: &Request) -> Result<Value, String> {
     let directory = backup_directory(request)?;
     let harness = request.harness.as_deref().ok_or_else(invalid)?;
-    if !valid_harness(harness)
-        || request.candidates.len() > MAX_BACKUP_FILES
-        || !request.entries.is_empty()
-        || request.stamp.is_some()
-    {
+    if !request.entries.is_empty() || request.stamp.is_some() {
+        return Err(invalid());
+    }
+    copy_candidates(
+        &directory,
+        harness,
+        &request.candidates,
+        &request.skip,
+        false,
+    )
+}
+
+pub(super) fn copy_candidates(
+    directory: &Path,
+    harness: &str,
+    candidates: &[String],
+    skip: &[String],
+    record_recovery: bool,
+) -> Result<Value, String> {
+    if !valid_harness(harness) || candidates.len() > MAX_BACKUP_FILES {
         return Err(invalid());
     }
     // Every path is checked before the first copy, so a refused request
     // leaves nothing behind.
-    let candidates = request
-        .candidates
+    let candidates = candidates
         .iter()
         .map(|text| Ok((text.as_str(), absolute(text)?)))
         .collect::<Result<Vec<_>, String>>()?;
-    let mut seen: BTreeSet<&str> = request.skip.iter().map(String::as_str).collect();
+    let mut seen: BTreeSet<&str> = skip.iter().map(String::as_str).collect();
     let mut entries: Vec<BackupEntry> = Vec::new();
     for (text, path) in candidates {
         // A file named twice, or already copied for an earlier harness,
@@ -60,18 +74,79 @@ pub(super) fn backup(request: &Request) -> Result<Value, String> {
         if !seen.insert(text) {
             continue;
         }
-        match copy_one(&directory, harness, text, &path) {
+        match copy_one(directory, harness, text, &path) {
             Ok(Some(entry)) => entries.push(entry),
             Ok(None) => {}
-            Err(error) => {
-                for entry in &entries {
-                    let _ = fs::remove_file(&entry.backup_path);
-                }
-                return Ok(json!({ "outcome": "error", "error": error_text(&error) }));
-            }
+            Err(error) => return Ok(backup_failed(&entries, &error)),
+        }
+    }
+    if record_recovery && !entries.is_empty() {
+        if let Err(error) = write_recovery_records(directory, &entries) {
+            return Ok(backup_failed(&entries, &error));
         }
     }
     Ok(json!({ "outcome": "ok", "entries": entries }))
+}
+
+fn backup_failed(entries: &[BackupEntry], error: &io::Error) -> Value {
+    for entry in entries {
+        let _ = fs::remove_file(&entry.backup_path);
+    }
+    json!({ "outcome": "error", "error": error_text(error) })
+}
+
+/// Record the paths separately from the reply so the copies remain usable
+/// if a caller disconnects after uninstall starts and never finalizes them.
+fn write_recovery_records(directory: &Path, entries: &[BackupEntry]) -> io::Result<()> {
+    let mut written = Vec::new();
+    let result = (|| {
+        for entry in entries {
+            let path = recovery_path(directory, &entry.backup_path);
+            let mut bytes = serde_json::to_vec_pretty(entry).map_err(io::Error::other)?;
+            bytes.push(b'\n');
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            let mut file = options.open(&path)?;
+            written.push(path);
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+        }
+        sync_directory(directory)?;
+        for parent in directory.ancestors().skip(1).take(2) {
+            sync_directory(parent)?;
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        for path in written {
+            let _ = fs::remove_file(path);
+        }
+    }
+    result
+}
+
+fn recovery_path(directory: &Path, copy: &str) -> PathBuf {
+    let tag = hex::encode(Sha256::digest(copy.as_bytes()));
+    directory.join(format!(".recovery-{tag}.json"))
+}
+
+fn sync_directory(directory: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        match fs::File::open(directory).and_then(|file| file.sync_all()) {
+            Err(error) if !matches!(error.raw_os_error(), Some(code) if code == libc::EINVAL || code == libc::ENOTSUP) => {
+                Err(error)
+            }
+            _ => Ok(()),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = directory;
+        Ok(())
+    }
 }
 
 /// Drop the copies of files that still hash as they did, and write the
@@ -79,22 +154,31 @@ pub(super) fn backup(request: &Request) -> Result<Value, String> {
 pub(super) fn finalize(request: &Request) -> Result<Value, String> {
     let directory = absolute(request.backup_dir.as_deref().ok_or_else(invalid)?)?;
     let stamp = request.stamp.as_deref().ok_or_else(invalid)?;
-    if request.harness.is_some()
-        || !request.candidates.is_empty()
-        || !request.skip.is_empty()
-        || request.entries.len() > MAX_FINALIZE_ENTRIES
-    {
+    if request.harness.is_some() || !request.candidates.is_empty() || !request.skip.is_empty() {
+        return Err(invalid());
+    }
+    let kept = finalize_entries(&directory, stamp, &request.entries)?;
+    let backup_dir = (!kept.is_empty()).then_some(&directory);
+    Ok(json!({ "backup_dir": backup_dir, "files": kept }))
+}
+
+pub(super) fn finalize_entries(
+    directory: &Path,
+    stamp: &str,
+    entries: &[BackupEntry],
+) -> Result<Vec<BackupEntry>, String> {
+    if entries.len() > MAX_FINALIZE_ENTRIES {
         return Err(invalid());
     }
     // Every entry is checked before the first removal, so a refused request
     // never costs a copy.
     let mut checked: Vec<(&BackupEntry, PathBuf, PathBuf)> = Vec::new();
-    for entry in &request.entries {
+    for entry in entries {
         let original = absolute(&entry.original_path)?;
         let copy = absolute(&entry.backup_path)?;
         // Only a copy this pass wrote, directly inside the backup directory,
         // is ever removed.
-        if copy.parent() != Some(directory.as_path()) || entry.sha256.is_none() {
+        if copy.parent() != Some(directory) || entry.sha256.is_none() {
             return Err(invalid());
         }
         checked.push((entry, original, copy));
@@ -102,8 +186,11 @@ pub(super) fn finalize(request: &Request) -> Result<Value, String> {
     let mut kept: Vec<BackupEntry> = Vec::new();
     for (entry, original, copy) in checked {
         if current_digest(&original).as_deref() == entry.sha256.as_deref() {
-            let _ = fs::remove_file(&copy);
-            continue;
+            let removal_error = fs::remove_file(&copy).err();
+            if removal_error.is_none_or(|error| error.kind() == io::ErrorKind::NotFound) {
+                let _ = fs::remove_file(recovery_path(directory, &entry.backup_path));
+                continue;
+            }
         }
         kept.push(BackupEntry {
             sha256: None,
@@ -111,13 +198,13 @@ pub(super) fn finalize(request: &Request) -> Result<Value, String> {
         });
     }
     if kept.is_empty() {
-        let _ = fs::remove_dir(&directory);
-        return Ok(json!({ "backup_dir": null, "files": [] }));
+        let _ = fs::remove_dir(directory);
+    } else {
+        // The copies are already in place; a manifest that cannot be written
+        // costs only the summary, as before.
+        let _ = write_manifest(directory, stamp, &kept);
     }
-    // The copies are already in place; a manifest that cannot be written
-    // costs only the summary, as before.
-    let _ = write_manifest(&directory, stamp, &kept);
-    Ok(json!({ "backup_dir": request.backup_dir, "files": kept }))
+    Ok(kept)
 }
 
 fn backup_directory(request: &Request) -> Result<PathBuf, String> {

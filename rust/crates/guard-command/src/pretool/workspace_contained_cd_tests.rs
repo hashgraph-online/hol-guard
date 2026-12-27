@@ -116,6 +116,8 @@ fn the_launcher_runs_the_raw_text_that_assigns_a_private_directory() {
         "cat > src/url.js <<'EOF'\nexport const url = `file://${process.argv[1]}`;\nEOF\nexport TODO_FILE=$(mktemp -d)/t.json\nnode src/cli.js list",
         // A builtin-only program fed to `python3 -` from a quoted heredoc.
         "python3 - <<'EOF'\nprint(1)\nEOF\nexport X=$(mktemp -d)/t.json\nls",
+        // The same program behind an unquoted delimiter: nothing in it expands.
+        "python3 - <<EOF\nprint(1)\nEOF\nexport X=$(mktemp -d)/t.json\nls",
     ] {
         let shape = crate::pretool::workspace_exact_shape(raw, &ws).unwrap();
         assert!(shape.bootstrap.is_none() && shape.prefix.is_none() && shape.remainder.is_none());
@@ -133,7 +135,7 @@ fn the_launcher_runs_the_raw_text_that_assigns_a_private_directory() {
         "cat > run.sh <<EOF\ncd $(mktemp -d)\nEOF\nsh run.sh",
         // Any other program fed to an interpreter on stdin.
         "python3 - <<'EOF'\nimport subprocess\nEOF\nexport X=$(mktemp -d)/t.json\nls",
-        "python3 - <<EOF\nprint(1)\nEOF\nexport X=$(mktemp -d)/t.json\nls",
+        "python3 - <<EOF\nprint($HOME)\nEOF\nexport X=$(mktemp -d)/t.json\nls",
         "python3 <<'EOF'\nprint(1)\nEOF\nexport X=$(mktemp -d)/t.json\nls",
         "sh <<'EOF'\necho 1\nEOF\nexport X=$(mktemp -d)/t.json\nls",
         "node - <<'EOF'\nconsole.log(1)\nEOF\nexport X=$(mktemp -d)/t.json\nls",
@@ -243,6 +245,47 @@ fn a_move_the_walk_cannot_read_as_the_shell_does_is_refused() {
     // One step in and one step back through the same link is still the
     // directory the sandbox bounds.
     assert!(shaped("cd deep && ls && cd ..", &ws));
+}
+
+/// Frameworks name route folders with brackets (`app/[slug]`). Inside quotes
+/// the shell enters the folder as it is named, so the run is bounded like one
+/// in any other folder. Outside quotes the word is a pattern, a quoted star or
+/// brace keeps its review, and so does a name that links out of the workspace
+/// or that is not there to be looked at.
+#[test]
+fn a_quoted_route_folder_is_bounded_and_a_pattern_is_not() {
+    let ws = workspace("cd-route-folder", true);
+    std::fs::create_dir_all(ws.join("app/[slug]")).unwrap();
+    std::os::unix::fs::symlink(Path::new("/etc"), ws.join("[out]")).unwrap();
+    let full = ws.display();
+    for command in [
+        "cd \"app/[slug]\" && ls".to_owned(),
+        "cd 'app/[slug]' && ls".to_owned(),
+        format!("cd \"{full}/app/[slug]\" && ls"),
+        "cd app && ls && cd \"../app/[slug]\" && ls".to_owned(),
+        "cd \"app/[slug]\" && ls && cd ../.. && ls".to_owned(),
+    ] {
+        assert!(shaped(&command, &ws), "{command}");
+    }
+    let stopped = [
+        "cd app/[slug] && ls",
+        "cd \"app/\"[slug] && ls",
+        "cd app/\\[slug\\] && ls",
+        "cd \"app/*\" && ls",
+        "cd \"app/{slug}\" && ls",
+        "cd \"app/[slug]\" && ls && cd ../../..",
+        "cd \"app/[slug]\" && cat ../../../secret",
+        "cd app && ls && cd \"../[out]\"",
+        "cd \"[out]\" && ls",
+        "cd \"app/[new]\" && ls",
+    ];
+    for command in stopped {
+        assert!(!shaped(command, &ws), "{command}");
+    }
+    // `Set-Location` reads the same word as a wildcard class.
+    crate::powershell_reads::with_windows_powershell_reads(|| {
+        assert!(!shaped("cd \"app/[slug]\" && ls", &ws));
+    });
 }
 
 /// Only the shell's own `cd` moves the shell. A program in the workspace that

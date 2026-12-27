@@ -7,8 +7,9 @@
 //! name it can produce is a harness note the literal read already admits.
 //!
 //! Wildcard components follow the last-component model of the parent: only
-//! `*` and `?`, ASCII case ignored, and a hidden or non-ASCII entry that a
-//! pattern would match sends the read to review. The last component is read
+//! `*` and `?`, ASCII case ignored, a non-ASCII entry the pattern could match
+//! under some locale screened as a match, and a hidden entry that a pattern
+//! would match sends the read to review. The last component is read
 //! the same way, even when literal, and must name Markdown. Literal
 //! directory components are resolved as the shell resolves them, by name.
 //! Every match must clear the literal read proof and resolve to a visible,
@@ -66,10 +67,7 @@ pub(super) fn harness_directory_glob_matches(
                 }
                 let name = entry.ok()?.file_name();
                 let name = name.to_str()?;
-                if !name.is_ascii() {
-                    return None;
-                }
-                if !super::wildcard_matches(component.as_bytes(), name.as_bytes()) {
+                if !super::may_name(component, name) {
                     continue;
                 }
                 if name.starts_with('.') || next.len() >= super::MAX_MATCHES {

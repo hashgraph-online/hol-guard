@@ -63,8 +63,12 @@ pub(super) fn try_lock(file: &mut fs::File) -> std::io::Result<bool> {
     {
         use std::io::Write;
         if file.metadata()?.len() == 0 {
-            file.write_all(b"0")?;
-            file.flush()?;
+            // Another holder may have locked the file while it was empty.
+            match file.write_all(b"0").and_then(|()| file.flush()) {
+                Ok(()) => {}
+                Err(error) if contended(&error) => return Ok(false),
+                Err(error) => return Err(error),
+            }
         }
     }
     match fs2::FileExt::try_lock_exclusive(&*file) {

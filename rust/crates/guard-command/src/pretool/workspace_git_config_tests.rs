@@ -125,23 +125,7 @@ fn scratch(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("home")).unwrap();
     std::fs::create_dir_all(root.join("repo/app")).unwrap();
-    root.canonicalize().unwrap()
-}
-
-#[test]
-fn worktree_config_keeps_the_command_at_review() {
-    let root = scratch("worktree");
-    let (home, repo) = (root.join("home"), root.join("repo"));
-    std::fs::create_dir_all(repo.join(".git")).unwrap();
-    std::fs::write(repo.join(".git/config"), "[core]\n\tbare = false\n").unwrap();
-    assert_eq!(workspace_write_denials(&repo, Some(&home)), Some(vec![]));
-    std::fs::write(
-        repo.join(".git/config.worktree"),
-        "[core]\n\thooksPath = h\n",
-    )
-    .unwrap();
-    assert_eq!(workspace_write_denials(&repo, Some(&home)), None);
-    let _ = std::fs::remove_dir_all(&root);
+    crate::runtime_read_paths::canonicalize_text(&root).unwrap()
 }
 
 #[cfg(unix)]
@@ -357,9 +341,16 @@ fn a_verified_linked_worktree_reads_and_guards_its_shared_repository() {
     .unwrap();
     assert_eq!(workspace_write_denials(&wt, Some(&home)), None);
     std::fs::remove_file(home.join(".gitconfig")).unwrap();
-    // A worktree configuration is read by Git and not by this reader.
+    // A worktree configuration keeps the single-file reader out.
     std::fs::write(admin.join("config.worktree"), "").unwrap();
     assert_eq!(repository_config(&wt), Err(()));
+    // The sandbox reads it too, and an empty one names no helper.
+    assert_eq!(workspace_write_denials(&wt, Some(&home)), Some(vec![]));
+    std::fs::write(admin.join("config.worktree"), "[core]\n\thooksPath = h\n").unwrap();
+    assert_eq!(
+        workspace_write_denials(&wt, Some(&home)),
+        Some(vec![wt.join("h")])
+    );
     std::fs::remove_file(admin.join("config.worktree")).unwrap();
     // An admin entry that does not link back is no verified worktree.
     std::fs::write(
@@ -428,7 +419,7 @@ fn repository_hooks_below_home_are_read_like_global_ones() {
     let (home, repo) = (root.join("home"), root.join("repo"));
     std::fs::create_dir_all(repo.join(".git")).unwrap();
     std::fs::create_dir_all(home.join("empty-hooks")).unwrap();
-    let absolute = format!("{}/empty-hooks", home.display());
+    let absolute = format!("{}/empty-hooks", crate::test_shell_paths::shell_word(&home));
     for value in ["~/empty-hooks", "~/missing/hooks", absolute.as_str()] {
         let text = format!("[core]\n\thooksPath = {value}\n");
         std::fs::write(repo.join(".git/config"), text).unwrap();
@@ -438,7 +429,8 @@ fn repository_hooks_below_home_are_read_like_global_ones() {
             "{value}"
         );
     }
-    let inside = format!("[core]\n\thooksPath = {}/.hooks\n", repo.display());
+    let spelled = crate::test_shell_paths::shell_word(&repo);
+    let inside = format!("[core]\n\thooksPath = {spelled}/.hooks\n");
     std::fs::write(repo.join(".git/config"), inside).unwrap();
     assert_eq!(
         workspace_write_denials(&repo, Some(&home)),

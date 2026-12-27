@@ -46,6 +46,7 @@ _STRICT_MANIFEST_DETAIL = "package shim manifest is not strict JSON"
 _OPERATION = "shim_admin"
 _RESIDENT_PROTOCOL_FEATURE = "resident-protocol-v2"
 _FEATURE = "shim-admin-v4"
+_RECONCILE_FEATURE = "shim-admin-reconcile-v1"
 _REQUEST_SCHEMA = "guard-shim-admin-request.v2"
 _RESULT_SCHEMA = "guard-shim-admin-result.v2"
 _MAX_REQUEST_BYTES = 512 * 1024
@@ -202,6 +203,7 @@ def native_shim_admin(
         or status.capabilities is None
         or _RESIDENT_PROTOCOL_FEATURE not in status.capabilities.features
         or _FEATURE not in status.capabilities.features
+        or (subop == "reconcile" and _RECONCILE_FEATURE not in status.capabilities.features)
     ):
         raise NativeShimAdminError(UNAVAILABLE)
     home = _resolve_digest_home(guard_home)
@@ -323,6 +325,10 @@ def package_shim_status(context: HarnessContextLike, *, path_env: str | None = N
 
 def package_shim_dashboard_status(context: HarnessContextLike) -> dict[str, object]:
     return _object("dashboard_status", context)
+
+
+def reconcile_package_shims(context: HarnessContextLike) -> dict[str, object]:
+    return _object("reconcile", context)
 
 
 def package_shim_protection(context: HarnessContextLike) -> dict[str, object]:

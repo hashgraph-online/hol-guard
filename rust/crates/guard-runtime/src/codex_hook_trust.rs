@@ -327,6 +327,50 @@ fn trusts(entry: &Map<String, Value>, expected: &str) -> bool {
     entry.get("trusted_hash").and_then(Value::as_str) == Some(expected)
 }
 
+/// Unlike repair diagnostics, launch must count switched-off hooks as
+/// unavailable. A disabled alias also overrides a valid canonical hash.
+pub(crate) fn shell_ready(value: Value) -> bool {
+    let Ok(request) = serde_json::from_value::<Request>(value) else {
+        return false;
+    };
+    if request.schema != SCHEMA || request.prefixes.is_empty() {
+        return false;
+    }
+    let state = state_map(&request);
+    let mut ready = BTreeSet::new();
+    for found in handlers(&request.events) {
+        if !matches!(found.event, "PreToolUse" | "PermissionRequest") || !found.guard(&request) {
+            continue;
+        }
+        let Some(hash) = found.hash() else {
+            return false;
+        };
+        if !found.group_active || !active(found.handler) {
+            return false;
+        }
+        let canonical = format!("{}:{}", request.prefixes[0], found.coordinate);
+        let Some(entry) = state.get(canonical.as_str()).and_then(|v| v.as_object()) else {
+            return false;
+        };
+        if !trusts(entry, &hash) {
+            return false;
+        }
+        for prefix in &request.prefixes {
+            let key = format!("{prefix}:{}", found.coordinate);
+            if let Some(value) = state.get(key.as_str()) {
+                let Some(entry) = value.as_object() else {
+                    return false;
+                };
+                if disabled(entry) {
+                    return false;
+                }
+            }
+        }
+        ready.insert(found.event);
+    }
+    ready.len() == 2
+}
+
 /// `stale_guard_hook_coordinates`: canonical keys of live Guard hooks whose
 /// trust is missing or stale. A hook switched off in `/hooks` never runs, so
 /// its trust is irrelevant.

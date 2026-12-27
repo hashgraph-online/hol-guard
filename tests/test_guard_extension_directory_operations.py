@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from codex_plugin_scanner.guard.runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY
-from codex_plugin_scanner.guard.runtime.extension_directory_operations import public_operations
+from scripts.export_extension_directory import public_operations
 
 
 def _operations(extension_id: str) -> dict[str, dict[str, object]]:

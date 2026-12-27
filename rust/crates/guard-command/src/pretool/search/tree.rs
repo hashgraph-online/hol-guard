@@ -21,6 +21,8 @@ use glob_expand::GlobSearch;
 use std::path::PathBuf;
 #[path = "glob_expand.rs"]
 mod glob_expand;
+#[path = "glob_search_cleared.rs"]
+mod glob_search_cleared;
 
 #[path = "committed_hidden.rs"]
 mod committed_hidden;
@@ -31,12 +33,16 @@ mod literal_bracket;
 #[path = "operand.rs"]
 mod operand;
 
+pub(super) use committed_hidden::{committed_hidden, screened_below};
 pub(super) use descendant::{descendant_allowed, hidden_allowed};
 pub(in crate::pretool) use descendant::{key_file_name, SECRET_EXTENSIONS};
+pub(in crate::pretool) use glob_search_cleared::{
+    glob_may_name_an_option, glob_surely_matches, safe_glob_search_cleared,
+};
 pub(in crate::pretool) use literal_bracket::{
     inert_bracket_class, listable_spelling, safe_literal_bracket_listing_target,
-    safe_literal_bracket_read_target, safe_literal_bracket_search_target,
-    safe_literal_bracket_tree,
+    safe_literal_bracket_metadata_target, safe_literal_bracket_read_target,
+    safe_literal_bracket_search_target, safe_literal_bracket_tree,
 };
 use operand::checked_directory;
 pub(super) use operand::{expanded_operand, home_relative, real_allowed_directory, HAZARDS};
@@ -73,7 +79,7 @@ pub(in crate::pretool) fn safe_recursive_listing_target(
             ..WalkReach::default()
         },
         None,
-    ) || super::agent_root::agent_root_listing(value, context, true)
+    ) || super::hidden_root::names_only_root_listing(value, context, lists_hidden)
 }
 
 /// Names-only recursive listing that reaches every entry, as `du` does.
@@ -161,7 +167,24 @@ pub(super) fn safe_recursive_target_cleared(
 pub(in crate::pretool) use super::roots::parent_root_inside_repository;
 pub(in crate::pretool) use super::roots::{listing_root_below_home, rg_root_inside_cwd};
 
+#[cfg(test)]
+thread_local! {
+    /// Paths [`inside_agent_state`] resolved on this thread.
+    pub(super) static AGENT_STATE_RESOLVED: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Runs once after a glob proof resolves the directory of its named
+    /// entries, so a test can replace that directory mid-proof.
+    pub(super) static AFTER_ENTRIES_DIRECTORY_RESOLVED: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 pub(super) fn inside_agent_state(path: &std::path::Path, context: ReadContext<'_>) -> bool {
+    #[cfg(test)]
+    AGENT_STATE_RESOLVED.with(|resolved| resolved.set(resolved.get() + 1));
     std::fs::canonicalize(path).is_ok_and(|canonical| {
         super::super::read_paths::inside_agent_state_tree(&canonical, context.home_dir)
     })
@@ -194,7 +217,7 @@ fn safe_walk_target(
     if parent_component(value) {
         return false;
     }
-    if !super::super::safe_reads::bounded_read_target(value, context.home_dir, context.cwd, true) {
+    if !super::super::claude_session_outputs::walk_root(value, context.home_dir, context.cwd) {
         return false;
     }
     let Some(root) = expanded_operand(value, context) else {
@@ -346,6 +369,21 @@ pub(in crate::pretool) fn glob_matches_nothing(value: &str, context: ReadContext
         .is_some_and(|matches| matches.is_empty())
 }
 
+/// Every path a program could search for the glob root `value`, and whether
+/// a case-sensitive shell can match nothing, so that `nullglob` drops the
+/// word; `None` when the expansion stopped or refused. The strict list folds
+/// case, and so does the shell list for some scopes.
+pub(super) fn glob_root_matches(
+    value: &str,
+    context: ReadContext<'_>,
+) -> Option<(Vec<PathBuf>, bool)> {
+    let matches = glob_expand::expand_glob_matches_strict(value, context)?;
+    let shell = glob_expand::expand_glob_matches(value, context);
+    let can_vanish = shell.is_none_or(|found| found.is_empty())
+        || glob_expand::shell_list_folds_case(value, context);
+    Some((matches, can_vanish))
+}
+
 /// Content-search glob operand: every match is walked, and matches inside an
 /// Oh My Pi agent-state tree are refused as for a literal search root.
 ///
@@ -355,7 +393,33 @@ pub(in crate::pretool) fn glob_matches_nothing(value: &str, context: ReadContext
 /// reads no more than a recursive search of that directory, which the same
 /// walk admits. A pattern only in the last component proves just the
 /// entries it names: `tests/*.py` never opens `tests/fixtures/.env`.
+///
+/// Each reading of the submission asks the same operand under the same
+/// context, so the expansion and its screens run once per evaluation: a
+/// glob over a test tree, expanded again for every floor, ran a plain
+/// `grep` past the hook's decision budget. Nothing here reads a clock.
+///
+/// Of the segment's quoted words, the proof asks only whether the operand
+/// itself is one, and it never asks whether the command creates nothing. It
+/// runs under a context that keeps just those answers, the second as the
+/// stricter `false`, and is remembered under every field of that context.
 pub(in crate::pretool) fn safe_glob_search_operand(value: &str, context: ReadContext<'_>) -> bool {
+    let own_word = [value.to_owned()];
+    let quoted = context.literal_words.iter().any(|word| word == value);
+    let context = ReadContext {
+        literal_words: if quoted { &own_word } else { &[] },
+        creates_nothing: false,
+        ..context
+    };
+    let key = format!("glob-search-operand\0{value}\0{context:?}");
+    super::walk_memo::memoized_keyed(key, || {
+        #[cfg(test)]
+        super::walk_memo::count_walk("glob-search-operand", std::path::Path::new(value));
+        glob_search_operand_uncached(value, context)
+    })
+}
+
+fn glob_search_operand_uncached(value: &str, context: ReadContext<'_>) -> bool {
     if !literal_bracket::literal_spelling_searchable(value, context) {
         return false;
     }
@@ -365,9 +429,36 @@ pub(in crate::pretool) fn safe_glob_search_operand(value: &str, context: ReadCon
         GlobSearch::Matches(matches) => !matches.is_empty() && matches.into_iter().all(searched),
         GlobSearch::Capped(directory) => searched(directory),
         // Each named file meets the screen the directory walk gives it.
-        GlobSearch::Entries(directory, entries) => entries
-            .into_iter()
-            .all(|entry| descendant_allowed(&entry, &directory, true) && searched(entry)),
+        GlobSearch::Entries(directory, entries) => {
+            // Every entry is a regular file directly in `directory`, so its
+            // canonical path is the directory's with its name joined. A
+            // directory of thousands of matches resolves once, not once per
+            // match.
+            let base = std::fs::canonicalize(&directory).ok();
+            #[cfg(test)]
+            if let Some(hook) =
+                AFTER_ENTRIES_DIRECTORY_RESOLVED.with(|hook| hook.borrow_mut().take())
+            {
+                hook();
+            }
+            let screened = entries.into_iter().all(|entry| {
+                let agent_state = match (&base, entry.file_name()) {
+                    (Some(base), Some(name)) => super::super::read_paths::inside_agent_state_tree(
+                        &base.join(name),
+                        context.home_dir,
+                    ),
+                    _ => inside_agent_state(&entry, context),
+                };
+                descendant_allowed(&entry, &directory, true)
+                    && !agent_state
+                    && walk(entry, &[], &[], false, false)
+            });
+            // The names were screened under the path the directory had at
+            // the start. A directory replaced since then, for example by a
+            // link into agent state, resolves elsewhere now and proves
+            // nothing.
+            screened && std::fs::canonicalize(&directory).ok() == base
+        }
         GlobSearch::Refused => false,
     }
 }
@@ -401,7 +492,7 @@ pub(super) fn walk(
 }
 
 /// [`walk`] for a lister that never descends into a hidden entry.
-fn walk_skipping_hidden(
+pub(super) fn walk_skipping_hidden(
     root: PathBuf,
     excluded_files: &[&str],
     excluded_directories: &[&str],
@@ -475,6 +566,14 @@ pub(super) fn walk_uncached(
         if depth > 0 {
             let basename = path.file_name().and_then(|name| name.to_str());
             if skip_hidden && basename.is_some_and(|name| name.starts_with('.')) {
+                // A `.git` pointer may name a visible folder of this tree as
+                // its administrative folder; its own folder stays hidden.
+                if basename == Some(".git")
+                    && !kind.is_dir()
+                    && super::git_admin::pointer_overlaps(&path, &root)
+                {
+                    return false;
+                }
                 continue;
             }
             if basename.is_some_and(|name| {

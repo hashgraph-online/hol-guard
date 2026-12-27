@@ -108,6 +108,7 @@ pub(super) struct RequestInput<'a> {
     pub(super) payload: &'a Map<String, Value>,
     pub(super) workspace: &'a str,
     pub(super) home_dir: &'a str,
+    pub(super) guard_home: &'a str,
     pub(super) environment: &'a BTreeMap<String, String>,
     pub(super) host_cwd: Option<&'a str>,
     pub(super) request_id: &'a str,
@@ -329,6 +330,8 @@ pub(super) fn finish(
         }
         ExactKeys::Neither => {}
     }
+    let exact = matches!(input.exact, ExactKeys::Token(_));
+    crate::browser_leak_key::describe(&mut envelope, result, exact);
     let request_id = input.request_id;
     Some(json!({
         "request_id": request_id,
@@ -349,7 +352,7 @@ pub(super) fn finish(
         "transport": null,
         "publisher": null,
         "risk_summary": reason,
-        "risk_signals": [],
+        "risk_signals": browser::review_signals(input.harness, input.payload, result),
         "artifact_label": null,
         "source_label": null,
         "trigger_summary": null,
@@ -364,7 +367,15 @@ pub(super) fn finish(
         "dedupe_count": 1,
         "last_seen_at": null,
         "scanner_evidence": [],
-        "browser_intent": null,
+        "browser_intent": matches!(input.exact, ExactKeys::Token(_))
+            .then(|| {
+                let launch = browser::HookLaunch {
+                    workspace: Some(input.workspace),
+                    home_dir: Some(input.home_dir),
+                };
+                browser::filed_intent(input.harness, input.payload, input.guard_home, launch)
+            })
+            .flatten(),
         "raw_command_text": command,
         "guard_version": crate::PACKAGE_VERSION,
         "first_seen_guard_version": crate::PACKAGE_VERSION,
@@ -566,6 +577,9 @@ fn truthy(value: &Value) -> bool {
         Value::Object(fields) => !fields.is_empty(),
     }
 }
+
+#[path = "hook_direct_review_browser.rs"]
+pub(crate) mod browser;
 
 #[cfg(test)]
 #[path = "hook_direct_review_request_tests.rs"]

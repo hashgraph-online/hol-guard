@@ -25,7 +25,8 @@ from codex_plugin_scanner.guard.store_base import (
     _artifact_family_key,
     _family_key_value,
 )
-from codex_plugin_scanner.guard.store_policy import _DEGRADED_AUTHORITY_REVISION, memory_lookup_candidates
+from codex_plugin_scanner.guard.store_policy import _DEGRADED_AUTHORITY_REVISION
+from tests.memory_pattern_native_client import memory_lookup_candidates
 
 
 def _remembered_rules_disabled(lookup: PolicyDecisionLookupResult) -> bool:

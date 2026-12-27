@@ -157,10 +157,12 @@ fn a_hidden_entry_that_is_not_a_clean_committed_document_keeps_its_review() {
             vec![],
             vec![("docs/design/.designtool/notes.json", "{}\n")],
         ),
-        // A committed file that is not a document.
+        // A committed file that is neither a document nor a build file the
+        // secret scan reads in full: a Makefile's `:=` assignments are not
+        // forms it treats as assignments.
         (
-            "script",
-            vec![("docs/design/.designtool/build.sh", "echo palette\n")],
+            "makefile",
+            vec![("docs/design/.designtool/Makefile", "PALETTE := blue\n")],
             vec![],
         ),
         // A committed document the detector flags.

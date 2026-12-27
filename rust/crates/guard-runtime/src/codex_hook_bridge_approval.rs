@@ -15,6 +15,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use crate::approval_browser_surface::withheld;
 use crate::claude_hook_bridge_http::remaining;
 use crate::codex_hook_bridge_transport::{approval_request, ApprovalFailure};
 use crate::codex_hook_response::{codex_hook_response, PRE_TOOL_USE};
@@ -283,17 +284,18 @@ fn open_pending_with_source(
         );
         return;
     }
+    // Signed first: a held page prints the signed link, never the bare one.
     let browser_url = now_micros().and_then(|now| {
         crate::native_review_link::approval_browser_url(
             url,
-            || {
-                crate::daemon_policy_authority::load_guard_daemon_auth_token(home)
-                    .filter(|token| !token.is_empty())
-            },
+            || crate::native_review_link::agent_link_token(home).filter(|token| !token.is_empty()),
             crate::native_review_link::APPROVAL_CENTER_SURFACE,
             now,
         )
     });
+    if withheld(home, browser_url.as_deref(), &mut std::io::stderr()) {
+        return;
+    }
     let Some(browser_url) = browser_url else {
         notify(
             &mut std::io::stderr(),

@@ -375,7 +375,7 @@ pub(crate) fn apply_review_triggers(
     if decision == original_top && !changed {
         return result;
     }
-    refinalize(deps, result, decision)
+    refinalize(deps, artifact, result, decision)
 }
 
 fn packages_max(result: &PackageEvalResult) -> Option<String> {
@@ -387,14 +387,17 @@ fn packages_max(result: &PackageEvalResult) -> Option<String> {
 }
 
 /// Rebuild the copy and action for a re-resolved evaluation.
-fn refinalize(
+pub(super) fn refinalize(
     deps: &SupplyChainEvalDeps<'_>,
+    artifact: &GuardArtifact,
     mut result: PackageEvalResult,
     decision: String,
 ) -> PackageEvalResult {
     result
         .packages
         .sort_by_key(|package| std::cmp::Reverse(decision_rank(&decision_of(package))));
+    let retained_uv_copy =
+        super::finalization::UvCopyWitness::retained(&result, artifact, &decision);
     let mut top_reasons = result.reasons.clone();
     if decision_rank(&decision) < decision_rank("ask") {
         // A package already carries its own rewording of a tunable reason.
@@ -436,12 +439,15 @@ fn refinalize(
         policy_version: result.policy_version.clone(),
         external_archive_downloads: Vec::new(),
         external_archive_source_hashes: result.external_archive_source_hashes.clone(),
+        fix_context: super::package_copy::rebuilt_fix_context(artifact),
     };
-    let mut refreshed = finalize_evaluation(
+    let mut refreshed = super::finalization::finalize_evaluation_with_uv_copy(
         deps,
         &draft,
         &result.package_intent_hash,
         result.workspace_fingerprint.as_deref(),
+        retained_uv_copy,
+        false,
     );
     refreshed.external_archive_downloads = std::mem::take(&mut result.external_archive_downloads);
     refreshed

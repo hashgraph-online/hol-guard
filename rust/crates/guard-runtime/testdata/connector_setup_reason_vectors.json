@@ -6,7 +6,7 @@
     "permitted": [],
     "approvable": true,
     "unlinked": false,
-    "text": "HOL Guard has not been set up for `lanectl` (local CLI) on this device. It is waiting for the user to approve it in the HOL Guard inbox (`hol-guard approvals`), where Allow once or Always allow lets it run. Do not retry the same action until it is approved; continue with other work meanwhile."
+    "text": "HOL Guard has not been set up for `lanectl` (local CLI) on this device. It is waiting for the user's approval in the HOL Guard inbox (`hol-guard approvals`). Do not retry it until it is approved; continue with other work meanwhile."
   },
   {
     "name": "lanectl",
@@ -15,7 +15,7 @@
     "permitted": [],
     "approvable": true,
     "unlinked": false,
-    "text": "HOL Guard has not been set up for `lanectl` (local CLI) on this device. It is waiting for the user to approve it in the HOL Guard inbox (`hol-guard approvals`), where Allow once or Always allow lets it run. Do not retry the same action until it is approved; continue with other work meanwhile."
+    "text": "HOL Guard has not been set up for `lanectl` (local CLI) on this device. It is waiting for the user's approval in the HOL Guard inbox (`hol-guard approvals`). Do not retry it until it is approved; continue with other work meanwhile."
   },
   {
     "name": "lanectl",
@@ -27,7 +27,7 @@
     ],
     "approvable": true,
     "unlinked": false,
-    "text": "HOL Guard has not been set up for `lanectl` (local CLI) on this device. It is waiting for the user to approve it in the HOL Guard inbox (`hol-guard approvals`), where Allow once or Always allow lets it run. Do not retry the same action until it is approved; continue with other work meanwhile."
+    "text": "HOL Guard has not been set up for `lanectl` (local CLI) on this device. It is waiting for the user's approval in the HOL Guard inbox (`hol-guard approvals`). Do not retry it until it is approved; continue with other work meanwhile."
   },
   {
     "name": "lanectl",
@@ -39,7 +39,7 @@
     ],
     "approvable": true,
     "unlinked": false,
-    "text": "HOL Guard has not been set up for `lanectl` (local CLI) on this device. It is waiting for the user to approve it in the HOL Guard inbox (`hol-guard approvals`), where Allow once or Always allow lets it run. Do not retry the same action until it is approved; continue with other work meanwhile."
+    "text": "HOL Guard has not been set up for `lanectl` (local CLI) on this device. It is waiting for the user's approval in the HOL Guard inbox (`hol-guard approvals`). Do not retry it until it is approved; continue with other work meanwhile."
   },
   {
     "name": "build",
@@ -48,7 +48,7 @@
     "permitted": [],
     "approvable": true,
     "unlinked": false,
-    "text": "HOL Guard has not been set up for `build` (package script) on this device. It is waiting for the user to approve it in the HOL Guard inbox (`hol-guard approvals`), where Allow once or Always allow lets it run. Do not retry the same action until it is approved; continue with other work meanwhile."
+    "text": "HOL Guard has not been set up for `build` (package script) on this device. It is waiting for the user's approval in the HOL Guard inbox (`hol-guard approvals`). Do not retry it until it is approved; continue with other work meanwhile."
   },
   {
     "name": "build",
@@ -57,7 +57,7 @@
     "permitted": [],
     "approvable": true,
     "unlinked": false,
-    "text": "HOL Guard has not been set up for `build` (package script) on this device. It is waiting for the user to approve it in the HOL Guard inbox (`hol-guard approvals`), where Allow once or Always allow lets it run. Do not retry the same action until it is approved; continue with other work meanwhile."
+    "text": "HOL Guard has not been set up for `build` (package script) on this device. It is waiting for the user's approval in the HOL Guard inbox (`hol-guard approvals`). Do not retry it until it is approved; continue with other work meanwhile."
   },
   {
     "name": "echo-mcp",
@@ -88,7 +88,7 @@
     "permitted": [],
     "approvable": true,
     "unlinked": false,
-    "text": "HOL Guard has not been set up for `this local CLI` (local CLI) on this device. It is waiting for the user to approve it in the HOL Guard inbox (`hol-guard approvals`), where Allow once or Always allow lets it run. Do not retry the same action until it is approved; continue with other work meanwhile."
+    "text": "HOL Guard has not been set up for `this local CLI` (local CLI) on this device. It is waiting for the user's approval in the HOL Guard inbox (`hol-guard approvals`). Do not retry it until it is approved; continue with other work meanwhile."
   },
   {
     "name": "this local CLI",
@@ -97,7 +97,7 @@
     "permitted": [],
     "approvable": true,
     "unlinked": false,
-    "text": "HOL Guard has not been set up for `this local CLI` (local CLI) on this device. It is waiting for the user to approve it in the HOL Guard inbox (`hol-guard approvals`), where Allow once or Always allow lets it run. Do not retry the same action until it is approved; continue with other work meanwhile."
+    "text": "HOL Guard has not been set up for `this local CLI` (local CLI) on this device. It is waiting for the user's approval in the HOL Guard inbox (`hol-guard approvals`). Do not retry it until it is approved; continue with other work meanwhile."
   },
   {
     "name": "lanectl",

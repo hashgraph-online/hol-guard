@@ -38,6 +38,7 @@ fn input<'a>(vector: &'a Value, environment: &'a BTreeMap<String, String>) -> Re
         payload: vector["payload"].as_object().expect("payload"),
         workspace: text(vector, "workspace"),
         home_dir: text(vector, "home_dir"),
+        guard_home: text(vector, "home_dir"),
         environment,
         host_cwd: vector["host_cwd"].as_str(),
         request_id: text(vector, "request_id"),
@@ -448,4 +449,33 @@ fn home_drive_join_is_ntpath_join_or_left_to_the_daemon() {
             "{drive:?} {path:?}"
         );
     }
+}
+
+/// A step held without asking is marked in its row, so no list of open questions shows it.
+#[test]
+fn a_quiet_hold_is_filed_as_held() {
+    let vector = vectors()
+        .into_iter()
+        .find(|vector| {
+            vector["hint_candidate"].as_bool() != Some(true)
+                && matches!(exact(vector), ExactKeys::Token(_))
+        })
+        .expect("a queued vector for one exact call");
+    let environment = environment(&vector);
+    let input = input(&vector, &environment);
+    let filed = |reason: &str| {
+        let mut result = vector["result"].as_object().expect("result").clone();
+        result.insert("reason_code".to_owned(), json!("browser_text_leaving"));
+        result.insert("reason".to_owned(), json!(reason));
+        finish(&input, &result, None, vector["envelope"].clone()).expect("request")
+            ["action_envelope_json"]
+            .clone()
+    };
+    let said = "This would send text from bank.example to collect.example.";
+    let held = filed(&format!("Guard did not run this step. {said}"));
+    assert_eq!(held["browser_held"], json!(true));
+    assert!(held["browser_leaving"].is_string());
+    let card = filed(said);
+    assert_eq!(card.get("browser_held"), None);
+    assert!(card["browser_leaving"].is_string());
 }

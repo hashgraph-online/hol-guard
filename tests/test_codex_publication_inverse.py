@@ -11,8 +11,7 @@ import pytest
 from codex_plugin_scanner.guard import codex_publication_inverse as publication
 from codex_plugin_scanner.guard.codex_harness_client import _hook_manifest_spec, codex_native_hook_state
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
-from codex_plugin_scanner.guard.codex_hook_recovery import commit_hook_publication, recover_hook_publication
-from codex_plugin_scanner.guard.codex_hook_rollback import rollback_file_identity
+from codex_plugin_scanner.guard.codex_hook_recovery import recover_hook_publication
 from codex_plugin_scanner.guard.codex_publication_inverse_authorization import authorize_codex_publication_inverse
 from codex_plugin_scanner.guard.codex_publication_inverse_plan import (
     PUBLICATION_INVERSE_ACTION,
@@ -21,6 +20,7 @@ from codex_plugin_scanner.guard.codex_publication_inverse_plan import (
 )
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from codex_plugin_scanner.guard.runtime_transition import TransitionError
+from tests.codex_publication_steps import commit_hook_publication, rollback_file_identity
 
 from .test_codex_hook_recovery import installed  # noqa: F401 -- isolated fixture dependency
 from .test_codex_publication_inverse_authorization import grant_for, inverse  # noqa: F401 -- isolated fixture
@@ -322,9 +322,9 @@ def test_resumption_requires_fresh_plan_and_owner_grant(inverse):  # noqa: F811
 def test_signed_but_invalid_prior_inverse_never_authorizes_resumption(inverse, mutation):  # noqa: F811
     import hashlib
 
-    from codex_plugin_scanner.guard.codex_hook_integrity import load_hook_secret
+    from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
     from codex_plugin_scanner.guard.codex_hook_recovery import _PURPOSE
-    from codex_plugin_scanner.guard.local_authority_integrity import sign_local_authority_payload
+    from tests.codex_hook_integrity_fixtures import load_hook_secret
     from tests.codex_hook_paths_support import canonical_manifest_bytes
 
     context, config, manifest, _unbound, plan = inverse
@@ -380,7 +380,7 @@ def test_signed_but_invalid_prior_inverse_never_authorizes_resumption(inverse, m
     ],
 )
 def test_real_configured_native_protection_before_inverse_retirement(
-    inverse,
+    inverse,  # noqa: F811 -- isolated fixture
     monkeypatch,
     tmp_path,
     boundary,

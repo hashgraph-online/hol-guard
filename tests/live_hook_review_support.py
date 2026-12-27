@@ -17,9 +17,10 @@ import pytest
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.native_gate_retry import review_with_unavailable_retry
 
 # A warn with one of these reasons is recorded in the receipt but shows nothing.
-_SILENT_WARNING_CODES = frozenset({"native_policy_observed", "native_policy_warning"})
+_SILENT_WARNING_CODES = frozenset({"native_policy_observed", "native_policy_warning", "native_browser_routine"})
 _SHELL_TOOL = {"codex": "Bash", "claude-code": "Bash", "zcode": "Bash", "omp": "bash", "pi": "bash", "cursor": "Shell"}
 
 
@@ -54,20 +55,27 @@ def live_hook_review(
             patch.setenv(name, value)
         worker = HookWorker(store=GuardStore(guard_home), workspace=workspace)
         try:
-            return worker.review_http_payload(
-                payload={
-                    "session_id": "live-hook-review",
-                    "tool_call_id": "live-hook-review-1",
-                    "cwd": str(cwd),
-                    **payload,
-                    "guard_execution_environment": collect_hook_execution_environment(),
-                },
-                params={},
-                default_harness=harness,
-                home_dir=home_dir,
-                guard_home=guard_home,
-                workspace=workspace,
-            )
+
+            def review(deadline: float | None) -> dict[str, object]:
+                return worker.review_http_payload(
+                    payload={
+                        "session_id": "live-hook-review",
+                        "tool_call_id": "live-hook-review-1",
+                        "cwd": str(cwd),
+                        **payload,
+                        "guard_execution_environment": collect_hook_execution_environment(),
+                    },
+                    params={},
+                    default_harness=harness,
+                    home_dir=home_dir,
+                    guard_home=guard_home,
+                    workspace=workspace,
+                    deadline=deadline,
+                )
+
+            # A busy runner can miss the hook budget before any policy answers.
+            # Only that outcome is asked again; a real verdict is the answer.
+            return review_with_unavailable_retry(f"live-hook-review@{harness}", review)
         finally:
             worker.close()
 

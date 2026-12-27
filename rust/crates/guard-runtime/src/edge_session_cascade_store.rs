@@ -38,6 +38,9 @@ struct SavedCall {
     digest: String,
     at: u64,
     allowed: bool,
+    /// Absent in a file written before calls carried an id.
+    #[serde(default)]
+    id: u64,
 }
 
 /// The session files of one Guard home.
@@ -57,7 +60,7 @@ impl Store {
         let private_root = crate::resident_state::private_root_for_state_base(&state).ok()?;
         let directory = state.join(DIRECTORY);
         for level in [&state, &directory] {
-            crate::resident_state::ensure_private_directory_under(level, &private_root, false)
+            crate::resident_state::ensure_private_directory_under(level, &private_root, true)
                 .ok()?;
         }
         Some(Self {
@@ -170,6 +173,7 @@ fn encode(session: &Session, now: Instant, wall: u64) -> Saved {
                 digest: hex::encode(call.digest),
                 at: millis_at(call.at, now, wall),
                 allowed: call.allowed,
+                id: call.id,
             })
             .collect(),
         spawns: session
@@ -209,6 +213,7 @@ fn decode(saved: Saved, now: Instant, wall: u64) -> Option<Session> {
             digest,
             at: instant(call.at)?,
             allowed: call.allowed,
+            id: call.id,
         });
     }
     for at in saved.spawns {

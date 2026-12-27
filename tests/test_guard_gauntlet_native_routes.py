@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -15,6 +16,7 @@ from ci.gauntlet.native_routes import (
     native_sink_calls,
     resident_direct_answers,
 )
+from tests.gauntlet_contained_helpers import _wrapper
 
 
 class _Snapshot:
@@ -85,9 +87,34 @@ def test_the_resident_count_comes_from_this_harness_alone() -> None:
     assert resident_direct_answers(worker, "codex") == 0
 
 
-def test_a_daemon_without_resident_counters_reports_no_direct_answers() -> None:
-    assert resident_direct_answers(object()) == 0
+def test_a_missing_observation_is_distinct_from_zero_direct_answers() -> None:
+    assert resident_direct_answers(object()) is None
     assert resident_direct_answers(_Worker(_Snapshot({}), _Snapshot({"resident": {}}))) == 0
+
+
+def test_an_unanswered_native_diagnostic_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    readings = iter([None, _counters(2)])
+    monkeypatch.setattr("ci.gauntlet.native_routes.resident_counter_snapshot", lambda _, **_kwargs: next(readings))
+    worker = _Worker(_Snapshot({"routes": {"native_resident": 1}}), _Snapshot({}))
+
+    assert await_native_routes(worker, 3) == ({"native_resident": 1}, 2)
+
+
+@pytest.mark.parametrize(
+    ("first_read", "expected"),
+    [(_counters(0), ({"native_resident": 1}, 0)), (None, ({"native_resident": 2}, -1))],
+)
+def test_a_missed_final_read_preserves_the_last_complete_observation(
+    monkeypatch: pytest.MonkeyPatch, first_read: object, expected: tuple[dict[str, int], int]
+) -> None:
+    readings = iter([first_read, None])
+    ticks = iter([0.0, 0.99, 1.0])
+    clock = SimpleNamespace(monotonic=lambda: next(ticks), sleep=lambda _: None)
+    monkeypatch.setattr("ci.gauntlet.native_routes.time", clock)
+    monkeypatch.setattr("ci.gauntlet.native_routes.resident_counter_snapshot", lambda _, **_kwargs: next(readings))
+    metrics = _Snapshot({"routes": {"native_resident": 1}}, {"routes": {"native_resident": 2}})
+
+    assert await_native_routes(_Worker(metrics, _Snapshot({})), 3, timeout_seconds=1.0) == expected
 
 
 def test_a_malformed_resident_answer_is_not_treated_as_zero() -> None:
@@ -220,6 +247,40 @@ def test_only_bound_calls_through_the_runtime_sink_count() -> None:
     assert native_sink_calls(calls, {}) == frozenset()
 
 
+def test_the_launchers_own_question_is_accounted_only_by_a_bound_run() -> None:
+    # Guard's launcher asks the resident too. Its answers name no call, so a
+    # bound contained run has to be there to account for them.
+    routes, none, bound = {"native_resident": 3}, frozenset(), frozenset({"b"})
+    unexplained = "receipt-only routes have no bound native sink run"
+    assert native_route_error(routes, 0, 3, {}, none, {}, 4, bound) is None
+    assert native_route_error(routes, 0, 3, {}, none, {}, 4, none) == unexplained
+    # A launcher run never stands in for the runtime sink's missing question.
+    assert native_route_error(routes, 0, 3, {}, frozenset({"a"}), {}, 0, frozenset({"a", "b"})) == (
+        "a bound native sink run has no receipt-only route"
+    )
+    # Routes that name the asking call still need that call to be a sink run.
+    assert native_route_error({"native_resident": 4}, 0, 3, {"native_resident": 1}, none, {"b": 1}, 0, bound) == (
+        unexplained
+    )
+
+
+@pytest.mark.parametrize("operator_home", [False, True])
+def test_a_bound_windows_run_counts_as_one_that_asks_the_resident(operator_home: bool) -> None:
+    # Windows has no runtime sink: Guard's own Python asks before each run, and
+    # a resident that answers directly counts it there.
+    windows = _wrapper("0" * 64, windows=True, operator_home=operator_home)
+    calls = [{"id": "a", "args": {"command": windows}}, {"id": "b", "args": {"command": windows}}]
+    sinks = native_sink_calls(calls, {"a": {}})
+    assert sinks == frozenset({"a"})
+    routes = {"native_resident": 3}
+    assert native_route_error(routes, 0, 3, {}, sinks, {}, 3) is None
+    assert native_route_error(routes, 0, 3, {}, sinks, {}, 0) == "a bound native sink run has no receipt-only route"
+    # An unbound wrapper earns nothing, so its answers stay unexplained.
+    assert native_route_error(routes, 0, 3, {}, native_sink_calls(calls, {}), {}, 3) == (
+        "receipt-only routes have no bound native sink run"
+    )
+
+
 class _Recorder:
     def __init__(self) -> None:
         self.routes: dict[str, int] = {}
@@ -257,3 +318,39 @@ def test_the_tally_counts_only_routes_recorded_for_a_receipt_only_payload() -> N
     }
     routes, direct, tallied = await_native_routes(worker, 3, timeout_seconds=0.0, tally=tally)
     assert (routes, direct, tallied) == (worker.metrics.routes, 0, tally.snapshot())
+
+
+def test_the_residents_own_receipt_only_answers_cover_bound_sink_runs() -> None:
+    routes, one, both = {"native_resident": 3}, frozenset({"a"}), frozenset({"a", "b"})
+    missing = "a bound native sink run has no receipt-only route"
+    assert native_route_error(routes, 0, 3, {}, one, {}, 1) is None
+    assert native_route_error(routes, 0, 3, {}, one, {}, 0) == missing
+    # Each run the daemon has no question from needs an answer of its own.
+    assert native_route_error(routes, 0, 3, {}, both, {}, 1) == missing
+    assert native_route_error(routes, 0, 3, {}, both, {}, 2) is None
+    assert native_route_error({"native_resident": 5}, 0, 3, {"native_resident": 2}, both, {"a": 2}, 1) is None
+    # They never stand in for an answer to an observed hook.
+    assert native_route_error({"native_resident": 2}, 0, 3, {}, one, {}, 1) == _UNRECONCILED
+
+
+def test_resident_receipt_only_answers_need_a_bound_run_and_a_real_count() -> None:
+    routes = {"native_resident": 3}
+    assert native_route_error(routes, 0, 3, {}, frozenset(), {}, 1) == (
+        "receipt-only routes have no bound native sink run"
+    )
+    for malformed in (-1, True, "1", None):
+        assert native_route_error(routes, 0, 3, {}, frozenset({"a"}), {}, malformed) == (
+            "resident receipt-only answer counts are malformed"
+        )
+
+
+def test_the_residents_receipt_only_answers_come_from_their_own_table() -> None:
+    metrics = _Snapshot({"routes": {}})
+    quiet, asked = _counters(2), {**_counters(2), "receipt_only": {"omp": {"answer": 1}, "codex": {"answer": 9}}}
+    tally: Any = _Snapshot({"routes": {}, "calls": {}})
+    assert await_native_routes(_Worker(metrics, _Snapshot(quiet)), 2, tally=tally) == ({}, 2, tally.snapshot())
+    assert await_native_routes(_Worker(metrics, _Snapshot(asked)), 2, tally=tally) == (
+        {},
+        2,
+        {**tally.snapshot(), "resident": 1},
+    )

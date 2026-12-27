@@ -182,3 +182,16 @@ fn a_stop_whose_session_python_may_spell_differently_is_left_to_the_daemon() {
     }
     assert_eq!(turn_stops(&connection), Vec::<String>::new());
 }
+
+#[test]
+fn a_claude_code_session_end_gets_the_daemon_empty_answer() {
+    let lane = lane("lifecycle-session-end", json!({}));
+    let result = run_as(
+        &lane,
+        "claude-code",
+        Some(HOME),
+        json!({ "hook_event_name": "SessionEnd", "session_id": "synthetic", "reason": "exit" }),
+    );
+    assert_eq!(result["outcome"], "answer", "{result}");
+    assert_eq!(result["edge"], json!({ "harness_response": {} }));
+}

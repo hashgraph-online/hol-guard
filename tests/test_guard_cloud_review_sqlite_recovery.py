@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import store_connection_schema
 from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.guard.review_event_wake import review_event_wake_signal
 from codex_plugin_scanner.guard.review_policy_attribution import ATTRIBUTION_STATE_PREFIX
@@ -29,6 +28,7 @@ from tests.guard_exact_cloud_review_support import (
     remote_approval,
     review_request,
 )
+from tests.guard_sqlite_recovery_support import damage_unrelated_table
 
 
 def _prepare(tmp_path: Path) -> GuardStore:
@@ -73,15 +73,12 @@ def _salvage_cloud_review(source: Path, destination: Path) -> bool:
     return salvage_quarantined_state(source=source, destination=destination)[0]
 
 
-def _recover(store: GuardStore, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(store, "_store_is_proven_unusable", lambda _error: True)
-    monkeypatch.setattr(store_connection_schema, "restore_readable_sqlite_store", lambda **_kwargs: False)
+def _recover(store: GuardStore) -> None:
+    damage_unrelated_table(store.path)
     assert store._recover_fatal_sqlite_store(sqlite3.DatabaseError("database disk image is malformed"))
 
 
-def test_recovery_preserves_identity_consent_pending_events_and_replay_barrier(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_recovery_preserves_identity_consent_pending_events_and_replay_barrier(tmp_path: Path) -> None:
     store = _prepare(tmp_path)
     identity = store.get_or_create_installation_id()
     capability = store.get_sync_payload("guard_exact_cloud_review_capability")
@@ -89,7 +86,7 @@ def test_recovery_preserves_identity_consent_pending_events_and_replay_barrier(
     before = store.list_ready_review_events(now=now, limit=100)
     signal = review_event_wake_signal(store.path)
     generation = signal.generation()
-    _recover(store, monkeypatch)
+    _recover(store)
     assert signal.generation() > generation
     restarted = GuardStore(store.guard_home)
     assert restarted.get_or_create_installation_id() == identity
@@ -105,9 +102,7 @@ def test_recovery_preserves_identity_consent_pending_events_and_replay_barrier(
     assert result.resolved_request["status"] == "resolved"
 
 
-def test_recovery_preserves_bound_native_receipt_for_lost_ack_and_skips_corrupt_rows(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_recovery_preserves_bound_native_receipt_for_lost_ack_and_skips_corrupt_rows(tmp_path: Path) -> None:
     store = _prepare(tmp_path)
     request = store.get_approval_request("recover-pending")
     assert request is not None
@@ -153,7 +148,7 @@ def test_recovery_preserves_bound_native_receipt_for_lost_ack_and_skips_corrupt_
                 NATIVE_WORKSPACE_REVIEW_RECEIPT_STATE_PREFIX + "corrupt-request",
             ),
         )
-    _recover(store, monkeypatch)
+    _recover(store)
     restarted = GuardStore(store.guard_home)
     assert restarted.get_sync_payload(NATIVE_WORKSPACE_REVIEW_RECEIPT_STATE_PREFIX + "recover-pending") == receipt
     assert restarted.get_sync_payload(NATIVE_WORKSPACE_REVIEW_RECEIPT_STATE_PREFIX + "cross-request") is None
@@ -173,11 +168,11 @@ def test_recovery_preserves_bound_native_receipt_for_lost_ack_and_skips_corrupt_
     assert result["resolved"] is True and result["replayed"] is True
 
 
-def test_recovery_does_not_resurrect_revoked_consent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_recovery_does_not_resurrect_revoked_consent(tmp_path: Path) -> None:
     store = _prepare(tmp_path)
     disable_exact_cloud_review(store)
     revocation = store.get_sync_payload("guard_exact_cloud_review_revocation")
-    _recover(store, monkeypatch)
+    _recover(store)
     assert exact_cloud_review_status(store)["enabled"] is False
     assert store.get_sync_payload("guard_exact_cloud_review_revocation") == revocation
     assert store.has_exact_cloud_review_receipt("consumed-receipt")
@@ -265,9 +260,7 @@ def test_committed_connection_changes_wake_delivery_but_unrelated_state_does_not
 
 
 @pytest.mark.parametrize("missing_column", ["guard_version", "dedupe_count", "action_envelope_json"])
-def test_prior_schema_only_defaults_known_presentation_columns(
-    tmp_path: Path, missing_column: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_prior_schema_only_defaults_known_presentation_columns(tmp_path: Path, missing_column: str) -> None:
     source = _prepare(tmp_path)
     with sqlite3.connect(source.path) as connection:
         triggers = connection.execute(
@@ -276,7 +269,7 @@ def test_prior_schema_only_defaults_known_presentation_columns(
         for (name,) in triggers:
             connection.execute('drop trigger "' + name.replace('"', '""') + '"')
         connection.execute(f'alter table approval_requests drop column "{missing_column}"')
-    _recover(source, monkeypatch)
+    _recover(source)
     destination = GuardStore(source.guard_home)
     assert source._last_sqlite_recovery_details is not None
     recovered = source._last_sqlite_recovery_details["cloud_review"]
@@ -291,13 +284,11 @@ def test_prior_schema_only_defaults_known_presentation_columns(
         assert destination.get_sync_payload("guard_exact_cloud_review_capability") is None
 
 
-def test_independent_cli_recovery_failure_does_not_discard_complete_review_state(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_independent_cli_recovery_failure_does_not_discard_complete_review_state(tmp_path: Path) -> None:
     store = _prepare(tmp_path)
     with sqlite3.connect(store.path) as connection:
         connection.execute("drop table local_cli_grant")
-    _recover(store, monkeypatch)
+    _recover(store)
     assert exact_cloud_review_status(store)["enabled"] is True
     assert store._last_sqlite_recovery_details == {"cloud_review": True, "local_cli": False}
     assert not store._recover_fatal_sqlite_store(ValueError("not a storage failure"))
@@ -305,13 +296,13 @@ def test_independent_cli_recovery_failure_does_not_discard_complete_review_state
     assert store._last_sqlite_recovery_details is None
 
 
-def test_recovery_keeps_each_requests_recorded_policy_rule(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_recovery_keeps_each_requests_recorded_policy_rule(tmp_path: Path) -> None:
     store = _prepare(tmp_path)
     now = datetime.now(timezone.utc).isoformat()
     recorded = {"policyBundleVersion": "policy-1730000000000", "policyRuleId": "review-env-reads"}
     store.insert_sync_payload_if_absent(ATTRIBUTION_STATE_PREFIX + "recover-pending", recorded, now)
     store.insert_sync_payload_if_absent(ATTRIBUTION_STATE_PREFIX + "no-cloud-rule", {}, now)
-    _recover(store, monkeypatch)
+    _recover(store)
     restarted = GuardStore(store.guard_home)
     # A lost attribution would change the claim Cloud already holds for the request.
     assert restarted.get_sync_payload(ATTRIBUTION_STATE_PREFIX + "recover-pending") == recorded

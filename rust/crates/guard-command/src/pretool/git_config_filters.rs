@@ -1,11 +1,22 @@
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Scope {
+    Ordinary,
+    Status,
+    Patch,
+}
 
 // Attribute inspection never invokes clean/smudge/process filters. Check every
 // tracked and untracked path, or only the `named` operands when the command
 // reads nothing else; a global filter definition alone cannot execute.
+//
+// Share identical questions within one evaluation. Repeating the same
+// attribute scan for every diff can exhaust the hook deadline.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn unused(
     binary: &Path,
@@ -15,10 +26,96 @@ pub(super) fn unused(
     environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     deadline: Instant,
     named: &[&str],
-    repository_optional: bool,
-    tracked_only: bool,
+    scope: Scope,
+    tracked_only: Option<&[String]>,
 ) -> Option<bool> {
-    let query = |arguments: &[&str], input: Option<Vec<u8>>, root: Option<&Path>| {
+    let inspect = || {
+        inspect_unused(
+            binary,
+            leading,
+            cwd,
+            home,
+            environment,
+            deadline,
+            named,
+            scope,
+            tracked_only,
+        )
+    };
+    match memo_key(
+        binary,
+        leading,
+        cwd,
+        home,
+        environment,
+        named,
+        scope,
+        tracked_only,
+    ) {
+        Some(key) => super::super::git_probe::memoized(key, inspect),
+        None => inspect(),
+    }
+}
+
+/// Everything the filter answer depends on besides the repository itself:
+/// the Git that answers, its leading options, the directories and the
+/// configuration locations it reads, and the question asked. A path that is
+/// not text is never shared.
+#[allow(clippy::too_many_arguments)]
+fn memo_key(
+    binary: &Path,
+    leading: &[String],
+    cwd: &Path,
+    home: &Path,
+    environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    named: &[&str],
+    scope: Scope,
+    tracked_only: Option<&[String]>,
+) -> Option<super::super::git_probe::MemoKey> {
+    let configuration = match environment {
+        Some(value) => format!(
+            "{}\0{}",
+            value.xdg_config_home.as_deref().unwrap_or_default(),
+            value.git_config_no_system
+        ),
+        None => format!(
+            "ambient\0{}",
+            std::env::var_os("XDG_CONFIG_HOME")
+                .map(|directory| directory.into_string())
+                .transpose()
+                .ok()?
+                .unwrap_or_default()
+        ),
+    };
+    let mut arguments = leading.to_vec();
+    // A leading option holds no NUL, so the question cannot read as one.
+    arguments.push("\0named".to_owned());
+    arguments.extend(named.iter().map(|path| (*path).to_owned()));
+    Some((
+        format!(
+            "{}\0filters-unused\0{scope:?}\0{tracked_only:?}\0{configuration}",
+            binary.to_str()?
+        ),
+        arguments,
+        Some(home.to_str()?.to_owned()),
+        Some(cwd.to_str()?.to_owned()),
+        false,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn inspect_unused(
+    binary: &Path,
+    leading: &[String],
+    cwd: &Path,
+    home: &Path,
+    environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    deadline: Instant,
+    named: &[&str],
+    scope: Scope,
+    tracked_only: Option<&[String]>,
+) -> Option<bool> {
+    let prepared = |arguments: &[&str], root: Option<&Path>| {
         let mut command = Command::new(binary);
         command.env_clear();
         #[cfg(windows)]
@@ -53,9 +150,16 @@ pub(super) fn unused(
             command.arg("-C").arg(root);
         }
         command.args(arguments);
-        bounded_output(command, input, deadline)
+        command
     };
-    if named.is_empty() && tracked_only && sources::none_named(&query, deadline) {
+    let query = |arguments: &[&str], input: Option<Vec<u8>>, root: Option<&Path>| {
+        bounded_output(prepared(arguments, root), input, deadline)
+    };
+    if named.is_empty()
+        && tracked_only
+            .is_some_and(|words| super::diff_tracked::no_blob_named(&query, words, deadline))
+        && sources::none_named(&query, deadline)
+    {
         return Some(true);
     }
     if !named.is_empty() {
@@ -76,84 +180,37 @@ pub(super) fn unused(
         )?;
         return filters_unset(&attributes, &batch);
     }
-    let Some(root) = query(&["rev-parse", "--show-toplevel"], None, None) else {
+    let mut command = prepared(&["rev-parse", "--show-toplevel"], None);
+    // A refusal is read as text, so it must not be translated.
+    command.env("LC_ALL", "C").env("LANGUAGE", "C");
+    let (status, root, refusal) = bounded_run(command, None, deadline, true)?;
+    if !status.success() {
         // `git status` outside any repository stops during repository setup,
-        // before it reads attributes or starts a filter. Both discovery
-        // queries failing is that case; a bare repository or a git directory
-        // still answers `--git-dir` and stays unproven.
-        // A probe cut off by the deadline proves nothing.
-        return (repository_optional
-            && Instant::now() < deadline
-            && query(&["rev-parse", "--git-dir"], None, None).is_none()
-            && query(&["rev-parse", "--is-inside-work-tree"], None, None).is_none())
-        .then_some(true);
-    };
+        // before it reads attributes or starts a filter. Only Git saying so
+        // is that case. A Git that did not start, was cut off or failed for
+        // another reason proves nothing, and neither does a bare repository
+        // or a git directory, which Git refuses in other words.
+        return (scope == Scope::Status && no_repository(status, &refusal)).then_some(true);
+    }
     let root = std::str::from_utf8(&root).ok()?.strip_suffix('\n')?;
     if root.len() > 4096 || root.chars().any(char::is_control) {
         return None;
     }
     let root = std::fs::canonicalize(root).ok()?;
-    let paths = query(
-        &[
-            "ls-files",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "-z",
-        ],
-        None,
-        Some(&root),
-    )?;
-    if paths.is_empty() {
-        return Some(true);
-    }
-    if paths.last() != Some(&0) {
-        return None;
-    }
-    // Untracked nested repositories and linked worktrees are listed as `dir/`.
-    // Status reports them as one untracked entry and never descends into them,
-    // so they cannot run filters. Tracked gitlinks (mode 160000) are listed
-    // without a trailing slash and can make status inspect another repository,
-    // whose filter configuration this proof does not cover.
-    let mut covered = Vec::with_capacity(paths.len());
-    let mut candidates = Vec::new();
-    for path in paths
-        .split(|byte| *byte == 0)
-        .filter(|path| !path.is_empty())
-    {
-        if path.ends_with(b"/") {
-            continue;
-        }
-        candidates.push(root.join(std::str::from_utf8(path).ok()?));
-        covered.extend_from_slice(path);
-        covered.push(0);
-    }
-    if covered.is_empty() {
-        return Some(true);
-    }
-    // The attribute query and the populated-gitlink check read the same
-    // listing and answer on their own, so the file checks run while Git
-    // reports attributes. Together they used to take more than a hook's
-    // whole budget in a checkout of a few tens of thousands of files.
-    std::thread::scope(|scope| {
-        let attributes = scope
-            .spawn(|| filters_unset_in(&query, &covered, &root, deadline, ATTRIBUTE_BATCH_BYTES));
-        let nested = populated_gitlink(&candidates, deadline);
-        let attributes = attributes.join().ok()?;
-        match nested? {
-            true => Some(false),
-            false => attributes,
-        }
-    })
+    listing::inspect(&query, &root, scope, deadline)
 }
 
 /// Whether any listed path is a directory holding its own `.git`, which a
 /// tracked gitlink checked out in place looks like. `None` past the deadline.
-fn populated_gitlink(candidates: &[std::path::PathBuf], deadline: Instant) -> Option<bool> {
+fn populated_gitlink(
+    candidates: impl IntoIterator<Item = impl AsRef<Path>>,
+    deadline: Instant,
+) -> Option<bool> {
     for candidate in candidates {
         if Instant::now() >= deadline {
             return None;
         }
+        let candidate = candidate.as_ref();
         if candidate.is_dir() && candidate.join(".git").exists() {
             return Some(true);
         }
@@ -167,7 +224,8 @@ fn populated_gitlink(candidates: &[std::path::PathBuf], deadline: Instant) -> Op
 const ATTRIBUTE_BATCH_BYTES: usize = (super::super::git_probe::LISTING_LIMIT / 2) as usize;
 
 /// A git invocation with optional standard input and working directory.
-type GitQuery<'a> = dyn Fn(&[&str], Option<Vec<u8>>, Option<&Path>) -> Option<Vec<u8>> + Sync + 'a;
+pub(super) type GitQuery<'a> =
+    dyn Fn(&[&str], Option<Vec<u8>>, Option<&Path>) -> Option<Vec<u8>> + Sync + 'a;
 
 /// Whether no path in the NUL-separated `paths` has a filter attribute.
 fn filters_unset_in(
@@ -236,15 +294,51 @@ fn filters_unset(attributes: &[u8], batch: &[u8]) -> Option<bool> {
     Some(true)
 }
 
-fn bounded_output(
+/// Whether Git itself answered that it found no repository it may use.
+fn no_repository(status: ExitStatus, refusal: &[u8]) -> bool {
+    status.code() == Some(128)
+        && [
+            &b"fatal: not a git repository"[..],
+            b"fatal: detected dubious ownership in repository",
+        ]
+        .iter()
+        .any(|answer| refusal.starts_with(answer))
+}
+
+fn bounded_output(command: Command, input: Option<Vec<u8>>, deadline: Instant) -> Option<Vec<u8>> {
+    let (status, output, _) = bounded_run(command, input, deadline, false)?;
+    status.success().then_some(output)
+}
+
+/// Everything `stream` carries until it closes, if that fits the listing limit.
+fn collected(stream: impl Read + Send + 'static) -> Receiver<Option<Vec<u8>>> {
+    const LIMIT: u64 = super::super::git_probe::LISTING_LIMIT;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut output = Vec::new();
+        let result = stream
+            .take(LIMIT + 1)
+            .read_to_end(&mut output)
+            .ok()
+            .and_then(|_| (output.len() <= LIMIT as usize).then_some(output));
+        let _ = sender.send(result);
+    });
+    receiver
+}
+
+/// How Git ended, its output and, when asked for, its error text. `None` when
+/// it did not start, did not end in time or wrote too much.
+fn bounded_run(
     mut command: Command,
     input: Option<Vec<u8>>,
     deadline: Instant,
-) -> Option<Vec<u8>> {
-    const LIMIT: u64 = super::super::git_probe::LISTING_LIMIT;
+    errors: bool,
+) -> Option<(ExitStatus, Vec<u8>, Vec<u8>)> {
     if Instant::now() >= deadline {
         return None;
     }
+    #[cfg(test)]
+    super::super::git_probe::count_spawn();
     let mut child = command
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -252,20 +346,15 @@ fn bounded_output(
             Stdio::null()
         })
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(if errors {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .spawn()
         .ok()?;
-    let stdout = child.stdout.take()?;
-    let (output_sender, output_receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut output = Vec::new();
-        let result = stdout
-            .take(LIMIT + 1)
-            .read_to_end(&mut output)
-            .ok()
-            .and_then(|_| (output.len() <= LIMIT as usize).then_some(output));
-        let _ = output_sender.send(result);
-    });
+    let output = collected(child.stdout.take()?);
+    let refusal = child.stderr.take().map(collected);
     let writer = input.map(|input| {
         let mut stdin = child.stdin.take();
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -288,15 +377,21 @@ fn bounded_output(
             }
         }
     };
-    let output = output_receiver
+    let output = output
         .recv_timeout(deadline.saturating_duration_since(Instant::now()))
         .ok()??;
+    let refusal = match refusal {
+        Some(refusal) => refusal
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .ok()??,
+        None => Vec::new(),
+    };
     if let Some(writer) = writer {
         writer
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .ok()??;
     }
-    status?.success().then_some(output)
+    Some((status?, output, refusal))
 }
 
 /// Whether an index comparison also reads the files on disk.
@@ -388,6 +483,9 @@ fn takes_no_separate_value(word: &str) -> bool {
         && (short.starts_with(['M', 'C', 'B'])
             || short.bytes().all(|flag| b"puszRabwWD".contains(&flag)))
 }
+
+#[path = "git_config_filter_listing.rs"]
+mod listing;
 
 #[path = "git_config_filter_sources.rs"]
 mod sources;

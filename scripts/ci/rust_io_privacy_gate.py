@@ -185,11 +185,11 @@ def _static_failures(root: Path) -> list[str]:
                 failure = _key_failure(key, f"{relative}:{child.lineno}")
                 if failure is not None:
                     failures.append(failure)
-    route = root / "src/codex_plugin_scanner/guard/native_route_receipt.py"
-    if not route.is_file():
-        failures.append("native route receipt module is missing")
-    elif "ContextVar" not in _read(route):
-        failures.append("native route receipt is not request-local")
+    if (root / "src/codex_plugin_scanner/guard/native_route_receipt.py").is_file():
+        failures.append("benchmark hook route markers must stay out of the runtime package")
+    route = root / "ci/native_runtime/post_tool_review.py"
+    if not route.is_file() or "ContextVar" not in _read(route):
+        failures.append("benchmark hook route tracking is not request-local")
     return failures
 
 

@@ -20,7 +20,10 @@ concurrency:
 jobs:
   release-please:
     name: Open or tag the next stable release
-    if: github.event_name == 'push'
+    # Release automation is upstream-only: on a fork this job skips instead
+    # of failing to mint the release App token (its secrets are not copied
+    # to forks).
+    if: github.repository == 'hashgraph-online/hol-guard' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -108,7 +111,7 @@ jobs:
 
   dispatch-alpha-publish:
     name: Dispatch optional alpha publish
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.repository == 'hashgraph-online/hol-guard' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       actions: write

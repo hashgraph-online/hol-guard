@@ -129,6 +129,26 @@ pub(crate) fn installed_fingerprint(
     version: &str,
     cache_dir: Option<&Path>,
 ) -> Option<String> {
+    fingerprint_installed_tree(source_root, version, cache_dir, true)
+}
+
+/// Verify an existing runtime without publishing cache state during a
+/// recovery check that may hand off to the normal launcher.
+pub(crate) fn matches_installed_tree_read_only(
+    source_root: &str,
+    version: &str,
+    fingerprint: &str,
+) -> bool {
+    fingerprint_installed_tree(source_root, version, default_cache_dir().as_deref(), false)
+        .is_some_and(|installed| installed == fingerprint)
+}
+
+fn fingerprint_installed_tree(
+    source_root: &str,
+    version: &str,
+    cache_dir: Option<&Path>,
+    publish_cache: bool,
+) -> Option<String> {
     let root = Path::new(source_root);
     let cache = cache_dir
         .and_then(|directory| directory.to_str())
@@ -147,7 +167,7 @@ pub(crate) fn installed_fingerprint(
     if !complete || !unchanged_since(root, version, &paths, &tree_sig) {
         return None;
     }
-    if let Some(cache) = cache {
+    if let Some(cache) = cache.filter(|_| publish_cache) {
         cache.store(&tree_sig, &fingerprint);
     }
     Some(fingerprint)

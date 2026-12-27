@@ -259,10 +259,13 @@ pub(super) fn derive_context_with_snapshot(
     crate::policy_enforcement::validate_pre_tool_result_matrix(&result)
         .map_err(|_| "native_approval_action_reconstruction_failed".to_owned())?;
     let unavailable_environment = guard_contracts::GuardExecutionEnvironmentV1::unavailable();
+    // A command-line browser driver's command may have been judged as the browser call it makes.
+    let called = crate::browser_cli_command::judged_payload(&result, &envelope.raw_payload);
+    let judged = called.as_ref().unwrap_or(&envelope.raw_payload);
     let intrinsic = guard_command::pretool::evaluate_pre_tool_envelope_with_execution_context(
         &edge_result.harness,
         &edge_result.event_name,
-        &envelope.raw_payload,
+        judged,
         None,
         None,
         guard_command::pretool::PathContext {
@@ -274,14 +277,17 @@ pub(super) fn derive_context_with_snapshot(
             rustup_override_absent: false,
             go_toolchain_inert: false,
             cargo_config_inert: false,
+            cargo_compiler_inert: false,
             npm_config_inert: false,
             pip_config_inert: false,
             python_environment_inert: false,
+            perl_environment_inert: false,
             shell_home_matches: false,
             ripgrep_config_absent: false,
             gem_config_absent: false,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },
@@ -293,11 +299,8 @@ pub(super) fn derive_context_with_snapshot(
                 .unwrap_or(&unavailable_environment),
         ),
     );
-    let intrinsic = crate::omp_yield_input_scan::scan(
-        &envelope.raw_payload,
-        envelope.deadline_budget_ms,
-        intrinsic,
-    )?;
+    let intrinsic =
+        crate::omp_yield_input_scan::scan(judged, envelope.deadline_budget_ms, intrinsic)?;
     if result.action != intrinsic.action
         || action_rank(&intrinsic.minimum_action).is_none()
         || action_rank(&result.minimum_action).is_none()

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install bubblewrap with overlay support (0.10 or newer) at /usr/bin/bwrap on
+# Install bubblewrap with overlay support (0.11 or newer) at /usr/bin/bwrap on
 # an Ubuntu runner. The Linux workspace sandbox mounts an overlay over the
 # workspace, and Ubuntu 24.04 ships bubblewrap 0.9, which has no --overlay, so
 # the sandbox would report the host as unavailable and every command it would

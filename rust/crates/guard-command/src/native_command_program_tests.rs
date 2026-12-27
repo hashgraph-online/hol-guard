@@ -459,6 +459,10 @@ fn compatibility_safe_commands_and_ruleless_permissions_obey_controls() {
 #[path = "native_command_program_control_tests.rs"]
 mod controls;
 
+#[cfg(windows)]
+#[path = "native_command_windows_runner_tests.rs"]
+mod windows_runner;
+
 #[test]
 fn program_budget_matches_delivery_manifest() {
     let manifest: serde_json::Value = serde_json::from_str(include_str!(

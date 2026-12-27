@@ -1,5 +1,7 @@
 //! The Codex hook manifest spec the runtime builds from the caller stamp.
 
+use std::path::PathBuf;
+
 use serde_json::{json, Map, Value};
 
 use super::super::{caller, Home};
@@ -50,7 +52,6 @@ fn a_source_caller_names_its_package_files_under_its_root() {
         roles,
         [
             "bridge",
-            "hook_probe",
             "native_receipt",
             "fallback_entrypoint",
             "daemon_entrypoint",
@@ -60,23 +61,29 @@ fn a_source_caller_names_its_package_files_under_its_root() {
             "windows_job",
         ]
     );
-    assert_eq!(files[0][1], "/g/hol-guard-runtime");
-    let root = "/opt/guard/site/codex_plugin_scanner";
+    assert_eq!(
+        files[0][1],
+        crate::test_paths::absolute("/g/hol-guard-runtime")
+    );
+    assert_eq!(files[1][1], files[0][1]);
+    // Compared as paths: Windows writes the packaged half with `\`.
+    let packaged =
+        |relative: &str| PathBuf::from("/opt/guard/site/codex_plugin_scanner").join(relative);
     let path = |role: &str| {
         files
             .iter()
             .find(|pair| pair[0] == role)
-            .map(|pair| pair[1].as_str().unwrap().to_owned())
+            .map(|pair| PathBuf::from(pair[1].as_str().unwrap()))
             .unwrap()
     };
-    assert_eq!(path("fallback_entrypoint"), format!("{root}/cli.py"));
+    assert_eq!(path("fallback_entrypoint"), packaged("cli.py"));
     assert_eq!(
         path("daemon_entrypoint"),
-        format!("{root}/guard/cli/daemon_serve.py")
+        packaged("guard/cli/daemon_serve.py")
     );
     assert_eq!(
         path("windows_job"),
-        format!("{root}/guard/codex_hook_windows_job.py")
+        packaged("guard/codex_hook_windows_job.py")
     );
 }
 
@@ -109,7 +116,8 @@ fn the_spec_carries_the_launch_commands_and_every_event_binding() {
             "PreToolUse",
             "PermissionRequest",
             "UserPromptSubmit",
-            "PostToolUse"
+            "PostToolUse",
+            "SessionStart"
         ]
     );
     for binding in bindings {
@@ -125,11 +133,11 @@ fn a_frozen_caller_is_every_role_and_its_own_interpreter() {
     let home = Home::new();
     let spec = spec_of(&home, true);
     assert_eq!(spec["interpreter_path"], "/py");
-    for pair in spec["packaged_file_paths"].as_array().unwrap() {
+    let files = spec["packaged_file_paths"].as_array().unwrap();
+    assert_eq!(files.len(), 8);
+    for pair in files {
         assert_eq!(pair[1], "/py", "role {}", pair[0]);
     }
-    // The bridge and the eight roles in `ROLES`.
-    assert_eq!(spec["packaged_file_paths"].as_array().unwrap().len(), 9);
 }
 
 #[test]

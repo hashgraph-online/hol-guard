@@ -15,12 +15,10 @@ import pytest
 
 from codex_plugin_scanner.guard.hook_review.hook_worker_unavailable import (
     MEDIATION_FIELD,
-    read_structured_view,
     structured_outage_overlay,
     withhold_structured_destination,
     withholds_structured_destination,
 )
-from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_structured import structured_output_view
 from tests.structured_output_mediation_support import (
     _config,
     _mediation,
@@ -80,25 +78,12 @@ def test_the_unavailable_withhold_keeps_the_answer_and_names_no_receipt() -> Non
     assert MEDIATION_FIELD not in response
 
 
-def test_a_view_is_read_from_the_config_and_an_unreadable_config_reads_as_empty() -> None:
-    config = _config()
-    assert read_structured_view(lambda: config) == structured_output_view(config)
-
-    def broken() -> object:
-        raise OSError("machine policy unavailable")
-
-    assert read_structured_view(broken) == {}
-    assert read_structured_view(lambda: None) == {}
-    # A config whose view cannot be sent unchanged binds nothing.
-    unsendable = _config()
-    unsendable.managed_policy.settings["data_control"]["structured_output"]["onMatch"] = 1.5
-    assert read_structured_view(lambda: unsendable) == {}
-
-
 @pytest.mark.parametrize(
     ("answer", "withholds"),
     [
         (("document", {}), False),
+        (("document", {}, "absent_config_checked"), False),
+        (("document", {}, "absent"), True),
         (("document", withhold_structured_destination({})), True),
         (("document", {MEDIATION_FIELD: {"action": "forward"}}), True),
         (("document", {"decision": "allow"}), True),
@@ -125,11 +110,34 @@ def test_only_a_native_answer_that_requires_nothing_leaves_the_destination_open(
     monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker_unavailable.native_render_cli", render)
     deadline = monotonic() + 2
     overlay = structured_outage_overlay(
-        harness="omp", event_name="PostToolUse", guard_home=tmp_path, deadline=deadline, load_config=_config
+        harness="omp", event_name="PostToolUse", guard_home=tmp_path, deadline=deadline
     )
     assert overlay == (withhold_structured_destination({}) if withholds else {})
-    params = {"event_name": "PostToolUse", "view": structured_output_view(_config())}
+    params = {"event_name": "PostToolUse"}
     assert seen == [("structured_outage", "omp", params, tmp_path, deadline)]
+
+
+def test_native_outage_renderer_owns_alias_selection(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    withheld = withhold_structured_destination({})
+
+    def render(kind: str, harness: str, body: dict[str, object], **_kwargs: object) -> object:
+        assert kind == "structured_outage"
+        assert harness == "codex"
+        assert body == {"event_name": "PostToolUse"}
+        return "document", withheld
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_unavailable.native_render_cli",
+        render,
+    )
+    assert structured_outage_overlay(
+        harness="codex",
+        event_name="PostToolUse",
+        guard_home=tmp_path,
+        deadline=None,
+    ) == withheld
 
 
 def test_a_late_native_reply_keeps_the_destination_withheld(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -138,6 +146,6 @@ def test_a_late_native_reply_keeps_the_destination_withheld(monkeypatch: pytest.
     monkeypatch.setattr(f"{module}.monotonic", lambda: next(times))
     monkeypatch.setattr(f"{module}.native_render_cli", lambda *_args, **_kwargs: ("document", {}))
     overlay = structured_outage_overlay(
-        harness="pi", event_name="PostToolUse", guard_home=tmp_path, deadline=2.0, load_config=_config
+        harness="pi", event_name="PostToolUse", guard_home=tmp_path, deadline=2.0
     )
     assert overlay == withhold_structured_destination({})

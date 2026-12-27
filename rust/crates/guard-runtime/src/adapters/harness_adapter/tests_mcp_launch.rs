@@ -10,12 +10,13 @@ use tempfile::TempDir;
 use super::files::render;
 use super::proxy_launch::{entry, python_launch, relay_launch, RELAY_FEATURE};
 use super::Ctx;
-use crate::mcp_relay::{RELAY_COMMAND, RELAY_FEATURE as NATIVE_RELAY_FEATURE};
+use crate::mcp_relay::{NO_PYTHON_HANDOFF_FEATURE as NATIVE_RELAY_FEATURE, RELAY_COMMAND};
 use crate::pyjson::PyVal;
 
 const RUNTIME: &str = "/opt/guard/hol-guard-runtime";
 const ARGS_SOURCE: &str = include_str!("../../mcp_relay_args.rs");
-const PROXIES: [&str; 6] = [
+const PROXIES: [&str; 7] = [
+    "claude-code-mcp-proxy",
     "cline-mcp-proxy",
     "codex-mcp-proxy",
     "copilot-mcp-proxy",

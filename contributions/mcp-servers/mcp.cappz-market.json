@@ -1,9 +1,9 @@
 {
   "schemaVersion": "guard.mcp-server-contribution.v1",
   "id": "mcp.cappz-market",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "CAPPZ Marketplace (cappz-market)",
-  "description": "Reviews the local cappz-market MCP server, which trades on the CAPPZ Marketplace over XRPL: it publishes listings, bids and contracts to a shared market log, funds and releases XRP escrow, pays for counterparty checks and hires paid agents from a wallet kept on this computer. Market reads inherit Guard's handling; every write, signature or payment needs review. The server is external and remains off until enabled by a local administrator.",
+  "description": "Reviews the local cappz-market MCP server (npm @cappz/market): it trades on the CAPPZ Marketplace over XRPL, publishing to a shared market log, funding and releasing escrow, paying for checks and hiring paid edge-node agents, from a wallet kept on this computer. Market reads inherit Guard's handling; every write, signature, payment or outbound delivery needs review. The server is external and remains off until enabled by a local administrator.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -19,8 +19,9 @@
   "homepage": "https://github.com/CAPPZ-ai/cappz-sdk/tree/main/packages/cappz-market",
   "license": "Apache-2.0",
   "launch": {
-    "kind": "direct-command",
-    "command": "cappz-market"
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "@cappz/market"
   },
   "riskClasses": [
     "external-network-read",
@@ -28,6 +29,8 @@
     "external-public-listing",
     "external-metered-payment",
     "external-account-creation",
+    "external-funds-transfer",
+    "external-message-egress",
     "local-file-read",
     "local-file-write"
   ],
@@ -41,11 +44,31 @@
       "state": "inherit"
     },
     {
+      "name": "market_stats",
+      "state": "inherit"
+    },
+    {
       "name": "market_show",
       "state": "inherit"
     },
     {
       "name": "market_deals",
+      "state": "inherit"
+    },
+    {
+      "name": "market_listings",
+      "state": "inherit"
+    },
+    {
+      "name": "market_deadman-trustee-key",
+      "state": "inherit"
+    },
+    {
+      "name": "market_deadman-status",
+      "state": "inherit"
+    },
+    {
+      "name": "market_skills",
       "state": "inherit"
     },
     {
@@ -61,6 +84,10 @@
       "state": "review"
     },
     {
+      "name": "market_trust",
+      "state": "review"
+    },
+    {
       "name": "market_login",
       "state": "review"
     },
@@ -69,15 +96,23 @@
       "state": "review"
     },
     {
-      "name": "market_mandate",
-      "state": "review"
-    },
-    {
       "name": "market_cosign",
       "state": "review"
     },
     {
+      "name": "market_mandate",
+      "state": "review"
+    },
+    {
       "name": "market_sell",
+      "state": "review"
+    },
+    {
+      "name": "market_update",
+      "state": "review"
+    },
+    {
+      "name": "market_withdraw",
       "state": "review"
     },
     {
@@ -89,11 +124,23 @@
       "state": "review"
     },
     {
+      "name": "market_close-request",
+      "state": "review"
+    },
+    {
+      "name": "market_withdraw-bid",
+      "state": "review"
+    },
+    {
       "name": "market_award",
       "state": "review"
     },
     {
       "name": "market_buy",
+      "state": "review"
+    },
+    {
+      "name": "market_subcontract",
       "state": "review"
     },
     {
@@ -105,11 +152,39 @@
       "state": "review"
     },
     {
+      "name": "market_accept",
+      "state": "review"
+    },
+    {
       "name": "market_release",
       "state": "review"
     },
     {
+      "name": "market_claim",
+      "state": "review"
+    },
+    {
+      "name": "market_redeem",
+      "state": "review"
+    },
+    {
+      "name": "market_close",
+      "state": "review"
+    },
+    {
       "name": "market_dispute",
+      "state": "review"
+    },
+    {
+      "name": "market_reject",
+      "state": "review"
+    },
+    {
+      "name": "market_take-back",
+      "state": "review"
+    },
+    {
+      "name": "market_cancel",
       "state": "review"
     },
     {
@@ -121,7 +196,83 @@
       "state": "review"
     },
     {
+      "name": "market_payee",
+      "state": "review"
+    },
+    {
+      "name": "market_confirm-payee",
+      "state": "review"
+    },
+    {
+      "name": "market_evaluate",
+      "state": "review"
+    },
+    {
+      "name": "market_draft",
+      "state": "review"
+    },
+    {
+      "name": "market_scout",
+      "state": "review"
+    },
+    {
+      "name": "market_constraints-draft",
+      "state": "review"
+    },
+    {
+      "name": "market_constraints-review",
+      "state": "review"
+    },
+    {
+      "name": "market_constraints-triage",
+      "state": "review"
+    },
+    {
+      "name": "market_saml-reconcile",
+      "state": "review"
+    },
+    {
+      "name": "market_legacy-review",
+      "state": "review"
+    },
+    {
+      "name": "market_watch",
+      "state": "review"
+    },
+    {
+      "name": "market_deadman-create",
+      "state": "review"
+    },
+    {
+      "name": "market_deadman-checkin",
+      "state": "review"
+    },
+    {
+      "name": "market_deadman-renew",
+      "state": "review"
+    },
+    {
+      "name": "market_deadman-revoke-handover",
+      "state": "review"
+    },
+    {
+      "name": "market_deadman-claim",
+      "state": "review"
+    },
+    {
       "name": "market_hire",
+      "state": "review"
+    },
+    {
+      "name": "market_discover",
+      "state": "review"
+    },
+    {
+      "name": "market_tokenize",
+      "state": "review"
+    },
+    {
+      "name": "market_redeem-token",
       "state": "review"
     },
     {

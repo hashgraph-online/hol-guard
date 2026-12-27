@@ -413,7 +413,7 @@ class TestDevinInstallUninstall:
             lambda *args, **kwargs: {"shim_path": str(ctx.guard_home / "bin" / "guard-devin"), "notes": []},
         )
 
-    def test_install_writes_four_managed_event_groups(self, tmp_path: Path, monkeypatch) -> None:
+    def test_install_writes_managed_event_groups(self, tmp_path: Path, monkeypatch) -> None:
         ctx = _ctx(tmp_path)
         self._patch_shims(monkeypatch, ctx)
         manifest = harness_support.install("devin", ctx)
@@ -421,12 +421,22 @@ class TestDevinInstallUninstall:
         config_path = _user_config_path(ctx)
         payload = json.loads(config_path.read_text(encoding="utf-8"))
         hooks = payload["hooks"]
-        assert set(hooks.keys()) == {"PreToolUse", "PermissionRequest", "UserPromptSubmit", "PostToolUse"}
+        assert set(hooks.keys()) == {
+            "PreToolUse",
+            "PermissionRequest",
+            "UserPromptSubmit",
+            "PostToolUse",
+            "SessionStart",
+            "Stop",
+            "PostCompaction",
+        }
         for event in ("PreToolUse", "PermissionRequest", "PostToolUse"):
             matchers = {entry.get("matcher") for entry in hooks[event] if isinstance(entry, dict)}
             assert DEVIN_GUARD_TOOL_MATCHER in matchers
-        prompt_entries = [entry for entry in hooks["UserPromptSubmit"] if isinstance(entry, dict)]
-        assert prompt_entries and all("matcher" not in entry for entry in prompt_entries)
+        for event in ("UserPromptSubmit", "SessionStart", "Stop", "PostCompaction"):
+            entries = [entry for entry in hooks[event] if isinstance(entry, dict)]
+            assert entries and all("matcher" not in entry for entry in entries)
+            assert entries[0]["hooks"][0]["timeout"] == 30
         for groups in hooks.values():
             for group in groups:
                 for handler in group.get("hooks", []):
@@ -440,8 +450,6 @@ class TestDevinInstallUninstall:
 
         assert _managed_timeout("PreToolUse") == _managed_timeout("PostToolUse")
         assert _managed_timeout("PermissionRequest") == 30
-        prompt_timeout = prompt_entries[0]["hooks"][0]["timeout"]
-        assert prompt_timeout == 30
 
     def test_install_preserves_user_config_keys_and_hooks(self, tmp_path: Path, monkeypatch) -> None:
         ctx = _ctx(tmp_path)
@@ -474,7 +482,7 @@ class TestDevinInstallUninstall:
         harness_support.install("devin", ctx)
         payload = json.loads(_user_config_path(ctx).read_text(encoding="utf-8"))
         managed = _managed_commands(payload)
-        assert len(managed) == 4, f"expected one managed handler per event, got {managed}"
+        assert len(managed) == 7, f"expected one managed handler per event, got {managed}"
 
     def test_install_creates_backup_and_state_once(self, tmp_path: Path, monkeypatch) -> None:
         ctx = _ctx(tmp_path)
@@ -532,7 +540,15 @@ class TestDevinInstallUninstall:
         manifest = harness_support.install("devin", ctx)
         assert manifest["active"] is True
         payload = json.loads(config_path.read_text(encoding="utf-8"))
-        assert set(payload["hooks"].keys()) == {"PreToolUse", "PermissionRequest", "UserPromptSubmit", "PostToolUse"}
+        assert set(payload["hooks"].keys()) == {
+            "PreToolUse",
+            "PermissionRequest",
+            "UserPromptSubmit",
+            "PostToolUse",
+            "SessionStart",
+            "Stop",
+            "PostCompaction",
+        }
 
     def test_uninstall_leaves_unparseable_config_untouched(self, tmp_path: Path, monkeypatch) -> None:
         ctx = _ctx(tmp_path)
@@ -625,7 +641,7 @@ class TestDevinInstallUninstall:
         assert "echo user-hook" in commands
         assert not any(GUARD_MANAGED_MARKER in command for command in commands)
         managed = _managed_commands(payload)
-        assert len(managed) == 4
+        assert len(managed) == 7
         harness_support.uninstall("devin", ctx)
         payload = json.loads(config_path.read_text(encoding="utf-8"))
         assert _managed_commands(payload) == []

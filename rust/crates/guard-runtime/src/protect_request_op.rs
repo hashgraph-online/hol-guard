@@ -125,15 +125,14 @@ fn evaluate(
     if encoded_len > MATCHED_ADVISORIES_MAX_BYTES {
         return Err(MATCHES_TOO_LARGE.into());
     }
-    Ok((
-        parsed_request(&parsed),
-        ProtectVerdictV1 {
-            action: verdict.action.to_owned(),
-            reason: verdict.reason,
-            risk_signals: verdict.risk_signals,
-            matched_advisories,
-        },
-    ))
+    let mut verdict = ProtectVerdictV1 {
+        action: verdict.action.to_owned(),
+        reason: verdict.reason,
+        risk_signals: verdict.risk_signals,
+        matched_advisories,
+    };
+    crate::protect_broker_hold::apply(request, &mut verdict);
+    Ok((parsed_request(&parsed), verdict))
 }
 
 /// Every dict-shaped `publisher_cache` row, newest first, as the raw row plus

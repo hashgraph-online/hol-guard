@@ -7,30 +7,207 @@
 //! `node_tool`, `git`, `vitest`, `node_test` or `pytest`. `plan_profile` is
 //! the profile the inline-evaluation or Node tool planner settled on, and is
 //! `null` for the others. `command` is the planned argv; only its program name
-//! is read, to tell Bun evaluation from Node evaluation. Any other key is
-//! refused, except the `search_path` the transport adds to every request.
+//! is read, to tell Bun evaluation from Node evaluation. An optional
+//! `check` binds one live receipt to its role in the planned execution.
 //!
 //! The profile comes from the hook's own reason table, so the receipt the sink
 //! waits for is the one the hook renders for the same reason. A kind and plan
 //! profile that do not belong together answer an error, and the sink refuses
 //! the run rather than guessing a reason.
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::contained_argv::program_name;
 use crate::restricted_command::RestrictedPytestError;
 
 /// `search_path` rides on every restricted request the Python transport sends;
 /// this operation never reads it.
-const FIELDS: [&str; 4] = ["kind", "plan_profile", "command", "search_path"];
+const FIELDS: [&str; 5] = ["check", "kind", "plan_profile", "command", "search_path"];
 const INVALID: &str = "contained_expectation_invalid";
 
 fn invalid() -> RestrictedPytestError {
     RestrictedPytestError::new(INVALID, "Invalid contained run expectation request.")
 }
 
+/// A wrapper may be peeled only under an active containment requirement.
+/// The planner still checks the exact profile before launching its core.
+pub fn contained_receipt(receipt: &Map<String, Value>) -> bool {
+    active(receipt)
+        && receipt.get("decision").and_then(Value::as_str) == Some("deny")
+        && receipt.get("policy_action").and_then(Value::as_str) == Some("sandbox-required")
+        && receipt
+            .get("required_execution_profile")
+            .is_some_and(Value::is_string)
+}
+
+fn active(receipt: &Map<String, Value>) -> bool {
+    matches!(receipt.get("observe_mode"), None | Some(Value::Bool(false)))
+}
+
+/// A workspace launch additionally binds the command to its evidence.
+pub fn workspace_receipt(receipt: &Map<String, Value>) -> bool {
+    let reason = "native_workspace_containment_required";
+    contained_receipt(receipt)
+        && receipt.get("reason_code").and_then(Value::as_str) == Some(reason)
+        && receipt
+            .get("required_execution_profile")
+            .and_then(Value::as_str)
+            == crate::hook_responses::contained_execution_profile(reason)
+        && receipt
+            .get("command_binding_digest")
+            .and_then(Value::as_str)
+            .is_some_and(|digest| !digest.is_empty())
+}
+
+/// The execution boundary named by a live workspace receipt.
+///
+/// Windows also steps a list on the live tree, each run in its own sandbox. A
+/// list that entered unproven never runs that way: `boxed` says it runs whole
+/// on a private copy or not at all.
+pub fn workspace_chain(receipt: &Map<String, Value>) -> Option<&'static str> {
+    use crate::contained_entry::UNFINISHED_ENTRY_REASON;
+    use crate::pretool::{
+        CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRITTEN_SCRIPT_REASON,
+        ENTRY_REASON_TEXT,
+    };
+    workspace_receipt(receipt).then(|| match receipt.get("reason").and_then(Value::as_str) {
+        Some(CONTAINED_PUBLISH_REASON) => "publish",
+        Some(CONTAINED_WORKTREE_ADD_REASON) => "worktree",
+        Some(ENTRY_REASON_TEXT | UNFINISHED_ENTRY_REASON) if cfg!(windows) => "boxed",
+        Some(CONTAINED_WRITTEN_SCRIPT_REASON) => "written",
+        _ => "sandbox",
+    })
+}
+
+/// An incomplete entry check cannot authorize a launch.
+pub fn unfinished(receipt: &Map<String, Value>) -> bool {
+    receipt.get("reason").and_then(Value::as_str)
+        == Some(crate::contained_entry::UNFINISHED_ENTRY_REASON)
+}
+
+/// Only a completed first check pins the digest for the finished second check.
+pub fn evidence_changed(first: &Map<String, Value>, current: &Map<String, Value>) -> bool {
+    !unfinished(first)
+        && current.get("command_binding_digest") != first.get("command_binding_digest")
+}
+
+/// Recheck both receipts, including the boundary around any host steps.
+pub fn same_chain(current: &Map<String, Value>, first: &Map<String, Value>) -> bool {
+    let (kind, now) = (workspace_chain(first), workspace_chain(current));
+    // An unfinished first check only ran out of time before it could prove the
+    // classifier's own route; the finished one here proves it, and the launch
+    // still runs under the first receipt's stricter boundary.
+    let settled = unfinished(first) && kind == Some("boxed") && now == Some("sandbox");
+    kind.is_some()
+        && (kind == now || settled)
+        && !unfinished(current)
+        && !evidence_changed(first, current)
+}
+
+// The packaged client forwards a digest instead of arbitrary reason text.
+// Reconstruct only public constants affecting the launch decision.
+fn projected(value: &Value) -> Result<Map<String, Value>, RestrictedPytestError> {
+    use crate::pretool::{
+        CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRITTEN_SCRIPT_REASON,
+        ENTRY_REASON_TEXT,
+    };
+    use sha2::{Digest, Sha256};
+    let mut receipt = value.as_object().ok_or_else(invalid)?.clone();
+    if receipt.contains_key("reason") {
+        return Err(invalid());
+    }
+    if let Some(hash) = receipt.remove("reason_sha256") {
+        let hash = hash.as_str().ok_or_else(invalid)?;
+        if hash.len() != 64
+            || !hash
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        {
+            return Err(invalid());
+        }
+        for reason in [
+            CONTAINED_PUBLISH_REASON,
+            CONTAINED_WORKTREE_ADD_REASON,
+            CONTAINED_WRITTEN_SCRIPT_REASON,
+            crate::contained_entry::UNFINISHED_ENTRY_REASON,
+            ENTRY_REASON_TEXT,
+        ] {
+            if hash == format!("{:x}", Sha256::digest(reason.as_bytes())) {
+                receipt.insert("reason".into(), json!(reason));
+                break;
+            }
+        }
+    }
+    Ok(receipt)
+}
+
+fn evidence(input: &Value) -> Result<&'static str, RestrictedPytestError> {
+    let fields = input.as_object().ok_or_else(invalid)?;
+    let current = projected(fields.get("current").ok_or_else(invalid)?)?;
+    match fields.get("role").and_then(Value::as_str) {
+        Some("chain") if fields.len() == 2 => Ok(workspace_chain(&current).unwrap_or("reject")),
+        Some("recheck") if fields.len() == 3 => {
+            let first = projected(fields.get("first").ok_or_else(invalid)?)?;
+            Ok(if !workspace_receipt(&current) {
+                "reject"
+            } else if same_chain(&current, &first) {
+                "same"
+            } else {
+                "changed"
+            })
+        }
+        // Only Windows reader steps may proceed under any other stated warning.
+        Some(role @ ("host" | "windows_reader")) if fields.len() == 2 => {
+            let text = |name: &str| current.get(name).and_then(Value::as_str);
+            let warned = role == "windows_reader"
+                && text("decision") == Some("allow")
+                && text("policy_action") == Some("warn");
+            let allowed = active(&current) && (permitted(&current) || warned);
+            Ok(if allowed { "allow" } else { "reject" })
+        }
+        _ => Err(invalid()),
+    }
+}
+
+fn route(receipt: &Map<String, Value>) -> &'static str {
+    if workspace_receipt(receipt) {
+        "workspace"
+    } else if contained_receipt(receipt) {
+        "contained"
+    } else if active(receipt)
+        && receipt.get("decision").and_then(Value::as_str) == Some("allow")
+        && receipt
+            .get("policy_action")
+            .is_none_or(|action| action == "allow")
+    {
+        // A plain allow can retain a wrapper's issued containment. It
+        // cannot itself authorize a contained launch.
+        "plain"
+    } else {
+        "other"
+    }
+}
+
 pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError> {
     let fields = input.as_object().ok_or_else(invalid)?;
+    if let Some(request) = fields.get("evidence") {
+        if fields
+            .keys()
+            .any(|key| !matches!(key.as_str(), "evidence" | "search_path"))
+        {
+            return Err(invalid());
+        }
+        return Ok(json!({"evidence": evidence(request)?}));
+    }
+    if let Some(receipt) = fields.get("route") {
+        if fields
+            .keys()
+            .any(|key| !matches!(key.as_str(), "route" | "search_path"))
+        {
+            return Err(invalid());
+        }
+        return Ok(json!({"route": route(receipt.as_object().ok_or_else(invalid)?)}));
+    }
     if fields.keys().any(|key| !FIELDS.contains(&key.as_str())) {
         return Err(invalid());
     }
@@ -55,7 +232,83 @@ pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError>
     let program = program_name(words[0]);
     let reason = reason(kind, plan_profile, program).ok_or_else(invalid)?;
     let profile = crate::hook_responses::contained_execution_profile(reason).ok_or_else(invalid)?;
-    Ok(json!({"reason": reason, "profile": profile}))
+    let Some(check) = fields.get("check") else {
+        return Ok(json!({"reason": reason, "profile": profile}));
+    };
+    let check = check.as_object().ok_or_else(invalid)?;
+    if check.len() != 2 {
+        return Err(invalid());
+    }
+    let receipt = check
+        .get("receipt")
+        .and_then(Value::as_object)
+        .ok_or_else(invalid)?;
+    let role = check
+        .get("role")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid)?;
+    let decision = receipt.get("decision").and_then(Value::as_str);
+    let action = receipt.get("policy_action").and_then(Value::as_str);
+    let matches_route = |reason: &str| {
+        decision == Some("deny")
+            && action == Some("sandbox-required")
+            && receipt.get("reason_code").and_then(Value::as_str) == Some(reason)
+            && crate::hook_responses::contained_execution_profile(reason).is_some_and(|expected| {
+                receipt
+                    .get("required_execution_profile")
+                    .and_then(Value::as_str)
+                    == Some(expected)
+            })
+    };
+    let matched = match role {
+        "planned" => matches_route(reason),
+        "package" => matches_route("native_package_test_readonly_containment_required"),
+        "capability" => {
+            let transform = kind == "vitest"
+                || (kind == "node_tool" && plan_profile == Some("node-build-output-v1"));
+            permitted(receipt)
+                || (transform && matches_route("native_vitest_readonly_containment_required"))
+        }
+        _ => return Err(invalid()),
+    };
+    // A pending approval can appear as a block on a harness without a
+    // prompt. Only a fresh, matching receipt can settle a wrapped retry.
+    let outcome = if !active(receipt) {
+        "reject"
+    } else if matched {
+        "accept"
+    } else if role != "capability"
+        && (matches!(action, Some("review" | "sandbox-required"))
+            || (action == Some("block")
+                && receipt.get("approval_resume").is_some_and(Value::is_object)))
+    {
+        "retry_wrapped"
+    } else {
+        "reject"
+    };
+    Ok(json!({"outcome": outcome}))
+}
+
+/// Whether a fresh answer lets a helper question such as `node --help` run in
+/// its box, or a Git step run on the host: an outright allow, or the silent
+/// warning a `warn` default puts over an action the evaluator proved safe.
+/// Guard ships with that default, so on a new install every proven-safe action
+/// answers with it. Claude Code and Codex state an allow only as the hook's
+/// permission decision, which counts when no other verdict is given. Watch
+/// gives that warning only over the same proved allow; a call it would have
+/// stopped keeps the reason of the stop, or `native_policy_observed_floor`.
+fn permitted(receipt: &Map<String, Value>) -> bool {
+    let text = |name: &str| receipt.get(name).and_then(Value::as_str);
+    let verdict = match receipt.get("decision") {
+        Some(decision) => decision.as_str(),
+        None => text("permission_decision"),
+    };
+    verdict == Some("allow")
+        && match text("policy_action") {
+            Some("allow") => true,
+            Some("warn") => text("reason_code") == Some("native_policy_warning"),
+            _ => false,
+        }
 }
 
 fn reason(kind: &str, plan_profile: Option<&str>, program: &str) -> Option<&'static str> {

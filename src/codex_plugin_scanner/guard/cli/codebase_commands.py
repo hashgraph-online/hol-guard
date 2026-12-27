@@ -143,45 +143,22 @@ def _add(args: argparse.Namespace, store: GuardStore, config: GuardConfig | None
     return 0
 
 
-_RUN_STATES: dict[str, str] = {
-    "queued": "checking",
-    "running": "checking",
-    "failed": "last check failed",
-    "partial": "partly checked",
-}
-
-
-def _check_state(item: dict[str, object], latest: dict[str, object] | None) -> str:
-    if item["paused"]:
-        return "paused"
-    if latest is None:
-        return "waiting to check"
-    state = _RUN_STATES.get(str(latest.get("state")))
-    if state is not None:
-        return state
-    return "changed since last check" if item["stale"] else "up to date"
-
-
 def _list(args: argparse.Namespace, store: GuardStore, config: GuardConfig | None, stream: TextIO | None) -> int:
-    from ..workspace_assessment_reads import latest_runs, list_worktrees
+    from ..native_codebase_report import build_native_report, needs_older_report
 
-    latest = {(run["codebase_key"], run["worktree_key"]): run for run in latest_runs(store)}
-    worktrees = [
-        {**item, "check_state": _check_state(item, latest.get((item["codebase_key"], item["worktree_key"])))}
-        for item in list_worktrees(store)
-    ]
-    note = _checks_off_note(config)
-    payload: dict[str, object] = {"codebases": worktrees}
-    if note:
-        payload["warning"] = note
-    if not worktrees:
-        text = "Guard checks no codebases on this machine. Add one with `hol-guard codebases add` from its folder."
+    as_json = bool(getattr(args, "json", False))
+    if needs_older_report():
+        # Previous compatible runtimes still own the raw store reads.
+        from ..codebase_report_legacy import build_older_report
+
+        payload, text = build_older_report(store, _checks_off_note(config))
+        _write(stream, payload, text, as_json=as_json)
     else:
-        rows = [f"  {item['root']}  ({item['check_state']})" for item in worktrees]
-        text = "Codebases Guard checks on this machine:\n" + "\n".join(rows)
-    if note:
-        text += "\n" + note
-    _write(stream, payload, text, as_json=bool(getattr(args, "json", False)))
+        result = build_native_report(
+            store, as_json=as_json, checks_disabled=config is not None and not config.workspace_assessment_enabled
+        )
+        target = stream or sys.stdout
+        target.write(json.dumps(result, sort_keys=True) + "\n" if isinstance(result, dict) else result)
     return 0
 
 

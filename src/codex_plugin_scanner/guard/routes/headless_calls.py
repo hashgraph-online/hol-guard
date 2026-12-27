@@ -159,7 +159,6 @@ def runtime_snapshot(store: GuardStore, args: Mapping[str, Any]) -> dict[str, ob
     """The runtime snapshot and the facts the operator health verdict reads."""
 
     from ..approvals import build_runtime_snapshot
-    from ..cloud_control.command_activity_health_repair import auto_repair_command_activity_health_if_degraded
     from ..cloud_control.server_control_cloud_sync import _managed_controls_publish_for, _maybe_queue_first_cloud_sync
     from ..config import load_guard_config
     from ..models import format_local_http_origin
@@ -168,7 +167,6 @@ def runtime_snapshot(store: GuardStore, args: Mapping[str, Any]) -> dict[str, ob
 
     with control_server(store, args) as server:
         _maybe_queue_first_cloud_sync(store=store, managed_controls_publish=_managed_controls_publish_for(server))
-        auto_repair_command_activity_health_if_degraded(store)
         try:
             containment: dict[str, object] | None = probe_containment_health(
                 daemon_fingerprint=current_guard_daemon_runtime_fingerprint(),

@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { assertSimpleCopySafe, localSettingChoiceLabel, PROTECTION_TERMS, protectionCenterLoadError, simpleCopyViolations } from "./copy/protection-copy";
-import { ExtensionsLoadError } from "./protection-workspace-states";
+import { ExtensionsLoadError, ExtensionsNotFound } from "./protection-workspace-states";
 import { CatalogFilterBar, CatalogFilterTrigger } from "./components/catalog-filter-bar";
 import { ProtectionModuleRow, ProtectionStatusHero, TechnicalDetails } from "./components/protection-primitives";
 import {
@@ -20,7 +20,7 @@ import {
 } from "./fixtures/protection-fixtures";
 import { EMPTY_CATALOG_FILTERS } from "./model/catalog-filters";
 import { groupProtectionModules, protectionCategoryIdForExtension } from "./model/protection-categories";
-import { deriveProtectionStatus } from "./model/protection-presentation";
+import { deriveProtectionStatus, repairNoticeCovers } from "./model/protection-presentation";
 import { CustomExtensionsSection } from "./custom-extensions-section";
 import type { LocalCliItem } from "../local-cli-api";
 import { LocalCliDetail } from "./local-clis-panel";
@@ -147,19 +147,57 @@ for (const message of ["unauthorized", "catalog_read_model_unavailable", "catalo
   assert.doesNotMatch(protectionCenterLoadError(message).detail, /[Ll]ocal protection/);
 }
 
+// Guard answers this way for some seconds after every start, so the page says that and offers nothing to press.
+for (const answer of [protectionCenterLoadError("catalog_read_model_unavailable"), { title: "Extension details unavailable", detail: "catalog_read_model_unavailable" }]) {
+  const starting = renderToStaticMarkup(createElement(ExtensionsLoadError, { ...answer, onRetry: async () => {} }));
+  assert.match(starting, /Guard is starting/);
+  assert.doesNotMatch(starting, /<button|Quit HOL Guard|catalog_read_model_unavailable/);
+}
+
 const errorCard = renderToStaticMarkup(createElement(ExtensionsLoadError, {
-  ...protectionCenterLoadError("catalog_read_model_unavailable"),
-  onRetry: () => {},
+  ...protectionCenterLoadError("catalog_read_preparation_failed"),
+  onRetry: async () => {},
 }));
-assert.match(errorCard, /Guard cannot open your extension list/);
-assert.match(errorCard, /Reference: <span[^>]*>catalog_read_model_unavailable<\/span>/);
+assert.match(errorCard, /Guard cannot rebuild your extension list/);
+assert.match(errorCard, /Reference: <span[^>]*>catalog_read_preparation_failed<\/span>/);
 assert.doesNotMatch(renderToStaticMarkup(createElement(ExtensionsLoadError, {
   ...protectionCenterLoadError("catalog mismatch"),
   onRetry: () => {},
 })), /Reference:/);
 
+// When nothing answers at all, the page shows the same reconnect panel as every other page, not the
+// browser's own wording. Each browser engine words that failure differently.
+for (const message of ["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."]) {
+  const unreachable = renderToStaticMarkup(createElement(ExtensionsLoadError, {
+    ...protectionCenterLoadError(message),
+    onRetry: () => {},
+  }));
+  assert.match(unreachable, /Reconnecting to Guard/);
+  assert.match(unreachable, /Trying again in 2 seconds/);
+  assert.doesNotMatch(unreachable, /Try again<|Extensions unavailable/);
+  assert.ok(!unreachable.includes(message));
+}
+assert.match(errorCard, /This page keeps trying on its own/);
+assert.doesNotMatch(errorCard, /service-recovery-panel/);
+
+// Error and not-found cards sit in the same full-width, left-aligned container as the pages around
+// them, not in a narrow centered column.
+const notFoundCard = renderToStaticMarkup(createElement(ExtensionsNotFound, {
+  title: "Extension not found",
+  detail: "Guard has no extension with that name.",
+  onBack: () => {},
+}));
+for (const card of [errorCard, notFoundCard]) {
+  const rootClass = /^<div class="([^"]*)"/.exec(card)?.[1] ?? "";
+  assert.match(rootClass, /\bw-full\b/);
+  assert.doesNotMatch(rootClass, /max-w-|mx-auto/);
+}
+
 const hero = renderToStaticMarkup(createElement(ProtectionStatusHero, { status: deriveProtectionStatus(PROTECTION_AUTHORITY_FIXTURES.protected) }));
 assert.match(hero, /Local protection/);
+// The repair notice says these two; every other state keeps its status row.
+for (const status of ["needs-repair", "limited"] as const) assert.equal(repairNoticeCovers(status), true);
+for (const status of ["protected", "finish-setup", "lockdown", "unavailable"] as const) assert.equal(repairNoticeCovers(status), false);
 assert.match(hero, /Protected/);
 assert.match(hero, /No action required/);
 assert.doesNotMatch(hero, /revision|catalog digest|authority/);

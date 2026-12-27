@@ -45,7 +45,7 @@ export const CIGAR_TUTORIALS: readonly CigarTutorial[] = [
         tip: "Leave this step for later if you are not sure. The automatic choice works for most projects.",
       },
       {
-        title: "Ask your AI something specific", description: "Use Claude Code, Codex, Pi or Oh My Pi in your project, the way you always do.",
+        title: "Ask your AI something specific", description: "Use Claude Code, Codex, Devin, Pi, Oh My Pi or another supported app in your project, the way you always do.",
         instructions: ["Copy the example below, or write your own about a real file, feature or word in your project.", "Send it in your AI app. CIGAR adds the parts that match before your AI starts."],
         expect: "Your AI's answer points at the right files. A vague prompt may get no files, which is expected.", target: "access", action: "Open Projects",
         question: "Where is the main page header styled, and which file sets its color?",
@@ -66,7 +66,7 @@ export const CIGAR_TUTORIALS: readonly CigarTutorial[] = [
   },
   {
     id: "ai-apps", title: "Connect another app, like Cursor", level: "Optional",
-    description: "Claude Code, Codex, Pi and Oh My Pi need nothing extra. Other apps can ask CIGAR for files once you connect them.",
+    description: "Apps with automatic prompt context (Claude Code, Codex, Devin, Pi, Oh My Pi, Muse, ZCode, Kimi, Qoder and Cline) need nothing extra. Other apps can ask CIGAR for files once you connect them.",
     outcome: "One app connected to one project, that you can disconnect at any time.",
     steps: [
       {

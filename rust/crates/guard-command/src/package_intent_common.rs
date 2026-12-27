@@ -268,6 +268,10 @@ impl LocalPackageExecutionEvidence {
 // PackageIntent (:106-126)
 // ---------------------------------------------------------------------------
 
+/// The private artifact key set when the launch left npm's configuration
+/// environment as inherited. Absent means unknown.
+pub const LAUNCH_KEEPS_NPM_ENVIRONMENT_KEY: &str = "launch_keeps_npm_environment";
+
 #[derive(Debug, Clone)]
 pub struct PackageIntent {
     pub package_manager: String,
@@ -288,6 +292,11 @@ pub struct PackageIntent {
     /// by the parser beside the file reads it depends on; it is not a parsed
     /// input.
     pub routine_local_runner: bool,
+    /// Whether the parser saw this `npx` launch leave npm's configuration
+    /// environment as inherited: no assignment on the command line to an
+    /// `npm_config_*` name, `HOME`, `USERPROFILE`, `PATH` or `PREFIX`.
+    /// Not serialized, so an intent decoded from elsewhere reads false.
+    pub launch_keeps_npm_environment: bool,
 }
 
 impl PackageIntent {
@@ -786,6 +795,10 @@ pub fn build_package_request_artifact(
                 .collect(),
         ),
     );
+
+    if intent.launch_keeps_npm_environment {
+        private_metadata.insert(LAUNCH_KEEPS_NPM_ENVIRONMENT_KEY.to_owned(), json!(true));
+    }
 
     GuardArtifact {
         artifact_id: format!("{harness}:{source_scope}:package-request:{fingerprint}"),
@@ -2846,6 +2859,7 @@ impl PackageIntent {
                 "execution_context_reason_codes",
             )?,
             routine_local_runner: _exact_bool(value, "routine_local_runner")?,
+            launch_keeps_npm_environment: false,
         })
     }
 }
@@ -3099,6 +3113,7 @@ mod tests {
             execution_context_cwds: Vec::new(),
             execution_context_reason_codes: Vec::new(),
             routine_local_runner: false,
+            launch_keeps_npm_environment: false,
         };
         let artifact =
             build_package_request_artifact("claude", &intent, "settings.json", "workspace");

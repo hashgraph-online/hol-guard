@@ -59,6 +59,8 @@ fn a_chain_the_sink_cannot_split_again_runs_nothing() {
     let authority = Authority {
         arguments: &arguments,
         workspace: path_text(&workspace).unwrap(),
+        diagnosis: Default::default(),
+        run_id: None,
     };
     let signals = process::Signals::idle();
     let failure = |command: &str| {

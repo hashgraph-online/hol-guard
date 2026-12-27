@@ -92,6 +92,7 @@ pub(super) fn bounded_output_action_in(
     match (proof.reason_code.as_str(), proof.action.action_type) {
         ("native_omp_eval_bounded_tools", PreToolActionTypeV1::FileRead)
         | ("native_omp_directory_listing", PreToolActionTypeV1::FileRead)
+        | ("native_omp_absolute_find_listing", PreToolActionTypeV1::FileRead)
         | ("native_omp_lsp_read", PreToolActionTypeV1::FileRead) => {
             Some(PreToolActionTypeV1::FileRead)
         }

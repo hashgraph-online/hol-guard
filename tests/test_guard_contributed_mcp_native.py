@@ -107,6 +107,38 @@ def test_resident_matches_the_recorded_expectations_for_every_bundled_package(
     assert not mismatches, mismatches[:5]
 
 
+def test_simplelogin_github_launch_reviews_writes_only_after_local_enable() -> None:
+    catalog_id = "command.mcp-simplelogin-mcp"
+    decide = extension_driver.apply_contributed_mcp_decision
+    identity = _identity("npx", "github:enthouan/simplelogin-mcp")
+    disabled = _AuthorityStore()
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+
+    for tool in ("alias_list", "alias_activity_list"):
+        call = _artifact(identity, tool)
+        assert decide(local, call, "allow") is None
+        assert decide(local, call, "review") is None
+
+    for tool in (
+        "alias_create_random",
+        "alias_create_custom",
+        "contact_create",
+        "alias_update",
+        "alias_delete",
+        "future_tool",
+    ):
+        call = _artifact(identity, tool)
+        assert decide(disabled, call, "allow") is None
+        assert decide(cloud, call, "allow") is None
+        assert decide(local, call, "allow")[:2] == ("review", "catalog-mcp-extension")
+        assert decide(local, call, "block") is None
+
+    for package in ("simplelogin-mcp", "github:enthouan/simplelogin-mcp#example"):
+        call = _artifact(_identity("npx", package), "alias_create_random")
+        assert decide(local, call, "allow") is None
+
+
 def test_recorded_matching_cases_pin_the_endpoint_identity_assertions() -> None:
     """Endpoint and runtime-identity matching is enforced by the Rust test over these rows."""
     by_name = {case["name"]: case["matches"] for case in recorded()["matching_cases"]}

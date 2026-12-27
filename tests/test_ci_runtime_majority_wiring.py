@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from scripts.ci.runtime_majority_report import DEFAULT_SCOPE, ScopeError, build_report, load_scope
+from tests.shared_setup_store import shipped_report as shipped_report
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CRATES = "rust/crates"
@@ -345,11 +346,11 @@ def test_dynamic_import_sites_outside_the_closure_need_no_declaration(tmp_path: 
     assert _in_scope(build_report(repo, scope_path)) == {"pkg", "pkg.root"}
 
 
-def test_the_shipped_scope_needs_no_dynamic_import_declarations() -> None:
+def test_the_shipped_scope_needs_no_dynamic_import_declarations(shipped_report: dict) -> None:
     """Every dynamic import the shipped closure reaches is resolved from the source."""
     scope = load_scope(REPO_ROOT / DEFAULT_SCOPE)
     assert scope["python"]["dynamic_imports"] == []
-    result = build_report(REPO_ROOT, REPO_ROOT / DEFAULT_SCOPE, top=1)
+    result = shipped_report
     assert result["python"]["dynamic_import_sites_unresolved"] == 0
     # The native harness ops, the cli lazy-export helper and the runtime package
     # __getattr__ are the registries that used to need a hand-written declaration.
@@ -359,8 +360,8 @@ def test_the_shipped_scope_needs_no_dynamic_import_declarations() -> None:
     } <= _in_scope(result)
 
 
-def test_shipped_rust_exclusions_carry_evidence_and_unwired_is_reported() -> None:
-    result = build_report(REPO_ROOT, REPO_ROOT / DEFAULT_SCOPE, top=1)
+def test_shipped_rust_exclusions_carry_evidence_and_unwired_is_reported(shipped_report: dict) -> None:
+    result = shipped_report
     rust_exclusions = [item for item in result["exclusions"] if item["language"] == "rust" and "evidence" in item]
     assert rust_exclusions and all(item["evidence"].strip() for item in rust_exclusions)
     assert result["rust"]["unwired_loc"] > 0

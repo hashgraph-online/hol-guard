@@ -135,13 +135,10 @@ def use_built_native_source_compiler(monkeypatch: Any) -> Path | None:
     setter = monkeypatch.setattr
     setter(
         kit_module,
-        "compile_source",
-        lambda request: native_source_compiler.compile_source(request, compiler=compiler),
-    )
-    setter(
-        kit_module,
         "run_source_compiler",
-        lambda operation, request: native_source_compiler.run_source_compiler(operation, request, compiler=compiler),
+        lambda operation, request, **options: native_source_compiler.run_source_compiler(
+            operation, request, compiler=compiler, **options
+        ),
     )
     return compiler
 

@@ -1,11 +1,7 @@
 //! Claude Code approval copy the in-process `guard hook` command writes.
 //!
-//! The daemon path already renders its Claude replies from
-//! `hook_direct::claude_permission_text`. The CLI path kept its own copy of
-//! that text in `commands_support_claude_approval`, so the two could drift.
-//! These functions are the CLI's side of the same text: the terminal notices
-//! it writes to stderr and the model context it attaches, built from the same
-//! tool-name and punctuation helpers the daemon uses.
+//! The CLI uses the daemon's Claude reply helpers to render the terminal
+//! notices it writes to stderr and the model context it attaches.
 
 use serde_json::{Map, Value};
 

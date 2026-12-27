@@ -54,6 +54,7 @@ def main() -> int:
                     "-q",
                     str(args.repo_root / "tests/test_native_unavailable_denial.py"),
                     str(args.repo_root / "tests/test_native_outage_mode_authority.py"),
+                    str(args.repo_root / "tests/test_codex_registered_hook_outage.py"),
                 ],
                 plugins=[results],
             )

@@ -4,14 +4,24 @@ The test groups are split by responsibility while this historical module keeps
 the original import path and pytest collection contract.
 """
 
+import pytest
+
 from . import native_policy_snapshot_windows_handles as _windows_handle_tests
 from . import test_native_policy_snapshot_contract as _contract_tests
 from . import test_native_policy_snapshot_persistence as _persistence_tests
 from . import test_native_policy_snapshot_publisher as _publisher_tests
 from . import test_native_policy_snapshot_windows as _windows_tests
 
+pytestmark = pytest.mark.usefixtures("simulated_native_posture_transport")
+
 test_v3_builder_derives_and_provisions_verifier_before_snapshot_push = (
     _contract_tests.test_v3_builder_derives_and_provisions_verifier_before_snapshot_push
+)
+test_builder_scope_matches_the_runtime_selected_after_composition = (
+    _contract_tests.test_builder_scope_matches_the_runtime_selected_after_composition
+)
+test_materialization_keeps_the_provisioned_home_for_a_literal_tilde = (
+    _contract_tests.test_materialization_keeps_the_provisioned_home_for_a_literal_tilde
 )
 test_resident_build_reproduces_recorded_python_digests_and_mac = (
     _contract_tests.test_resident_build_reproduces_recorded_python_digests_and_mac
@@ -39,6 +49,9 @@ test_renewal_materializes_higher_generation_before_expiry = (
 )
 test_renewal_retry_reuses_candidate_with_bounded_backoff = (
     _persistence_tests.test_renewal_retry_reuses_candidate_with_bounded_backoff
+)
+test_native_retry_timing_matches_the_recorded_failure_count = (
+    _persistence_tests.test_native_retry_timing_matches_the_recorded_failure_count
 )
 test_auto_hook_uses_barrier_without_loading_config_per_request = (
     _publisher_tests.test_auto_hook_uses_barrier_without_loading_config_per_request
@@ -101,6 +114,7 @@ __all__ = [
     "test_floor_only_ack_materializes_strictly_new_generation",
     "test_floor_recovery_requires_exact_typed_ack",
     "test_lost_ack_retries_identical_payload",
+    "test_native_retry_timing_matches_the_recorded_failure_count",
     "test_prepare_workspace_policy_skips_wait_after_publisher_error",
     "test_prepare_workspace_policy_uses_bounded_first_workspace_handshake",
     "test_prepare_workspace_policy_waits_for_transient_resident_restart_lock",

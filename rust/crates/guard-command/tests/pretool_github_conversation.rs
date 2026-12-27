@@ -90,8 +90,13 @@ fn exfiltration_and_other_repository_writes_stay_reviewed() {
     )
     .unwrap();
     std::fs::write(tmp.join("large.md"), "a".repeat(70 * 1024)).unwrap();
-    std::fs::write(root.join("outside.md"), "Done.\n").unwrap();
-    std::os::unix::fs::symlink(root.join("outside.md"), tmp.join("link.md")).unwrap();
+    // Outside the checkout in a directory others can write, so neither the
+    // work tree nor the private temporary rule covers it on any platform.
+    let shared = root.join("shared");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::set_permissions(&shared, std::os::unix::fs::PermissionsExt::from_mode(0o777)).unwrap();
+    std::fs::write(shared.join("outside.md"), "Done.\n").unwrap();
+    std::os::unix::fs::symlink(shared.join("outside.md"), tmp.join("link.md")).unwrap();
     let token = format!("ghp_{}", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8");
     let commands = [
         format!("gh pr comment 12 --body 'token {token}'"),
@@ -109,7 +114,8 @@ fn exfiltration_and_other_repository_writes_stay_reviewed() {
         "gh api -X PATCH repos/example-org/app-portal/issues/comments/9 -f body='Edited.'"
             .to_owned(),
         "gh api -X DELETE repos/example-org/app-portal/git/refs/heads/feature".to_owned(),
-        "gh api repos/example-org/app-portal/issues/12/comments -F body=@../outside.md".to_owned(),
+        "gh api repos/example-org/app-portal/issues/12/comments -F body=@../shared/outside.md"
+            .to_owned(),
         "gh pr comment 12 --edit-last --body 'Edited.'".to_owned(),
         "gh pr review 12 --approve --body 'Looks good.'".to_owned(),
         "gh pr review 12 --request-changes --body 'Please fix.'".to_owned(),

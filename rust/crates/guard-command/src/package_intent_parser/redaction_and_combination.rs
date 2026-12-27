@@ -176,6 +176,9 @@ pub(super) fn combine_package_intents(intents: &[PackageIntent]) -> Option<Packa
                     .flat_map(|intent| intent.notes.iter().cloned())
                     .collect::<Vec<_>>(),
             );
+            combined.launch_keeps_npm_environment = meaningful
+                .iter()
+                .all(|intent| intent.launch_keeps_npm_environment);
             combined.local_executions = meaningful
                 .iter()
                 .flat_map(|intent| intent.local_executions.iter().cloned())

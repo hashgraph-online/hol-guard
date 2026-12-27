@@ -243,3 +243,43 @@ fn other_waits_after_a_list_are_not_written_out() {
         assert_eq!(spliced(command, None), None, "{command}");
     }
 }
+
+/// A counted poll after a list that binds and reads nothing is written out
+/// with that list in front, in the order the shell runs them.
+#[test]
+fn a_counted_poll_after_a_list_is_written_out_in_place() {
+    for (command, expected) in [
+        (
+            "sleep 1; for i in 1 2 3; do b=$(git branch --show-current); [ -n \"$b\" ] && break; sleep 1; done; echo \"on: $b\"",
+            "sleep 1; b=$(git branch --show-current); [ -n \"$b\" ]; sleep 1; echo \"on: $b\"",
+        ),
+        (
+            "git fetch --quiet\nfor i in $(seq 1 5); do s=$(git status --short); [ -z \"$s\" ] && break; sleep 2; done",
+            "git fetch --quiet\ns=$(git status --short); [ -z \"$s\" ]; sleep 2",
+        ),
+    ] {
+        assert_eq!(
+            spliced(command, None).as_deref(),
+            Some(expected),
+            "{command}"
+        );
+    }
+}
+
+/// A list in front that binds or expands a name the poll could read, or a
+/// poll the reader refuses on its own, keeps its review.
+#[test]
+fn other_counted_polls_after_a_list_are_not_written_out() {
+    for command in [
+        "b=main; for i in 1 2 3; do b=$(git branch --show-current); [ -n \"$b\" ] && break; sleep 1; done",
+        "echo $HOME; for i in 1 2 3; do b=$(git branch --show-current); [ -n \"$b\" ] && break; sleep 1; done",
+        "export GIT_DIR=/tmp/other; for i in 1 2 3; do b=$(git branch --show-current); [ -n \"$b\" ] && break; sleep 1; done",
+        "sleep 1; for i in 1 2 3; do b=$(git branch --show-current); [ -n \"$b\" ] && break; rm -f x; done",
+        "cat list | for i in 1 2 3; do b=$(git branch --show-current); [ -n \"$b\" ] && break; sleep 1; done",
+        "git fetch && for i in 1 2 3; do b=$(git branch --show-current); [ -n \"$b\" ] && break; sleep 1; done",
+        "git fetch || for i in 1 2 3; do b=$(git branch --show-current); [ -n \"$b\" ] && break; sleep 1; done",
+        "sleep 1 & for i in 1 2 3; do b=$(git branch --show-current); [ -n \"$b\" ] && break; sleep 1; done",
+    ] {
+        assert_eq!(spliced(command, None), None, "{command}");
+    }
+}

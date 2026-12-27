@@ -7,7 +7,7 @@ mod env_prefix;
 #[path = "parser_launchers.rs"]
 mod launchers;
 
-pub(crate) use launchers::launcher_program;
+pub(crate) use launchers::{caffeinate_value_follows, launcher_program};
 
 /// Strips `sudo` wrappers and `timeout`/`command`/`time`/`env` prefixes, and
 /// the scheduling prefixes `launchers` reads.
@@ -50,10 +50,9 @@ pub(super) fn unwrap_wrappers(
             index = next;
             continue;
         }
-        if !tokens
-            .get(index)
-            .is_some_and(|token| matches!(executable_basename(token), "sudo" | "timeout"))
-        {
+        if !tokens.get(index).is_some_and(|token| {
+            matches!(executable_basename(token), "sudo" | "timeout" | "gtimeout")
+        }) {
             break;
         }
         if wrappers.len() + prefixes == 4 {
@@ -62,7 +61,7 @@ pub(super) fn unwrap_wrappers(
         let clock = trusted_timeout(&tokens[index]);
         let wrapper = executable_basename(&tokens[index]);
         index += 1;
-        if wrapper == "timeout" {
+        if matches!(wrapper, "timeout" | "gtimeout") {
             if clock {
                 prefixes += 1;
             } else {
@@ -175,11 +174,15 @@ pub(crate) fn transparent_prefix(tokens: &[String], index: usize) -> Option<(usi
 
 /// Whether this word is the system clock rather than a file that happens to
 /// be named for it. The shell resolves a bare `timeout` on `PATH`, and the
-/// two system paths name the same program; `./timeout`, `bin/timeout` and
+/// two system paths name the same program, as does `gtimeout`, the name GNU
+/// coreutils installs it under on macOS; `./timeout`, `bin/timeout` and
 /// `/tmp/timeout` are whatever that file holds, so they stay wrappers and
 /// keep the command under review.
 pub(crate) fn trusted_timeout(token: &str) -> bool {
-    matches!(token, "timeout" | "/usr/bin/timeout" | "/bin/timeout")
+    matches!(
+        token,
+        "timeout" | "gtimeout" | "/usr/bin/timeout" | "/bin/timeout"
+    )
 }
 
 /// The seconds in a duration `timeout` reads: a number of seconds, or one
@@ -239,21 +242,40 @@ pub(super) fn is_command_lookup(executable: Option<&str>, arguments: &[String]) 
         && options.iter().any(|option| option.contains(['v', 'V']))
 }
 
-pub(super) fn is_file_shell_invocation(executable: Option<&str>, arguments: &[String]) -> bool {
-    if !executable.is_some_and(|value| matches!(executable_basename(value), "sh" | "bash" | "zsh"))
-    {
-        return false;
-    }
-    let arguments = if arguments.first().is_some_and(|value| value == "--") {
-        &arguments[1..]
-    } else {
-        arguments
+pub(super) fn is_file_shell_invocation(
+    text: &str,
+    executable: Option<&str>,
+    arguments: &[String],
+) -> bool {
+    file_shell_script(text, executable, arguments).is_some()
+}
+
+/// The script file a shell launch runs, when the launch runs one.
+///
+/// This represents the interpreter invocation, not the script's contents: it
+/// keeps native execution review, and inline code stays opaque. Startup
+/// options that only change how the script reports or stops may come first,
+/// so `bash -euo pipefail ./build.sh` and `sh -x ./configure` run the file
+/// `bash ./build.sh` runs; [`shell_options::script_operand`] reads them and
+/// refuses `-c`, `-s`, `-i`, `-l`, `-n` and anything it does not know. fish
+/// spells its options differently, so it takes only a bare script. A home
+/// script `~/bin/run.sh` names one file once the shell expands `~/`, unlike
+/// `~name/`, which looks up another account's home. `text` is the segment as
+/// written: only a bare `~/` expands, so a quoted one is not a home script.
+pub(crate) fn file_shell_script<'a>(
+    text: &str,
+    executable: Option<&str>,
+    arguments: &'a [String],
+) -> Option<&'a str> {
+    let index = match executable_basename(executable?) {
+        "sh" | "bash" | "zsh" | "dash" | "ash" => shell_options::script_operand(arguments)?,
+        "fish" => usize::from(arguments.first()? == "--"),
+        _ => return None,
     };
-    // This represents the interpreter invocation, not the script's contents.
-    // It keeps native execution review; shell options and inline code stay opaque.
-    arguments
-        .first()
-        .is_some_and(|script| names_a_script_file(script))
+    let script = arguments.get(index)?;
+    let home_script = script.strip_prefix("~/").is_some_and(names_a_script_file)
+        && shell_options::bare_home_word(text, script);
+    (names_a_script_file(script) || home_script).then_some(script.as_str())
 }
 
 /// Whether a first operand names a file this interpreter opens and runs.
@@ -331,6 +353,36 @@ pub(crate) const PRIVILEGE_WRAPPERS: &[&str] = &["doas", "gsudo", "pkexec", "run
 
 const INLINE_SHELLS: &[&str] = &["sh", "bash", "dash", "ash"];
 
+/// Whether the parser may model the command these words start as another
+/// program: a prefix, launcher or wrapper it walks past, or a shell whose
+/// inline script it reads instead. A reader that pairs the first word with the
+/// parsed executable cannot do so for these; the list leans wide, since a
+/// name that is not unwrapped only keeps that reader on its cautious path.
+pub(crate) fn models_another_program(words: &[String]) -> bool {
+    let Some(first) = words.first() else {
+        return true;
+    };
+    let name = executable_basename(first);
+    transparent_prefix(words, 0).is_some()
+        || launcher_program(words, 0).is_some()
+        || PRIVILEGE_WRAPPERS.contains(&name)
+        || INLINE_SHELLS.contains(&name)
+        || matches!(
+            name,
+            "command"
+                | "env"
+                | "exec"
+                | "fish"
+                | "gtimeout"
+                | "ksh"
+                | "nohup"
+                | "time"
+                | "timeout"
+                | "xargs"
+                | "zsh"
+        )
+}
+
 /// The script a shell carries in this same text, when the text is nothing but
 /// that invocation.
 ///
@@ -360,6 +412,20 @@ pub(super) fn inline_shell_script(raw: &str) -> Option<String> {
         return None;
     }
     Some(script.clone())
+}
+
+/// The script these words hand a shell that reads nothing else, by the same
+/// options [`inline_shell_script`] reads. The caller has to know that each
+/// word is literal.
+pub(crate) fn literal_shell_script(words: &[String]) -> Option<String> {
+    let (shell, rest) = words.split_first()?;
+    if !INLINE_SHELLS.contains(&shell.as_str()) {
+        return None;
+    }
+    match shell_options::carries_script(rest)? {
+        [script] if !script.trim().is_empty() => Some(script.clone()),
+        _ => None,
+    }
 }
 
 /// The plain `bash -c` spelling of a shell carrying its script under options
@@ -435,6 +501,10 @@ fn carries_unquoted_operator(raw: &str) -> bool {
 
 #[path = "parser_wrappers_shell_options.rs"]
 mod shell_options;
+
+#[path = "parser_shell_syntax_check.rs"]
+mod syntax_check;
+pub(crate) use syntax_check::syntax_check_script;
 
 #[cfg(test)]
 #[path = "parser_wrappers_tests.rs"]

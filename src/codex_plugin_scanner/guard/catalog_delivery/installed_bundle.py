@@ -190,7 +190,53 @@ class VerifiedInstalledBundle:
                     # Whole assets still use the existing checked read path.
                     yield self.fetch(location, maximum)
 
+    def fetch_archives(self, needs):
+        """Yield each needed pack with its bytes, checking the release once per batch.
+
+        The release check hashes the whole installed runtime. Packs come one at
+        a time, those already installed before those a batch has to download.
+        """
+        for start in range(0, len(needs), 64):
+            missing = []
+            for need in needs[start : start + 64]:
+                reference = need["reference"]
+                data = self._installed(reference["location"], reference["length"])
+                if data is None:
+                    missing.append(need)
+                else:
+                    yield need, data
+            if missing:
+                rows = [(need["reference"]["location"], need["reference"]["length"]) for need in missing]
+                for need, url in zip(missing, self._download_urls(rows), strict=True):
+                    yield need, self._download(url, need["reference"]["length"])
+
     def _fetch(self, target_location: dict[str, Any], max_bytes: int) -> bytes:
+        data = self._installed(target_location, max_bytes)
+        if data is not None:
+            return data
+        return self._download(self._download_urls([(target_location, max_bytes)])[0], max_bytes)
+
+    def _download_urls(self, references) -> list[str]:
+        # The fixed native factory checks the installed release/executable
+        # binding and constructs the public URL. No selector, caller URL,
+        # remote Root or new publisher authority enters this path.
+        reply = lifecycle.invoke(
+            "installed-assets",
+            **lifecycle.release_evidence(self),
+            items=[{"location": location, "length": length} for location, length in references],
+        )
+        return [item["url"] for item in reply["items"]]
+
+    def _download(self, url: str, max_bytes: int) -> bytes:
+        from .transport import download
+
+        try:
+            return download(url, max_bytes)
+        except OSError as error:
+            raise ValueError("Optional protection data is unavailable; existing controls were retained.") from error
+
+    def _installed(self, target_location: dict[str, Any], max_bytes: int) -> bytes | None:
+        """Bytes the installed package holds, or None for a pack it leaves to download."""
         base = _package() / ASSETS
         root = checked_path(base, anchor=_installation_root())
         try:
@@ -214,18 +260,7 @@ class VerifiedInstalledBundle:
         # Native validated the tag and names its directory.
         path = base / reply["directory"] / target_location["asset"]
         if not path.exists() and not path.is_symlink() and reply["kind"] == "pack":
-            # The fixed native factory checks the installed release/executable
-            # binding and constructs the public URL. No selector, caller URL,
-            # remote Root or new publisher authority enters this path.
-            from .transport import download
-
-            request = lifecycle.invoke(
-                "installed-asset", **lifecycle.release_evidence(self), location=target_location, length=max_bytes
-            )
-            try:
-                return download(request["url"], max_bytes)
-            except OSError as error:
-                raise ValueError("Optional protection data is unavailable; existing controls were retained.") from error
+            return None
         # Integrity belongs to whoever consumes these bytes: the native blob
         # reader for the authoring transport, the object store for a located
         # reference. Both reject a member that misses its length or digest.

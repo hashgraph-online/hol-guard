@@ -4,21 +4,32 @@
 //! expansion here lets the native renderer answer the outage path without
 //! making Python choose a harness envelope.
 
+use std::sync::OnceLock;
+
 use serde_json::{Map, Value};
 
 const CONTRACT: &str = include_str!(
     "../../../../../src/codex_plugin_scanner/guard/contracts/hook-fail-closed-envelopes.v1.json"
 );
 
-fn contract() -> Value {
-    serde_json::from_str(CONTRACT).expect("hook fail-closed contract parses")
+fn contract() -> &'static Value {
+    static DOCUMENT: OnceLock<Value> = OnceLock::new();
+    DOCUMENT
+        .get_or_init(|| serde_json::from_str(CONTRACT).expect("hook fail-closed contract parses"))
+}
+
+/// The bounded bridge's output mode when delivery of a reviewed hook fails.
+pub fn cli_bridge_outage(harness: &str) -> Option<&'static str> {
+    contract()["cli_bridge_outage"].get(harness)?.as_str()
 }
 
 fn compact_event(event: &str) -> String {
     event.trim().to_ascii_lowercase().replace(['_', '-'], "")
 }
 
-fn kind(event: &str, document: &Value) -> String {
+/// The fixed envelope kind for a failed hook at this event.
+pub fn event_kind(event: &str) -> &'static str {
+    let document = contract();
     let compact = compact_event(event);
     document["events"]
         .get(&compact)
@@ -32,7 +43,6 @@ fn kind(event: &str, document: &Value) -> String {
             })
         })
         .unwrap_or("lifecycle")
-        .to_owned()
 }
 
 fn fill(value: &Value, reason: &str, reason_code: &str, event: &str) -> Value {
@@ -67,7 +77,7 @@ pub fn response(
     prompt_reason: Option<&str>,
 ) -> Result<Map<String, Value>, &'static str> {
     let document = contract();
-    let response_kind = kind(event, &document);
+    let response_kind = event_kind(event);
     let selected_reason = if response_kind == "prompt" {
         prompt_reason
             .filter(|value| !value.is_empty())
@@ -77,7 +87,7 @@ pub fn response(
         reason
     };
     let envelopes = document["envelopes"]
-        .get(&response_kind)
+        .get(response_kind)
         .and_then(Value::as_object)
         .ok_or("native_hook_render_invalid")?;
     let template = envelopes
@@ -89,6 +99,36 @@ pub fn response(
         .cloned()
         .ok_or("native_hook_render_invalid")
 }
+
+/// A failed queue write has no approval or original verdict to deliver.
+pub fn review_queue_failed(harness: &str) -> Result<Map<String, Value>, &'static str> {
+    let mut verdict = contract()["review_queue_failed"]
+        .as_object()
+        .cloned()
+        .ok_or("native_hook_render_invalid")?;
+    for (key, value) in [
+        ("decision", "deny"),
+        ("minimum_action", "block"),
+        ("policy_action", "block"),
+    ] {
+        verdict.insert(key.to_owned(), Value::String(value.to_owned()));
+    }
+    Ok(super::pre_tool(harness, &verdict))
+}
+
+/// Deny the expired attempt without spending its pending approval.
+pub fn kept_for_retry(harness: &str) -> Result<Map<String, Value>, &'static str> {
+    let retry = &contract()["kept_for_retry"];
+    let text = |key: &str| retry[key].as_str().ok_or("native_hook_render_invalid");
+    response(
+        harness,
+        "PreToolUse",
+        text("reason")?,
+        text("reason_code")?,
+        None,
+    )
+}
+
 /// Render the fixed PreToolUse deny for a verdict whose native response could
 /// not be delivered. An allowed verdict is denied with the generic renderer
 /// reason because the action was blocked by the missing response itself.

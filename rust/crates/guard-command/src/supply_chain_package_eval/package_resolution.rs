@@ -114,7 +114,7 @@ fn registry_optional_string(value: Option<&Value>) -> Option<String> {
 }
 
 /// `urllib.parse.quote(value, safe="")`.
-fn quote_registry_path_segment(value: &str) -> String {
+pub(super) fn quote_registry_path_segment(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_' | b'~') {

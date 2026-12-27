@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, cast
 
 from .native_policy_snapshot_codec import _validate_json_limits_v3
 from .native_policy_snapshot_constants import NativePolicySnapshotError
+from .runtime.extension_control_contract import ControlTargetKind, ExtensionControlLayer
 
 if TYPE_CHECKING:
     from .native_policy_snapshot_publisher import NativePolicySnapshotPublisher
@@ -62,6 +63,22 @@ def _stable(value: object) -> object | None:
     return decoded
 
 
+def _extension_layer_inputs(layers: tuple[ExtensionControlLayer, ...]) -> list[dict[str, object]]:
+    """Project previously verified controls for the supported relay view schema."""
+    return [
+        {
+            "kind": layer.kind.value,
+            "global_lockdown": layer.global_lockdown,
+            "controls": [
+                {"target_id": control.target.target_id, "state": control.state.value}
+                for control in layer.controls
+                if control.target.kind is ControlTargetKind.EXTENSION
+            ],
+        }
+        for layer in layers
+    ]
+
+
 def extension_layers(runtime: object) -> list[object] | None:
     """The extension-control layers the publisher last verified.
 
@@ -70,13 +87,12 @@ def extension_layers(runtime: object) -> list[object] | None:
     ``None`` when there is no runtime or its layers are unreadable.
     """
 
-    from .native_mcp_extension_input import _layer_inputs  # pyright: ignore[reportPrivateUsage]
     from .runtime.extension_control_runtime import ExtensionControlRuntime
 
     if not isinstance(runtime, ExtensionControlRuntime):
         return None
     try:
-        layers = _stable(_layer_inputs(tuple(runtime.current().layers)))
+        layers = _stable(_extension_layer_inputs(tuple(runtime.current().layers)))
     except Exception:
         return None
     return cast(list[object], layers) if isinstance(layers, list) else None

@@ -1,78 +1,22 @@
 from __future__ import annotations
 
 import threading
-from types import SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_structured import (
     STRUCTURED_OUTPUT_BINDING_KEY,
     bound_structured_output_view,
-    structured_output_view,
-    uniform_structured_output_view,
     with_structured_output_view,
 )
 from codex_plugin_scanner.guard.native_policy_snapshot_publication import NativePolicySnapshotPublicationMixin
 
-HASH = "a" * 64
-SETTING = "data_control.structured_output"
 ABSENT = {
     "managed_policy_status": None,
     "managed_policy_hash": None,
     "managed_locked_settings": [],
     "managed_policy": None,
 }
-
-
-def _config(settings: object = None, *, locked: object = (SETTING,), status: object = "active") -> SimpleNamespace:
-    policy = None if settings is None else SimpleNamespace(content_hash=HASH, settings=settings)
-    return SimpleNamespace(
-        managed_policy_status=status,
-        managed_policy_hash=HASH,
-        managed_locked_settings=locked,
-        managed_policy=policy,
-    )
-
-
-def _structured(value: object) -> dict[str, object]:
-    return {"data_control": {"structured_output": value, "other": True}, "unrelated": 1}
-
-
-def test_the_view_is_the_wire_the_daemon_resolves() -> None:
-    assert structured_output_view(SimpleNamespace()) == ABSENT
-    assert structured_output_view(_config(_structured({"harnesses": ["omp"]}))) == {
-        "managed_policy_status": "active",
-        "managed_policy_hash": HASH,
-        "managed_locked_settings": [SETTING],
-        "managed_policy": {
-            "content_hash": HASH,
-            "settings": {"data_control": {"structured_output": {"harnesses": ["omp"]}}},
-        },
-    }
-
-
-@pytest.mark.parametrize(
-    "config",
-    [
-        _config(_structured({"harnesses": ("omp",)})),
-        _config(_structured({"version": 1.5})),
-        _config(_structured({1: "omp"})),
-        _config(_structured({"event": "\ud800"})),
-        _config(_structured({"limit": 2**53})),
-        _config(_structured({"text": "x" * 70_000})),
-        _config(status=object()),
-    ],
-)
-def test_a_view_the_resident_could_read_differently_binds_nothing(config: object) -> None:
-    assert structured_output_view(config) is None
-
-
-def test_the_view_binds_only_when_every_compiled_config_agrees() -> None:
-    locked = _config(_structured({"harnesses": ["omp"]}))
-    assert uniform_structured_output_view([SimpleNamespace(), SimpleNamespace()]) == ABSENT
-    assert uniform_structured_output_view([SimpleNamespace(), locked]) is None
-    assert uniform_structured_output_view([_config(_structured({"version": 1.5}))]) is None
-    assert uniform_structured_output_view([]) is None
 
 
 def test_the_view_binds_only_for_a_resident_that_accepts_it() -> None:
@@ -109,7 +53,7 @@ class _Publisher(NativePolicySnapshotPublicationMixin):
         self._direct_lane_ack_target = None
 
 
-@pytest.mark.parametrize("compiled", [None, structured_output_view(_config(_structured({"harnesses": ["omp"]})))])
+@pytest.mark.parametrize("compiled", [None, {**ABSENT, "managed_policy_status": "active"}])
 def test_a_moved_view_closes_the_lane_and_republishes_under_the_ack(compiled: dict[str, object] | None) -> None:
     publisher = _Publisher()
     publisher._recheck_direct_lane_structured_output()

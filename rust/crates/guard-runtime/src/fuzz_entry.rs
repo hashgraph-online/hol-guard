@@ -179,6 +179,25 @@ pub fn registry_response(data: &[u8]) {
     let _ = guard_command::registry_metadata_transport::parse_registry_document(data);
 }
 
+/// The broker's parsers for what a box sends it: a request head, a git push
+/// or advertisement, the database protocol and a container engine request
+/// (GSB-T231). They live in the broker crate, which owns the parsers.
+pub fn broker_http_head(data: &[u8]) {
+    guard_egress_broker::fuzz_entry::http_head(data);
+}
+
+pub fn broker_git_transport(data: &[u8]) {
+    guard_egress_broker::fuzz_entry::git_transport(data);
+}
+
+pub fn broker_database_protocol(data: &[u8]) {
+    guard_egress_broker::fuzz_entry::database_protocol(data);
+}
+
+pub fn broker_container_request(data: &[u8]) {
+    guard_egress_broker::fuzz_entry::container_request(data);
+}
+
 /// One fuzz entry point: it takes the fuzzer's bytes and must not panic on any
 /// of them.
 pub type FuzzEntryPoint = fn(&[u8]);
@@ -194,6 +213,10 @@ pub const FUZZ_ENTRY_POINTS: &[(&str, FuzzEntryPoint)] = &[
     ("prompt_text", prompt_text),
     ("contained_path", contained_path),
     ("registry_response", registry_response),
+    ("broker_http_head", broker_http_head),
+    ("broker_git_transport", broker_git_transport),
+    ("broker_database_protocol", broker_database_protocol),
+    ("broker_container_request", broker_container_request),
 ];
 
 #[cfg(test)]

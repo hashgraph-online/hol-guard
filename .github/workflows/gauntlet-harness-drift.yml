@@ -1,0 +1,23 @@
+name: Gauntlet harness drift
+# Fails when the Oh My Pi release the Gauntlet pins falls more than one minor
+# release behind the latest one, and reports which variables the latest
+# release injects into every command that the pinned lane never sees.
+on:
+  schedule:
+    - cron: '41 6 * * *'
+  workflow_dispatch:
+permissions: {}
+
+jobs:
+  drift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - name: Compare the pinned harness with the latest release
+        run: python3 -m ci.gauntlet.harness_drift --root "$GITHUB_WORKSPACE"

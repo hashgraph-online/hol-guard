@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from .cloud_plan import extract_cloud_plan
+
 PACKAGE_FIREWALL_PAID_TIERS = frozenset({"paid", "premium", "pro", "team", "enterprise", "guard_cloud", "guard-cloud"})
 _OAUTH_ENTITLEMENT_FALLBACK_TTL = timedelta(days=30)
 
@@ -39,7 +41,7 @@ def build_guard_local_entitlement_defaults(
 
 
 def extract_cloud_user_profile(payload: dict[str, object]) -> dict[str, str] | None:
-    """Extract user profile (email, display_name, avatar_url) from guard_local_entitlement.
+    """Extract the profile and the plan details shown beside it from guard_local_entitlement.
 
     Works on both the full token-exchange payload and the raw guard_local_entitlement dict.
     """
@@ -60,4 +62,5 @@ def extract_cloud_user_profile(payload: dict[str, object]) -> dict[str, str] | N
         "email": email,
         "display_name": str(profile.get("display_name") or ""),
         "avatar_url": str(profile.get("avatar_url") or ""),
+        **extract_cloud_plan(entitlement),
     }

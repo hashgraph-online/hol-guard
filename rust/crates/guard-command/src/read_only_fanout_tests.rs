@@ -16,6 +16,34 @@ fn find_exec_accepts_flat_read_only_shape() {
 }
 
 #[test]
+fn a_directory_type_test_narrows_the_walk_without_claiming_regular_files() {
+    let a = args(&[
+        ".",
+        "-maxdepth",
+        "1",
+        "-type",
+        "d",
+        "-exec",
+        "basename",
+        "{}",
+        ";",
+    ]);
+    let parsed = find_exec(&a).unwrap();
+    assert!(!parsed.shape.regular_files_only);
+    assert_eq!(parsed.child, &a[6..7]);
+    // Only `f` and `d` are types the shape takes; a negated directory test
+    // or another file type keeps the uncertain model.
+    for case in [
+        &[".", "-type", "l", "-exec", "basename", "{}", "+"][..],
+        &[".", "!", "-type", "d", "-exec", "basename", "{}", "+"],
+        &[".", "-not", "-type", "d", "-exec", "basename", "{}", "+"],
+        &[".", "-type", "p", "-exec", "cat", "{}", "+"],
+    ] {
+        assert!(find_exec(&args(case)).is_none(), "{case:?}");
+    }
+}
+
+#[test]
 fn find_exec_rejects_actions_children_and_operators() {
     for case in [
         &["src", "-exec", "rm", "{}", "+"][..],
@@ -47,6 +75,7 @@ fn xargs_accepts_safe_options_only() {
             .unwrap()
             .null_separated
     );
+    assert!(xargs(&args(&["-0", "sed", "-n", "1,5p"])).is_some());
     for case in [
         &["-I{}", "cat", "{}"][..],
         &["-I", "{}", "cat"],
@@ -57,6 +86,8 @@ fn xargs_accepts_safe_options_only() {
         &["-0"],
         &["-a", "list", "cat"],
         &["-n", "x", "cat"],
+        // A name holding a space would reach `sed` as an option.
+        &["sed", "-n", "1,5p"],
     ] {
         assert!(xargs(&args(case)).is_none(), "{case:?}");
     }
@@ -79,6 +110,7 @@ fn parser_models_only_the_read_only_shapes() {
         "find src -type f -exec cat {} +",
         "find src -type f -print0 | xargs -0 cat",
         "find src -type f | xargs grep -n x",
+        "find . -name '*.md' -o -iname '*.rst' | xargs grep -l x",
         "rg -l TODO src | xargs wc -l",
         "grep -rl TODO src | xargs wc -l",
         "rg -l --null TODO src | xargs -0 cat",
@@ -92,11 +124,14 @@ fn parser_models_only_the_read_only_shapes() {
         "find src -type f -delete -exec cat {} +",
         "echo a | xargs cat",
         "xargs cat",
-        "find src -type f | sort | xargs cat",
+        // An action or test beside a bare `-o` applies to one side only.
+        "find . -name a -o -name b -print | xargs cat",
+        "find . -name a -o -name b -delete | xargs cat",
+        "find . -type f -name a -o -name b | xargs cat",
+        "find . -name a -o -name b | xargs rm",
         "rg -l TODO | xargs wc -l",
         "rg -n TODO src | xargs wc -l",
         "rg -l TODO src | xargs rm",
-        "rg -l TODO src | sort | xargs wc -l",
     ] {
         assert_eq!(confidence(command), "uncertain", "{command}");
     }
@@ -112,6 +147,9 @@ fn a_line_window_between_a_producer_and_xargs_keeps_its_reading() {
         "find src -type f -name '*.rs' | head -n 50 | xargs grep -l x",
         "rg -l TODO src | head --lines=5 | xargs wc -l",
         "fd -t f -e rs . src | head -20 | xargs rg -l x",
+        "rg -l TODO src | head -5 | head -2 | xargs wc -l",
+        "find src -type f | sort | xargs cat",
+        "rg -l TODO src | sort | xargs wc -l",
     ] {
         assert_eq!(confidence(command), "exact", "{command}");
     }
@@ -124,8 +162,8 @@ fn a_line_window_between_a_producer_and_xargs_keeps_its_reading() {
         // Following and other options are not a line window.
         "rg -l TODO src | tail -f | xargs wc -l",
         "rg -l TODO src | head -n x | xargs wc -l",
-        // Two windows, a window with no producer, and a root-less producer.
-        "rg -l TODO src | head -5 | head -2 | xargs wc -l",
+        // Five filters, a window with no producer, and a root-less producer.
+        "rg -l TODO src | sort | uniq | head -9 | tail -5 | head -2 | xargs wc -l",
         "echo a | head -1 | xargs cat",
         "rg -l TODO | head -5 | xargs wc -l",
         // The child is still read: no writer, no interpreter.

@@ -22,7 +22,7 @@ use serde_json::{json, Map, Value};
 use crate::harness_protection_contract::CONTRACT;
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
-const DISPLAY_NAMES: [(&str, &str); 18] = [
+const DISPLAY_NAMES: [(&str, &str); 19] = [
     ("codex", "Codex"),
     ("claude-code", "Claude Code"),
     ("opencode", "OpenCode"),
@@ -41,6 +41,7 @@ const DISPLAY_NAMES: [(&str, &str); 18] = [
     ("devin", "Devin"),
     ("muse", "Muse"),
     ("paseo", "Paseo"),
+    ("qoder", "Qoder"),
 ];
 
 pub(crate) fn dispatch(args: &Value) -> KindResult {
@@ -211,6 +212,10 @@ fn setup_contract(contract: &Value) -> Value {
     }
     Value::Object(payload)
 }
+
+#[path = "harness_setup_preview.rs"]
+mod preview;
+pub(crate) use preview::dispatch as dispatch_preview;
 
 #[cfg(test)]
 #[path = "harness_setup_contract_tests.rs"]

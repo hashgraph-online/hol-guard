@@ -25,6 +25,8 @@ use serde_json::Value;
 mod lines;
 #[path = "context_usage_meter_op.rs"]
 mod op;
+#[path = "context_usage_meter_restart.rs"]
+mod restart;
 #[path = "context_usage_meter_summary.rs"]
 mod summary;
 #[cfg(test)]
@@ -35,6 +37,7 @@ mod text;
 
 use lines::{claude_line, codex_line, read_lines, Seen};
 pub(crate) use op::dispatch;
+pub(crate) use restart::largest_restart;
 #[cfg(test)]
 use summary::summarize;
 pub(crate) use summary::{empty, read};
@@ -42,7 +45,8 @@ pub(crate) use text::grouped;
 
 pub(crate) const SCHEMA: &str = "guard-context-usage-meter.v1";
 pub(crate) const CACHE_NAME: &str = "context-usage-meter.json";
-const CACHE_VERSION: u64 = 1;
+/// Raised when a count is added, so records read before it are read again.
+const CACHE_VERSION: u64 = 2;
 pub(crate) const WINDOW_DAYS: i64 = 7;
 const RECENT_SESSIONS: usize = 10;
 /// Tools Guard protects whose usage it does not read; the meter names them
@@ -66,6 +70,11 @@ pub(crate) struct Counts {
     pub(crate) output_tokens: u64,
     pub(crate) requests: u64,
     pub(crate) compactions: u64,
+    /// Input that requests sent again because their chat went on with it after its
+    /// latest summary.
+    pub(crate) after_summary_tokens: u64,
+    /// Requests made after a summary.
+    pub(crate) after_summary_requests: u64,
 }
 
 impl Counts {
@@ -76,6 +85,8 @@ impl Counts {
         self.output_tokens += other.output_tokens;
         self.requests += other.requests;
         self.compactions += other.compactions;
+        self.after_summary_tokens += other.after_summary_tokens;
+        self.after_summary_requests += other.after_summary_requests;
     }
 }
 
@@ -97,6 +108,10 @@ pub(crate) struct Entry {
     pub(crate) folder: Option<String>,
     #[serde(default)]
     pub(crate) ids: Vec<String>,
+    /// The input of the first request after the latest summary; 0 until that
+    /// request is read, and `None` in a chat without a summary.
+    #[serde(default)]
+    pub(crate) restart: Option<u64>,
     pub(crate) days: BTreeMap<String, Counts>,
 }
 

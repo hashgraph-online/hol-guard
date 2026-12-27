@@ -17,6 +17,9 @@ guard-cigar-native = { path = "../guard-cigar-native" }
 sha2.workspace = true
 ring.workspace = true
 
+[features]
+agent_network_context = ["guard-cigar-native/agent_network_context"]
+
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true, features = ["user"] }
 

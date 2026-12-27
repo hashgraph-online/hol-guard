@@ -8,11 +8,14 @@ import subprocess
 import sysconfig
 import tarfile
 import tempfile
+import time
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 VERSION = "0.9.100"
 RELEASE_URL = f"https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-{VERSION}"
+DOWNLOAD_ATTEMPTS = 3
 # Official release .sha256 manifests at RELEASE_URL/<archive stem>.sha256.
 CHECKSUMS = {
     "universal-apple-darwin": "0d8c1fc024a6a72ebe8a76f3db9220f8c01c7247dc3e68747838393bb7adc957",
@@ -55,6 +58,21 @@ def verify_archive(path: Path, target: str) -> None:
         raise RuntimeError(f"nextest archive checksum mismatch: {path} (got {actual})")
 
 
+def download_archive(url: str, destination: Path) -> None:
+    """Download a release asset, retrying short-lived redirect failures."""
+    last_error: Exception | None = None
+    for attempt in range(DOWNLOAD_ATTEMPTS):
+        try:
+            with urlopen(url, timeout=60) as response, destination.open("wb") as output:
+                shutil.copyfileobj(response, output)
+            return
+        except (HTTPError, URLError, TimeoutError, OSError) as error:
+            last_error = error
+            if attempt + 1 < DOWNLOAD_ATTEMPTS:
+                time.sleep(2**attempt)
+    raise RuntimeError(f"nextest download failed after {DOWNLOAD_ATTEMPTS} attempts: {url}") from last_error
+
+
 def install() -> Path:
     target = host_target()
     root = Path(__file__).resolve().parents[2] / "rust" / "target" / "ci-tools" / f"nextest-{VERSION}" / target
@@ -64,8 +82,7 @@ def install() -> Path:
         temporary = Path(temporary)
         if not archive.exists():
             download = temporary / archive.name
-            with urlopen(f"{RELEASE_URL}/{archive.name}", timeout=60) as response, download.open("wb") as output:
-                shutil.copyfileobj(response, output)
+            download_archive(f"{RELEASE_URL}/{archive.name}", download)
             verify_archive(download, target)
             download.replace(archive)
         else:

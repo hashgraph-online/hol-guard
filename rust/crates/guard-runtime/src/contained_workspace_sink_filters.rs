@@ -118,13 +118,7 @@ pub(super) fn lines(text: &[u8]) -> Vec<&[u8]> {
     let mut lines = Vec::new();
     let (mut start, mut index) = (0, 0);
     while index < text.len() {
-        let rest = &text[index..];
-        let ending = match rest {
-            [b'\r', b'\n', ..] | [0xc2, 0x85, ..] => 2,
-            [0xe2, 0x80, 0xa8 | 0xa9, ..] => 3,
-            [b'\n' | b'\r' | 0x0b | 0x0c | 0x1c | 0x1d | 0x1e, ..] => 1,
-            _ => 0,
-        };
+        let ending = crate::contained_output_match::chain::line_ending(&text[index..]);
         if ending == 0 {
             index += 1;
             continue;
@@ -157,6 +151,21 @@ pub(crate) fn matched_within(
     arguments: &[String],
     stdout_limit: u64,
 ) -> Outcome<(Vec<u8>, Vec<u8>, i32)> {
+    let (stdout, stderr, code) =
+        matched_with_limits(text, program, arguments, stdout_limit, u64::MAX)?;
+    let stderr = String::from_utf8_lossy(&stderr).into_owned().into_bytes();
+    Ok((stdout, stderr, code))
+}
+
+/// A matcher with both response streams bounded. The chain wire counts the
+/// old lossy/JSON representation before allocating an encoded response.
+pub(crate) fn matched_with_limits(
+    text: &[u8],
+    program: &str,
+    arguments: &[String],
+    stdout_limit: u64,
+    stderr_limit: u64,
+) -> Outcome<(Vec<u8>, Vec<u8>, i32)> {
     let located = match program {
         "rg" => trusted_ripgrep().map(|binary| (binary, None)),
         "grep" => trusted_grep().map(|binary| (binary, None)),
@@ -183,15 +192,18 @@ pub(crate) fn matched_within(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let (stdout, stderr, code) = run(command, text, stdout_limit)?;
-    let stderr = String::from_utf8_lossy(&stderr).into_owned().into_bytes();
-    Ok((stdout, stderr, code))
+    run(command, text, stdout_limit, stderr_limit)
 }
 
 /// Run `command` with `input` on its standard input, within the filter's
 /// deadline: its output, its error output and its status, negative for a
 /// signal.
-fn run(mut command: Command, input: &[u8], stdout_limit: u64) -> Outcome<(Vec<u8>, Vec<u8>, i32)> {
+fn run(
+    mut command: Command,
+    input: &[u8],
+    stdout_limit: u64,
+    stderr_limit: u64,
+) -> Outcome<(Vec<u8>, Vec<u8>, i32)> {
     let mut child = command.spawn().map_err(|_| failed())?;
     let (Some(mut stdin), Some(mut stdout), Some(mut stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
@@ -213,7 +225,9 @@ fn run(mut command: Command, input: &[u8], stdout_limit: u64) -> Outcome<(Vec<u8
     });
     let errors = std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        let _ = stderr.read_to_end(&mut bytes);
+        let _ = (&mut stderr)
+            .take(stderr_limit.saturating_add(1))
+            .read_to_end(&mut bytes);
         bytes
     });
     let deadline = Instant::now() + FILTER_TIMEOUT;
@@ -233,7 +247,7 @@ fn run(mut command: Command, input: &[u8], stdout_limit: u64) -> Outcome<(Vec<u8
     let _ = writer.join();
     let stdout = reader.join().map_err(|_| failed())?;
     let stderr = errors.join().map_err(|_| failed())?;
-    if stdout.len() as u64 > stdout_limit {
+    if stdout.len() as u64 > stdout_limit || stderr.len() as u64 > stderr_limit {
         return Err(failed());
     }
     let code = status

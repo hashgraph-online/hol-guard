@@ -1,7 +1,9 @@
 //! Replays `harness_hook_settings_vectors.json`, recorded from the original
 //! Muse and Devin adapters, through the native kind. Each `hooks` object is
 //! rebuilt from the request's own values and the recorded bridge command, the
-//! way the Python shim rebuilds it.
+//! way the Python shim rebuilds it. Muse's permission and prompt limits were
+//! raised by hand after the recording: the recorded 30 seconds could end before
+//! Guard's own answer.
 
 use serde_json::{json, Map, Value};
 
@@ -112,8 +114,8 @@ fn every_recorded_case_replays() {
 fn install_plans_name_events_in_their_final_order() {
     let request = json!({
         "harness": "devin",
-        "hooks": {"Stop": null, "PreToolUse": [{"hooks": [{"command": "x # HOL_GUARD_MANAGED_DEVIN"}]}]},
-        "hooks_keys": ["Stop", "PreToolUse"],
+        "hooks": {"SessionEnd": null, "PreToolUse": [{"hooks": [{"command": "x # HOL_GUARD_MANAGED_DEVIN"}]}]},
+        "hooks_keys": ["SessionEnd", "PreToolUse"],
         "wait_seconds": u64::MAX,
     });
     let answer = ask("install", &request).expect("answer");
@@ -123,11 +125,14 @@ fn install_plans_name_events_in_their_final_order() {
     assert_eq!(
         answer["hooks"],
         json!([
-            ["Stop", null, null],
+            ["SessionEnd", null, null],
             ["PreToolUse", [{"matcher": tools}], wait],
             ["PermissionRequest", [{"matcher": tools}], short],
             ["UserPromptSubmit", [{"matcher": null}], short],
             ["PostToolUse", [{"matcher": tools}], wait],
+            ["SessionStart", [{"matcher": null}], short],
+            ["Stop", [{"matcher": null}], short],
+            ["PostCompaction", [{"matcher": null}], short],
         ])
     );
 }

@@ -1,0 +1,64 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.tisty",
+  "version": "1.0.0",
+  "name": "Tisty",
+  "description": "Local Markdown working memory for tasks, documents, and journal notes over stdio, with no account or network. Read tools (workspace_catch_up, workspace_search, workspace_read, workspace_guide) inherit Guard's handling. Task and document writes require review; file_transfer crosses workspace paths on disk and defaults to block. Unlisted tools require review. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.rgdevment",
+    "displayName": "rgdevment",
+    "url": "https://github.com/rgdevment"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniFolder",
+    "background": "#1F4E5F"
+  },
+  "homepage": "https://www.tisty.app",
+  "license": "AGPL-3.0",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "tisty-mcp"
+  },
+  "riskClasses": [
+    "local-file-read",
+    "local-file-write",
+    "local-content-overwrite",
+    "external-filesystem-write"
+  ],
+  "tools": [
+    { "name": "workspace_catch_up", "state": "inherit" },
+    { "name": "workspace_search", "state": "inherit" },
+    { "name": "workspace_read", "state": "inherit" },
+    { "name": "workspace_guide", "state": "inherit" },
+    { "name": "task_create", "state": "review" },
+    { "name": "task_update", "state": "review" },
+    { "name": "task_edit_steps", "state": "review" },
+    { "name": "task_note", "state": "review" },
+    { "name": "task_resolve", "state": "review" },
+    { "name": "doc_create", "state": "review" },
+    { "name": "doc_edit", "state": "review" },
+    { "name": "doc_edit_table", "state": "review" },
+    { "name": "doc_organize", "state": "review" },
+    { "name": "doc_annotate", "state": "review" },
+    { "name": "file_transfer", "state": "block" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://www.tisty.app",
+    "https://www.tisty.app/docs/agents-and-mcp/",
+    "https://github.com/rgdevment/Tisty",
+    "https://github.com/rgdevment/mcp-plugins",
+    "https://www.npmjs.com/package/tisty-mcp"
+  ],
+  "saferAlternatives": [
+    "The four inherit tools (workspace_catch_up, workspace_search, workspace_read, workspace_guide) declare readOnlyHint: true and destructiveHint: false, and only read the local Tisty workspace.",
+    "All ten review tools stay inside the local workspace and never delete files or close tasks; task_update, task_edit_steps, task_note, doc_edit, and doc_edit_table carry destructiveHint: true because they can overwrite or clear content.",
+    "file_transfer declares destructiveHint: true and crosses the workspace boundary to local disk directories for attach, import_doc, and export_doc, so it defaults to block; unlisted tools stay on review.",
+    "The server runs locally over stdio with no account or network (openWorldHint: false). The npm launcher tisty-mcp (Apache-2.0) locates and starts the local Tisty binary via tisty mcp (AGPL-3.0), or exposes read-only install_tisty if absent.",
+    "Launch-identity matching covers package-launcher invocations of tisty-mcp (such as npx -y tisty-mcp); native delegated controls can still tighten mcp__tisty__* calls by namespace even for direct launches."
+  ]
+}

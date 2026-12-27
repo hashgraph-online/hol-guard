@@ -12,11 +12,12 @@ from codex_plugin_scanner.guard.native_pretool import REVIEW_TIER_ACTIONS
 from codex_plugin_scanner.guard.native_rich_command_model import NativeCommandModelError
 from codex_plugin_scanner.guard.native_sensitive_request import NativeSensitiveRequestError
 from codex_plugin_scanner.guard.native_tool_action_identity import NativeToolActionIdentityError
-from codex_plugin_scanner.guard.risk import artifact_risk_signals_v2
+from codex_plugin_scanner.guard.risk import NativeArtifactRiskError, artifact_risk_signals_v2
 from codex_plugin_scanner.guard.runtime.command_evaluation import evaluate_command
 from codex_plugin_scanner.guard.runtime.command_extensions import (
     BUILT_IN_COMMAND_EXTENSION_REGISTRY,
     COMMAND_EXTENSION_SCHEMA_VERSION,
+    CommandSafetyExtensionRegistry,
 )
 from codex_plugin_scanner.guard.runtime.command_model import CanonicalCommand
 from codex_plugin_scanner.guard.runtime.command_model import parse_shell_command as parse_shell_command
@@ -45,11 +46,20 @@ UNAVAILABLE_RECOVERY_COMMANDS = ("hol-guard daemon status", "hol-guard daemon re
 # warming up. A hook keeps the short default; this stays under the CLI's
 # five-second daemon request timeout.
 INSPECTION_NATIVE_TIMEOUT_SECONDS = 3.0
+# The longest command the native engine reads (`MAX_COMMAND_BYTES` in the Rust
+# command model). A shorter limit here refused scripts the hook itself reviews.
+MAX_INSPECTION_COMMAND_BYTES = 32_768
 # Native reason codes that say only that evaluation failed. Any other reason a
 # native block carries is a decision, and inspection reports it as one.
 _NATIVE_FAILURE_REASON_CODES = frozenset(
     {"native_command_evaluation_failed", "native_command_extension_evaluation_failed"}
 )
+
+
+def exceeds_inspection_limit(command: str) -> bool:
+    """Whether ``command`` is longer than the native engine reads."""
+
+    return len(command.encode("utf-8", "surrogatepass")) > MAX_INSPECTION_COMMAND_BYTES
 
 
 def recovery_commands(guard_home: Path | None = None) -> list[str]:
@@ -243,6 +253,7 @@ def inspect_command(
     home_dir: Path | None = None,
     guard_home: Path | None = None,
     extension_control_snapshot: ExtensionControlRuntimeSnapshot | None = None,
+    registry: CommandSafetyExtensionRegistry | None = None,
 ) -> dict[str, object]:
     """Classify one command without executing it or persisting Guard state."""
 
@@ -261,6 +272,7 @@ def inspect_command(
                 extension_control_snapshot=extension_control_snapshot,
                 timeout_seconds=INSPECTION_NATIVE_TIMEOUT_SECONDS,
                 timeout_ceiling_seconds=INSPECTION_NATIVE_TIMEOUT_SECONDS,
+                registry=registry,
             )
             if reviewed is None:
                 return unavailable_command_inspection(command_text, cwd=workspace, home_dir=home)
@@ -300,6 +312,7 @@ def inspect_command(
                     home_dir=home,
                     extension_control_snapshot=reviewed.snapshot,
                     native_extension_evidence=reviewed.payload,
+                    registry=registry,
                 )
             trace: list[dict[str, object]] = [
                 {
@@ -370,7 +383,14 @@ def inspect_command(
                     "policy_evaluation": "not_run",
                     "side_effects": "none",
                 }
-            if not evaluation.matched or (evaluation.minimum_action == "allow" and match is None):
+            # The hook's sensitive parser can match a command no versioned
+            # extension rule owns (``cat ~/.aws/credentials``) while the native
+            # floor already requires review. Report that as a review, not as
+            # no_match. A parser label alone never raises an allow floor.
+            parser_floor_review = match is not None and evaluation.minimum_action != "allow"
+            if (not evaluation.matched and not parser_floor_review) or (
+                evaluation.minimum_action == "allow" and match is None
+            ):
                 return {
                     "schema_version": COMMAND_EXTENSION_SCHEMA_VERSION,
                     "status": "no_match",
@@ -380,8 +400,8 @@ def inspect_command(
                         "explicitly_benign": benign,
                         "action_class": None,
                         "reason": (
-                            "No built-in command safety extension matched. Other Guard protections and final policy "
-                            "were not evaluated."
+                            "No built-in command safety extension or sensitive-action rule matched. Your policy "
+                            "is applied when an agent runs the command through Guard's hooks."
                         ),
                         "normalized_command": command_text,
                         "wrapper_chain": [],
@@ -399,6 +419,11 @@ def inspect_command(
                 }
 
             signals = ()
+            risk_step: dict[str, object] = {
+                "step": "risk-signal-derivation",
+                "result": "completed",
+                "detail": "Derived 0 existing Guard risk signal(s) from the classified artifact.",
+            }
             if match is not None:
                 artifact = build_tool_action_request_artifact(
                     "guard-cli",
@@ -409,7 +434,20 @@ def inspect_command(
                     extension_control_snapshot=reviewed.snapshot,
                     native_evaluation=evaluation,
                 )
-                signals = artifact_risk_signals_v2(artifact)
+                try:
+                    signals = artifact_risk_signals_v2(artifact)
+                except NativeArtifactRiskError:
+                    # Risk signals are explanatory. Without the resident they
+                    # are omitted; the classification and floor still stand.
+                    risk_step = {
+                        "step": "risk-signal-derivation",
+                        "result": "unavailable",
+                        "detail": "Native risk signals were unavailable; the review floor is unchanged.",
+                    }
+                else:
+                    risk_step["detail"] = (
+                        f"Derived {len(signals)} existing Guard risk signal(s) from the classified artifact."
+                    )
             extensions_by_id = {owned.extension.extension_id: owned.extension for owned in evaluation.matches}
             trace.extend(
                 (
@@ -423,16 +461,15 @@ def inspect_command(
                         "result": ",".join(owned.match.rule.rule_id for owned in evaluation.matches) or "unowned",
                         "detail": "Selected every matching structured rule without making a policy decision.",
                     },
-                    {
-                        "step": "risk-signal-derivation",
-                        "result": "completed",
-                        "detail": f"Derived {len(signals)} existing Guard risk signal(s) from the classified artifact.",
-                    },
+                    risk_step,
                 )
             )
-            classification_reason = evaluation.controlling_reason or (
-                "Sensitive command matched without registered rule metadata."
+            classification_reason = (
+                evaluation.controlling_reason
+                or (match.reason if match is not None else None)
+                or "Sensitive command matched without registered rule metadata."
             )
+            action_class = evaluation.controlling_action_class or (match.action_class if match is not None else None)
             wrapper_chain = list(
                 dict.fromkeys((*canonical_command.wrapper_chain, *(match.wrapper_chain if match else ())))
             )
@@ -443,7 +480,7 @@ def inspect_command(
                 "classification": {
                     "matched": True,
                     "explicitly_benign": benign,
-                    "action_class": evaluation.controlling_action_class,
+                    "action_class": action_class,
                     "reason": classification_reason,
                     "normalized_command": match.command_text
                     if match is not None

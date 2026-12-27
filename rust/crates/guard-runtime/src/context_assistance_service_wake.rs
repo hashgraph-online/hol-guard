@@ -9,6 +9,13 @@ const WAIT: Duration = Duration::from_secs(4);
 /// A worker that stops this soon after starting is broken, not resting.
 const SETTLED: Duration = Duration::from_secs(300);
 
+/// A crashed worker waits this long before the next request may wake it.
+const CRASH_RETRY: Duration = Duration::from_secs(300);
+/// Crashes in a row that are still retried: the fourth crash in a row is
+/// the first that stays shown. A settled run, an idle rest, a stop or new
+/// settings clear the streak.
+const CRASH_RETRIES: u32 = 3;
+
 /// Names a worker that stopped on its own. One that had run a while rests and
 /// wakes on demand; one that stops right after starting is shown to the user,
 /// so a crashing runtime is never restarted in a loop.
@@ -18,6 +25,61 @@ pub(super) fn closed(state: &State) -> &'static str {
     } else {
         "runtime_closed"
     }
+}
+
+/// Records why a worker stopped on its own. A crash counts toward the bounded
+/// retries; a worker that had settled clears them.
+pub(super) fn record_closed(state: &mut State) {
+    let closed = closed(state);
+    if closed == "runtime_crashed" {
+        state.crashes = state.crashes.saturating_add(1);
+        state.crashed_at = Some(Instant::now());
+    } else {
+        state.crashes = 0;
+        state.crashed_at = None;
+    }
+    state.error = Some(closed.into());
+}
+
+/// Records a worker Guard rested after it sat idle. The idle timeout can be
+/// shorter than [`SETTLED`], so only a worker that ran past it clears the
+/// crash streak; a shorter run keeps the count it inherited.
+pub(super) fn record_idle(state: &mut State) {
+    if ran_past_settle(state) {
+        clear_streak(state);
+    }
+    state.error = Some("runtime_idle".into());
+}
+
+/// Clears the crash streak when the live worker has run past [`SETTLED`].
+/// Called before a new worker replaces it, so a healthy run is not charged
+/// with the crashes before it. A crashed worker leaves no live runtime, so
+/// its stale start time never counts as settled.
+pub(super) fn clear_settled_streak(state: &mut State) {
+    if state.runtime.is_some() && ran_past_settle(state) {
+        clear_streak(state);
+    }
+}
+
+fn ran_past_settle(state: &State) -> bool {
+    state.started.is_some_and(|at| at.elapsed() >= SETTLED)
+}
+
+fn clear_streak(state: &mut State) {
+    state.crashes = 0;
+    state.crashed_at = None;
+}
+
+/// Whether a crash may be retried: one stop can come from a busy machine
+/// (a missed heartbeat ends the worker as surely as a fault), and without a
+/// retry the saved choice would stay off until the user turned it on again.
+/// Retries wait [`CRASH_RETRY`] and end after [`CRASH_RETRIES`] crashes in a
+/// row, so a runtime that keeps failing still settles as crashed.
+fn crash_retry_due(state: &State) -> bool {
+    state.crashes <= CRASH_RETRIES
+        && state
+            .crashed_at
+            .is_some_and(|at| at.elapsed() >= CRASH_RETRY)
 }
 
 /// On by the user's saved choice, with nothing running and nothing broken.
@@ -34,10 +96,11 @@ pub(super) fn resting(state: &State) -> bool {
         && state.pending.is_none()
         && state.upgrade.is_none()
         && state.cutover.is_none()
-        && matches!(
-            state.error.as_deref(),
-            None | Some("runtime_idle" | "runtime_closed")
-        )
+        && match state.error.as_deref() {
+            None | Some("runtime_idle" | "runtime_closed") => true,
+            Some("runtime_crashed") => crash_retry_due(state),
+            Some(_) => false,
+        }
 }
 
 impl Service {

@@ -102,6 +102,7 @@ pub(super) fn answer(
         "peer" => super::peer::answer(caller, args)
             .unwrap_or_else(|| value_error("peer query is invalid")),
         "state" => json!({"state": records::load_state_unverified(home)}),
+        "status_report" => super::status_report::report(caller, args),
         "authenticated" => json!({"state": load_authenticated_daemon_state(home)}),
         "auth" => json!({"auth": load_guard_daemon_auth_token(home)}),
         "ensure_auth" => match ensure_auth(home) {

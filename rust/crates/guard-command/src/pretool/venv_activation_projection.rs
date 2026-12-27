@@ -38,6 +38,15 @@ fn plain_path(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | '+'))
 }
 
+/// The spellings a shell finds a program under. On Windows the shell an agent
+/// runs completes a bare name with the launcher extensions an environment
+/// writes, so an activated `python3` reaches `bin/python3.exe` where a POSIX
+/// environment would hold `bin/python3`.
+#[cfg(windows)]
+const PROGRAM_SPELLINGS: [&str; 4] = ["", ".exe", ".cmd", ".bat"];
+#[cfg(not(windows))]
+const PROGRAM_SPELLINGS: [&str; 1] = [""];
+
 /// Whether the activated environment's own `bin` holds a program of this
 /// name, which is what the activated `PATH` would reach first.
 fn environment_program(binaries: &Path, word: &str) -> bool {
@@ -51,7 +60,9 @@ fn environment_program(binaries: &Path, word: &str) -> bool {
     {
         return false;
     }
-    binaries.join(word).is_file()
+    PROGRAM_SPELLINGS
+        .iter()
+        .any(|extension| binaries.join(format!("{word}{extension}")).is_file())
 }
 
 /// Names a generated activation script assigns. A script that sets anything

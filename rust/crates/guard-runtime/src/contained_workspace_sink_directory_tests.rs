@@ -36,7 +36,7 @@ fn the_session_directory_is_kept_for_an_empty_or_root_value() {
     let (workspace, home) = (&fixture.workspace, &fixture.home);
     for value in ["", "/", "//", workspace.to_str().unwrap()] {
         assert_eq!(
-            requested(&json!(value), workspace, home),
+            requested(&json!(value), workspace, Some(home)),
             Some(None),
             "{value}"
         );
@@ -48,16 +48,19 @@ fn a_value_resolves_from_the_session_directory_or_home() {
     let fixture = fixture();
     let (workspace, home) = (&fixture.workspace, &fixture.home);
     assert_eq!(
-        requested(&json!("sub"), workspace, home),
+        requested(&json!("sub"), workspace, Some(home)),
         Some(Some(workspace.join("sub")))
     );
-    assert_eq!(requested(&json!("sub/.."), workspace, home), Some(None));
     assert_eq!(
-        requested(&json!("~"), workspace, home),
+        requested(&json!("sub/.."), workspace, Some(home)),
+        Some(None)
+    );
+    assert_eq!(
+        requested(&json!("~"), workspace, Some(home)),
         Some(Some(home.clone()))
     );
     assert_eq!(
-        requested(&json!("~/x"), workspace, home),
+        requested(&json!("~/x"), workspace, Some(home)),
         Some(Some(home.join("x")))
     );
 }
@@ -78,9 +81,38 @@ fn a_form_the_host_rewrites_is_refused() {
         "missing",
         "file",
     ] {
-        assert_eq!(requested(&json!(value), workspace, home), None, "{value:?}");
+        assert_eq!(
+            requested(&json!(value), workspace, Some(home)),
+            None,
+            "{value:?}"
+        );
     }
-    assert_eq!(requested(&json!(1), workspace, home), None);
+    assert_eq!(requested(&json!(1), workspace, Some(home)), None);
+}
+
+#[test]
+fn the_packaged_sink_gets_the_directory_or_a_typed_refusal() {
+    let fixture = fixture();
+    let request = |cwd: &str, home: Option<&Path>| {
+        directory_request(&json!({ "cwd": cwd, "workspace": fixture.workspace, "home": home }))
+    };
+    assert_eq!(request("//", None), json!({ "value": [] }));
+    assert_eq!(
+        request("sub", None),
+        json!({ "value": [fixture.workspace.join("sub")] })
+    );
+    assert_eq!(
+        request("~/x", Some(&fixture.home)),
+        json!({ "value": [fixture.home.join("x")] })
+    );
+    assert_eq!(
+        request("~/x", None)["reason_code"],
+        "contained_run_authorization_failed"
+    );
+    assert_eq!(
+        request("@sub", None)["reason_code"],
+        "contained_run_authorization_failed"
+    );
 }
 
 #[test]

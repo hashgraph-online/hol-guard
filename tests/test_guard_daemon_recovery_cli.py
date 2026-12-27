@@ -7,9 +7,12 @@ import os
 import sys
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+from codex_plugin_scanner.guard import native_recovery_store, native_runtime
 from codex_plugin_scanner.guard.approval_gate import (
     ApprovalGateError,
     ApprovalGateInput,
@@ -22,7 +25,7 @@ from codex_plugin_scanner.guard.cli.commands_lifecycle_gate import (
     LifecycleGateContext,
     lifecycle_gate_requirement,
 )
-from codex_plugin_scanner.guard.native_recovery_store import persist_recovery_snapshot
+from tests.recovery_store_fixture import persist_recovery_snapshot
 
 
 def _current_owner_marker() -> str:
@@ -89,6 +92,89 @@ def test_status_rejects_cross_operation_lookup(tmp_path: Path) -> None:
     )
     assert result == 2
     assert "recovery failed" in error.getvalue()
+
+
+def test_recovery_transport_keeps_json_line_escapes_in_stdin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    binary = str(tmp_path / "hol-guard-runtime")
+    monkeypatch.setattr(native_recovery_store, "recovery_runtime_path", lambda: binary)
+    run = Mock(return_value=SimpleNamespace(stdout='{"done": {"observed": true}}'))
+    monkeypatch.setattr(native_recovery_store.subprocess, "run", run)
+
+    operation = {"op": "status", "operation_id": "example\nrow\rend"}
+    assert native_recovery_store._native_store_call(tmp_path, operation) == {"observed": True}
+    envelope = {
+        "schema": "daemon-recovery.v1",
+        "mode": "store",
+        "guard_home": str(tmp_path),
+        "store": operation,
+    }
+    run.assert_called_once_with(
+        [binary, "daemon-recovery", "--stdin"],
+        input=json.dumps(envelope) + "\n",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30.0,
+        check=False,
+    )
+    (wire,) = run.call_args.kwargs["input"].splitlines()
+    assert json.loads(wire) == envelope
+
+
+@pytest.mark.parametrize("line_break", ("\n", "\r"))
+def test_recovery_transport_rejects_multiline_input_before_runtime_selection(
+    monkeypatch: pytest.MonkeyPatch, line_break: str
+) -> None:
+    monkeypatch.setattr(
+        native_recovery_store, "recovery_runtime_path", lambda: pytest.fail("must not select a runtime")
+    )
+    with pytest.raises(native_recovery_store.RecoveryContractError, match="recovery_store_frame_invalid"):
+        native_recovery_store._run_native_store_line(f"{{}}{line_break}")
+
+
+@pytest.mark.parametrize("command", ("status", "diagnostics"))
+@pytest.mark.parametrize(
+    ("available", "compatible", "features"),
+    (
+        (False, True, {"daemon-recovery-store-v1"}),
+        (True, False, {"daemon-recovery-store-v1"}),
+        (True, True, {"daemon-recovery-v1"}),
+    ),
+    ids=("unavailable", "incompatible", "missing-store-feature"),
+)
+def test_recovery_store_query_refuses_missing_runtime_support(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    available: bool,
+    compatible: bool,
+    features: set[str],
+) -> None:
+    run = Mock(side_effect=AssertionError("must not launch a process"))
+    monkeypatch.setattr(native_recovery_store.subprocess, "run", run)
+    monkeypatch.setattr(
+        native_runtime,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(
+            available=available,
+            compatible=compatible,
+            identity=SimpleNamespace(path=tmp_path / "must-not-run"),
+            capabilities=SimpleNamespace(features=features),
+        ),
+    )
+    output, error = io.StringIO(), io.StringIO()
+    result = cli.dispatch_daemon_recovery(
+        argparse.Namespace(daemon_recovery_command=command, operation_id=str(uuid.uuid4())),
+        guard_home=tmp_path,
+        home_dir=None,
+        stdout=output,
+        stderr=error,
+    )
+    assert result == 2
+    assert output.getvalue() == ""
+    assert error.getvalue() == "HOL Guard recovery failed: Guard daemon recovery needs the native runtime.\n"
+    run.assert_not_called()
+    assert not list(tmp_path.iterdir())
 
 
 def test_restart_rejects_invalid_request_id_without_mutation(tmp_path: Path) -> None:

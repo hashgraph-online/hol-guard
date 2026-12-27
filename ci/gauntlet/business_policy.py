@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import secrets
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -97,6 +98,30 @@ def install_business_policy(daemon: Any, guard_home: Path) -> dict[str, Any]:
         "default_action": "allow",
         "rule_ids": list(BUSINESS_RULE_IDS),
     }
+
+
+def prepare_business_workspace(daemon: Any, workspace: Path, installed: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+    """Capture the workspace binding and full business policy from the same live ACK."""
+
+    from ci.native_runtime import probe_installed_pi_output as probe
+
+    publisher = daemon._server.hook_worker.policy_snapshot_publisher
+    deadline = time.monotonic() + probe._DAEMON_READINESS_TIMEOUT
+    while time.monotonic() < deadline:
+        prepared = probe._prepare_installed_daemon_workspace(daemon, workspace, deadline=deadline)
+        snapshot = publisher.current_snapshot()
+        if (
+            isinstance(prepared, Mapping)
+            and isinstance(snapshot, Mapping)
+            and all(snapshot.get(key) == prepared.get(key) for key in ("generation", "policy_digest"))
+        ):
+            return prepared, bind_business_snapshot(installed, snapshot, prepared)
+        # The publisher can replace or withdraw an ACK between the readiness
+        # call and the proof read. Keep the original deadline and wait for a
+        # fresh observation, without re-importing policy.
+        if not publisher.wait_until_ready(deadline, workspace=workspace):
+            break
+    raise RuntimeError("native policy snapshot could not be bound to workspace readiness")
 
 
 def bind_business_snapshot(installed: dict[str, Any], snapshot: object, prepared: object) -> dict[str, Any]:

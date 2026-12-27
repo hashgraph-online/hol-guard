@@ -71,6 +71,10 @@ def _build(
         "raise SystemExit(int(os.environ['VERIFIER_STATUS']))\n",
         encoding="utf-8",
     )
+    (scripts / "verify_agent_network_release.py").write_text(
+        "print('' if '--cargo-feature' in __import__('sys').argv else 'fixture-ok')\n",
+        encoding="utf-8",
+    )
     (scripts / "build_native_command_program.py").write_text(
         "from pathlib import Path\nPath('legacy-verification').touch()\n", encoding="utf-8"
     )

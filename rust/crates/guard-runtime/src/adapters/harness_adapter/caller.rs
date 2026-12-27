@@ -47,6 +47,11 @@ pub(super) fn executable(ctx: &Ctx) -> Step<&str> {
     text(ctx, "executable")
 }
 
+/// The caller's interpreter as the authenticated daemon record names it.
+pub(super) fn resolved_executable(ctx: &Ctx) -> Step<&str> {
+    text(ctx, "executable_resolved")
+}
+
 /// The executable a bounded hook config names: the caller's interpreter, or
 /// for a frozen caller its prune-safe launcher path.
 pub(super) fn cli_executable(ctx: &Ctx) -> Step<&str> {
@@ -94,7 +99,7 @@ pub(super) fn can_rebind(ctx: &Ctx) -> Step<bool> {
 /// caller's interpreter.
 pub(super) fn hook_python(ctx: &Ctx) -> Step<&str> {
     if frozen(ctx)? {
-        text(ctx, "executable_resolved")
+        resolved_executable(ctx)
     } else {
         executable(ctx)
     }
@@ -108,10 +113,13 @@ pub(super) fn launcher_env(ctx: &Ctx) -> Step<Vec<(String, String)>> {
     if !frozen(ctx)? {
         env.push(("PYTHONPATH".to_owned(), package_root(ctx)?.to_owned()));
     }
-    for name in LAUNCHER_BINDING_ENV {
-        if let Some(value) = ctx.env(name).filter(|value| !value.is_empty()) {
-            env.push((name.to_owned(), value.to_owned()));
-        }
-    }
+    env.extend(launcher_bindings(ctx));
     Ok(env)
+}
+
+pub(super) fn launcher_bindings(ctx: &Ctx) -> impl Iterator<Item = (String, String)> + '_ {
+    LAUNCHER_BINDING_ENV.into_iter().filter_map(|name| {
+        let value = ctx.env(name).filter(|value| !value.is_empty())?;
+        Some((name.to_owned(), value.to_owned()))
+    })
 }

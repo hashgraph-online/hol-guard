@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.native_mcp_proxy_decision import NativeMcpProxyDecisionError, native_package_answer
+from codex_plugin_scanner.guard.native_mcp_proxy_decision import NativeMcpProxyDecisionError
+from tests.legacy_mcp_proxy_decision_driver import native_package_answer
 
 pytestmark = [
     pytest.mark.usefixtures("approval_questionnaire_mode"),

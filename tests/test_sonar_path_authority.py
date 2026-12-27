@@ -216,19 +216,26 @@ def test_hermes_launch_environment_rejects_tampered_managed_paths(tmp_path: Path
     assert runtime_probe["managed_install_ready"] is False
 
 
-def test_cursor_uninstall_does_not_unlink_managed_copy_symlink(tmp_path: Path) -> None:
+@pytest.mark.parametrize("descriptor_link", [False, True])
+def test_cursor_uninstall_does_not_unlink_managed_copy_symlink(tmp_path: Path, descriptor_link: bool) -> None:
     context = HarnessContext(home_dir=tmp_path / "home", workspace_dir=None, guard_home=tmp_path / "guard-home")
     outside_script = tmp_path / "outside.py"
     outside_script.write_text("# user-owned\n", encoding="utf-8")
     managed_script = context.guard_home / "managed" / "cursor" / HOOK_SCRIPT_NAME
     managed_script.parent.mkdir(parents=True)
     managed_script.symlink_to(outside_script)
+    if descriptor_link:
+        descriptor = context.home_dir / ".cursor" / "hooks" / "hol-guard-cursor.v1.json"
+        descriptor.parent.mkdir(parents=True)
+        descriptor.symlink_to(outside_script)
 
     with pytest.raises(ValueError, match="Cursor managed hook script"):
         harness_support.uninstall("cursor", context)
 
     assert outside_script.read_text(encoding="utf-8") == "# user-owned\n"
     assert managed_script.is_symlink()
+    if descriptor_link:
+        assert descriptor.is_symlink()
 
 
 def test_openclaw_runtime_probe_rejects_symlinked_managed_root(tmp_path: Path) -> None:

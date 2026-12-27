@@ -1,5 +1,5 @@
 #[path = "read_path_allowances.rs"]
-mod allowances;
+pub(in crate::pretool) mod allowances;
 pub(super) use allowances::{
     agent_skill_document, agent_skill_listing_directory, agent_skill_script,
     agent_state_tree_holds_only_documents, inside_agent_state_tree,
@@ -29,6 +29,8 @@ mod private_temporary;
 pub(super) use private_temporary::inside_private_temporary_directory;
 #[path = "workspace_scratch_reads.rs"]
 mod scratch;
+#[path = "structured_read_targets.rs"]
+mod structured;
 use allowances::{
     agent_home_state, codex_notes_document, execution_output_log, git_config_document,
     git_ref_document, guard_safety_doc, project_skill_document, worktree_gitfile,
@@ -37,6 +39,7 @@ pub(super) use omp_targets::{
     bounded_omp_directory_read_target, bounded_omp_file_read_target,
     bounded_omp_file_selector_target, bounded_omp_selector_requires_review, missing_read_target,
 };
+pub(super) use structured::bounded_structured_file_read_target;
 
 pub(super) fn safe_read_target(argument: &str) -> bool {
     let Some(normalized) = lexical_read_path(argument) else {
@@ -161,28 +164,6 @@ pub(super) fn bounded_missing_absolute_read_target(
         )
 }
 
-/// A structured read tool opens its path literally, so `[slug]` in a Next.js
-/// route is a directory name, not a glob. Brackets are accepted only when the
-/// exact spelling resolves to an existing regular file; every other glob
-/// metacharacter, and any unresolved bracketed path, stays rejected.
-pub(super) fn bounded_structured_file_read_target(
-    value: &str,
-    home_dir: Option<&str>,
-    cwd: Option<&str>,
-) -> bool {
-    bounded_read_target_with_brackets(
-        value,
-        home_dir,
-        cwd,
-        ReadScreen {
-            literal_brackets: true,
-            directory_listing: true,
-            request_profile: true,
-            ..ReadScreen::default()
-        },
-    )
-}
-
 /// A shell word whose bracket class matches nothing reaches the program
 /// exactly as it was typed, so `app/blog/[slug]/page.tsx` names that Next.js
 /// route rather than a pattern. The caller proves the class cannot match
@@ -225,6 +206,8 @@ struct ReadScreen {
     /// the action being judged.
     request_profile: bool,
     literal_brackets: bool,
+    /// The tool opens `$postId` as the name of a route file.
+    route_parameters: bool,
     missing_notes: bool,
     directory_listing: bool,
     missing_absolute: bool,
@@ -242,9 +225,11 @@ fn bounded_read_target_with_brackets(
         return false;
     }
     let has_brackets = path.contains(['[', ']']);
+    let has_parameters = path.contains('$');
     if path.contains([
-        '$', '`', '|', ';', '&', '<', '>', '\n', '\r', '\0', '*', '?', '{', '}',
+        '`', '|', ';', '&', '<', '>', '\n', '\r', '\0', '*', '?', '{', '}',
     ]) || (has_brackets && !screen.literal_brackets)
+        || (has_parameters && !(screen.route_parameters && structured::only_route_parameters(path)))
     {
         return false;
     }
@@ -255,7 +240,8 @@ fn bounded_read_target_with_brackets(
     // verbatim or root-relative spelling with `..` stays refused.
     let parent_component = path.split(['/', '\\']).any(|part| part == "..");
     let lexical_root = !cfg!(unix) && rooted(value.trim());
-    if parent_component && (has_brackets || path.starts_with('~') || lexical_root) {
+    let literal_name = has_brackets || has_parameters;
+    if parent_component && (literal_name || path.starts_with('~') || lexical_root) {
         return false;
     }
     if path.starts_with('~') && expand_home_read_path(path, home_dir).is_none() {
@@ -271,9 +257,22 @@ fn bounded_read_target_with_brackets(
     {
         std::path::Path::new(&root).join(expanded_path)
     } else {
-        return !parent_component && safe_read_target(path);
+        return !parent_component && !literal_name && safe_read_target(path);
     };
     if let Ok(canonical) = std::fs::canonicalize(&candidate) {
+        // A hard link is a second name for a credential that the path rules
+        // below cannot see, so it is never proven an ordinary read. A search
+        // that ran out of budget proves nothing either way.
+        if !matches!(
+            crate::shell_secret_read_links::linked_secret_name(
+                &canonical,
+                cwd.map(std::path::Path::new),
+                home_dir.map(std::path::Path::new),
+            ),
+            Ok(None)
+        ) {
+            return false;
+        }
         // A structured read tool handed a directory lists its entries, or
         // says it is a directory; either way it returns no file's bytes, so
         // the question is the listing one. A shell walk keeps its own root
@@ -297,7 +296,7 @@ fn bounded_read_target_with_brackets(
                     &candidate, &canonical, home_dir, cwd,
                 ));
     }
-    if has_brackets || parent_component {
+    if literal_name || parent_component {
         return false;
     }
     // An unresolvable absolute or `~` target cannot prove a bounded file,
@@ -370,13 +369,20 @@ pub(super) fn resolved_path_allowed_in_scope(
     resolved_path_allowed_for_operation(canonical, home_dir, cwd, verified_temporary, false)
 }
 
+/// Whether the actual repository configuration text meets its credential
+/// and continued-line screens.
+pub fn repository_git_config_text_free(text: &str) -> bool {
+    allowances::git_config_text_free(text)
+}
+
 /// Whether `canonical`, a resolved file, is a document the repository the
 /// session works in keeps below a hidden directory, such as
 /// `.claude-plugin/plugin.json`, read from that checkout or from a linked
 /// worktree of it, or one of the Git ref documents `git_ref_document` admits
-/// (`HEAD`, a branch or tag ref, a linked worktree's `gitdir` pointer).
-/// PreToolUse admits the read with this proof; the output review repeats it,
-/// or the file is read and its content withheld.
+/// (`HEAD`, a branch or tag ref, a linked worktree's `gitdir` pointer),
+/// a project skill document, the repository's credential-free `.git/config`,
+/// or a linked worktree's `.git` pointer file. Output review repeats the
+/// PreToolUse proof so an admitted document can reach the content scanner.
 pub fn proven_repository_hidden_document(
     canonical: &std::path::Path,
     home_dir: Option<&str>,
@@ -385,8 +391,11 @@ pub fn proven_repository_hidden_document(
     let temporary = private_temporary::inside_private_temporary_directory(canonical, home_dir);
     location_allowed(canonical, home_dir, cwd, temporary, true, false)
         && (hidden_listing::repository_hidden_source_document(canonical, home_dir, cwd)
+            || project_skill_document(canonical, home_dir, cwd)
             || hidden_listing::repository_hidden_marker_file(canonical, home_dir, cwd)
-            || git_ref_document(canonical, home_dir, cwd))
+            || git_ref_document(canonical, home_dir, cwd)
+            || git_config_document(canonical, cwd)
+            || worktree_gitfile(canonical))
 }
 
 pub(super) fn resolved_path_allowed_for_operation(
@@ -422,6 +431,7 @@ fn path_allowed_for_operation(
         read_only,
         true,
         request_profile,
+        true,
     )
         // A directory named for a login feature inside a repository is code,
         // not a credential store; every other screen still runs on the path.
@@ -435,6 +445,7 @@ fn path_allowed_for_operation(
                 read_only,
                 false,
                 request_profile,
+                true,
             ))
 }
 
@@ -447,6 +458,7 @@ fn path_gate(
     read_only: bool,
     credential_names: bool,
     request_profile: bool,
+    saved_output: bool,
 ) -> bool {
     // Reading a scratch file in the private temporary directory is routine.
     let temporary = verified_temporary
@@ -483,7 +495,9 @@ fn path_gate(
                 || virtualenv_activation_script(canonical)
                 || hidden_listing::repository_hidden_source_document(canonical, home_dir, cwd)
                 || hidden_listing::repository_hidden_marker_file(canonical, home_dir, cwd)
-                || super::cursor_session_outputs::own_output(canonical, home_dir)))
+                || (saved_output
+                    && (super::cursor_session_outputs::own_output(canonical, home_dir)
+                        || super::claude_session_outputs::own_output(canonical, home_dir)))))
         || (read_only && execution_output_log(canonical, home_dir)))
     {
         return false;
@@ -519,8 +533,22 @@ fn resolved_read_target_allowed_profile(
     cwd: Option<&str>,
     request_profile: bool,
 ) -> bool {
-    path_allowed_for_operation(canonical, home_dir, cwd, false, true, request_profile)
-        || (!guard_secure_fs::contains_symlink_component(candidate)
+    let linked = guard_secure_fs::contains_symlink_component(candidate);
+    // A link to a saved log is not that log. The same canonical file is still
+    // allowed when another rule admits it without the saved-output exception.
+    (path_allowed_for_operation(canonical, home_dir, cwd, false, true, request_profile)
+        && (!linked
+            || path_gate(
+                canonical,
+                home_dir,
+                cwd,
+                false,
+                true,
+                true,
+                request_profile,
+                false,
+            )))
+        || (!linked
             && resolved_location_allowed(canonical, home_dir, cwd, false)
             && resolved_home_hidden_content_read(canonical, home_dir))
 }
@@ -709,6 +737,9 @@ mod package_source;
 #[path = "read_output_tests.rs"]
 mod execution_output_tests;
 
+#[cfg(test)]
+#[path = "hidden_listing_published_tests.rs"]
+mod hidden_listing_published_tests;
 #[cfg(test)]
 #[path = "hidden_listing_tests.rs"]
 mod hidden_listing_tests;

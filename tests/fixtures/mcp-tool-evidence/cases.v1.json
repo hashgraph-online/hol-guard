@@ -4122,6 +4122,19 @@
     "summary_code": null
    },
    "name": "browser_nav_env_file",
+   "native_expected": {
+    "risk_categories": [
+     "secret_access",
+     "browser_navigation",
+     "browser_special_address"
+    ],
+    "signals": [
+     "call arguments mention sensitive local files or secrets",
+     "browser navigation to current page",
+     "current page is a file on this computer, a page held in the address, a browser settings page, or an address that hid direction controls or sign-in details"
+    ],
+    "summary": "Call arguments mention sensitive local files or secrets, and it also browser navigation to current page, and it also current page is a file on this computer, a page held in the address, a browser settings page, or an address that hid direction controls or sign-in details."
+   },
    "source": {
     "arguments": {
      "type": "url",

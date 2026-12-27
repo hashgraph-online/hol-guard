@@ -119,6 +119,28 @@ fn an_inline_shell_runs_the_script_it_holds() {
 }
 
 #[test]
+fn a_python_heredoc_runs_as_the_inline_program_it_holds() {
+    let body = "import json\nprint(json.dumps({'a': \"b\"}))";
+    let command = format!("python3 - <<'PY'\n{body}\nPY");
+    let (carried, program) = heredoc_program(&command).unwrap();
+    assert!(carried.settings.is_empty());
+    let argv = words(&["python3", "-c", body]);
+    assert_eq!(carried.behind, argv);
+    assert_eq!(program, (argv, None, Kind::Eval));
+    let (carried, program) = heredoc_program("TZ=UTC python3 - <<'PY'\nprint(1)\nPY").unwrap();
+    assert_eq!(carried.behind, words(&["python3", "-c", "print(1)"]));
+    assert_eq!(program.2, Kind::Eval);
+    // Commands after the delimiter, or a chained heredoc, are not one run.
+    for command in [
+        "python3 - <<'PY'\nprint(1)\nPY\nrm -rf x",
+        "cd src && python3 - <<'PY'\nprint(1)\nPY",
+        "python3 tool.py <<'PY'\nx\nPY",
+    ] {
+        assert_eq!(heredoc_program(command), None, "{command}");
+    }
+}
+
+#[test]
 fn a_plain_data_setting_is_dropped_and_carries_nothing() {
     let (carried, program) = carried_program("REPORT_DIR=/tmp/r npm test").unwrap();
     assert!(carried.settings.is_empty());
@@ -147,4 +169,20 @@ fn a_chain_or_redirection_is_not_one_command() {
     ] {
         assert!(!one_command(command), "{command}");
     }
+}
+
+#[test]
+fn a_system_timeout_budgets_the_program_and_not_the_sandbox_start() {
+    // `timeout 2 python -c ...` timed out before the script ran: the
+    // sandbox's own start counted against the two seconds.
+    assert_eq!(
+        plain_program("timeout 2 python3 -c 'print(1)'").map(|program| program.1),
+        Some(Some(2))
+    );
+    assert_eq!(run_deadline(Some(2)), 2 + START_ALLOWANCE_SECONDS);
+    assert_eq!(run_deadline(Some(0)), START_ALLOWANCE_SECONDS);
+    // No `timeout` keeps Guard's cap, and no request reaches past it.
+    assert_eq!(run_deadline(None), RUN_TIMEOUT_SECONDS);
+    assert_eq!(run_deadline(Some(RUN_TIMEOUT_SECONDS)), RUN_TIMEOUT_SECONDS);
+    assert_eq!(run_deadline(Some(u64::MAX)), RUN_TIMEOUT_SECONDS);
 }

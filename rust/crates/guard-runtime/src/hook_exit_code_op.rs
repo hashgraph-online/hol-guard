@@ -5,8 +5,8 @@
 //! facts that table leaves to its caller. An action outside the lattice is
 //! normalized to the review tier, so a malformed value never reads as allow.
 //! Grok exits 2 on a blocking verdict unless the caller reports that the Guard
-//! home records protection as off (`recording_only`); Python reads that from
-//! the store, which stays its concern. The answer is `{"exit_code": n}`.
+//! home records protection as off (`recording_only`). The dedicated Rust Grok
+//! bridge owns posture resolution for installed hooks. The answer is `{"exit_code": n}`.
 
 use std::io::Read;
 

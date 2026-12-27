@@ -89,7 +89,10 @@ pub(super) fn code(changed: &[Hunk], texts: &[(String, String)]) -> Option<Strin
                 continue;
             };
             let body = body.join("\n");
-            let part = format!("\n{path}:{start}-{end}\n```\n{body}\n```");
+            // Longer than any run of backticks in the code, so the code
+            // cannot close it.
+            let fence = super::super::excerpts::fence_for(&body);
+            let part = format!("\n{path}:{start}-{end}\n{fence}\n{body}\n{fence}");
             if out.len() + part.len() <= MAX_CODE && clean(&body) {
                 out.push_str(&part);
                 shown.push((start, end));

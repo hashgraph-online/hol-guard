@@ -3,31 +3,26 @@
 from __future__ import annotations
 
 import os
-import re
 import subprocess
+import sys
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.runtime import contained_test_hook, contained_worktree_add
+from codex_plugin_scanner.guard.runtime import contained_test_hook, contained_worktree_add, host_steps
 from codex_plugin_scanner.guard.runtime import restricted_workspace as workspace_sink
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
+from tests.restricted_native_clients import chain_reason, stub_receipt_routes
 from tests.test_guard_restricted_workspace import payload, receipt
 
-_RUST = Path(__file__).resolve().parents[1] / "rust/crates/guard-command/src/pretool/contained_worktree_add.rs"
 ADD = "git worktree add --detach ../app-fix HEAD"
 ENTERED = "cd ../app-fix && npm test"
 COMMAND = f"{ADD} && {ENTERED}"
 
 
-def test_the_worktree_reason_matches_rust_exactly() -> None:
-    source = _RUST.read_text(encoding="utf-8")
-    body = source.split("const REASON_TEXT: &str = concat!(", 1)[1].split("\n);", 1)[0]
-    assert "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', body)) == contained_worktree_add.WORKTREE_ADD_REASON
-
-
 def chain_receipt(**changes: object) -> dict[str, object]:
-    return receipt(reason=contained_worktree_add.WORKTREE_ADD_REASON, **changes)
+    return receipt(reason=chain_reason("contained_worktree_add"), **changes)
 
 
 @pytest.fixture
@@ -58,6 +53,9 @@ def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return primary
 
 
+SHELL = ["/bin/bash", "--posix", "-c"] if sys.platform == "linux" else ["/bin/sh", "-c"]
+
+
 def run_chain(
     monkeypatch: pytest.MonkeyPatch,
     workspace: Path,
@@ -68,14 +66,17 @@ def run_chain(
     rest: object = 0,
     entered: str = ENTERED,
     rest_verdict: dict[str, object] | None = None,
+    shell: Callable[[], list[str]] | None = None,
 ) -> tuple[int, list[str], list[dict[str, object]]]:
     """Route the chain through the workspace sink; return its exit, authorizations and rest calls."""
+    stub_receipt_routes(monkeypatch)
     asked: list[str] = []
     rested: list[dict[str, object]] = []
     # Rust reads the checkout out of the chain; the sink only takes it from there.
     native = {"add": ADD, "entered": entered, "checkout": str(workspace.parent / "app-fix")}
     answer = {"worktree_add": native} if split is None else split
     monkeypatch.setattr(contained_worktree_add, "native_contained_wrapper_plan", lambda command, **kwargs: answer)
+    monkeypatch.setattr(contained_worktree_add, "sandbox_shell", shell or (lambda: list(SHELL)))
 
     def authorize(request: dict[str, object]) -> dict[str, object]:
         command = request["tool_input"]["command"]  # type: ignore[index]
@@ -187,6 +188,26 @@ def test_a_rest_that_is_refused_says_the_worktree_exists(monkeypatch: pytest.Mon
     assert ENTERED in str(caught.value)
 
 
+def test_after_creation_a_lost_host_answer_reports_only_the_remaining_command(
+    monkeypatch: pytest.MonkeyPatch, repository: Path
+) -> None:
+    checkout = repository.parent / "app-fix"
+    original = contained_worktree_add.workspace_evidence
+
+    def evidence(role: str, response: object, *, first: Mapping[str, object] | None = None) -> str:
+        if role == "host" and checkout.is_dir():
+            raise RestrictedPytestError("contained_run_authorization_failed", "No answer.", exit_code=126)
+        return original(role, response, first=first)
+
+    monkeypatch.setattr(contained_worktree_add, "workspace_evidence", evidence)
+    with pytest.raises(RestrictedPytestError, match="worktree was created") as caught:
+        run_chain(monkeypatch, repository)
+    assert checkout.is_dir()
+    assert caught.value.exit_code == 126
+    assert ENTERED in str(caught.value)
+    assert ADD not in str(caught.value)
+
+
 def test_the_checkout_comes_from_the_native_answer(monkeypatch: pytest.MonkeyPatch, repository: Path) -> None:
     """The sink keeps the directory Rust named out of the add, wherever it sits."""
     elsewhere = repository.parent.parent / "elsewhere"
@@ -217,3 +238,63 @@ def test_host_steps_skip_the_new_checkout_on_path_and_find_git_from_the_checkout
     exit_code, _, rested = run_chain(monkeypatch, repository, entered=f"cd ../app-fix && {check}", rest_verdict=allowed)
     assert exit_code == 0
     assert rested == []
+
+
+def test_the_shell_of_a_host_step_is_the_sandboxs_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+
+    def native(operation: str, fields: dict[str, object], expected: object) -> object:
+        asked.append(operation)
+        return ["/usr/bin/bash", "--posix", "-c"]
+
+    monkeypatch.setattr(contained_worktree_add, "restricted_native", native)
+    monkeypatch.setattr(contained_worktree_add.sys, "platform", "darwin")
+    assert contained_worktree_add.sandbox_shell() == ["/bin/sh", "-c"]
+    assert asked == []
+    monkeypatch.setattr(contained_worktree_add.sys, "platform", "linux")
+    assert contained_worktree_add.sandbox_shell() == ["/usr/bin/bash", "--posix", "-c"]
+    assert asked == ["workspace_shell"]
+
+
+def test_without_a_trusted_shell_the_add_does_not_run(monkeypatch: pytest.MonkeyPatch, repository: Path) -> None:
+    def missing() -> list[str]:
+        raise RestrictedPytestError("pytest_restricted_sandbox_unavailable", "No trusted shell is available.")
+
+    ran: list[object] = []
+    monkeypatch.setattr(contained_worktree_add, "run_on_host", lambda *args, **kwargs: ran.append(args) or 0)
+    with pytest.raises(RestrictedPytestError):
+        run_chain(monkeypatch, repository, shell=missing)
+    assert ran == []
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_a_host_step_on_linux_takes_no_exported_function(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str
+) -> None:
+    started: list[dict[str, str]] = []
+
+    class Done:
+        pid = 0
+
+        def __init__(self, argv: list[str], **kwargs: object) -> None:
+            started.append(kwargs["env"])  # type: ignore[arg-type]
+
+        def wait(self, timeout: int) -> int:
+            return 0
+
+    exported = {"BASH_FUNC_git%%": "() { :; }", "SHELLOPTS": "xtrace", "BASHOPTS": "extglob"}
+    for name, value in exported.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(host_steps.subprocess, "Popen", Done)
+    monkeypatch.setattr(host_steps.sys, "platform", platform)
+    host_steps.run_on_host(
+        "git status",
+        shell=SHELL,
+        cwd=tmp_path,
+        workspace=tmp_path,
+        timeout_seconds=5,
+        merge_stderr=False,
+        label="The step",
+    )
+    kept = {} if platform == "linux" else exported
+    assert {name: value for name, value in started[0].items() if name in exported} == kept

@@ -29,15 +29,17 @@ use rules::{
 };
 
 use crate::codex_hook_file_identity_op::{identity_answer, FileFacts, IdentityAsk};
+use crate::codex_hook_observation_identity::{observation_paths_match, receipt_reuses_bridge};
 use crate::cursor_hook_command::Syntax;
 use crate::guard_config_update_value::py_eq;
 
 /// `MANAGED_CODEX_HOOK_EVENTS`, in its order.
-const MANAGED_EVENTS: [&str; 4] = [
+const MANAGED_EVENTS: [&str; 5] = [
     "PreToolUse",
     "PermissionRequest",
     "UserPromptSubmit",
     "PostToolUse",
+    "SessionStart",
 ];
 
 /// Each packaged-file role with the last identity the manifest gave it.
@@ -47,7 +49,7 @@ type RoleIdentities = Vec<(String, Map<String, Value>)>;
 pub(crate) fn evaluate_request(request: &CodexHookManifestVerifyRequestV1) -> Value {
     let mut verifier = Verifier {
         request,
-        matches: [false; 4],
+        matches: [false; 5],
     };
     let outcome = match (&request.failure, &request.manifest, &request.expected) {
         (Some(failure), _, _) => Err(Failure {
@@ -68,7 +70,7 @@ struct Verifier<'a> {
     request: &'a CodexHookManifestVerifyRequestV1,
     /// Which managed events hold their authenticated group, as far as the
     /// walk got; a failure reports the partial answer.
-    matches: [bool; 4],
+    matches: [bool; 5],
 }
 
 impl Verifier<'_> {
@@ -335,15 +337,45 @@ impl Verifier<'_> {
                 None => by_role.push((role.to_owned(), identity.clone())),
             }
         }
-        for (_, identity) in &by_role {
-            self.regular_identity(&Value::Object(identity.clone()))?;
+        let identity_of = |name| {
+            by_role
+                .iter()
+                .find(|(role, _)| role == name)
+                .map(|(_, id)| id)
+        };
+        let bridge = identity_of("bridge");
+        for (role, identity) in &by_role {
+            if role != "native_receipt"
+                || !bridge.is_some_and(|bridge| receipt_reuses_bridge(identity, bridge))
+            {
+                self.regular_identity(&Value::Object(identity.clone()))?;
+            }
         }
-        let same_roles = by_role.len() == expected.packaged_paths.len()
-            && by_role.iter().all(|(role, identity)| {
-                expected.packaged_paths.get(role).map(String::as_str)
-                    == field(identity, "path").as_str()
-            });
-        if !same_roles {
+        let mut matched = 0;
+        let known_roles = by_role.iter().all(|(role, identity)| {
+            let Some(path) = field(identity, "path").as_str() else {
+                return false;
+            };
+            match expected.packaged_paths.get(role) {
+                Some(expected_path) if expected_path == path || role == "native_receipt" => {
+                    matched += 1;
+                    true
+                }
+                None if role == "hook_probe" => true,
+                _ => false,
+            }
+        });
+        let observation_path = |role| field(identity_of(role)?, "path").as_str().map(Path::new);
+        let receipt = observation_path("native_receipt");
+        let probe = observation_path("hook_probe");
+        let paths = &expected.packaged_paths;
+        let observation_matches = match (paths.get("bridge"), paths.get("runtime_trust")) {
+            (Some(bridge), Some(runtime)) => {
+                observation_paths_match(Path::new(bridge), Path::new(runtime), receipt, probe)
+            }
+            _ => receipt.is_none() && probe.is_none(),
+        };
+        if !known_roles || matched != paths.len() || !observation_matches {
             return Err(fail(
                 "codex_hook_manifest_packaged_files_stale",
                 "The Codex hook packaged-file paths changed; run repair to authenticate the new installation.",

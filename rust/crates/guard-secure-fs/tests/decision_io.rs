@@ -69,6 +69,10 @@ fn agent_plan_documents_are_scannable_and_keep_path_floors() {
         ".codex/plans/rollout-todo.md",
         ".codex/plans/evidence/review-run/README.md",
         ".claude/plans/quiet-plan.md",
+        ".codex/plans/state.json",
+        ".codex/plans/evidence/review-run/cohort.sql",
+        ".codex/memories/rollout.txt",
+        ".grok/memory-v2/reach.mjs",
     ] {
         let path = home.join(relative);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -92,7 +96,10 @@ fn agent_plan_documents_are_scannable_and_keep_path_floors() {
         ".codex/plans/auth.md",
         ".codex/plans/token-rotation.md",
         ".codex/plans/.hidden/plan.md",
-        ".codex/plans/state.json",
+        ".codex/plans/state.jsonl",
+        ".codex/plans/run.log",
+        ".codex/plans/secrets/collect.py",
+        ".agent/artifacts/state.json",
         ".claude/plans/../settings.md",
     ] {
         let path = home.join(relative);

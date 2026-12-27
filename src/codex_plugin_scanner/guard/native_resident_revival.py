@@ -7,8 +7,9 @@ process only to be refused again, and a single hook makes many such calls. This
 module lets the Python pool remember the refusal for a moment and answer the
 same bounded failure frame immediately, and it gives ``hol-guard repair`` a way
 to lift the pacing and bring the resident back before it checks the approval
-gate. Nothing here can approve anything: a refused respawn still means the
-caller fails closed.
+gate. Hook adapters use the managed client to wait for the circuit when that
+client supports it. The local hold remains for older clients and other callers.
+A refused respawn means the caller fails closed.
 """
 
 from __future__ import annotations

@@ -36,6 +36,9 @@ const CONNECTABLE_HARNESS_ALIASES = new Set([
   "devin-cli",
   "cognition-devin",
   "muse",
+  "qoder",
+  "qoder-cli",
+  "qodercli",
 ]);
 
 // These names mirror the package-shim managers in guard/shims.py. They have a

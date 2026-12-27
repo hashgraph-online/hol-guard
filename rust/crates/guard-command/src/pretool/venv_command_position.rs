@@ -46,6 +46,8 @@ pub(crate) fn hides_a_command_position(word: &str) -> bool {
                 | "exec"
                 | "eval"
                 | "env"
+                | "caffeinate"
+                | "gtimeout"
                 | "nohup"
                 | "setsid"
                 | "stdbuf"

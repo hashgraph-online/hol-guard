@@ -14,11 +14,14 @@ def is_valid_direct_result(decoded: Mapping[str, object]) -> bool:
         return False
     if set(decoded) == {"schema", "outcome", "edge"}:
         return decoded.get("outcome") == "answer" and isinstance(decoded.get("edge"), dict)
-    return (
-        set(decoded) == {"schema", "outcome", "reason"}
-        and decoded.get("outcome") == "defer"
-        and isinstance(decoded.get("reason"), str)
-    )
+    defer_keys = {"schema", "outcome", "reason"}
+    if "worker_route" in decoded:
+        from .native_hook_availability import worker_delivery
+
+        if worker_delivery(decoded["worker_route"]) is None:
+            return False
+        defer_keys.add("worker_route")
+    return set(decoded) == defer_keys and decoded.get("outcome") == "defer" and isinstance(decoded.get("reason"), str)
 
 
 __all__ = ["DIRECT_RESULT_SCHEMA", "is_valid_direct_result"]

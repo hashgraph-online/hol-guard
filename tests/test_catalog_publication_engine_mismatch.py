@@ -24,7 +24,7 @@ from codex_plugin_scanner.guard.catalog_delivery import (
     installed_bundle,
     transport,
 )
-from codex_plugin_scanner.guard.catalog_delivery.authority import VerifiedDistribution
+from codex_plugin_scanner.guard.catalog_delivery.authority import ExpiredDistributionError, VerifiedDistribution
 from codex_plugin_scanner.guard.catalog_delivery.lifecycle import NativePackLifecycleUnavailableError
 from codex_plugin_scanner.guard.runtime_health import background_diagnostics
 from codex_plugin_scanner.guard.runtime_health.diagnostics import DaemonDiagnostics
@@ -192,6 +192,32 @@ def test_an_engine_mismatch_with_a_broken_cache_is_still_a_failure(prepared, obs
             "error=PublicationEngineMismatchError detail=discovery_current_engine_incompatible",
         ),
         ("catalog_publication_restore_failed", "error=ValueError detail=discovery_current_cache_invalid"),
+    ]
+
+
+def test_an_engine_mismatch_with_an_expired_cache_is_noted_once(prepared, observed, monkeypatch) -> None:
+    """A host whose last accepted publication has expired keeps nothing it can serve.
+
+    The refresh meets a publication for another engine and the restore answers
+    that the cached root expired. That is the same skew as an empty cache, so it
+    is noted once per publication rather than logged as a failure pair.
+    """
+
+    def refresh(_store):
+        raise current_refresh.PublicationEngineMismatchError(publication("40151296356.1"))
+
+    def restore(_store):
+        raise ExpiredDistributionError("release root is expired; refresh before new activation")
+
+    monkeypatch.setattr(current_refresh, "refresh", refresh)
+    monkeypatch.setattr(current_refresh, "restore", restore)
+
+    discovery._refresh(prepared, SimpleNamespace())
+    discovery._refresh(prepared, SimpleNamespace())
+
+    assert observed.errors == []
+    assert observed.notices == [
+        ("catalog_publication_engine_pending", "publication=40151296356.1 source=5bd027561100 engine=136157264585")
     ]
 
 

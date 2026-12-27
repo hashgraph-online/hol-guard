@@ -66,10 +66,10 @@ def test_installed_cursor_denial_requires_exit_two(status: int) -> None:
     completed = subprocess.CompletedProcess([], status, "{}", "")
     lab.subprocess = SimpleNamespace(run=lambda *_args, **_kwargs: completed)
     if status == 2:
-        lab._run_installed_hook("cursor", {"hook_event_name": "PreToolUse"}, expect_denial=True)
+        lab._run_installed_hook("cursor", {"hook_event_name": "PreToolUse"}, expected_status=2, expect_denial=True)
     else:
         with pytest.raises(RuntimeError, match=f"returned {status}, expected 2"):
-            lab._run_installed_hook("cursor", {"hook_event_name": "PreToolUse"}, expect_denial=True)
+            lab._run_installed_hook("cursor", {"hook_event_name": "PreToolUse"}, expected_status=2, expect_denial=True)
 
 
 @pytest.mark.parametrize(

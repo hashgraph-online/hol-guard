@@ -12,28 +12,15 @@ from __future__ import annotations
 
 import base64
 import os
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from .codex_hook_file_integrity import CodexHookIntegrityError, check_hook_validation_deadline
-from .local_authority_integrity import LOCAL_AUTHORITY_INTEGRITY_MAC_ALGORITHM
 
 HOOK_MANIFEST_SCHEMA_VERSION = 2
-HOOK_MANIFEST_MAC_ALGORITHM = LOCAL_AUTHORITY_INTEGRITY_MAC_ALGORITHM
-_PRIVATE_FILE_MODE = 0o600
-
-
-@dataclass(frozen=True, slots=True)
-class HookSecretMaterial:
-    """The Codex hook key's public identity; the native runtime alone holds the key."""
-
-    installation_id: str
-    key_id: str
-    fingerprint: str
-    guard_home: Path = field(compare=False)
+HOOK_MANIFEST_MAC_ALGORITHM = "hmac-sha256"
 
 
 _KEY_MISSING_MESSAGE = (
@@ -103,37 +90,6 @@ def hook_secret_file(guard_home: Path) -> Path:
     return _named(_paths_answer(guard_home, None), "key_path")
 
 
-@contextmanager
-def _ordinary_hook_writer(guard_home: Path, target: Path, *, actor: str) -> Iterator[None]:
-    from .native_owned import codex_install_transaction
-    from .runtime_transition import assert_transition_mutation_allowed
-
-    assert_transition_mutation_allowed(guard_home)
-    with codex_install_transaction(guard_home, target, actor=actor):
-        assert_transition_mutation_allowed(guard_home)
-        yield
-
-
-def load_hook_secret(guard_home: Path) -> HookSecretMaterial:
-    return _hook_key("key_identity", guard_home)
-
-
-def _home_text(guard_home: Path) -> str:
-    return os.path.abspath(guard_home)
-
-
-_KeyOp = Literal["key_identity", "key_ensure", "key_remove_if_unused"]
-
-
-def _hook_key_answer(op: _KeyOp, guard_home: Path) -> dict[str, object]:
-    from .codex_hook_authority_record import AuthorityRecordRefusedError, hook_key_answer
-
-    try:
-        return hook_key_answer(op, _home_text(guard_home))
-    except AuthorityRecordRefusedError as exc:
-        raise hook_key_refusal(exc.reason) from exc
-
-
 def hook_key_refusal(reason: str) -> CodexHookIntegrityError:
     """The error a refused hook key operation raises."""
     if reason in _KEY_UNAVAILABLE_REASONS:
@@ -147,40 +103,6 @@ def hook_key_refusal(reason: str) -> CodexHookIntegrityError:
         else "The private Codex hook authentication key is not usable; repair the Codex installation."
     )
     return CodexHookIntegrityError(reason, message)
-
-
-def _hook_key(op: _KeyOp, guard_home: Path) -> HookSecretMaterial:
-    answer = _hook_key_answer(op, guard_home)
-    fields = (answer.get("installation_id"), answer.get("key_id"), answer.get("fingerprint"))
-    if not all(isinstance(value, str) and value for value in fields):
-        raise CodexHookIntegrityError(
-            "codex_hook_manifest_verification_unavailable",
-            "Guard's native runtime did not answer for the Codex hook key; run `hol-guard repair`.",
-        )
-    installation_id, key_id, fingerprint = (str(value) for value in fields)
-    return HookSecretMaterial(installation_id, key_id, fingerprint, guard_home)
-
-
-def load_authenticated_hook_manifest_path(
-    guard_home: Path,
-    path: Path,
-) -> dict[str, object]:
-    """Authenticate an explicit private manifest path without creating state."""
-
-    return _authenticated(guard_home, path=os.path.abspath(path))
-
-
-def authenticate_hook_manifest_text(
-    guard_home: Path,
-    raw: str,
-    *,
-    _secret: HookSecretMaterial | None = None,
-) -> dict[str, object]:
-    """Authenticate captured text; the runtime refuses more than 1 MiB. This does not validate its file or package."""
-
-    if _secret is None:
-        return _authenticated(guard_home, text=raw)
-    return _authenticated(_secret.guard_home, text=raw, key_id=_secret.key_id, installation_id=_secret.installation_id)
 
 
 _REPAIR = "run `hol-guard install codex` to repair it."
@@ -205,19 +127,6 @@ _MANIFEST_MESSAGES = {
 }
 
 
-def _authenticated(guard_home: Path, **request: str | None) -> dict[str, object]:
-    from .codex_hook_authority_record import AuthorityRecordRefusedError, authenticated_manifest
-
-    check_hook_validation_deadline()
-    try:
-        manifest = authenticated_manifest(_home_text(guard_home), **request)
-    except AuthorityRecordRefusedError as exc:
-        check_hook_validation_deadline()
-        raise manifest_refusal(exc.reason) from exc
-    check_hook_validation_deadline()
-    return manifest
-
-
 def manifest_refusal(reason: str) -> CodexHookIntegrityError:
     """The status-safe refusal for a native manifest-authentication reason."""
 
@@ -230,16 +139,6 @@ def manifest_refusal(reason: str) -> CodexHookIntegrityError:
         reason, "The private Codex hook authentication key is not usable; repair the Codex installation."
     )
     return CodexHookIntegrityError(reason, message)
-
-
-def atomic_write_text(
-    path: Path,
-    text: str,
-    *,
-    mode: int = _PRIVATE_FILE_MODE,
-    on_publish: Callable[[tuple[int, int, int, int, int]], None] | None = None,
-) -> None:
-    atomic_write_bytes(path, text.encode("utf-8"), mode=mode, private=False, on_publish=on_publish)
 
 
 def atomic_write_bytes(
@@ -284,9 +183,6 @@ __all__ = [
     "HOOK_MANIFEST_MAC_ALGORITHM",
     "HOOK_MANIFEST_SCHEMA_VERSION",
     "CodexHookIntegrityError",
-    "HookSecretMaterial",
-    "atomic_write_text",
     "hook_manifest_file",
     "hook_secret_file",
-    "load_authenticated_hook_manifest_path",
 ]

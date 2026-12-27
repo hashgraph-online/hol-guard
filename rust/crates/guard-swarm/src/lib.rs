@@ -15,7 +15,7 @@ mod worker;
 
 pub use discovery::{discover, installed_adapters};
 pub use model::*;
-pub use service::Service;
+pub use service::{LaunchKey, RunLimits, Service};
 
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now()

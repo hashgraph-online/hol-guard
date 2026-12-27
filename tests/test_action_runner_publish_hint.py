@@ -6,10 +6,10 @@ import json
 from types import SimpleNamespace
 
 import pytest
-
-import codex_plugin_scanner.action_runner as action_runner
 from codex_plugin_scanner.github_reporting import GitHubPrCommentResult, build_verify_pr_comment_body
 from codex_plugin_scanner.models import ScanResult, build_severity_counts
+
+import codex_plugin_scanner.action_runner as action_runner
 
 CONNECT_LINK = "https://hol.org/plugins/connect?repo=acme%2Ftool&utm_source=hol-scanner-action&utm_medium=job-summary"
 PREFLIGHT_LINK = (
@@ -223,14 +223,14 @@ def test_verify_pr_comment_carries_listing_link_only_when_given() -> None:
     assert "hol.org/plugins" not in without_link
 
 
-def _capture_ci_report(monkeypatch) -> list[str]:
-    sent: list[str] = []
+def _capture_ci_report(monkeypatch) -> list[dict[str, object]]:
+    sent: list[dict[str, object]] = []
 
-    def _fake_send(body: str, **_kwargs: object) -> str:
-        sent.append(body)
+    def _fake_send(*, request_url: str, request_token: str, **summary: object) -> str:
+        sent.append(summary)
         return "sent"
 
-    monkeypatch.setattr(action_runner, "send_ci_report", _fake_send)
+    monkeypatch.setattr(action_runner, "publish_ci_report", _fake_send)
     return sent
 
 
@@ -245,7 +245,7 @@ def test_report_to_hol_sends_the_summary_for_public_repositories(monkeypatch, tm
         GITHUB_RUN_ID="42",
     )
     assert len(sent) == 1
-    payload = json.loads(sent[0])
+    payload = sent[0]
     assert payload["repository"] == "acme/tool"
     assert payload["workflow_run_id"] == "42"
     assert payload["score"] == 97

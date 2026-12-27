@@ -23,6 +23,31 @@ from codex_plugin_scanner.guard.store import GuardStore
 class TestRedactText:
     """Core redaction patterns that must fire before logging or syncing."""
 
+    def test_network_credentials_are_redacted_even_without_labels(self) -> None:
+        for credential in (
+            "hol_agt_" + "A" * 42 + "-",
+            "hol_pair_" + "B" * 31 + "_",
+            "rbk_" + "1a" * 32,
+            "eyJheader.payload." + "s" * 86,
+        ):
+            line = f"received {credential}; keep this"
+            expected = "received [redacted]; keep this"
+            assert redact_text(line).text == expected
+            assert redact_sensitive_text(line) == expected
+            assert redact_sensitive_text(expected) == expected
+            adjacent = f"received {credential}eyJheader.payload." + "s" * 86 + "; keep this"
+            assert redact_text(adjacent).text == expected
+            assert redact_sensitive_text(adjacent) == expected
+            labeled = f"received {credential}.status=denied; keep this"
+            assert redact_text(labeled).text == "received [redacted].status=denied; keep this"
+            assert redact_sensitive_text(labeled) == redact_text(labeled).text
+            assert redact_sensitive_text(f"received access_token={credential}.private-suffix; keep this") == expected
+            masked = redact_text(f"received access_token=prefix{credential}.private-suffix; keep this")
+            assert redact_sensitive_text(masked.text) == expected
+        assert redact_text("eyJ" * 16_000).count == 0
+        assert redact_text("prefixeyJheader.payload." + "s" * 86).text == "[redacted]"
+        assert redact_text("hol_pair_status").count == 0
+
     def test_bearer_token_is_redacted(self) -> None:
         result = redact_text("Authorization: Bearer eyJhbGciOiJSUzI1NiJ9.payload.sig")
         assert "eyJhbGciOiJSUzI1NiJ9" not in result.text

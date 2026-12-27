@@ -65,8 +65,9 @@ def _classification(result: Mapping[str, object]) -> Mapping[str, object]:
         ("git merge-base --is-ancestor $commit HEAD && cat .env", "review", "review"),
         # A substitution in argument position runs a program the text names,
         # so it reaches the unmodeled review floor instead of an evaluation
-        # failure. It still cannot pass silently.
-        ("git merge-base --is-ancestor $(payload) HEAD", "no_match", "review"),
+        # failure. The sensitive parser matches it too, so inspection reports
+        # the review rather than no_match beside a review floor.
+        ("git merge-base --is-ancestor $(payload) HEAD", "review", "review"),
     ),
 )
 def test_widened_ancestry_loop_remains_sensitive(

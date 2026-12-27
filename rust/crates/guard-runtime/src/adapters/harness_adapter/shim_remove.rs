@@ -12,15 +12,6 @@ use super::{path_text, Ctx, Failure, Step};
 use crate::pyjson::PyVal;
 use crate::transition_files::remove_no_follow;
 
-/// The older launcher names an adapter still removes on uninstall.
-fn legacy_launcher_names(harness: &str) -> &'static [&'static str] {
-    match harness {
-        "cursor" => &["cursor"],
-        "claude-code" => &["claude-code"],
-        _ => &[],
-    }
-}
-
 /// `path.parent.resolve(strict=False) / path.name`.
 fn removal_target(ctx: &Ctx, path: &Path) -> Step<PathBuf> {
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
@@ -86,7 +77,7 @@ pub(super) fn remove(spec: &Spec, ctx: &Ctx) -> Step<(Vec<(String, PyVal)>, Path
         spec.launcher_name
     };
     let label = spec.display_name.unwrap_or(spec.harness);
-    remove_named(ctx, shim_name, label, legacy_launcher_names(spec.harness))
+    remove_named(ctx, shim_name, label, spec.legacy_launchers())
 }
 
 /// Removes the `shim_name` launcher and each `legacy` one under `label`.

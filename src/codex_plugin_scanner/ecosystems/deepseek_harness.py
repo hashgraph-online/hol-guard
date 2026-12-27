@@ -9,6 +9,17 @@ from .base import iter_safe_recursive_files
 from .types import Ecosystem, NormalizedPackage, PackageCandidate
 
 
+def bundle_patches(value: object) -> tuple[str, ...]:
+    """Keep patch order and reject the entire declaration if any entry is malformed."""
+    entries = value if isinstance(value, list) else [value]
+    paths: list[str] = []
+    for item in entries:
+        if not isinstance(item, str) or not item.strip() or "\x00" in item:
+            return ()
+        paths.append(item)
+    return tuple(paths)
+
+
 def _load_json(path: Path) -> tuple[dict[str, object], str | None]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -50,8 +61,8 @@ class DeepSeekHarnessAdapter:
         bundle = dsh.get("bundle") if isinstance(dsh, dict) and isinstance(dsh.get("bundle"), dict) else {}
         components: dict[str, tuple[str, ...]] = {}
         patch = bundle.get("patch") if isinstance(bundle, dict) else None
-        if isinstance(patch, str) and patch.strip():
-            components["bundle_patches"] = (patch,)
+        if patches := bundle_patches(patch):
+            components["bundle_patches"] = patches
         client = dsh.get("client") if isinstance(dsh, dict) else None
         if isinstance(client, str) and client.strip():
             components["clients"] = (client,)

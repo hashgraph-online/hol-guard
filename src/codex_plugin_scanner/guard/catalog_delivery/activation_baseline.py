@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sqlite3
+
+from ..native_policy_snapshot_constants import NativePolicySnapshotError
 from . import lifecycle
 from .pack_store import decode
 
@@ -29,7 +32,7 @@ def verify(row, key):
     )["value"]
 
 
-def baseline_request(connection, metadata, *, recorded_at):
+def baseline_request(store, metadata, *, recorded_at):
     """The legacy baseline the resident retains with a first activation.
 
     A store whose schema already activated packs keeps the baseline or
@@ -39,11 +42,18 @@ def baseline_request(connection, metadata, *, recorded_at):
     draft. A slot still empty after an upgraded schema means an earlier
     first activation was refused, so the baseline is sent again.
     """
-    marker = connection.execute("select version from extension_control_schema_migration where singleton=1").fetchone()
-    if marker is not None and marker["version"] in {5, 6}:
-        slot = connection.execute("select 1 from extension_command_pack_activation where singleton=1").fetchone()
-        if slot is not None:
-            return None
+    method = "command_pack_baseline_retained"
+    answer = store._native_store_call(method, {})
+    if not isinstance(answer, dict):
+        raise NativePolicySnapshotError(f"native {method} returned no answer")
+    if set(answer) == {"state", "table"} and answer["state"] == "schema_missing":
+        table = answer["table"]
+        if table in ("extension_control_schema_migration", "extension_command_pack_activation"):
+            raise sqlite3.OperationalError(f"no such table: {table}")
+    if set(answer) != {"present"} or type(answer["present"]) is not bool:
+        raise NativePolicySnapshotError(f"native {method} returned no answer")
+    if answer["present"]:
+        return None
     return {
         **{name: getattr(metadata, name) for name in ("program_digest", "catalog_digest", "trust_digest")},
         "recorded_at": recorded_at,

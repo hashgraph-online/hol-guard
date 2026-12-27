@@ -38,6 +38,9 @@ pub(super) const SAVED_REMOTE: &str = "mcp_relay_saved_remote_policy";
 /// with, or the store holds another state. The call is refused; the session
 /// stays native and the next call reads what the daemon republishes.
 const SAVED_UNVERIFIABLE: &str = "mcp_relay_saved_policy_unverifiable";
+/// The store was re-signed at a later generation than the daemon has
+/// published so far: a write the daemon republishes within about a second.
+pub(crate) const SAVED_REPUBLISHING: &str = "mcp_relay_saved_policy_republishing";
 /// The audit events a lookup raised could not be written. The proxy's lookup
 /// fails the same way when its own audit write does.
 pub(super) const AUDIT_UNWRITTEN: &str = "mcp_relay_saved_audit_unwritten";
@@ -97,6 +100,34 @@ impl Saved<'_> {
     /// past it is kept: a later write re-signed the rows again.
     pub(super) fn read_after_own_write(&mut self, generation: u64) {
         after_own_write(&mut self.integrity_state, generation);
+    }
+    /// Defer while a policy write's rows are signed past the generation read
+    /// with: read now, each would be a rollback and the approval re-asked.
+    pub(super) fn require_settled_rows(&self) -> Result<(), &'static str> {
+        let Some(generation) = self
+            .integrity_state
+            .get("generation")
+            .and_then(Value::as_u64)
+        else {
+            return Ok(());
+        };
+        let ahead = format!(
+            "select 1 from policy_decisions where source not in {REMOTE_SOURCES_SQL} \
+             and integrity_generation > {generation}"
+        );
+        let shape = Shape {
+            connection: self.connection,
+        };
+        // A store whose rows carry no generation has none signed ahead.
+        let signed = "select 1 from pragma_table_info('policy_decisions') \
+                      where name = 'integrity_generation'";
+        if !shape.any("policy_decisions", signed)? {
+            return Ok(());
+        }
+        if shape.any("policy_decisions", &ahead)? {
+            return Err(SAVED_REPUBLISHING);
+        }
+        Ok(())
     }
 }
 
@@ -175,8 +206,13 @@ pub(crate) fn saved_at<'c>(
         return Ok(None);
     }
     let (integrity_state, key) = lookup_integrity(binding)?;
-    if shape.stored_integrity_state()?.as_ref() != Some(&integrity_state) {
-        return Err(SAVED_UNVERIFIABLE);
+    match shape.stored_integrity_state()? {
+        Some(stored) if stored == integrity_state => {}
+        // The rows are read only against the published state; a store signed
+        // ahead of it waits for the daemon's republish rather than being
+        // read at a generation the daemon has not vouched for.
+        Some(stored) if signed_ahead(&integrity_state, &stored) => return Err(SAVED_REPUBLISHING),
+        _ => return Err(SAVED_UNVERIFIABLE),
     }
     // The lookup reads the bundle's decision identities only to keep or drop a
     // policy-bundle row, and it reaches a row bound to this harness or to every
@@ -442,4 +478,22 @@ pub(crate) struct Probe<'a> {
     pub(crate) exact_match_context: Option<&'a str>,
     /// The checkout a portable probe stands for, which Cloud exceptions name.
     pub(crate) exception_workspace: Option<&'a str>,
+}
+
+/// `stored` names a later generation of the same integrity state as
+/// `published`: every other field equal, and its generation higher.
+fn signed_ahead(published: &Value, stored: &Value) -> bool {
+    let (Some(published), Some(stored)) = (published.as_object(), stored.as_object()) else {
+        return false;
+    };
+    let generation =
+        |state: &serde_json::Map<String, Value>| state.get("generation").and_then(Value::as_u64);
+    let (Some(old), Some(new)) = (generation(published), generation(stored)) else {
+        return false;
+    };
+    new > old
+        && published.len() == stored.len()
+        && published
+            .iter()
+            .all(|(field, value)| field == "generation" || stored.get(field) == Some(value))
 }

@@ -245,6 +245,42 @@ def test_only_prework_tmpfs_creation_failure_can_fallback(monkeypatch, publicati
     assert calls == [placement.SHM, disk]
 
 
+def test_build_scratch_redirects_only_temporary_files_and_cleans_up(monkeypatch, tmp_path):
+    fake_tmpfs, disk = tmp_path / "fake-tmpfs", tmp_path / "disk"
+    fake_tmpfs.mkdir()
+    disk.mkdir()
+    monkeypatch.setattr(placement, "SHM", fake_tmpfs)
+    before = placement.tempfile.gettempdir()
+    for admitted, parent in ((True, fake_tmpfs), (False, disk)):
+        monkeypatch.setattr(placement, "_admit_scratch", lambda environment, admitted=admitted: admitted)
+        with pytest.raises(RuntimeError, match="build failure"), placement.build_scratch(disk) as directory:
+            assert directory.parent == parent
+            with placement.tempfile.TemporaryDirectory() as nested:
+                assert Path(nested).parent == directory
+            raise RuntimeError("build failure")
+        assert not directory.exists() and placement.tempfile.gettempdir() == before
+
+
+@pytest.mark.parametrize(
+    ("free", "inodes", "available", "admitted"),
+    [(2, 1, 4, True), (1, 1, 4, False), (2, 0, 4, False), (2, 1, 3, False)],
+)
+def test_build_scratch_needs_twice_its_allowance(monkeypatch, free, inodes, available, admitted):
+    monkeypatch.setattr(placement, "_host", lambda environment: True)
+    capacity = (free * placement.GIB, inodes * 2 * placement.SCRATCH_INODES, available * placement.GIB)
+    monkeypatch.setattr(placement, "_capacity", lambda *args: capacity)
+    assert placement._admit_scratch({}) is admitted
+
+
+def test_build_scratch_uses_disk_when_capacity_is_unknown(monkeypatch, tmp_path):
+    def unknown(environment):
+        raise ValueError("unknown available memory")
+
+    monkeypatch.setattr(placement, "_admit_scratch", unknown)
+    with placement.build_scratch(tmp_path) as directory:
+        assert directory.parent == tmp_path
+
+
 def test_function_case_cleanup_bounds_retained_trees_even_on_exception(tmp_path):
     for _ in range(4):
         generator = placement.offline_data_path.__wrapped__(tmp_path)

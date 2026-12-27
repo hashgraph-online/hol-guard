@@ -146,28 +146,51 @@ fn layout(drop: &[&str], foreign: Option<&str>) -> Vec<(&'static str, Object)> {
 }
 
 #[test]
-fn observation_roles_come_all_together_or_not_at_all() {
+fn observation_roles_support_a_receipt_with_or_without_the_legacy_probe() {
     let trust = Path::new("/opt/guard/codex_hook_runtime_trust.py");
-    let check = |drop: &[&str], foreign: Option<&str>| {
-        let owned = layout(drop, foreign);
+    let check = |drop: &[&str], foreign: Option<&str>, native: bool| {
+        let mut owned = layout(drop, foreign);
+        if native {
+            let executable = owned[0].1["path"].clone();
+            owned
+                .iter_mut()
+                .find(|(role, _)| *role == "native_receipt")
+                .unwrap()
+                .1
+                .insert("path".into(), executable);
+        }
         let packaged: Packaged<'_> = owned.iter().map(|(role, id)| (*role, id)).collect();
         complete(&packaged)
             .and_then(|()| verify_observation_paths(&packaged, trust))
             .map_err(|refusal| refusal.1)
     };
-    assert!(check(&[], None).is_ok(), "current layout");
     assert!(
-        check(&["hook_probe", "native_receipt"], None).is_ok(),
-        "legacy layout"
+        check(&["hook_probe"], None, true).is_ok(),
+        "native receipt layout"
+    );
+    assert!(
+        check(&["hook_probe"], None, false).is_ok(),
+        "legacy receipt layout"
+    );
+    assert!(check(&[], None, false).is_ok(), "legacy observation layout");
+    assert!(
+        check(&["hook_probe", "native_receipt"], None, false).is_ok(),
+        "legacy launch-only layout"
     );
     assert_eq!(
-        check(&["native_receipt"], None).unwrap_err(),
+        check(&["native_receipt"], None, false).unwrap_err(),
         "managed Codex hook package identity is incomplete"
     );
-    assert_eq!(
-        check(&[], Some("hook_probe")).unwrap_err(),
-        "managed Codex observation package path is invalid"
-    );
+    for (foreign, native) in [
+        (Some("hook_probe"), false),
+        (Some("native_receipt"), false),
+        (None, true),
+    ] {
+        assert_eq!(
+            check(&[], foreign, native).unwrap_err(),
+            "managed Codex observation package path is invalid"
+        );
+    }
 }
 
 #[test]
@@ -188,4 +211,19 @@ fn an_install_that_still_records_the_retired_bridge_runtime_role_is_refused() {
         refusal.1,
         "managed Codex hook package identity is incomplete"
     );
+}
+
+#[test]
+fn an_older_launch_follows_the_shared_update_list() {
+    crate::codex_hook_bridge::trust::update_vectors::each_case(|case, package| {
+        let older = object(package.older.clone());
+        let current = object(package.current.clone());
+        let answer = generation_files(&current, &older, std::slice::from_ref(&package.root));
+        assert_eq!(answer.is_ok(), case.accepted, "{}", case.name);
+        // The older commands are judged by the older record, not the newer one.
+        if let Ok(packaged) = answer {
+            let bridge = packaged_role(&packaged, "bridge").unwrap();
+            assert_eq!(Some(bridge), older["packaged_files"][0].as_object());
+        }
+    });
 }

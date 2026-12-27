@@ -3,7 +3,11 @@
 Every target here feeds attacker-controlled bytes to a parser Guard runs on an
 untrusted boundary: the resident's request frame, a command model request, a
 shell command, scanned text, a harness's Python-flavoured JSON, prompt text,
-and the containment path screen. The entry points live in
+the containment path screen, a package registry's response, and the
+egress broker's parsers for what a box sends it: request heads, the Git
+transport, the database protocol and container engine requests. The broker
+targets call into `guard-egress-broker`'s own `fuzz_entry` module, which owns
+those parsers. The entry points live in
 `../crates/guard-runtime/src/fuzz_entry.rs` behind that crate's `fuzzing`
 feature, so a target is three lines and the thing under test stays in the
 crate it belongs to.
@@ -28,6 +32,13 @@ uploads that directory. Commit the input to `corpus/<target>/` with a name that
 says what it is. The seed-replay test in `fuzz_entry_tests.rs` then runs it on
 the stable toolchain on every pull request, so the bug cannot come back
 unnoticed, and the fix lands with it.
+
+A crash is also a boundary hole until it is triaged. The workflow drafts the
+open entry for it with `python -m ci.gauntlet.fuzz_ledger_stub` and uploads it
+beside the input as `hole-ledger-<target>.json`; it names the target and a
+digest of the input, never the input. Add it to `ci/gauntlet/hole_ledger.json`
+(`--append` does that from a checkout), set its invariant, and close it in the
+change that fixes the crash, with the scripted case that holds the boundary.
 
 ## Adding a target
 

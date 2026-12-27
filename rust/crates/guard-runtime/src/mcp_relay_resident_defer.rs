@@ -12,6 +12,8 @@ use serde_json::Value;
 
 /// The relay could not build session facts for its launch.
 pub(super) const FACTS_UNAVAILABLE: &str = "mcp_relay_facts_unavailable";
+/// The resident did not confirm that it read what the browser answered before.
+pub(super) const ANSWER_UNRECORDED: &str = "mcp_relay_answer_unrecorded";
 /// The call cannot be sent as the proxy would see it.
 pub(super) const REQUEST_UNSENDABLE: &str = "mcp_relay_request_unsendable";
 /// No live resident answered within the decision deadline.
@@ -25,6 +27,16 @@ pub(super) const PACKAGE_UNEVALUATED: &str = "mcp_relay_package_unevaluated";
 /// The decide carrying the evaluation asked for one again, which is no
 /// decision: the evaluation is performed once per call.
 pub(super) const PACKAGE_UNDECIDED: &str = "mcp_relay_package_undecided";
+/// The relay asked for a second prompt for one call, which decides nothing.
+pub(crate) const SECOND_PROMPT: &str = "mcp_relay_second_prompt";
+/// The relay asked for a second page probe for one call, which decides nothing.
+pub(crate) const SECOND_PROBE: &str = "mcp_relay_second_probe";
+/// The catalog or the page moved between the decision and its claim.
+pub(crate) const CLAIM_MOVED: &str = "mcp_relay_claim_moved";
+/// A claim could not be sent, or was answered with something a claim cannot take.
+pub(crate) const CLAIM_UNSETTLED: &str = "mcp_relay_claim_unsettled";
+/// The server's catalog changed while a forwarded call was being written.
+pub(crate) const BOUNDARY_CHANGED: &str = "mcp_relay_boundary_changed";
 /// The stderr prefix a deferral line starts with.
 pub(super) const DEFER_LINE_PREFIX: &str = "hol-guard mcp-relay: no native decision: ";
 const MAX_CODE_BYTES: usize = 64;
@@ -65,7 +77,7 @@ pub(super) fn defer_line(cause: &str) -> String {
 }
 
 /// Name the cause on stderr; a closed stderr never affects the answer.
-pub(super) fn note(cause: &str) {
+pub(crate) fn note(cause: &str) {
     let _ = std::io::stderr().write_all(defer_line(cause).as_bytes());
 }
 
@@ -114,5 +126,6 @@ mod tests {
             format!("{DEFER_LINE_PREFIX}{REPLY_INVALID}\n")
         );
         assert!(is_code(FACTS_UNAVAILABLE));
+        assert!(is_code(ANSWER_UNRECORDED));
     }
 }

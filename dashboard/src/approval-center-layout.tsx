@@ -4,9 +4,11 @@ import type { ReactNode } from "react";
 import type { AppView } from "./approval-center-primitives";
 import { ShellFooter } from "./shell-footer";
 import { ShellNavigation } from "./shell-navigation";
+import { navigateFromAnchor, shellHref } from "./shell-navigation-link";
 import { ReceiptsWorkspace } from "./receipts-workspace";
 import { ReviewWorkspace } from "./review-workspace";
 import { QueueConnectionError } from "./queue-connection-error";
+import { GuardAwayNotice, inboxShowsRecoveryCard } from "./guard-away-notice";
 import { ErrorBoundary } from "./error-boundary";
 import { lazyWorkspace } from "./lazy-workspace";
 import type { BulkGateCredentials } from "./approval-gate-utils";
@@ -78,8 +80,11 @@ type LayoutProps = {
   approvalGate?: GuardApprovalGatePublicConfig | null;
   homeContent: ReactNode;
   swarmContent?: ReactNode;
+  networkContent?: ReactNode;
+  networkAvailable?: boolean;
   fleetContent: ReactNode;
   settingsContent: ReactNode;
+  vaultContent?: ReactNode;
   extensionsContent: ReactNode;
   appDetailContent: ReactNode;
   supplyChainHubContent?: ReactNode;
@@ -90,7 +95,7 @@ type LayoutProps = {
   onGoHome: () => void;
   onNavigate: (pathname: string) => void;
   onOpenRequest: (requestId: string) => void;
-  onRetry?: () => void;
+  onRetry?: () => void | Promise<void>;
   onResolve: (payload: {
     requestId: string;
     action: "allow" | "block";
@@ -109,6 +114,10 @@ type LayoutProps = {
   onClearEvidence?: () => void;
   onRetryResume?: () => void;
   onGuardReconnected?: () => void;
+  /** Changes each time Guard comes back after an outage. */
+  guardReturns?: number;
+  onReconnectSession?: () => Promise<void> | void;
+  onRefreshRuntime?: () => Promise<void> | void;
 };
 
 function InboxWatchBanner(props: {
@@ -139,16 +148,17 @@ function renderInboxContent(props: LayoutProps): ReactNode {
       </div>
     );
   }
-  if (props.requests.kind === "error") {
-    return (
-      <QueueConnectionError
-        message={props.requests.message}
-        approvalUrl={props.runtime.kind === "ready" ? props.runtime.snapshot.approval_center_url : null}
-        requestId={props.activeRequestId}
-        onRetry={props.onRetry}
-        onRepair={props.onRepair}
-      />
-    );
+  const connectionError = (message: string) => (
+    <QueueConnectionError
+      message={message}
+      requestId={props.activeRequestId}
+      onRetry={props.onRetry}
+      onRepair={props.onRepair}
+    />
+  );
+  if (props.requests.kind === "error") return connectionError(props.requests.message);
+  if (props.runtime.kind === "error" && inboxShowsRecoveryCard(props)) {
+    return connectionError(props.runtime.message);
   }
   if (props.detail.kind === "mcp-policy") {
     return (
@@ -200,6 +210,24 @@ function renderInboxContent(props: LayoutProps): ReactNode {
   );
 }
 
+function NetworkScope(props: Pick<LayoutProps, "view" | "onNavigate">) {
+  return (
+    <nav aria-label="Swarm scope" className="mb-5 flex gap-4 border-b border-slate-200">
+      {([["swarm", "This device"], ["clusters", "Browse Clusters"]] as const).map(([view, label]) => (
+        <a
+          key={view}
+          href={shellHref("/" + view)}
+          aria-current={view === props.view ? "location" : undefined}
+          className={`inline-flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-brand-blue ${
+            view === props.view ? "border-brand-blue text-brand-blue" : "border-transparent text-slate-600 hover:text-brand-dark"
+          }`}
+          onClick={event => navigateFromAnchor(event, "/" + view, props)}
+        >{label}</a>
+      ))}
+    </nav>
+  );
+}
+
 function renderViewContent(props: LayoutProps): ReactNode {
   if (props.view === "swarm") return props.swarmContent ?? null;
   if (props.view === "home") {
@@ -229,6 +257,10 @@ function renderViewContent(props: LayoutProps): ReactNode {
   }
   if (props.view === "settings" || props.view === "cigar") {
     return props.settingsContent;
+  }
+  if (props.view === "clusters") return props.networkContent ?? null;
+  if (props.view === "vault") {
+    return props.vaultContent ?? null;
   }
   if (props.view === "about") {
     return props.aboutContent ?? null;
@@ -309,7 +341,7 @@ export function ApprovalCenterLayout(props: LayoutProps) {
   );
 
   return (
-    <div className="min-h-screen bg-white text-brand-dark">
+    <div className="min-h-dvh bg-white text-brand-dark">
       <ShellNavigation
         queuedCount={queuedCount}
         view={props.view}
@@ -335,11 +367,17 @@ export function ApprovalCenterLayout(props: LayoutProps) {
             ? props.runtime.snapshot.cloud_pairing_state.workspace_id ?? null
             : null
         }
-        planId={
+        planName={
           props.runtime.kind === "ready"
-            ? props.runtime.snapshot.cloud_pairing_state.plan_id ?? null
+            ? props.runtime.snapshot.cloud_pairing_state.plan_name ?? null
             : null
         }
+        planCredits={
+          props.runtime.kind === "ready"
+            ? props.runtime.snapshot.cloud_pairing_state.plan_credits ?? null
+            : null
+        }
+        networkAvailable={props.networkAvailable}
       />
       <div
         className="guard-shell-content flex flex-col"
@@ -366,8 +404,20 @@ export function ApprovalCenterLayout(props: LayoutProps) {
                 />
               </div>
             ) : null}
+            {props.networkAvailable && (props.view === "swarm" || props.view === "clusters") && (
+              <NetworkScope view={props.view} onNavigate={props.onNavigate} />
+            )}
             <ErrorBoundary key={props.view} onReset={props.onGoHome}>
-              {renderViewContent(props)}
+              <GuardAwayNotice
+                view={props.view}
+                runtime={props.runtime}
+                inbox={props}
+                guardReturns={props.guardReturns}
+                onReconnectSession={props.onReconnectSession}
+                onRefreshRuntime={props.onRefreshRuntime}
+              >
+                {renderViewContent(props)}
+              </GuardAwayNotice>
             </ErrorBoundary>
           </div>
         </main>

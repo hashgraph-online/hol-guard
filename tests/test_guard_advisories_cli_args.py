@@ -73,8 +73,19 @@ class TestAdvisoriesSubcommandArgParsing:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """advisories explain must call list_cached_advisories with limit=None."""
+        from types import SimpleNamespace
+
         import codex_plugin_scanner.guard.store as store_mod
+        from codex_plugin_scanner.guard.cli import advisory_cache_read
         from codex_plugin_scanner.guard.cli.commands import add_guard_root_parser, run_guard_command
+
+        monkeypatch.setattr(
+            advisory_cache_read,
+            "native_runtime_status",
+            lambda: SimpleNamespace(
+                available=True, compatible=True, capabilities=SimpleNamespace(features=("guard-store-v1",))
+            ),
+        )
 
         limit_captured: list[int | None] = []
 

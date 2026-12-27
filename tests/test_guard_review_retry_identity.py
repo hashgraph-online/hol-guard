@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.models import GuardApprovalRequest
-from codex_plugin_scanner.guard.review_correlation import cloud_review_correlation_id
 from codex_plugin_scanner.guard.runtime.cloud_review_retry_recovery import prepare_retry_identity_replay
 from codex_plugin_scanner.guard.runtime.review_event_delivery import decode_stored_review_event
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.guard_exact_cloud_review_support import add_review_request, connected_exact_review_store, review_request
+from tests.support.native_review_correlation_reference import cloud_review_correlation_id
 
 _NOW = "2026-08-24T12:00:00+00:00"
 _LATER = "2026-08-24T12:01:00+00:00"

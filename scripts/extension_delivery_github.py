@@ -8,7 +8,9 @@ import subprocess
 import tempfile
 import threading
 import time
+from http.client import IncompleteRead
 from pathlib import Path
+from urllib.error import URLError
 
 from publish_extension_snapshot import REPOSITORY, github, github_id, upload_asset
 
@@ -125,15 +127,58 @@ def download_asset(asset, destination, maximum):
             process.stdout.close()
 
 
-def verify_tag(tag, source, *, missing=False):
-    try:
-        commit = json.loads(github("api", f"repos/{REPOSITORY}/commits/{tag}"))
-    except RuntimeError as error:
-        if missing and ("HTTP 404" in str(error) or "HTTP 422" in str(error)):
-            return
-        raise
-    if commit.get("sha") != source:
+def verify_tag(tag, source, *, missing=False, published_now=False):
+    endpoint = f"repos/{REPOSITORY}/git/ref/tags/{tag}"
+    delays = iter((1, 2, 4, 8, 16) if published_now else ())
+    while True:
+        try:
+            ref = json.loads(github("api", endpoint))
+            break
+        except RuntimeError as error:
+            if "HTTP 404" not in str(error):
+                raise
+            if missing:
+                return
+            delay = next(delays, None)
+            if delay is None:
+                raise
+            # Publishing a draft can return before its Git tag is visible.
+            time.sleep(delay)
+    if ref.get("ref") != f"refs/tags/{tag}":
+        raise ValueError("delivery release tag identity differs")
+    target = ref.get("object", {})
+    if target.get("type") == "commit":
+        resolved_sha = target.get("sha")
+    elif target.get("type") == "tag":
+        # Resolve existing annotated tags to their underlying commit.
+        resolved_sha = json.loads(github("api", f"repos/{REPOSITORY}/commits/refs/tags/{tag}")).get("sha")
+    else:
+        raise ValueError("delivery release tag points to an unexpected object")
+    if resolved_sha != source:
         raise ValueError("delivery release tag differs from reviewed source")
+
+
+def upload_or_reconcile(identity, path, name, spec):
+    expected = {key: spec[key] for key in ("sha256", "length")}
+    for attempt in range(3):
+        pace_write()
+        try:
+            return upload_asset(identity, path, expected=expected)
+        except (ConnectionResetError, TimeoutError, IncompleteRead, URLError) as error:
+            # urllib wraps failures while writing the request but not while
+            # reading the reply. HTTP errors and other URL failures stay fatal.
+            if isinstance(error, URLError) and not isinstance(error.reason, (ConnectionResetError, TimeoutError)):
+                raise
+            # A lost response can mean the server already committed the bytes.
+            # Never overwrite an existing asset. The caller verifies its digest.
+            time.sleep(2**attempt)
+            existing = asset_inventory(identity).get(name)
+            if existing is not None:
+                if existing.get("state") != "uploaded":
+                    raise
+                return existing
+            if attempt == 2:
+                raise
 
 
 def publish_assets(tag, source, paths, expected, *, verify_existing_provenance=None):
@@ -200,8 +245,7 @@ def publish_assets(tag, source, paths, expected, *, verify_existing_provenance=N
                 continue
             verify_asset(asset, spec)
             continue
-        pace_write()
-        asset = upload_asset(identity, paths[name], expected={key: spec[key] for key in ("sha256", "length")})
+        asset = upload_or_reconcile(identity, paths[name], name, spec)
         if asset.get("name") != name:
             raise ValueError("uploaded delivery asset identity differs")
         verify_asset(asset, spec)
@@ -221,4 +265,4 @@ def publish_assets(tag, source, paths, expected, *, verify_existing_provenance=N
         )
         if result.get("draft") is not False or result.get("tag_name") != tag:
             raise ValueError("delivery release publication was not confirmed")
-    verify_tag(tag, source)
+    verify_tag(tag, source, published_now=current["draft"])

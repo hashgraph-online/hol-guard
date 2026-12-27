@@ -13,6 +13,9 @@
 //! harness folder takes the `cd` form, which keeps the workspace root.
 
 use super::*;
+#[cfg(test)]
+use crate::contained_run_directory::directory_request;
+use crate::contained_run_directory::{changed_command, requested};
 
 /// Input spellings other hosts use. A call carrying one is not an Oh My Pi
 /// call, so its `cwd` argument is not read.
@@ -28,7 +31,7 @@ pub(super) fn contained(
     signals: &process::Signals,
 ) -> Outcome<i32> {
     if !wrapper::contained_receipt(receipt) {
-        return Err(Failure::unauthorized());
+        return Err(Failure::unauthorized_at("directory_receipt_not_contained"));
     }
     let home = authority.arguments.home.as_path();
     if OTHER_INPUT_KEYS
@@ -64,7 +67,7 @@ pub(super) fn contained(
     changed.insert("tool_input".to_owned(), Value::Object(changed_input));
     let receipt = authority
         .authorize(&changed)
-        .ok_or_else(Failure::unauthorized)?;
+        .ok_or_else(|| Failure::unauthorized_at("directory_authorize"))?;
     wrapper::contained(&changed, workspace, authority, &receipt, signals)
 }
 
@@ -86,49 +89,10 @@ fn split(
     home: &Path,
 ) -> Option<(Option<PathBuf>, Map<String, Value>)> {
     input.get("command")?.as_str()?;
-    let directory = requested(input.get("cwd")?, workspace, home)?;
+    let directory = requested(input.get("cwd")?, workspace, Some(home))?;
     let mut rest = input.clone();
     rest.remove("cwd");
     Some((directory, rest))
-}
-
-/// The canonical directory `value` names: `Some(None)` for the session
-/// directory, `None` for a value the sink refuses.
-///
-/// An empty value or a root of only slashes keeps the session directory, as
-/// on the host. `~` and `~/x` expand to home and any other text is joined to
-/// the session directory. Forms the host rewrites before resolving (`@` and
-/// `:` prefixes, `file:` and other URLs, non-ASCII text, backslashes) are
-/// refused, as native authority sends them to review.
-fn requested(value: &Value, workspace: &Path, home: &Path) -> Option<Option<PathBuf>> {
-    let value = value.as_str()?;
-    if value.chars().all(|character| character == '/') {
-        return Some(None);
-    }
-    if !value.is_ascii()
-        || value
-            .chars()
-            .any(|character| character < ' ' || matches!(character, '\x7f' | '\\'))
-        || value.starts_with(['@', ':'])
-        || value.starts_with("file:")
-        || value.contains("://")
-    {
-        return None;
-    }
-    let path = if let Some(rest) = value.strip_prefix('~') {
-        if !rest.is_empty() && !rest.starts_with('/') {
-            return None;
-        }
-        home.join(rest.trim_start_matches('/'))
-    } else {
-        workspace.join(value)
-    };
-    let directory = std::fs::canonicalize(path).ok()?;
-    let root = std::fs::canonicalize(workspace).ok()?;
-    if !directory.is_dir() {
-        return None;
-    }
-    Some((directory != root).then_some(directory))
 }
 
 /// Whether the sandbox may be rooted at `root`: the workspace itself, or
@@ -164,8 +128,7 @@ fn with_directory(
     mut rest: Map<String, Value>,
 ) -> Option<Map<String, Value>> {
     if let (Some(directory), Some(Value::String(command))) = (directory, rest.get_mut("command")) {
-        let quoted = crate::mcp_proxy_shlex::quote(directory.to_str()?);
-        *command = format!("cd {quoted} && {command}");
+        *command = changed_command(Some(directory), command)?;
     }
     Some(rest)
 }

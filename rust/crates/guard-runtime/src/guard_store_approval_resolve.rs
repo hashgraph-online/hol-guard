@@ -8,7 +8,6 @@
 use rusqlite::Connection;
 use serde_json::Value;
 
-use crate::guard_store_approval_page_reads::ORDER;
 use crate::guard_store_approval_read_scope::project;
 use crate::guard_store_approval_sweep::{
     resolution, resolution_block_reason, resolvable_ids, resolve_ids,
@@ -17,7 +16,18 @@ use crate::guard_store_approval_write::oauth_source;
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, query_all, query_one, text, value_error, Row, StoreResult};
 use crate::guard_store_json::py_strip;
+use crate::provider_integration_allowed::{mark_request_allowed, now_ms};
 use crate::MAX_NATIVE_RESPONSE_BYTES;
+
+/// Match the existing OAuth/group/status index before sorting the matches.
+/// A plain last_seen_at ORDER BY can make SQLite walk the entire pending
+/// queue in index order to find a single group, especially before ANALYZE.
+/// Unary + is SQLite's value-preserving operator; it leaves the sort key
+/// (including NULLs and ties) unchanged but prevents that index-order plan.
+const DUPLICATE_QUERY: &str =
+    "select request_id, policy_action, decision_v2_json, action_envelope_json \
+     from approval_requests where queue_group_id = ? and oauth_source is ? \
+     and request_id != ? and status = 'pending' order by +last_seen_at desc, request_id desc";
 
 /// The reported duplicate ids, leaving room for the response envelope.
 const REPLY_LIMIT_BYTES: usize = MAX_NATIVE_RESPONSE_BYTES - 64 * 1024;
@@ -55,6 +65,7 @@ pub(crate) fn set_resolution(
     } else {
         ""
     };
+    crate::browser_prompt_stats::record_answer(connection, request_id, &resolution[0]);
     let mut params = resolution.to_vec();
     params.push(Value::from(request_id));
     exec(
@@ -79,10 +90,17 @@ pub(crate) fn resolve_approval_request(
 ) -> StoreResult<Value> {
     let request_id = args.str("request_id")?;
     let resolution = resolution(args)?;
-    if let Some((_, Some(reason))) = load(connection, guard_home, request_id)? {
+    let loaded = load(connection, guard_home, request_id)?;
+    if let Some((_, Some(reason))) = loaded {
         return value_error(reason);
     }
+    let allowing = resolution[0].as_str() == Some("allow")
+        && loaded.is_some_and(|(row, _)| text(&row, "status") == "pending");
     let changed = set_resolution(connection, request_id, resolution, pending_only)?;
+    if allowing && changed == 1 {
+        // The noise view counts a provider-caused review the user allowed through (BP-T182).
+        mark_request_allowed(connection, request_id, now_ms());
+    }
     Ok(if pending_only {
         Value::Bool(changed == 1)
     } else {
@@ -127,6 +145,7 @@ pub(crate) fn resolve_harness_native_approval_request(
             Value::from(request_id),
         ],
     )?;
+    mark_request_allowed(connection, request_id, now_ms());
     Ok(Value::Bool(true))
 }
 
@@ -165,11 +184,7 @@ pub(crate) fn resolve_duplicates(
 ) -> StoreResult<Vec<String>> {
     let rows = query_all(
         connection,
-        &format!(
-            "select request_id, policy_action, decision_v2_json, action_envelope_json \
-             from approval_requests where queue_group_id = ? and oauth_source is ? \
-             and request_id != ? and status = 'pending' {ORDER}"
-        ),
+        DUPLICATE_QUERY,
         &[
             Value::from(queue_group_id),
             oauth_source,

@@ -381,7 +381,7 @@ fn growing_selection_matches_exhaustive_rules_beyond_legacy_limits() {
     }
     assert_eq!(
         (MAX_PROGRAM_BYTES, MAX_RULES, MAX_NODES),
-        (6 * 1024 * 1024, 1024, 16384)
+        (7 * 1024 * 1024, 1024, 16384)
     );
     assert_eq!(
         (

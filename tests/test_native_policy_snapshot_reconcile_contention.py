@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import sqlite3
 import threading
 from pathlib import Path
@@ -9,7 +11,10 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
+from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import _now_ms
+from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_windows import _ACK_OWNER_FEATURE
 from codex_plugin_scanner.guard.native_policy_snapshot_reconcile import reconcile_policy_inputs
+from codex_plugin_scanner.guard.native_policy_snapshot_windows_atomic import PRIVATE_STATE_COMPARE_DELETE_FEATURE
 from codex_plugin_scanner.guard.sqlite_connection_cache import close_idle_store_connections
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -33,6 +38,37 @@ def _acked_publisher(tmp_path: Path, clock: _DeterministicClock, mode: str) -> N
     }
     publisher._acked = True
     return publisher
+
+
+def _publish_test_direct_lane_ack(publisher: NativePolicySnapshotPublisher) -> Path:
+    """Give the synthetic ACK a real native-owned direct-lane file and lease."""
+    snapshot = publisher._snapshot
+    assert snapshot is not None and publisher._acked
+    ack = publisher._direct_lane_ack_path()
+    if os.name != "nt":
+        ack.parent.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    publisher._publish_direct_lane_ack(
+        snapshot, runtime_features=(PRIVATE_STATE_COMPARE_DELETE_FEATURE, _ACK_OWNER_FEATURE)
+    )
+    _assert_test_direct_lane_live(publisher, ack)
+    return ack
+
+
+def _assert_test_direct_lane_live(publisher: NativePolicySnapshotPublisher, ack: Path) -> None:
+    snapshot = publisher._snapshot
+    assert snapshot is not None and publisher._acked
+    body = json.loads(ack.read_bytes())
+    target = (snapshot["generation"], snapshot["policy_digest"])
+    assert publisher._direct_lane_ack_target == publisher._direct_lane_written_target == target
+    assert (body["generation"], body["policy_digest"]) == target
+    assert publisher._direct_lane_lease_expires_at_ms == body["lease_expires_at_ms"] > _now_ms()
+
+
+def _assert_test_direct_lane_withdrawn(publisher: NativePolicySnapshotPublisher, ack: Path) -> None:
+    assert publisher._direct_lane_ack_target is None
+    assert publisher._direct_lane_written_target is None
+    assert publisher._direct_lane_lease_expires_at_ms == 0
+    assert not ack.exists()
 
 
 def _locked_store(**_kwargs: object) -> bool:

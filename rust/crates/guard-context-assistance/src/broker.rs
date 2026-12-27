@@ -18,6 +18,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 mod clients;
 #[path = "broker_execution.rs"]
 mod execution;
+#[path = "broker_network_context.rs"]
+#[cfg(feature = "agent_network_context")]
+mod network_context;
+#[cfg(feature = "agent_network_context")]
+pub use network_context::{BrokerNetworkContextDecision, BrokerNetworkContextReview};
 #[path = "broker_note_transfer.rs"]
 mod note_transfer;
 pub use note_transfer::EphemeralReviewedNotes;
@@ -95,6 +100,10 @@ struct Domain {
     storage: Option<BrokerStorage>,
     restored: bool,
     execution_handoff: bool,
+    #[cfg(feature = "agent_network_context")]
+    network_context_quarantine: bool,
+    #[cfg(feature = "agent_network_context")]
+    network_context_source_admission: bool,
     private_execution: bool,
 }
 struct Pending {
@@ -162,11 +171,18 @@ impl Registry {
             .get(&handle.id)
             .filter(|c| c.domain == handle.domain && c.expires > Instant::now())
             .ok_or(RuntimeError::ScopeDenied)?;
-        if let Some(storage) = self
+        let domain = self
             .domains
             .get(&client.domain)
-            .and_then(|d| d.storage.as_ref())
+            .ok_or(RuntimeError::ScopeDenied)?;
+        if client
+            .sources
+            .iter()
+            .any(|source| !domain.sources.contains_key(source))
         {
+            return Err(RuntimeError::ContextStale);
+        }
+        if let Some(storage) = &domain.storage {
             storage.revalidate()?;
         }
         Ok(client)
@@ -208,6 +224,14 @@ fn provenance(
         "origin":origin,"observed_at_ms":now,"valid_until_ms":until,"derived_from":[]}),
     )
 }
+pub fn context_document_text_allowed(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 65536
+        && !text
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+}
+
 pub(crate) fn documents(
     values: Vec<ContextDocument>,
     max_bytes: usize,
@@ -224,13 +248,8 @@ pub(crate) fn documents(
             .ok_or(RuntimeError::ResourceLimit)?;
         if !valid_id(&document.id)
             || document.start_line == 0
-            || document.text.is_empty()
-            || document.text.len() > 65536
+            || !context_document_text_allowed(&document.text)
             || bytes > max_bytes
-            || document
-                .text
-                .chars()
-                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
         {
             return Err(RuntimeError::RequestInvalid);
         }

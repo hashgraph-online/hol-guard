@@ -1,10 +1,10 @@
-//! The resident relay authority's trait answers and the decide wire: how a
-//! `tools/call` becomes a decide request and how the resident's reply is read.
+//! The resident relay authority's trait answers and the decide wire.
+
+use guard_browser_relay::page_gate::{FormBody, PageLoad};
 
 use super::*;
 /// A package evaluation borrows the same lane a decision travels on: the
-/// resident is already discovered, its direct-lane identity already checked,
-/// and an evaluation's rounds are requests like any other.
+/// resident is already discovered and its direct-lane identity checked.
 impl crate::supply_chain_eval_transport::ResidentLane for ResidentRelayAuthority {
     fn exchange_until(&mut self, payload: &[u8], deadline: Instant) -> Option<Vec<u8>> {
         let guard_home = PathBuf::from(&self.facts.as_ref()?.guard_home);
@@ -28,37 +28,62 @@ impl RelayAuthority for ResidentRelayAuthority {
     ) -> ToolCallVerdict {
         let id = message.get("id");
         let no_decision = || ToolCallVerdict::Respond(no_decision_response(id, params));
+        if !self.await_feed() {
+            defer::note(defer::ANSWER_UNRECORDED);
+            return no_decision();
+        }
         let Some(facts) = self.facts.as_ref() else {
             defer::note(defer::FACTS_UNAVAILABLE);
             return no_decision();
         };
         // The answer belongs to this call: the relay raised its prompt with
         // nothing else running, so the next request it sends spends it.
+        let answer = self.inline_answer.take();
+        // A decide carrying an answer never offers the probe: the probe's
+        // offer returns before the answer is read, which would drop it.
+        self.page.aim(params);
+        let may_probe = self.page.may_probe() && answer.is_none();
         let inline = json!({
             "available": self.inline_available,
-            "answer": self.inline_answer.take(),
+            "answer": answer,
         });
-        let Some((message, request, expected)) = prepare(facts, message, order, catalog, &inline)
+        let started = self.page.started_package();
+        let relayed = self.page.relayed();
+        let page = self.page.for_decide();
+        let open_page = page.map(|page| page.url.to_owned());
+        // The site to remember as allowed, when the answer says a site grant
+        // allowed the call: a mock or a saved secret is probed for as well.
+        let confirmed_page = page
+            .filter(|page| page.confirmed)
+            .map(|page| page.url.to_owned());
+        let Some((message, mut request, expected)) =
+            prepare(facts, message, order, catalog, &inline, page, may_probe)
         else {
             defer::note(defer::REQUEST_UNSENDABLE);
             return no_decision();
         };
+        // BPN-T074: sent only when set, so every other request reads as it did before.
+        let open_page = open_page.as_deref();
+        let button = self.first_click.button(params, open_page);
+        crate::browser_fill_relay::note(started, params, open_page, button, &mut request);
+        self.first_click
+            .note(started, params, open_page, &mut request);
+        if relayed
+            && crate::guard_config_load::browser_team_policy(Path::new(&facts.guard_home))
+                .relay_required
+        {
+            request["browser_relayed"] = Value::Bool(true);
+        }
         let Some(payload) = request::decide_payload(&request) else {
             defer::note(defer::REQUEST_UNSENDABLE);
             return no_decision();
         };
         let guard_home = PathBuf::from(&facts.guard_home);
+        // The resident scopes a browser grant by the driver tools the
+        // session's catalog covers, so a report still in flight lands first.
+        self.await_report();
         self.warm_up();
-        let mut output = self.exchange(&guard_home, &payload);
-        // Retries share one budget: each is bounded by it, and none starts
-        // without the time a resident needs to answer.
-        let retry_until = Instant::now() + RETRY_BUDGET;
-        while reply_of(output.as_deref()).is_none()
-            && self.rekick(output.as_deref(), retry_until)
-            && remaining(retry_until) >= MINIMUM_TIMEOUT
-        {
-            output = self.exchange_until(&guard_home, &payload, retry_until);
-        }
+        let mut output = self.decided(&guard_home, &payload);
         // A package call is decided from an evaluation whose archive and
         // registry rounds this relay performs, which the decide round trip
         // cannot hold. The resident asks for it once and the same call is sent
@@ -71,12 +96,23 @@ impl RelayAuthority for ResidentRelayAuthority {
             };
             output = self.exchange(&guard_home, &payload);
         }
+        let mut granted_page = None;
         let verdict = match output.as_deref().and_then(reply) {
-            Some(Reply::Forward { ticket }) => ToolCallVerdict::Forward(ForwardTicket {
-                message,
-                expected,
-                evidence: Some(ticket),
-            }),
+            Some(Reply::Forward {
+                ticket,
+                site_grant,
+                sign_in,
+            }) => {
+                if sign_in {
+                    crate::browser_fill_relay::arm(&message);
+                }
+                granted_page = confirmed_page.filter(|_| site_grant);
+                ToolCallVerdict::Forward(ForwardTicket {
+                    message,
+                    expected,
+                    evidence: Some(ticket),
+                })
+            }
             Some(Reply::Claim { ticket }) => ToolCallVerdict::Claim(ClaimTicket {
                 message,
                 expected,
@@ -84,6 +120,7 @@ impl RelayAuthority for ResidentRelayAuthority {
                 request,
             }),
             Some(Reply::Elicit { params }) => ToolCallVerdict::Elicit(params),
+            Some(Reply::ConfirmPage { params }) => ToolCallVerdict::ConfirmPage(params),
             Some(Reply::Block { message, data }) => ToolCallVerdict::Respond(blocked_response(
                 id,
                 &tool_name(params),
@@ -103,18 +140,27 @@ impl RelayAuthority for ResidentRelayAuthority {
                 ToolCallVerdict::Respond(undecided_response(id, params, &cause))
             }
         };
-        if matches!(verdict, ToolCallVerdict::Respond(_)) {
-            self.flush_direct_evidence(&guard_home);
+        let verdict = self.with_secrets(verdict);
+        match &verdict {
+            ToolCallVerdict::Respond(_) => self.flush_direct_evidence(&guard_home),
+            ToolCallVerdict::Forward(ticket) => {
+                self.forwarding(&ticket.message);
+                match granted_page {
+                    Some(url) => self.page.forwarding_on_confirmed(&url),
+                    None => self.page.forwarding(),
+                }
+            }
+            _ => {}
         }
         verdict
     }
 
     fn claim(&mut self, ticket: ClaimTicket) -> ToolCallVerdict {
-        let no_decision = ToolCallVerdict::Respond(ticket.no_decision());
         let Some(payload) = self.claim_payload(&ticket.claim, None) else {
-            return no_decision;
+            return unsettled(&ticket);
         };
-        let mut answered = self.send_claim(&payload);
+        let answered = self.send_claim(&payload);
+        let mut answered = self.reclaimed(&ticket.request, answered);
         let asked = answered.as_deref().and_then(reply);
         // A package call's claim is spent against an evaluation the authority
         // runs after the claim, whose archive and registry rounds this relay
@@ -123,19 +169,28 @@ impl RelayAuthority for ResidentRelayAuthority {
         // the evaluation. The round that asked spent nothing.
         if let Some(Reply::Evaluate { ticket: Some(held) }) = asked {
             let Some(evaluation) = self.evaluation(&ticket.request, true) else {
-                return no_decision;
+                return unsettled(&ticket);
             };
             let Some(payload) = self.claim_payload(&held, Some(evaluation)) else {
-                return no_decision;
+                return unsettled(&ticket);
             };
             answered = self.send_claim(&payload);
         }
         match answered.as_deref().and_then(reply) {
-            Some(Reply::Forward { ticket: evidence }) => ToolCallVerdict::Forward(ForwardTicket {
-                message: ticket.message,
-                expected: ticket.expected,
-                evidence: Some(evidence),
-            }),
+            Some(Reply::Forward {
+                ticket: evidence, ..
+            }) => {
+                let verdict = self.with_secrets(ToolCallVerdict::Forward(ForwardTicket {
+                    message: ticket.message,
+                    expected: ticket.expected,
+                    evidence: Some(evidence),
+                }));
+                if let ToolCallVerdict::Forward(ticket) = &verdict {
+                    self.forwarding(&ticket.message);
+                    self.page.forwarding();
+                }
+                verdict
+            }
             Some(Reply::Block { message, data }) => {
                 let params = ticket
                     .message
@@ -156,7 +211,8 @@ impl RelayAuthority for ResidentRelayAuthority {
             // for one cannot be taken either.
             Some(Reply::Claim { .. })
             | Some(Reply::Elicit { .. })
-            | Some(Reply::Evaluate { .. }) => no_decision,
+            | Some(Reply::Evaluate { .. })
+            | Some(Reply::ConfirmPage { .. }) => unsettled(&ticket),
             // A refused claim names its cause as a refused decision does, so
             // a version skew asks for a restart or repair the same way.
             None => ToolCallVerdict::Respond(refused_claim(&ticket.message, answered.as_deref())),
@@ -165,6 +221,8 @@ impl RelayAuthority for ResidentRelayAuthority {
 
     fn boundary_changed(&mut self, ticket: ForwardTicket) -> Value {
         // The call was never written, so its evidence is never committed.
+        self.page.uncover(&ticket.message);
+        self.page.not_written();
         let params = ticket
             .message
             .get("params")
@@ -174,9 +232,26 @@ impl RelayAuthority for ResidentRelayAuthority {
         no_decision_response(ticket.message.get("id"), &params)
     }
 
-    fn complete(&mut self, ticket: ForwardTicket, response: Value) -> Value {
+    fn complete(&mut self, ticket: ForwardTicket, mut response: Value) -> Value {
+        crate::browser_fill_relay::clean(self.page.started_package(), &mut response);
         self.commits.due.extend(ticket.evidence);
+        self.page.uncover(&ticket.message);
+        if let Some(waiting) = self.kept_from_the_agent(&response) {
+            self.page.not_written();
+            return waiting;
+        }
+        self.page.answered(&response);
+        self.feed_answer(&ticket.message, &response);
+        self.look_for_the_person(&ticket.message);
         response
+    }
+
+    fn load_leaves(&mut self, url: &str, redirected: bool) -> Option<bool> {
+        self.ask_load(url, redirected, &FormBody::Nothing)
+    }
+
+    fn persons_load_leaves(&mut self, load: &PageLoad) -> Option<bool> {
+        self.ask_load(&load.url, load.redirected, &load.body)
     }
 
     fn settle(&mut self) {
@@ -203,9 +278,26 @@ impl RelayAuthority for ResidentRelayAuthority {
         // `_request_inline_approval` answers an unanswered prompt with a
         // cancel, which falls through to the approval queue.
         self.inline_answer = Some(answer.map_or(InlineReply::Fallthrough, InlineReply::classify));
+        // A turn may have run while the question was open.
+        self.person_had_it();
+    }
+
+    fn page_probed(&mut self, response: Option<&Value>) {
+        self.page.probed(response);
+    }
+
+    fn offer_own_tools(&self, listing: &mut Value) {
+        self.offer_turns(listing);
+    }
+
+    fn answer_itself(&mut self, id: Option<&Value>, params: &Map<String, Value>) -> Option<Value> {
+        self.answer_for_the_person(id, params)
     }
 
     fn catalog_complete(&mut self, tools: &[Value]) {
+        if self.page.started_package().is_some() {
+            crate::browser_driver_page_load::share_listed_tools(tools);
+        }
         self.report_server(tools);
     }
 }
@@ -245,10 +337,44 @@ pub(super) fn prepare(
     order: Option<&[String]>,
     catalog: &RelayCatalog,
     inline: &Value,
+    page: Option<crate::mcp_relay_browser_page::SentPage<'_>>,
+    may_probe: bool,
 ) -> Option<(Value, Value, CatalogSnapshot)> {
     let frame = python_canonical(message).filter(|frame| frame.get("id") == message.get("id"))?;
     let call = frame.get("params")?.as_object()?;
-    let (request, expected) = decide_request(facts, call, order, catalog, inline)?;
+    let (mut request, expected) = decide_request(facts, call, order, catalog, inline)?;
+    // BP-T062: only a known page is sent, so a call decided without one, and
+    // every call of a relay that has seen no page, reads as it did before.
+    // `confirmed`, `left_granted_site` and `reached_mid_task` are sent only when set, so their
+    // absence reads as it did before too.
+    if let Some(sent) = page {
+        let mut page = json!({"url": sent.url});
+        for (flag, set) in [
+            ("confirmed", sent.confirmed),
+            ("left_granted_site", sent.left_granted_site),
+            ("reached_mid_task", sent.reached_mid_task),
+        ] {
+            if set {
+                page[flag] = Value::Bool(true);
+            }
+        }
+        // BP-T086: a confirmed page's script inventory, sent only when there is one.
+        if !sent.script_hashes.is_empty() {
+            page["script_hashes"] = json!(sent.script_hashes);
+        }
+        // PRD B5: the granted site, sent only when a grant covered one.
+        if let Some(granted) = sent.granted_origin {
+            page["granted_origin"] = json!(granted);
+        }
+        request
+            .as_object_mut()?
+            .insert("browser_page".to_owned(), page);
+    } else if may_probe {
+        // BP-T057: no page is known, so the resident may ask for the probe once.
+        request
+            .as_object_mut()?
+            .insert("browser_page_probe".to_owned(), Value::Bool(true));
+    }
     Some((frame, request, expected))
 }
 
@@ -273,6 +399,10 @@ pub(super) fn committed(output: &[u8]) -> Sent {
 pub(super) enum Reply {
     Forward {
         ticket: String,
+        /// A site grant allowed the call on the page Guard confirmed.
+        site_grant: bool,
+        /// The call may only press the sign-in button of the form Guard filled.
+        sign_in: bool,
     },
     Claim {
         ticket: String,
@@ -290,6 +420,11 @@ pub(super) enum Reply {
     /// a claim carries the ticket its rows are held against again.
     Evaluate {
         ticket: Option<String>,
+    },
+    /// Send the driver's page probe with these `tools/call` params, then
+    /// decide this call again with the page it reports.
+    ConfirmPage {
+        params: Value,
     },
 }
 
@@ -322,7 +457,11 @@ pub(super) fn reply(output: &[u8]) -> Option<Reply> {
             .map(str::to_owned)
     };
     match result.get("outcome")?.as_str()? {
-        "forward" => Some(Reply::Forward { ticket: ticket()? }),
+        "forward" => Some(Reply::Forward {
+            ticket: ticket()?,
+            site_grant: result.get("site_grant").and_then(Value::as_bool) == Some(true),
+            sign_in: result.get("browser_sign_in").and_then(Value::as_bool) == Some(true),
+        }),
         "claim" => Some(Reply::Claim { ticket: ticket()? }),
         "evaluate" => Some(Reply::Evaluate { ticket: ticket() }),
         "elicit" => Some(Reply::Elicit {
@@ -331,12 +470,28 @@ pub(super) fn reply(output: &[u8]) -> Option<Reply> {
                 .filter(|params| params.is_object())?
                 .clone(),
         }),
+        "confirm_page" => Some(Reply::ConfirmPage {
+            params: result
+                .get("params")
+                .filter(|params| {
+                    params.get("name").is_some_and(Value::is_string)
+                        && params.get("arguments").is_some_and(Value::is_object)
+                })?
+                .clone(),
+        }),
         "block" => Some(Reply::Block {
             message: result.get("message")?.as_str()?.to_owned(),
             data: result.get("data").filter(|data| data.is_object())?.clone(),
         }),
         _ => None,
     }
+}
+
+/// A claim that settled nothing: its cause is named on stderr, and the call is answered with no
+/// decision.
+fn unsettled(ticket: &ClaimTicket) -> ToolCallVerdict {
+    defer::note(defer::CLAIM_UNSETTLED);
+    ToolCallVerdict::Respond(ticket.no_decision())
 }
 
 #[cfg(test)]

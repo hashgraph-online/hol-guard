@@ -39,15 +39,20 @@ pub enum ProviderCapabilityV1 {
     DownloadReputation,
     #[serde(rename = "browser.site-policy")]
     SitePolicy,
+    /// The checker slot: whether an action fits what the person asked for. It sees action facts
+    /// and the "You asked" line, never page content (`may_receive`).
+    #[serde(rename = "browser.action-check")]
+    ActionCheck,
 }
 
 impl ProviderCapabilityV1 {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::OriginReputation,
         Self::ScriptIntegrity,
         Self::PageDataRisk,
         Self::DownloadReputation,
         Self::SitePolicy,
+        Self::ActionCheck,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -57,6 +62,25 @@ impl ProviderCapabilityV1 {
             Self::PageDataRisk => "browser.page-data-risk",
             Self::DownloadReputation => "browser.download-reputation",
             Self::SitePolicy => "browser.site-policy",
+            Self::ActionCheck => "browser.action-check",
+        }
+    }
+
+    /// Whether a provider may be sent `fact` when it answers this capability. A checker gets no
+    /// fact read from a page or a file, so a page cannot write what it reads. Only a checker gets
+    /// the "You asked" line, so no provider learns what the person asked for while it answers
+    /// about a site.
+    pub const fn may_receive(self, fact: ProviderShareableFactV1) -> bool {
+        use ProviderShareableFactV1 as Fact;
+        match fact {
+            Fact::AskedLine => matches!(self, Self::ActionCheck),
+            Fact::PageScriptHashes | Fact::DownloadSha256 => !matches!(self, Self::ActionCheck),
+            Fact::TargetOrigin
+            | Fact::TargetSiteGroup
+            | Fact::TargetPathPrefix
+            | Fact::ActionVerb
+            | Fact::ActionIntent
+            | Fact::GuardVersion => true,
         }
     }
 }
@@ -80,13 +104,93 @@ pub enum ProviderShareableFactV1 {
     DownloadSha256,
     #[serde(rename = "guard.version")]
     GuardVersion,
+    /// The "You asked" line of the card, as Guard shows it.
+    #[serde(rename = "asked.line")]
+    AskedLine,
 }
 
 impl ProviderShareableFactV1 {
+    pub const ALL: [Self; 9] = [
+        Self::TargetOrigin,
+        Self::TargetSiteGroup,
+        Self::TargetPathPrefix,
+        Self::ActionVerb,
+        Self::ActionIntent,
+        Self::PageScriptHashes,
+        Self::DownloadSha256,
+        Self::GuardVersion,
+        Self::AskedLine,
+    ];
+
     /// Facts that are off until the user turns them on at connect.
     pub const fn opt_in_only(self) -> bool {
-        matches!(self, Self::TargetPathPrefix)
+        matches!(self, Self::TargetPathPrefix | Self::AskedLine)
     }
+}
+
+/// Every field of a serialized `BrowserActionV2`, by JSON pointer, and the fact it may be shared
+/// as. `None` means the field never leaves the device (PRD 6.4): the redacted URL, element names
+/// and digests, typed-input shape, protocol detail, harness and session identifiers, driver
+/// identity and the operation name. A field that is not in this table is a contract change: the
+/// test that enumerates `BrowserActionV2` fails until the field is classified here.
+pub const BROWSER_ACTION_FIELD_SHARING: &[(&str, Option<ProviderShareableFactV1>)] = &[
+    ("/version", None),
+    ("/driver/id", None),
+    ("/driver/kind", None),
+    ("/driver/identity_hash", None),
+    ("/driver/trust_class", None),
+    ("/session/harness", None),
+    ("/session/session_ref_digest", None),
+    ("/session/profile_mode", None),
+    ("/session/place", None),
+    ("/session/read_sites", None),
+    ("/session/act_sites", None),
+    ("/intent", Some(ProviderShareableFactV1::ActionIntent)),
+    ("/operation", None),
+    ("/verb", Some(ProviderShareableFactV1::ActionVerb)),
+    (
+        "/target/origin",
+        Some(ProviderShareableFactV1::TargetOrigin),
+    ),
+    (
+        "/target/site_group",
+        Some(ProviderShareableFactV1::TargetSiteGroup),
+    ),
+    (
+        "/target/path_prefix",
+        Some(ProviderShareableFactV1::TargetPathPrefix),
+    ),
+    ("/target/is_loopback", None),
+    ("/target/is_guard_origin", None),
+    ("/target/url_redacted", None),
+    ("/target/address_class", None),
+    ("/target/address_flags", None),
+    ("/element/role", None),
+    ("/element/name_digest", None),
+    ("/element/name_preview", None),
+    ("/element/is_password", None),
+    ("/element/is_payment", None),
+    ("/element/is_file_input", None),
+    ("/input/kind", None),
+    ("/input/length", None),
+    ("/input/digest", None),
+    ("/input/preview_class", None),
+    ("/sensitive_surface_flags", None),
+    ("/cdp/domain", None),
+    ("/cdp/method", None),
+    ("/cdp/classified", None),
+    ("/volatile_fields_dropped", None),
+    ("/step_kind", None),
+    ("/secret_kind", None),
+];
+
+/// The fact a `BrowserActionV2` field may be shared as, or `None` when it never leaves the device
+/// or is not a known field.
+pub fn browser_action_field_fact(pointer: &str) -> Option<ProviderShareableFactV1> {
+    BROWSER_ACTION_FIELD_SHARING
+        .iter()
+        .find(|(field, _)| *field == pointer)
+        .and_then(|(_, fact)| *fact)
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -97,6 +201,8 @@ pub enum ProviderSubjectKindV1 {
     PathPrefix,
     ScriptSet,
     File,
+    /// One action and the line it is checked against.
+    Action,
 }
 
 /// What a signal is about. Holds a lowercase hex SHA-256 digest so the cache never stores the

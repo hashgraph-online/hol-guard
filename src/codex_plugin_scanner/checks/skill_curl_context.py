@@ -16,6 +16,10 @@ _READ_ONLY_CURL_FLAGS = {
     "--compressed",
     "--no-progress-meter",
 }
+# Only names that identify public content. Any other placeholder could be filled with a secret.
+_PLACEHOLDER_RE = re.compile(
+    r"<(?:owner|org|user|repo|file|filename|path|sha|commit|branch|tag|ref|revision|version|name|id)>", re.I
+)
 
 
 def _parse_fence_boundary(line: str) -> tuple[str, str] | None:
@@ -72,10 +76,89 @@ def read_only_curl_spans(content: str) -> tuple[tuple[int, int], ...]:
         elif line.lstrip().startswith("#"):
             safe = safe and not line.rstrip("\r\n").endswith("\\")
         elif line.strip():
-            safe = safe and is_read_only_curl(line, 0)
+            safe = safe and (is_read_only_curl(line, 0) or _is_header_lookup(line) or _is_github_api_read(line))
             saw_command = True
         offset += len(line)
     return tuple(spans)
+
+
+def _pipeline(line: str) -> list[list[str]] | None:
+    """Split one line at unquoted pipes; any other shell composition is refused.
+
+    An unquoted filename pattern after a pipe is refused too, because the shell
+    could turn it into file names for the next command to read.
+    """
+    command = line.rstrip("\r\n")
+    if len(command) > 16384 or any(char in command for char in "$`\\"):
+        return None
+    if any((ord(char) < 32 and char != "\t") or ord(char) >= 127 for char in command):
+        return None
+    stages = [""]
+    quote = ""
+    for char in command:
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "\"'":
+            quote = char
+        elif char == "|":
+            stages.append("")
+            continue
+        elif char in ";&<>(){}" or (len(stages) > 1 and char in "*?[~"):
+            return None
+        stages[-1] += char
+    try:
+        return [shlex.split(stage) for stage in stages]
+    except ValueError:
+        return None
+
+
+def _is_header_lookup(line: str) -> bool:
+    """Recognize ``curl -I URL | grep PATTERN``, which prints matching response headers.
+
+    A HEAD request carries no response body, so there is nothing to run. Listed
+    placeholders such as ``<owner>`` may stand in for parts of the URL path.
+    """
+    stages = _pipeline(line)
+    if stages is None or not 1 <= len(stages) <= 2 or stages[0][:1] != ["curl"]:
+        return False
+    urls = []
+    heads = False
+    arguments = iter(stages[0][1:])
+    for token in arguments:
+        if token in _READ_ONLY_CURL_FLAGS or re.fullmatch(r"-[fsSLI]+", token):
+            heads = heads or token == "--head" or (not token.startswith("--") and "I" in token)
+        elif token == "--url":
+            urls.append(next(arguments, ""))
+        else:
+            urls.append(token)
+    if not heads or len(urls) != 1 or not _literal_retrieval_url(_fill_path_placeholders(urls[0])):
+        return False
+    if len(stages) == 1:
+        return True
+    name, *options = stages[1] or [""]
+    patterns = [option for option in options if re.fullmatch(r"-[iEFovwn]+", option) is None]
+    return name == "grep" and len(patterns) == 1 and not patterns[0].startswith("-")
+
+
+def _is_github_api_read(line: str) -> bool:
+    """Recognize ``gh api repos/... [--jq FILTER]``, a GET that prints JSON."""
+    stages = _pipeline(line)
+    if stages is None or len(stages) != 1 or stages[0][:2] != ["gh", "api"]:
+        return False
+    path, *options = stages[0][2:] or [""]
+    if re.fullmatch(r"/?repos(?:/[A-Za-z0-9_.-]+)+", _PLACEHOLDER_RE.sub("x", path)) is None:
+        return False
+    # jq can print environment values, so a filter that names them is not a plain read.
+    return not options or (len(options) == 2 and options[0] in {"--jq", "-q"} and "env" not in options[1].lower())
+
+
+def _fill_path_placeholders(url: str) -> str:
+    scheme, separator, rest = url.partition("://")
+    host, slash, path = rest.partition("/")
+    filled = _PLACEHOLDER_RE.sub("x", path)
+    if any(char in filled for char in "|;&<>()"):
+        return ""
+    return f"{scheme}{separator}{host}{slash}{filled}"
 
 
 def is_read_only_curl(content: str, start: int) -> bool:

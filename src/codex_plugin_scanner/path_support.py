@@ -9,6 +9,9 @@ from urllib.parse import urlparse
 
 REMOTE_PREFIXES = ("https://", "git+", "github://")
 DEFAULT_SAFE_READ_LIMIT_BYTES = 1_048_576
+SECURITY_SCAN_EXCLUDED_DIRS = frozenset(
+    {"node_modules", ".git", "dist", ".next", "coverage", ".turbo", "__pycache__", ".venv", "venv"}
+)
 
 # Shared filename allowlist for license checks and safe autofix; no arbitrary suffixes.
 LICENSE_FILENAMES = tuple(
@@ -37,8 +40,24 @@ def read_text_file_within_root(
     max_bytes: int = DEFAULT_SAFE_READ_LIMIT_BYTES,
     encoding: str = "utf-8",
     errors: str = "strict",
+    expected_identity: tuple[int, int] | None = None,
 ) -> str:
     """Read a bounded regular file without following symbolic links."""
+    if expected_identity is None:
+        raw = read_bytes_file_within_root(root, candidate, max_bytes=max_bytes)
+    else:
+        raw = read_bytes_file_within_root(root, candidate, max_bytes=max_bytes, expected_identity=expected_identity)
+    return raw.decode(encoding, errors=errors)
+
+
+def read_bytes_file_within_root(
+    root: Path, candidate: Path, *, max_bytes: int, expected_identity: tuple[int, int] | None = None
+) -> bytes:
+    """Read the checked descriptor once, including binary inputs.
+
+    A caller that has already observed a regular file may bind this read
+    directly to its device/inode identity, rather than a new path observation.
+    """
     resolved_root = root.resolve(strict=True)
     metadata = candidate.lstat()
     if not stat.S_ISREG(metadata.st_mode):
@@ -51,13 +70,16 @@ def read_text_file_within_root(
     if metadata.st_size > max_bytes:
         raise OSError(f"file exceeds {max_bytes} bytes: {candidate}")
 
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     descriptor = os.open(candidate, flags)
     try:
         opened = os.fstat(descriptor)
         if not stat.S_ISREG(opened.st_mode):
             raise OSError(f"not a regular file: {candidate}")
-        if (opened.st_dev, opened.st_ino) != (metadata.st_dev, metadata.st_ino):
+        identity = (opened.st_dev, opened.st_ino)
+        if identity != (metadata.st_dev, metadata.st_ino) or (
+            expected_identity is not None and identity != expected_identity
+        ):
             raise OSError(f"file changed while opening: {candidate}")
         if opened.st_size > max_bytes:
             raise OSError(f"file exceeds {max_bytes} bytes: {candidate}")
@@ -65,7 +87,7 @@ def read_text_file_within_root(
             raw = handle.read(max_bytes + 1)
         if len(raw) > max_bytes:
             raise OSError(f"file exceeds {max_bytes} bytes: {candidate}")
-        return raw.decode(encoding, errors=errors)
+        return raw
     finally:
         os.close(descriptor)
 

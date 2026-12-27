@@ -97,7 +97,7 @@ fn an_alternative_that_could_match_keeps_the_review() {
         "grep -rn -e policy_upsert -e COOKIE_NAME .",
         // Another escape, an empty alternative, or a pattern list Guard
         // cannot read is never a clearance.
-        r#"grep -rn "policy\w" ."#,
+        r#"grep -rn "policy\x5f" ."#,
         r#"grep -rn "policy_upsert\|" ."#,
         "grep -rn -e policy_upsert -e '' .",
         "grep -rn -e policy_upsert -f patterns.txt .",

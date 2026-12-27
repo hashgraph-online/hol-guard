@@ -215,9 +215,21 @@ fn commit(call: &mut Call<'_>) -> Step<Value> {
     commit_record(call, &home, payload)
 }
 
-/// The record half of `_commit_verified_hook_repair_publication`: the caller
-/// checked the live authorization and timing; the sealed proof must match.
+/// Commit and retire a verified repair. Persist the committed phase before
+/// removing the inverse, so an interrupted cleanup cannot undo the repair.
 fn commit_repair(call: &mut Call<'_>) -> Step<Value> {
+    commit_repair_with_cleanup(call, remove_record)
+}
+
+fn commit_repair_with_cleanup(
+    call: &mut Call<'_>,
+    cleanup: impl FnOnce(&Path) -> Step<()>,
+) -> Step<Value> {
+    let retire = match call.args.get("retire_committed") {
+        None => false,
+        Some(Value::Bool(retire)) => *retire,
+        Some(_) => return Err(Fault::Transition("files_invalid")),
+    };
     let home = call.home()?;
     let mut payload = call.load(&home, false)?;
     let observation = field(call.args, "observation").clone();
@@ -228,7 +240,13 @@ fn commit_repair(call: &mut Call<'_>) -> Step<Value> {
         return Err(recovery("repair_native_verification_invalid"));
     }
     payload.insert("native_verification".to_owned(), observation);
-    commit_record(call, &home, payload)
+    commit_record(call, &home, payload)?;
+    if retire {
+        cleanup(&home)?;
+        return Ok(json!({ "retired": true }));
+    }
+    // Older callers retire a successfully committed record separately.
+    Ok(Value::Null)
 }
 
 /// `_commit_record`: the commit is durable before the caller's cleanup
@@ -319,6 +337,9 @@ fn answer(op: &str, call: &mut Call<'_>) -> Step<Value> {
         "publication_inverse_verify" => super::publication_inverse_pinned::verify(call),
         "publication_inverse_pinned" => super::publication_inverse_pinned::pinned(call),
         "publication_inverse_bind" => super::publication_inverse_pinned::bind(call),
+        "publication_inverse_generations" => {
+            super::publication_inverse_publish::generations_op(call)
+        }
         "publication_inverse_record" => super::publication_inverse_publish::record_op(call),
         "publication_inverse_restore" => super::publication_inverse_publish::restore_op(call),
         "publication_request_create" => super::publication_request::create_op(call),
@@ -336,6 +357,7 @@ fn answer(op: &str, call: &mut Call<'_>) -> Step<Value> {
         }
         "publication_inverse_register" => super::publication_inverse_registry::register_op(call),
         "publication_authorize" => super::publication_authorize::plan(call),
+        "publication_repair_authorize" => super::repair_claims::authorize(call),
         "publication_repair_claim" => super::repair_claims::claim(call),
         "publication_repair_claim_check" => super::repair_claims::check(call),
         "publication_repair_publish" => super::repair_claims::publish(call),
@@ -367,3 +389,7 @@ pub(super) fn dispatch(op: &str, args: &Map<String, Value>, budget: &Budget) -> 
         Err(fault) => json!({ "error": fault.to_json(), "events": call.events }),
     })
 }
+
+#[cfg(test)]
+#[path = "tests_publication_commit_repair.rs"]
+mod tests;

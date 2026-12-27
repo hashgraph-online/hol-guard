@@ -11,6 +11,8 @@
 //! Pure: the caller ships the rows it compiled, and the op never opens the
 //! store, the keyring or a policy file.
 
+use std::collections::BTreeSet;
+
 use guard_contracts::{
     canonical_policy_timestamp_nanos, PolicyDocumentDecisionRequestV1,
     PolicyDocumentDecisionResultV1, PolicyDocumentEventV1, PolicyDocumentRowV1,
@@ -70,10 +72,16 @@ pub(crate) fn evaluate(request: &PolicyDocumentDecisionRequestV1) -> Result<Valu
     if request.schema != POLICY_DOCUMENT_DECISION_REQUEST_SCHEMA {
         return Err("native_policy_document_decision_schema_mismatch".to_owned());
     }
-    if request.rows.len() > POLICY_DOCUMENT_DECISION_MAX_ROWS {
+    validate_rows(&request.rows)?;
+    let keys = event_keys(&request.event, &request.now)?;
+    Ok(decide(&request.rows, &keys))
+}
+
+fn validate_rows(rows: &[PolicyDocumentRowV1]) -> Result<(), String> {
+    if rows.len() > POLICY_DOCUMENT_DECISION_MAX_ROWS {
         return Err("native_policy_document_decision_too_large".to_owned());
     }
-    for row in &request.rows {
+    for row in rows {
         if row.rule_id.is_empty() || row.harness.is_empty() {
             return Err("native_policy_document_decision_row_invalid".to_owned());
         }
@@ -86,11 +94,54 @@ pub(crate) fn evaluate(request: &PolicyDocumentDecisionRequestV1) -> Result<Valu
             return Err("native_policy_document_decision_row_action_unknown".to_owned());
         }
     }
-    if request.event.harness.is_empty() {
+    Ok(())
+}
+
+fn event_keys(event: &PolicyDocumentEventV1, now: &str) -> Result<Keys, String> {
+    if event.harness.is_empty() {
         return Err("native_policy_document_decision_event_invalid".to_owned());
     }
-    let keys = lookup_keys(&request.event, &request.now)?;
-    Ok(decide(&request.rows, &keys))
+    lookup_keys(event, now)
+}
+
+pub(crate) struct PreparedPolicyDocument<'a> {
+    rows: &'a [PolicyDocumentRowV1],
+    values: Vec<Value>,
+}
+
+impl<'a> PreparedPolicyDocument<'a> {
+    pub(crate) fn new(rows: &'a [PolicyDocumentRowV1]) -> Result<Self, String> {
+        validate_rows(rows)?;
+        Ok(Self {
+            rows,
+            values: ranking_values(rows),
+        })
+    }
+
+    pub(crate) fn summary(
+        &self,
+        event: &PolicyDocumentEventV1,
+        now: &str,
+    ) -> Result<Value, String> {
+        let keys = event_keys(event, now)?;
+        let states = classify(self.rows, &keys);
+        if exceeds_match_limit(&states) {
+            return Ok(decision_summary(self.rows, None, BTreeSet::new(), true));
+        }
+        let matched = matching_indexes(&states);
+        let winner = pick_winner(&self.values, self.rows, &matched, &keys);
+        let ties = winner.map_or_else(BTreeSet::new, |winner| {
+            let specificity = policy_row_specificity(&self.values[winner], &keys.harness);
+            matched
+                .iter()
+                .filter_map(|&index| {
+                    is_tie(self.rows, &self.values, &keys, index, winner, specificity)
+                        .then_some(self.rows[index].rule_id.as_str())
+                })
+                .collect()
+        });
+        Ok(decision_summary(self.rows, winner, ties, false))
+    }
 }
 
 /// `tool_family_artifact_id` - the family artifact a tool event probes with.
@@ -285,22 +336,74 @@ fn pick_winner(
     winner
 }
 
-fn decide(rows: &[PolicyDocumentRowV1], keys: &Keys) -> Value {
-    let values: Vec<Value> = rows
-        .iter()
+fn ranking_values(rows: &[PolicyDocumentRowV1]) -> Vec<Value> {
+    rows.iter()
         .map(|row| serde_json::to_value(row).unwrap_or(Value::Null))
-        .collect();
-    let states = classify(rows, keys);
-    let matched: Vec<usize> = states
+        .collect()
+}
+
+fn matching_indexes(states: &[(&str, Option<&str>)]) -> Vec<usize> {
+    states
         .iter()
         .enumerate()
         .filter_map(|(index, (state, _))| (*state == "matched").then_some(index))
-        .collect();
+        .collect()
+}
+
+fn exceeds_match_limit(states: &[(&str, Option<&str>)]) -> bool {
+    states
+        .iter()
+        .filter(|(state, _)| *state == "matched" || *state == "not_enforced")
+        .count()
+        > POLICY_DOCUMENT_MATCH_LIMIT
+}
+
+fn is_tie(
+    rows: &[PolicyDocumentRowV1],
+    values: &[Value],
+    keys: &Keys,
+    index: usize,
+    winner: usize,
+    specificity: (u8, u8, u8, u8, u8, u8),
+) -> bool {
+    rows[index].rule_id != rows[winner].rule_id
+        && rows[index].action == rows[winner].action
+        && specificity == policy_row_specificity(&values[index], &keys.harness)
+}
+
+fn decision_summary(
+    rows: &[PolicyDocumentRowV1],
+    winner: Option<usize>,
+    ties: BTreeSet<&str>,
+    exceeded: bool,
+) -> Value {
+    let (effect, rule, ties) = if exceeded {
+        ("block", None, BTreeSet::new())
+    } else {
+        (
+            winner.map_or("default", |index| rows[index].action.as_str()),
+            winner.map(|index| rows[index].rule_id.as_str()),
+            ties,
+        )
+    };
+    json!({
+        "effect": effect,
+        "ruleId": rule,
+        "ambiguous": !ties.is_empty(),
+        "matchLimitExceeded": exceeded,
+        "tiedRuleIds": ties,
+    })
+}
+
+fn decide(rows: &[PolicyDocumentRowV1], keys: &Keys) -> Value {
+    let values = ranking_values(rows);
+    let states = classify(rows, keys);
+    let matched = matching_indexes(&states);
     let winner = pick_winner(&values, rows, &matched, keys);
     let winning_specificity =
         winner.map(|index| policy_row_specificity(&values[index], &keys.harness));
 
-    let mut tied: Vec<String> = Vec::new();
+    let mut tied: BTreeSet<&str> = BTreeSet::new();
     let mut candidates: Vec<Value> = Vec::with_capacity(rows.len());
     for (index, row) in rows.iter().enumerate() {
         let (mut state, mut reason) = states[index];
@@ -316,14 +419,9 @@ fn decide(rows: &[PolicyDocumentRowV1], keys: &Keys) -> Value {
                 {
                     if rows[winner_index].action != row.action {
                         reason = Some("block_wins");
-                    } else if policy_row_specificity(&values[index], &keys.harness)
-                        == winner_specificity
-                        && row.rule_id != rows[winner_index].rule_id
-                    {
+                    } else if is_tie(rows, &values, keys, index, winner_index, winner_specificity) {
                         reason = Some("tie");
-                        if !tied.contains(&row.rule_id) {
-                            tied.push(row.rule_id.clone());
-                        }
+                        tied.insert(&row.rule_id);
                     }
                 }
             }
@@ -335,36 +433,15 @@ fn decide(rows: &[PolicyDocumentRowV1], keys: &Keys) -> Value {
             "reason": reason,
         }));
     }
-    tied.sort();
     let lookup = json!({
         "artifactId": keys.artifact_id,
         "familyKey": keys.family_key,
         "at": keys.at,
     });
-    // The store stops fetching past the probe limit, so a document that would
-    // have pushed it past that limit decides nothing and blocks.
-    let fetched = states
-        .iter()
-        .filter(|(state, _)| *state == "matched" || *state == "not_enforced")
-        .count();
-    if fetched > POLICY_DOCUMENT_MATCH_LIMIT {
-        return json!({
-            "effect": "block",
-            "ruleId": Value::Null,
-            "ambiguous": false,
-            "matchLimitExceeded": true,
-            "tiedRuleIds": Vec::<String>::new(),
-            "candidates": candidates,
-            "lookup": lookup,
-        });
-    }
-    json!({
-        "effect": winner.map_or("default", |index| rows[index].action.as_str()),
-        "ruleId": winner.map(|index| rows[index].rule_id.clone()),
-        "ambiguous": !tied.is_empty(),
-        "matchLimitExceeded": false,
-        "tiedRuleIds": tied,
-        "candidates": candidates,
-        "lookup": lookup,
-    })
+    // Match-limit overflow has the same fail-closed outcome for compact
+    // authoring examples and the full explanations returned by policy check.
+    let mut result = decision_summary(rows, winner, tied, exceeds_match_limit(&states));
+    result["candidates"] = json!(candidates);
+    result["lookup"] = lookup;
+    result
 }

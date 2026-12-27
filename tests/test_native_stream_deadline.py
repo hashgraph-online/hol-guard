@@ -51,7 +51,13 @@ def test_package_intent_capacity_wait_uses_the_earlier_deadline(
         identity=SimpleNamespace(path=runtime, sha256="a" * 64),
         capabilities=SimpleNamespace(features=("resident-protocol-v2", "package-authority-v1")),
     )
-    monkeypatch.setattr(package_authority, "native_runtime_status", lambda: status)
+    probe_deadlines: list[float] = []
+
+    def runtime_status(*, deadline_monotonic: float) -> SimpleNamespace:
+        probe_deadlines.append(deadline_monotonic)
+        return status
+
+    monkeypatch.setattr(package_authority, "native_runtime_status", runtime_status)
     monkeypatch.setattr(package_authority, "_isolated_environment", lambda: {})
     monkeypatch.setattr(package_authority, "native_record_resident_failure", lambda *args, **kwargs: None)
     monkeypatch.setattr(pools, "_client_pool_for", lambda *args: pool)
@@ -66,6 +72,9 @@ def test_package_intent_capacity_wait_uses_the_earlier_deadline(
             deadline_monotonic=started + inherited_budget_seconds,
         )
         assert result is None
+        assert len(probe_deadlines) == 1
+        assert started < probe_deadlines[0] <= started + inherited_budget_seconds
+        assert probe_deadlines[0] - started < 0.25
         assert pools.native_resident_client_failure_code() == "native_client_pool_exhausted"
         assert time.monotonic() - started < 0.5
     finally:
@@ -391,6 +400,31 @@ def test_timeout_diagnostics_filter_raw_shared_content_after_helper_retirement(t
     monkeypatch.setenv("HOL_GUARD_NATIVE_DIAGNOSTIC", "1")
     client._record_phase_failure("native_client_timed_out", "response_wait")
     assert caplog.messages == ["native_client_timed_out phase=response_wait", row]
+
+
+@pytest.mark.parametrize("read_fails", [False, True])
+def test_timeout_code_survives_a_diagnostic_read_that_asks_the_resident(tmp_path, monkeypatch, read_fails):
+    client = streams._PersistentNativeClient(
+        executable=tmp_path / "runtime",
+        state_dir=tmp_path / "state",
+        environment={},
+        failure_recorder=pool_module._LAST_FAILURE_CODE.set,
+    )
+
+    def read_through_the_resident():
+        pool_module._LAST_FAILURE_CODE.set(None)
+        if read_fails:
+            raise RuntimeError("diagnostic read failed")
+        return b""
+
+    monkeypatch.setattr(client, "_read_managed_diagnostics", read_through_the_resident)
+    monkeypatch.setenv("HOL_GUARD_NATIVE_DIAGNOSTIC", "1")
+    failure_token = pool_module._LAST_FAILURE_CODE.set(None)
+    try:
+        client._record_phase_failure("native_client_timed_out", "response_wait")
+        assert pools.native_resident_client_failure_code() == "native_client_timed_out"
+    finally:
+        pool_module._LAST_FAILURE_CODE.reset(failure_token)
 
 
 @pytest.mark.parametrize("count", [0, 10000])

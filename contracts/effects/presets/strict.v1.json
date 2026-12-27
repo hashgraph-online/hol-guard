@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "guard.effect-policy.v1",
+  "id": "built-in.strict",
+  "source": "built-in",
+  "rules": [
+    {
+      "id": "deny-unpinned-reads",
+      "classes": ["web.read.bounded"],
+      "outcome": "denied"
+    },
+    {
+      "id": "hold-code-host-writes",
+      "classes": ["code-host.api.write"],
+      "outcome": "held"
+    },
+    {
+      "id": "hold-reversible-cloud-writes",
+      "classes": ["cloud.write.reversible"],
+      "outcome": "held"
+    }
+  ]
+}

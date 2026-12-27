@@ -279,13 +279,19 @@ fn requests_at_the_size_bound_are_read_and_over_it_refused() {
     let overhead = request(json!(null), json!("")).len();
     let at_bound = request(json!(null), json!("a".repeat(MAX_INSPECT_BYTES - overhead)));
     assert_eq!(at_bound.len(), MAX_INSPECT_BYTES);
-    let output = inspect(&at_bound);
+    // The size boundary is independent of scanner speed in coverage builds.
+    // The expired-deadline test below exercises the same inspection path.
+    let output = inspect_until(
+        &at_bound,
+        Instant::now() + std::time::Duration::from_secs(120),
+    );
     assert_eq!(output["error"], Value::Null);
     assert_eq!(output["complete"], true);
     let over = request(
         json!(null),
         json!("a".repeat(MAX_INSPECT_BYTES - overhead + 1)),
     );
+    assert_eq!(over.len(), MAX_INSPECT_BYTES + 1);
     let output = inspect(&over);
     assert_eq!(output["error"]["code"], "limit");
     assert_eq!(output["complete"], false);

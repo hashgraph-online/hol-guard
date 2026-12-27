@@ -155,6 +155,38 @@ fn oversized_result_is_a_typed_error_not_a_transport_failure() {
 }
 
 #[test]
+fn mcp_report_encoder_refusal_preserves_the_bound_response_without_a_partial_payload() {
+    let report = request(
+        "connector_mcp_report",
+        json!({
+            "generated_at": "now",
+            "dashboard_url": null,
+            "items": [{"cli_id":"sample-cli", "name":"Sample", "surface":"mcp", "state":"allowed"}]
+        }),
+    );
+    let bytes = evaluate_runner_authority(&report).unwrap();
+    let accepted: RunnerAuthorityResultV1 = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(accepted.status, "ok");
+    // Keep the real serialized shape and set a tiny test-only transport
+    // budget, so this exercises the overflow path without a large fixture.
+    let limit = bytes.len() - 1;
+    let encoded = evaluate_runner_authority_with_encoder(&report, |response| {
+        let bytes = crate::encode_response(response)?;
+        if bytes.len() > limit {
+            return Err("native_response_too_large".to_owned());
+        }
+        Ok(bytes)
+    })
+    .unwrap();
+    let refused: RunnerAuthorityResultV1 = serde_json::from_slice(&encoded).unwrap();
+    assert_eq!(refused.request_id, accepted.request_id);
+    assert_eq!(refused.request_sha256, accepted.request_sha256);
+    assert_eq!(refused.status, "error");
+    assert_eq!(refused.code, ERR_RESPONSE_TOO_LARGE);
+    assert!(refused.payload.is_none());
+}
+
+#[test]
 fn malformed_arguments_are_typed_errors_not_allows() {
     for kind in [
         "detector_authority",

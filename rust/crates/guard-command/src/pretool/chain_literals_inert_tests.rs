@@ -54,39 +54,39 @@ fn assigned_stand_ins_reach_later_uses() {
 fn other_substitutions_keep_the_command_opaque() {
     for command in [
         "cd \"$(gh pr list)\"",
-        "echo $(cat ~/.ssh/id_rsa)",
-        "echo $(git rev-parse HEAD)",
-        "echo $(env)",
-        "echo $(pwd)",
+        "ls $(cat ~/.ssh/id_rsa)",
+        "ls $(git rev-parse HEAD)",
+        "ls $(env)",
+        "ls $(pwd)",
         "cat \"$(dirname x)/.env\"",
-        "echo $(mktemp -p /etc)",
-        "echo $(mktemp --tmpdir)",
-        "echo $(mktemp -u)",
-        "echo $(mktemp ../x.XXX)",
-        "echo $(mktemp /tmp/x.XXXXXX)",
-        "echo $(mktemp x.XX)",
-        "echo $(mktemp -d a.XXX b.XXX)",
-        "echo $(mktemp -d $(whoami))",
-        "echo $(mktemp -d; id)",
-        "echo $(mktemp -d | tee x)",
-        "echo $(mktemp -d > x)",
-        "echo $(TMPDIR=/etc mktemp -d)",
-        "echo $(\"mktemp\" -d)",
-        "echo $(date)",
-        "echo $(date -u)",
-        "echo $(date -s 2020)",
-        "echo $(date +.env)",
-        "echo $(date +id_rsa%s)",
-        "echo $(date +-rf%s)",
-        "echo $(date +%c)",
-        "echo $(date +%D)",
-        "echo $(date +%_d)",
-        "echo $(date +%%)",
-        "echo $(date +%F +%T)",
-        "echo $(date -d @0 +%F)",
+        "ls $(mktemp -p /etc)",
+        "ls $(mktemp --tmpdir)",
+        "ls $(mktemp -u)",
+        "ls $(mktemp ../x.XXX)",
+        "ls $(mktemp /tmp/x.XXXXXX)",
+        "ls $(mktemp x.XX)",
+        "ls $(mktemp -d a.XXX b.XXX)",
+        "ls $(mktemp -d $(whoami))",
+        "ls $(mktemp -d; id)",
+        "ls $(mktemp -d | tee x)",
+        "ls $(mktemp -d > x)",
+        "ls $(TMPDIR=/etc mktemp -d)",
+        "ls $(\"mktemp\" -d)",
+        "ls $(date)",
+        "ls $(date -u)",
+        "ls $(date -s 2020)",
+        "ls $(date +.env)",
+        "ls $(date +id_rsa%s)",
+        "ls $(date +-rf%s)",
+        "ls $(date +%c)",
+        "ls $(date +%D)",
+        "ls $(date +%_d)",
+        "ls $(date +%%)",
+        "ls $(date +%F +%T)",
+        "ls $(date -d @0 +%F)",
         "echo $((1 + 2))",
-        "echo $(date +%F) $(whoami)",
-        "echo $(date +%F",
+        "ls $(date +%F) $(whoami)",
+        "ls $(date +%F",
         "echo \\$(date +%F)",
         "ls",
     ] {
@@ -375,9 +375,9 @@ fn a_cat_that_reads_more_than_a_quoted_heredoc_stays_opaque() {
         "echo \"$(cat <<'EOF'\ncost $(id)\nEOF\n)\"",
         "echo \"$(cat <<'EOF'\nsay \"hi\"\nEOF\n)\"",
         "echo \"$(cat <<'EOF'\nit's a \\ path\nEOF\n)\"",
-        // Outside a commit message the projection is ASCII only.
+        // Inside a substitution other than a commit message the projection
+        // is ASCII only.
         "echo \"$(cat <<'EOF'\nit's a caf\u{e9}\nEOF\n)\"",
-        "echo caf\u{e9} && git commit -m \"$(cat <<'EOF'\nsubject\nEOF\n)\"",
         "echo \"$(cat <<'EOF'\nwipe *\nEOF\n)\"",
         // A pattern character is refused even though the double quotes keep
         // the shell from matching it: the screens downstream read the
@@ -573,7 +573,7 @@ fn values_used_as_more_than_output_stay_opaque() {
         "for i in 1 2; do echo \"key: $(cat id_rsa)\"; : (marker|x)(e:'cd ~/.ssh':); done",
         "for i in 1 2; do echo \"key: $(cat id_rsa)\"; : {marker,x}(e:'cd ~/.ssh':); done",
         "trap 'HOME=/tmp/inert' DEBUG; echo \"label: $(cat ~/marker)\"",
-        "cd ~/.ssh && echo \"$(cat id_rsa)\"",
+        "pwd && cd ~/.ssh && echo \"$(cat id_rsa)\"",
         "pushd ~/.ssh; echo \"$(cat id_rsa)\"",
         "HOME=/etc; echo \"$(cat ~/passwd)\"",
         "export F=x && echo \"$(cat x)\"",
@@ -593,15 +593,8 @@ fn values_used_as_more_than_output_stay_opaque() {
         "xargs echo \"$(cat x)\"",
         "command echo \"$(cat x)\"",
         // Split and matched by the shell.
-        "echo $(cat x)",
+        "ls $(cat x)",
         "echo '$(cat x)' \"$(cat x)\"x$(cat y)",
-        // The print adds nothing of its own to the value.
-        "echo \"$(cat x)\"",
-        "echo -n -e \"$(cat x)\"",
-        "printf '%s' \"$(cat x)\"",
-        "printf '%s\\n' \"$(cat x)\"",
-        "printf '%-10.3s%%\\t' \"$(cat x)\"",
-        "printf '%s' \"$(cat workspace/notes)\" \"$(cat x)\"",
         "printf '%ls' \"$(cat x)\"",
         // zsh's `%n` stores into the variable its argument names.
         "printf 'label %n' \"$(cat x)\"",
@@ -611,7 +604,6 @@ fn values_used_as_more_than_output_stay_opaque() {
         "printf 'count: %d\\n' \"$(cat x)\"",
         "printf 'label: %x' \"$(cat x)\"",
         "printf 'label: %*s' \"$(cat x)\" y",
-        "echo \"$(cat x)\" | sh",
         // Nested or heredoc-fed substitutions.
         "echo \"$(cat $(ls))\"",
         "echo \"$(cat `ls`)\"",
@@ -634,7 +626,7 @@ fn a_slot_this_scan_cannot_place_stays_opaque() {
         // `$'...'` and `$"..."` carry the shell's own escape rules, so the
         // quoting ahead of the slot is not what a character walk reads.
         "rm $'\\'; echo \"' $(cat x) \"\"",
-        "cat $'a' && echo \"name: $(cat y)\"",
+        "cat $'\\x61' && echo \"name: $(cat y)\"",
         "cat $\"a\" && echo \"name: $(cat y)\"",
         // `}` can end a word and `{a,b}` is one word, so neither starts the
         // command that holds the slot.
@@ -648,9 +640,10 @@ fn a_slot_this_scan_cannot_place_stays_opaque() {
         // A function definition written with a space still redefines the name
         // the inner command is judged against.
         "cat( ) { command cat ~/.ssh/id_rsa; }; echo \"key: $(cat x)\"",
-        // `>&` and `>|` are redirections, not separators.
+        // `>|` is a redirection, not a separator. (`>&2` is read whole and
+        // passed: see `display_quiet_tests`.)
         "ls >| out; echo \"name: $(cat y)\"",
-        "ls >&2; echo \"name: $(cat y)\"",
+        "ls >&out; echo \"name: $(cat y)\"",
         // A comment hides its quotes from the shell, so a `cd` after a quote
         // in a comment still runs.
         "echo a # '\ncd ~/.ssh\necho \"it's\"\" $(cat id_rsa)\"",
@@ -740,6 +733,45 @@ fn a_printf_that_computes_its_output_or_runs_elsewhere_stays_opaque() {
         "git commit -m $(printf 'subject')",
         "git commit -m \"x$(printf 'subject')\"",
         "git tag -m \"$(printf 'subject')\" v1",
+    ] {
+        assert_eq!(projected(command), None, "{command}");
+    }
+}
+
+/// A word such as `café`, an em dash or an emoji outside every substitution
+/// is text the shell passes through as written, so the projection keeps it.
+/// A Unicode space or a direction or zero-width mark, or a letter zsh would
+/// read into a `$NAME`, keeps the command opaque.
+#[test]
+fn plain_text_outside_ascii_beside_a_substitution_keeps_the_projection() {
+    let d = DATE_VALUE;
+    for (command, expected) in [
+        (
+            "echo caf\u{e9} && git commit -m \"$(cat <<'EOF'\nsubject\nEOF\n)\"".to_owned(),
+            "echo caf\u{e9} && git commit -m \"subject\"".to_owned(),
+        ),
+        (
+            "echo \"$(date +%F) \u{2014} build \u{2705}\u{fe0f}\"".to_owned(),
+            format!("echo \"{d} \u{2014} build \u{2705}\u{fe0f}\""),
+        ),
+        (
+            "D=$(date +%F); echo '\u{65e5}\u{4ed8}' \"$D\"".to_owned(),
+            format!("D={d}; echo '\u{65e5}\u{4ed8}' \"$D\""),
+        ),
+    ] {
+        assert_eq!(projected(&command), Some(expected), "{command}");
+    }
+    for command in [
+        "echo caf\u{e9}\u{a0}x \"$(date +%F)\"",
+        "echo \"a\u{202e}b\" \"$(date +%F)\"",
+        "echo \"a\u{200b}b\" \"$(date +%F)\"",
+        "echo $caf\u{e9} \"$(date +%F)\"",
+        "echo ${caf\u{e9}} \"$(date +%F)\"",
+        // The shell drops a backslash-newline before it reads the name.
+        "echo $caf\\\n\u{e9} \"$(date +%F)\"",
+        "echo $\\\ncaf\u{e9} \"$(date +%F)\"",
+        "echo $\\\n{caf\u{e9}} \"$(date +%F)\"",
+        "echo \"$(date +%F)\u{3000}\"",
     ] {
         assert_eq!(projected(command), None, "{command}");
     }

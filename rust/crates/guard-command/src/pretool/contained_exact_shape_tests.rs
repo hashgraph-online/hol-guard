@@ -167,6 +167,7 @@ fn a_heredoc_commit_message_plans_as_the_message_it_passes() {
     for command in [
         "git commit -m \"$(cat <<'EOF'\nfeat(x): subject\n\nbody line\nEOF\n)\"",
         "git add README.md && git commit -m \"$(cat <<'EOF'\nAdd notes\n\nExplain the window.\nEOF\n)\"",
+        "git commit --amend --message=\"$(cat <<'EOF'\nAdd notes\n\nExplain the window.\nEOF\n)\"",
     ] {
         assert!(shaped(command, &ws), "{command}");
     }
@@ -177,6 +178,35 @@ fn a_heredoc_commit_message_plans_as_the_message_it_passes() {
         "git commit -m \"$(whoami)\"",
         "git commit -m \"$(cat notes.txt)\"",
         "git commit -m \"$(cat <<EOF\nsubject\nEOF\n)\"",
+        "git commit --message=\"$(whoami)\"",
+        "git commit -m=\"$(cat <<'EOF'\nsubject\nEOF\n)\"",
+        "git commit x--message=\"$(cat <<'EOF'\nsubject\nEOF\n)\"",
+        "git commit --author --message=\"$(cat <<'EOF'\nsubject\nEOF\n)\"",
+    ] {
+        assert!(!shaped(command, &ws), "{command}");
+    }
+}
+
+/// `git commit --amend --no-edit -m "$(git log -1 --format=%B)..."` keeps the
+/// last commit's message and adds a trailer. The sandbox runs the raw text, so
+/// the real `git log` prints that message into the same `-m` slot, where Git
+/// reads it only as message text. Any other log read, or a log read outside
+/// the message slot, still has no shape.
+#[test]
+fn a_logged_commit_message_plans_as_the_message_it_passes() {
+    let ws = tree("logged-message");
+    for command in [
+        "git commit --amend --no-edit -m \"$(git log -1 --format=%B)\"",
+        "git commit --amend --no-edit -m \"$(git log -1 --format=%B)\n\nCo-Authored-By: Agent <noreply@example.test>\"",
+    ] {
+        assert!(shaped(command, &ws), "{command}");
+    }
+    for command in [
+        "git commit -m \"$(git log -1 --format=%B -- notes.txt)\"",
+        "git commit -m \"$(git log -1 --format=%B; whoami)\"",
+        "git commit -F \"$(git log -1 --format=%B)\"",
+        "git commit -m \"$(git log --format=%B)\"",
+        "git commit -m \"$(git log -1 --format=%B\nHEAD)\"",
     ] {
         assert!(!shaped(command, &ws), "{command}");
     }
@@ -254,5 +284,73 @@ fn a_python_heredoc_after_another_lead_does_not_plan() {
         format!("cd {}/pkg/.. && python3 - {local}", root.display()),
     ] {
         assert!(!shaped(&command, &ws), "{command}");
+    }
+}
+
+/// An inert setting in front of a Python heredoc is read on the first line,
+/// exactly as the decision read it, so the sandbox plans the run the decision
+/// sent it instead of refusing it.
+#[test]
+fn a_python_heredoc_behind_an_inert_setting_plans() {
+    let ws = tree("heredoc-inert-setting");
+    let body = "<<'PY'\nimport json\nprint(json.dumps({'tz': 'UTC'}))\nPY";
+    for command in [
+        format!("TZ=UTC python3 - {body}"),
+        format!("LC_ALL=C python3 - {body}"),
+    ] {
+        assert!(shaped(&command, &ws), "{command}");
+    }
+    assert!(!shaped(&format!("PYTHONPATH=/etc python3 - {body}"), &ws));
+}
+
+/// `F=src/check.py; python3 $F` runs what `python3 src/check.py` runs, so it
+/// has the shape that command has, and only then.
+#[test]
+fn a_program_after_a_plain_setting_plans_as_the_program_alone() {
+    let ws = tree("plain-setting");
+    for (command, alone) in [
+        ("A=1; python3 src/a.py", "python3 src/a.py"),
+        ("F=src/a.py; python3 $F", "python3 src/a.py"),
+        (
+            "F=src/a.py && python3 \"$F\" | tail -5",
+            "python3 src/a.py | tail -5",
+        ),
+        (
+            "OUT=out.txt; pytest -q > $OUT; tail -3 $OUT",
+            "pytest -q > out.txt; tail -3 out.txt",
+        ),
+        ("cd src && F=a.py && python3 $F", "cd src && python3 a.py"),
+        // An empty redirect in the project is the write `true` makes.
+        (
+            "A=1 > out.txt; python3 src/a.py",
+            "true > out.txt; python3 src/a.py",
+        ),
+    ] {
+        assert!(shaped(alone, &ws), "{alone}");
+        assert!(shaped(command, &ws), "{command}");
+    }
+    for (command, alone) in [
+        ("F=/etc/hosts; cat $F", "cat /etc/hosts"),
+        ("F=~/.ssh/id_rsa; cat $F", "cat ~/.ssh/id_rsa"),
+        ("F=../other; ls $F", "ls ../other"),
+        ("P=/bin/rm; $P -rf /usr/data", "/bin/rm -rf /usr/data"),
+    ] {
+        assert!(!shaped(alone, &ws), "{alone}");
+        assert!(!shaped(command, &ws), "{command}");
+    }
+    for command in [
+        "python3 $F",
+        "F=$(cat list.txt); python3 $F",
+        "F='src/a.py src/b.py'; python3 $F",
+        "PATH=tools; python3 src/a.py",
+        "PYTHONPATH=/srv/lib; python3 src/a.py",
+        "NODE_OPTIONS=--require=./x.js; node src/a.js",
+        "LD_PRELOAD=./x.so; python3 src/a.py",
+        "BASH_ENV=./x.sh; bash src/a.sh",
+        "GIT_DIR=/srv/r; git status",
+        "O=-c; python3 $O src/a.py",
+        "O='-c'; python3 \"$O\" src/a.py",
+    ] {
+        assert!(!shaped(command, &ws), "{command}");
     }
 }

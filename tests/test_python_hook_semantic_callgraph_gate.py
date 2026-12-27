@@ -53,3 +53,34 @@ def test_callgraph_rejects_semantic_call_in_worker_entrypoint(tmp_path: Path) ->
     failures = MODULE._graph_failures(tmp_path)
 
     assert any("review_http_payload" in failure and "semantic hook evaluator" in failure for failure in failures)
+
+
+def test_callgraph_rejects_semantic_call_in_imported_hook_helper(tmp_path: Path) -> None:
+    _copy_sources(tmp_path)
+    guard = tmp_path / "src/codex_plugin_scanner/guard"
+    worker = guard / "hook_review/hook_worker.py"
+    source = worker.read_text(encoding="utf-8")
+    marker = "from ..native_hook_edge import review_raw_hook_native\n"
+    assert marker in source
+    call = "            return self._review_native_edge(\n"
+    assert call in source
+    worker.write_text(
+        source.replace(marker, marker + "from ..hook_test_helper import review as legacy_review\n", 1).replace(
+            call, "            return legacy_review(\n", 1
+        ),
+        encoding="utf-8",
+    )
+    (guard / "hook_test_helper.py").write_text(
+        "from . import hook_test_compatibility as compatibility\n"
+        "def review(*args, **kwargs):\n"
+        "    return compatibility.review(*args, **kwargs)\n",
+        encoding="utf-8",
+    )
+    (guard / "hook_test_compatibility.py").write_text(
+        "def review(*args, **kwargs):\n    return evaluate_command(*args, **kwargs)\n",
+        encoding="utf-8",
+    )
+
+    failures = MODULE._graph_failures(tmp_path)
+
+    assert any("review_http_payload" in failure and "hook_test_compatibility.py" in failure for failure in failures)

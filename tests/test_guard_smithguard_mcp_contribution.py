@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact
 from codex_plugin_scanner.guard.models import GuardArtifact
 from codex_plugin_scanner.guard.runtime.extension_control_contract import ControlLayerKind, ControlState
 from codex_plugin_scanner.guard.runtime.generated_command_catalog import GeneratedCommandCatalog
@@ -20,6 +19,7 @@ from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_i
 from codex_plugin_scanner.guard.runtime.mcp_server_contribution import validate_mcp_contribution
 from codex_plugin_scanner.guard.store import GuardStore
 from scripts.native_directory_inventory import catalog_rows
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 
 from .local_cli_native_fixture import native_local_cli_grant_resident  # noqa: F401
 from .mcp_extension_driver import apply_contributed_mcp_decision, apply_local_mcp_extension_decision

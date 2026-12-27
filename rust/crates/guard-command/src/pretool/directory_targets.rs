@@ -5,10 +5,14 @@
 //! proved only when every backslash in its segment survives the shell, and
 //! only in the exact spelling of its canonical path.
 
+#[path = "directory_targets_git_bash.rs"]
+pub(crate) mod git_bash;
 #[path = "directory_targets_home_variable.rs"]
 pub(crate) mod home_variable;
 #[path = "directory_targets_notes.rs"]
 pub(crate) mod notes;
+#[path = "directory_targets_quoted_brackets.rs"]
+pub(crate) mod quoted_brackets;
 #[path = "directory_targets_sibling.rs"]
 pub(crate) mod sibling;
 #[path = "directory_targets_tmp_alias.rs"]
@@ -19,12 +23,23 @@ pub(crate) mod tmp_alias;
 pub(in crate::pretool) mod path_trust;
 
 pub(crate) fn safe_directory_target(target: &str) -> bool {
+    safe_directory_target_with(target, false)
+}
+
+/// [`safe_directory_target`], except that `[` and `]` pass when
+/// `literal_brackets` says the command quotes them (see [`quoted_brackets`]).
+fn safe_directory_target_with(target: &str, literal_brackets: bool) -> bool {
+    safe_directory_target_shape(target, literal_brackets) && !super::sensitive_command(target)
+}
+
+/// Every screen of [`safe_directory_target_with`] except the name screen.
+fn safe_directory_target_shape(target: &str, literal_brackets: bool) -> bool {
     // Windows spells an absolute directory with backslash separators. Check
     // a drive-absolute target in its forward-slash form; a backslash anywhere
     // else may be a shell escape and stays rejected.
     #[cfg(windows)]
     if let Some(target) = windows_drive_target(target) {
-        return safe_directory_target(&target);
+        return safe_directory_target_shape(&target, literal_brackets);
     }
     let tilde_head = target
         .strip_prefix('~')
@@ -35,14 +50,33 @@ pub(crate) fn safe_directory_target(target: &str) -> bool {
     });
     crate::is_plain_cd_target(target)
         && !directory_history
-        && !target.contains(['*', '?', '[', ']', '\\'])
-        && !super::sensitive_command(target)
+        && !target.contains(['*', '?', '\\'])
+        && (literal_brackets || !target.contains(['[', ']']))
         && !super::normalized_haystack(target)
             .split('/')
             .any(|component| matches!(component, ".ssh" | ".aws" | ".kube" | ".gnupg" | ".docker"))
 }
 
 pub(super) fn verified_cwd_target(value: &str, context: super::PathContext<'_>) -> Option<String> {
+    let value = git_bash::drive_reading(value, context.cwd.map(std::path::Path::new));
+    verified_cwd_target_with(&value, context, false)
+}
+
+/// [`verified_cwd_target`] for a folder a program is handed as an option. The
+/// program reads the spelling itself, so a drive path as Git Bash spells it
+/// is not read as one.
+pub(super) fn verified_option_target(
+    value: &str,
+    context: super::PathContext<'_>,
+) -> Option<String> {
+    verified_cwd_target_with(value, context, false)
+}
+
+fn verified_cwd_target_with(
+    value: &str,
+    context: super::PathContext<'_>,
+    literal_brackets: bool,
+) -> Option<String> {
     // `$HOME` and `${HOME}` name the directory `~` names, and reach the shell
     // the same way. `home_targets_unquoted` has already turned back a segment
     // that keeps the spelling literal, so the proof below is the tilde's own.
@@ -60,14 +94,21 @@ pub(super) fn verified_cwd_target(value: &str, context: super::PathContext<'_>) 
         }
         None => value,
     };
-    if context.home_dir.is_none() || context.cwd.is_none() || !safe_directory_target(value) {
+    // A checkout named for its service (`~/Code/token-service`) trips the
+    // name screen on its own folder; that screen is settled once the target
+    // resolves, against the path with the folder renamed, on every host.
+    let checkout_named = super::sensitive_command(value);
+    if context.home_dir.is_none()
+        || context.cwd.is_none()
+        || !safe_directory_target_shape(value, literal_brackets)
+    {
         return None;
     }
     // An unquoted leading `~` expands from the shell's HOME, so it is proved
     // only when that HOME is the declared one.
     let expanded;
     let value = if value == "~" || value.starts_with("~/") {
-        if cfg!(windows) || !context.shell_home_matches {
+        if !context.shell_home_matches {
             return None;
         }
         expanded = super::read_paths::expand_home_read_path(value, context.home_dir)?;
@@ -76,6 +117,11 @@ pub(super) fn verified_cwd_target(value: &str, context: super::PathContext<'_>) 
         value
     };
     let supplied = std::path::Path::new(value);
+    // On Windows a path that starts with a separator and names no drive is one
+    // folder to Git Bash and another to Windows, so it proves neither.
+    if supplied.has_root() && !supplied.is_absolute() {
+        return None;
+    }
     // Only a spelling the command anchors itself may name its target through
     // a link; a relative operand follows the shell's logical `$PWD`.
     let anchored = supplied.is_absolute();
@@ -95,12 +141,22 @@ pub(super) fn verified_cwd_target(value: &str, context: super::PathContext<'_>) 
     // Non-aliased targets avoid CDPATH and logical/physical cwd ambiguity.
     if !absolute_path_spelling_matches(supplied, &canonical, anchored)
         || !canonical.is_dir()
-        || !super::read_paths::resolved_path_allowed_in_scope(
+        || !(super::read_paths::resolved_path_allowed_in_scope(
             &canonical,
             context.home_dir,
             context.cwd,
             temporary,
-        )
+        ) || super::read_paths::feature_directories::checkout_named_directory_allowed(
+            &canonical,
+            context.home_dir,
+            context.cwd,
+            temporary,
+        ))
+    {
+        return None;
+    }
+    if checkout_named
+        && !super::read_paths::feature_directories::checkout_name_only(&canonical, context.home_dir)
     {
         return None;
     }
@@ -302,13 +358,13 @@ fn shell_keeps_tilde_literal(text: &str) -> bool {
             word_start = false;
             continue;
         }
-        // `~"/project"` keeps the tilde literal: the slash is quoted, so the
-        // shell does not expand it to home. The quote-stripped argument is
-        // still `~/project`, which must not be proved as that home path.
+        // `~"/project"` and `''~/project` keep the tilde literal, yet strip to
+        // `~/project`, which must not be proved as that home path.
         if quote.is_none()
             && word_start
             && character == '~'
-            && mixed_tilde_prefix(&chars[index + 1..])
+            && (mixed_tilde_prefix(&chars[index + 1..])
+                || index > 0 && matches!(chars[index - 1], '\'' | '"'))
         {
             return true;
         }
@@ -323,7 +379,7 @@ fn shell_keeps_tilde_literal(text: &str) -> bool {
             }
             _ => {}
         }
-        if quote.is_none() {
+        if quote.is_none() && !(word_start && matches!(character, '\'' | '"')) {
             word_start = false;
         }
     }
@@ -459,7 +515,7 @@ impl<'a> super::PathContext<'a> {
         let shell_home = match execution_environment {
             Some(environment) if environment.has_valid_shape() => environment.home.clone(),
             Some(_) => None,
-            None => std::env::var("HOME").ok(),
+            None => home_variable::runtime_shell_home(),
         };
         let canonical = |path: &str| {
             std::path::Path::new(path)
@@ -471,11 +527,14 @@ impl<'a> super::PathContext<'a> {
         // the shell would split or glob once a variable holding it is used
         // unquoted (`/work/alias extra`) names other paths than the declared
         // home, even when the directory it resolves to is the same, so only a
-        // plain literal spelling counts.
+        // plain literal spelling counts. Windows spells its own HOME with
+        // backslash separators (`C:\Users\name`); the shell neither splits
+        // nor globs an expanded backslash, and the glob characters stay out.
         let plain = |path: &str| {
             path.chars().all(|c| {
                 c.is_ascii_alphanumeric()
                     || matches!(c, '_' | '.' | '/' | '@' | '%' | '+' | ':' | ',' | '-')
+                    || (cfg!(windows) && c == '\\')
             })
         };
         home_dir.zip(shell_home).is_some_and(|(declared, shell)| {
@@ -506,14 +565,17 @@ impl<'a> super::PathContext<'a> {
             rustup_override_absent: fields.rustup_override_absent,
             go_toolchain_inert: fields.go_toolchain_inert,
             cargo_config_inert: fields.cargo_config_inert,
+            cargo_compiler_inert: fields.cargo_compiler_inert,
             npm_config_inert: fields.npm_config_inert,
             pip_config_inert: fields.pip_config_inert,
             python_environment_inert: fields.python_environment_inert,
+            perl_environment_inert: fields.perl_environment_inert,
             shell_home_matches: fields.shell_home_matches,
             ripgrep_config_absent: fields.ripgrep_config_absent,
             gem_config_absent: fields.gem_config_absent,
             http_config_absent: fields.http_config_absent,
             openssl_config_absent: fields.openssl_config_absent,
+            ffreport_absent: fields.ffreport_absent,
             // A session knows its environment, not the command, so the
             // proof that no step creates a filesystem entry is set where a
             // command model is in hand.
@@ -570,17 +632,24 @@ impl<'a> super::PathContext<'a> {
                                     environment.xdg_config_home.as_deref(),
                                     environment.home.as_deref(),
                                 ))
+                            && !(name.eq_ignore_ascii_case("APPDATA")
+                                && environment.appdata_default)
                     })
             }
             None => !std::env::vars_os().any(|(name, value)| {
                 let name = name.to_string_lossy();
+                // A profile default (the config folder under HOME, the
+                // roaming folder under the profile) moves nothing.
+                let profile_default = (name.eq_ignore_ascii_case("XDG_CONFIG_HOME")
+                    && go_config_home_is_default(
+                        value.to_str(),
+                        std::env::var("HOME").ok().as_deref(),
+                    ))
+                    || (name.eq_ignore_ascii_case("APPDATA")
+                        && guard_contracts::appdata_default(home_dir, value.to_str()));
                 !value.is_empty()
                     && super::go_toolchain::go_toolchain_selector(&name)
-                    && !(name.eq_ignore_ascii_case("XDG_CONFIG_HOME")
-                        && go_config_home_is_default(
-                            value.to_str(),
-                            std::env::var("HOME").ok().as_deref(),
-                        ))
+                    && !profile_default
             }),
         };
         // Cargo reads its configuration from the environment too, including
@@ -605,6 +674,22 @@ impl<'a> super::PathContext<'a> {
                     && cargo_selector(&name)
                     && !(name.eq_ignore_ascii_case("CARGO_HOME")
                         && guard_contracts::cargo_home_default(home_dir, value.to_str()))
+            }),
+        };
+        // `cargo metadata` runs `rustc` to learn the host target, so a
+        // variable that names that program, a wrapper around it, or a
+        // per-target linker or runner hands the query something to execute
+        // even when every registry setting is where Cargo would find it.
+        let cargo_compiler_inert = match execution_environment {
+            Some(environment) => {
+                environment.has_valid_shape()
+                    && !environment
+                        .environment_names
+                        .iter()
+                        .any(|name| cargo_compiler_selector(name))
+            }
+            None => !std::env::vars_os().any(|(name, value)| {
+                !value.is_empty() && cargo_compiler_selector(&name.to_string_lossy())
             }),
         };
         let npm_config_inert = match execution_environment {
@@ -636,6 +721,8 @@ impl<'a> super::PathContext<'a> {
             super::pip_reads::environment_configuration_inert(execution_environment);
         let python_environment_inert =
             super::python_filter::environment_inert(execution_environment);
+        let perl_environment_inert =
+            super::sed_edits::perl::environment_inert(execution_environment);
         // ripgrep reads RIPGREP_CONFIG_PATH unless the command passes
         // `--no-config`, and ignores it only when it is empty. A stamped
         // environment carries names without values, so any name counts.
@@ -737,6 +824,21 @@ impl<'a> super::PathContext<'a> {
                 .iter()
                 .all(|name| std::env::var_os(name).is_none_or(|value| value.is_empty())),
         };
+        // `ffprobe` writes a report file whenever `FFREPORT` is set, the way
+        // `-report` does. A stamped environment carries names without
+        // values, so the name alone counts.
+        let ffreport_absent = match execution_environment {
+            Some(environment) => {
+                environment.has_valid_shape()
+                    && !environment
+                        .environment_names
+                        .iter()
+                        .any(|name| name.eq_ignore_ascii_case("FFREPORT"))
+            }
+            // FFmpeg checks that the variable exists, so an empty value
+            // still writes a report.
+            None => std::env::var_os("FFREPORT").is_none(),
+        };
         let shell_home_matches = Self::shell_home_matches_for(home_dir, execution_environment);
         let psql_environment =
             super::safe_scalar::psql_environment(execution_environment, shell_home_matches);
@@ -745,14 +847,17 @@ impl<'a> super::PathContext<'a> {
             rustup_override_absent,
             go_toolchain_inert,
             cargo_config_inert,
+            cargo_compiler_inert,
             npm_config_inert,
             pip_config_inert,
             python_environment_inert,
+            perl_environment_inert,
             shell_home_matches,
             ripgrep_config_absent,
             gem_config_absent,
             http_config_absent,
             openssl_config_absent,
+            ffreport_absent,
             psql_environment,
         }
     }
@@ -765,14 +870,17 @@ pub(super) struct SessionFields {
     rustup_override_absent: bool,
     go_toolchain_inert: bool,
     cargo_config_inert: bool,
+    cargo_compiler_inert: bool,
     npm_config_inert: bool,
     pip_config_inert: bool,
     python_environment_inert: bool,
+    perl_environment_inert: bool,
     shell_home_matches: bool,
     ripgrep_config_absent: bool,
     gem_config_absent: bool,
     http_config_absent: bool,
     openssl_config_absent: bool,
+    ffreport_absent: bool,
     psql_environment: super::PsqlEnvironment,
 }
 
@@ -866,6 +974,39 @@ fn cargo_selector(name: &str) -> bool {
         .any(|prefix| name.starts_with(prefix))
 }
 
+/// The variables that name the program Cargo starts for the compiler side of
+/// a manifest query. `cargo metadata` asks `rustc` for the host target before
+/// it prints anything, and `RUSTC`, `RUSTC_WRAPPER`,
+/// `RUSTC_WORKSPACE_WRAPPER` and their `CARGO_BUILD_` spellings each name the
+/// executable it runs for that answer. A `[target.<triple>]` linker or runner
+/// names one the same way, which is why the manifest proof reads the `build`
+/// and `target` configuration tables; the environment spells the same
+/// settings and has to be read with them. `RUST_TARGET_PATH` is where `rustc`
+/// looks for a target specification file when the configured target is not
+/// one it builds in, so a target name could otherwise reach a file the
+/// workspace wrote.
+///
+/// Only the names that carry a program are read. `CARGO_TARGET_DIR`,
+/// `CARGO_BUILD_TARGET` and `CARGO_BUILD_JOBS` describe where output goes,
+/// which triple is wanted and how much of the machine to use. Ordinary shells
+/// and continuous-integration images export those, and none of them hands
+/// Cargo something to execute.
+fn cargo_compiler_selector(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    [
+        "RUSTC",
+        "RUSTC_WRAPPER",
+        "RUSTC_WORKSPACE_WRAPPER",
+        "CARGO_BUILD_RUSTC",
+        "CARGO_BUILD_RUSTC_WRAPPER",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
+        "RUST_TARGET_PATH",
+    ]
+    .contains(&name.as_str())
+        || (name.starts_with("CARGO_TARGET_")
+            && (name.ends_with("_LINKER") || name.ends_with("_RUNNER")))
+}
+
 /// npm reads every `npm_config_*` variable as configuration, including the
 /// registry and the paths of its other config files. Node reads the rest
 /// before npm's own code runs, and `NODE_TLS_REJECT_UNAUTHORIZED=0` turns off
@@ -894,7 +1035,38 @@ fn npm_selector(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{drive_separators, shell_alters_backslash, xdg_config_is_default};
+    use super::{
+        cargo_compiler_selector, drive_separators, shell_alters_backslash, xdg_config_is_default,
+    };
+
+    #[test]
+    fn only_the_cargo_variables_that_name_a_program_are_read_as_the_compiler() {
+        for name in [
+            "RUSTC",
+            "rustc_wrapper",
+            "RUSTC_WORKSPACE_WRAPPER",
+            "CARGO_BUILD_RUSTC",
+            "CARGO_BUILD_RUSTC_WRAPPER",
+            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER",
+            "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER",
+            "RUST_TARGET_PATH",
+        ] {
+            assert!(cargo_compiler_selector(name), "{name}");
+        }
+        // These describe where output goes, which triple is wanted and how
+        // much of the machine to use. Ordinary shells export them and none
+        // hands Cargo something to execute.
+        for name in [
+            "CARGO_TARGET_DIR",
+            "CARGO_BUILD_TARGET",
+            "CARGO_BUILD_TARGET_DIR",
+            "CARGO_BUILD_JOBS",
+            "RUSTC_VERSION",
+            "RUSTUP_TOOLCHAIN",
+        ] {
+            assert!(!cargo_compiler_selector(name), "{name}");
+        }
+    }
 
     #[test]
     fn repeated_drive_separators_spell_one_backslash() {
@@ -1040,6 +1212,10 @@ mod tests_relative_cd_windows;
 #[cfg(all(test, unix))]
 #[path = "tests_shell_home_spelling.rs"]
 mod tests_shell_home_spelling;
+
+#[cfg(all(test, windows))]
+#[path = "tests_shell_home_spelling_windows.rs"]
+mod tests_shell_home_spelling_windows;
 
 /// The runtime's own environment, read once for every command one batch
 /// evaluates.

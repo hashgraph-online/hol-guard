@@ -155,6 +155,7 @@ def cloud_json_request(
     body: bytes | None,
     timeout_seconds: float,
     retry_timeout_seconds: float,
+    capture_revision: str | None = None,
 ) -> dict[str, object]:
     """POST ``body`` to ``url`` (GET when it is ``None``) with the resolved sign-in.
 
@@ -175,6 +176,7 @@ def cloud_json_request(
         timeout_seconds=timeout_seconds,
         retry_timeout_seconds=retry_timeout_seconds,
         raw=False,
+        capture_revision=capture_revision,
     )
     return cloud_json_answer(url, answer)
 
@@ -218,6 +220,7 @@ def _native_cloud_request(
     timeout_seconds: float,
     retry_timeout_seconds: float,
     raw: bool,
+    capture_revision: str | None = None,
     max_response_bytes: int | None = None,
 ) -> object:
     request: dict[str, object] = {
@@ -226,6 +229,8 @@ def _native_cloud_request(
         "timeoutSeconds": float(timeout_seconds),
         "retryTimeoutSeconds": float(retry_timeout_seconds),
     }
+    if capture_revision is not None:
+        request["captureRevision"] = capture_revision
     if raw:
         request["answer"] = "raw"
     if max_response_bytes is not None:

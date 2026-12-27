@@ -1,13 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  HiMiniArrowPath,
-  HiMiniCheckCircle,
-  HiMiniChevronDown,
-  HiMiniChevronUp,
-  HiMiniExclamationTriangle,
-  HiMiniInformationCircle,
-  HiMiniNoSymbol,
-} from "react-icons/hi2";
+import { HiMiniArrowPath, HiMiniCheckCircle, HiMiniChevronDown, HiMiniChevronUp, HiMiniExclamationTriangle, HiMiniInformationCircle, HiMiniNoSymbol } from "react-icons/hi2";
 import { ActionButton, Badge, EmptyState, SectionLabel } from "./approval-center-primitives";
 import { harnessDisplayName, isWatchOnlyObservation, requestResolutionBlockReason } from "./approval-center-utils";
 import { oneTimeRetryWindowMinutes, retryCannotReuseApproval, retryCannotReuseApprovalHint } from "./approval-retry-guidance";
@@ -32,15 +24,20 @@ import { guardActionPresentation } from "./guard-action";
 import { buildEvidenceItems, buildTopAlertItems } from "./review-evidence";
 import { explainMcpCall } from "./mcp-call/explain-mcp-call";
 import { simpleMcpChoiceApplies } from "./mcp-call/mcp-decision-choice";
+import { browserAlwaysAllowLabel } from "./mcp-call/browser-card";
+import { useLaunchPin } from "./browser-connect/use-launch-pin";
 import { ReviewDecisionControls } from "./review-decision-controls";
 import { decisionButtonLabels, resolvedActionCopy } from "./review-decision-labels";
 import { buildWhatWouldHappen, PrimaryActionCard } from "./review-states";
+import { browserGatePromptShown } from "./browser-call/browser-gate-prompt";
 import type { ReviewViewModel, ReviewWorkspaceProps } from "./review-workspace";
 import { BusinessReviewSummaryPanel } from "./business-review-summary-panel";
 import { ApprovalExtensionCoverageCard } from "./approval-extension-coverage-card";
 import { ApprovalExtensionRecommendationCard } from "./approval-extension-recommendation-card";
 import { RuntimeUpgradeCard } from "./runtime-upgrade-card";
 import { useReviewDecisionResolve } from "./use-review-decision-resolve";
+import { useBrowserSiteDeny, useTemporaryMcpGrant } from "./use-temporary-mcp-grant";
+import { BrowserSiteDenyControls, TemporaryMcpApprovalControls } from "./temporary-mcp-approval-controls";
 import { ReviewDecisionSignIn } from "./review-decision-sign-in";
 import { ContextReviewPanel } from "./context-assistance/review-panel";
 import { ReviewLastTimeCard } from "./review-last-time-card";
@@ -82,10 +79,7 @@ export function ReviewDecisionCard(props: {
     () => (item ? advancedScopeChoicesForRequest(item, "allow") : []),
     [item]
   );
-  const blockScopeOptions = useMemo(
-    () => (item ? scopeChoicesForRequest(item, "block") : []),
-    [item],
-  );
+  const blockScopeOptions = useMemo(() => (item ? scopeChoicesForRequest(item, "block") : []), [item]);
   const taskCapabilityCopy = item ? taskCapabilityExplanation(item) : null;
   const watchOnlyObservation = item !== null && isWatchOnlyObservation(item);
   const hasAllowScope = availableScopeChoices.length + advancedScopeOptions.length > 0;
@@ -93,6 +87,13 @@ export function ReviewDecisionCard(props: {
     (allowScope === "artifact" && rememberExactAction && item.exact_action_persistence_eligible === true));
   const decisionContractKey = item ? approvalDecisionContractKey(item) : null;
   const decisionSubjectKey = item ? approvalDecisionSubjectKey(item) : null;
+  // A bounded grant rides on the exact-call allow only, never on a remembered or broader scope.
+  const grantSuppressed = rememberExactAction || watchOnlyObservation || allowScope !== "artifact";
+  const grant = useTemporaryMcpGrant(item, decisionSubjectKey, grantSuppressed);
+  // The site grant is filed only when the card names it; otherwise Always saves the exact call.
+  const siteAlwaysFields = item && browserAlwaysAllowLabel(item) !== null ? grant.alwaysFields : null;
+  const launchPin = useLaunchPin(item, { allowScope, rememberExactAction, onResolve: props.onResolve });
+  const siteDeny = useBrowserSiteDeny(item, decisionSubjectKey, blockScope === "artifact" && !watchOnlyObservation);
 
   useEffect(() => {
     if (item) {
@@ -141,7 +142,7 @@ export function ReviewDecisionCard(props: {
   } = useReviewDecisionResolve({
     item,
     approvalGate: props.approvalGate,
-    onResolve: props.onResolve,
+    onResolve: launchPin.onResolve,
     resolutionBlockReason,
     allowScope,
     blockScope,
@@ -151,7 +152,8 @@ export function ReviewDecisionCard(props: {
     hasAllowScope,
     canSubmitAllow,
     watchOnlyObservation,
-    rememberExactAction,
+    rememberExactAction: rememberExactAction && siteAlwaysFields === null,
+    allowGrantFields: (rememberExactAction && siteAlwaysFields) || grant.fields, blockGrantFields: siteDeny.fields,
     extensionDialogActive,
     decisionContractKey,
     decisionSubjectKey,
@@ -217,9 +219,11 @@ export function ReviewDecisionCard(props: {
   const simpleMcp = simpleMcpChoiceApplies(item);
   const {
     persistExactAllow,
-    allowLabel: resolvedAllowButtonLabel,
-    blockLabel: resolvedBlockButtonLabel,
+    allowLabel: scopeAllowButtonLabel,
+    blockLabel: scopeBlockButtonLabel,
   } = decisionButtonLabels({ item, allowScope, blockScope, rememberExactAction, watchOnlyObservation, simpleMcp });
+  const resolvedAllowButtonLabel = launchPin.allowLabel ?? grant.allowLabel ?? scopeAllowButtonLabel;
+  const resolvedBlockButtonLabel = siteDeny.blockLabel ?? scopeBlockButtonLabel;
   return (
     <div className="min-w-0 space-y-5">
       {resolved && (
@@ -249,9 +253,7 @@ export function ReviewDecisionCard(props: {
             <h2 className={`${nativeDisplayOnly ? "" : "mt-2 "}text-lg font-semibold text-brand-dark`}>{plainTitle}</h2>
             {/* An MCP headline already names the app that asked. */}
             {mcpCall === null && (
-              <p className="mt-1 text-sm text-muted-foreground">
-                From {harnessName}
-              </p>
+              <p className="mt-1 text-sm text-muted-foreground">From {harnessName}</p>
             )}
           </div>
           <Badge tone={item.native_business_review_display_only || watchOnlyObservation ? "info" : actionPresentation.tone}>
@@ -259,7 +261,7 @@ export function ReviewDecisionCard(props: {
           </Badge>
         </div>
 
-        {!nativeDisplayOnly && <PrimaryActionCard item={item} />}
+        {!nativeDisplayOnly && <PrimaryActionCard item={item} approvalGate={approvalGate} />}
         {nativeDisplayOnly && <BusinessReviewSummaryPanel key={`business-summary:${item.request_id}`} requestId={item.request_id} />}
         {resolved === null && retryCannotReuseApproval(item) && !rememberExactAction ? (
           <p className="mt-4 text-sm leading-6 text-brand-dark">
@@ -356,7 +358,7 @@ export function ReviewDecisionCard(props: {
 
         {resolutionBlockReason === null && resolved === null && (
           <ReviewDecisionControls
-            simpleMcp={simpleMcp}
+            simpleMcp={simpleMcp} alwaysAllowLabel={browserAlwaysAllowLabel(item)} pin={launchPin.choice}
             commonScopeOptions={commonScopeOptions}
             broaderScopeOptions={broaderScopeOptions}
             advancedScopeOptions={advancedScopeOptions}
@@ -375,6 +377,10 @@ export function ReviewDecisionCard(props: {
             onRememberExactActionChange={setRememberExactAction}
           />
         )}
+        {resolutionBlockReason === null && resolved === null && grant.options !== null && !grantSuppressed && (
+          <TemporaryMcpApprovalControls options={grant.options} target={grant.target} duration={grant.duration} onTargetChange={grant.setTarget} onDurationChange={grant.setDuration} />
+        )}
+        {resolutionBlockReason === null && resolved === null && siteDeny.options !== null && <BrowserSiteDenyControls options={siteDeny.options} target={siteDeny.target} duration={siteDeny.duration} onTargetChange={siteDeny.setTarget} onDurationChange={siteDeny.setDuration} />}
         {errorMessage && (
           <div className="guard-fade-in mt-4 rounded-xl border border-brand-purple/25 bg-brand-purple/[0.05] p-4">
             <div className="flex items-start gap-3">
@@ -431,7 +437,7 @@ export function ReviewDecisionCard(props: {
             )}
           </ActionButton>
         </div>}
-        {resolutionBlockReason === null && resolved === null && approvalGateNeedsSetup(approvalGate) && (
+        {resolutionBlockReason === null && resolved === null && approvalGateNeedsSetup(approvalGate) && !browserGatePromptShown(item, approvalGate) && (
           <ApprovalGateRecommendationNotice />
         )}
       </div>

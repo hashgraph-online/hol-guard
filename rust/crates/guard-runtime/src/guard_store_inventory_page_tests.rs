@@ -9,6 +9,9 @@ use serde_json::{json, Value};
 use crate::guard_store_op::evaluate_guard_store_request;
 use crate::MAX_NATIVE_RESPONSE_BYTES;
 
+#[path = "guard_store_aibom_export_integration.rs"]
+mod aibom_export_integration;
+
 const SOURCE: &str = "default";
 
 struct Fixture {

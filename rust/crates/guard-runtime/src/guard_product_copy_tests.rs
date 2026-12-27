@@ -323,3 +323,35 @@ fn malformed_arguments_are_refused() {
         assert_eq!(dispatch(&case), Err(ERR_INVALID), "{case}");
     }
 }
+
+#[test]
+fn product_coverage_distinguishes_registered_hooks_from_inventory() {
+    let mut managed = with("codex", |h| h["managed"] = json!(true));
+    assert_eq!(copy(&args(vec![]))["protection_in_effect"], true);
+    assert_eq!(
+        copy(&args(vec![managed.clone()]))["protection_in_effect"],
+        true
+    );
+    managed["guard_registered"] = json!(false);
+    assert_eq!(
+        copy(&args(vec![managed.clone()]))["protection_in_effect"],
+        false
+    );
+    let registered = with("claude-code", |h| {
+        h["managed"] = json!(true);
+        h["guard_registered"] = json!(true);
+        h["artifact_count"] = json!(0);
+    });
+    assert_eq!(
+        copy(&args(vec![managed.clone(), registered]))["protection_in_effect"],
+        true
+    );
+    managed["scanned"] = json!(false);
+    assert_eq!(copy(&args(vec![managed]))["protection_in_effect"], true);
+    let unmanaged = with("codex", |h| h["guard_registered"] = json!(true));
+    assert_eq!(copy(&args(vec![unmanaged]))["protection_in_effect"], false);
+    assert!(dispatch(&args(vec![
+        with("codex", |h| h["guard_registered"] = json!("true"))
+    ]))
+    .is_err());
+}

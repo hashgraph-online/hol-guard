@@ -162,7 +162,6 @@ def test_a_report_prints_the_arm_the_shell_would_have_reached() -> None:
         "pytest $FOO | tail -5",
         'pytest "$FOO" | tail -5',
         "pytest `id` | tail -5",
-        "pytest tests/*.py | tail -5",
         "pytest ~/tests | tail -5",
         "pytest -q # note | tail -5",
         "cd $HOME && pytest -q",
@@ -218,6 +217,14 @@ def test_other_operators_are_left_to_the_strict_unwrapped_path(tmp_path: Path, c
             "python3 -c 'import sys; print(1 if sys else 0)' 2>&1 | head -2",
             "python3 -c 'import sys; print(1 if sys else 0)'",
             OutputFilter("head", 2, True),
+        ),
+        # A glob that matches nothing reaches the program as written, as bash
+        # passes it. Windows shells do not expand globs, so the peel there
+        # still refuses the word.
+        (
+            "pytest tests/*.py | tail -5",
+            "pytest 'tests/*.py'",
+            None if sys.platform == "win32" else OutputFilter("tail", 5, False),
         ),
     ],
 )

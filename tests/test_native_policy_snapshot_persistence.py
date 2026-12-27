@@ -5,13 +5,17 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from threading import Event
+from typing import Any
 
 import pytest
 
+from codex_plugin_scanner.guard import native_policy_snapshot_publisher as publisher_api
 from codex_plugin_scanner.guard.native_policy_snapshot import (
     POLICY_SNAPSHOT_ACK_REQUIRES_NEW_GENERATION,
     NativePolicySnapshotPublisher,
 )
+from codex_plugin_scanner.guard.native_policy_snapshot_publisher_transport import NativePolicySnapshotRetryError
 from codex_plugin_scanner.guard.store import GuardStore
 
 from .native_policy_snapshot_test_fixtures import _ack, _DeterministicClock, _status
@@ -218,13 +222,34 @@ def test_publisher_process_restart_reuses_cached_payload(
         second_publisher.close()
 
 
-def test_renewal_materializes_higher_generation_before_expiry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("renewal_receipt", ["publish", "standalone", "unavailable"])
+def test_renewal_materializes_higher_generation_before_expiry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, renewal_receipt: str
+) -> None:
     guard_home = tmp_path / "guard-home"
     store = GuardStore(guard_home)
     master = b"x" * 32
     monkeypatch.setattr(store, "_policy_integrity_secret_material", lambda *, create: (master, "master-id"))
     clock = _DeterministicClock()
     calls: list[bytes] = []
+    renewal_plans: list[tuple[object, int]] = []
+    native_publish = publisher_api._publish_snapshot_v3
+    due_at_ms = int(clock.wall * 1_000) + 25_000
+
+    def publish(**kwargs: Any) -> tuple[dict[str, object], int]:
+        receipt = kwargs.pop("renewal_receipt")
+        result = native_publish(**kwargs)
+        if renewal_receipt == "publish":
+            receipt(due_at_ms)
+        return result
+
+    def plan(snapshot: dict[str, object], *, observed_at_ms: int, stop_event: Event) -> int | None:
+        assert not stop_event.is_set()
+        renewal_plans.append((snapshot["generation"], observed_at_ms))
+        return due_at_ms if renewal_receipt == "standalone" else None
+
+    monkeypatch.setattr(publisher_api, "_publish_snapshot_v3", publish)
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_policy_snapshot_publication.plan_publication_renewal", plan)
 
     def client_request(**kwargs: object) -> bytes:
         payload = kwargs["payload"]
@@ -247,6 +272,14 @@ def test_renewal_materializes_higher_generation_before_expiry(tmp_path: Path, mo
         due = publisher._renewal_due_monotonic
         assert due is not None
         assert due < clock.monotonic + 24 * 60 * 60
+        expected_native_due = clock.monotonic + due_at_ms / 1_000 - clock.wall
+        if renewal_receipt == "unavailable":
+            assert due == clock.monotonic + 1.0
+        else:
+            assert due == pytest.approx(expected_native_due, abs=0.001, rel=0)
+        assert renewal_plans == (
+            [] if renewal_receipt == "publish" else [(first["generation"], int(clock.wall * 1_000))]
+        )
 
         clock.monotonic = due + 0.001
         clock.wall += 1.0
@@ -338,5 +371,46 @@ def test_renewal_retry_reuses_candidate_with_bounded_backoff(
         assert renewed["generation"] > first["generation"]
         assert len(calls) == 3
         assert calls[2] == calls[1]
+    finally:
+        publisher.close()
+
+
+@pytest.mark.parametrize("reset_in_flight", [False, True])
+def test_native_retry_timing_matches_the_recorded_failure_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reset_in_flight: bool
+) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    monkeypatch.setattr(store, "_policy_integrity_secret_material", lambda *, create: (b"q" * 32, "master-id"))
+    clock = _DeterministicClock()
+    publisher = NativePolicySnapshotPublisher(
+        store=store,
+        status_provider=_status,
+        poll_interval_seconds=0.25,
+        wall_clock=clock.wall_time,
+        monotonic_clock=clock.monotonic_time,
+    )
+    code = "native_provider_catalog_changed"
+    receipt = NativePolicySnapshotRetryError.from_receipt(code, [4, 0.5, 0.009115219116210938])
+    assert receipt is not None
+
+    def fail(**kwargs: object) -> Any:
+        assert kwargs["retry_timing"] == (4, 0.25)
+        if reset_in_flight:
+            publisher.request_publish()
+        raise receipt
+
+    monkeypatch.setattr(publisher_api, "_publish_snapshot_v3", fail)
+    publisher._failure_count = 3
+    try:
+        publisher._publish_once()
+        assert publisher.last_error == code
+        retry_at = publisher._retry_not_before_monotonic
+        assert retry_at is not None
+        if reset_in_flight:
+            assert publisher._failure_count == 1
+            assert clock.monotonic + 0.25 <= retry_at < clock.monotonic + 0.3125
+        else:
+            assert publisher._failure_count == 4
+            assert retry_at == clock.monotonic + 0.5 + 0.009115219116210938
     finally:
         publisher.close()

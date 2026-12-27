@@ -12,7 +12,16 @@ pub(in crate::pretool::search) fn home_relative(
     home: Option<&str>,
 ) -> Option<PathBuf> {
     if value == "~" || value.starts_with("~/") {
-        Some(Path::new(home?).join(value.strip_prefix("~/").unwrap_or("")))
+        // Extra slashes after `~/` stay under home. `Path::join` would
+        // otherwise replace home when the remainder is absolute (`~//tmp`).
+        Some(
+            Path::new(home?).join(
+                value
+                    .strip_prefix("~/")
+                    .unwrap_or("")
+                    .trim_start_matches('/'),
+            ),
+        )
     } else {
         Some(PathBuf::from(value))
     }
@@ -66,4 +75,20 @@ pub(in crate::pretool::search) fn real_allowed_directory(
     let canonical = std::fs::canonicalize(path).ok()?;
     crate::pretool::read_paths::resolved_path_allowed(&canonical, context.home_dir, context.cwd)
         .then(|| path.to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_extra_slash_after_tilde_stays_under_home() {
+        let home = "/home/example";
+        let path = home_relative("~//home/example/notes", Some(home)).unwrap();
+        assert_eq!(path, Path::new("/home/example/home/example/notes"));
+        assert_eq!(
+            home_relative("~/notes", Some(home)).unwrap(),
+            Path::new("/home/example/notes")
+        );
+    }
 }

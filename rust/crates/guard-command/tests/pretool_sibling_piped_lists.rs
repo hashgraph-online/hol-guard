@@ -4,7 +4,8 @@
 //! `cd <worktree> && bun run test 2>&1 | tail -4 && bun run build | tail -4`.
 //! The sink peels the `cd` and runs the rest whole from the worktree root, the
 //! filters included, so the list is contained there just as the same list
-//! without the filters is. Any other pipe keeps its review.
+//! without the filters is. Each run may pipe through up to three such
+//! filters. Any other pipe keeps its review.
 
 use crate::pretool_git_session_ops::{session, Session};
 use std::path::Path;
@@ -37,6 +38,8 @@ fn a_list_of_bounded_runs_in_a_sibling_worktree_runs_contained() {
         format!("cd {wt} && bun run build && bun run test 2>&1 | tail -12"),
         format!("cd {wt}; bun run test 2>&1 | tail -4 && bun run smoke | tail -4"),
         format!("cd {wt} && bun run test && bun run smoke"),
+        format!("cd {wt} && bun run test | tail -4 | head -2 && bun run smoke"),
+        format!("cd {wt} && bun run test 2>&1 | grep -v warn | sort | tail -5; bun run smoke"),
     ] {
         let (action, reason) = outcome(&session, &command);
         assert_eq!(
@@ -53,7 +56,8 @@ fn other_pipes_in_a_sibling_worktree_list_keep_their_review() {
     package(&session.worktree);
     let wt = session.worktree.display();
     for command in [
-        format!("cd {wt} && bun run test | tail -4 | head -2 && bun run smoke"),
+        format!("cd {wt} && bun run test | sort | uniq | grep a | head -2 && bun run smoke"),
+        format!("cd {wt} && bun run test | sort | tee out.txt && bun run smoke"),
         format!("cd {wt} && bun run test | tail -f && bun run smoke"),
         format!("cd {wt} && bun run test | tail -4 notes.txt && bun run smoke"),
         format!("cd {wt} && bun run test 2>&1 && bun run smoke | sh"),

@@ -71,7 +71,6 @@ fn lists_evidence_newest_first_redacted_as_the_daemon_writes_it() {
     assert_eq!(status, 200);
     assert_eq!(body["total"], json!(2));
     let items = body["items"].as_array().unwrap();
-    // `store_evidence._redact_export_value` gives the same text for each.
     assert_eq!(items[0]["summary"], json!("Bearer ***** sent"));
     assert_eq!(items[0]["workspace"], json!("/work"));
     assert_eq!(items[1]["summary"], json!("password=*****"));
@@ -134,4 +133,59 @@ fn leaves_text_that_is_not_plain_ascii_to_the_daemon() {
         )
         .unwrap();
     assert!(read(&store, "harness=cursor").is_none());
+}
+
+#[test]
+fn export_keeps_detector_details_private_and_redacts_nested_credential_text() {
+    let store = store(Some(HOME));
+    let summary = concat!(
+        r#"example sync_state.credentials={"access_token":"fixture-access","#,
+        r#""metadata":{"refresh_token":"fixture-refresh","nested":{"authorization_code":"#,
+        r#""fixture-auth","dpop_private_key_pem":"fixture-dpop"}},"user_code":"FIXTURE-USER"}"#
+    );
+    let connection = rusqlite::Connection::open(&store.config.store_path).unwrap();
+    connection
+        .execute(
+            "update guard_evidence set summary = ?1, workspace = ?2, action_identity = ?3,
+             details_json = ?4, category = '=1+2' where evidence_id = 'ev-3'",
+            rusqlite::params![
+                summary,
+                "/home/tester/example",
+                "/Users/sample/private/item",
+                r#"{"sample":"fixture-detector-details"}"#,
+            ],
+        )
+        .unwrap();
+    drop(connection);
+    for format in ["json", "csv"] {
+        let outcome =
+            export::export(&format!("format={format}"), &store.config, &store.reads).unwrap();
+        let export::Export::Body(_, text) = outcome else {
+            panic!("expected export body");
+        };
+        for hidden in [
+            "sync_state.credentials",
+            "fixture-access",
+            "fixture-refresh",
+            "fixture-auth",
+            "fixture-dpop",
+            "FIXTURE-USER",
+            "fixture-detector-details",
+            "/home/tester",
+            "/Users/sample",
+        ] {
+            assert!(!text.contains(hidden), "{format} included a private field");
+        }
+        assert!(text.contains("~/example"));
+        if format == "json" {
+            let data: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(data["total_rows"], 3);
+            assert_eq!(data["redaction"]["details"], "omitted");
+            assert_eq!(data["items"][0]["evidence_id"], "ev-3");
+            assert!(data["items"][0].get("details").is_none());
+        } else {
+            assert!(text.contains(",'=1+2,"));
+            assert!(text.contains("\r\n"));
+        }
+    }
 }

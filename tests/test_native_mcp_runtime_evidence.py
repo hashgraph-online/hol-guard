@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import native_mcp_runtime_evidence as module
 from codex_plugin_scanner.guard import native_resident_decision as resident
-from codex_plugin_scanner.guard.native_mcp_runtime_evidence import (
+from tests.legacy_mcp_driver import native_mcp_runtime_evidence as module
+from tests.legacy_mcp_driver.native_mcp_runtime_evidence import (
     argument_entries,
     native_receipt_evidence,
 )

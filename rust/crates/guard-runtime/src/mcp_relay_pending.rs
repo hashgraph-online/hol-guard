@@ -26,6 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::browser_live::grant_uses::Use;
 use crate::hook_direct_evidence::{DirectEvidenceQueue, MAX_RECORD_BYTES};
 
 pub(crate) const COMMIT_RESULT_SCHEMA: &str = "guard-mcp-relay-commit-result.v1";
@@ -45,6 +46,8 @@ struct Held {
     seq: u64,
     held_at: Instant,
     record: Value,
+    /// The saved grants that let the forward through, noted as used once it was made.
+    used: Option<Use>,
 }
 
 struct HeldState {
@@ -68,6 +71,7 @@ impl HeldState {
             seq,
             held_at: now,
             record,
+            used: None,
         });
         format!("{epoch}:{seq}")
     }
@@ -115,6 +119,30 @@ impl PendingRelayEvidence {
         Some(state.push(&self.epoch, record, now))
     }
 
+    /// Keeps `used` with the held forward `ticket` names, to be noted once the relay commits it.
+    pub(crate) fn note_use(&self, ticket: &str, used: Use) {
+        let Some(seq) = self.sequence(ticket) else {
+            return;
+        };
+        if let Ok(mut state) = self.state.lock() {
+            if let Some(held) = state.records.iter_mut().find(|held| held.seq == seq) {
+                held.used = Some(used);
+            }
+        }
+    }
+
+    /// Whether nothing can still reach `queue`: no held ticket, no promised
+    /// slot, and no queued record or registered producer. Both reads happen
+    /// under this store's lock, which `hold`, `reserve` and `commit_into`
+    /// also take, so a forward cannot create or commit a ticket between them;
+    /// a forward still running at that moment counts as the queue's producer.
+    pub(crate) fn settled_with(&self, queue: &DirectEvidenceQueue, now: Instant) -> bool {
+        self.state.lock().is_ok_and(|mut state| {
+            state.expire(now);
+            state.records.is_empty() && state.reserved == 0 && !queue.has_unsettled_work()
+        })
+    }
+
     /// Promise one held slot to a decision that writes rows its forward's
     /// record names, so a hold refused after those rows exist cannot happen;
     /// `None` when no slot is free.
@@ -150,6 +178,9 @@ impl PendingRelayEvidence {
         if now.saturating_duration_since(held.held_at) >= HOLD_TTL {
             return Commit::Unknown;
         }
+        if let Some(used) = held.used {
+            used.soon();
+        }
         match queue.try_offer(held.record) {
             Ok(()) => Commit::Committed,
             // The call ran: keep its record, in place and still TTL-bounded,
@@ -161,6 +192,7 @@ impl PendingRelayEvidence {
                         seq: held.seq,
                         held_at: held.held_at,
                         record,
+                        used: None,
                     },
                 );
                 Commit::Retained

@@ -23,7 +23,8 @@ use crate::command_database_matchers::DatabaseMatcher;
 use crate::command_operand_matchers::OperandMatcher;
 use crate::command_option_parsing::{
     argument_semantics, flags_present_in_all_option_parses_with_deadline, known_option_advance,
-    matches_subcommands_conservatively_with_deadline, ArgumentSemantics,
+    matches_subcommands_conservatively_with_deadline, valid_variadic_options,
+    variadic_option_advance, ArgumentSemantics,
 };
 use crate::command_specialized_matchers::SpecializedMatcher;
 use crate::command_structured_matchers::StructuredMatcher;
@@ -33,7 +34,7 @@ use crate::{CanonicalCommandV1, CommandSegmentV1};
 const PROGRAM_SCHEMA: &str = "guard.native-command-program.v1";
 const PROGRAM_DOMAIN: &[u8] = b"hol-guard.native-command-program.v1\0";
 const NODE_DOMAIN: &[u8] = b"hol-guard.native-command-matcher.v1\0";
-const MAX_PROGRAM_BYTES: usize = 6 * 1024 * 1024;
+const MAX_PROGRAM_BYTES: usize = 7 * 1024 * 1024;
 const MAX_RULES: usize = 1_024;
 const MAX_NODES: usize = 16_384;
 const MAX_DEPTH: usize = 32;
@@ -112,6 +113,9 @@ mod compile;
 mod dispatch;
 #[path = "native_command_program_evaluation.rs"]
 mod evaluation;
+#[path = "native_command_program_extension_names.rs"]
+mod extension_names;
+use extension_names::ExtensionNameSet;
 #[path = "native_command_program_pack_cache.rs"]
 mod pack_cache;
 pub(crate) use dispatch::CommandCandidateIndex;
@@ -270,10 +274,15 @@ struct VersionedPackageSubcommandNode {
     leading_subcommands: Vec<String>,
     #[serde(default)]
     subcommands: Vec<String>,
+    /// Literal tokens in the target path that must precede its option terminator.
+    #[serde(default)]
+    subcommand_flags: BTreeSet<String>,
     #[serde(default)]
     required_flags: BTreeSet<String>,
     #[serde(default)]
     interspersed_options_with_values: BTreeSet<String>,
+    #[serde(default)]
+    interspersed_variadic_options: BTreeSet<String>,
     #[serde(default)]
     interspersed_flags: BTreeSet<String>,
 }
@@ -319,17 +328,6 @@ pub struct NativeCommandProgram {
     extension_name_sets: OnceLock<Vec<ExtensionNameSet>>,
 }
 
-/// The program names an extension's own rules settle.
-#[derive(Debug)]
-struct ExtensionNameSet {
-    /// Its executables and every name a rule's matcher must run.
-    known: BTreeSet<String>,
-    /// Some rule's matcher can run a program it does not name.
-    unbounded: bool,
-    /// Some rule has no matcher and stands for the compatibility names.
-    compatibility: bool,
-}
-
 pub fn packaged_command_program() -> Result<Arc<NativeCommandProgram>, &'static str> {
     static PROGRAM: OnceLock<Result<Arc<NativeCommandProgram>, &'static str>> = OnceLock::new();
     PROGRAM
@@ -350,6 +348,22 @@ pub fn packaged_program_digests() -> (String, String, String) {
             )
         })
         .unwrap_or_default()
+}
+
+/// Build-time binding identities without parsing the program in a short-lived publisher.
+pub fn packaged_program_binding_digests() -> Option<(&'static str, &'static str, &'static str)> {
+    #[cfg(not(guard_source_bootstrap))]
+    {
+        Some((
+            PACKAGED_COMMAND_PROGRAM_ID,
+            guard_command_catalog_data::PROGRAM_CATALOG_ID,
+            guard_command_catalog_data::PROGRAM_TRUST_ID,
+        ))
+    }
+    #[cfg(guard_source_bootstrap)]
+    {
+        None
+    }
 }
 
 pub fn digest_value(domain: &[u8], value: &impl serde::Serialize) -> Result<String, &'static str> {
@@ -428,102 +442,6 @@ impl NativeCommandProgram {
             .iter()
             .map(|node| node.operation.as_str())
             .collect()
-    }
-
-    /// Program names one of which every command matching this extension must
-    /// run: declared executables and, per rule, the executables its matcher
-    /// requires. Compatibility-only rules are attributed by `compatibility`.
-    /// `None` means some rule can match without naming a known program.
-    pub(crate) fn extension_names(
-        &self,
-        extension_index: usize,
-        compatibility: Option<&[&str]>,
-    ) -> Option<BTreeSet<String>> {
-        let set = &self.extension_name_sets()[extension_index];
-        if set.unbounded || (set.compatibility && compatibility.is_none()) {
-            return None;
-        }
-        Some(self.extension_known_names(extension_index, compatibility))
-    }
-
-    /// The names `extension_names` lists, leaving out rules that can match
-    /// without naming a known program instead of giving up on the set.
-    pub(crate) fn extension_known_names(
-        &self,
-        extension_index: usize,
-        compatibility: Option<&[&str]>,
-    ) -> BTreeSet<String> {
-        let set = &self.extension_name_sets()[extension_index];
-        let mut names = set.known.clone();
-        if set.compatibility {
-            names.extend(
-                compatibility
-                    .unwrap_or_default()
-                    .iter()
-                    .map(|name| (*name).to_owned()),
-            );
-        }
-        names
-    }
-
-    fn extension_name_sets(&self) -> &[ExtensionNameSet] {
-        self.extension_name_sets.get_or_init(|| {
-            (0..self.extensions.len())
-                .map(|index| {
-                    let mut set = ExtensionNameSet {
-                        known: self.extensions[index]
-                            .executables
-                            .iter()
-                            .map(|name| lowercase_for_ascii_comparison(basename(name)))
-                            .collect(),
-                        unbounded: false,
-                        compatibility: false,
-                    };
-                    for rule in self.extension_rules(index) {
-                        match rule.matcher {
-                            Some(node) => match self.required_executables(node, 0) {
-                                Some(names) => set.known.extend(names),
-                                None => set.unbounded = true,
-                            },
-                            None => set.compatibility = true,
-                        }
-                    }
-                    set
-                })
-                .collect()
-        })
-    }
-
-    /// Executables one of which a match of `node` must run. Alternatives need
-    /// all of theirs; a conjunction needs any one child's. Matchers without a
-    /// declared executable gate have no such set.
-    fn required_executables(&self, node: usize, depth: usize) -> Option<BTreeSet<String>> {
-        let executables = match &self.nodes.get(node)?.matcher {
-            Matcher::Executable(node) => node.contract.executables.clone(),
-            Matcher::Arguments(node) => node.executables.clone(),
-            Matcher::VersionedPackageSubcommand(node) => node.executables.clone(),
-            Matcher::Any(children) if depth < MAX_DEPTH && !children.is_empty() => {
-                let mut union = BTreeSet::new();
-                for child in children {
-                    union.extend(self.required_executables(*child, depth + 1)?);
-                }
-                union
-            }
-            Matcher::All(children) if depth < MAX_DEPTH => children
-                .iter()
-                .filter_map(|child| self.required_executables(*child, depth + 1))
-                .min_by_key(BTreeSet::len)?,
-            Matcher::Pipeline(producer, consumer) if depth < MAX_DEPTH => [producer, consumer]
-                .into_iter()
-                .filter_map(|child| self.required_executables(*child, depth + 1))
-                .min_by_key(BTreeSet::len)?,
-            _ => return None,
-        };
-        let executables: BTreeSet<String> = executables
-            .iter()
-            .map(|name| lowercase_for_ascii_comparison(basename(name)))
-            .collect();
-        (!executables.is_empty()).then_some(executables)
     }
 }
 

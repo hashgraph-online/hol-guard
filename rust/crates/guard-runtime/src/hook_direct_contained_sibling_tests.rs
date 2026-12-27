@@ -129,3 +129,168 @@ fn a_cwd_argument_is_decided_as_the_directory_change_the_sink_runs() {
     assert_eq!(decided(report.display().to_string()), Some(true));
     assert_eq!(decided("@sub".to_owned()), None);
 }
+
+/// Every call contained entry can admit reaches a launcher that runs it: the
+/// native sink, or Guard's own sink for a shape it prepares itself.
+#[test]
+fn no_admitted_form_reaches_a_launcher_that_refuses_it() {
+    // The default prefix would make a hidden folder, which the box refuses.
+    let fixture = tempfile::Builder::new()
+        .prefix("relay_")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let root = fs::canonicalize(fixture.path()).unwrap();
+    fs::create_dir_all(root.join("home/app/.git")).unwrap();
+    fs::create_dir_all(root.join("home/app/sub")).unwrap();
+    fs::create_dir_all(root.join("scratch")).unwrap();
+    let (workspace, home) = (root.join("home/app"), root.join("home"));
+    let (workspace, home) = (workspace.to_str().unwrap(), home.to_str().unwrap());
+    let scratch = root.join("scratch");
+    let scratch = scratch.to_str().unwrap();
+    let denial = json!({
+        "decision": "deny",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_workspace_containment_required",
+        "required_execution_profile": WORKSPACE_PROFILE,
+    });
+    let runtime_only = |command: &str| {
+        let input = json!({ "command": command }).as_object().unwrap().clone();
+        super::only_the_runtime_sink_launches(&denial, &input, workspace, home)
+    };
+    let reaches_native = |command: &str| {
+        let input = json!({ "command": command }).as_object().unwrap().clone();
+        native_shape(&denial, &input, workspace, home) || runtime_only(command)
+    };
+    for command in [
+        format!("cd {scratch} && python3 s.py"),
+        format!("cd {scratch} && bash s.sh | head -5"),
+        format!("ls {scratch}; cd {scratch}"),
+        "cdb-summary ../shared/report".to_owned(),
+        "grep -C 3 needle notes".to_owned(),
+    ] {
+        assert!(reaches_native(&command), "{command}");
+    }
+    // The box refuses a hidden temporary folder, so nothing is marked sandbox-only.
+    let hidden = root.join(".hidden");
+    fs::create_dir_all(&hidden).unwrap();
+    for command in [
+        format!("cd {} && python3 s.py", hidden.display()),
+        format!("ls sub; cd {}", hidden.display()),
+    ] {
+        assert!(!runtime_only(&command), "{command}");
+    }
+    // A reader's `-C` is not a directory flag.
+    for command in [
+        "rg -C 2 needle",
+        "diff -C 1 notes other",
+        "git grep -C 3 needle",
+        "cat notes | grep -C 3 needle",
+        "ls --directory sub",
+    ] {
+        let input = json!({ "command": command }).as_object().unwrap().clone();
+        assert!(native_shape(&denial, &input, workspace, home), "{command}");
+    }
+    // A directory flag that leaves the workspace keeps the daemon's sink.
+    for command in [
+        format!("make -C {scratch}"),
+        format!("git -C {scratch} status"),
+        format!("grep -C 3 needle notes && make -C {scratch}"),
+        format!("env -C {scratch} grep -C 1 needle notes"),
+        "npm --prefix sub test && grep -C 3 needle notes".to_owned(),
+    ] {
+        let input = json!({ "command": command }).as_object().unwrap().clone();
+        assert!(!native_shape(&denial, &input, workspace, home), "{command}");
+    }
+    // Guard's own sink prepares these, so their route does not move.
+    for command in ["pytest -q", "cd sub && pytest", "pytest && git push"] {
+        assert!(!runtime_only(command), "{command}");
+    }
+}
+
+/// Guard's own sink takes one Python or JavaScript file from outside the
+/// workspace, so a shell script or a data file needs the runtime's sink.
+#[test]
+fn a_script_or_data_file_outside_the_workspace_takes_the_runtime_sink() {
+    let fixture = tempfile::Builder::new()
+        .prefix("outside-reads_")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let root = fs::canonicalize(fixture.path()).unwrap();
+    let [workspace, scratch, home] = ["workspace", "scratch", "home"].map(|name| {
+        fs::create_dir(root.join(name)).unwrap();
+        root.join(name)
+    });
+    for (name, text) in [
+        ("listing.sh", "#!/bin/sh\nls\n"),
+        ("count.py", "import sys\nprint(open(sys.argv[1]).read())\n"),
+        ("rows.json", "[]\n"),
+        ("more.json", "[]\n"),
+    ] {
+        fs::write(scratch.join(name), text).unwrap();
+    }
+    let denial = json!({
+        "decision": "deny",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_workspace_containment_required",
+        "required_execution_profile": WORKSPACE_PROFILE,
+    });
+    let runtime_only = |command: &str| {
+        let input = json!({ "command": command }).as_object().unwrap().clone();
+        super::only_the_runtime_sink_launches(
+            &denial,
+            &input,
+            workspace.to_str().unwrap(),
+            home.to_str().unwrap(),
+        )
+    };
+    let folder = scratch.display();
+    for command in [
+        format!("bash {folder}/listing.sh"),
+        format!("sh -eu {folder}/listing.sh 2>&1 | tail -20"),
+        format!("python3 {folder}/count.py {folder}/rows.json {folder}/more.json"),
+        format!("python3 {folder}/count.py < {folder}/rows.json 2>&1 | tail -5"),
+        // No file is granted, only the folder, which that sink refuses too.
+        format!("cd {folder} && pytest -q"),
+    ] {
+        assert!(runtime_only(&command), "{command}");
+    }
+    assert!(!runtime_only("pytest -q"));
+}
+
+/// Guard's own sink never writes a script and then judges its run again, so
+/// the chain must reach the runtime's.
+#[test]
+fn a_script_written_and_then_run_takes_the_runtime_sink() {
+    let fixture = tempfile::Builder::new()
+        .prefix("written-script_")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let root = fs::canonicalize(fixture.path()).unwrap();
+    let [workspace, scratch, home] = ["workspace", "scratch", "home"].map(|name| {
+        fs::create_dir(root.join(name)).unwrap();
+        root.join(name)
+    });
+    fs::create_dir(workspace.join("docs")).unwrap();
+    let denial = json!({
+        "decision": "deny",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_workspace_containment_required",
+        "required_execution_profile": WORKSPACE_PROFILE,
+        "reason": guard_command::pretool::CONTAINED_WRITTEN_SCRIPT_REASON,
+    });
+    let script = scratch.join("rows.py");
+    let script = script.display();
+    let chain = format!("cat > {script} <<'PY'\nprint(1)\nPY\npython3 {script} | tail -5");
+    for command in [chain.clone(), format!("cd docs && {chain}")] {
+        let input = json!({ "command": command }).as_object().unwrap().clone();
+        assert!(
+            super::only_the_runtime_sink_launches(
+                &denial,
+                &input,
+                workspace.to_str().unwrap(),
+                home.to_str().unwrap(),
+            ),
+            "{command}"
+        );
+    }
+}

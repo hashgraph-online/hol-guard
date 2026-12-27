@@ -34,13 +34,20 @@ pub(super) fn silent(
     } = flags;
     let reason = falsy_or_text(result.get("reason"), BLOCKED_REASON)?;
     let reason_code = falsy_or_text(result.get("reason_code"), "unknown")?;
-    let safe_reason = safe_alternative_reason_with_retry(
-        reason,
-        Some(reason_code),
-        Some(true),
-        retry_reuses_approval,
-        exact_action_allowable,
-    );
+    // A quiet hold already names the safe other way, so the agent goes on with that: no link to
+    // send the person to, and no approval to wait for.
+    let held = crate::browser_leak::is_quiet_hold(result);
+    let safe_reason = if held {
+        reason.to_owned()
+    } else {
+        safe_alternative_reason_with_retry(
+            reason,
+            Some(reason_code),
+            Some(true),
+            retry_reuses_approval,
+            exact_action_allowable,
+        )
+    };
     // The unlinked block renders before the write, so a block the resident
     // cannot render leaves the queue to the daemon. A review the lookup may
     // give a connector also renders with the longest setup reason it could get.
@@ -63,7 +70,29 @@ pub(super) fn silent(
         }
         None => unlinked,
     };
-    let reason = setup_reason.unwrap_or(safe_reason);
+    let mut reason = setup_reason.unwrap_or(safe_reason);
+    let links = !held
+        && connector::links(
+            setup.as_ref(),
+            ask,
+            retry_reuses_approval,
+            exact_action_allowable,
+        );
+    use crate::blocked_request_mode::NextStep;
+    let step = if retry_reuses_approval && links {
+        crate::blocked_request_mode::suggest_next_step(
+            context.harness,
+            ask,
+            setup.is_some(),
+            reason_code,
+            context.guard_home,
+            context.home_dir,
+            &mut reason,
+        )
+    } else {
+        NextStep::Wait
+    };
+    let redirected = step != NextStep::Wait;
     // Approving a row that is neither bound to the retry nor eligible for an
     // exact-action Always cannot let the agent run the action, so the reason
     // does not send the user to approve it; nor does an MCP setup reason in
@@ -71,14 +100,7 @@ pub(super) fn silent(
     let approval_url = request
         .get("approval_url")
         .and_then(Value::as_str)
-        .filter(|_| {
-            connector::links(
-                setup.as_ref(),
-                ask,
-                retry_reuses_approval,
-                exact_action_allowable,
-            )
-        })
+        .filter(|_| links)
         .map(str::to_owned);
     let request = queued_request(context, result, request, setup.as_ref());
     // A block that links its approval holds the Codex bridge's wait, so the
@@ -94,7 +116,7 @@ pub(super) fn silent(
     let notice = setup
         .as_ref()
         .map(|setup| setup.stored(context, oauth_source, &stored_id));
-    let hint = if retry_reuses_approval {
+    let hint = if retry_reuses_approval && !redirected && !held {
         crate::blocked_request_mode::approval_wait_hint_for_home(
             &stored_id,
             context.guard_home,
@@ -123,14 +145,11 @@ pub(super) fn silent(
     // unlinked block rather than handing the hook back.
     let linked = approval_url.and_then(|url| {
         let url = rewrite_approval_url(&url, &stored_id);
-        let auth_token = crate::daemon_policy_authority::load_guard_daemon_auth_token(Path::new(
-            context.guard_home,
-        ));
-        let reason = crate::native_review_link::native_review_reason(
+        let reason = crate::native_review_link::agent_review_reason(
             &canonical_harness(context.harness),
             &reason,
             &url,
-            auth_token.as_deref(),
+            Path::new(context.guard_home),
             now_micros()?,
         )?;
         let reason = crate::desktop_review_link::with_desktop_link(
@@ -138,12 +157,13 @@ pub(super) fn silent(
             Path::new(context.guard_home),
             &url,
         );
+        let reason = crate::native_review_link::redirect_relay(reason, redirected);
         silent_block(context.harness, result, &reason)
     });
     let mut blocked = linked.unwrap_or(unlinked);
     // Extensions can watch the handle; other harnesses see the read-only wait
     // command in their reason. Only a bound retry gets this notification.
-    if retry_reuses_approval {
+    if retry_reuses_approval && !held && step != NextStep::Replacement {
         blocked.insert(
             "approval_resume".to_owned(),
             json!({"request_id": stored_id, "poll_path": format!("/v1/requests/{stored_id}")}),

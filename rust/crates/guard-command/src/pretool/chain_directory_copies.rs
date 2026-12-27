@@ -50,9 +50,13 @@ pub(in crate::pretool) fn mkdir_chain(model: &CanonicalCommandV1) -> bool {
 /// earlier segment can settle for a later one is whether a parent directory
 /// exists, and `mkdir` makes real directories rather than links. Plain peers
 /// may read alongside them: `mkdir -p build && touch build/.keep`,
-/// `touch src/new.ts && ls src`.
+/// `touch src/new.ts && ls src`, `mkdir -p out; gh pr view 7`.
 pub(in crate::pretool) fn creation_chain(model: &CanonicalCommandV1) -> bool {
-    model.segments.len() > 1 && super::plain_chain(model, &["mkdir", "touch"])
+    model.segments.len() > 1
+        && super::plain_segments(model, |segment, executable| {
+            matches!(executable, "cp" | "mkdir" | "touch")
+                || super::workspace_files::only_prints(segment, executable)
+        })
 }
 
 /// A chain that clears the user's own scratch files beside creating or
@@ -64,11 +68,37 @@ pub(in crate::pretool) fn creation_chain(model: &CanonicalCommandV1) -> bool {
 /// resolves, and no peer renames or moves a file, so no earlier step can
 /// place the only copy of anything at a name a later `rm` clears. Each
 /// segment is still proven on its own against the files on disk.
+///
+/// A Git read may follow the clean-up, as in `rm -f /tmp/notes.txt; git log
+/// --oneline -1`, on the terms [`mkdir_chain`] sets: no copy, and only Git
+/// subcommands that never write the work tree. With a Git step in the
+/// chain, each `rm` must also leave the configuration the read loads:
+/// every operand is absent or a small plain file outside the read's
+/// directory that holds no configuration section and is no dotfile.
 pub(in crate::pretool) fn removal_chain(
     model: &CanonicalCommandV1,
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
-    if model.segments.len() < 2 || !super::plain_chain(model, &["mkdir", "touch", "rm"]) {
+    let runs = |name: &str| {
+        model
+            .segments
+            .iter()
+            .any(|segment| segment.executable.as_deref() == Some(name))
+    };
+    let git_read = || {
+        !runs("cp")
+            && super::plain_chain(model, &["mkdir", "touch", "rm", "git"])
+            && model.segments.iter().all(|segment| {
+                leaves_work_tree(segment)
+                    && (segment.executable.as_deref() != Some("rm")
+                        || crate::pretool::removal_git_state::temporary_removal_leaves_git_config(
+                            segment, model, context,
+                        ))
+            })
+    };
+    if model.segments.len() < 2
+        || !(super::plain_chain(model, &["mkdir", "touch", "rm"]) || git_read())
+    {
         return false;
     }
     model
@@ -122,6 +152,11 @@ fn leaves_work_tree(segment: &CommandSegmentV1) -> bool {
 
 /// The subcommand of a Git segment, after any global options and their values.
 pub(super) fn git_subcommand(segment: &CommandSegmentV1) -> Option<&str> {
+    git_subcommand_index(segment).map(|index| segment.arguments[index].as_str())
+}
+
+/// Where [`git_subcommand`] stands among the segment's arguments.
+pub(super) fn git_subcommand_index(segment: &CommandSegmentV1) -> Option<usize> {
     let mut index = 0;
     while let Some(argument) = segment.arguments.get(index) {
         if GIT_VALUE_OPTIONS.contains(&argument.as_str()) {
@@ -129,7 +164,7 @@ pub(super) fn git_subcommand(segment: &CommandSegmentV1) -> Option<&str> {
         } else if argument.starts_with('-') {
             index += 1;
         } else {
-            return Some(argument.as_str());
+            return Some(index);
         }
     }
     None

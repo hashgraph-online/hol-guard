@@ -15,15 +15,22 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+
+from codex_plugin_scanner.guard import native_policy_fence_window as fence_window
 from codex_plugin_scanner.guard.native_command_control_authority_io import (
+    NativeCommandControlAuthorityUnavailableError,
     hold_command_control_authority_lock,
 )
-from codex_plugin_scanner.guard.native_policy_fence_window import (
-    LEASE_WAIT_SECONDS,
-    native_review_fence,
-)
+from codex_plugin_scanner.guard.native_hook_review_lease import LEASE_WAIT_SECONDS
+from codex_plugin_scanner.guard.native_policy_fence_window import native_review_fence
 
 _SNAPSHOT = {"command_extensions_bound": True, "generation": 1}
+
+
+@pytest.fixture(autouse=True)
+def _legacy_transport(native_hook_force: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fence_window, "_fence_request", lambda *_args, **_kwargs: None)
 
 
 def _fence(guard_home: Path, *, budget: float | None) -> bool | None:
@@ -66,7 +73,23 @@ def _behind_a_held_mutation(guard_home: Path, *, budget: float | None):
 
 
 def test_an_uncontended_review_holds_the_lease(tmp_path):
-    assert _fence(tmp_path, budget=5.0) is True
+    with hold_command_control_authority_lock(tmp_path):
+        pass
+    with native_review_fence(
+        policy_snapshot=_SNAPSHOT,
+        event_name="PreToolUse",
+        recording_only=False,
+        guard_home=tmp_path,
+        deadline=time.monotonic() + 5.0,
+    ) as fenced:
+        assert fenced is True
+        with (
+            pytest.raises(NativeCommandControlAuthorityUnavailableError),
+            hold_command_control_authority_lock(tmp_path, timeout_seconds=0),
+        ):
+            pytest.fail("an active review lease must exclude a writer")
+    with hold_command_control_authority_lock(tmp_path, timeout_seconds=0):
+        pass
 
 
 def test_a_review_behind_a_held_mutation_is_not_refused(tmp_path):

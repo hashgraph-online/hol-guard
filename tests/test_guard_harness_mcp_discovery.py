@@ -18,7 +18,6 @@ from codex_plugin_scanner.guard.mcp_discovery_client import (
     persist_discovered_harness_mcp_servers,
 )
 from codex_plugin_scanner.guard.mcp_server_client import managed_stdio_servers
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact
 from codex_plugin_scanner.guard.models import GuardArtifact, HarnessDetection
 from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
 from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
@@ -26,6 +25,7 @@ from codex_plugin_scanner.guard.runtime.local_mcp_probe import McpProbeResult
 from codex_plugin_scanner.guard.runtime.local_mcp_stdio import McpCatalogResult
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 
 from .local_cli_native_fixture import native_local_cli_grant_resident  # noqa: F401
 from .mcp_extension_driver import matching_local_mcp_grant

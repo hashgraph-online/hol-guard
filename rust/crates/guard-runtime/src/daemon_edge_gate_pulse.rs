@@ -40,6 +40,15 @@ pub(in super::super) fn require_high_risk_for(
     if let Some(change) = settings_change {
         params["settings_change"] = change;
     }
+    require_bound_risk(purpose, payload, params, config)
+}
+
+pub(in super::super) fn require_bound_risk(
+    purpose: &str,
+    payload: &Map<String, Value>,
+    params: Value,
+    config: &ReadConfig,
+) -> Option<Gate> {
     let input = wire_input(payload);
     let request_id = input
         .as_ref()

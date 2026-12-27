@@ -73,6 +73,8 @@ import type {
   SupplyChainRepairResult,
   SupplyChainSnapshot,
   GuardSettingsPayload,
+  GuardPulseConfirmation,
+  GuardPulseSettingsPayload,
   GuardSettingsExport,
   GuardHarnessPosturePatch,
   GuardSettings,
@@ -101,6 +103,7 @@ import { normalizeApprovalExtensionCoverage } from "./approval-extension-coverag
 import { normalizeApprovalExtensionRecommendation } from "./approval-extension-recommendation";
 import { normalizeRuntimeUpgradeAdvice } from "./runtime-upgrade-advice";
 import { observeDashboardBuild } from "./dashboard-build";
+import { withDeadline } from "./use-automatic-retry";
 import {
   decisionRefusedSession,
   decisionSessionCandidates,
@@ -244,6 +247,30 @@ async function readJson<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
     throw new Error(await requestErrorMessage(response, `Request failed with ${response.status}`));
   }
   return (await response.json()) as T;
+}
+
+/** Longer than a busy Guard needs for these reads, so only one that hangs runs into it. */
+export const STATE_READ_LIMIT_MS = 20_000;
+
+/**
+ * A read that ends even when Guard takes the request and never answers. The
+ * dashboard polls one read at a time, so a hung one would stop it for good.
+ */
+export async function readJsonInTime<T>(
+  input: RequestInfo,
+  init: Pick<RequestInit, "signal"> = {},
+  limitMs = STATE_READ_LIMIT_MS,
+): Promise<T> {
+  const request = new AbortController();
+  const cancel = () => request.abort();
+  if (init.signal?.aborted) cancel();
+  init.signal?.addEventListener("abort", cancel);
+  try {
+    return await withDeadline(readJson<T>(input, { signal: request.signal }), limitMs);
+  } finally {
+    init.signal?.removeEventListener("abort", cancel);
+    request.abort();
+  }
 }
 
 export class GuardOperationTimeoutError extends Error {
@@ -620,6 +647,13 @@ export function updateReconnectSucceeded(
     return true;
   }
   if (status.current_version !== options.expectedPreviousVersion) {
+    return true;
+  }
+  if (
+    options.scheduledStartedAt &&
+    status.update_attempt_started_at === options.scheduledStartedAt &&
+    status.update_attempt_message?.trim()
+  ) {
     return true;
   }
   return options.sawUpdateInProgress === true;
@@ -1195,6 +1229,10 @@ async function fetchWithGuardAuthOnce(input: RequestInfo, init?: RequestInit): P
   if (response.status !== 401 || !guardToken || input instanceof Request) {
     return response;
   }
+  if (typeof input === "string" && input.startsWith("/v1/agent-network/broker/")
+    && (await response.clone().json().catch(() => null))?.error === "network_consent_required") {
+    return response;
+  }
   const refreshedGuardToken = await refreshGuardDashboardSession(guardToken, init?.signal);
   if (!refreshedGuardToken || refreshedGuardToken === guardToken) {
     return response;
@@ -1215,12 +1253,32 @@ export async function fetchCommandActivityApi(input: RequestInfo, init?: Request
   return fetchWithGuardAuth(input, init);
 }
 
+/** The friction report read: one window length from the panel's fixed choices. */
+export async function fetchFrictionMetricsApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
+  if (typeof input !== "string" || !/^\/v1\/metrics\/friction\?days=(?:7|30|90)$/.test(input)) {
+    throw new Error("Invalid friction metrics API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
 export async function fetchExtensionControlApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
   const approvedPath =
     typeof input === "string" &&
     /^\/v1\/extension-controls\/(?:catalog|effective|history|preview|test|apply|refresh|recover-authority|acknowledge-degraded)$/.test(input);
   if (!approvedPath) {
     throw new Error("Invalid extension-control API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
+/** Provider integration routes: the list, one provider, and its preview/apply/test actions. */
+export async function fetchProviderIntegrationApi(input: string, init?: RequestInit): Promise<Response> {
+  const approvedPath =
+    /^\/v1\/integrations\/providers(?:\/provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\/(?:connect|settings|disconnect)(?:\/preview)?|\/quiet(?:\/preview|\/undo)?|\/test)?)?$/.test(
+      input,
+    );
+  if (!approvedPath) {
+    throw new Error("Invalid provider integration API path");
   }
   return fetchWithGuardAuth(input, init);
 }
@@ -1254,12 +1312,12 @@ export async function fetchLocalCliApi(input: RequestInfo, init?: RequestInit): 
 /**
  * Sponsored extension discovery: authenticated daemon routes only. The
  * browser never calls Guard Cloud directly (connect-src stays 'self'), and
- * these fixed paths are the whole allowlist.
+ * these fixed paths, in the v1 and v2 families, are the whole allowlist.
  */
 export async function fetchExtensionDiscoveryApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
   const approvedPath =
     typeof input === "string" &&
-    /^\/v1\/discovery\/extensions\/(?:placements|renders|events|settings)$/.test(input);
+    /^\/v1\/discovery\/extensions\/(?:(?:v2\/)?(?:placements|renders|events)|settings)$/.test(input);
   if (!approvedPath) {
     throw new Error("Invalid extension discovery API path");
   }
@@ -1277,6 +1335,28 @@ export async function fetchReleaseFeedApi(input: RequestInfo, init?: RequestInit
     /^\/v1\/releases\/(?:index|release)(?:\?[A-Za-z0-9=&_.-]*)?$/.test(input);
   if (!approvedPath) {
     throw new Error("Invalid release feed API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
+/** The browser protection routes (BP-T073, BP-T074): reads, and previewed proof-bound changes. */
+export async function fetchBrowserProtectionApi(input: string, init?: RequestInit): Promise<Response> {
+  if (input === "/v1/browser/drivers/unlisted") {
+    if ((init?.method ?? "GET").toUpperCase() !== "GET" || init?.body != null) {
+      throw new Error("Invalid browser protection API path");
+    }
+    return fetchWithGuardAuth(input, init);
+  }
+  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|holds(?:\/wrong)?|secrets(?:\/remove)?|signed-in(?:\/forget)?|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
+    throw new Error("Invalid browser protection API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
+/** The undo journal routes (GSB-T134): the counts list and a call or session restore. */
+export async function fetchUndoJournalApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
+  if (input !== "/v1/undo" && input !== "/v1/undo/restore") {
+    throw new Error("Invalid undo journal API path");
   }
   return fetchWithGuardAuth(input, init);
 }
@@ -1635,6 +1715,8 @@ export function parseDecisionV2(raw: unknown): GuardDecisionV2 | null {
 type LegacyPackageActionMetadata = Readonly<{
   recognized: boolean;
   action: GuardAction | null;
+  /** Set for a start the package launcher held itself, which names no agent tool. */
+  start?: { targets: string[]; command: string };
 }>;
 
 /** Recognize the historical package-receipt metadata shape without treating it as a typed action envelope. */
@@ -1653,7 +1735,60 @@ function parseLegacyPackageActionMetadata(raw: unknown): LegacyPackageActionMeta
     return { recognized: false, action: null };
   }
   const action = raw["policy_action"];
-  return { recognized: true, action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null };
+  return {
+    recognized: true,
+    action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null,
+    ...(raw["tool_name"] == null
+      ? { start: { targets: raw["package_targets"], command: raw["redacted_command"] } }
+      : {}),
+  };
+}
+
+/**
+ * A tool call that Guard's relay judged has no hook event. Its envelope holds the exact version an
+ * Always allow binds to, and names no action, so nothing in it can contradict the row's decision.
+ */
+function isExactToolTargetEnvelope(raw: unknown): boolean {
+  return isRecord(raw)
+    && raw["exact_identity_kind"] === "tool-target"
+    && typeof raw["exact_context_token"] === "string"
+    && raw["schema_version"] === undefined
+    && raw["event_name"] === undefined
+    && !Object.keys(raw).some(isActionBearingKey);
+}
+
+/** The tool such an envelope names, in the shape the page reads for a hook's MCP call, or null when it names none. */
+function parseRelayedToolEnvelope(raw: unknown, harness: string): GuardActionEnvelope | null {
+  if (!isRecord(raw) || !isExactToolTargetEnvelope(raw)) return null;
+  const server = raw["mcp_server"];
+  const tool = raw["mcp_tool"];
+  const payload = raw["raw_payload_redacted"] ?? {};
+  if (typeof server !== "string" || typeof tool !== "string" || !isRecord(payload)) return null;
+  return {
+    schema_version: 1,
+    action_id: "",
+    harness,
+    event_name: "",
+    action_type: "mcp_tool",
+    workspace: null,
+    workspace_hash: null,
+    tool_name: tool,
+    command: null,
+    prompt_excerpt: null,
+    prompt_text: null,
+    target_paths: [],
+    network_hosts: [],
+    mcp_server: server,
+    mcp_tool: tool,
+    package_manager: null,
+    package_name: null,
+    command_category: null,
+    package_intent_kind: null,
+    package_targets: [],
+    pre_execution_result: null,
+    script_name: null,
+    raw_payload_redacted: payload,
+  };
 }
 
 const DECISION_SCOPE_VALUES: ReadonlySet<string> = new Set([
@@ -1699,13 +1834,15 @@ export function normalizeApprovalRequest(item: RawGuardApprovalRequest): GuardAp
   const extensionCoverage = normalizeApprovalExtensionCoverage(rawExtensionCoverage);
   const policyAction = normalizeGuardAction(item.policy_action);
   const decisionV2 = parseDecisionV2(item.decision_v2_json);
-  const actionEnvelope = parseActionEnvelope(item.action_envelope_json);
+  const actionEnvelope = parseActionEnvelope(item.action_envelope_json)
+    ?? parseRelayedToolEnvelope(item.action_envelope_json, item.harness);
   const legacyActionMetadata = parseLegacyPackageActionMetadata(item.action_envelope_json);
   const hasUnknownPolicyAction = !isRecognizedGuardActionInput(item.policy_action);
   const hasMalformedActionEnvelope =
     item.action_envelope_json !== undefined &&
     item.action_envelope_json !== null &&
     actionEnvelope === null &&
+    !isExactToolTargetEnvelope(item.action_envelope_json) &&
     !(legacyActionMetadata.recognized && legacyActionMetadata.action !== null);
   const hasContradictoryActionEnvelope =
     (actionEnvelope !== null &&
@@ -1793,6 +1930,7 @@ export function normalizeApprovalRequest(item: RawGuardApprovalRequest): GuardAp
     scope_restrictions: hasScopeContract ? scopeRestrictions ?? [] : undefined,
     task_capability_eligibility: hasScopeContract ? taskCapabilityEligibility : undefined,
     action_envelope_json: hasDecisionContractError ? null : actionEnvelope,
+    package_start: hasDecisionContractError ? null : legacyActionMetadata.start ?? null,
     decision_v2_json: hasDecisionContractError ? null : decisionV2,
     ...(extensionRecommendation !== null && !hasDecisionContractError
       ? { extension_recommendation: extensionRecommendation }
@@ -2232,7 +2370,7 @@ export async function fetchInboxState(input: { activeRequestId?: string } = {}):
     return { snapshot, items: snapshot.items };
   }
   const [snapshotPayload, items] = await Promise.all([
-    readJson<RuntimeSnapshotPayload>(
+    readJsonInTime<RuntimeSnapshotPayload>(
       queuePath("/v1/runtime", runtimeSnapshotSearchParams({ ...input, includeItems: false, includeReceipts: false })),
     ),
     fetchAllPendingRequests(),
@@ -2258,12 +2396,13 @@ export async function fetchApprovalPage(input: GuardApprovalPageFilters = {}): P
       status: input.status ?? "pending"
     };
   }
-  const payload = await readJson<ApprovalRequestListPayload>(queuePath("/v1/requests", queueSearchParams(input)));
+  const payload = await readJsonInTime<ApprovalRequestListPayload>(queuePath("/v1/requests", queueSearchParams(input)));
   return normalizeApprovalPage(payload, input.status ?? "pending");
 }
 
 export async function fetchRuntimeSnapshot(
   input: { includeItems?: boolean; includeReceipts?: boolean } = {},
+  init: Pick<RequestInit, "signal"> = {},
 ): Promise<GuardRuntimeSnapshot> {
   if (isGuardDemoMode()) {
     return buildDemoRuntimeSnapshot();
@@ -2271,7 +2410,7 @@ export async function fetchRuntimeSnapshot(
   const params = runtimeSnapshotSearchParams(input);
   const query = params.toString();
   const path = query.length > 0 ? `/v1/runtime?${query}` : "/v1/runtime";
-  const snapshot = await readJson<RuntimeSnapshotPayload>(path);
+  const snapshot = await readJsonInTime<RuntimeSnapshotPayload>(path, init);
   return normalizeRuntimeSnapshot(snapshot);
 }
 
@@ -2418,6 +2557,8 @@ export function buildDemoRuntimeSnapshot(): GuardRuntimeSnapshot {
       },
       workspace_id: "demo-workspace-282f6ff2",
       plan_id: "team",
+      plan_name: "HOL Gold",
+      plan_credits: "26% of plan usage used, checked 5 min ago",
       dashboard_url: dashboardUrl,
       inbox_url: inboxUrl,
       fleet_url: fleetUrl,
@@ -2446,15 +2587,15 @@ export function buildDemoRuntimeSnapshot(): GuardRuntimeSnapshot {
   };
 }
 
-export async function fetchInventory(): Promise<GuardInventoryItem[]> {
+export async function fetchInventory(signal?: AbortSignal): Promise<GuardInventoryItem[]> {
   if (isGuardDemoMode()) {
     return [];
   }
-  const payload = await readJson<{ items: RawGuardInventoryItem[] }>("/v1/inventory");
+  const payload = await readJson<{ items: RawGuardInventoryItem[] }>("/v1/inventory", { signal });
   return normalizeInventory(payload.items);
 }
 
-export async function fetchSettings(): Promise<GuardSettingsPayload> {
+export async function fetchSettings(init?: Pick<RequestInit, "signal">): Promise<GuardSettingsPayload> {
   if (isGuardDemoMode()) {
     return {
       guard_home: "~/.hol-guard",
@@ -2490,7 +2631,472 @@ export async function fetchSettings(): Promise<GuardSettingsPayload> {
       }
     };
   }
-  return readJson<GuardSettingsPayload>("/v1/settings");
+  return readJson<GuardSettingsPayload>("/v1/settings", init);
+}
+
+export type AgentNetworkContextRecipient = { key_id: string; uaid: string };
+export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
+export type AgentNetworkPendingContextSend = {
+  can_cancel?: boolean;
+  message_id: string;
+  expires_at?: string;
+  state: "approved" | "accepted";
+  recipient_uaid: string;
+  binding: AgentNetworkContextApproval;
+};
+
+export type AgentNetworkLocalStatus = {
+  desktop_apps?: ("muse" | "grok_bot")[];
+  enrollment_auth?: "cloud_dpop_v1";
+  schema_version: string;
+  alpha_eligible: boolean;
+  enabled: boolean;
+  device_key_id: string | null;
+  networks: number;
+  removed_network_ids?: string[];
+  enrollment_available?: boolean;
+  local_networks?: {
+    network_id: string;
+    device_enrollment_ref?: string;
+    local_app_setup?: boolean;
+    can_start_codex?: boolean;
+    can_start_omp?: boolean;
+    display_name: string;
+    can_invite: boolean;
+    membership_removed?: boolean;
+    messaging_setup?: boolean;
+    mls_epoch?: number | null;
+    mls_epoch_update_required?: boolean;
+    context_recipients?: AgentNetworkContextRecipient[];
+    pending_context_sends?: AgentNetworkPendingContextSend[];
+  }[];
+  pending_envelopes: number;
+  agents?: number;
+  work?: number;
+  hook_effects?: number;
+  audit?: number;
+  recovery_required?: boolean;
+  secure_storage?: string;
+  capability?: string;
+  broker: string;
+};
+
+export async function fetchAgentNetworkStatus(): Promise<AgentNetworkLocalStatus> {
+  const status = await readJson<AgentNetworkLocalStatus>("/v1/agent-network/status");
+  // Keep removal notices addressable without offering these Clusters in any picker.
+  const removed = status.local_networks?.filter(n => n.membership_removed);
+  if (!removed?.length) return status;
+  const active = status.local_networks!.filter(n => !n.membership_removed);
+  return { ...status, networks: active.length, local_networks: active,
+    removed_network_ids: removed.map(n => n.network_id) };
+}
+
+export async function fetchAgentNetworkCapability(): Promise<Record<string, unknown>> {
+  return readJson<Record<string, unknown>>("/v1/agent-network/capability");
+}
+
+export type AgentNetworkInvite = {
+  network_id: string;
+  display_name: string;
+  invite_id: string;
+  expires_at: string;
+  owner_public_key: string;
+  owner_fingerprint_sha256: string;
+  signature: string;
+};
+
+export type AgentNetworkJoinInvite = AgentNetworkInvite & {
+  mls_welcome: string;
+  mls_ratchet_tree: string;
+  mls_material_signature: string;
+};
+
+export type AgentNetworkMembershipUpdate = {
+  network_id: string;
+  commit: string;
+  mls_commit_signature: string;
+};
+
+export type AgentNetworkPreparedInvite = {
+  epoch?: number;
+  inviteQueued?: boolean;
+  invite: AgentNetworkJoinInvite;
+  membershipUpdate: AgentNetworkMembershipUpdate;
+  relayEnabled: boolean;
+  relayQueued: boolean;
+};
+
+export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string };
+
+export async function connectAgentNetworkRelay(pairingCode: string): Promise<{ relay_uaid: string | null }> {
+  return readJson("/v1/agent-network/connect-relay", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pairing_code: pairingCode }),
+  });
+}
+
+export async function createAgentNetworkJoinRequest(): Promise<AgentNetworkJoinRequest> {
+  return readJson("/v1/agent-network/key-package", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+}
+
+export async function prepareAgentNetworkInvite(
+  networkId: string,
+  keyPackage: string,
+  confirmedRelayUaid?: string,
+  mode: "approve" | "lookup" = "approve",
+): Promise<AgentNetworkPreparedInvite | "queue_full" | "invalid_request" | "already_member" | "connect_owner"> {
+  type Prepared = AgentNetworkMembershipUpdate & {
+    mls_epoch?: number;
+    invite: AgentNetworkInvite;
+    welcome: string;
+    ratchet_tree: string;
+    mls_material_signature: string;
+    relay_enabled?: boolean;
+    invite_queued?: boolean;
+    relay_queued?: boolean;
+  };
+  const result = await fetchWithGuardAuth("/v1/agent-network/members", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      network_id: networkId,
+      [mode === "lookup" ? "receipt_for_package" : "key_package"]: keyPackage,
+      confirmed_relay_uaid: confirmedRelayUaid,
+      deliver_invite: confirmedRelayUaid ? true : undefined,
+    }),
+  });
+  if (mode === "lookup" && result.status !== 200) throw new Error("Invite unavailable");
+  if (!result.ok) {
+    if (result.status === 400 || result.status === 409 || (confirmedRelayUaid && result.status === 429)) {
+      const payload: unknown = await result.json();
+      if (payload && typeof payload === "object" && "error" in payload) {
+        if (result.status === 400 && payload.error === "network_mls_key_package_invalid") return "invalid_request";
+        if (result.status === 409 && payload.error === "network_mls_member_exists") return "already_member";
+        if (confirmedRelayUaid && result.status === 409 && payload.error === "broker_pairing_required") return "connect_owner";
+        if (result.status === 429 && payload.error === "network_membership_outbox_full") return "queue_full";
+      }
+    }
+    throw new Error("Invite failed");
+  }
+  const response = await result.json() as Prepared;
+  if (response.network_id !== networkId || response.invite?.network_id !== networkId ||
+      !response.welcome || !response.ratchet_tree || !response.mls_material_signature ||
+      !response.commit || !response.mls_commit_signature) throw new Error("Incomplete invite");
+  return {
+    epoch: response.mls_epoch,
+    relayEnabled: response.relay_enabled === true,
+    inviteQueued: response.invite_queued === true,
+    relayQueued: response.relay_queued !== false,
+    invite: {
+      ...response.invite,
+      mls_welcome: response.welcome,
+      mls_ratchet_tree: response.ratchet_tree,
+      mls_material_signature: response.mls_material_signature,
+    },
+    membershipUpdate: {
+      network_id: response.network_id,
+      commit: response.commit,
+      mls_commit_signature: response.mls_commit_signature,
+    },
+  };
+}
+
+export async function applyAgentNetworkMembershipUpdate(update: AgentNetworkMembershipUpdate) {
+  const result = await readJson<{ network_id: string; state: string; mls_epoch: number; deduplicated?: boolean }>("/v1/agent-network/commits", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (result.network_id !== update.network_id || result.state !== "committed" || !Number.isSafeInteger(result.mls_epoch)) {
+    throw new Error("Unconfirmed membership update");
+  }
+  return result;
+}
+
+export function refreshAgentNetworkKeys(networkId: string, epoch: number) {
+  return readJson<AgentNetworkMembershipUpdate & { mls_epoch: number; relay_queued: boolean }>(
+    "/v1/agent-network/commits/rekey", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ network_id: networkId, mls_epoch: epoch }),
+    },
+  );
+}
+
+export type ClusterDevice = { member_index: number; code: string };
+
+export async function clusterDevices(networkId: string) {
+  const query = new URLSearchParams({ network_id: networkId, devices: "1" });
+  const result = await readJson<{ network_id: string; epoch: number; local: string; peers: ClusterDevice[] }>(
+    `/v1/agent-network/membership-updates?${query}`, { signal: AbortSignal.timeout(15000) });
+  const valid = (code: unknown) => typeof code === "string" && /^[a-f0-9]{24}$/.test(code);
+  if (result.network_id !== networkId || !Number.isSafeInteger(result.epoch) || !valid(result.local) ||
+      !Array.isArray(result.peers) || result.peers.some(peer => !valid(peer.code) || !Number.isSafeInteger(peer.member_index))) {
+    throw new Error("Invalid Cluster devices");
+  }
+  return result;
+}
+
+export async function removeClusterDevice(networkId: string, epoch: number, device: ClusterDevice) {
+  const result = await readJson<{ network_id: string; state: string; mls_epoch: number }>(
+    "/v1/agent-network/members/remove", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ network_id: networkId, epoch, member_index: device.member_index,
+        device_code: device.code, request_id: crypto.randomUUID() }),
+    });
+  if (result.state !== "member_removed" || result.network_id !== networkId || result.mls_epoch !== epoch + 1) {
+    throw new Error("Removal not confirmed");
+  }
+}
+
+export async function listAgentNetworkMembershipUpdates(networkId: string): Promise<{
+  items: (AgentNetworkMembershipUpdate & { mls_epoch: number })[];
+}> {
+  const query = new URLSearchParams({ network_id: networkId });
+  return readJson(`/v1/agent-network/membership-updates?${query}`);
+}
+
+export async function createAgentNetwork(displayName: string): Promise<{ network_id: string; device_key_id: string; device_fingerprint: string; join_uri: string; invite: AgentNetworkInvite }> {
+  return readJson("/v1/agent-network/networks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ display_name: displayName }),
+  });
+}
+
+export type AgentNetworkContextProposal = {
+  package: {
+    package_id: string;
+    source_digest: string;
+    revision: number;
+    disclosure_class: string;
+    expires_at: string;
+  };
+  state: "quarantined" | "admitted" | "rejected" | "reported";
+  verified_source?: { network_id: string; sender_key_id: string; ciphertext_digest: string };
+  cigar_scope_id?: string | null;
+  contains_local_evidence?: boolean;
+};
+
+export async function fetchAgentNetworkContextProposals(): Promise<{ items: AgentNetworkContextProposal[] }> {
+  return readJson<{ items: AgentNetworkContextProposal[] }>("/v1/agent-network/context/proposals", {
+    signal: AbortSignal.timeout(20_000),
+  });
+}
+
+export type NetworkSenderSelection = { scope: string; profile_id: string; name: string };
+
+export function prepareAgentNetworkContext(input: {
+  sender?: NetworkSenderSelection;
+  disclosure?: "work-request-v1";
+  networkId: string;
+  recipientKeyId: string;
+  packageId: string;
+  expiresAt: string;
+  text: string;
+}) {
+  return readJson<{ envelope: Record<string, unknown> }>("/v1/agent-network/encrypt", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      network_id: input.networkId,
+      context_documents: {
+        sender: input.sender,
+        recipient_key_id: input.recipientKeyId, package_id: input.packageId,
+        disclosure_class: input.disclosure ?? "summary", expires_at: input.expiresAt,
+        documents: [{ id: "context-note", text: input.text, start_line: 1 }],
+      },
+    }),
+  });
+}
+
+export type NetworkWorkPreview = {
+  mode: "plan" | "run";
+  budget_units: number;
+  deadline_at: string;
+  capability_pack_digest: string;
+  network_id: string;
+  sender_key_id: string;
+  source_digest: string;
+};
+
+export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {
+  return readJson<{ package_id: string; ciphertext_digest: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview; sender?: { name: string; profile_tag: string } | null }>(
+    `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal, cache: "no-store" },
+  );
+}
+
+export async function updateAgentNetworkContextProposal(
+  packageId: string,
+  action: "admit" | "reject" | "report",
+  ciphertext_digest?: string,
+  reason?: string,
+): Promise<{ package_id: string; state: string }> {
+  return readJson(`/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ciphertext_digest, reason }),
+  });
+}
+
+export class AgentNetworkContextApprovalStaleError extends Error {
+  constructor() {
+    super("This approval expired. Review and approve the note again before sending.");
+    this.name = "AgentNetworkContextApprovalStaleError";
+  }
+}
+
+export type AgentNetworkDeliveryState = "accepted" | "acknowledged" | "peer_verified" | "expired";
+
+export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<"rate_limited" | {
+  review: { decision: string; reason_code: string };
+  dispatch?: { message_id: string; state: AgentNetworkDeliveryState };
+}> {
+  const response = await fetchWithGuardAuth("/v1/agent-network/hooks/effect", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(effect),
+  });
+  if (response.status === 409) throw new AgentNetworkContextApprovalStaleError();
+  if (response.status === 429) return "rate_limited";
+  if (!response.ok) throw new Error(await requestErrorMessage(response, "Guard is waiting for relay confirmation."));
+  return response.json();
+}
+
+export type AgentNetworkWorkItem = {
+  work_id: string;
+  origin?: { network_id: string; sender_key_id: string; epoch: number; package_id: string; scope_id?: string } | null;
+  capability_pack_digest?: string;
+  pending_control?: { action: "pause" | "stop" | "cancel" | "expire"; requested_at: string } | null;
+  mode: "plan" | "run";
+  state: "awaiting_approval" | "approved" | "dispatching" | "running" | "paused" | "stopped" | "canceled" | "expired" | "completed" | "failed";
+  budget_units: number;
+  deadline_at: string;
+  result_digest: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export async function fetchAgentNetworkWork(): Promise<{ items: AgentNetworkWorkItem[] }> {
+  return readJson<{ items: AgentNetworkWorkItem[] }>("/v1/agent-network/work", {
+    signal: AbortSignal.timeout(20_000),
+  });
+}
+
+export async function requestAgentNetworkWork(request: {
+  schema_version: "guard-agent-network-work/v1";
+  work_id: string;
+  mode: "plan" | "run";
+  capability_pack_digest: string;
+  budget_units: number;
+  deadline_at: string;
+  cancellation_digest: string;
+}): Promise<{ work_id: string; mode: string; state: string; deduplicated: boolean }> {
+  return readJson("/v1/agent-network/work", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+}
+
+export async function updateAgentNetworkWork(
+  workId: string,
+  action: "pause" | "stop" | "cancel" | "expire",
+): Promise<{ work_id: string; state: string; result_digest: string | null }> {
+  return readJson(`/v1/agent-network/work/${encodeURIComponent(workId)}/${action}`, {
+    method: "POST",
+    signal: AbortSignal.timeout(20_000),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+}
+
+export type AgentNetworkAgent = {
+  agent_id: string;
+  network_id: string;
+  display_name: string;
+  provider: string;
+  fingerprint_prefix: string;
+  capability_state: "verified" | "pending";
+  state: "pending_pairing" | "paired" | "paused" | "revoked" | "local";
+  registered_at: string;
+  last_seen_at: string;
+};
+
+export async function fetchAgentNetworkAgents(): Promise<{ items: AgentNetworkAgent[]; recovery_required: boolean }> {
+  return readJson<{ items: AgentNetworkAgent[]; recovery_required: boolean }>("/v1/agent-network/agents");
+}
+
+export async function registerAgentNetworkAgent(input: { network_id: string; device_ref: string; local_app: string } | {
+  network_id: string;
+  agent_id: string;
+  display_name: string;
+  provider: string;
+  fingerprint_sha256: string;
+  capability_digest: string;
+  public_key: string;
+}): Promise<{ agent_id: string; network_id: string; state: string; deduplicated: boolean }> {
+  return readJson("/v1/agent-network/agents", {
+    method: "POST",
+    signal: AbortSignal.timeout(20_000),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateAgentNetworkAgent(
+  agentId: string,
+  action: "approve" | "pause" | "revoke",
+  body: Record<string, unknown> = {},
+): Promise<{ agent_id: string; state: string }> {
+  return readJson(`/v1/agent-network/agents/${encodeURIComponent(agentId)}/${action}`, {
+    method: "POST",
+    signal: AbortSignal.timeout(20_000),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export type AgentNetworkAuditRecord = {
+  event_id: string;
+  action: string;
+  target_digest: string;
+  outcome: string;
+  at: string;
+};
+
+export async function fetchAgentNetworkAudit(): Promise<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }> {
+  const audit = await readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
+  if (!Array.isArray(audit?.items) || !audit.items.every(event =>
+    event && [event.event_id, event.action, event.target_digest, event.outcome, event.at].every(field => typeof field === "string")
+  )) throw new Error("Invalid Cluster audit response");
+  return audit;
+}
+
+export type AgentNetworkRecovery = {
+  required: boolean;
+  reason_code: string | null;
+  acknowledged_at: string | null;
+  action: string;
+};
+
+export async function fetchAgentNetworkRecovery(): Promise<AgentNetworkRecovery> {
+  return readJson<AgentNetworkRecovery>("/v1/agent-network/recovery");
+}
+
+export async function acknowledgeAgentNetworkRecovery(): Promise<AgentNetworkRecovery> {
+  return readJson<AgentNetworkRecovery>("/v1/agent-network/recovery", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "acknowledge" }),
+  });
 }
 
 export type CloudReviewSettingsStatus = {
@@ -2723,11 +3329,11 @@ function normalizeInventory(items: RawGuardInventoryItem[] | null | undefined): 
   });
 }
 
-export async function fetchReceipts(): Promise<GuardReceipt[]> {
+export async function fetchReceipts(signal?: AbortSignal): Promise<GuardReceipt[]> {
   if (isGuardDemoMode()) {
     return getDemoReceipts();
   }
-  const payload = await readJson<{ items: RawGuardReceipt[] }>("/v1/receipts");
+  const payload = await readJson<{ items: RawGuardReceipt[] }>("/v1/receipts", { signal });
   return normalizeReceipts(payload.items);
 }
 
@@ -2861,11 +3467,14 @@ function buildReceiptAnalyticsFromSample(receipts: GuardReceipt[]): GuardReceipt
   };
 }
 
+/** Shared by every page that shows it, so it ends by itself instead of with one of those pages. */
+const ANALYTICS_READ_LIMIT_MS = 30_000;
+
 export async function fetchReceiptAnalytics(): Promise<GuardReceiptAnalytics> {
   if (isGuardDemoMode()) {
     return buildReceiptAnalyticsFromSample(getDemoReceipts());
   }
-  const payload = await readJson<unknown>("/v1/receipts/analytics?activity_days=90&trend_days=7&top_limit=8");
+  const payload = await readJsonInTime<unknown>("/v1/receipts/analytics?activity_days=90&trend_days=7&top_limit=8", {}, ANALYTICS_READ_LIMIT_MS);
   const normalized = normalizeReceiptAnalytics(payload);
   if (!normalized) {
     throw new Error("Invalid receipt analytics payload");
@@ -3112,11 +3721,11 @@ export async function createCommandPolicyExceptionRequest(
   });
 }
 
-export async function fetchPolicies(): Promise<GuardPolicyDecision[]> {
+export async function fetchPolicies(signal?: AbortSignal): Promise<GuardPolicyDecision[]> {
   if (isGuardDemoMode()) {
     return getDemoPolicy("codex");
   }
-  const payload = await readJson<{ items: GuardPolicyDecision[] }>("/v1/policy");
+  const payload = await readJson<{ items: GuardPolicyDecision[] }>("/v1/policy", { signal });
   return payload.items;
 }
 
@@ -3538,7 +4147,10 @@ export async function repairApprovalCenter(): Promise<{ repaired: boolean; clear
   if (isGuardDemoMode()) {
     return { repaired: true, cleared: ["locator", "daemon_state"] };
   }
-  const response = await fetchWithGuardAuth("/v1/daemon/repair", { method: "POST" });
+  const response = await fetchWithGuardAuth("/v1/daemon/repair", {
+    method: "POST",
+    signal: AbortSignal.timeout(15_000),
+  });
   if (!response.ok) {
     throw new Error(`Repair failed with ${response.status}`);
   }
@@ -3654,6 +4266,7 @@ export function normalizeGuardUpdateStatus(
     retry_command: typeof value.retry_command === "string" ? value.retry_command : undefined,
     update_attempt_message:
       typeof value.update_attempt_message === "string" ? value.update_attempt_message : undefined,
+    update_attempt_started_at: stringValue(value.update_attempt_started_at) ?? undefined,
     release_channel: isGuardUpdateChannel(value.release_channel)
       ? value.release_channel
       : (fallbackReleaseChannel ?? "stable"),
@@ -3720,6 +4333,7 @@ export async function scheduleGuardUpdate(
   }
   return {
     scheduled: booleanValue(payload.scheduled),
+    started_at: stringValue(payload.started_at) ?? undefined,
     message: stringValue(payload.message) ?? undefined,
     error: stringValue(payload.error) ?? undefined,
   };
@@ -4906,7 +5520,7 @@ export async function pollApprovalGatePulse(requestId: string): Promise<{ status
 export async function confirmApprovalGatePulseEnrollment(payload: {
   request_id: string;
   cooldown_seconds: 0 | 900 | 3600;
-}): Promise<GuardSettingsPayload & { pulse_recovery_code: string }> {
+}): Promise<GuardPulseConfirmation> {
   return readJson("/v1/approval-gate/pulse/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -4918,7 +5532,7 @@ export async function confirmApprovalGatePulseEnrollment(payload: {
  * Return to the approval password. The Pulse layer asks the YID app first;
  * aborting `signal` stops waiting for it.
  */
-export async function disableApprovalGatePulse(signal?: AbortSignal): Promise<GuardSettingsPayload> {
+export async function disableApprovalGatePulse(signal?: AbortSignal): Promise<GuardPulseSettingsPayload> {
   return readJson("/v1/approval-gate/pulse/disable", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -4948,7 +5562,7 @@ export async function setApprovalGatePulseShowCommand(
 export async function recoverApprovalGatePulse(payload: {
   approval_password: string;
   pulse_recovery_code: string;
-}): Promise<GuardSettingsPayload> {
+}): Promise<GuardPulseSettingsPayload> {
   return readJson("/v1/approval-gate/pulse/recover", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

@@ -23,3 +23,15 @@ pub(crate) fn private_tmp_spelling(supplied: &Path) -> Option<PathBuf> {
         None
     }
 }
+
+/// An absolute search root with the `/tmp` alias mapped, so a link check on
+/// the result looks only at the components the agent chose. Any other path
+/// is returned unchanged.
+pub(crate) fn unaliased_root(supplied: &str) -> PathBuf {
+    let path = Path::new(supplied);
+    private_tmp_spelling(path).unwrap_or_else(|| path.to_path_buf())
+}
+
+#[cfg(all(test, unix))]
+#[path = "search_root_tmp_alias_tests.rs"]
+mod search_root_tests;

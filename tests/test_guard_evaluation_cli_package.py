@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
 import zipfile
 from pathlib import Path
+from typing import cast
 
 import pytest
-
 from codex_plugin_scanner.guard.evaluation_cli import main
 from codex_plugin_scanner.guard.evaluation_contracts import EvaluationContractError
+
 from codex_plugin_scanner.guard.evaluation_evidence_package import (
     EvaluationEvidencePackageError,
     build_evaluation_evidence_package,
@@ -17,6 +19,147 @@ from codex_plugin_scanner.guard.evaluation_evidence_package import (
 )
 
 from .evaluation_cli_fixtures import _payload, _result, _write_profile
+
+
+@pytest.mark.parametrize("max_output_bytes", [1048576, 1048576.0])
+def test_native_package_preserves_legacy_archive_bytes(tmp_path: Path, max_output_bytes: int | float) -> None:
+    _, _, profile = _write_profile(tmp_path)
+    limits = cast(dict[str, object], profile["resourceLimits"])
+    limits["maxOutputBytes"] = max_output_bytes
+    result = _result(profile)
+
+    def legacy_json(value: dict[str, object]) -> bytes:
+        return (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode()
+
+    records = {"profile.json": legacy_json(profile), "result.json": legacy_json(result)}
+    manifest = {
+        "schemaVersion": "guard.evaluation-evidence-package.v1",
+        "profileId": profile["profileId"],
+        "resultId": result["resultId"],
+        "proofBoundary": "caller_supplied_unverified",
+        "files": [
+            {
+                "path": name,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "sizeBytes": len(data),
+            }
+            for name, data in records.items()
+        ],
+    }
+    records["manifest.json"] = legacy_json(manifest)
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED, allowZip64=False) as archive:
+        for name, data in records.items():
+            entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            entry.create_system = 3
+            entry.external_attr = 0o600 << 16
+            archive.writestr(entry, data)
+
+    packaged = build_evaluation_evidence_package(profile, result)
+    assert packaged == output.getvalue()
+    assert verify_evaluation_evidence_package(packaged) == manifest
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "force-old",
+        "new-cli-old-resident",
+        "new-native",
+        "failed-probe",
+        "invalid-probe",
+        "unbound-reply",
+        "invalid-layout",
+        "size-mismatch",
+    ],
+)
+def test_evidence_archive_only_falls_back_before_native_selection(tmp_path, monkeypatch, case):
+    from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
+
+    from codex_plugin_scanner.guard import evaluation_evidence_package as module
+
+    _, _, profile = _write_profile(tmp_path)
+    result = _result(profile)
+    if case == "force-old":
+        monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+
+    calls = []
+    legacy_calls = []
+    original_archive = module._compatibility_archive
+    profile_bytes, result_bytes = module._json_bytes(profile), module._json_bytes(result)
+    manifest_bytes = module._json_bytes(module._manifest(profile, result, profile_bytes, result_bytes))
+    expected = original_archive(profile_bytes, result_bytes, manifest_bytes)
+
+    def compatibility(*args):
+        legacy_calls.append(True)
+        return original_archive(*args)
+
+    def answer(kind, args, *, timeout_seconds=None):
+        calls.append(kind)
+        if kind == "evaluation_contract":
+            assert args["op"] == "profile"
+            assert args["portable"] is False
+            assert timeout_seconds == 30.0
+            assert args["probe"] == "evaluation-evidence-archive-v1"
+            if case in {"force-old", "new-cli-old-resident"}:
+                return {"ok": True}
+            if case == "failed-probe":
+                raise NativeRunnerAuthorityError("synthetic transport refusal")
+            if case == "invalid-probe":
+                return {"ok": 1}
+            return {"ok": True, "feature": args["probe"]}
+        assert kind == "evaluation_evidence_archive_layout"
+        if case == "new-native":
+            with zipfile.ZipFile(io.BytesIO(expected)) as archive:
+                first, second, manifest = [entry.header_offset for entry in archive.infolist()]
+            return {
+                "schema": "guard.evaluation-evidence-package.v1",
+                "profile": expected[first : second - len(profile_bytes)].hex(),
+                "result": expected[second : manifest - len(result_bytes)].hex(),
+                "suffix": expected[manifest:].hex(),
+                "size": len(expected),
+            }
+        if case == "unbound-reply":
+            raise NativeRunnerAuthorityError("synthetic request digest mismatch")
+        return {
+            "schema": "guard.evaluation-evidence-package.v1",
+            "profile": "invalid" if case == "invalid-layout" else "504b0304",
+            "result": "504b0304",
+            "suffix": "504b0304",
+            "size": 1,
+        }
+
+    monkeypatch.setattr(module, "_compatibility_archive", compatibility)
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_runner_authority.native_runner_authority", answer)
+    if case in {"force-old", "new-cli-old-resident"}:
+        assert module._package_bytes(profile, result, portable=False).startswith(b"PK\x03\x04")
+        assert calls == ["evaluation_contract"]
+        assert legacy_calls == [True]
+    elif case == "new-native":
+        assert module._package_bytes(profile, result, portable=False) == expected
+        assert calls == ["evaluation_contract", "evaluation_evidence_archive_layout"]
+        assert not legacy_calls
+    else:
+        with pytest.raises(EvaluationEvidencePackageError, match="unavailable"):
+            module._package_bytes(profile, result, portable=False)
+        assert not legacy_calls
+        if case in {"failed-probe", "invalid-probe"}:
+            assert calls == ["evaluation_contract"]
+        else:
+            assert calls == ["evaluation_contract", "evaluation_evidence_archive_layout"]
+
+
+def test_portable_evidence_probe_keeps_default_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.evaluation_evidence_package import _serving_resident_can_layout
+
+    def answer(kind, args, *, timeout_seconds):
+        assert kind == "evaluation_contract"
+        assert args["portable"] is True
+        assert timeout_seconds is None
+        return {"ok": True, "feature": args["probe"]}
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_runner_authority.native_runner_authority", answer)
+    assert _serving_resident_can_layout({}, portable=True)
 
 
 def test_verify_evidence_reports_canonical_manifest(tmp_path: Path, capsys) -> None:
@@ -276,6 +419,22 @@ def test_package_evidence_uses_typed_failure_code_when_message_changes(
         "message": "evaluation evidence package already exists",
     }
     assert "changed diagnostic text" not in json.dumps(payload)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="fixture exercises POSIX host path normalization")
+def test_build_evidence_accepts_host_normalized_root(tmp_path: Path) -> None:
+    _, _, profile = _write_profile(tmp_path)
+    (tmp_path / "nested").mkdir(mode=0o700)
+    scope = cast(dict[str, object], profile["targetScope"])
+    declared_root = str(tmp_path / "nested" / "..")
+    scope["rootPath"] = declared_root
+    scope["allowedPaths"] = [str(tmp_path / "workspace")]
+
+    data = build_evaluation_evidence_package(profile, _result(profile))
+
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        stored = json.loads(archive.read("profile.json"))
+    assert stored["targetScope"]["rootPath"] == declared_root
 
 
 @pytest.mark.skipif(os.name == "nt", reason="evidence package writer requires POSIX directory descriptors")

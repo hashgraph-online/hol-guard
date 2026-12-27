@@ -13,6 +13,7 @@ from ..approval_scope_support import (
     request_scope_contract,
 )
 from ..native_approval_scope import ApprovalScopeUnavailableError
+from ..native_runner_authority import NativeRunnerAuthorityError
 from ..review_contracts import (
     GuardReviewContractError,
     compute_legacy_local_review_request_claim_hash,
@@ -25,6 +26,7 @@ from ..review_contracts import (
 from ..review_exact_capability_advertisement import validate_exact_review_envelope_authority as validate_exact_authority
 from ..review_native_claim_bindings import native_binding_values_match
 from .exact_cloud_review import (
+    _UNAVAILABLE,
     EXACT_CLOUD_REVIEW_OPERATION,
     ExactCloudReviewError,
     ExactCloudReviewResolution,
@@ -135,6 +137,8 @@ def apply_exact_cloud_review(
             oauth=oauth,
             store=store,
         )
+    except NativeRunnerAuthorityError as error:
+        raise ExactCloudReviewError(_UNAVAILABLE) from error
     except ApprovalScopeUnavailableError as error:
         raise _reject(store, "native_approval_scope_unavailable", now=current) from error
     except IneligibleApprovalScopeError as error:

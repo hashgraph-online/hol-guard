@@ -85,3 +85,16 @@ fn a_chosen_port_opens_only_while_the_daemon_records_another() {
     }
     assert!(!chosen_server_port(3147, &ADMIN, None));
 }
+
+#[test]
+fn the_daemon_ports_the_broker_refuses_follow_the_state_file() {
+    let recorded = home("closes-recorded", Some(r#"{"port": 61234}"#));
+    let ports = super::guard_daemon_ports(&recorded.0.join(".hol-guard"));
+    assert!(ports.contains(&61234));
+    assert!(!ports.contains(&5474));
+    // With no record the daemon may hold any port of its default range.
+    let unrecorded = home("closes-unrecorded", None);
+    let ports = super::guard_daemon_ports(&unrecorded.0.join(".hol-guard"));
+    assert!(ports.contains(&4781) && ports.contains(&5474) && ports.contains(&5780));
+    assert!(!ports.contains(&3000));
+}

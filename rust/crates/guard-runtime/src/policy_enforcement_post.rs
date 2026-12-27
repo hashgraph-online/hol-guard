@@ -205,8 +205,25 @@ fn post_tool_policy(
             GuardHookPayloadKindV2::EncryptedPayloadRef => false,
         };
     let verified_delivery = delivery.is_some() && clean_scan;
-    let task_metadata = payload_kind == GuardHookPayloadKindV2::Inline
-        && guard_command::pretool::bounded_task_metadata_output(&request.payload, &request.harness);
+    // The edge has authenticated and decrypted the complete task result. Reuse
+    // the inline input proof only when the scan covers that exact result.
+    // This does not grant execution admission or a delivery witness.
+    let task_payload = payload_kind == GuardHookPayloadKindV2::Inline
+        || (payload_kind == GuardHookPayloadKindV2::EncryptedPayloadRef
+            && request.harness == "omp"
+            && scanned_output
+            && response.reason_code == "output_scan_allow"
+            && request.payload.get("tool_response_summary").is_none());
+    let task_metadata = task_payload
+        && guard_command::pretool::generic::bounded_task_metadata_output_with_environment(
+            &request.payload,
+            &request.harness,
+            if payload_kind == GuardHookPayloadKindV2::EncryptedPayloadRef {
+                execution_environment
+            } else {
+                None
+            },
+        );
     let omp_output_action = (payload_kind == GuardHookPayloadKindV2::Inline)
         .then(|| {
             eval_output::bounded_output_action_in(
@@ -216,6 +233,7 @@ fn post_tool_policy(
             )
         })
         .flatten();
+    let inline_payload = payload_kind == GuardHookPayloadKindV2::Inline;
     let classified_action = post_action::post_action_type(request, payload_kind)?;
     let action_type = if task_metadata {
         PreToolActionTypeV1::Harness
@@ -250,7 +268,8 @@ fn post_tool_policy(
         request.cwd.as_deref(),
     )?;
     // The operator's exact-tool allow answers the unreviewed-tool setting for
-    // the call's output as it does for the call.
+    // the call's output as it does for the call, and so does the browser
+    // decision for routine page work (BP-T163).
     let operator_allowed_mcp_tool = action_type == PreToolActionTypeV1::McpTool
         && !facts.sensitive_target
         && !facts.changed_hash
@@ -260,7 +279,7 @@ fn post_tool_policy(
                     &snapshot.effective_policy.mcp_tool_actions,
                     &harness,
                     &tool,
-                )
+                ) || super::browser::routine_browser_output(snapshot, request, &harness, &tool)
             });
     // As on the call, the allow is the review a `review` unknown-publisher
     // setting asks for; a stronger setting still holds.
@@ -270,11 +289,38 @@ fn post_tool_policy(
     {
         facts.publisher_relevant = false;
     }
-    let floor_reason = if (task_metadata || omp_output_action == Some(PreToolActionTypeV1::Harness))
-        && matches!(
-            response.reason_code.as_str(),
-            "output_scan_allow" | "source_full_scan_allow"
-        ) {
+    let clean_output = matches!(
+        response.reason_code.as_str(),
+        "output_scan_allow" | "source_full_scan_allow"
+    );
+    // The output of a Claude app tool its own in-process server served, as
+    // admitted on the call; the result itself was still scanned above. Many
+    // of these tools return nothing, so a literally empty result counts as
+    // clean. An empty scan of a structured result only means the scanner
+    // found no text it reads, so that result keeps the floor.
+    let literally_empty_result = match request.payload.get("tool_response") {
+        Some(serde_json::Value::Null) => true,
+        Some(serde_json::Value::String(text)) => text.is_empty(),
+        Some(serde_json::Value::Array(items)) => items.is_empty(),
+        Some(serde_json::Value::Object(map)) => map.is_empty(),
+        _ => false,
+    };
+    let claude_host_output = action_type == PreToolActionTypeV1::McpTool
+        && inline_payload
+        && (clean_output
+            || (response.reason_code == "output_empty_allow" && literally_empty_result))
+        && !facts.sensitive_target
+        && !facts.changed_hash
+        && facts.publisher.is_none()
+        && guard_command::pretool::claude_host_tool_output(&request.payload, &request.harness);
+    if claude_host_output {
+        facts.publisher_relevant = false;
+    }
+    let floor_reason = if claude_host_output {
+        "native_claude_host_tool"
+    } else if (task_metadata || omp_output_action == Some(PreToolActionTypeV1::Harness))
+        && clean_output
+    {
         "native_agent_task_metadata"
     } else {
         response.reason_code.as_str()

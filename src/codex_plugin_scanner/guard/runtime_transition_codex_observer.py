@@ -16,7 +16,6 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from . import codex_hook_command_line as _command_line
 from . import codex_hook_runtime_trust
 from .codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
 from .codex_hook_integrity import manifest_refusal
@@ -37,20 +36,6 @@ if TYPE_CHECKING:
 # The call carries the native op's own deadline back to this process.
 _CALL_MARGIN_SECONDS = 10.0
 _INVALID = "native_transition_invalid"
-
-
-def _frozen(artifact_binding: DaemonArtifactBinding | None) -> dict[str, object] | None:
-    if artifact_binding is None:
-        return None
-    executable = str(artifact_binding.executable)
-    return {
-        "executable": executable,
-        "artifact": {
-            "executable": executable,
-            "sha256": artifact_binding.executable_sha256,
-            "package_version": artifact_binding.package_version,
-        },
-    }
 
 
 def _legacy_store(receipt_store: GuardStore | None) -> dict[str, object] | None:
@@ -128,10 +113,9 @@ def _observe(
         "deadline_ms": int(remaining * 1000),
         "legacy_store": _legacy_store(receipt_store),
         "config": str(config_path),
-        "windows": _command_line.hook_commands_use_windows_syntax(),
         "long_paths": {},
         "runtime_path": str(Path(codex_hook_runtime_trust.__file__)),
-        "frozen": _frozen(artifact_binding),
+        "frozen": codex_hook_runtime_trust.frozen_artifact_facts(artifact_binding),
     }
     try:
         answer = publication(

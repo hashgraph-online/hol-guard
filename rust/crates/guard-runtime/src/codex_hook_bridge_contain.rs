@@ -25,9 +25,13 @@ use super::{BridgeConfig, Prepared, Route, STATE_FILE};
 use crate::codex_hook_bridge_direct::unquote_plus;
 use crate::codex_hook_response::{codex_hook_response, fail_closed, PRE_TOOL_USE};
 use crate::hook_decision_containment_route::{host_platform, host_runs};
-use crate::hook_direct::contained::{unprojected_sink_command, NativeSink};
+use crate::hook_direct::contained::{session_view, unprojected_sink_command, NativeSink};
 use crate::hook_env_stamp::dumps;
 use crate::pyjson::{self, PyVal};
+
+#[path = "codex_hook_bridge_contain_entry.rs"]
+mod entry;
+pub(super) use entry::mark_unreachable_entry;
 
 pub(crate) const UPDATE_HINT: &str =
     "Update Codex to 0.131 or later so HOL Guard can run this command inside its contained runner.";
@@ -165,10 +169,10 @@ fn contain(
     if let Some(original) = routable(response, &payload.value) {
         let profile = text(response, "required_execution_profile");
         match sandbox::launching_turn(&payload.value) {
-            sandbox::Turn::Unknown => {}
-            turn => {
+            (sandbox::Turn::Unknown, _) => {}
+            (turn, root) => {
                 return match turn.check_profile(profile) {
-                    Some(check) => sandbox::checked(original, &payload, Some(check)),
+                    Some(check) => sandbox::checked(original, &payload, check, root.as_deref()),
                     None => Contained::Unchanged,
                 }
             }
@@ -189,8 +193,8 @@ fn contain(
 /// `platform_contains(response)`: whether this host's sink runs the profile,
 /// read from the table the resident's `containment_sink` answers from. macOS
 /// runs every contained profile, Linux the workspace sandbox and each
-/// read-only profile under a bubblewrap mount, Windows installed Python and
-/// Node scripts, a project's own pytest, Vite builds and local lint,
+/// read-only profile under a bubblewrap mount, Windows the workspace sandbox,
+/// installed Python and Node scripts, a project's own pytest, Vite builds and local lint,
 /// typecheck and format checks in an AppContainer.
 fn platform_contains(profile: Option<&str>) -> bool {
     contains_on(host_platform(), profile)
@@ -368,11 +372,18 @@ fn routed(response: &PyVal, payload: &PyVal, mapped: bool, target: &Target<'_>) 
         .pointer("/payload/tool_input")
         .and_then(serde_json::Value::as_object)
         .and_then(|original| {
+            // The receipt's facts, as the direct route hands them to the
+            // sink's shape check, which matches a read-only route on all.
             let answer = serde_json::json!({
+                "decision": text(response, "decision"),
+                "policy_action": text(response, "policy_action"),
+                "observe_mode": response.get("observe_mode") == Some(&PyVal::Bool(true)),
                 "reason_code": text(response, "reason_code"),
                 "required_execution_profile": text(response, "required_execution_profile"),
                 "reason": text(response, "reason"),
             });
+            let session = first(payload, &["session_id", "sessionId"]).and_then(PyVal::as_str);
+            let _view = session_view(target.guard_home, "codex", session, &workspace, target.home);
             unprojected_sink_command(&answer, original, &workspace, target.home, target.native)
         });
     let request = write_snapshot(serialized.as_bytes())?;
@@ -515,6 +526,9 @@ mod codex;
 #[cfg(test)]
 #[path = "codex_hook_bridge_contain_host_tests.rs"]
 mod host_tests;
+#[cfg(all(test, unix))]
+#[path = "codex_hook_bridge_contain_readonly_tests.rs"]
+mod readonly_tests;
 #[path = "codex_hook_bridge_contain_sandbox.rs"]
 mod sandbox;
 #[cfg(all(test, unix))]

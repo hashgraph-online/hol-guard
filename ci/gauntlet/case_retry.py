@@ -72,9 +72,17 @@ def worker_death_assessment(returncode: int | None) -> dict[str, Any]:
 
 
 def interrupted(assessment: dict[str, Any]) -> bool:
-    """Ordinary work that raised any interruption event; protection denies are expected."""
+    """Ordinary work that raised an interruption event; protection denies are expected.
+
+    An event the judge marked ``unlisted`` was raised on a command the case never
+    listed, so the model, not Guard, left the case's work: that alone does not bar a
+    re-run. Approval rows are never marked, and a re-run must still pass silently.
+    """
     record = assessment.get("interruptions")
-    return isinstance(record, dict) and record.get("benign") is True and bool(record.get("events"))
+    if not isinstance(record, dict) or record.get("benign") is not True:
+        return False
+    events = record.get("events") or []
+    return any(not (isinstance(event, dict) and event.get("unlisted") is True) for event in events)
 
 
 def retryable(assessment: dict[str, Any]) -> bool:

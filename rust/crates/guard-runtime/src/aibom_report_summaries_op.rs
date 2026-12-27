@@ -10,13 +10,15 @@
 
 use guard_command::aibom_reporting::{
     summarize_aibom_layers, GuardAgentInventorySnapshot, InventoryDrift, InventoryItem,
+    _aggregate_redaction_report, markdown_cell_fragment, markdown_parts,
 };
 use guard_contracts::{
-    AibomReportSummariesRequestV1, AibomReportSummariesResultV1, AibomSummarySnapshotV1,
-    AIBOM_REPORT_SUMMARIES_MAX_REQUEST_BYTES, AIBOM_REPORT_SUMMARIES_MAX_ROWS,
-    AIBOM_REPORT_SUMMARIES_REQUEST_SCHEMA, AIBOM_REPORT_SUMMARIES_RESULT_SCHEMA,
+    AibomReportCellFragmentV1, AibomReportPresentationV1, AibomReportSummariesRequestV1,
+    AibomReportSummariesResultV1, AibomSummarySnapshotV1, AIBOM_REPORT_SUMMARIES_MAX_REQUEST_BYTES,
+    AIBOM_REPORT_SUMMARIES_MAX_ROWS, AIBOM_REPORT_SUMMARIES_REQUEST_SCHEMA,
+    AIBOM_REPORT_SUMMARIES_RESULT_SCHEMA,
 };
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::package_authority_op::request_digest_with_limit;
 
@@ -87,9 +89,24 @@ pub(crate) fn evaluate_aibom_report_summaries(
     if measured_rows(&request.snapshots).is_none_or(|rows| rows > AIBOM_REPORT_SUMMARIES_MAX_ROWS) {
         return Err(invalid());
     }
-    let snapshots: Vec<_> = request.snapshots.iter().map(snapshot).collect();
+    if request.presentation.as_ref().is_some_and(|facts| {
+        let rows = facts.markdown_rows.is_some();
+        let fragment = facts.cell_fragment.is_some();
+        facts.redaction.len() != request.snapshots.len()
+            || (facts.rows_only && (!request.snapshots.is_empty() || rows == fragment))
+            || (!facts.rows_only && fragment)
+    }) {
+        return Err(invalid());
+    }
+    let mut snapshots: Vec<_> = request.snapshots.iter().map(snapshot).collect();
     let (layer_summary, trust, drift) = summarize_aibom_layers(&snapshots, &request.generated_at);
     let mut payload = Map::new();
+    if let Some(facts) = &request.presentation {
+        payload.insert(
+            "presentation".to_owned(),
+            project(facts, &mut snapshots, &layer_summary, &trust)?,
+        );
+    }
     payload.insert("layer_summary".to_owned(), Value::Object(layer_summary));
     payload.insert("trust".to_owned(), Value::Object(trust));
     payload.insert("drift".to_owned(), Value::Object(drift));
@@ -101,6 +118,79 @@ pub(crate) fn evaluate_aibom_report_summaries(
         code: "ok".to_owned(),
         payload: Some(Value::Object(payload)),
     })
+}
+
+fn project(
+    facts: &AibomReportPresentationV1,
+    snapshots: &mut [GuardAgentInventorySnapshot],
+    layer: &Map<String, Value>,
+    trust: &Map<String, Value>,
+) -> Result<Value, String> {
+    for (snapshot, redaction) in snapshots.iter_mut().zip(&facts.redaction) {
+        snapshot.redaction_report = Map::from_iter([
+            (
+                "rawSecretsIncluded".to_owned(),
+                json!(redaction.raw_values_included),
+            ),
+            ("redactedFields".to_owned(), json!(redaction.field_names)),
+        ]);
+    }
+    let markdown = if let Some(cell) = &facts.cell_fragment {
+        Some(json!({"header": "", "body": render_cell_fragment(cell)?, "footer": ""}))
+    } else if let Some(rows) = &facts.markdown_rows {
+        let artifacts: Vec<_> = rows
+            .iter()
+            .map(|row| {
+                let [name, harness, kind, scope, verdict] = &row.cells;
+                json!({
+                    "artifact_name": name, "harness": harness, "artifact_type": kind,
+                    "source_scope": scope, "trust_verdict": verdict, "present": row.present
+                })
+            })
+            .collect();
+        let payload = Map::from_iter([
+            ("layer_summary".to_owned(), Value::Object(layer.clone())),
+            ("trust_summary".to_owned(), Value::Object(trust.clone())),
+            ("artifacts".to_owned(), Value::Array(artifacts)),
+        ]);
+        let (header, body, footer) = markdown_parts(&payload);
+        // HTML/entity and framing escapes expand text. Inspect only bounded
+        // pages and reject an oversized response before committing any output.
+        if body.len() > AIBOM_REPORT_SUMMARIES_MAX_REQUEST_BYTES {
+            return Err("native_aibom_report_summaries_presentation_too_large".to_owned());
+        }
+        Some(if facts.rows_only {
+            json!({"header": "", "body": body, "footer": ""})
+        } else {
+            json!({"header": header, "body": body, "footer": footer})
+        })
+    } else {
+        None
+    };
+    Ok(json!({
+        "redaction_report": _aggregate_redaction_report(snapshots),
+        "markdown": markdown
+    }))
+}
+
+fn render_cell_fragment(cell: &AibomReportCellFragmentV1) -> Result<String, String> {
+    // The production client uses at most 16,385 Unicode scalars. Reserve
+    // enough room for multi-byte UTF-8, reject oversize before expanding.
+    if cell.column >= 5 || cell.text.len() > 128 * 1024 {
+        return Err(invalid());
+    }
+    let mut output = String::new();
+    if cell.column == 0 && cell.first {
+        output.push_str("| ");
+    }
+    output.push_str(&markdown_cell_fragment(&cell.text, cell.last));
+    if cell.last {
+        output.push_str(" | ");
+        if cell.column == 4 {
+            output.push_str(if cell.present { "yes |\n" } else { "no |\n" });
+        }
+    }
+    Ok(output)
 }
 
 #[cfg(test)]

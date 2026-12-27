@@ -20,20 +20,12 @@ from .commands_parser_helpers import *
 # approval-surface versions deliberately do not participate in this identity.
 
 
-def _runtime_artifacts_module():
-    return importlib.import_module(".commands_support_runtime_artifacts", __package__)
-
-
 def _interaction_module():
     return importlib.import_module(".commands_support_interaction", __package__)
 
 
 def _runtime_resolution_module():
     return importlib.import_module(".commands_support_runtime_resolution", __package__)
-
-
-def _optional_string(value: object | None) -> str | None:
-    return _runtime_artifacts_module()._optional_string(value)
 
 
 def _preferred_approval_review_url(response_payload: Mapping[str, object], *, harness: str) -> str | None:
@@ -129,17 +121,6 @@ def _approval_copy(
         result["decisions"] = patches + [None] * (sum(len(batch) for batch in batches) - len(patches))
     return result
 
-def _native_approval_center_context(response_payload: dict[str, object], *, harness: str) -> str | None:
-    review_url = _preferred_approval_review_url(response_payload, harness=harness)
-    if review_url is None:
-        from ..approval_hook_copy import approval_review_url_from_payload
-
-        review_url = approval_review_url_from_payload(response_payload)
-    if review_url is None:
-        return None
-    result = _approval_copy(review_url, harness=harness)
-    return None if result is None else _optional_string(result.get("review_context"))
-
 def _localize_pending_approval_copy(response_payload: dict[str, object], *, harness: str) -> None:
     review_url = _preferred_approval_review_url(response_payload, harness=harness)
     if review_url is None:
@@ -177,16 +158,23 @@ def _localize_pending_approval_copy(response_payload: dict[str, object], *, harn
     if isinstance(user_copy, dict) and isinstance(routed_user_copy, str):
         user_copy["harness_message"] = routed_user_copy
 
-def _guard_settings_payload(config: GuardConfig) -> dict[str, object]:
+def _guard_settings_payload(config: GuardConfig, *, read_only: bool = False) -> dict[str, object]:
+    if read_only:
+        from ..settings_policy_view import read_only_cli_settings_payload
+
+        render_settings = read_only_cli_settings_payload
+    else:
+        render_settings = editable_guard_settings
     return {
         "generated_at": _now(),
         "guard_home": str(config.guard_home),
         "config_path": str(config.guard_home / "config.toml"),
-        "settings": editable_guard_settings(config),
+        "settings": render_settings(config),
     }
 
 
 def _guard_settings_explain_payload(config: GuardConfig) -> dict[str, object]:
+    from ..config import _effective_risk_actions
     from ..harness_posture import harness_posture_summary
     from ..protection_posture import (
         posture_help,
@@ -194,7 +182,8 @@ def _guard_settings_explain_payload(config: GuardConfig) -> dict[str, object]:
         protection_status_fields,
     )
 
-    effective = editable_guard_settings(config).get("risk_actions") or {}
+    # The read-only explanation must not depend on editable dashboard rows.
+    effective = _effective_risk_actions(config)
     status = protection_status_fields(posture=config.protection_posture, mode=config.mode)
     return {
         "generated_at": _now(),
@@ -247,8 +236,8 @@ def _guard_settings_doctor_payload(config: GuardConfig) -> dict[str, object]:
     }
 
 
-def _guard_cli_settings_payload(config: GuardConfig) -> dict[str, object]:
-    payload = _guard_settings_payload(config)
+def _guard_cli_settings_payload(config: GuardConfig, *, read_only: bool = False) -> dict[str, object]:
+    payload = _guard_settings_payload(config, read_only=read_only)
     settings = payload.get("settings")
     if not isinstance(settings, dict):
         return payload
@@ -321,7 +310,7 @@ __all__ = [
     "_approval_delivery_payload",
     "_guard_cli_settings_payload", "_guard_settings_doctor_payload", "_guard_settings_explain_payload",
     "_guard_settings_payload",
-    "_localize_pending_approval_copy", "_native_approval_center_context",
+    "_localize_pending_approval_copy",
     "_runtime_detector_perf_payload",
     "_runtime_detector_registry_payload",
 ]

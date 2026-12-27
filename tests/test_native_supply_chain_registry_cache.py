@@ -240,6 +240,7 @@ def test_a_review_still_downloading_stops_quietly_for_a_retry(monkeypatch: pytes
 
     response = package_review.native_package_review_response(
         object(),
+        review_reason="native_package_review",
         harness="omp",
         payload={"tool_input": {"command": "npm install zod --ignore-scripts"}},
         native_result={"reason_code": "native_package_review", "minimum_action": "review"},

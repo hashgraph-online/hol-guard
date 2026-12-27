@@ -3,10 +3,10 @@ use std::fs;
 use super::*;
 use crate::hook_removal_prune::text_is_guard;
 
-const GUARD_COMMAND: &str = "hol-guard hook --harness claude-code --event PreToolUse";
-const USER_COMMAND: &str = "/usr/local/bin/my-audit-hook --log";
+pub(super) const GUARD_COMMAND: &str = "hol-guard hook --harness claude-code --event PreToolUse";
+pub(super) const USER_COMMAND: &str = "/usr/local/bin/my-audit-hook --log";
 
-fn run(request: Value) -> Result<Value, String> {
+pub(super) fn run(request: Value) -> Result<Value, String> {
     let bytes = run_command(request.to_string().as_bytes())?;
     Ok(serde_json::from_slice(&bytes).expect("answer is JSON"))
 }
@@ -24,7 +24,7 @@ fn handler(command: &str) -> Value {
     json!({ "type": "command", "command": command })
 }
 
-fn claude_settings() -> Value {
+pub(super) fn claude_settings() -> Value {
     json!({
         "model": "opus",
         "hooks": {
@@ -428,14 +428,19 @@ fn discovers_home_and_workspace_hook_files_from_harness_scope() {
     let scope = json!({ "harness": "claude-code", "home": home, "workspace": workspace });
     let files =
         run(json!({ "schema": SCHEMA, "op": "files", "scope": scope })).expect("discovery answer");
-    assert_eq!(files["files"], json!([home_settings, workspace_settings]));
+    let found: Vec<std::path::PathBuf> =
+        serde_json::from_value(files["files"].clone()).expect("paths");
+    assert_eq!(found, [home_settings.clone(), workspace_settings.clone()]);
 
     let answer = run(json!({ "schema": SCHEMA, "op": "sweep", "scope": scope, "dry_run": true }))
         .expect("sweep answer");
     let files = answer["files"].as_array().expect("file reports");
     assert_eq!(files.len(), 2);
     for (file, path) in files.iter().zip([home_settings, workspace_settings]) {
-        assert_eq!(file["path"], json!(path));
+        assert_eq!(
+            file["path"].as_str().map(std::path::Path::new),
+            Some(path.as_path())
+        );
         assert_eq!(file["removed"], 2);
         assert_eq!(file["wrote"], false);
         assert_eq!(fs::read_to_string(path).expect("read config"), original);
@@ -457,6 +462,8 @@ fn requests_are_validated() {
         json!({ "schema": SCHEMA, "op": "delete" }),
         json!({ "schema": SCHEMA, "op": "files", "extra": 1 }),
         json!({ "schema": SCHEMA, "op": "files", "scope": scope, "candidates": [absolute] }),
+        json!({ "schema": SCHEMA, "op": "prepare-backup", "backup_dir": absolute, "scope": scope, "candidates": [absolute] }),
+        json!({ "schema": SCHEMA, "op": "sweep-summary", "candidates": [absolute] }),
         json!({ "schema": SCHEMA, "op": "sweep-file", "scope": scope, "path": absolute }),
         json!({ "schema": SCHEMA, "op": "sweep", "scope": { "harness": "claude-code", "home": absolute, "workspace": "relative" } }),
     ];
@@ -464,3 +471,6 @@ fn requests_are_validated() {
         assert!(run(request.clone()).is_err(), "{request}");
     }
 }
+
+#[path = "hook_removal_verification_tests.rs"]
+mod verification_tests;

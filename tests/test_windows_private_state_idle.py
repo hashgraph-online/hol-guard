@@ -31,8 +31,18 @@ class _Runtime:
         self.during_read: list[Path] = []
         self.error: str | None = None
 
-    def __call__(self, request: dict[str, object], *, output_limit: int, feature: str) -> dict[str, object]:
+    def __call__(
+        self,
+        request: dict[str, object],
+        *,
+        output_limit: int,
+        feature: str,
+        resident_only: bool,
+        deadline_monotonic: float | None,
+    ) -> dict[str, object]:
         del output_limit, feature
+        assert not resident_only
+        assert deadline_monotonic is None
         op = str(request["op"])
         path = Path(str(request["directory"])) / str(request["name"])
         self.requests.append((op, path.name))

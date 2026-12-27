@@ -106,7 +106,7 @@ pub(super) fn answer(
     // collect, and a continue here is recorded the same way. A daemon that
     // does not drain the direct queue, an older one for instance, would
     // leave this call in it unrecorded, so the hook pauses as the lane does.
-    if !policy_store.direct_lane_evidence_drain() {
+    if !policy_store.direct_lane_accepts_emergency_evidence() {
         return Err(HookDirectDefer::EvidenceUndrained);
     }
     let operation = command_text(payload)

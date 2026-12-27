@@ -1,14 +1,11 @@
-//! `GET /v1/evidence/export`, answered as the daemon answers it: up to
-//! 10,000 evidence rows without details, redacted as
-//! `store_evidence.export_evidence_payload` redacts them, written as
-//! `export_evidence_json` or `export_evidence_csv` writes them.
+//! Native `GET /v1/evidence/export`: up to 10,000 redacted evidence rows in
+//! JSON or CSV, without raw detector details.
 
 use serde_json::{json, Value};
 
 use super::super::super::http::query_value;
 use super::{page_items, NativeReads, ReadConfig, FIELDS};
 
-/// `store_evidence.EXPORT_PRIVACY_WARNING`.
 const PRIVACY_WARNING: &str = "Evidence exports redact detector details, local user paths, and token-like values. Review the file before sharing it outside your team.";
 const EXPORT_LIMIT: i64 = 10_000;
 
@@ -71,21 +68,15 @@ fn now() -> Option<String> {
     })
 }
 
-/// A scalar as Python's `json.dumps` writes it. Every text value reaching
-/// here is plain ASCII, which both write alike. A float Python would write
-/// in exponent form is left to the daemon.
+/// A scalar as Python's `json.dumps` writes it, including signed exponents.
 fn scalar(value: &Value) -> Option<String> {
-    match value {
-        Value::Number(number) => {
-            let text = number.to_string();
-            (!text.contains(['e', 'E'])).then_some(text)
-        }
-        Value::String(_) | Value::Null | Value::Bool(_) => serde_json::to_string(value).ok(),
-        Value::Array(_) | Value::Object(_) => None,
+    if value.is_array() || value.is_object() {
+        return None;
     }
+    crate::guard_store_json::dumps_default(value)
 }
 
-/// `json.dumps(export_evidence_payload(...), indent=2)`.
+/// Indented JSON in the established dashboard export field order.
 pub(in crate::daemon_edge) fn json_text(exported_at: &str, items: &[Value]) -> Option<String> {
     let quote = |text: &str| serde_json::to_string(text).ok();
     let mut out = String::from("{\n");
@@ -122,7 +113,7 @@ pub(in crate::daemon_edge) fn json_text(exported_at: &str, items: &[Value]) -> O
     Some(out)
 }
 
-/// `export_evidence_csv`: `csv.writer` rows ending in `\r\n`, each text cell
+/// CSV rows ending in `\r\n`, each text cell
 /// that a spreadsheet would read as a formula prefixed with `'`.
 pub(in crate::daemon_edge) fn csv_text(exported_at: &str, items: &[Value]) -> Option<String> {
     let mut out = String::new();

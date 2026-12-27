@@ -11,11 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from codex_plugin_scanner.guard.shim_refresh import (
-    _refresh_plan,
-    _shim_entries,
-    refresh_stale_harness_shims,
-)
+from codex_plugin_scanner.guard.shim_refresh import refresh_stale_harness_shims
 from codex_plugin_scanner.guard.shims import install_guard_shim, prepare_guard_shim
 
 
@@ -56,26 +52,16 @@ class _ShimRefreshCase(unittest.TestCase):
 
 
 class ShimRefreshTest(_ShimRefreshCase):
-    def test_plan_resolves_legacy_names(self) -> None:
-        steps = {
-            step["name"]: (step["action"], step.get("harness"), step.get("canonical"))
-            for step in _refresh_plan(
-                ["guard-claude", "guard-claude-code", "guard-cursor", "guard-kimi"], self.guard_home
-            )
-        }
-        self.assertEqual(steps["claude"], ("check", "claude-code", "claude"))
-        self.assertEqual(steps["claude-code"], ("drop_legacy", "claude-code", "claude"))
-        self.assertEqual(steps["cursor"], ("check", "cursor", "cursor-agent"))
-        self.assertEqual(steps["kimi"], ("check", "kimi", "kimi"))
-
-    def test_plan_skips_cmd_and_non_guard_files(self) -> None:
+    def test_refresh_skips_cmd_and_non_guard_files(self) -> None:
+        self._install("kimi")
         shim_dir = self.guard_home / "bin"
-        shim_dir.mkdir()
-        (shim_dir / "guard-kimi").write_text("x", encoding="utf-8")
-        (shim_dir / "guard-kimi.cmd").write_text("x", encoding="utf-8")
+        (shim_dir / "guard-untracked.cmd").write_text("x", encoding="utf-8")
         (shim_dir / "other").write_text("x", encoding="utf-8")
         (shim_dir / "guard-dir").mkdir()
-        self.assertEqual([step["name"] for step in _refresh_plan(_shim_entries(shim_dir), self.guard_home)], ["kimi"])
+        result = refresh_stale_harness_shims(home_dir=self.home_dir, guard_home=self.guard_home)
+        self.assertEqual(result.refreshed, ())
+        self.assertEqual(result.unchanged, ("kimi",))
+        self.assertEqual(result.errors, ())
 
     def test_current_shim_is_left_unchanged(self) -> None:
         self._install("kimi")

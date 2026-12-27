@@ -32,15 +32,18 @@ jobs:
           version: "0.9.26"
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - uses: ./.github/actions/stage-command-projections
+      # Pure workflow YAML policy tests do not need the package or Rust projections.
       - name: Install policy dependencies
-        run: uv sync --frozen --extra dev
+        run: uv sync --frozen --extra dev --no-install-project
       - name: Validate workflow policy code
         run: |
-          uv run --no-sync ruff check scripts/check_privileged_workflows.py tests/test_privileged_workflow_policy.py tests/test_workflow_token_permissions.py
-          uv run --no-sync ruff format --check scripts/check_privileged_workflows.py tests/test_privileged_workflow_policy.py tests/test_workflow_token_permissions.py
+          uv run --no-sync ruff check scripts/check_privileged_workflows.py tests/test_privileged_workflow_policy.py tests/test_workflow_token_permissions.py tests/workflow_policy_test_isolation.py
+          uv run --no-sync ruff format --check scripts/check_privileged_workflows.py tests/test_privileged_workflow_policy.py tests/test_workflow_token_permissions.py tests/workflow_policy_test_isolation.py
       - name: Run workflow permission regressions
-        run: uv run --no-sync pytest -q tests/test_privileged_workflow_policy.py tests/test_workflow_token_permissions.py
+        run: >-
+          uv run --no-sync python -m pytest -q --noconftest
+          -p tests.workflow_policy_test_isolation
+          tests/test_privileged_workflow_policy.py tests/test_workflow_token_permissions.py
       - name: Enforce least-privilege permissions and immutable toolchains
         run: uv run --no-sync python scripts/check_privileged_workflows.py
 
@@ -122,19 +125,38 @@ jobs:
           EVENT_HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
+          # The base of a push range can be unreachable after a fork sync or
+          # a force-push rewrites the branch: github.event.before then names
+          # a commit that is not in the clone, and preparing the isolated
+          # range dies with "bad object". Fall back to a working-tree scan
+          # only in that case. A base that exists but is not an ancestor of
+          # HEAD is normal (a pull request branch cut from an older main):
+          # scan from the merge-base, which is exactly the PR diff.
+          base=""
+          head=""
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ] && [ -n "$PR_HEAD_SHA" ]; then
-            echo "mode=git" >> "$GITHUB_OUTPUT"
-            echo "base_sha=$PR_BASE_SHA" >> "$GITHUB_OUTPUT"
-            echo "head_sha=$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
+            base="$PR_BASE_SHA"
+            head="$PR_HEAD_SHA"
           elif [ "$EVENT_NAME" = "merge_group" ] && [ -n "$MERGE_GROUP_BASE_SHA" ]; then
-            echo "mode=git" >> "$GITHUB_OUTPUT"
-            echo "base_sha=$MERGE_GROUP_BASE_SHA" >> "$GITHUB_OUTPUT"
-            echo "head_sha=$EVENT_HEAD_SHA" >> "$GITHUB_OUTPUT"
+            base="$MERGE_GROUP_BASE_SHA"
+            head="$EVENT_HEAD_SHA"
           elif [ "$EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            base="$BEFORE_SHA"
+            head="$EVENT_HEAD_SHA"
+          fi
+          merge_base=""
+          if [ -n "$base" ] && git cat-file -e "${base}^{commit}" 2>/dev/null \
+              && git cat-file -e "${head}^{commit}" 2>/dev/null; then
+            merge_base="$(git merge-base "$base" "$head" 2>/dev/null || true)"
+          fi
+          if [ -n "$merge_base" ]; then
             echo "mode=git" >> "$GITHUB_OUTPUT"
-            echo "base_sha=$BEFORE_SHA" >> "$GITHUB_OUTPUT"
-            echo "head_sha=$EVENT_HEAD_SHA" >> "$GITHUB_OUTPUT"
+            echo "base_sha=$merge_base" >> "$GITHUB_OUTPUT"
+            echo "head_sha=$head" >> "$GITHUB_OUTPUT"
           else
+            if [ -n "$base" ]; then
+              echo "Gitleaks base $base is unreachable from $head; falling back to a working-tree scan."
+            fi
             echo "mode=dir" >> "$GITHUB_OUTPUT"
           fi
       # The denylist lives only in the runner environment or a repository secret, never in

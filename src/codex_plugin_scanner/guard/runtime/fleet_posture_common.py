@@ -38,6 +38,7 @@ HARNESS_IDS = frozenset(
         "opencode",
         "paseo",
         "pi",
+        "qoder",
         "zcode",
     }
 )

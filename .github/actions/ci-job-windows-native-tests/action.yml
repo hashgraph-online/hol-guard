@@ -1,0 +1,125 @@
+name: CI Windows native tests
+description: Run one suite of the Windows native Rust tests, reusing only exact-input test executables.
+inputs:
+  suite:
+    description: Test suite to run (runtime or command).
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+      with:
+        python-version: "3.12"
+    - name: Stage trust bindings the native tests embed
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        python scripts/refresh_extension_artifacts.py --trust-only
+    - name: Identify the Windows test build
+      id: identity
+      shell: pwsh
+      env:
+        PYTHONUTF8: '1'
+        SUITE: ${{ inputs.suite }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        if (-not $env:ImageOS) {
+          throw "Windows runner image identity is required for test reuse"
+        }
+        "image=$($env:ImageOS)" >> $env:GITHUB_OUTPUT
+        python -m scripts.ci.native_cache_environment >> $env:GITHUB_OUTPUT
+        # The command suite also tests two crates of the core partition.
+        $partitions = if ($env:SUITE -eq 'runtime') { @('runtime') } else { @('command', 'core') }
+        $digests = foreach ($partition in $partitions) {
+          (python -m scripts.ci.rust_test_archive_inputs --partition $partition) -replace '^digest=', ''
+        }
+        "inputs=$($digests -join '-')" >> $env:GITHUB_OUTPUT
+    - name: Restore the exact Windows test executables
+      id: executables
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: rust/target/windows-native-tests
+        # Only optimized executables built by a trusted main run are saved. No
+        # prefix fallback: source, compiler, profile and runner must all match.
+        key: windows-native-tests-v1-${{ inputs.suite }}-${{ runner.arch }}-${{ steps.identity.outputs.image }}-${{ steps.identity.outputs.compiler-env }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ steps.identity.outputs.inputs }}-${{ hashFiles('scripts/ci/windows_native_tests.py', 'scripts/ci/windows_native_test_suites.py', 'scripts/ci/rust_test_archive_inputs.py', 'scripts/ci/native_cache_environment.py', '.github/actions/ci-job-windows-native-tests/action.yml') }}
+    - uses: ./.github/actions/setup-rust
+      if: steps.executables.outputs.cache-hit != 'true'
+      with:
+        normalize-toolchains: 'true'
+    - name: Restore main's compiler state for these tests
+      id: test-state
+      if: steps.executables.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+      uses: ./.github/actions/restore-compiler-state
+      with:
+        family: windows-tests-${{ inputs.suite }}
+        directory: rust/target/release
+        dependency-cache: "true"
+    - name: Install content-addressed compiler cache
+      if: steps.executables.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
+      with:
+        version: v0.18.0
+    - name: Route Windows native builds and tests through the compiler cache
+      if: steps.executables.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      shell: pwsh
+      env:
+        SCCACHE_MODE: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
+      run: |
+        # The runtime and test crates can take longer than sccache's idle
+        # timeout. Keep one server and one trust mode for every Cargo step.
+        "RUSTC_WRAPPER=sccache" >> $env:GITHUB_ENV
+        "SCCACHE_GHA_ENABLED=on" >> $env:GITHUB_ENV
+        "SCCACHE_GHA_VERSION=windows-ci-runtime-fast-v1" >> $env:GITHUB_ENV
+        "SCCACHE_GHA_RW_MODE=$($env:SCCACHE_MODE)" >> $env:GITHUB_ENV
+        "SCCACHE_IGNORE_SERVER_IO_ERROR=1" >> $env:GITHUB_ENV
+        "SCCACHE_IDLE_TIMEOUT=0" >> $env:GITHUB_ENV
+    - name: Check Windows native compiler cache readiness
+      if: steps.executables.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      shell: bash
+      run: |
+        # Never print cache diagnostics containing signed URLs. If the cache
+        # cannot initialize, compile the same locked source and run every test.
+        if ! sccache --zero-stats > "$RUNNER_TEMP/sccache-readiness.log" 2>&1; then
+          echo "::warning::Compiler cache unavailable; compiling directly."
+          echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
+        fi
+    - name: Build the Windows native tests
+      if: steps.executables.outputs.cache-hit != 'true'
+      shell: pwsh
+      env:
+        PYTHONUTF8: '1'
+        SUITE: ${{ inputs.suite }}
+        STATE_RESTORED: ${{ steps.test-state.outputs.restored }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        # Optimizing the two largest crates takes longer than compiling and
+        # running every test here. Pull requests skip it for workspace crates;
+        # main, which fills the cache, keeps the release profile.
+        $configs = @()
+        if ($env:HOL_GUARD_CI_FAST_NATIVE -eq 'true') {
+          $optConfig = Join-Path $env:RUNNER_TEMP 'workspace-opt.toml'
+          python scripts/release/workspace_opt_profile.py --opt-level 0 --output $optConfig
+          $configs = @('--config', $optConfig)
+        }
+        if ($env:STATE_RESTORED -eq 'true') {
+          $configs += '--incremental'
+        }
+        python scripts/ci/windows_native_tests.py build --suite $env:SUITE --directory rust/target/windows-native-tests @configs
+    - name: Run the Windows native tests
+      shell: pwsh
+      env:
+        PYTHONUTF8: '1'
+        SUITE: ${{ inputs.suite }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        python scripts/ci/windows_native_tests.py run --suite $env:SUITE --directory rust/target/windows-native-tests
+    - name: Save the Windows test executables
+      if: steps.executables.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: rust/target/windows-native-tests
+        key: ${{ steps.executables.outputs.cache-primary-key }}

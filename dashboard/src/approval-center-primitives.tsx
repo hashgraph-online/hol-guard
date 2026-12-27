@@ -45,8 +45,10 @@ export type AppView =
   | "fleet"
   | "evidence"
   | "settings"
+  | "vault"
   | "cigar"
   | "swarm"
+  | "clusters"
   | "extensions"
   | "app-detail"
   | "supply-chain"
@@ -195,7 +197,8 @@ export function ShellSidebar(props: {
   updatePhase?: GuardUpdatePhase;
   cloudUserProfile?: GuardCloudUserProfile | null;
   workspaceId?: string | null;
-  planId?: string | null;
+  planName?: string | null;
+  planCredits?: string | null;
 }) {
   const collapsed = props.collapsed ?? false;
   return (
@@ -271,7 +274,8 @@ export function ShellSidebar(props: {
               <CloudUserMenu
                 userProfile={props.cloudUserProfile}
                 workspaceId={props.workspaceId}
-                planId={props.planId}
+                planName={props.planName}
+                planCredits={props.planCredits}
                 collapsed={collapsed}
               />
             </div>
@@ -678,7 +682,7 @@ function badgeToneClass(tone: "default" | "success" | "warning" | "info" | "dest
   if (tone === "warning") return "border-transparent bg-brand-blue/10 text-brand-blue border-brand-blue/20";
   if (tone === "info") return "border-transparent bg-blue-500/10 text-blue-700 border-blue-500/20";
   if (tone === "destructive") return "border-transparent bg-brand-purple/10 text-brand-purple border-brand-purple/20";
-  if (tone === "attention") return "border-transparent bg-brand-attention-bg text-brand-attention border-brand-attention/20";
+  if (tone === "attention") return "border-transparent bg-brand-attention-bg text-brand-attention-text border-brand-attention/20";
   return "border-transparent bg-gray-100 text-gray-600 border-gray-200";
 }
 
@@ -691,7 +695,7 @@ function tagToneClass(tone: TagTone | undefined): string {
   if (tone === "warning") return "border-transparent bg-amber-50 text-amber-700";
   if (tone === "info") return "border-transparent bg-blue-500/10 text-blue-700";
   if (tone === "default") return "border-gray-200 bg-gray-100 text-gray-500";
-  if (tone === "slate") return "border-gray-200 bg-gray-100 text-gray-500";
+  if (tone === "slate") return "border-gray-200 bg-gray-100 text-gray-600";
   if (tone === "attention") return "border-transparent bg-brand-attention-bg text-brand-attention-text";
   return "border-transparent bg-blue-500/10 text-blue-700";
 }
@@ -926,6 +930,7 @@ export function SegmentedControl<T extends string>(props: {
         <button
           key={opt.value}
           type="button"
+          aria-pressed={props.value === opt.value}
           onClick={() => props.onChange(opt.value)}
           className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
             props.value === opt.value

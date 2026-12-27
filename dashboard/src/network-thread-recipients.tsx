@@ -1,0 +1,96 @@
+import { useLayoutEffect, useRef } from "react";
+import { ActionButton } from "./approval-center-primitives";
+import type { ContextWorkspaceScope } from "./context-assistance/workspaces-api";
+import { name } from "./network-thread-transcript";
+
+export type Recipient = Pick<ContextWorkspaceScope, "app" | "scope_id">;
+
+export function useConfirmedTeam(team: Recipient[] | undefined, choose: (team: Recipient[]) => boolean) {
+  const applied = useRef<Recipient[] | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (team && applied.current !== team && choose(team)) applied.current = team;
+  }, [team, choose]);
+}
+
+export function ThreadRecipients({ projects, sessions, recipients, change }: {
+  projects: ContextWorkspaceScope[];
+  sessions: Map<string, string>;
+  recipients: Recipient[];
+  change: (next: Recipient[]) => void;
+}) {
+  const apps = [...new Set(projects.map((p) => p.app))];
+  const position = (app: string) => recipients.findIndex((p) => p.app === app);
+  const rank = (app: string) => position(app) < 0 ? recipients.length : position(app);
+  const team = ["grok-bot", "muse-cloud", "codex"].flatMap((app) => projects.filter((p) => p.app === app));
+  const folders = [...new Set(projects.map((p) => p.workspace))];
+  const folderName = (path: string) =>
+    path.split(path.startsWith("/") ? "/" : /[\\/]/).filter(Boolean).pop() || path;
+  function projectLabel(path: string) {
+    const label = folderName(path);
+    return folders.some((other) => other !== path && folderName(other) === label) ? path : label;
+  }
+
+  function choose(app: string, project?: Recipient) {
+    const next = recipients.slice();
+    const index = position(app);
+    if (project) next[index < 0 ? next.length : index] = { app, scope_id: project.scope_id };
+    else if (index >= 0) next.splice(index, 1);
+    change(next);
+  }
+
+  return (
+    <>
+      {team.length === 3 && new Set(team.map((p) => p.app)).size === 3 && !recipients.length && (
+        <ActionButton variant="outline" onClick={() => change(team)}>
+          Ask Grok Bot, Muse and Codex
+        </ActionButton>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {apps.sort((a, b) => rank(a) - rank(b)).map((app) => {
+          const options = projects.filter((p) => p.app === app);
+          const index = position(app);
+          const chosen = options.find((p) => p.scope_id === recipients[index]?.scope_id);
+          const project = chosen ?? (options.length === 1 ? options[0] : undefined);
+          const label = project && sessions.get(project.scope_id) === `start:${app}` ? `Start ${name(app)}` : name(app);
+          return (
+            <div key={app} className={`flex min-w-0 max-w-full flex-wrap items-center rounded-xl border text-sm focus-within:ring-2 focus-within:ring-blue-700 ${
+              chosen ? "border-blue-400 bg-blue-50 text-blue-900" : "border-slate-200"
+            }`}>
+              {project ? (
+                <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2 px-3 py-2">
+                  <input type="checkbox" checked={!!chosen} onChange={event => {
+                    if (chosen && options.length > 1) event.currentTarget.closest("label")?.parentElement?.querySelector("select")?.focus();
+                    choose(app, chosen ? undefined : project);
+                  }} />
+                  <span className="min-w-0 break-words">
+                    {chosen && index + 1 + ". "}{label}
+                    <span className={folders.length === 1 || options.length > 1 ? "sr-only" : "break-all"}>
+                      {" · "}<bdi>{projectLabel(project.workspace)}</bdi>
+                    </span>
+                  </span>
+                </label>
+              ) : <span className="pl-3">{label}</span>}
+              {options.length > 1 && (
+                <select
+                  aria-label={"Project for " + name(app)}
+                  className="min-h-11 min-w-0 max-w-full flex-1 cursor-pointer bg-transparent px-2"
+                  value={chosen?.scope_id ?? ""}
+                  onChange={(event) => choose(app, options.find((p) => p.scope_id === event.target.value))}
+                >
+                  <option value="" disabled>Choose project</option>
+                  {options.map((p) => <option key={p.scope_id} value={p.scope_id}>{projectLabel(p.workspace)}</option>)}
+                </select>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <details className="text-sm text-slate-600">
+        <summary className="cursor-pointer break-all py-1">
+          {folders.length === 1 ? <>Project · <bdi>{folderName(folders[0])}</bdi></> : "Show project folders"}
+        </summary>
+        {folders.map((folder) => <bdi key={folder} className="block break-all">{folder}</bdi>)}
+      </details>
+    </>
+  );
+}

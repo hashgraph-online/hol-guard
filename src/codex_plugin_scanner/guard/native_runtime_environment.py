@@ -19,6 +19,9 @@ _ALLOWED = frozenset(
         # The desktop-notice opt-out the resident drain honours.
         "HOL_GUARD_DESKTOP_NOTIFICATIONS",
         "HOL_GUARD_NATIVE_DIAGNOSTIC",
+        # The loopback provider stub a Gauntlet case serves; the resident honours it only for
+        # fixture provider ids (`provider_integration_fixture`).
+        "HOL_GUARD_PROVIDER_FIXTURE_ORIGIN",
         # Dedicated opt-in for the resident's supply-chain test seams; kept
         # separate from diagnostics so diagnostics alone never enable them.
         "HOL_GUARD_RESIDENT_TEST_SEAMS",
@@ -80,7 +83,11 @@ def isolated_environment(dll_directories: Callable[[], list[str]]) -> dict[str, 
     for key in os.environ:
         upper = key.upper()
         if upper in _ALLOWED or upper.startswith("LC_"):
-            environment[key] = os.environ[key]
+            # A foreground hook can clear a diagnostic flag while the
+            # background publisher is iterating the earlier key snapshot.
+            value = os.environ.get(key)
+            if value is not None:
+                environment[key] = value
     if os.name == "nt":
         dll_path = os.pathsep.join(dll_directories())
         if dll_path:

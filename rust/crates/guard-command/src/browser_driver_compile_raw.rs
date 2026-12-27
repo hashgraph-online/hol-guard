@@ -27,6 +27,18 @@ pub(super) struct RawDriver {
     pub volatile_fields: Vec<String>,
     #[serde(default, deserialize_with = "present")]
     pub icon: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub page_probe: Option<RawPageProbe>,
+    #[serde(default, deserialize_with = "present")]
+    pub cloud_provider: Option<String>,
+}
+
+/// The read-only call that reports the page the browser shows.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawPageProbe {
+    pub tool: String,
+    pub arguments: UniqueMap<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -91,6 +103,10 @@ pub(super) struct RawTool {
     pub script: Option<Vec<String>>,
     #[serde(default, deserialize_with = "present")]
     pub file: Option<Vec<String>>,
+    /// Read only by `validate --browser` (BPN-T038); the compiler ignores it.
+    #[allow(dead_code)]
+    #[serde(default, rename = "otherReason")]
+    pub other_reason: Option<String>,
     #[serde(default, deserialize_with = "present")]
     pub discriminator: Option<String>,
     #[serde(default, deserialize_with = "present")]
@@ -115,7 +131,8 @@ impl RawTool {
             || self.element.is_some()
             || self.text.is_some()
             || self.script.is_some()
-            || self.file.is_some();
+            || self.file.is_some()
+            || self.other_reason.is_some();
         let operation = has_operation.then_some(RawOperation {
             verb: self.verb,
             url: self.url,
@@ -123,6 +140,7 @@ impl RawTool {
             text: self.text,
             script: self.script,
             file: self.file,
+            other_reason: self.other_reason,
         });
         (
             operation,
@@ -148,6 +166,10 @@ pub(super) struct RawOperation {
     pub script: Option<Vec<String>>,
     #[serde(default, deserialize_with = "present")]
     pub file: Option<Vec<String>>,
+    /// Read only by `validate --browser` (BPN-T038); the compiler ignores it.
+    #[allow(dead_code)]
+    #[serde(default, rename = "otherReason")]
+    pub other_reason: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

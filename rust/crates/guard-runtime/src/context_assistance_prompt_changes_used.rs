@@ -16,11 +16,39 @@ use std::time::{Duration, Instant};
 /// The most changed definitions whose tests are looked for.
 const MAX_NAMES: usize = 3;
 
-/// The changes note, and the names of the definitions the changes fall in.
+/// The changes note, the names of the definitions the changes fall in, and
+/// the files whose changed code the note holds.
 #[derive(Clone, Debug, PartialEq)]
 pub(in super::super) struct Changed {
     pub(in super::super) text: String,
     pub(in super::super) names: Vec<String>,
+    pub(in super::super) files: Vec<String>,
+}
+
+impl Changed {
+    /// Adds the note to `response` and the files it shows code of to `shown`.
+    pub(in super::super) fn attach(&self, response: &mut Value, shown: &mut Vec<String>) {
+        add_context(response, &self.text);
+        shown.extend(self.files.iter().cloned());
+    }
+}
+
+/// The files of `texts` whose changed code `note` holds: in a diff, or as a
+/// definition below its `path:start-end` line. A file the note only names,
+/// `path: name start-end`, is not one.
+pub(super) fn files(note: &str, texts: &[(String, String)]) -> Vec<String> {
+    let holds = |path: &str| {
+        note.lines().any(|line| {
+            line.strip_prefix("+++ b/") == Some(path)
+                || (line.strip_prefix(path))
+                    .and_then(|rest| rest.strip_prefix(':'))
+                    .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+        })
+    };
+    (texts.iter().map(|(path, _)| path))
+        .filter(|path| holds(path))
+        .cloned()
+        .collect()
 }
 
 /// The names of the definitions `changed` falls in, by the files' current
@@ -84,6 +112,7 @@ pub(in super::super) fn add_tests(
     terms.extend(names.into_iter().filter(|name| !words.contains(name)));
     let started = Instant::now();
     let searched = walk(root, &terms, &[], &[], budget);
+    super::super::ending::scanned(&searched);
     let until = started + budget;
     let Some(tests) = map::changed_tests(home, root, app, &searched, &words, earlier, until) else {
         return;

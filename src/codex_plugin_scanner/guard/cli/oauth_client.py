@@ -95,6 +95,12 @@ def _resolve_extra_staging_origins() -> tuple[frozenset[str], dict[str, str]]:
     return frozenset(origins), prefixes
 
 
+def configured_guard_staging_origins() -> frozenset[str]:
+    """Expose caller-configured staging origins without OAuth path prefixes."""
+    origins, _ = _resolve_extra_staging_origins()
+    return origins
+
+
 def _all_allowed_staging_origins() -> frozenset[str]:
     extra, _ = _resolve_extra_staging_origins()
     return _ALLOWED_STAGING_GUARD_ORIGINS | extra
@@ -213,6 +219,9 @@ def generate_dpop_key_pair() -> GuardDpopKeyMaterial:
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
 
+    # ES256 binds the DPoP proof to P-256 and 32-byte JWK coordinates.
+    # Changing curves requires negotiating a new algorithm with the issuer.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     private_key = ec.generate_private_key(ec.SECP256R1())
     private_numbers = private_key.private_numbers()
     public_numbers = private_numbers.public_numbers

@@ -246,7 +246,7 @@ fn a_write_to_a_store_without_the_evidence_table_recreates_it() {
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(indexes, 11);
+    assert_eq!(indexes, 8);
 }
 
 #[test]

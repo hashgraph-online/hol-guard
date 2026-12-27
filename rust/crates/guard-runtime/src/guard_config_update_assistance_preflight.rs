@@ -114,7 +114,7 @@ pub(super) fn write(request: &UpdateRequest, value: &PyVal) -> Result<Value, Fai
     before_publish();
     let lock = io::WriteLock::acquire(home)?;
     identity.check(home)?;
-    lock.publish(stored.as_deref(), &computed.text)?;
+    lock.publish_update(stored.as_deref(), &computed.text, request.kind == "reset")?;
     drop(lease);
     Ok(computed.previous.unwrap_or(Value::Null))
 }

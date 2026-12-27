@@ -31,6 +31,66 @@ const FINAL_COLUMNS: [&str; 16] = [
     "sent_at",
 ];
 
+#[cfg(any(unix, windows))]
+#[test]
+fn retry_checks_the_storage_gate_before_opening_the_database() {
+    use crate::hook_evidence_store_gate::{hold_storage_gate, try_exclusive_storage_gate};
+    use std::time::Duration;
+
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().canonicalize().unwrap();
+    let mut request = serde_json::from_value(json!({
+        "schema": super::CODEX_REQUEST_RESUME_REQUEST_SCHEMA,
+        "approval_request_id": "pending-approval",
+        "call": "retry",
+        "now": "2026-10-11T10:00:00+00:00",
+        "store_path": home.join("guard.db"),
+        "guard_home": home,
+        "busy_timeout_ms": 100,
+        "timeout_ms": 100,
+    }))
+    .unwrap();
+
+    drop(hold_storage_gate(&home, Duration::ZERO).unwrap());
+    let recovery = try_exclusive_storage_gate(&home).unwrap();
+    assert_eq!(
+        super::evaluate(&request),
+        Err("native_codex_request_resume_store_busy")
+    );
+    request.call = "local".to_owned();
+    request.action = Some("allow".to_owned());
+    assert_eq!(
+        super::evaluate(&request),
+        Err("native_codex_request_resume_store_busy")
+    );
+    request.call = "worker".to_owned();
+    request.action = Some("allow_once".to_owned());
+    assert_eq!(super::evaluate(&request), Err(super::INVALID));
+    request.worker_offer = Some(json!({
+        "correlation_id":"gcr_00000000-0000-4000-8000-000000000001",
+        "contract_version":"guard.harness-continuation.v2", "harness":"codex",
+        "capability":"session-resume", "opaque_target_id":"target-worker",
+        "original_hook_attached":false, "wait_deadline":null
+    }));
+    request.force = true;
+    assert_eq!(super::evaluate(&request), Err(super::INVALID));
+    request.force = false;
+    request.action = Some("block".to_owned());
+    assert_eq!(super::evaluate(&request), Err(super::INVALID));
+    request.action = Some("allow_once".to_owned());
+    assert_eq!(
+        super::evaluate(&request),
+        Err("native_codex_request_resume_store_busy")
+    );
+    drop(recovery);
+
+    assert_eq!(
+        super::evaluate(&request),
+        Err("native_codex_request_resume_store_unavailable")
+    );
+    assert!(try_exclusive_storage_gate(&home).is_ok());
+}
+
 fn store() -> Connection {
     let connection = Connection::open_in_memory().expect("open");
     // `approval_requests` keeps each cell's own type so a non-text
@@ -179,7 +239,7 @@ fn replay(vector: &Value) -> Value {
         Some("status") => Outcome::Resume(status(&connection, &call).expect("status")),
         Some("retry") => {
             let force = call_spec["force"].as_bool().unwrap_or(false);
-            retry(&connection, &call, force, &send).expect("retry")
+            retry(&connection, &call, force, None, &send).expect("retry")
         }
         _ => Outcome::Resume(
             defer(
@@ -193,7 +253,9 @@ fn replay(vector: &Value) -> Value {
     let mut expected = match outcome {
         Outcome::Resume(resume) => json!({ "result": resume }),
         Outcome::Refused(error) => json!({ "error": error }),
-        Outcome::Capabilities { .. } => unreachable!("the vectors never ask for capabilities"),
+        Outcome::Capabilities { .. } | Outcome::Worker(_) | Outcome::ContinueStored => {
+            unreachable!()
+        }
     };
     expected["dispatch_calls"] = json!(sent.into_inner());
     expected["final_row"] = final_row(&connection, request_id);
@@ -245,7 +307,8 @@ fn retry_without_a_codex_operation_reports_the_session_missing_without_sending()
         now: "2026-10-11T12:00:00+00:00",
     };
     let send = |_: &str, _: &Map<String, Value>| -> Value { panic!("no continuation expected") };
-    let Outcome::Resume(Some(resume)) = retry(&connection, &call, false, &send).expect("retry")
+    let Outcome::Resume(Some(resume)) =
+        retry(&connection, &call, false, None, &send).expect("retry")
     else {
         panic!("resume record expected");
     };
@@ -277,14 +340,83 @@ fn retry_sends_to_the_newest_codex_operation_listing_the_request() {
     };
     let seen = RefCell::new(None);
     let send = |_: &str, metadata: &Map<String, Value>| {
+        assert!(connection.is_autocommit());
+        let competing = retry(&connection, &call, false, Some("allow"), &|_, _| {
+            panic!("a competing worker must not send")
+        })
+        .unwrap();
+        let Outcome::Resume(Some(row)) = competing else {
+            panic!("expected the durable in-flight record");
+        };
+        assert_eq!(row["status"], "in_progress");
         *seen.borrow_mut() = metadata.get("codex_thread_id").cloned();
         json!({ "status": "sent", "reason": "turn_started" })
     };
-    let Outcome::Resume(Some(resume)) = retry(&connection, &call, false, &send).expect("retry")
+    let Outcome::Resume(Some(resume)) =
+        retry(&connection, &call, false, None, &send).expect("retry")
     else {
         panic!("resume record expected");
     };
     assert_eq!(seen.into_inner(), Some(json!("thread-b")));
     assert_eq!(resume["status"], "sent");
     assert_eq!(resume["sent_at"], "2026-10-11T12:00:00+00:00");
+}
+
+#[test]
+fn local_continuation_routes_only_matching_decisions_and_preserves_exited_waiters() {
+    let connection = store();
+    let home = tempfile::tempdir().unwrap();
+    connection
+        .execute_batch("insert into approval_requests values ('req-1', 'codex', 'allow');")
+        .unwrap();
+    insert_operation(
+        &connection,
+        "req-1",
+        &json!({"metadata": {
+            "codex_thread_id": "thread-1",
+            "codex_hook_waits_for_browser_approval": true,
+            "codex_browser_wait_process": {"pid": 0, "startToken": "stale"}
+        }}),
+    );
+    let call = Call {
+        request_id: "req-1",
+        now: "2026-10-11T10:00:01+00:00",
+    };
+    let run = |action: &str| {
+        crate::codex_request_resume_live::local(&connection, &call, action, home.path(), &|_, _| {
+            panic!("unexpected delivery")
+        })
+        .unwrap()
+    };
+    assert_eq!(run("block"), Outcome::Refused("resume_not_supported"));
+    assert_eq!(
+        retry(&connection, &call, false, Some("block"), &|_, _| panic!(
+            "unexpected delivery"
+        ))
+        .unwrap(),
+        Outcome::Refused("resume_not_supported")
+    );
+    assert_eq!(run("allow"), Outcome::ContinueStored);
+    assert!(
+        crate::codex_request_resume_store::resume(&connection, "req-1")
+            .unwrap()
+            .is_none()
+    );
+    let (pid, token) = crate::codex_hook_identity::current_process_identity().unwrap();
+    let metadata = json!({
+        "codex_thread_id": "thread-1",
+        "codex_hook_waits_for_browser_approval": true,
+        "codex_browser_wait_process": {"pid": pid, "startToken": token},
+        "codex_browser_wait_deadline_at": "2026-10-11T10:01:00+00:00"
+    });
+    connection
+        .execute(
+            "update guard_operations set metadata_json = ?",
+            [metadata.to_string()],
+        )
+        .unwrap();
+    let Outcome::Resume(Some(record)) = run("allow") else {
+        panic!("expected deferral")
+    };
+    assert_eq!(record["reason"], "live_hook_waiting");
 }

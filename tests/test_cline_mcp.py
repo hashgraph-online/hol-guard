@@ -8,7 +8,7 @@ import pytest
 
 from codex_plugin_scanner.cli import _build_parser
 from codex_plugin_scanner.guard import native_harness_ops as harness_ops
-from codex_plugin_scanner.guard.cli.commands_router import _COMMON_HANDLERS, _resolve_guard_handler
+from codex_plugin_scanner.guard.cli.commands_router import _PRESTORE_HANDLERS, _resolve_guard_handler
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_harness_client import ask
 from tests.cline_test_support import uninstall
@@ -111,4 +111,4 @@ def test_the_cline_proxy_argv_install_writes_reaches_a_handler(tmp_path: Path, p
     assert args.server_command == "node"
     assert args.server_args == ["server.js"]
     assert args.source_scope == "global"
-    assert callable(_resolve_guard_handler(_COMMON_HANDLERS, args.guard_command))
+    assert callable(_resolve_guard_handler(_PRESTORE_HANDLERS, args.guard_command))

@@ -52,9 +52,9 @@ const COMMAND: &str = r#"{"command":"head -3 README.md"}"#;
 #[test]
 fn a_turn_in_codex_workspace_write_or_read_only_sandbox_is_read() {
     let (_directory, payload) = session(&[context("t2", WORKSPACE_WRITE)], "t2", COMMAND);
-    assert_eq!(turn(&payload), Turn::WorkspaceWrite);
+    assert_eq!(turn(&payload).0, Turn::WorkspaceWrite);
     let (_directory, payload) = session(&[context("t2", r#"{"type":"read-only"}"#)], "t2", COMMAND);
-    assert_eq!(turn(&payload), Turn::ReadOnly);
+    assert_eq!(turn(&payload).0, Turn::ReadOnly);
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn a_turn_whose_sandbox_reaches_the_network_or_writes_elsewhere_is_wider() {
         r#"{"type":"workspace-write","writable_roots":["/Users/u"],"exclude_slash_tmp":false}"#,
     ] {
         let (_directory, payload) = session(&[context("t2", policy)], "t2", COMMAND);
-        assert_eq!(turn(&payload), Turn::Wider, "{policy}");
+        assert_eq!(turn(&payload).0, Turn::Wider, "{policy}");
     }
 }
 
@@ -80,7 +80,7 @@ fn codex_default_workspace_write_turn_shares_tmp() {
         r#"{"type":"workspace-write","exclude_slash_tmp":false,"exclude_tmpdir_env_var":true}"#,
     ] {
         let (_directory, payload) = session(&[context("t2", policy)], "t2", COMMAND);
-        assert_eq!(turn(&payload), Turn::SharedTmp, "{policy}");
+        assert_eq!(turn(&payload).0, Turn::SharedTmp, "{policy}");
     }
 }
 
@@ -144,7 +144,7 @@ fn a_turn_without_codex_sandbox_is_unknown() {
         "null",
     ] {
         let (_directory, payload) = session(&[context("t2", policy)], "t2", COMMAND);
-        assert_eq!(turn(&payload), Turn::Unknown, "{policy}");
+        assert_eq!(turn(&payload).0, Turn::Unknown, "{policy}");
     }
 }
 
@@ -156,13 +156,13 @@ fn only_the_hook_calls_own_turn_counts() {
         r#"{"type":"event_msg","payload":{"type":"turn_context","turn_id":"t3"}}"#.to_owned(),
     ];
     let (_directory, payload) = session(&lines, "t2", COMMAND);
-    assert_eq!(turn(&payload), Turn::Unknown);
+    assert_eq!(turn(&payload).0, Turn::Unknown);
     let (_directory, payload) = session(&lines, "t1", COMMAND);
-    assert_eq!(turn(&payload), Turn::WorkspaceWrite);
+    assert_eq!(turn(&payload).0, Turn::WorkspaceWrite);
     let (_directory, payload) = session(&lines, "t3", COMMAND);
-    assert_eq!(turn(&payload), Turn::Unknown);
+    assert_eq!(turn(&payload).0, Turn::Unknown);
     let (_directory, payload) = session(&lines, "", COMMAND);
-    assert_eq!(turn(&payload), Turn::Unknown);
+    assert_eq!(turn(&payload).0, Turn::Unknown);
 }
 
 #[test]
@@ -172,7 +172,7 @@ fn the_latest_context_for_the_turn_wins() {
         context("t2", WORKSPACE_WRITE),
     ];
     let (_directory, payload) = session(&lines, "t2", COMMAND);
-    assert_eq!(turn(&payload), Turn::WorkspaceWrite);
+    assert_eq!(turn(&payload).0, Turn::WorkspaceWrite);
 }
 
 #[test]
@@ -182,11 +182,11 @@ fn a_call_that_asks_to_leave_the_sandbox_is_unknown() {
         r#"{"command":"ls","with_escalated_permissions":true}"#,
     ] {
         let (_directory, payload) = session(&[context("t2", WORKSPACE_WRITE)], "t2", input);
-        assert_eq!(turn(&payload), Turn::Unknown, "{input}");
+        assert_eq!(turn(&payload).0, Turn::Unknown, "{input}");
     }
     let input = r#"{"command":"ls","sandbox_permissions":"use_default"}"#;
     let (_directory, payload) = session(&[context("t2", WORKSPACE_WRITE)], "t2", input);
-    assert_eq!(turn(&payload), Turn::WorkspaceWrite);
+    assert_eq!(turn(&payload).0, Turn::WorkspaceWrite);
     let camel = serde_json::json!({
         "hook_event_name": "PreToolUse",
         "tool_name": "Bash",
@@ -214,7 +214,7 @@ fn a_missing_relative_or_unreadable_transcript_is_unknown() {
         directory.path().to_str().unwrap().to_owned(),
     ] {
         let payload = hook_payload(&transcript, "t2", COMMAND);
-        assert_eq!(turn(&payload), Turn::Unknown, "{transcript}");
+        assert_eq!(turn(&payload).0, Turn::Unknown, "{transcript}");
     }
 }
 
@@ -225,7 +225,7 @@ fn a_symlinked_transcript_is_unknown() {
     let link = directory.path().join("link.jsonl");
     std::os::unix::fs::symlink(directory.path().join("rollout.jsonl"), &link).unwrap();
     let payload = hook_payload(link.to_str().unwrap(), "t2", COMMAND);
-    assert_eq!(turn(&payload), Turn::Unknown);
+    assert_eq!(turn(&payload).0, Turn::Unknown);
 }
 
 #[test]
@@ -237,10 +237,10 @@ fn a_turn_context_beyond_the_read_tail_is_unknown() {
     let mut lines = vec![context("t2", WORKSPACE_WRITE)];
     lines.extend(std::iter::repeat_n(filler, 9));
     let (_directory, payload) = session(&lines, "t2", COMMAND);
-    assert_eq!(turn(&payload), Turn::Unknown);
+    assert_eq!(turn(&payload).0, Turn::Unknown);
     lines.drain(1..3);
     let (_directory, payload) = session(&lines, "t2", COMMAND);
-    assert_eq!(turn(&payload), Turn::WorkspaceWrite);
+    assert_eq!(turn(&payload).0, Turn::WorkspaceWrite);
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -263,11 +263,10 @@ fn a_contained_call_in_codex_sandbox_runs_behind_the_sandbox_check() {
     let (directory, _) = session(&[], "t2", COMMAND);
     let workspace = std::fs::canonicalize(directory.path()).unwrap();
     let transcript = workspace.join("rollout.jsonl");
-    let answer = |policy: &str, deny: &str| {
-        std::fs::write(&transcript, format!("{}\n", context("t2", policy))).unwrap();
+    let settled = |data: String, deny: &str| {
         let prepared = Prepared {
             event_name: PRE_TOOL_USE.to_owned(),
-            data: payload_text(transcript.to_str().unwrap(), "t2", COMMAND),
+            data,
             timeout: Duration::from_secs(30),
         };
         FIXED_CODEX_APPLIES.with(|applies| applies.set(Some(true)));
@@ -276,6 +275,13 @@ fn a_contained_call_in_codex_sandbox_runs_behind_the_sandbox_check() {
         let route = settle(&config, &prepared, parsed, false, deadline);
         FIXED_CODEX_APPLIES.with(|applies| applies.set(None));
         route
+    };
+    let answer = |policy: &str, deny: &str| {
+        std::fs::write(&transcript, format!("{}\n", context("t2", policy))).unwrap();
+        settled(
+            payload_text(transcript.to_str().unwrap(), "t2", COMMAND),
+            deny,
+        )
     };
     let allowed = |check_profile: &str| {
         let check = shell_join(&[
@@ -306,6 +312,25 @@ fn a_contained_call_in_codex_sandbox_runs_behind_the_sandbox_check() {
     assert_eq!(
         routed(WORKSPACE_WRITE, DENY),
         allowed("workspace-contained-v1")
+    );
+    // The same call in a package folder of the turn's repository.
+    let package = workspace.join("packages/api");
+    std::fs::create_dir_all(&package).unwrap();
+    let line = context("t2", SHARED_TMP).replace(
+        r#""cwd":"/w""#,
+        &format!(r#""cwd":"{}""#, workspace.to_str().unwrap()),
+    );
+    std::fs::write(&transcript, format!("{line}\n")).unwrap();
+    let mut data: serde_json::Value =
+        serde_json::from_str(&payload_text(transcript.to_str().unwrap(), "t2", COMMAND)).unwrap();
+    data["cwd"] = package.to_str().unwrap().into();
+    let Route::Respond(output) = settled(data.to_string(), READ_ONLY_DENY) else {
+        panic!("the bridge answers the call itself");
+    };
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&output).unwrap(),
+        allowed("codex-workspace-write-shared-tmp"),
+        "the check asks about the turn's folder, not the package's"
     );
     assert_eq!(
         routed(WORKSPACE_WRITE, READ_ONLY_DENY),
@@ -352,4 +377,47 @@ fn a_contained_call_in_codex_sandbox_runs_behind_the_sandbox_check() {
         denied,
         "pytest with network keeps the denial"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_call_below_the_turns_folder_is_checked_against_that_folder() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(directory.path()).unwrap();
+    let package = root.join("packages/api");
+    let beside = root.join("packages/api-old");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::create_dir_all(&beside).unwrap();
+    let text = |path: &Path| path.to_str().unwrap().to_owned();
+    let homes = [PathBuf::from("/home/someone")];
+    let asked = |cwd: &Path, turn: Option<&str>, homes: &[PathBuf]| {
+        sandbox_workspace(text(cwd), turn, homes)
+    };
+    assert_eq!(asked(&package, Some(&text(&root)), &homes), text(&root));
+    assert_eq!(asked(&root, Some(&text(&root)), &homes), text(&root));
+    // A folder the turn cannot write, however close its name, stays itself.
+    assert_eq!(asked(&beside, Some(&text(&package)), &homes), text(&beside));
+    assert_eq!(asked(&root, Some(&text(&package)), &homes), text(&root));
+    // Nothing to widen to.
+    for turn in [None, Some("."), Some("packages"), Some("/missing/folder")] {
+        assert_eq!(asked(&package, turn, &homes), text(&package), "{turn:?}");
+    }
+    // A turn that may write home, or a home nobody can name, is not widened.
+    for homes in [vec![root.clone()], vec![package.clone()], vec![]] {
+        assert_eq!(asked(&package, Some(&text(&root)), &homes), text(&package));
+    }
+}
+
+#[test]
+fn only_a_workspace_write_turn_names_a_folder_it_writes() {
+    for (policy, root) in [
+        (WORKSPACE_WRITE, Some("/w")),
+        (SHARED_TMP, Some("/w")),
+        (r#"{"type":"read-only"}"#, None),
+        (r#"{"type":"workspace-write","network_access":true}"#, None),
+        (r#"{"type":"danger-full-access"}"#, None),
+    ] {
+        let (_directory, payload) = session(&[context("t2", policy)], "t2", COMMAND);
+        assert_eq!(turn(&payload).1.as_deref(), root, "{policy}");
+    }
 }

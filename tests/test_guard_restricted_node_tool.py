@@ -1,6 +1,5 @@
 """Local tool scripts do not turn into arbitrary package execution consent."""
 
-import json
 from types import SimpleNamespace
 
 import pytest
@@ -35,7 +34,7 @@ def _routes(monkeypatch, answer, *, build_output=None):
         if operation == "node_build_output_root":
             assert build_output is not None
             return str(build_output)
-        assert operation == "node_tool_route"
+        assert operation == "node_tool_route_resolved"
         value = answer(fields) if callable(answer) else answer
         if isinstance(value, RestrictedPytestError):
             raise value
@@ -59,6 +58,7 @@ def test_a_refused_route_is_not_a_protected_plan(monkeypatch, tmp_path):
         _TSC | {"arguments": ["--noEmit", 7]},
         _TSC | {"runtime_arguments": "--max-old-space-size=12288"},
         _TSC | {"expected_entry": 7},
+        _TSC | {"directory": ["app"]},
         {"kind": "script", "task": ""},
         {"kind": "verdict"},
     ],
@@ -70,25 +70,49 @@ def test_a_reply_that_is_not_a_route_stops_the_run(monkeypatch, tmp_path, reply)
         tool._prepare_windows_route(["tsc", "--noEmit"], workspace=tmp_path, cwd=tmp_path)
 
 
-@pytest.mark.parametrize("command", [["bun", "run", "lint"], ["npm", "run", "lint"]])
-def test_a_package_script_is_not_a_contained_tool_run(monkeypatch, tmp_path, command):
-    """Windows admission keeps a package script on the review prompt.
+def _prepared(monkeypatch, reply):
+    """Route `reply`, then record the run directory the Windows plan is asked for."""
+    _routes(monkeypatch, reply)
+    asked = []
 
-    The sink never reads the manifest for it: a script route is refused as a
-    run this platform does not contain, whatever the script says.
-    """
-    (tmp_path / "package.json").write_text(json.dumps({"scripts": {"lint": "eslint src"}}))
+    def prepare(*_args, cwd, **_kwargs):
+        asked.append(cwd)
+        return "plan"
+
+    monkeypatch.setattr(tool, "_prepare_windows_tool", prepare)
+    monkeypatch.setattr(tool, "_normalized_command", list)
+    return asked
+
+
+def test_a_runner_named_directory_is_where_the_windows_run_starts(monkeypatch, tmp_path):
+    """`bunx --cwd app tsc --noEmit` checks the `app` project, not the one it was called from."""
+    asked = _prepared(monkeypatch, _TSC | {"arguments": ["--noEmit"], "directory": "app"})
+    tool._prepare_windows_route(["bunx", "--cwd", "app", "tsc", "--noEmit"], workspace=tmp_path, cwd=tmp_path)
+    assert asked == [tmp_path / "app"]
+
+
+def test_a_route_without_a_named_directory_runs_where_it_was_called(monkeypatch, tmp_path):
+    asked = _prepared(monkeypatch, _TSC | {"arguments": ["--noEmit"], "directory": None})
+    tool._prepare_windows_route(["tsc", "--noEmit"], workspace=tmp_path, cwd=tmp_path)
+    assert asked == [tmp_path]
+
+
+@pytest.mark.parametrize("command", [["bun", "run", "lint"], ["npm", "run", "lint"]])
+def test_a_package_script_is_read_by_native_authority_not_by_the_sink(monkeypatch, tmp_path, command):
+    """The sink never opens the manifest: the one native answer for the route
+    reads the script and returns the tool it runs, with the run's workspace and
+    directory so the manifest it reads is the project the run stands in."""
     asked = []
 
     def answer(fields):
         asked.append(fields)
-        return {"kind": "script", "task": "lint"}
+        return _TSC | {"arguments": ["--noEmit"]}
 
     _routes(monkeypatch, answer)
-    with pytest.raises(RestrictedPytestError, match="package script") as refused:
-        tool._prepare_windows_route(command, workspace=tmp_path, cwd=tmp_path)
-    assert refused.value.reason_code == "node_tool_invalid_command"
-    assert [fields["script_body"] for fields in asked] == [None]
+    route = tool._native_route(command, workspace=tmp_path, cwd=tmp_path)
+    assert route.name == "tsc"
+    assert [(fields["workspace"], fields["cwd"]) for fields in asked] == [(str(tmp_path), str(tmp_path))]
+    assert all("script_body" not in fields for fields in asked)
 
 
 @pytest.mark.parametrize("denied", [False, True])

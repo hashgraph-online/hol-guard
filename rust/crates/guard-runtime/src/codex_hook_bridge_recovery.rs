@@ -11,11 +11,14 @@
 //! What it never does is decide for the daemon. A daemon that answered with a
 //! policy verdict keeps it, a command that is not word-for-word one of the
 //! listed forms stays denied, and a call that asks Codex to leave its sandbox
-//! is not a recovery command.
+//! is not a recovery command. The program named must also be this install's
+//! own launcher (see [`launcher`]).
+
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::{Prepared, Route, PRE_TOOL_USE};
+use super::{BridgeConfig, Prepared, Route, PRE_TOOL_USE};
 use crate::codex_hook_response::codex_hook_response;
 use crate::hook_env_stamp::dumps;
 use crate::pyjson::PyVal;
@@ -101,45 +104,77 @@ fn is_plain_word(word: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
-/// Whether `command` is, word for word, one of the recovery commands.
-pub(super) fn is_recovery_command(command: &str) -> bool {
-    let words: Vec<&str> = command.split(' ').collect();
-    // Doubled, leading or trailing spaces, tabs and newlines are not the
-    // documented spelling.
-    if words.iter().any(|word| !is_plain_word(word)) {
-        return false;
-    }
-    let Some((program, arguments)) = words.split_first() else {
-        return false;
-    };
-    *program == GUARD_PROGRAM && RECOVERY_ARGUMENTS.contains(&arguments)
+/// A recovery command: its program, bare or as an absolute path, and the
+/// listed arguments after it.
+struct Recovery {
+    program: String,
+    arguments: String,
 }
 
-/// Whether the hook is a shell call that runs only a recovery command inside
-/// Codex's own sandbox policy. The event is checked by the caller against the
-/// bridge's normalized event name.
-pub(crate) fn is_recovery_call(data: &str) -> bool {
-    let Ok(payload) = serde_json::from_str::<Value>(data) else {
-        return false;
+fn parse(command: &str) -> Option<Recovery> {
+    let (program, arguments) = match command.strip_prefix('\'') {
+        Some(quoted) => {
+            let (program, rest) = quoted.split_once('\'')?;
+            if !Path::new(program).is_absolute() || program.contains('\n') {
+                return None;
+            }
+            (program, rest.strip_prefix(' ')?)
+        }
+        None => {
+            let (program, rest) = command.split_once(' ')?;
+            let path = Path::new(program).is_absolute()
+                && program.chars().all(launcher::plain_path_character);
+            if program != GUARD_PROGRAM && !path {
+                return None;
+            }
+            (program, rest)
+        }
     };
+    // Doubled, leading or trailing spaces, tabs and newlines are not the
+    // documented spelling.
+    let words: Vec<&str> = arguments.split(' ').collect();
+    if words.iter().any(|word| !is_plain_word(word))
+        || !RECOVERY_ARGUMENTS.contains(&words.as_slice())
+    {
+        return None;
+    }
+    Some(Recovery {
+        program: program.to_owned(),
+        arguments: arguments.to_owned(),
+    })
+}
+
+/// Whether `command` is, word for word, one of the recovery commands.
+#[cfg(test)]
+pub(super) fn is_recovery_command(command: &str) -> bool {
+    parse(command).is_some_and(|found| found.program == GUARD_PROGRAM)
+}
+
+#[cfg(test)]
+pub(crate) fn is_recovery_call(data: &str) -> bool {
+    recovery_call(data).is_some_and(|(found, _)| found.program == GUARD_PROGRAM)
+}
+
+/// The recovery command of a shell call that stays inside Codex's own sandbox
+/// policy, with the folder it runs in. The event is checked by the caller
+/// against the bridge's normalized event name.
+fn recovery_call(data: &str) -> Option<(Recovery, Option<PathBuf>)> {
+    let payload = serde_json::from_str::<Value>(data).ok()?;
     let tool = ["tool_name", "toolName"]
         .iter()
         .find_map(|key| payload.get(*key).and_then(Value::as_str));
     if !tool.is_some_and(|tool| SHELL_TOOLS.contains(&tool)) {
-        return false;
+        return None;
     }
-    let Some(input) = ["tool_input", "toolInput"]
+    let input = ["tool_input", "toolInput"]
         .iter()
         .find_map(|key| payload.get(*key))
-        .and_then(Value::as_object)
-    else {
-        return false;
-    };
+        .and_then(Value::as_object)?;
     if input
         .keys()
         .any(|key| !ALLOWED_INPUT_KEYS.contains(&key.as_str()))
     {
-        return false;
+        return None;
     }
     // A call that asks to run outside the sandbox is not a recovery step.
     let escalated = input
@@ -148,16 +183,137 @@ pub(crate) fn is_recovery_call(data: &str) -> bool {
         .is_some_and(|value| value != "use_default")
         || input.get("with_escalated_permissions") == Some(&Value::Bool(true));
     if escalated {
-        return false;
+        return None;
     }
     // Exactly one spelling of the command: a call that carries both keys
     // could show the reviewer one text and run the other.
     let text = match (input.get("command"), input.get("cmd")) {
         (Some(command), None) => command,
         (None, Some(cmd)) => cmd,
-        _ => return false,
+        _ => return None,
     };
-    text.as_str().is_some_and(is_recovery_command)
+    let found = parse(text.as_str()?)?;
+    let cwd = payload
+        .get("cwd")
+        .and_then(Value::as_str)
+        .map(PathBuf::from);
+    let workdir = match input.get("workdir").and_then(Value::as_str) {
+        Some(workdir) => cwd.as_ref().map_or_else(
+            || Some(PathBuf::from(workdir)).filter(|path| path.is_absolute()),
+            |cwd| Some(cwd.join(workdir)),
+        ),
+        None => cwd.or_else(process_folder),
+    };
+    Some((found, workdir))
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static SEARCH_PATH: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
+    static RUNTIME: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+    static FOLDER: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Where a call that names no folder runs.
+fn process_folder() -> Option<PathBuf> {
+    // A test's own checkout may hold a built `hol-guard` of its own.
+    #[cfg(test)]
+    if let Some(path) = FOLDER.with(|path| path.borrow().clone()) {
+        return Some(path);
+    }
+    std::env::current_dir().ok()
+}
+
+/// A pip-shaped install under `prefix`, made the one this thread sees: its
+/// launcher is first on `PATH` and its runtime is the daemon's. Returns the
+/// daemon-start command the install would record, which fails with `start`.
+#[cfg(test)]
+pub(crate) fn fake_install(prefix: &Path, start: &str) -> Vec<String> {
+    // Python lays an environment out differently on Windows.
+    let (scripts, library, suffix) = if cfg!(windows) {
+        ("Scripts", "Lib/site-packages", ".exe")
+    } else {
+        ("bin", "lib/python3/site-packages", "")
+    };
+    let bin = prefix.join(scripts);
+    let packages = prefix.join(library);
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&packages).unwrap();
+    for (name, body) in [("python", start), ("hol-guard", "exit 0")] {
+        let path = bin.join(format!("{name}{suffix}"));
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    SEARCH_PATH.with(|path| *path.borrow_mut() = Some(bin.to_string_lossy().into_owned()));
+    RUNTIME.with(|path| *path.borrow_mut() = Some(packages.join("native/guard-runtime")));
+    let folder = prefix.join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    FOLDER.with(|path| *path.borrow_mut() = Some(folder));
+    vec![
+        bin.join(format!("python{suffix}"))
+            .to_string_lossy()
+            .into_owned(),
+        "-c".to_owned(),
+        format!("sys.path.insert(0, '{}')", packages.display()),
+    ]
+}
+
+fn search_path() -> String {
+    #[cfg(test)]
+    if let Some(path) = SEARCH_PATH.with(|path| path.borrow().clone()) {
+        return path;
+    }
+    std::env::var("PATH").unwrap_or_default()
+}
+
+fn judged(launchers: &Launchers, found: &Recovery, workdir: Option<&Path>) -> Launch {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    let shell = Shell {
+        workdir,
+        search_path: &search_path(),
+        home: home.as_deref(),
+    };
+    launchers.judge(&found.program, &shell)
+}
+
+/// Why a recovery command naming another program is refused.
+fn refusal(installed: Option<&str>, arguments: &str) -> String {
+    let next = installed.map_or_else(
+        || "Ask the user to repair HOL Guard from a terminal.".to_owned(),
+        |program| format!("Run `{program} {arguments}` instead."),
+    );
+    format!(
+        "HOL Guard could not review this call, and the program it would start is not the \
+installed HOL Guard, so it was blocked. {next}"
+    )
+}
+
+fn runtime_executable() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(path) = RUNTIME.with(|path| path.borrow().clone()) {
+        return Some(path);
+    }
+    std::env::current_exe().ok()
+}
+
+/// What the daemon answers a recovery command with: `None` for another call,
+/// `Err` with the reason when the program is not the installed launcher.
+pub(crate) fn daemon_recovery(data: &str) -> Option<Result<(), String>> {
+    let (found, workdir) = recovery_call(data)?;
+    let launchers = Launchers::from_runtime(&runtime_executable()?);
+    Some(match judged(&launchers, &found, workdir.as_deref()) {
+        Launch::Installed => Ok(()),
+        Launch::Other(installed) => Err(refusal(installed.as_deref(), &found.arguments)),
+    })
 }
 
 /// The answer that lets a recovery command run, saying why Guard did not
@@ -189,20 +345,62 @@ daemon answers."
     text
 }
 
+fn deny_other_program(reason: String) -> String {
+    let decision = PyVal::Dict(vec![
+        (
+            "hookEventName".to_owned(),
+            PyVal::Str(PRE_TOOL_USE.to_owned()),
+        ),
+        (
+            "permissionDecision".to_owned(),
+            PyVal::Str("deny".to_owned()),
+        ),
+        ("permissionDecisionReason".to_owned(), PyVal::Str(reason)),
+    ]);
+    let response = vec![("hookSpecificOutput".to_owned(), decision)];
+    let mut text = String::new();
+    dumps(
+        &codex_hook_response(&response, PRE_TOOL_USE),
+        true,
+        false,
+        &mut text,
+    );
+    text
+}
+
 /// The route for a hook the daemon gave no verdict on: the recovery answer
 /// for a recovery command, `None` for anything else.
-pub(super) fn bootstrap_route(prepared: &Prepared) -> Option<Route> {
-    (prepared.event_name == PRE_TOOL_USE && is_recovery_call(&prepared.data))
-        .then(|| Route::Respond(allow_recovery()))
+pub(super) fn bootstrap_route(config: &BridgeConfig, prepared: &Prepared) -> Option<Route> {
+    if prepared.event_name != PRE_TOOL_USE {
+        return None;
+    }
+    let (found, workdir) = recovery_call(&prepared.data)?;
+    let runtime = runtime_executable();
+    let launchers = Launchers::for_install(&config.start_command, runtime.as_deref());
+    Some(match judged(&launchers, &found, workdir.as_deref()) {
+        Launch::Installed => Route::Respond(allow_recovery()),
+        Launch::Other(installed) => Route::Respond(super::supervisor::unless_watch(
+            config,
+            deny_other_program(refusal(installed.as_deref(), &found.arguments)),
+        )),
+    })
 }
 
 /// The route for a daemon answer that says it could not decide, when the hook
 /// is a recovery command. Any other answer is left to `route_response`.
-pub(super) fn bootstrap_for_answer(prepared: &Prepared, answer: &str) -> Option<Route> {
+pub(super) fn bootstrap_for_answer(
+    config: &BridgeConfig,
+    prepared: &Prepared,
+    answer: &str,
+) -> Option<Route> {
     let parsed: Value = serde_json::from_str(answer).ok()?;
     let code = parsed.get("reason_code")?.as_str()?;
     if !is_no_verdict(code) {
         return None;
     }
-    bootstrap_route(prepared)
+    bootstrap_route(config, prepared)
 }
+
+#[path = "codex_hook_bridge_recovery_launcher.rs"]
+pub(crate) mod launcher;
+use launcher::{Launch, Launchers, Shell};

@@ -373,7 +373,18 @@ fn a_backslash_in_a_member_name_is_left_as_the_character_it_is() {
     // On the archive format's own terms a backslash is an ordinary character
     // in a filename, not a separator. Rewriting it gave `a\b.env` and
     // `a/b.env` the same reported path.
-    let archive = tar_bytes(&[("a\\b.env", credential_line().as_bytes())]);
+    // The name goes into the header by hand: the archive writer itself turns
+    // a backslash into a slash when it runs on Windows.
+    let body = credential_line();
+    let name = b"a\\b.env";
+    let mut header = tar::Header::new_gnu();
+    header.set_size(body.len() as u64);
+    header.set_mode(0o644);
+    header.as_mut_bytes()[..name.len()].copy_from_slice(name);
+    header.set_cksum();
+    let mut builder = tar::Builder::new(Vec::new());
+    builder.append(&header, body.as_bytes()).unwrap();
+    let archive = builder.into_inner().unwrap();
     let (findings, _) = scan_blob(
         &archive,
         "slash.tar",

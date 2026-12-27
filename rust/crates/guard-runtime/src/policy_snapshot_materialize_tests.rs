@@ -47,6 +47,18 @@ fn materialize(value: &Value) -> Result<Vec<u8>, String> {
     materialize_from_reader(serde_json::to_vec(value).unwrap().as_slice())
 }
 
+#[test]
+fn materializes_scope_for_the_actual_home_without_a_caller_digest() {
+    let root = home("derive-guard-home-scope");
+    let mut value = request(&root);
+    value.as_object_mut().unwrap().remove("scope_contract");
+    let snapshot: PolicySnapshotV3 = serde_json::from_slice(&materialize(&value).unwrap()).unwrap();
+    assert_eq!(
+        snapshot.scope_contract.scope_digest,
+        crate::policy_store::scope_digest_for_test(&root.join(RUNTIME_DIRECTORY))
+    );
+}
+
 fn generation_of(bytes: &[u8]) -> u64 {
     serde_json::from_slice::<PolicySnapshotV3>(bytes)
         .unwrap()
@@ -277,7 +289,7 @@ fn a_held_lock_times_out() {
     materialize(&value).unwrap();
     let path = root.join(LOCK_NAME);
     #[cfg(windows)]
-    let (holder, _binding) = crate::resident_state::private_lock_file(&path, &root).unwrap();
+    let (holder, binding) = crate::resident_state::private_lock_file(&path, &root).unwrap();
     #[cfg(not(windows))]
     let holder = fs::OpenOptions::new()
         .read(true)
@@ -292,6 +304,9 @@ fn a_held_lock_times_out() {
     );
     fs2::FileExt::unlock(&holder).unwrap();
     drop(holder);
+    // The binding keeps the folder open, which Windows will not remove.
+    #[cfg(windows)]
+    drop(binding);
     fs::remove_dir_all(root).unwrap();
 }
 

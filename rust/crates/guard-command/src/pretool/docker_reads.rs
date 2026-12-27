@@ -80,6 +80,8 @@
 
 #[path = "docker_logs.rs"]
 mod logs;
+#[path = "docker_state.rs"]
+mod state;
 
 /// No-value options shared by the container, image, builder and project
 /// listings.
@@ -213,6 +215,14 @@ pub(super) fn safe_docker_arguments(arguments: &[String]) -> bool {
     // One container's recorded output, bounded and not followed.
     if let ["logs", rest @ ..] | ["container", "logs", rest @ ..] = words.as_slice() {
         return logs::safe_container_logs(rest);
+    }
+    // The exit code of the named containers once they stop, and the volume
+    // fields that hold no creation option (see `docker_state`).
+    if let ["wait", rest @ ..] | ["container", "wait", rest @ ..] = words.as_slice() {
+        return state::safe_container_wait(rest);
+    }
+    if let ["volume", "inspect", rest @ ..] = words.as_slice() {
+        return state::safe_volume_inspect(rest);
     }
     let (listing, rest) = match words.as_slice() {
         ["ps", rest @ ..] => (Listing::Containers, rest),

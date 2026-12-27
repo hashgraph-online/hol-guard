@@ -8,6 +8,7 @@
 //! the proxy's fail-closed "no native decision" response, so the relay can
 //! never forward a call nobody decided.
 
+use guard_browser_relay::page_gate::PageLoad;
 use serde_json::{json, Map, Value};
 
 use crate::mcp_relay_catalog::{CatalogSnapshot, RelayCatalog};
@@ -75,6 +76,10 @@ pub(crate) enum ToolCallVerdict {
     /// `elicitation/create` params, then decide the same call again with the
     /// answer. The relay owns the request id, so the authority never sees it.
     Elicit(Value),
+    /// BP-T062: send the driver's page probe, a `tools/call` with these
+    /// params, then decide the same call again with the page it reports. The
+    /// relay owns the probe's id, so the authority never sees it.
+    ConfirmPage(Value),
 }
 
 /// Decides `tools/call` requests; the relay never decides one itself.
@@ -105,11 +110,28 @@ pub(crate) trait RelayAuthority {
     /// the proxy answers itself with a cancel.
     fn elicited(&mut self, _answer: Option<&Value>) {}
 
+    /// The answer to the page probe the relay sent, which the next decide of
+    /// the same call reads the page from. `None` is a probe that was not
+    /// sent or not answered in time, which leaves the page unknown.
+    fn page_probed(&mut self, _response: Option<&Value>) {}
+
     /// The catalog changed between the decision and the write.
     fn boundary_changed(&mut self, ticket: ForwardTicket) -> Value;
 
     /// Record a forwarded call's outcome and return the host response.
     fn complete(&mut self, ticket: ForwardTicket, response: Value) -> Value;
+
+    /// Whether the browser may not load `url`, because it would send private text away. `None` when
+    /// nothing answered in time, which the caller holds. Only the resident keeps what a session
+    /// read, so any other authority has nothing to compare with.
+    fn load_leaves(&mut self, _url: &str, _redirected: bool) -> Option<bool> {
+        Some(false)
+    }
+
+    /// The same for a load of the person's turn, whose form nobody is asked about.
+    fn persons_load_leaves(&mut self, load: &PageLoad) -> Option<bool> {
+        self.load_leaves(&load.url, load.redirected)
+    }
 
     /// Finish recording after the host was sent a response, so that work
     /// never delays the response itself.
@@ -120,6 +142,20 @@ pub(crate) trait RelayAuthority {
     /// response; the authority owns delivery, never blocks on it, and keeps
     /// a report the resident did not record due for a later `settle`.
     fn catalog_complete(&mut self, _tools: &[Value]) {}
+
+    /// Adds the tools Guard itself answers to the listing the host gets. The catalog has the
+    /// server's own listing already.
+    fn offer_own_tools(&self, _listing: &mut Value) {}
+
+    /// The answer to a call that never reaches the server: one of Guard's own tools, or any call
+    /// while the person has the browser.
+    fn answer_itself(
+        &mut self,
+        _id: Option<&Value>,
+        _params: &Map<String, Value>,
+    ) -> Option<Value> {
+        None
+    }
 }
 
 /// Fail-closed authority that decides nothing.

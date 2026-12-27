@@ -24,7 +24,7 @@ use crate::workspace_inventory_dependencies::{
 use crate::workspace_inventory_files::{
     basename, expanduser, read_sbom_text, read_text, resolve_sbom_paths, workspace_files,
 };
-use crate::workspace_scan_targets::{scan_targets, target_for_spec};
+use crate::workspace_scan_targets::{scan_target, scan_targets, target_for_spec};
 
 fn invalid() -> String {
     "native_workspace_inventory_invalid".to_owned()
@@ -228,6 +228,15 @@ fn page_values(items: &[Value], offset: usize) -> Result<(Vec<Value>, Option<usi
     Ok((page, (index < total).then_some(index)))
 }
 
+#[path = "workspace_audit_target_page.rs"]
+mod audit_target_page;
+#[cfg(test)]
+use audit_target_page::AuditTargetPage;
+use audit_target_page::{
+    audit_target_values, encode_audit_target_page, AUDIT_TARGET_PAGE_BYTES,
+    AUDIT_TARGET_TRANSPORT_BYTES, TARGET_EXCEEDS_AUDIT_BOUND,
+};
+
 /// Largest explicit package target a reply carries. The target repeats the
 /// spec several times, so an oversized spec is refused before the reply is built
 /// rather than failing at response encoding.
@@ -309,7 +318,15 @@ pub(crate) fn inventory_snapshot(
     })
 }
 
-fn inventory_payload(request: &WorkspaceInventoryRequestV1) -> Result<Value, String> {
+fn inventory_payload(
+    request: &WorkspaceInventoryRequestV1,
+    audit_chunk: bool,
+) -> Result<Value, String> {
+    if audit_chunk
+        && (!request.targets_only || request.files_only || request.package_spec.is_some())
+    {
+        return Err(invalid());
+    }
     let after_dir = request.workspace_dir.as_str();
     let package_target = package_target(request)?;
     if request.files_only {
@@ -356,14 +373,38 @@ fn inventory_payload(request: &WorkspaceInventoryRequestV1) -> Result<Value, Str
     {
         return Err(invalid());
     }
-    let (inventory, targets, next_offset) = if request.targets_only {
-        let (targets, next_offset) = page_values(&scan_targets(&items)?, request.inventory_offset)?;
-        (Vec::new(), targets, next_offset)
+    let (inventory, targets, next_offset, audit_chunk_ends) = if request.targets_only {
+        if audit_chunk {
+            match audit_target_values(
+                &items,
+                request.inventory_offset,
+                AUDIT_TARGET_PAGE_BYTES,
+                AUDIT_TARGET_TRANSPORT_BYTES,
+                scan_target,
+            ) {
+                Ok(page) => (
+                    Vec::new(),
+                    page.targets,
+                    page.next_offset,
+                    Some(page.chunk_ends),
+                ),
+                Err(error) if error == TARGET_EXCEEDS_AUDIT_BOUND => {
+                    // Carry the exact old public refusal across the authenticated
+                    // envelope without sending any part of the refused target.
+                    return Ok(json!({"target_bound_exceeded": true}));
+                }
+                Err(error) => return Err(error),
+            }
+        } else {
+            let (targets, next_offset) =
+                page_values(&scan_targets(&items)?, request.inventory_offset)?;
+            (Vec::new(), targets, next_offset, None)
+        }
     } else {
         let (page, next_offset) = page_values(&items, request.inventory_offset)?;
-        (page, Vec::new(), next_offset)
+        (page, Vec::new(), next_offset, None)
     };
-    Ok(json!({
+    let mut payload = json!({
         "manifest_paths": manifest_paths,
         "lockfile_paths": lockfile_paths,
         "sbom_paths": sbom_paths,
@@ -374,11 +415,28 @@ fn inventory_payload(request: &WorkspaceInventoryRequestV1) -> Result<Value, Str
         "lockfile_warnings": warnings,
         "scan_targets": targets,
         "package_target": package_target,
-    }))
+    });
+    if let Some(ends) = audit_chunk_ends {
+        payload["audit_chunk_ends"] = json!(ends);
+    }
+    Ok(payload)
 }
 
 pub(crate) fn evaluate_workspace_inventory(
     request: &WorkspaceInventoryRequestV1,
+) -> Result<Vec<u8>, String> {
+    evaluate_inventory_mode(request, false)
+}
+
+pub(crate) fn evaluate_workspace_audit_target_chunk(
+    request: &WorkspaceInventoryRequestV1,
+) -> Result<Vec<u8>, String> {
+    evaluate_inventory_mode(request, true)
+}
+
+fn evaluate_inventory_mode(
+    request: &WorkspaceInventoryRequestV1,
+    audit_chunk: bool,
 ) -> Result<Vec<u8>, String> {
     let request_sha256 = request_digest(request)?;
     if request.schema != PACKAGE_AUTHORITY_REQUEST_SCHEMA {
@@ -395,14 +453,19 @@ pub(crate) fn evaluate_workspace_inventory(
     {
         return Err(invalid());
     }
-    crate::encode_response(&SupplyChainEvalResultV1 {
+    let response = SupplyChainEvalResultV1 {
         schema: PACKAGE_AUTHORITY_RESULT_SCHEMA.to_owned(),
         request_id: request.request_id.clone(),
         request_sha256,
         status: "ok".to_owned(),
         code: "ok".to_owned(),
-        payload: Some(inventory_payload(request)?),
-    })
+        payload: Some(inventory_payload(request, audit_chunk)?),
+    };
+    if audit_chunk {
+        encode_audit_target_page(response, request.inventory_offset)
+    } else {
+        crate::encode_response(&response)
+    }
 }
 
 #[cfg(test)]

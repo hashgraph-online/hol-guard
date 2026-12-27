@@ -97,12 +97,19 @@ def _setup_fields(item: dict[str, object]) -> dict[str, object]:
     return fields
 
 
-def connector_setup_summary(store: GuardStore) -> ConnectorSetupSummary:
+def connector_setup_input(store: GuardStore) -> list[dict[str, object]]:
+    """Bound the connector view to the fields shared with Protect."""
+    return [_setup_fields(item) for item in listed_public_items(store)]
+
+
+def connector_setup_summary(
+    store: GuardStore, *, inputs: list[dict[str, object]] | None = None
+) -> ConnectorSetupSummary:
     """Protect's connectors, filtered and checked for setup by the runtime."""
 
     from ..native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 
-    items = [_setup_fields(item) for item in listed_public_items(store)]
+    items = connector_setup_input(store) if inputs is None else inputs
     rows = native_runner_authority("connector_setup_rows", {"items": items}, guard_home=store.guard_home).get("rows")
     checked = cast("list[dict[str, Any]]", rows if isinstance(rows, list) else [None])
     for row in checked:

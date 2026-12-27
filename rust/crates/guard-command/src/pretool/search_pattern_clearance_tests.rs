@@ -21,6 +21,14 @@ fn only_plain_patterns_are_cleared() {
         r"a\|b",
         r"policy_upsert\|policy\.clear",
         r"a\.b",
+        "^KEY",
+        "KEY$",
+        "KEY.*",
+        r"a\*",
+        r"a\\|b",
+        r"a\(b\)",
+        r"a\(",
+        "a(",
     ] {
         assert!(PatternClearance::new(plain).is_some(), "{plain}");
     }
@@ -29,9 +37,6 @@ fn only_plain_patterns_are_cleared() {
         "|",
         "a||b",
         "a|",
-        "^KEY",
-        "KEY$",
-        "KEY.*",
         "a+",
         "a?",
         "[a-z]",
@@ -41,10 +46,8 @@ fn only_plain_patterns_are_cleared() {
         r"a\|",
         r"\|b",
         r"a\|\|b",
-        r"a\\|b",
         r"a\",
-        r"a\*",
-        r"a\(b\)",
+        r"\(b\)",
         "caf\u{e9}",
         "a\nb",
     ] {
@@ -71,6 +74,13 @@ fn a_file_clears_only_when_the_pattern_cannot_match_it() {
         ("session", false),
         ("a.b", true),
         ("SECRET=.l", false),
+        // A call or a block, as ripgrep and extended grep spell it.
+        (r"load_config\(", true),
+        (r"fn main\(\) \{", true),
+        (r"cookie_name\(", false),
+        // The same escapes group in basic grep, where this finds the name.
+        (r"cookie\(_name\|_path\)", false),
+        (r"session_\(secret\)", false),
     ] {
         assert_eq!(
             PatternClearance::new(pattern).unwrap().clears(&env),
@@ -227,7 +237,9 @@ fn several_patterns_clear_only_when_none_can_match() {
     let clears = |patterns: &[&str]| PatternClearance::any(patterns).map(|c| c.clears(&env));
     assert_eq!(clears(&["handler", "router"]), Some(true));
     assert_eq!(clears(&["handler", "session"]), Some(false));
-    assert_eq!(clears(&["handler", "^KEY"]), None);
+    assert_eq!(clears(&["handler", "^KEY"]), Some(true));
+    assert_eq!(clears(&["handler", "^session_[a-z]+"]), Some(false));
+    assert_eq!(clears(&["handler", ".*"]), None);
     assert_eq!(clears(&["handler", ""]), None);
     assert_eq!(clears(&[]), None);
     assert!(PatternClearance::any(&["a".repeat(300), "b".repeat(300)]).is_none());

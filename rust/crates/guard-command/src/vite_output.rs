@@ -155,7 +155,7 @@ pub fn declared_output(cwd: &Path, workspace: &Path, config: Option<&Path>) -> D
     // oversized file is never decoded, scanned or captured from: the work the
     // resident does on the hook path is bounded by the limit rather than by
     // the size of a file the workspace supplies.
-    let Ok(file) = std::fs::File::open(&path) else {
+    let Ok(file) = crate::pretool::regular_file::open_regular(&path) else {
         return Declared::Default;
     };
     let mut raw = Vec::new();

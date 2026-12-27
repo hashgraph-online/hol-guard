@@ -2,7 +2,7 @@
 //! Codex browser-approval resume record.
 //!
 //! The caller names the approval request, the call (`seed`, `status`,
-//! `retry`, `defer`, `defer_live` or `capabilities`) and its clock. The resident reads the approval, operation and
+//! `retry`, `worker`, `local`, `defer`, `defer_live` or `capabilities`) and its clock. The resident reads the approval, operation and
 //! resume rows from `guard.db`, decides the next resume state, sends the
 //! continuation to the Codex thread for a retry and records the outcome.
 
@@ -33,12 +33,17 @@ pub struct CodexRequestResumeRequestV1 {
     /// missing record and reads it, `retry` sends the continuation
     /// and `defer` hands the decision to a Codex hook that is still waiting.
     /// `defer_live` first proves such a hook is waiting and does nothing when
-    /// none is. `capabilities` reports whether the Codex control socket is
+    /// none is. `local` selects live deferral, stored continuation or a non-forced
+    /// retry for a matching saved decision. `capabilities` reports whether the Codex control socket is
     /// reachable and the latest recorded attempt.
     pub call: String,
-    /// The resolution handed to a waiting hook; only read by `defer` and `defer_live`.
+    /// The resolution handed to a waiting hook; read by `local`, `defer` and `defer_live`.
     #[serde(default)]
     pub action: Option<String>,
+    /// Only a non-forced worker call carries a continuation offer. Omission
+    /// preserves request digests for callers using the original v1 operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_offer: Option<serde_json::Value>,
     /// Send again although a continuation was already sent.
     #[serde(default)]
     pub force: bool,
@@ -77,6 +82,7 @@ pub struct CodexRequestResumeResultV1 {
     pub status: String,
     /// `ok`, or one of the `native_codex_request_resume_*` failure codes.
     pub code: String,
+    /// `{"result": <bounded evidence>}` for `worker`,
     /// `{"resume": <record or null>}`, `{"latest_attempt": <record or null>,
     /// "app_server_socket_available": bool}` for `capabilities`, or `{"error": "not_found" |
     /// "not_resolved" | "resume_not_supported"}` when a retry cannot run.

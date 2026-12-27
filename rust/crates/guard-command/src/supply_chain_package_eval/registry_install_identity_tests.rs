@@ -108,6 +108,8 @@ fn npmrc_settings_that_move_the_fetch_are_overrides() {
         "@acme:registry = https://example.test/"
     ));
     assert!(npmrc_redirects_fetch("strict-ssl=false"));
+    assert!(npmrc_redirects_fetch("ca[]=example"));
+    assert!(npmrc_redirects_fetch("userconfig=example.npmrc"));
     assert!(npmrc_redirects_fetch("\"https-proxy\"=http://example.test"));
     assert!(npmrc_redirects_fetch("Prefix=/tmp/x"));
     assert!(npmrc_redirects_fetch("noproxy=registry.npmjs.org"));

@@ -34,10 +34,8 @@ use crate::restricted_command::RestrictedPytestError;
 use serde_json::{json, Value};
 use std::path::Path;
 
-/// A refused command, and the sandbox reason a refusal that is not about the
-/// command itself carries instead.
+/// The reason a refused command carries.
 const INVALID: &str = "node_tool_invalid_command";
-const SANDBOX_UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
 
 /// The bounds a `--max-old-space-size` option may name, in MiB. Below the
 /// floor Node cannot start its own heap, and the ceiling is the largest heap
@@ -366,12 +364,6 @@ pub(crate) fn node_tool_route(
         let Some((task, _)) = manager_script_task(&name, &arguments) else {
             return invalid("Only a single named package script is supported.");
         };
-        if windows {
-            return NodeToolRoute::Invalid {
-                code: SANDBOX_UNAVAILABLE,
-                message: "Package scripts do not run contained on Windows yet.",
-            };
-        }
         return NodeToolRoute::Script {
             task: task.to_owned(),
         };

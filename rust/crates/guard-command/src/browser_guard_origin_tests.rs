@@ -34,7 +34,13 @@ impl Drop for GuardHome {
 
 /// A Guard home whose daemon state file records `port`, or none when `port` is `None`.
 pub(crate) fn guard_home(name: &str, port: Option<u16>) -> GuardHome {
-    let root = std::env::temp_dir().join(format!("guard-origin-{name}-{}", std::process::id()));
+    // Tests run in parallel, and two of them may use the same name.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!(
+        "guard-origin-{name}-{}-{unique}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     if let Some(port) = port {
@@ -133,6 +139,29 @@ fn without_a_recorded_port_the_whole_candidate_window_counts() {
     );
 }
 
+/// `tests/gate_guard_home.py` works out the same window, so the native gates can keep their Guard
+/// home off the ports their own cases open. `tests/test_gate_guard_home.py` pins the same homes.
+#[test]
+fn the_candidate_window_is_the_one_the_gate_fixtures_avoid() {
+    for (home, start) in [
+        ("/synthetic/gate-14/guard-home", 5152),
+        ("/synthetic/gate-39/guard-home", 5776),
+        // How a network share reads once resolved.
+        (r"\\?\UNC\server\share\fixture-108\guard-home", 5172),
+    ] {
+        let expected: Vec<u16> = (0..25)
+            .map(|step| 4781 + (start - 4781 + step) % 1000)
+            .collect();
+        assert_eq!(candidate_window(Path::new(home)), expected);
+    }
+    let covered = Path::new("/synthetic/gate-14/guard-home");
+    assert!(is_guard_origin_in(
+        "http://localhost:5173/report",
+        Some(covered),
+        None
+    ));
+}
+
 fn artifact(tool: &str, page: Option<&str>) -> guard_contracts::BrowserMcpArtifactV1 {
     let mut metadata = serde_json::Map::new();
     metadata.insert("server_name".to_owned(), json!("playwright"));
@@ -223,4 +252,66 @@ fn the_evidence_step_accepts_the_guard_origin_summary() {
     }
     let signals = evidence["signals"].to_string();
     assert!(signals.contains("Guard's own approval center"), "{signals}");
+}
+
+#[test]
+fn a_hook_call_decides_for_the_guard_home_its_envelope_names() {
+    // The resident runtime starts with no `--guard-home`, so the call's own home must decide.
+    let first = guard_home("call-first", Some(52611));
+    let second = guard_home("call-second", Some(52612));
+    let call = |port: u16| {
+        let payload = json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "mcp__playwright__browser_navigate",
+            "tool_input": {"url": format!("http://localhost:{port}/")},
+        });
+        let call = crate::browser_hook_mcp::hook_browser_mcp_call("claude-code", &payload).unwrap();
+        crate::browser_hook_mcp::hook_browser_decision(&call)
+            == Some(crate::browser_hook_mcp::HookBrowserDecision::GuardOrigin)
+    };
+    {
+        let _first = scope_call_guard_home(first.0.to_str());
+        assert!(is_guard_origin("http://localhost:52611/"));
+        assert!(!is_guard_origin("http://localhost:52612/"));
+        assert!(call(52611));
+        {
+            let _second = scope_call_guard_home(second.0.to_str());
+            assert!(is_guard_origin("http://localhost:52612/"));
+            assert!(!is_guard_origin("http://localhost:52611/"));
+            assert!(call(52612));
+            // A blank home keeps the home already in scope.
+            let _blank = scope_call_guard_home(Some("  "));
+            assert!(is_guard_origin("http://localhost:52612/"));
+        }
+        assert!(is_guard_origin("http://localhost:52611/"));
+        assert!(!call(52612));
+    }
+}
+
+#[test]
+fn a_hook_browser_call_on_the_envelope_homes_daemon_is_blocked_with_the_category() {
+    let home = guard_home("call-evaluate", Some(52613));
+    let payload = json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "mcp__playwright__browser_navigate",
+        "tool_input": {"url": "http://localhost:52613/"},
+        "session_id": "s-guard-origin",
+    });
+    let decided = crate::pretool::generic::evaluate_pre_tool_envelope_with_execution_context(
+        "claude-code",
+        "PreToolUse",
+        &payload,
+        None,
+        None,
+        crate::pretool::PathContext {
+            guard_home: home.0.to_str(),
+            ..Default::default()
+        },
+        None,
+    );
+    assert_eq!(decided.minimum_action, "block");
+    // The relay's category, so a hook block and a relay block name the same decision path.
+    assert_eq!(decided.reason_code, "browser_guard_origin");
+    // The home in scope ends with the call.
+    assert!(!is_guard_origin("http://localhost:52613/"));
 }

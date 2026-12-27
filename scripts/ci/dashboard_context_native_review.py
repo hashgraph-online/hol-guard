@@ -23,6 +23,7 @@ def main() -> None:
 
     from dashboard_integration_server import _use_file_secret_store
 
+    from ci.native_runtime.receipt_store_fixtures import write_native_receipt_fixture
     from codex_plugin_scanner.guard.hook_review.hook_native_review_approval import queue_native_pre_tool_review
     from codex_plugin_scanner.guard.models import GuardReceipt
     from codex_plugin_scanner.guard.native_hook_edge import review_raw_hook_native
@@ -77,7 +78,7 @@ def main() -> None:
     receipt_id = "context-native-history-evaluation"
     # This evidence fixture records the real evaluation, never an execution
     # acknowledgement. The public store APIs remain native-owned.
-    store.record_native_decision_receipt(edge["receipt"])
+    write_native_receipt_fixture(store, edge["receipt"])
     store.add_receipt(
         GuardReceipt(
             receipt_id=receipt_id,

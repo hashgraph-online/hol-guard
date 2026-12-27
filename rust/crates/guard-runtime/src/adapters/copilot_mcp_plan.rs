@@ -38,7 +38,8 @@ const CLI_FILE_NAMES: [&str; 2] = [".mcp.json", "mcp-config.json"];
 const RELAY_COMMAND: &str = "mcp-relay";
 const PYTHON_PROXY_PREFIX: [&str; 3] = ["-m", "codex_plugin_scanner.cli", "guard"];
 /// The proxies the native relay launches (`RELAY_PROXY_COMMANDS`).
-const RELAY_PROXY_COMMANDS: [&str; 6] = [
+const RELAY_PROXY_COMMANDS: [&str; 7] = [
+    "claude-code-mcp-proxy",
     "cline-mcp-proxy",
     "codex-mcp-proxy",
     "copilot-mcp-proxy",

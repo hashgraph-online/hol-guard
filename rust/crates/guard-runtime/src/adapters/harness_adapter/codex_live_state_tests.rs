@@ -62,9 +62,38 @@ fn a_missing_manifest_reports_unprotected_with_its_path() {
     assert_eq!(state["protection_active"], json!(false));
     assert_eq!(state["config_present"], json!(true));
     assert_eq!(state["hooks_enabled"], json!(true));
+    assert!(matches!(
+        super::authorize_shell_launch(&ctx, &fields(&root, &config)),
+        Err(Failure::Runtime(message)) if message.starts_with(super::super::codex::HOOK_UNAVAILABLE)
+    ));
     let manifest = state["manifest_path"].as_str().unwrap();
     assert!(manifest.starts_with(root.join("guard").join("managed").to_str().unwrap()));
     assert!(manifest.ends_with(".manifest.json"));
+}
+
+#[test]
+fn live_doctor_projection_matches_the_legacy_projection_of_the_same_state() {
+    let (_dir, root) = root();
+    let ctx = ctx(&root);
+    let config = root.join("home/.codex/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "[features]\nhooks = false\n").unwrap();
+    let mut fields = fields(&root, &config);
+    let legacy = live_hook_state(&ctx, &fields).unwrap();
+    let warnings = json!(["Codex command is not available."]);
+    let base_status = json!("not_found");
+    fields.insert(
+        "doctor".into(),
+        json!({"warnings": warnings, "base_status": base_status}),
+    );
+    let answer = live_hook_state(&ctx, &fields).unwrap();
+    assert_eq!(answer["state"], legacy["state"]);
+    let state: Map<String, Value> =
+        serde_json::from_str(legacy["state"].as_str().unwrap()).unwrap();
+    let expected =
+        super::super::codex_live_hooks::doctor(&state, Some(&warnings), Some(&base_status))
+            .unwrap();
+    assert_eq!(answer["doctor"], expected);
 }
 
 #[test]

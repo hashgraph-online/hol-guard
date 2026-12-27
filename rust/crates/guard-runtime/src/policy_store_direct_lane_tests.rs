@@ -13,6 +13,7 @@ use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 pub(crate) struct Fixture {
     pub(crate) root: std::path::PathBuf,
@@ -269,6 +270,59 @@ fn an_ack_behind_the_bound_snapshot_is_awaited_briefly() {
             .load(Ordering::Acquire),
         1
     );
+}
+
+#[test]
+fn same_policy_consumer_rebind_waits_for_the_exact_ack() {
+    let fixture = fixture("consumer-ack-settle");
+    let publication = "0123456789abcdef0123456789abcdef";
+    push(&fixture, Some(binding(&fixture, "/work/repo"))).unwrap();
+    let bound = {
+        let mut slot = fixture.store.direct_lane.lock().unwrap();
+        let bound = slot.as_mut().unwrap();
+        std::sync::Arc::get_mut(bound).unwrap().evidence_consumer = Some(publication.into());
+        bound.clone()
+    };
+    write_current_ack(&fixture);
+    widen_settle_budget(&fixture);
+    let digest = &fixture.snapshot.policy_digest;
+
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| fixture.store.admit_direct_lane("/work/repo"));
+        let limit = Instant::now() + Duration::from_secs(10);
+        while bound.consumer_ack_settle_until.get().is_none()
+            && !waiting.is_finished()
+            && Instant::now() < limit
+        {
+            std::thread::yield_now();
+        }
+        assert!(bound.consumer_ack_settle_until.get().is_some());
+        assert_eq!(
+            fixture
+                .store
+                .admit_direct_hook_or_subdirectory_by("/work/repo", Instant::now())
+                .err(),
+            Some(DirectLaneDefer::AckMismatch)
+        );
+
+        let pending = fixture.root.join("pending");
+        write_ack(&pending, 1, digest, now_ms().unwrap() + 30_000, 0o600);
+        let staged = pending
+            .join(DIRECT_LANE_ACK_DIRECTORY)
+            .join(DIRECT_LANE_ACK_FILE_NAME);
+        let mut ack: Value = serde_json::from_slice(&fs::read(&staged).unwrap()).unwrap();
+        ack["evidence_consumer"] = json!(publication);
+        fs::write(&staged, serde_json::to_vec(&ack).unwrap()).unwrap();
+        fs::rename(
+            staged,
+            fixture
+                .root
+                .join(DIRECT_LANE_ACK_DIRECTORY)
+                .join(DIRECT_LANE_ACK_FILE_NAME),
+        )
+        .unwrap();
+        assert!(waiting.join().unwrap().is_ok());
+    });
 }
 
 #[test]

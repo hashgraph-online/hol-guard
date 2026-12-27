@@ -130,6 +130,11 @@ def _output_filter(encoded: object) -> OutputFilter | None:
     )
 
 
+def output_filter(encoded: object) -> OutputFilter | None:
+    """The output handling native authority described for one step of a list."""
+    return _output_filter(encoded)
+
+
 def _words(stage: object) -> Sequence[object]:
     if not isinstance(stage, Sequence) or isinstance(stage, (str, bytes)):
         raise ValueError("unsupported wrapper shape")
@@ -160,6 +165,15 @@ def sibling_project_root(directory: Path, *, home: Path | None) -> Path | None:
     return _root(answer, "project_root")
 
 
+def nested_project_root(command: str, *, workspace: Path, home: Path | None) -> Path | None:
+    """The project inside the workspace that `command` enters, when native authority roots its run there.
+
+    An unreachable runtime raises: the receipt was given for that project, so
+    the run may not fall back to the session folder.
+    """
+    return _root(_answer(command, workspace=workspace, cwd=None, home=home), "nested_project")
+
+
 def anchored_sibling_root(command: str, *, workspace: Path, cwd: Path, home: Path | None) -> Path | None:
     """The sibling repository an absolute script or tool names, as native authority anchors it.
 
@@ -175,6 +189,18 @@ def anchored_sibling_root(command: str, *, workspace: Path, cwd: Path, home: Pat
     return _root(answer, "anchored_sibling_root")
 
 
+def peels_contained_wrapper(command: str, *, workspace: Path, home: Path | None = None) -> bool:
+    """Whether native authority peels `command` run from `workspace`.
+
+    A refused or unanswerable shape counts as not peeled, so the caller keeps
+    running the text whole in the sandbox native authority chose for it.
+    """
+    try:
+        return peel_contained_wrapper(command, workspace=workspace, home=home, cwd=workspace) is not None
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def peel_contained_wrapper(
     command: str, *, workspace: Path, home: Path | None = None, cwd: Path | None = None
 ) -> tuple[str, Path, OutputFilter | None] | None:
@@ -183,8 +209,10 @@ def peel_contained_wrapper(
     A cd target must lie in the workspace or, given `home`, in a sibling
     repository (see `sibling_project_root`). A relative target is accepted only
     when it names a sibling repository's root from `cwd`, such as a linked
-    worktree beside the checkout, or, on Windows, a workspace directory joined
-    by `&&`; after a cd into a sibling root, the core may be an `&&` list of
+    worktree beside the checkout, when it climbs with `..` from `cwd` into a
+    repository outside the workspace and resolves to the directory it spells,
+    or, on Windows, a workspace directory joined by `&&`; after a cd into a
+    sibling root, the core may be an `&&` list of
     plain commands, each optionally bounded by one `| head -N` or `| tail -N`,
     which is re-authorized there. Only a cd into a sibling
     repository may end in `;` or carry `2>/dev/null`: the directory is resolved
@@ -273,6 +301,18 @@ def bounded_output(output: OutputFilter | None) -> Iterator[None]:
         else:
             text = "".join(keep_lines(captured.getvalue().splitlines(keepends=True), output.kind, output.count))
             # A line bound cuts between characters, so this text keeps the
-            # stream's own encoding rather than being re-encoded as UTF-8.
-            destination.write(text)
-            destination.flush()
+            # stream's own encoding rather than being re-encoded as UTF-8. A
+            # host step's bytes that are not UTF-8 arrive escaped and go back
+            # out as themselves.
+            _write_through(destination, text, destination.encoding or "utf-8")
+
+
+def runs_from_workspace(tool_input: Mapping[str, object], workspace: Path) -> bool:
+    """Whether the call starts in the workspace: no `cwd` argument, or that root."""
+    directory = tool_input.get("cwd")
+    if directory is None:
+        return True
+    try:
+        return Path(str(directory)).resolve(strict=True) == workspace.resolve(strict=True)
+    except OSError:
+        return False

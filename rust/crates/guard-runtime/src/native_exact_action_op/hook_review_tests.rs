@@ -19,6 +19,7 @@ fn hook_review(vectors: &Value, case: &Value) -> NativeExactActionQueryV1 {
         serde_json::from_value(vectors["environment"].clone()).unwrap();
     NativeExactActionQueryV1::HookReview {
         harness: case["harness"].as_str().unwrap().to_owned(),
+        review_payload_facts: false,
         payload: case["payload"].as_object().unwrap().clone(),
         result: case["result"].as_object().unwrap().clone(),
         receipt: case["receipt"].as_object().cloned(),

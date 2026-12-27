@@ -11,6 +11,43 @@ use crate::CanonicalCommandV1;
 
 const MAX_NAMED_STEPS: usize = 3;
 
+/// A path lookup can answer presence without exposing shell definitions
+/// or starting an untrusted program. Never echo an operand into the hint.
+fn discovery_reason(model: &CanonicalCommandV1) -> Option<String> {
+    if model.dialect != "posix" || model.transport != "shell_string" {
+        return None;
+    }
+    let text = model.normalized_text.as_str();
+    let (lookup, invocation) = match model.segments.len() {
+        1 => (text, None),
+        2 => {
+            let (first, second) = text.split_once("&&").or_else(|| text.split_once(';'))?;
+            (first, Some(second))
+        }
+        _ => return None,
+    };
+    let mut words = lookup.split_ascii_whitespace();
+    match words.next()? {
+        "which" | "type" | "whence" => {}
+        "command" if matches!(words.next(), Some("-v" | "-V")) => {}
+        _ => return None,
+    }
+    let name = words.next()?;
+    if words.next().is_some() || !safe_token(name, 48, |c| matches!(c, '.' | '_' | '+')) {
+        return None;
+    }
+    if let Some(command) = invocation {
+        let mut args = command.split_ascii_whitespace();
+        if args.next()? != name
+            || !matches!(args.next()?, "--version" | "--help" | "-V" | "-h")
+            || args.next().is_some()
+        {
+            return None;
+        }
+    }
+    Some("Check availability now with `type -p NAME` alone, replacing NAME with the tool name. This checks the path without printing shell definitions or running the program. Use package metadata if you need its version. The original command still requires review.".to_owned())
+}
+
 /// A review reason naming the unproven steps of an otherwise proven compound
 /// command, or `None` when the generic reason applies.
 pub(super) fn unproven_steps_reason(
@@ -18,11 +55,13 @@ pub(super) fn unproven_steps_reason(
     context: super::PathContext<'_>,
 ) -> Option<String> {
     let total = model.segments.len();
-    if total < 2
-        || model.confidence != "exact"
-        || model.path_overridden
-        || !model.wrapper_chain.is_empty()
-    {
+    if model.confidence != "exact" || model.path_overridden || !model.wrapper_chain.is_empty() {
+        return None;
+    }
+    if let Some(reason) = discovery_reason(model) {
+        return Some(reason);
+    }
+    if total < 2 {
         return None;
     }
     let cwd = verified_cwd_compound_context(model, context);
@@ -44,7 +83,7 @@ pub(super) fn unproven_steps_reason(
         .enumerate()
         .filter(|(index, segment)| {
             !((*index == 0 && cwd.is_some())
-                || stdin_filter_segment(segment)
+                || stdin_filter_proven(segment, proof_context)
                 || exact_safe_segment_with_context(model, segment, false, proof_context))
         })
         .map(|(index, _)| index)
@@ -60,7 +99,7 @@ pub(super) fn unproven_steps_reason(
     let splittable = model.segments.iter().enumerate().any(|(index, segment)| {
         let proven = !unproven.contains(&index);
         let leading_cd = index == 0 && cwd.is_some();
-        proven && !(stdin_filter_segment(segment) || leading_cd)
+        proven && !(stdin_filter_proven(segment, proof_context) || leading_cd)
     });
     let steps = unproven
         .iter()
@@ -95,6 +134,20 @@ pub(super) fn unproven_steps_reason(
         steps.join(", "),
         labels.join(", "),
     ))
+}
+
+/// A pipeline stage that only filters standard input, including the session
+/// variables a decompressor reads. Argument screening alone would call a
+/// steered `xz -dc` proven and leave it out of the review guidance.
+fn stdin_filter_proven(segment: &crate::CommandSegmentV1, context: super::PathContext<'_>) -> bool {
+    let basename = segment
+        .executable
+        .as_deref()
+        .map(super::executable_basename)
+        .unwrap_or("");
+    stdin_filter_segment(segment)
+        && (!super::decompress_reads::decompress_viewer(basename)
+            || super::decompress_reads::environment_clear(segment, context))
 }
 
 /// The executable basename plus a subcommand-shaped first argument, or a

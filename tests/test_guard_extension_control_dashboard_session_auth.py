@@ -10,8 +10,8 @@ import pytest
 
 from ci.guard_daemon_harness import GuardDaemonServer
 from codex_plugin_scanner.guard.local_dashboard_session import build_local_dashboard_session_token
-from codex_plugin_scanner.guard.native_daemon_route import native_origin_decision
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.native_daemon_route_scenarios import native_origin_decision
 
 
 def _request(

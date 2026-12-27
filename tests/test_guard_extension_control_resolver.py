@@ -35,6 +35,7 @@ from codex_plugin_scanner.guard.runtime.extension_control_contract import (
     ExtensionControlLayer,
     ResolverFailureCode,
 )
+from tests import native_extension_control_scenarios as scenario_bridge
 from tests.native_extension_control_support import resolve_extension_controls
 
 
@@ -54,7 +55,7 @@ def _resolve(
     permission_ids: tuple[str, ...] = (),
     surface: ControlSurface = ControlSurface.COMMAND_EVALUATION,
     authority_failure: ResolverFailureCode | None = None,
-) -> bridge.ControlAnswer:
+) -> scenario_bridge.ControlAnswer:
     return resolve_extension_controls(
         layers,
         registry,
@@ -157,7 +158,7 @@ def test_adding_restrictions_never_reduces_the_resolved_action(home: Path) -> No
         for indexes in itertools.combinations(range(len(targets)), count)
     ]
     scenarios = tuple(
-        bridge.ControlScenario(
+        scenario_bridge.ControlScenario(
             (
                 _layer(
                     ControlLayerKind.LOCAL_ADMIN,
@@ -168,7 +169,7 @@ def test_adding_restrictions_never_reduces_the_resolved_action(home: Path) -> No
                     ),
                 ),
             ),
-            (bridge.ControlItem((extension_id,), (permission_id,)),),
+            (scenario_bridge.ControlItem((extension_id,), (permission_id,)),),
         )
         for disabled in subsets
     )
@@ -178,7 +179,7 @@ def test_adding_restrictions_never_reduces_the_resolved_action(home: Path) -> No
             subsets,
             (
                 scenario.items[0]
-                for scenario in bridge.resolve_scenarios(
+                for scenario in scenario_bridge.resolve_scenarios(
                     BUILT_IN_COMMAND_EXTENSION_REGISTRY, scenarios, guard_home=home
                 )
             ),

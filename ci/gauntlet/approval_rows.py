@@ -34,12 +34,21 @@ def _opaque_group(value: Any) -> str:
     return group if not group or CONNECTOR_GROUP_ID.fullmatch(group) else REDACTED_GROUP
 
 
-# A browser row keeps only the normalized verb class and tool operation of its intent: no origin,
-# domain, URL, selector or text, so the projection stays redacted by construction.
-BROWSER_INTENT_FIELDS = ("intent", "operation")
+# A browser row keeps only the normalized verb class and tool operation of its intent, plus the
+# names of the risk categories it was reviewed under: no origin, domain, URL, selector or text, so
+# the projection stays redacted by construction.
+BROWSER_INTENT_FIELDS = ("intent", "operation", "own_browser_gate")
+_CATEGORY_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 
-def _browser_intent(row: dict[str, Any]) -> dict[str, str] | None:
+def _risk_category_names(value: Any) -> list[str]:
+    """Risk category names from a row intent; anything that is not a plain category name is dropped."""
+    if not isinstance(value, list):
+        return []
+    return [str(name) for name in value if isinstance(name, str) and _CATEGORY_NAME.fullmatch(name)]
+
+
+def _browser_intent(row: dict[str, Any]) -> dict[str, Any] | None:
     """The redacted browser intent a row was reviewed under, or None when the row carries none."""
     value = row.get("browser_intent")
     if value is None:
@@ -49,8 +58,12 @@ def _browser_intent(row: dict[str, Any]) -> dict[str, str] | None:
         except ValueError:
             value = None
     intent = _mapping(value)
-    kept = {field: str(intent[field]) for field in BROWSER_INTENT_FIELDS if intent.get(field)}
-    return kept if kept.get("intent") else None
+    kept: dict[str, Any] = {field: str(intent[field]) for field in BROWSER_INTENT_FIELDS if intent.get(field)}
+    if not kept.get("intent"):
+        return None
+    if categories := _risk_category_names(intent.get("risk_categories")):
+        kept["risk_categories"] = categories
+    return kept
 
 
 def _action_key(row: dict[str, Any]) -> str:
@@ -65,7 +78,9 @@ def _action_key(row: dict[str, Any]) -> str:
     return hashlib.sha256(f"{row.get('artifact_id') or ''}\0{artifact}".encode()).hexdigest()[:16]
 
 
-def approval_rows(store: Any, known_ids: set[str]) -> list[dict[str, Any]]:
+def approval_rows(
+    store: Any, known_ids: set[str], *, changed_from: dict[str, int] | None = None
+) -> list[dict[str, Any]]:
     """Return redacted-by-construction facts for rows added during the run.
 
     Only the tool, reason, queue group, browser intent class and whether an Always option is offered
@@ -78,7 +93,11 @@ def approval_rows(store: Any, known_ids: set[str]) -> list[dict[str, Any]]:
     rows = []
     observations = _observations(store)
     for row in store.list_approval_requests(status=None, limit=200):
-        if not isinstance(row, dict) or str(row.get("request_id") or "") in known_ids:
+        if not isinstance(row, dict):
+            continue
+        request_id = str(row.get("request_id") or "")
+        dedupe_count = int(row.get("dedupe_count") or 1)
+        if request_id in known_ids and (changed_from is None or dedupe_count <= changed_from.get(request_id, 0)):
             continue
         # The native contract also binds a token carried in the artifact hash, not only the envelope's.
         ((contract, token),) = _native_scopes([row])
@@ -101,7 +120,7 @@ def approval_rows(store: Any, known_ids: set[str]) -> list[dict[str, Any]]:
                 "queue_group_id": _opaque_group(row.get("queue_group_id")),
                 "always_available": contract.exact_action_persistence_eligible is True
                 or any(scope in PERSISTENT_SCOPES for scope in scopes),
-                "dedupe_count": int(row.get("dedupe_count") or 1),
+                "dedupe_count": dedupe_count,
                 "action_key": _action_key(row),
                 "browser_intent": _browser_intent(row),
             }
@@ -238,14 +257,20 @@ def connector_coverage(cases: list[dict[str, Any]]) -> dict[str, Any] | None:
 
 
 def await_rows(
-    store: Any, known: set[str], *, waiting: bool, retried: bool = False, seconds: float = 10.0
+    store: Any,
+    known: set[str],
+    *,
+    waiting: bool,
+    retried: bool = False,
+    changed_from: dict[str, int] | None = None,
+    seconds: float = 10.0,
 ) -> list[dict[str, Any]]:
     """The rows a stopped call queued, once the resident's evidence drain has written them.
 
     The drain runs after the relay has answered, so a stopped call (``waiting``) polls for its row.
     A retry waits until its pending row records the second call.
     """
-    rows = approval_rows(store, known)
+    rows = approval_rows(store, known, changed_from=changed_from)
     deadline = time.monotonic() + seconds
 
     def settled() -> bool:
@@ -255,5 +280,5 @@ def await_rows(
 
     while waiting and not settled() and time.monotonic() < deadline:
         time.sleep(0.1)
-        rows = approval_rows(store, known)
+        rows = approval_rows(store, known, changed_from=changed_from)
     return rows

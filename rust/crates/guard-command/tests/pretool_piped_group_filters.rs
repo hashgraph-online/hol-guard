@@ -38,6 +38,26 @@ fn a_list_piped_into_text_filters_is_decided_as_its_list() {
                 true,
             ),
             ("{ echo a; echo b; } | sort | uniq -c", true),
+            ("for p in 1 2; do echo $p; done | awk '{print $1}'", true),
+            (
+                "for f in tests/*.py; do wc -l \"$f\"; done | awk '{s += $1} END {print s}'",
+                true,
+            ),
+            ("{ echo a; echo b; } | sed -n 's/a/c/p' | sort", true),
+            // awk and sed qualify only with a program that neither runs a
+            // command nor opens a file.
+            ("for p in 1 2; do echo $p; done | awk '{system($0)}'", false),
+            ("for p in 1 2; do echo $p; done | awk '{print > $1}'", false),
+            (
+                "for p in 1 2; do echo $p; done | awk '{print | \"sh\"}'",
+                false,
+            ),
+            (
+                "for p in 1 2; do echo $p; done | awk '{getline l < $1; print l}'",
+                false,
+            ),
+            ("{ echo a; echo b; } | sed 'w out.txt'", false),
+            ("{ echo a; echo b; } | sed 'e'", false),
             (
                 "{ wc -l tests/one.py; wc -l tests/two.py; } | sort -n | tail -1",
                 true,

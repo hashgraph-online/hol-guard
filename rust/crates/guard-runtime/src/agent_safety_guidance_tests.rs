@@ -73,6 +73,8 @@ fn install_keeps_user_content_and_is_idempotent() {
     assert!(safety.contains("Use one semantic action per tool call."));
     assert!(safety.contains("Never approve, deny, or resolve your own Guard approval requests."));
     assert!(!safety.contains("unless the user explicitly authorizes"));
+    assert!(agents.contains("once per session"));
+    assert!(agents.contains("do not read it again"));
 
     assert_eq!(home.ask("install"), installed(false));
     assert_eq!(home.read_agents(), agents);
@@ -250,6 +252,12 @@ fn install_migrates_each_known_earlier_safety_document() {
             "{prefix}{}",
             include_str!(
                 "../../../../tests/fixtures/agent-safety-guidance-before-connector-setup.md"
+            )
+        ),
+        format!(
+            "{prefix}{}",
+            include_str!(
+                "../../../../tests/fixtures/agent-safety-guidance-before-shorter-guide.md"
             )
         ),
     ];

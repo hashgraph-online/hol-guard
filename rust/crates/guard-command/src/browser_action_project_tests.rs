@@ -30,12 +30,13 @@ fn pilot() -> CompiledBrowserDriverV1 {
             {"name": "peek", "verb": "Read", "script": ["code"]},
             {"name": "inspect", "verb": "Read"},
             {"name": "run_js", "verb": "Evaluate", "script": ["code"]},
+            {"name": "hand_off", "verb": "Delegate", "script": ["task"]},
             {"name": "attach_file", "verb": "Upload", "file": ["path"]},
             {"name": "web-pilot", "discriminator": "action", "cases": {
                 "left_click": {"verb": "Click"},
                 "key": {"verb": "Key", "text": ["text"]}
             }},
-            {"name": "send_protocol", "cdpPassthrough": {"method": ["method"]}}
+            {"name": "send_protocol", "cdpPassthrough": {"method": ["method"], "params": ["params"]}}
         ],
         "volatileFields": ["tabId", "timeout"]
     });
@@ -235,6 +236,19 @@ fn a_javascript_url_split_or_prefixed_the_way_browsers_accept_still_flags_script
 }
 
 #[test]
+fn a_delegated_instruction_is_its_own_input_kind() {
+    let handed = action(project(
+        "mcp__example-pilot__hand_off",
+        json!({"task": "Compare the listed fares"}),
+    ));
+    let input = handed.input.expect("the instruction is the input");
+    assert_eq!(input.kind, BrowserInputKindV1::Instruction);
+    assert_eq!(input.length, 24);
+    let code = action(project("mcp__example-pilot__run_js", json!({"code": "1"})));
+    assert_eq!(code.input.unwrap().kind, BrowserInputKindV1::Script);
+}
+
+#[test]
 fn element_and_input_keep_digests_never_content() {
     let action = action_of(
         "mcp__example-pilot__fill",
@@ -374,26 +388,6 @@ fn unlisted_tools_are_unclassified() {
 }
 
 #[test]
-fn cdp_passthrough_is_privileged_other_until_classified() {
-    let action = action_of(
-        "mcp__example-pilot__send_protocol",
-        json!({"method": "Network.getCookies"}),
-    );
-    assert_eq!(action.verb, BrowserVerbV1::Other);
-    assert_eq!(action.intent, BrowserIntentV1::Privileged);
-    let cdp = action.cdp.expect("cdp detail");
-    assert_eq!(
-        (cdp.domain.as_str(), cdp.method.as_str()),
-        ("Network", "getCookies")
-    );
-    assert!(!cdp.classified);
-    assert_eq!(
-        action.sensitive_surface_flags,
-        vec![BrowserSensitiveSurfaceV1::Cdp]
-    );
-}
-
-#[test]
 fn the_observed_profile_mode_overrides_the_default() {
     let context = BrowserProjectionContext {
         harness: "claude-code",
@@ -494,3 +488,6 @@ fn screens_do_not_classify_an_unlisted_tool() {
         }
     ));
 }
+
+#[path = "browser_action_project_cdp_tests.rs"]
+mod cdp;

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.codex_hook_registration import (
+from tests.codex_hook_registration_support import (
     live_guard_codex_hooks_intercept,
     missing_guard_hook_program,
     require_codex_hook_owner,

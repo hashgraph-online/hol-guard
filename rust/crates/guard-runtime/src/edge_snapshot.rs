@@ -12,5 +12,45 @@ pub(crate) fn evaluate_envelope_with_snapshot(
     snapshot: &AdmittedPolicySnapshot,
 ) -> Result<Vec<u8>, String> {
     validate_envelope_shape(&envelope)?;
-    evaluate_validated_envelope(envelope, Some(snapshot), None, ())
+    evaluate_validated_envelope(envelope, Some(snapshot), None, (), false)
+}
+
+/// Evaluate a resident hook envelope against the already-installed in-memory
+/// policy snapshot. No request can install, replace, or downgrade policy.
+pub(crate) fn evaluate_envelope_with_store(
+    envelope: GuardHookEnvelopeV2,
+    policy_store: &crate::policy_store::PolicySnapshotStore,
+) -> Result<Vec<u8>, String> {
+    evaluate_envelope_with_store_mode(envelope, policy_store, true)
+}
+
+/// Like [`evaluate_envelope_with_store`], leaving any staged PreToolUse CIGAR
+/// handoff to the caller (`hook_direct`) so it runs only after final overrides
+/// and evidence checks succeed.
+pub(crate) fn evaluate_envelope_with_store_deferred_handoff(
+    envelope: GuardHookEnvelopeV2,
+    policy_store: &crate::policy_store::PolicySnapshotStore,
+) -> Result<Vec<u8>, String> {
+    evaluate_envelope_with_store_mode(envelope, policy_store, false)
+}
+
+fn evaluate_envelope_with_store_mode(
+    envelope: GuardHookEnvelopeV2,
+    policy_store: &crate::policy_store::PolicySnapshotStore,
+    deliver_pretool_handoff: bool,
+) -> Result<Vec<u8>, String> {
+    validate_envelope_shape(&envelope)?;
+    let snapshot = policy_store.validate_request_snapshot(
+        &envelope.policy_snapshot,
+        &envelope.source.guard_home,
+        envelope.policy_generation,
+    )?;
+    let lease = policy_store.command_authority_lease(snapshot.snapshot())?;
+    evaluate_validated_envelope(
+        envelope,
+        Some(snapshot.as_ref()),
+        Some(policy_store),
+        lease,
+        deliver_pretool_handoff,
+    )
 }

@@ -152,7 +152,7 @@ fn write_locked(
     if request.kind == "settings" {
         verify_assistance_opt_in(home, stored.as_deref(), &computed.text)?;
     }
-    lock.publish(stored.as_deref(), &computed.text)?;
+    lock.publish_update(stored.as_deref(), &computed.text, request.kind == "reset")?;
     Ok(computed.previous.unwrap_or(Value::Null))
 }
 
@@ -366,6 +366,10 @@ fn current_config(stored: &Map<String, Value>, managed: Option<&ManagedInput>) -
 #[cfg(test)]
 #[path = "guard_config_update_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "guard_config_update_browser_team_tests.rs"]
+mod browser_team_tests;
 
 #[cfg(all(test, unix))]
 #[path = "guard_config_assistance_preflight_tests.rs"]

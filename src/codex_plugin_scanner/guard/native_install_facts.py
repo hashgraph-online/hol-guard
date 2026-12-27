@@ -14,7 +14,7 @@ from typing import cast
 from .harness_context import HarnessContext
 
 
-def _facts(
+def install_plan_facts(
     context: HarnessContext,
     harnesses: Sequence[str],
     *,
@@ -82,11 +82,11 @@ def install_facts(
         if descriptions.get(harness, {}).get("install") == "delegated"
         for name in descriptions[harness].get("delegates", ())
     ]
-    facts = _facts(context, harnesses, uninstall=uninstall)
+    facts = install_plan_facts(context, harnesses, uninstall=uninstall)
     if not delegates:
         return facts
     native = _native_context(context)
-    providers = _facts(native, [name for name in delegates if name not in harnesses], uninstall=uninstall)
+    providers = install_plan_facts(native, [name for name in delegates if name not in harnesses], uninstall=uninstall)
     merged: dict[str, object] = dict(cast("dict[str, object]", providers["facts"]))
     merged.update(cast("dict[str, object]", facts["facts"]))
     facts["facts"] = merged

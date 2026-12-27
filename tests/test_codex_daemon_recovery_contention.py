@@ -12,12 +12,12 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import codex_hook_launch_runtime as launch_runtime
-from codex_plugin_scanner.guard import native_daemon_manage as daemon_manager
 from codex_plugin_scanner.guard.codex_hook_launch_runtime import (
     isolated_daemon_start_command,
     isolated_hook_environment,
     run_isolated_hook_process,
 )
+from tests.daemon_recovery_lock_support import hold_recovery_lock
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX recovery contention regression")
@@ -45,9 +45,7 @@ def test_concurrent_daemon_start_commands_do_not_wait_behind_active_recovery(tmp
 
     try:
         with (
-            daemon_manager._guard_daemon_recovery_lock(  # pyright: ignore[reportPrivateUsage]
-                guard_home
-            ),
+            hold_recovery_lock(guard_home),
             ThreadPoolExecutor(max_workers=4) as executor,
         ):
             results = list(executor.map(lambda _index: run_start_command(), range(4)))

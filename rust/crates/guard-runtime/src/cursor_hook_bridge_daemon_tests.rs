@@ -230,7 +230,7 @@ fn every_installed_event_is_answered_from_the_daemon() {
             "shell-review",
             SHELL,
             r#"{"policy_action":"review","reason":"Needs a look."}"#,
-            (ask_out("Needs a look."), 0),
+            (deny("Needs a look."), 2),
         ),
         (
             "read-review",
@@ -315,13 +315,13 @@ fn a_restrictive_daemon_answer_with_a_loopback_link_is_signed_natively() {
             "review-link",
             r#"{"policy_action":"review","approval_url":"http://127.0.0.1:4781/approvals/req-1"}"#,
             "http://127.0.0.1:4781/approvals/req-1",
-            0,
+            2,
         ),
         (
             "review-request-link",
             r#"{"policy_action":"review","approval_requests":[{"approval_url":"http://localhost:4781/approvals/req-2"}]}"#,
             "http://localhost:4781/approvals/req-2",
-            0,
+            2,
         ),
         (
             "block-link",

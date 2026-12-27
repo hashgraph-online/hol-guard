@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.searchwala",
+  "version": "1.0.0",
+  "name": "SearchWala",
+  "description": "Local zero-API-key Rust search and URL-extraction MCP server launched via `searchwala mcp` (stdio). Combines 19-engine consensus SERP discovery with SSRF-guarded webpage extraction and BM25+/MMR passage ranking. Keeps read-only local `search_status` on inherit, gates external web search and fetch tools behind review, and stays off until explicitly enabled.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.sandeepai369",
+    "displayName": "SandeepCH",
+    "url": "https://github.com/SandeepAi369"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniGlobeAlt",
+    "background": "#0F172A"
+  },
+  "homepage": "https://sandeepai369.github.io/SearchWala/",
+  "license": "Apache-2.0",
+  "launch": {
+    "kind": "direct-command",
+    "command": "searchwala"
+  },
+  "riskClasses": [
+    "external-network-read",
+    "external-content-ingestion"
+  ],
+  "tools": [
+    {"name": "search_web", "state": "review"},
+    {"name": "search_passages", "state": "review"},
+    {"name": "extract_url", "state": "review"},
+    {"name": "search_status", "state": "inherit"},
+    {"name": "other", "state": "review"}
+  ],
+  "referenceUrls": [
+    "https://github.com/SandeepAi369/SearchWala",
+    "https://sandeepai369.github.io/SearchWala/mcp/",
+    "https://crates.io/crates/searchwala",
+    "https://github.com/SandeepAi369/SearchWala/blob/main/docs/MCP.md"
+  ],
+  "saferAlternatives": [
+    "Run `search_status` first to inspect available search domains, engine health, and cache stats without making external network requests.",
+    "Scope `search_web` and `search_passages` with `include_domains` + `strict_domains: true` or `exclude_domains`; `MCP_STRICT_DOMAINS=1` only restricts searches when `include_domains` is also set.",
+    "Prefer domain-scoped search tools over arbitrary `extract_url` calls when fetching third-party documentation or untrusted web pages."
+  ]
+}

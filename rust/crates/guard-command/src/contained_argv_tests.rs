@@ -1,6 +1,36 @@
 use super::*;
 
 #[test]
+fn program_preflight_preserves_the_classifiers_rejection_and_clock() {
+    for tail in [
+        json!(["pytest", "-q"]),
+        json!(["node", "--max-old-space-size=1", "--test"]),
+    ] {
+        let mut command = vec![json!("command"), json!("timeout"), json!("20")];
+        command.extend_from_slice(tail.as_array().unwrap());
+        let legacy = evaluate("command_prefix_split", &json!({ "command": command })).unwrap();
+        let answer = evaluate(
+            "command_prefix_split",
+            &json!({ "command": command, "program_preflight": true }),
+        )
+        .unwrap();
+        let classification = evaluate("contained_kind", &json!({ "command": tail })).unwrap();
+        let kinds_or_error = classification.get("value").unwrap_or(&classification);
+        assert!(legacy["value"].get("preflight").is_none());
+        assert_eq!(answer["value"]["core_index"], legacy["value"]["core_index"]);
+        assert_eq!(answer["value"]["preflight"]["core"], tail);
+        assert_eq!(answer["value"]["preflight"]["seconds"], 20);
+        assert_eq!(
+            answer["value"]["preflight"]["classification"],
+            *kinds_or_error
+        );
+        if tail[0] == "node" {
+            assert_eq!(classification["reason_code"], NODE_INVALID);
+        }
+    }
+}
+
+#[test]
 fn current_main_unittest_vectors() {
     let vectors: Value = serde_json::from_str(include_str!(
         "../tests/fixtures/contained_unittest_parity.json"
@@ -389,4 +419,52 @@ fn a_runner_directory_ahead_of_the_tool_keeps_the_tool_kind() {
     let command = json!(["npx", "--cwd", "app", "tsc"]);
     let kind = evaluate("contained_kind", &json!({ "command": command })).unwrap();
     assert_eq!(kind["value"]["node_tool"], false, "{kind}");
+}
+
+#[test]
+fn only_vitest_and_tsx_runs_ask_for_the_transform_image() {
+    let required = |command: Value| {
+        evaluate("transform_image_required", &json!({ "command": command })).unwrap()["value"]
+            .clone()
+    };
+    for command in [
+        json!(["node", "node_modules/vitest/vitest.mjs", "run"]),
+        json!([
+            "node",
+            "--import",
+            "file:///w/node_modules/tsx/dist/loader.mjs",
+            "a.test.ts"
+        ]),
+    ] {
+        assert_eq!(required(command.clone()), json!(true), "{command}");
+    }
+    for command in [
+        json!([
+            "node",
+            "node_modules/jest/bin/jest.js",
+            "--ci",
+            "--runInBand"
+        ]),
+        json!(["node", "node_modules/mocha/bin/mocha.js"]),
+        json!(["node", "node_modules/jest/bin/jest.js", "vitest.mjs"]),
+    ] {
+        assert_eq!(required(command.clone()), json!(false), "{command}");
+    }
+}
+
+#[test]
+fn a_python_heredoc_is_planned_as_the_inline_program_it_holds() {
+    let words = |text: &str| {
+        evaluate("command_words", &json!({ "command_text": text })).unwrap()["value"].clone()
+    };
+    assert_eq!(
+        words("python3 - <<'PY'\nimport sys\nprint(sys.version)\nPY"),
+        json!(["python3", "-c", "import sys\nprint(sys.version)"])
+    );
+    // Anything the heredoc reader refuses keeps the plain lexer's reading.
+    assert_eq!(words("pytest -q tests"), json!(["pytest", "-q", "tests"]));
+    assert_ne!(
+        words("python3 - <<'PY'\nprint(1)\nPY\nrm -rf x"),
+        json!(["python3", "-c", "print(1)"])
+    );
 }

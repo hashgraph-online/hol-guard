@@ -10,7 +10,8 @@
 use std::path::{Path, PathBuf};
 
 /// `(proxy command, harness, default transport, elicitation-capable)`.
-const PROXIES: [(&str, &str, &str, bool); 6] = [
+const PROXIES: [(&str, &str, &str, bool); 7] = [
+    ("claude-code-mcp-proxy", "claude-code", "stdio", true),
     ("cline-mcp-proxy", "cline", "stdio", true),
     ("codex-mcp-proxy", "codex", "stdio", true),
     ("copilot-mcp-proxy", "copilot", "stdio", true),
@@ -190,7 +191,7 @@ fn expand_user(value: &str) -> PathBuf {
 /// `Path.resolve()` (non-strict): canonical when it exists, else absolute.
 fn absolute(path: &Path) -> PathBuf {
     if let Ok(canonical) = path.canonicalize() {
-        return canonical;
+        return guard_command::windows_path_spelling::realpath_spelling(path, canonical);
     }
     if path.is_absolute() {
         return path.to_path_buf();

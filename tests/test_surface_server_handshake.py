@@ -7,23 +7,13 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
-from codex_plugin_scanner.guard.runtime.surface_server import GuardSurfaceRuntime
 from codex_plugin_scanner.guard.schemas import surface_server
-from codex_plugin_scanner.guard.store import GuardStore
 
 _CONTRACT = {"schema_version": "guard-surface-server.v1", "methods": ["initialize"]}
 
 
-def _initialize(tmp_path: Path, versions: tuple[str, ...]) -> dict[str, object]:
-    return GuardSurfaceRuntime(GuardStore(tmp_path / "guard")).initialize_client(
-        client_name="adapter",
-        client_title=None,
-        version="1.0.0",
-        surface="cli",
-        capabilities=("approvals",),
-        supported_protocol_versions=versions,
-        include_sessions=False,
-    )
+def _handshake(tmp_path: Path, versions: tuple[str, ...]) -> dict[str, object]:
+    return surface_server.surface_server_handshake(versions, guard_home=tmp_path / "guard")
 
 
 def test_initialize_returns_the_native_handshake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -35,12 +25,11 @@ def test_initialize_returns_the_native_handshake(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(surface_server, "native_runner_authority", fake_authority)
 
-    payload = _initialize(tmp_path, ("1.0",))
+    payload = _handshake(tmp_path, ("1.0",))
 
     assert calls == [("surface_server_handshake", {"supported_protocol_versions": ["1.0"]}, tmp_path / "guard")]
-    assert payload["protocol_version"] == "1.1"
-    assert payload["schema_version"] == "guard-surface-server.v1"
-    assert payload["schema"] == _CONTRACT
+    assert payload["negotiated_version"] == "1.1"
+    assert surface_server.surface_server_contract(payload) == _CONTRACT
     assert payload["protocol"] == {"negotiated_version": "1.1"}
 
 
@@ -52,8 +41,7 @@ def test_initialize_refuses_a_version_the_runtime_could_not_negotiate(
 
     monkeypatch.setattr(surface_server, "native_runner_authority", fake_authority)
 
-    with pytest.raises(ValueError, match="unsupported_protocol_version"):
-        _ = _initialize(tmp_path, ("99.0",))
+    assert _handshake(tmp_path, ("99.0",))["negotiated_version"] is None
 
 
 def test_the_contract_fails_closed_without_the_native_runtime(monkeypatch: pytest.MonkeyPatch) -> None:

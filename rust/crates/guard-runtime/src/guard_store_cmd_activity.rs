@@ -13,6 +13,7 @@ use crate::guard_store_cmd_wire::{
     CORRELATION_COLUMNS, MATCH_COLUMNS, SHADOW_COLUMNS,
 };
 use crate::guard_store_db::{exec, query_all, query_one, value_error, StoreError, StoreResult};
+use crate::hook_evidence_activity::command_activity_repair_probe;
 
 const INVALID: StoreError = StoreError::Invalid("native_guard_store_args_invalid");
 
@@ -235,8 +236,29 @@ pub(crate) fn probe_persistence(connection: &Connection, args: &Args) -> StoreRe
     let evidence = Evidence::from_args(args)?;
     let shadow = shadow_arg(args)?;
     let succeeded = args.flag("shadow_evaluation_succeeded")?;
+    probe(connection, &evidence, shadow, succeeded)
+}
+
+/// Prove command and shadow persistence using the canonical repair evidence.
+pub(crate) fn probe_repair(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    let activity = command_activity_repair_probe(args.str("occurred_at")?).ok_or(
+        StoreError::Runtime("command_activity_repair_probe_unavailable".into()),
+    )?;
+    let evidence = Evidence {
+        activity: &activity,
+        matches: Vec::new(),
+    };
+    probe(connection, &evidence, None, true)
+}
+
+fn probe(
+    connection: &Connection,
+    evidence: &Evidence<'_>,
+    shadow: Option<&Map<String, Value>>,
+    succeeded: bool,
+) -> StoreResult<Value> {
     connection.execute_batch("savepoint command_activity_repair_probe")?;
-    if let Err(error) = record_new(connection, &evidence, shadow, succeeded, None) {
+    if let Err(error) = record_new(connection, evidence, shadow, succeeded, None) {
         connection.execute_batch(
             "rollback to command_activity_repair_probe; release command_activity_repair_probe",
         )?;

@@ -138,12 +138,12 @@ fn the_bundled_registry_loads_and_answers_every_op() {
     let registry = bundled().expect("the bundled contracts are valid");
     let all = dispatch(&json!({"op": "contracts"})).expect("contracts");
     let contracts = all["contracts"].as_array().expect("a list");
-    assert_eq!(contracts.len(), 18);
+    assert_eq!(contracts.len(), 19);
     let names = dispatch(&json!({"op": "harnesses"})).expect("harnesses");
-    assert_eq!(names["harnesses"].as_array().map(Vec::len), Some(18));
+    assert_eq!(names["harnesses"].as_array().map(Vec::len), Some(19));
     let one = dispatch(&json!({"op": "contract", "harness": "claude-code"})).expect("contract");
     assert_eq!(one["contract"]["harness"], "claude-code");
-    assert_eq!(registry.harnesses().len(), 18);
+    assert_eq!(registry.harnesses().len(), 19);
     let missing = dispatch(&json!({"op": "contract", "harness": "nonesuch"})).expect("contract");
     assert_eq!(missing["contract"], Value::Null);
 }
@@ -155,4 +155,38 @@ fn bad_requests_are_refused() {
     assert!(dispatch(&json!({"op": "contract"})).is_err());
     assert!(dispatch(&json!({"op": "contract", "harness": 1})).is_err());
     assert!(dispatch(&json!(["contracts"])).is_err());
+}
+
+#[test]
+fn install_summaries_project_only_declared_labels() {
+    for (harness, mode, want) in [
+        (
+            "claude",
+            Value::Null,
+            json!({"native_hooks": true, "browser_fallback": true, "primary_integration": "native_hooks"}),
+        ),
+        (
+            "paseo",
+            json!("native-provider-hooks"),
+            json!({"native_hooks": false, "browser_fallback": false, "primary_integration": "native-provider-hooks", "coverage_status": "limited"}),
+        ),
+        ("unknown-example", Value::Null, json!({})),
+    ] {
+        let answer = dispatch(&json!({
+            "op": "managed_install_summary", "harness": harness, "manifest_mode": mode,
+        }))
+        .expect("install summary");
+        assert_eq!(answer, json!({"summary": want}));
+    }
+}
+
+#[test]
+fn install_summary_does_not_accept_install_details() {
+    for request in [
+        json!({"op": "managed_install_summary", "harness": "codex"}),
+        json!({"op": "managed_install_summary", "harness": "codex", "manifest_mode": {"mode": "native-provider-hooks"}}),
+        json!({"op": "managed_install_summary", "harness": "codex", "manifest_mode": null, "config_path": "example/config.json"}),
+    ] {
+        assert!(dispatch(&request).is_err());
+    }
 }

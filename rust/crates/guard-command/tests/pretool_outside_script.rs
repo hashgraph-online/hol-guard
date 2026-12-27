@@ -10,17 +10,17 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const CONTAINED: &str = "native_workspace_containment_required";
+pub(crate) const CONTAINED: &str = "native_workspace_containment_required";
 const EXFILTRATION: &str = "native_secret_exfiltration";
 
-struct Fixture {
-    home: PathBuf,
+pub(crate) struct Fixture {
+    pub(crate) home: PathBuf,
     project: PathBuf,
-    scratch: PathBuf,
+    pub(crate) scratch: PathBuf,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/outside-script-tests")
@@ -43,14 +43,14 @@ impl Fixture {
         }
     }
 
-    fn write(&self, relative: &str, text: &str) -> PathBuf {
+    pub(crate) fn write(&self, relative: &str, text: &str) -> PathBuf {
         let path = self.scratch.join(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, text).unwrap();
         path
     }
 
-    fn classify(&self, harness: &str, command: &str) -> PreToolResultV1 {
+    pub(crate) fn classify(&self, harness: &str, command: &str) -> PreToolResultV1 {
         evaluate_pre_tool_envelope_with_context(
             harness,
             "PreToolUse",
@@ -169,8 +169,9 @@ fn hidden_linked_and_multi_file_scripts_keep_their_review() {
         format!("python3 {}", main.display()),
         format!("python3 {}", notes.display()),
         format!("python3 {parent}"),
-        // A second outside path is not the script, so nothing grants it.
-        format!("python3 {} {}", real.display(), notes.display()),
+        // A data operand is granted only as a plain file the screen passes.
+        format!("python3 {} {}", real.display(), hidden.display()),
+        format!("python3 {} {}", real.display(), link.display()),
         format!("python3 {} > {}", real.display(), notes.display()),
         format!("python3 {}/missing.py", fixture.scratch.display()),
     ] {

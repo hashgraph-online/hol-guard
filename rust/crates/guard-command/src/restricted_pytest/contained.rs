@@ -14,10 +14,13 @@ use std::os::unix::fs::OpenOptionsExt;
 mod bun;
 #[path = "contained_inline.rs"]
 mod inline;
+#[path = "contained_runtime.rs"]
+mod runtime;
 #[path = "contained_vitest.rs"]
 mod vitest;
 pub use bun::planned_route_argv;
 use inline::prepare_inline;
+pub(crate) use runtime::{contained_runtime_refused, ContainedRuntime};
 use vitest::{prepare_vitest, readonly_config_arguments};
 
 #[derive(Default, Deserialize)]
@@ -32,6 +35,12 @@ struct Input {
     home: Option<PathBuf>,
     path: PathBuf,
     value: String,
+}
+
+/// Adds the packages a linked worktree borrows from its main checkout to the
+/// plan of a run that loads them.
+fn reads(input: &Input) -> impl Fn(Value) -> Value + '_ {
+    move |plan| borrowed_modules::granted(plan, input.home.as_deref())
 }
 
 pub(super) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
@@ -54,9 +63,9 @@ pub(super) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
             )
         })
         .and_then(|input| match operation {
-            "prepare_node" => prepare_node(&input),
-            "prepare_vitest" => prepare_vitest(&input),
-            "prepare_inline" => prepare_inline(&input),
+            "prepare_node" => prepare_node(&input).map(reads(&input)),
+            "prepare_vitest" => prepare_vitest(&input).map(reads(&input)),
+            "prepare_inline" => prepare_inline(&input).map(reads(&input)),
             "approved_node" => Ok(json!(approved_node(
                 &input.path,
                 &input.workspace,
@@ -240,7 +249,7 @@ fn approved_node(executable: &Path, workspace: &Path, home: Option<&Path>) -> bo
 /// ELF or Mach-O, not a script that would choose its own interpreter.
 fn native_image(executable: &Path) -> bool {
     let mut magic = [0u8; 4];
-    let Ok(mut file) = fs::File::open(executable) else {
+    let Ok(mut file) = crate::pretool::regular_file::open_regular(executable) else {
         return false;
     };
     file.read_exact(&mut magic).is_ok()

@@ -20,6 +20,7 @@ pub(super) fn start(
     let (sender, receiver) = sync_channel(capacity());
     let workers = spawn_workers(WORKERS, receiver, move |pending| {
         crate::resident_health_counters::leave_queue(QueueLane::Control);
+        let _busy = crate::resident_health_counters::enter_busy(QueueLane::Control);
         handle_pending_request(pending, policy_store.clone(), None, None);
     });
     (sender, workers)
@@ -43,6 +44,9 @@ pub(super) fn is_request(bytes: &[u8]) -> bool {
                 | "discovery_placement_project"
                 | "release_feed_project"
                 | "resident_health"
+                // A stop has to reach a resident whose evaluation workers are
+                // all stuck, or nothing short of killing it ends that resident.
+                | "shutdown"
                 | "windows_private_state"
         )
     })
@@ -82,6 +86,7 @@ mod tests {
             "discovery_placement_project",
             "release_feed_project",
             "resident_health",
+            "shutdown",
             "windows_private_state",
         ] {
             let bytes = serde_json::to_vec(&serde_json::json!({
@@ -97,6 +102,19 @@ mod tests {
             br#"{"operation":"catalog_read""#,
         ] {
             assert!(!is_request(bytes));
+        }
+    }
+
+    #[test]
+    fn a_stop_reaches_a_resident_whose_evaluation_workers_are_all_held() {
+        // Queued behind evaluation work, a stop waits for a worker; when every
+        // evaluation worker is stuck it never gets one, and the resident stays
+        // up refusing each hook for running out of time.
+        for bytes in [
+            br#"{"operation":"shutdown","request":{"intent":"stop"}}"#.as_slice(),
+            br#"{"operation":"shutdown","request":{"intent":"handoff"}}"#,
+        ] {
+            assert!(is_request(bytes));
         }
     }
 }

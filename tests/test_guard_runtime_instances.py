@@ -13,16 +13,19 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard import runtime_identity_probe, runtime_posture
 from codex_plugin_scanner.guard.models import GuardArtifact, HarnessDetection
 from codex_plugin_scanner.guard.runtime_identity_assessment import RuntimeIdentityError
 from codex_plugin_scanner.guard.runtime_identity_candidates import RuntimeCandidates
 from codex_plugin_scanner.guard.runtime_identity_probe import (
+    RuntimeInstanceCounts,
     RuntimeProbe,
     probe_runtime_launches,
 )
@@ -31,7 +34,7 @@ from codex_plugin_scanner.guard.runtime_posture import build_runtime_posture
 NOW = "2026-01-01T00:00:00+00:00"
 INSTANCE_STORE_NAME = "runtime-instances.json"
 LAUNCH = [{"command": "node", "launch_dir": "/"}]
-ARTIFACT = {
+ARTIFACT: dict[str, object] = {
     "artifact_id": "artifact:node",
     "family": "node",
     "vendor": None,
@@ -113,6 +116,44 @@ def test_an_instance_row_the_reply_cannot_back_is_rejected(
         probe_runtime_launches(LAUNCH, environment={}, candidate_limit=8, instance_home=tmp_path)
 
 
+def test_posture_uses_native_instance_tallies_without_recounting(monkeypatch, tmp_path) -> None:
+    response = _reply(instances=[_instance(), _instance("exited", pid=8), _instance("unknown", pid=9)])
+    result = response["result"]
+    assert isinstance(result, dict)
+    result["instance_counts"] = {"running": 1, "exited": 1, "unidentified": 0}
+    _probe([], monkeypatch, lambda *_: response)
+    probe = probe_runtime_launches(LAUNCH, environment={}, candidate_limit=8, instance_home=tmp_path)
+    assert probe.instance_counts == RuntimeInstanceCounts(running=1, exited=1, unidentified=0)
+
+    def no_recount(*_: object) -> RuntimeInstanceCounts:
+        pytest.fail("the posture report should use the native instance counts")
+
+    monkeypatch.setattr(runtime_posture, "_legacy_instance_counts", no_recount)
+    summary = runtime_posture._instance_summary(probe, None)
+    assert (summary["running"], summary["exited"], summary["unidentified"]) == (1, 1, 0)
+    assert isinstance(rows := summary["rows"], list) and len(rows) == 3
+
+
+@pytest.mark.parametrize(
+    "counts",
+    [
+        None,
+        {"running": True, "exited": 0, "unidentified": 0},
+        {"running": -1, "exited": 0, "unidentified": 0},
+        {"running": 1, "exited": 1, "unidentified": 0},
+        {"running": 0, "exited": 0, "unidentified": 1},
+    ],
+)
+def test_invalid_native_instance_tallies_are_rejected(monkeypatch, tmp_path, counts) -> None:
+    response = _reply(instances=[_instance()])
+    result = response["result"]
+    assert isinstance(result, dict)
+    result["instance_counts"] = counts
+    _probe([], monkeypatch, lambda *_: response)
+    with pytest.raises(RuntimeIdentityError, match="runtime_identity_probe_failed"):
+        probe_runtime_launches(LAUNCH, environment={}, candidate_limit=8, instance_home=tmp_path)
+
+
 def _detection() -> HarnessDetection:
     artifact = GuardArtifact(
         artifact_id="claude-code:files",
@@ -164,11 +205,16 @@ def test_a_replaced_runtime_still_reports_its_old_process(
         )
 
     def mine(payload: dict[str, object]) -> dict[str, object]:
-        [row] = [row for row in payload["instances"]["rows"] if row["pid"] == child.pid]
+        instances = payload["instances"]
+        assert isinstance(instances, dict)
+        rows = instances["rows"]
+        assert isinstance(rows, list)
+        [row] = [row for row in rows if row["pid"] == child.pid]
         return row
 
     first = posture()
-    assert first["coverage"]["instances_enumerated"] is True
+    coverage = first["coverage"]
+    assert isinstance(coverage, dict) and coverage["instances_enumerated"] is True
     assert (mine(first)["state"], mine(first)["version"], mine(first)["identified"]) == ("running", "20.11.1", True)
 
     _install(node, "/bin/cat")
@@ -177,7 +223,9 @@ def test_a_replaced_runtime_still_reports_its_old_process(
     assert mine(replaced)["state"] == "running"
     assert mine(replaced)["artifact_id"] == mine(first)["artifact_id"]
     assert mine(replaced)["version"] == "20.11.1"
-    [runtime] = replaced["runtimes"]
+    runtimes = replaced["runtimes"]
+    assert isinstance(runtimes, list)
+    [runtime] = runtimes
     assert runtime["artifact_id"] != mine(first)["artifact_id"]
 
     child.kill()
@@ -187,6 +235,56 @@ def test_a_replaced_runtime_still_reports_its_old_process(
     assert mine(gone)["artifact_id"] == mine(first)["artifact_id"]
     stored = json.loads((home / INSTANCE_STORE_NAME).read_text(encoding="utf-8"))
     assert all(item["pid"] != child.pid for item in stored["instances"])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses a synthetic POSIX executable")
+def test_runtime_posture_cli_reports_native_tallies(
+    native_hook_force: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from codex_plugin_scanner.guard import mcp_discovery_client
+
+    # Use a real executable that was never launched. The CLI must report an
+    # observed empty instance set, not fall back or imply that it was not probed.
+    node = tmp_path / ".nvm" / "versions" / "node" / "v20.11.1" / "bin" / "node"
+    _install(node, "/bin/sleep")
+    detection = _detection()
+    [artifact] = detection.artifacts
+    detected = replace(detection, artifacts=(replace(artifact, command=str(node)),))
+    monkeypatch.setattr(mcp_discovery_client, "configured_harness_detections", lambda *_a, **_k: [detected])
+    (tmp_path / "workspace").mkdir()
+
+    def no_recount(*_: object) -> RuntimeInstanceCounts:
+        pytest.fail("CLI did not receive instance counts from the native probe")
+
+    monkeypatch.setattr(runtime_posture, "_legacy_instance_counts", no_recount)
+    args = [
+        "guard",
+        "runtime",
+        "posture",
+        "--instances",
+        "--home",
+        str(tmp_path / "home"),
+        "--workspace",
+        str(tmp_path / "workspace"),
+        "--guard-home",
+        str(tmp_path / "guard-home"),
+    ]
+    assert main([*args, "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["scope_complete"] is False
+    assert payload["instances"]["enumerated"] is True
+    assert payload["instances"]["running"] == 0
+    assert payload["instances"]["exited"] == 0
+    assert payload["instances"]["unidentified"] == 0
+    assert payload["instances"]["rows"] == []
+
+    assert main(args) == 0
+    output = capsys.readouterr().out
+    assert "Running processes seen: 0." in output
+    assert "Unknown versions stay unknown." in output
 
 
 def test_processes_the_assessment_refuses_cost_only_themselves(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -215,10 +313,12 @@ def test_processes_the_assessment_refuses_cost_only_themselves(monkeypatch: pyte
     assert "instances" in requests[0]
     assert "instances" not in requests[-1]
     assert payload["status"] == "ok"
-    assert payload["coverage"]["instances_enumerated"] is True
-    assert payload["instances"]["enumerated"] is True
-    assert payload["instances"]["assessed"] is False
-    assert payload["instances"]["assessment_error"] == "runtime_identity_artifact_invalid"
+    coverage = payload["coverage"]
+    instances = payload["instances"]
+    assert isinstance(coverage, dict) and coverage["instances_enumerated"] is True
+    assert isinstance(instances, dict) and instances["enumerated"] is True
+    assert instances["assessed"] is False
+    assert instances["assessment_error"] == "runtime_identity_artifact_invalid"
 
 
 def test_posture_without_a_guard_home_enumerates_nothing(native_hook_force: Path, tmp_path: Path) -> None:
@@ -227,5 +327,7 @@ def test_posture_without_a_guard_home_enumerates_nothing(native_hook_force: Path
 
     payload = build_runtime_posture([_detection()], generated_at=NOW, environment={"PATH": str(node.parent)})
 
-    assert payload["coverage"]["instances_enumerated"] is False
-    assert payload["instances"]["enumerated"] is False
+    coverage = payload["coverage"]
+    instances = payload["instances"]
+    assert isinstance(coverage, dict) and coverage["instances_enumerated"] is False
+    assert isinstance(instances, dict) and instances["enumerated"] is False

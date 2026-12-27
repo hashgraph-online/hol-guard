@@ -66,18 +66,15 @@ use policy_enforcement_facts::{
     classify_tool_name, collect_fact_maps, payload_facts, preferred_tool_name, PATH_KEYS,
 };
 use policy_enforcement_helpers::{
-    action_rank, join_action, normalized_harness, policy_floor_with_cause_and_delivery, FloorCause,
-    FloorInput,
+    join_action, normalized_harness, policy_floor_with_cause_and_delivery, FloorCause, FloorInput,
 };
 use policy_enforcement_policy::CompiledEffectivePolicy;
-use policy_enforcement_reason::{
-    policy_override_reason, PromptStop, NO_SCRIPT_INSTALL_ALTERNATIVE,
-};
+use policy_enforcement_reason::{policy_override_reason, PromptStop};
 
 #[path = "policy_enforcement_admission.rs"]
 mod policy_enforcement_admission;
 pub(crate) use policy_enforcement_admission::AdmittedPolicySnapshot;
-pub(crate) use policy_enforcement_helpers::risk_action;
+pub(crate) use policy_enforcement_helpers::{action_rank, risk_action};
 
 #[path = "policy_enforcement_business.rs"]
 mod policy_enforcement_business;
@@ -144,6 +141,7 @@ pub(crate) fn apply_pre_tool_policy_for_hook(
         result,
         inspection || guide,
         envelope.source.cwd.as_deref(),
+        Some(envelope.source.home_dir.as_str()),
     )
 }
 
@@ -170,20 +168,22 @@ pub(crate) fn apply_pre_tool_policy(
     payload: &Value,
     result: PreToolResultV1,
 ) -> Result<PreToolResultV1, String> {
-    apply_pre_tool_policy_with_inspection(snapshot, payload, result, false, None)
+    apply_pre_tool_policy_with_inspection(snapshot, payload, result, false, None, None)
 }
 
 /// `apply_pre_tool_policy`, told whether the call is Guard's own approval
 /// inspection on this hook's Guard home ([`guard_approval_inspection`]). That
 /// wait is part of answering a review, so the execution floors an approval
 /// would lift (`subprocess_action`, the default and harness actions) do not
-/// send it to a second review. Every other floor still applies.
+/// send it to a second review. Every other floor still applies. `cwd` and
+/// `home_dir` are the session directory and user home the hook reports.
 pub(crate) fn apply_pre_tool_policy_with_inspection(
     snapshot: &AdmittedPolicySnapshot,
     payload: &Value,
     mut result: PreToolResultV1,
     guard_inspection: bool,
     cwd: Option<&str>,
+    home_dir: Option<&str>,
 ) -> Result<PreToolResultV1, String> {
     if !matches!(snapshot.mode.as_str(), "enforce" | "observe") {
         return Err("native_policy_mode_invalid".to_owned());
@@ -209,8 +209,9 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
     let guard_inspection = guard_inspection && result.minimum_action == "allow";
     policy_enforcement_business::guard_untrusted_business_context(snapshot, payload, &mut result)?;
     let harness = normalized_harness(&result.action.harness);
+    let called = crate::browser_cli_command::judged_payload(&result, payload);
     let mut facts = payload_facts(
-        payload,
+        called.as_ref().unwrap_or(payload),
         &harness,
         result.action.action_type,
         // The classified operation is what says this call only reads the file
@@ -325,6 +326,38 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
                     facts.publisher_relevant = false;
                 }
             }
+            // BP-T163: routine page work the shipped browser policy runs with no card is the
+            // review the unreviewed-tool setting asks for, as on the relay. A custom tool
+            // setting, the user's own unreviewed-tool setting, a block setting and every other
+            // floor still apply.
+            if !operator_allowed_mcp_tool
+                && !composio_execution
+                && choice.is_none()
+                && result.action.bounded
+                && !facts.sensitive_target
+                && !facts.changed_hash
+                && browser::extension_evidence_clear(&result)
+                && browser::liftable(&result)
+                && browser::shipped_mcp_tool_setting(
+                    &snapshot.effective_policy,
+                    snapshot.compiled.harness_risk_actions.get(&harness),
+                )
+                && browser::routine_browser_call(
+                    payload,
+                    &result.action.harness,
+                    &result.action.event,
+                    cwd,
+                    home_dir,
+                )
+                && browser::lift_unless_held(&mut result, payload, cwd, home_dir)
+            {
+                operator_allowed_mcp_tool = true;
+                if facts.publisher.is_none()
+                    && snapshot.effective_policy.unknown_publisher_action == "review"
+                {
+                    facts.publisher_relevant = false;
+                }
+            }
         }
     }
     // A proven frozen install fetches only the packages and integrity hashes
@@ -358,6 +391,8 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
     )?;
     let effective = join_action(&result.minimum_action, &policy_floor)?;
     let policy_raised = action_rank(&effective) > action_rank(&result.minimum_action);
+    let browser_reapproval =
+        browser::shipped_reapproval(snapshot, payload, &harness, &result, &facts, &effective)?;
     let mut output = result;
 
     if snapshot.mode == "observe" {
@@ -371,17 +406,18 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
             && intrinsic_rank <= action_rank("warn").unwrap_or(1)
             && output.decision == "allow";
         if policy_only_warning {
-            // Only a warn floor over a proven allow is the silent policy
-            // warning. A stronger floor, or one over an intrinsic warning,
+            // Only a warn floor over a proven allow is silent. Any other raise
             // keeps a rendered code so the harness still sees it.
-            output.reason_code = if output.minimum_action == "allow" && effective == "warn" {
-                "native_policy_warning"
-            } else {
-                "native_policy_observed_floor"
+            if !browser::keeps_reason(&output, &effective) {
+                output.reason_code = if output.minimum_action == "allow" && effective == "warn" {
+                    "native_policy_warning"
+                } else {
+                    "native_policy_observed_floor"
+                }
+                .to_owned();
+                output.reason =
+                    "HOL Guard observed a stricter installed native policy floor.".to_owned();
             }
-            .to_owned();
-            output.reason =
-                "HOL Guard observed a stricter installed native policy floor.".to_owned();
             output.policy_action = "warn".to_owned();
             output.minimum_action = "warn".to_owned();
             output.decision = "allow".to_owned();
@@ -402,7 +438,7 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         return Ok(output);
     }
 
-    if policy_raised {
+    if policy_raised && !browser::keeps_reason(&output, &effective) {
         let (reason_code, reason) = policy_override_reason(
             &effective,
             Some(floor_cause),
@@ -418,13 +454,8 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         );
         output.reason_code = reason_code.to_owned();
         output.reason = reason;
-        if floor_cause == FloorCause::Risk("package_script")
-            && output.action.action_type == guard_contracts::PreToolActionTypeV1::Package
-            && output.action.operation == guard_contracts::PreToolOperationV1::Install
-            && guard_command::pretool::held_command_installs(payload)
-        {
-            output.reason.push(' ');
-            output.reason.push_str(NO_SCRIPT_INSTALL_ALTERNATIVE);
+        if browser_reapproval {
+            output.reason_code = browser::BROWSER_REAPPROVAL_REASON.to_owned();
         }
     }
     output.policy_action = effective.clone();
@@ -435,17 +466,31 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         "deny".to_owned()
     };
     output.explicitly_benign = effective == "allow";
+    let raised_by = policy_raised.then_some(floor_cause);
+    alternative::name_alternative(&mut output, raised_by, payload);
     prompt::defer_prompt_review(&mut output);
     validate_pre_tool_result_matrix(&output)?;
     Ok(output)
 }
 
+#[path = "policy_enforcement_alternative.rs"]
+mod alternative;
+#[path = "policy_enforcement_browser.rs"]
+mod browser;
+pub(crate) use browser::{ships_with_product, BROWSER_REAPPROVAL_REASON};
+#[path = "policy_enforcement_browser_launch.rs"]
+mod browser_launch;
+pub(crate) use browser_launch::{every_server_entry, relayed_launch, starts_own_browser, Relayed};
 #[path = "policy_enforcement_omp_eval.rs"]
 mod eval_output;
 #[path = "policy_enforcement_post.rs"]
 mod post;
 #[path = "policy_enforcement_prompt.rs"]
 mod prompt;
+pub(crate) use browser::{
+    extension_evidence_clear, hook_launch_args, hook_launch_env_names, hook_launch_pinned,
+    hook_launch_relayed, own_executable,
+};
 #[cfg(test)]
 pub(crate) use post::apply_post_tool_policy;
 pub(crate) use post::apply_post_tool_policy_for_hook;

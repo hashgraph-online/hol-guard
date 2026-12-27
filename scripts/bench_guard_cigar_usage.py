@@ -86,7 +86,7 @@ def codex_rollout(path: Path) -> dict:
     """
     totals = collections.Counter()
     requests = compactions = 0
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").split("\n"):
         if not line.startswith("{"):
             continue
         record = json.loads(line)
@@ -131,7 +131,7 @@ def claude_transcript(paths: list[Path]) -> dict:
     totals = collections.Counter()
     compactions = 0
     for path in paths:
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in path.read_text(encoding="utf-8").split("\n"):
             if not line.startswith("{"):
                 continue
             record = json.loads(line)

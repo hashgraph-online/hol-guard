@@ -122,7 +122,15 @@ fn harnesses_bind_only_where_every_config_agrees() {
     assert!(views.get("codex").is_none());
     let mut bound: Vec<&str> = views.keys().map(String::as_str).collect();
     bound.sort_unstable();
-    assert_eq!(bound, ["cline", "copilot", "cursor", "hermes", "opencode"]);
+    let expected = [
+        "claude-code",
+        "cline",
+        "copilot",
+        "cursor",
+        "hermes",
+        "opencode",
+    ];
+    assert_eq!(bound, expected);
     assert_eq!(views["cline"][REDACTION_LEVEL_KEY], json!("full"));
     assert!(uniform_harness_views(&[]).is_empty());
 }
@@ -187,6 +195,14 @@ fn publish_returns_the_composed_policy_and_views() {
     assert_eq!(response["policy"]["protection_posture"], json!("protected"));
     assert_eq!(response["views"]["blocked_request_mode"], json!("ask"));
     assert!(response["views"]["mcp_relay_harnesses"]["codex"].is_object());
+    let mut effective = response["policy"].as_object().unwrap().clone();
+    assert_eq!(effective.remove("mode"), Some(json!("enforce")));
+    effective.remove("harness_postures");
+    let effective = serde_json::from_value(Value::Object(effective)).unwrap();
+    assert_eq!(
+        response["config_digest"],
+        guard_policy_snapshot::config_digest(&effective).unwrap()
+    );
     for refused in [
         json!({"schema": super::super::SCHEMA, "op": "publish", "guard_config": false, "configs": [config(json!({}))]}),
         json!({"schema": super::super::SCHEMA, "op": "publish", "guard_config": true, "configs": []}),

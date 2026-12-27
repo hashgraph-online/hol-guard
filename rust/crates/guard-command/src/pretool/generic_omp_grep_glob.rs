@@ -2,10 +2,35 @@
 //! below the folder before the first glob character, so that folder bounds
 //! everything the selector can reach.
 
-use super::contained_selector;
+use super::{contained_selector, GenericSignals};
 use crate::pretool::search_pattern_clearance::PatternClearance;
-use crate::pretool::search_scope::{omp_glob_scope_proven, omp_grep_scope_proven};
+use crate::pretool::search_scope::{
+    omp_glob_links_proven, omp_grep_scope_proven, path_glob_grep_proven,
+};
+use crate::pretool::search_scope_glob::expand_braces;
 use std::cell::RefCell;
+use std::path::Path;
+
+/// Oh My Pi's `find` hands its glob tool `path` joined with `pattern`, and an
+/// absolute pattern replaces `path` (`resolveToCwd`). The glob tool walks
+/// below the selector's literal folder, so the call is proven as that glob.
+/// The host splits a literal folder into a `**/*` walk, so it gets that proof.
+pub(super) fn absolute_find_selector(pattern: &str, signals: &GenericSignals) -> Option<String> {
+    let folder = !pattern.contains(['*', '?', '[', '{']) && Path::new(pattern).is_dir();
+    (signals.tool_name.as_deref() == Some("find")
+        && pattern.starts_with('/')
+        && pattern.trim() == pattern
+        && pattern.len() <= 1024
+        && !pattern.contains([';', '\\', '\0', '\n', '\r', '$', '`'])
+        && !pattern.split('/').any(|part| part == "." || part == ".."))
+    .then(|| {
+        if folder {
+            format!("{}/**/*", pattern.trim_end_matches('/'))
+        } else {
+            pattern.to_owned()
+        }
+    })
+}
 
 /// The fixed folder a simple glob walks below; `None` for a selector whose
 /// alternatives, classes or escapes could name a path outside it.
@@ -124,18 +149,20 @@ fn literal_groups_only(selector: &str) -> bool {
     true
 }
 
-/// The proof of each glob entry's fixed folder within one `grep` call, so
-/// entries that share a folder, and the missing-path pass after the first,
-/// walk it once.
+/// Every folder walk one `grep` call has answered, by folder and by the names
+/// the walk was narrowed to (none for the whole folder), so entries that share
+/// one, and the missing-path pass after the first, walk it once.
 #[derive(Default)]
-pub(super) struct EntryProofs(RefCell<Vec<(String, bool)>>);
+pub(super) struct EntryProofs(RefCell<Vec<(Walk, bool)>>);
+
+type Walk = (String, Vec<String>);
 
 impl EntryProofs {
     /// A `grep` path entry with a glob searches a subset of the files below
     /// its fixed folder. It is proven when a search of that whole folder
     /// would be, with no ignore file narrowing it, and no link below the
-    /// folder leads to anything that walk did not prove. The glob itself only
-    /// narrows the search further, so whatever files it selects are covered.
+    /// folder leads to anything that walk did not prove. Failing that, it is
+    /// proven when nothing the glob can name there is sensitive.
     pub(super) fn proven(
         &self,
         entry: &str,
@@ -146,27 +173,72 @@ impl EntryProofs {
         if !entry.contains(['*', '?', '[', '{']) {
             return false;
         }
-        let Some(directory) = glob_directory(entry) else {
-            return false;
-        };
+        let links_proven = |folder: &str| omp_glob_links_proven(folder, home_dir, cwd);
+        glob_directory(entry).is_some_and(|folder| {
+            self.remembered((folder.to_owned(), Vec::new()), |(folder, _)| {
+                omp_grep_scope_proven(folder, home_dir, cwd, false, clearance)
+                    && links_proven(folder)
+            })
+        }) || narrowed(entry).is_some_and(|walk| {
+            self.remembered(walk, |(folder, names)| {
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                path_glob_grep_proven(folder, &names, home_dir, cwd, clearance)
+                    && links_proven(folder)
+            })
+        })
+    }
+
+    fn remembered(&self, walk: Walk, prove: impl Fn(&Walk) -> bool) -> bool {
         let known = self
             .0
             .borrow()
             .iter()
-            .find(|(folder, _)| folder == directory)
+            .find(|(answered, _)| *answered == walk)
             .map(|(_, proven)| *proven);
         known.unwrap_or_else(|| {
-            let proven = omp_grep_scope_proven(directory, home_dir, cwd, false, clearance)
-                && omp_glob_scope_proven(directory, home_dir, cwd, false);
-            self.0.borrow_mut().push((directory.to_owned(), proven));
+            let proven = prove(&walk);
+            self.0.borrow_mut().push((walk, proven));
             proven
         })
     }
 }
 
+/// The folder a glob entry is walked from, and the last path component of
+/// each of its brace alternatives.
+///
+/// Whatever the host opens for the entry lies below that folder and either
+/// carries one of those names or sits in a folder that does: the host opens
+/// everything below a folder its glob names. `None` for an entry that could
+/// leave the folder, or a last component this model does not read as the host
+/// does.
+fn narrowed(entry: &str) -> Option<Walk> {
+    if entry.starts_with(['!', '@', '#']) || entry.trim() != entry {
+        return None;
+    }
+    let first = entry.find(['*', '?', '[', '{'])?;
+    let folder = glob_directory(&format!("{}*", &entry[..first]))?.to_owned();
+    let mut names = Vec::new();
+    for alternative in expand_braces(entry).ok()? {
+        glob_directory(&alternative)?;
+        let name = alternative.rsplit('/').next()?;
+        if name.is_empty()
+            || name.starts_with(['!', '#'])
+            || name.trim() != name
+            || name.contains(['?', '[', ']', '(', ')', '\\'])
+            || name.split('*').all(str::is_empty)
+        {
+            return None;
+        }
+        names.push(name.to_owned());
+    }
+    names.sort();
+    names.dedup();
+    Some((folder, names))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::glob_directory;
+    use super::{glob_directory, narrowed};
 
     #[test]
     fn route_segment_directories_prove_their_fixed_directory() {
@@ -181,6 +253,42 @@ mod tests {
         assert_eq!(glob_directory("src/[a-z]*.ts"), Some("src"));
         assert_eq!(glob_directory("src/[0-9]*.ts"), Some("src"));
         assert_eq!(glob_directory("src/[-a]*.ts"), Some("src"));
+    }
+
+    #[test]
+    fn a_glob_is_narrowed_to_the_names_its_last_part_can_select() {
+        let walk = |folder: &str, names: &[&str]| {
+            Some((
+                folder.to_owned(),
+                names.iter().map(|name| (*name).to_owned()).collect(),
+            ))
+        };
+        assert_eq!(narrowed("*.rs"), walk(".", &["*.rs"]));
+        assert_eq!(narrowed("src/**/*.ts"), walk("src", &["*.ts"]));
+        assert_eq!(
+            narrowed("src/**/*.{test.ts,tsx}"),
+            walk("src", &["*.test.ts", "*.tsx"])
+        );
+        assert_eq!(narrowed("src/{a,b}.ts"), walk("src", &["a.ts", "b.ts"]));
+        // The folders a brace names are walked from the folder above it.
+        assert_eq!(narrowed("app/{web,api}/*.ts"), walk("app", &["*.ts"]));
+        for unread in [
+            "src/*",
+            "src/**",
+            "src/*/",
+            "src/{a,}",
+            "src/{a,..}/*.ts",
+            "src/../*.ts",
+            "src/{a,{b,c}}.ts",
+            "src/*.t?",
+            "src/[slug].*",
+            "!src/*.ts",
+            "@src/*.ts",
+            "src/!*.ts",
+            "src/*.ts ",
+        ] {
+            assert_eq!(narrowed(unread), None, "{unread:?}");
+        }
     }
 
     #[test]

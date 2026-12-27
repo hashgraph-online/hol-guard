@@ -27,6 +27,8 @@ const PUBLISHERS: &[&str] = &["git", "gh"];
 
 #[path = "contained_worktree_add.rs"]
 pub(crate) mod worktree;
+#[path = "contained_written_script.rs"]
+pub(crate) mod written;
 
 /// The checks and the Git steps of `text`: the text before and after the
 /// `&&` that starts its final run of `git`/`gh` steps, or `None` for any
@@ -85,16 +87,19 @@ pub(crate) fn split(text: &str) -> Option<(String, String)> {
 }
 
 /// The chain split into parts the sandbox and the host each run, when every
-/// part passes on its own: checks before Git steps, or a new linked worktree
-/// before checks in it.
+/// part passes on its own: checks before Git steps, a new linked worktree
+/// before checks in it, or a script written before it runs. `call` is the
+/// hook's harness and event.
 pub(crate) fn rejudge(
     raw: PreToolResultV1,
     payload: &Value,
     context: PathContext<'_>,
+    call: (&str, &str),
     evaluate: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
     let published = publish(raw, payload, context, &evaluate);
-    worktree::rejudge(published, payload, context, evaluate)
+    let entered = worktree::rejudge(published, payload, context, &evaluate);
+    written::rejudge(entered, payload, context, call, evaluate)
 }
 
 /// The chain as a contained run of its checks followed by its proven Git
@@ -138,7 +143,7 @@ fn publish(
     result
 }
 
-fn allowed(result: &PreToolResultV1) -> bool {
+pub(super) fn allowed(result: &PreToolResultV1) -> bool {
     result.minimum_action == "allow"
         && result.decision == "allow"
         && result.policy_action == "allow"
@@ -146,7 +151,7 @@ fn allowed(result: &PreToolResultV1) -> bool {
 
 /// The receipt binds the whole chain's extension evidence, so it must be
 /// fully characterised: loaded, evaluated and free of uncertain matches.
-fn clean_evidence(result: &PreToolResultV1) -> bool {
+pub(super) fn clean_evidence(result: &PreToolResultV1) -> bool {
     result
         .command_extensions
         .as_ref()

@@ -145,7 +145,7 @@ fn prompt_text(data: &str) -> String {
     }
 }
 
-fn py_str(value: &PyVal) -> String {
+pub(crate) fn py_str(value: &PyVal) -> String {
     match value {
         PyVal::Str(text) => text.clone(),
         other => py_repr(other),

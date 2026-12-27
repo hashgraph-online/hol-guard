@@ -19,6 +19,9 @@ use serde_json::Value;
 /// Resident feature advertising this op.
 pub const AIBOM_REPORT_SUMMARIES_FEATURE: &str = "aibom-report-summaries-v1";
 
+/// The existing bound operation also accepts an optional report presentation.
+pub const AIBOM_REPORT_PRESENTATION_FEATURE: &str = "aibom-report-presentation-v1";
+
 /// Canonical request budget. A report of a few thousand artifacts fits well
 /// inside it.
 pub const AIBOM_REPORT_SUMMARIES_MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
@@ -80,6 +83,52 @@ pub struct AibomReportSummariesRequestV1 {
     pub generated_at: String,
     /// The report's snapshots.
     pub snapshots: Vec<AibomSummarySnapshotV1>,
+    /// Only sent to residents that advertise the presentation capability.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<AibomReportPresentationV1>,
+}
+
+/// Report projection of already-redacted values. No paths or command text.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AibomReportPresentationV1 {
+    /// Redaction facts, in the same order as the summary snapshots.
+    pub redaction: Vec<AibomReportRedactionV1>,
+    /// The columns displayed per artifact. A null omits Markdown entirely.
+    pub markdown_rows: Option<Vec<AibomReportMarkdownRowV1>>,
+    /// Page of displayed rows only; do not send snapshots or redaction facts.
+    pub rows_only: bool,
+    /// One bounded text chunk of an oversized logical row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell_fragment: Option<AibomReportCellFragmentV1>,
+}
+
+/// Redaction report facts that never contain the original values.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AibomReportRedactionV1 {
+    pub raw_values_included: bool,
+    pub field_names: Vec<String>,
+}
+
+/// The exact five report cells plus observed presence. Arbitrary values have
+/// already been made into display strings by the typed Python adapter.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AibomReportMarkdownRowV1 {
+    pub cells: [String; 5],
+    pub present: bool,
+}
+
+/// One cell fragment. The transport never splits a CRLF pair.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AibomReportCellFragmentV1 {
+    pub text: String,
+    pub column: u8,
+    pub first: bool,
+    pub last: bool,
+    pub present: bool,
 }
 
 /// Reply carrying `layer_summary`, `trust` and `drift`.

@@ -118,10 +118,52 @@ impl Scanner {
 }
 
 pub(crate) fn dispatch(args: &Value) -> KindResult {
+    dispatch_claims(args_object(args)?, None)
+}
+
+pub(crate) fn dispatch_instruction(args: &Value) -> KindResult {
     let args = args_object(args)?;
+    if !matches!(args.get("domain"), None | Some(Value::Null)) {
+        return Err(ERR_INVALID);
+    }
+    let instruction = args.get("instruction").ok_or(ERR_INVALID)?;
+    let native_domain = crate::aibom_instruction_trust::domain_request(instruction)?;
+    dispatch_claims(args, native_domain.as_ref())
+}
+
+/// Derive one config-only MCP baseline; no Python-computed domain is accepted.
+pub(crate) fn dispatch_mcp_surface(args: &Value) -> KindResult {
+    let args = args_object(args)?;
+    if args.len() != 4
+        || !args.contains_key("cisco_layers")
+        || !args.contains_key("security")
+        || !args
+            .get("captured_at")
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty() && value.len() <= 64)
+    {
+        return Err(ERR_INVALID);
+    }
+    let surface = args.get("surface").ok_or(ERR_INVALID)?;
+    let facts: crate::aibom_mcp_surface_trust::Facts =
+        serde_json::from_value(surface.clone()).map_err(|_| ERR_INVALID)?;
+    let domain = crate::aibom_mcp_surface_trust::score(&facts).map_err(|_| ERR_INVALID)?;
+    // A null domain is expected when configuration carried no surface. Keep
+    // scanner layers and local security exactly as the existing path does.
+    let mut result = dispatch_claims(args, domain.as_object())?;
+    result["schema"] = json!("guard.aibom-mcp-surface-claims-result.v1");
+    Ok(result)
+}
+
+fn dispatch_claims(args: &Fields, native_domain: Option<&Fields>) -> KindResult {
     let captured_at = args.get("captured_at").ok_or(ERR_INVALID)?;
     let mut layers = Vec::new();
     let mut resolution = Value::Null;
+    if let Some(domain) = native_domain {
+        let claims = domain_claims(domain, captured_at)?;
+        resolution = claims.0;
+        layers.push(claims.1);
+    }
     match args.get("domain") {
         None | Some(Value::Null) => {}
         Some(Value::Object(domain)) => {
@@ -332,3 +374,77 @@ fn baseline_evidence(
 #[cfg(test)]
 #[path = "aibom_trust_claims_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod mcp_surface_tests {
+    use super::*;
+
+    fn run(enabled: bool) -> Value {
+        json!({
+            "status": if enabled { "enabled" } else { "not_configured" },
+            "message": "Fixture inventory result",
+            "source": "fixture",
+            "duration_ms": 5,
+            "metadata": {"scanMode":"fixture","targetsScanned":1},
+            "finding_severities": []
+        })
+    }
+
+    fn request() -> Value {
+        json!({
+            "captured_at":"2026-12-18T06:00:00Z",
+            "surface":{"label":"Café Notes","has_command":true,"has_endpoint":false,
+                       "secure_endpoint":false,"transport":"stdio"},
+            "cisco_layers":[{"scanner":"mcp","run":run(true)}],
+            "security":{"scanner":"mcp","entity_type":"mcp_tool","run":run(true),"findings":[]}
+        })
+    }
+
+    #[test]
+    fn config_surface_uses_existing_claim_and_hash_paths() {
+        let request = request();
+        let mut old = request.clone();
+        let facts = serde_json::from_value(old.as_object_mut().unwrap().remove("surface").unwrap())
+            .unwrap();
+        old["domain"] = crate::aibom_mcp_surface_trust::score(&facts).unwrap();
+        let full = dispatch_mcp_surface(&request).unwrap();
+        let mut expected = dispatch(&old).unwrap();
+        expected["schema"] = json!("guard.aibom-mcp-surface-claims-result.v1");
+        assert_eq!(full, expected);
+        assert_eq!(full["layers"][0]["layerId"], "local_baseline");
+        assert!(!full["resolution"]["metadata"]["evidenceHash"]
+            .as_str()
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn empty_surface_keeps_existing_scan_result_and_security() {
+        let mut request = request();
+        request["surface"]["label"] = json!("");
+        request["surface"]["has_command"] = json!(false);
+        let mut old = request.clone();
+        old.as_object_mut().unwrap().remove("surface");
+        old["domain"] = Value::Null;
+        let full = dispatch_mcp_surface(&request).unwrap();
+        let mut expected = dispatch(&old).unwrap();
+        expected["schema"] = json!("guard.aibom-mcp-surface-claims-result.v1");
+        assert_eq!(full, expected);
+        assert!(full["resolution"].is_null());
+        assert_eq!(full["layers"].as_array().unwrap().len(), 1);
+        assert!(full["local_security"].is_object());
+    }
+
+    #[test]
+    fn new_surface_route_rejects_unknown_fields_and_legacy_domain() {
+        let mut unknown = request();
+        unknown["surface"]["example"] = json!("static");
+        assert_eq!(dispatch_mcp_surface(&unknown), Err(ERR_INVALID));
+        let mut prior_domain = request();
+        prior_domain["domain"] = json!(null);
+        assert_eq!(dispatch_mcp_surface(&prior_domain), Err(ERR_INVALID));
+        let mut inconsistent = request();
+        inconsistent["surface"]["secure_endpoint"] = json!(true);
+        assert_eq!(dispatch_mcp_surface(&inconsistent), Err(ERR_INVALID));
+    }
+}

@@ -29,7 +29,92 @@ pub(crate) fn exact_shape(text: &str, workspace: &Path) -> Option<Shape> {
     reading_shape(text, workspace, 0)
 }
 
+/// Whether the sandbox can launch `text` only as contained entry does: the
+/// part a launcher would prepare has no shape of its own. Guard's own sink
+/// prepares without contained entry, so it refuses such a call.
+///
+/// It follows what that sink does first: a projected call and a core peeled
+/// at the workspace or a sibling root are asked about again, a call with Git
+/// steps after it is split, and any other wrapper is prepared whole. A folder
+/// change the box's plan cannot follow leaves no sink that launches it.
+pub fn runs_only_with_contained_entry(text: &str, workspace: &Path, home: &str) -> bool {
+    // A home tool script has a shape only under the session's home.
+    super::workspace_session_home(Some(Path::new(home)), || {
+        entry_is_the_only_launcher(text, workspace, home)
+    })
+}
+
+/// Whether the sink's plan can place every folder change in `text`: the box's
+/// own walk follows each one, or the launcher shapes the text as written. A
+/// call it cannot place is refused there however its first `cd` reads.
+pub fn sink_follows_folder_changes(text: &str, workspace: &Path, home: &str) -> bool {
+    let home = Path::new(home);
+    super::workspace_contained::scratch::followable(text, workspace, home)
+        || super::workspace_session_home(Some(home), || exact_shape(text, workspace).is_some())
+}
+
+fn entry_is_the_only_launcher(text: &str, workspace: &Path, home: &str) -> bool {
+    let Some(root) = workspace.to_str() else {
+        return false;
+    };
+    // Only the runtime's sink writes a script and then judges its run.
+    if super::generic::contained_publish::written::split(text).is_some() {
+        return true;
+    }
+    let context = super::PathContext {
+        home_dir: Some(home),
+        cwd: Some(root),
+        ..Default::default()
+    };
+    if let Some(projected) = super::generic::contained_target(text, context) {
+        return projected != text && entry_is_the_only_launcher(&projected, workspace, home);
+    }
+    if !super::workspace_contained::scratch::followable(text, workspace, Path::new(home)) {
+        return false;
+    }
+    if super::generic::contained_publish::split(text).is_some()
+        || exact_shape(text, workspace).is_some()
+    {
+        return false;
+    }
+    let plan = super::contained_wrapper_plan(text, root, None, Some(home), None);
+    if plan.worktree_add.is_some() {
+        return false;
+    }
+    let peeled = match plan.plan {
+        Some(peeled) if plan.refusal.is_none() => peeled,
+        _ => return true,
+    };
+    let Ok(directory) = std::fs::canonicalize(&peeled.directory) else {
+        return true;
+    };
+    let at_root = std::fs::canonicalize(workspace).is_ok_and(|workspace| workspace == directory)
+        || directory.to_str().is_some_and(|query| {
+            super::contained_wrapper_plan("", root, None, Some(home), Some(query))
+                .project_root
+                .and_then(|sibling| std::fs::canonicalize(sibling).ok())
+                .is_some_and(|sibling| sibling == directory)
+        });
+    !at_root || (peeled.core != text && entry_is_the_only_launcher(&peeled.core, &directory, home))
+}
+
 fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
+    // `python3 - <<PY` with a body the shell cannot expand runs the bytes
+    // `python3 - <<'PY'` runs, and the decision judged it quoted.
+    if let Some(shape) = super::generic::inert_unquoted_heredocs::quoted(text)
+        .and_then(|projected| reading_shape(&projected, workspace, round))
+        .filter(runs_whole)
+    {
+        return Some(shape);
+    }
+    // `pytest -q <&-` reads nothing, and the decision judged it reading the
+    // null device.
+    if let Some(shape) = super::generic::closed_input::as_null_device(text)
+        .and_then(|projected| reading_shape(&projected, workspace, round))
+        .filter(runs_whole)
+    {
+        return Some(shape);
+    }
     // A command that is nothing but a list of groups models no command of its
     // own. It is read as the list it runs below, not here.
     if !crate::parser_segments::command_has_top_level_group_list(text) {
@@ -43,20 +128,74 @@ fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
         if let Some(projected) = temp_cd::project(text) {
             return reading_shape(&projected, workspace, round).filter(runs_whole);
         }
+        // `cd /srv/app; T=make; $T check` in a run that starts in `/srv/app`:
+        // the step moves nothing, so the text runs what the rest of it runs.
+        // The box has a private `HOME`, where `cd ~/app` names another folder,
+        // so no home is given and that spelling matches nothing.
+        #[cfg(unix)]
+        if let Some(shape) = super::workspace_contained::entry::launch_folder::without_entering(
+            text,
+            workspace,
+            Some(Path::new("")),
+        )
+        .and_then(|rest| reading_shape(rest, workspace, round))
+        .filter(runs_whole)
+        {
+            return Some(shape);
+        }
         // `git commit -m "$(cat <<'EOF' ... EOF)"` and
         // `git commit -m "$(printf '...')"` hand the program a literal message.
         // The sandbox runs the raw text, where the real `cat` or `printf`
         // prints exactly the text the projection already wrote, so the words
         // the projection names are the words that run. Only those forms are
-        // read here: `cat` and `printf` are the commands the projection judges
-        // for them, so any other substitution leaves the text without a shape.
-        if let Some(shape) =
-            chain_literals::inert::project(text, |body| body == "cat" || body == "printf")
-                .and_then(|projected| reading_shape(&projected, workspace, round))
-                .filter(runs_whole)
+        // read here, so any other substitution leaves the text without a shape.
+        // `git commit -m "$(git log -1 --format=%B)..."` is the third form:
+        // the real `git log` prints the last message into the same slot, a
+        // value Git only ever reads as message text, and the read itself runs
+        // inside the same sandbox.
+        if let Some(shape) = chain_literals::inert::project(text, |body| {
+            body == "cat" || body == "printf" || chain_literals::inert::logged_message(body)
+        })
+        .and_then(|projected| reading_shape(&projected, workspace, round))
+        .filter(runs_whole)
         {
             return Some(shape);
         }
+        // `TZ=UTC python3 - <<'PY'`: the decision drops an inert setting
+        // from the first line of a heredoc script and contains what is left.
+        // The setting changes nothing the sandbox bounds, and the raw text
+        // still runs whole, so the shape is the projected script's.
+        let context = super::PathContext {
+            cwd: workspace.to_str(),
+            ..super::PathContext::default()
+        };
+        if let Some(shape) = super::generic::project_heredoc_script(text, context)
+            .and_then(|projected| literal_shape(&projected, workspace))
+            .filter(runs_whole)
+        {
+            return Some(shape);
+        }
+        // `PYTHONPATH=src:$PYTHONPATH pytest`: the parser models only a
+        // literal setting, so the shape is read with the inherited value
+        // written as the working directory, and the raw text runs whole.
+        if let Some(shape) = crate::native_command_controls::literal_inherited_pythonpath(text)
+            .and_then(|literal| reading_shape(&literal, workspace, round))
+            .filter(runs_whole)
+        {
+            return Some(shape);
+        }
+        // The parser reads `$HOME/x` but not the braced spelling of it.
+        if let Some(shape) = text
+            .contains("${HOME}/")
+            .then(|| text.replace("${HOME}/", "$HOME/"))
+            .and_then(|plain| reading_shape(&plain, workspace, round))
+            .filter(runs_whole)
+        {
+            return Some(shape);
+        }
+        // `V=$HOME/app/.venv/bin/python; $V -m pytest` has no shape: the box
+        // runs the text as sent under a private `HOME`, where that path is
+        // another one.
         let direct = match chain_literals::substitute(text) {
             Some(substituted) => literal_shape(&substituted, workspace).filter(runs_whole),
             None => literal_shape(text, workspace),

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import urllib.error
 
 from .native_runner_authority import NativeRunnerAuthorityError
 from .runtime.runner_native_sync import sync_url as derived_sync_url
 from .store import GuardStore
+
+_LOGGER = logging.getLogger(__name__)
 
 _VALID_SCOPES = frozenset({"artifact", "publisher", "harness", "workspace"})
 
@@ -98,6 +101,7 @@ def _guard_cloud_exception_sync_request(
     auth_context: dict[str, object] | None,
     data: bytes | None,
     invalid_response_message: str,
+    route: str = "exception_requests",
 ) -> dict[str, object]:
     from codex_plugin_scanner.guard.runtime import cloud_bundle_sync
     from codex_plugin_scanner.guard.runtime.runner import (
@@ -116,7 +120,16 @@ def _guard_cloud_exception_sync_request(
         raise CloudExceptionRequestError(str(error), status=401) from error
     except GuardSyncNotConfiguredError as error:
         raise CloudExceptionRequestError(str(error), status=401) from error
-    request_url = normalized_cloud_exception_requests_url(str(resolved_auth_context["sync_url"]))
+    sync_url = str(resolved_auth_context["sync_url"])
+    if route == "exception_requests":
+        request_url = normalized_cloud_exception_requests_url(sync_url)
+    else:
+        try:
+            request_url = derived_sync_url(route, sync_url)
+        except NativeRunnerAuthorityError as error:
+            raise CloudExceptionRequestError(
+                "Guard could not reach its local runtime to route the exception request.", status=502
+            ) from error
     try:
         response = cloud_bundle_sync.cloud_json_request(
             resolved_auth_context,
@@ -161,3 +174,47 @@ def fetch_cloud_exception_requests(
         data=None,
         invalid_response_message="Guard Cloud exception request list returned an invalid response.",
     )
+
+
+def file_supply_chain_exception_requests(
+    store: GuardStore,
+    requests: list[dict[str, object]],
+) -> dict[str, object]:
+    """File the package exception requests the native protect plan chose.
+
+    Returns the dashboard page an admin approves them on and one entry per
+    filed request. Guard Cloud returns a still-pending duplicate instead of
+    filing it twice, so a retried install does not pile up requests.
+    """
+    from codex_plugin_scanner.guard.runtime.runner import _resolve_guard_sync_auth_context
+
+    auth_context = _resolve_guard_sync_auth_context(store)
+    filed: list[dict[str, object]] = []
+    for request in requests:
+        # One failed package must not hide the requests Cloud already accepted.
+        try:
+            response = _guard_cloud_exception_sync_request(
+                store,
+                auth_context=auth_context,
+                data=json.dumps(request).encode("utf-8"),
+                invalid_response_message="Guard Cloud package exception request returned an invalid response.",
+                route="supply_chain_exceptions",
+            )
+        except Exception as error:  # best effort per package; the install stays blocked
+            _LOGGER.debug("package exception request not filed: %s", error)
+            continue
+        item = response.get("item")
+        request_id = item.get("requestId") if isinstance(item, dict) else None
+        filed.append(
+            {
+                "request_id": request_id if isinstance(request_id, str) else None,
+                "package": request.get("packageName"),
+                "version": request.get("packageVersion"),
+                "reused": response.get("reused") is True,
+            }
+        )
+    try:
+        review_url = derived_sync_url("supply_chain_exceptions_review", str(auth_context["sync_url"]))
+    except NativeRunnerAuthorityError:
+        review_url = None
+    return {"review_url": review_url, "requests": filed}

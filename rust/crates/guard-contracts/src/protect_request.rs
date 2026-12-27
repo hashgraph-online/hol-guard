@@ -40,6 +40,12 @@ pub struct ProtectRequestRequestV1 {
     /// from the request and its digest rather than sent as null.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    /// The harness a package shim verified as the program that ran the
+    /// command, by its signed executable. The broker's package holds apply
+    /// to that harness's runners on this route too. Every other caller has
+    /// none, so the field is omitted and its request and digest are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

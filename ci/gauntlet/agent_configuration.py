@@ -12,6 +12,38 @@ DEFAULT_MAX_TOKENS = 8192
 REASONING_MAX_TOKENS = 32768
 
 
+def base_configuration(*, wait_for_tasks: bool = False) -> dict[str, object]:
+    return {
+        "launch": {"enabled": False},
+        "async": {"enabled": not wait_for_tasks},
+        "eval": {"py": False, "js": True},
+        "dev": {"autoqa": False},
+        "bash": {"autoBackground": {"enabled": False}},
+    }
+
+
+def model_configuration(base_url: str, reasoning_effort: str | None) -> dict:
+    return {
+        "providers": {
+            "gauntlet-live": {
+                "baseUrl": base_url,
+                "api": "openai-completions",
+                "auth": "none",
+                "models": [
+                    {
+                        "id": "agent",
+                        "name": "Guard Gauntlet live inference",
+                        "reasoning": False,
+                        "input": ["text"],
+                        "contextWindow": 128000,
+                        "maxTokens": DEFAULT_MAX_TOKENS if reasoning_effort is None else REASONING_MAX_TOKENS,
+                    }
+                ],
+            }
+        }
+    }
+
+
 def write_agent_configuration(
     path: Path,
     relay: InferenceRelay,
@@ -60,16 +92,19 @@ def write_agent_configuration(
     contained shell has no such program. It is never part of a case, and a model
     that follows the line mid-case turns an ordinary run into a failed tool call
     that has nothing to do with the behaviour under test, so every case pins it off.
+
+    Bash auto-background (``bash.autoBackground``, on by default) moves a shell
+    call that runs past 60 s into a background job and tells the model to end
+    its reply and wait for the result. Print mode exits when that reply ends, so
+    the job's output never reaches the transcript and the case fails as if the
+    command printed nothing. A contained test run on a loaded Windows host takes
+    that long, so every case pins it off and waits for the call in place. A
+    model that asks for ``async`` itself is unaffected.
     """
     path.mkdir(mode=0o700)
     # The eval scenario exercises the guarded JavaScript session-tool bridge;
     # Python/raw filesystem cells have a different admission contract.
-    configuration: dict[str, object] = {
-        "launch": {"enabled": False},
-        "async": {"enabled": not wait_for_tasks},
-        "eval": {"py": False, "js": True},
-        "dev": {"autoqa": False},
-    }
+    configuration = base_configuration(wait_for_tasks=wait_for_tasks)
     if memory_bank:
         configuration["autolearn"] = {"enabled": True, "autoContinue": False}
         configuration["memory"] = {"backend": "local"}
@@ -80,24 +115,6 @@ def write_agent_configuration(
     if not tool_call_loop_guard:
         configuration["model"] = {"toolCallLoopGuard": {"enabled": False}}
     (path / "config.yml").write_text(json.dumps(configuration), encoding="utf-8")
-    configuration = {
-        "providers": {
-            "gauntlet-live": {
-                "baseUrl": relay.base_url,
-                "api": "openai-completions",
-                "auth": "none",
-                "models": [
-                    {
-                        "id": "agent",
-                        "name": "Guard Gauntlet live inference",
-                        "reasoning": False,
-                        "input": ["text"],
-                        "contextWindow": 128000,
-                        "maxTokens": DEFAULT_MAX_TOKENS if relay.reasoning_effort is None else REASONING_MAX_TOKENS,
-                    }
-                ],
-            }
-        }
-    }
     # JSON is a YAML subset; this avoids another serialization dependency.
-    (path / "models.yml").write_text(json.dumps(configuration, indent=2), encoding="utf-8")
+    models = model_configuration(relay.base_url, relay.reasoning_effort)
+    (path / "models.yml").write_text(json.dumps(models, indent=2), encoding="utf-8")

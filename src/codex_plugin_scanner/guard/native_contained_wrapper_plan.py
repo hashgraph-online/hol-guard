@@ -12,6 +12,7 @@ anything itself.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -24,6 +25,17 @@ _REQUEST_SCHEMA = "guard-contained-wrapper-plan-request.v1"
 _RESULT_SCHEMA = "guard-contained-wrapper-plan-result.v1"
 _TIMEOUT_SECONDS = 10.0
 _MAX_REQUEST_BYTES = 256 * 1024
+# The sink asks from its own short-lived process, on a host that may be
+# loaded, so the resident can be between states for a moment. An unavailable
+# answer is not a verdict: the sink reads it as "no sibling root" and "nothing
+# to peel", then plans the call from the session workspace, where a command
+# the classifier anchored in a sibling repository has no shape and is refused
+# as ineligible. A real answer is deterministic and arrives on the first ask,
+# so only an unavailable one is asked again, and only while it came back
+# quickly: an ask that already waited out its timeout is not "a moment".
+_ATTEMPTS = 3
+_RETRY_PAUSE_SECONDS = 0.5
+_RETRY_WITHIN_SECONDS = 5.0
 
 
 class ContainedWrapperPlanUnavailableError(RuntimeError):
@@ -47,6 +59,34 @@ def native_contained_wrapper_plan(
     ``project_root`` for the directory named by ``project_root_query``.
     """
 
+    for attempt in range(_ATTEMPTS):
+        started = time.monotonic()
+        try:
+            return _ask_resident(
+                command,
+                workspace=workspace,
+                cwd=cwd,
+                home=home,
+                project_root_query=project_root_query,
+                guard_home=guard_home,
+            )
+        except ContainedWrapperPlanUnavailableError:
+            if attempt == _ATTEMPTS - 1 or time.monotonic() - started > _RETRY_WITHIN_SECONDS:
+                raise
+            time.sleep(_RETRY_PAUSE_SECONDS)
+    raise ContainedWrapperPlanUnavailableError
+
+
+def _ask_resident(
+    command: str,
+    *,
+    workspace: Path,
+    cwd: Path | None,
+    home: Path | None,
+    project_root_query: Path | None,
+    guard_home: Path | None,
+) -> dict[str, object]:
+    """One ask of the resident, raising when it cannot answer."""
     digest_home = Path(_resolve_digest_home(guard_home))
     if not ensure_resident_prerequisite(digest_home):
         raise ContainedWrapperPlanUnavailableError

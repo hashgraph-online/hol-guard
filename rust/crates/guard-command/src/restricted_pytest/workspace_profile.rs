@@ -1,10 +1,23 @@
 //! Seatbelt composition for `workspace-contained-v1`, kept apart from
-//! `compose_macos_profile` so the existing profile bytes stay fixed.
-use super::super::workspace_grant::GrantRules;
+//! `compose_macos_profile`, which the read-only runs and pytest use.
+use super::super::workspace_grant::{GrantRules, TCP_BIND_ONLY};
 use super::*;
 use crate::harness_config_names::{
     GITHUB_AGENT_DIRECTORIES, HARNESS_CONFIG_FILES, HARNESS_DIRECTORIES, HARNESS_INSTRUCTION_FILES,
 };
+use crate::host_trigger_catalog;
+use crate::pretool::post_merge_hook::{
+    refused_by_name, refused_nested, shared_hooks, unservable_hooks, SharedHooks,
+};
+use crate::restricted_pytest::git_folders;
+
+#[path = "workspace_profile_control.rs"]
+mod control;
+use control::{guard_home_paths, served_ports};
+#[path = "workspace_profile_git_seal.rs"]
+mod git_seal;
+#[path = "workspace_profile_links.rs"]
+pub(in crate::restricted_pytest) mod links;
 
 /// Absolute names a sandboxed command must never execute; mirrors the
 /// classifier's privilege exclusion so a shell cannot reach them by name.
@@ -52,6 +65,16 @@ pub(super) fn privileged_executables() -> Vec<PathBuf> {
 /// lookups. Credential, keychain and directory-administration services stay
 /// unreachable.
 pub(super) const USER_DATABASE_SERVICE: &str = "com.apple.system.opendirectoryd.libinfo";
+/// Python `multiprocessing` names each lock, event and queue semaphore `/mp-`
+/// and eight random characters, and a test suite using a pool or a queue
+/// fails at once without them. macOS keeps named semaphores machine-wide and
+/// the sandbox cannot tell which run created one, so the grant covers every
+/// same-user semaphore under that prefix, including another program's whose
+/// name the run already knows. Python's random suffix makes such a name hard
+/// to guess, and a semaphore carries no data: the worst a run can do with one
+/// is take or release another program's lock. Every other semaphore name and
+/// all shared memory segments, which carry data, stay denied.
+pub(super) const PYTHON_SEMAPHORES: &str = "(allow ipc-posix-sem (ipc-posix-name-prefix \"/mp-\"))";
 /// Root-level links (`/var` -> `/private/var`) that system tools name.
 /// xcode-select reads `/var/select/developer_dir`; without metadata on the
 /// link it fails with EPERM instead of falling back to its default.
@@ -77,19 +100,8 @@ const TOOLCHAIN_FILES: &[&str] = &[
     "/private/etc/ssl/cert.pem",
     "/System/Library/OpenSSL/openssl.cnf",
 ];
-const PROTECTED_DIRECTORIES: &[&str] = &[
-    ".bzr",
-    ".hg",
-    ".jj",
-    ".pijul",
-    ".svn",
-    "_darcs",
-    ".vscode",
-    ".idea",
-    ".devcontainer",
-];
 
-fn invalid() -> RestrictedPytestError {
+pub(in crate::restricted_pytest) fn invalid() -> RestrictedPytestError {
     RestrictedPytestError::new(
         PYTEST_INVALID_COMMAND_REASON_CODE,
         "Invalid workspace sandbox request.",
@@ -99,7 +111,7 @@ fn invalid() -> RestrictedPytestError {
 /// Case-insensitive regex for a literal. Specials become one-character
 /// classes, so no backslash semantics are involved; the volume may be
 /// case-insensitive, so letters match both cases.
-fn ci(value: &str) -> Result<String, RestrictedPytestError> {
+pub(in crate::restricted_pytest) fn ci(value: &str) -> Result<String, RestrictedPytestError> {
     let mut result = String::new();
     for c in value.chars() {
         match c {
@@ -136,12 +148,43 @@ fn alternatives(names: &[&str]) -> Result<String, RestrictedPytestError> {
 pub(crate) fn git_exec_pattern(workspace: &Path) -> Result<String, RestrictedPytestError> {
     let root = ci(&workspace.to_string_lossy())?;
     let git = ci(".git")?;
-    let config = format!("{}({}|{})?", ci("config")?, ci(".worktree")?, ci(".lock")?);
-    let files = format!("{config}|{}|{}", ci("commondir")?, ci("gitdir")?);
-    let trees = alternatives(&["hooks", "info", "modules", "worktrees", "objects/info"])?;
+    let entries = alternatives(&catalog(host_trigger_catalog::git_directory_entries())?)?;
+    Ok(format!("^{root}/(.*/)?{git}(/({entries})(/.*)?)?$"))
+}
+
+/// Names from the host-trigger catalog. A catalog that did not parse, or a
+/// surface list that came back empty, refuses the profile instead of
+/// compiling one without its host-trigger denials.
+fn catalog(names: Option<Vec<&'static str>>) -> Result<Vec<&'static str>, RestrictedPytestError> {
+    names.filter(|names| !names.is_empty()).ok_or_else(invalid)
+}
+
+/// Any `post-merge` or `post-checkout` program below the workspace's own folder.
+pub(super) fn withheld_hook_pattern(workspace: &Path) -> Result<String, RestrictedPytestError> {
     Ok(format!(
-        "^{root}/(.*/)?{git}(/({files})|/({trees})(/.*)?)?$"
+        "^{}/.+/({}|{})$",
+        ci(&workspace.to_string_lossy())?,
+        ci("post-merge")?,
+        ci("post-checkout")?
     ))
+}
+
+/// The gating hooks the rules for withheld ones would also refuse, to be
+/// reopened. A repository where that cannot be done safely gets no box: Git
+/// would skip its gating hook without a word.
+fn reopened_hooks(
+    workspace: &Path,
+    nested: &std::collections::BTreeSet<PathBuf>,
+) -> Result<Vec<PathBuf>, RestrictedPytestError> {
+    let mut reopened = std::collections::BTreeSet::new();
+    let refused = refused_by_name(workspace);
+    for repository in std::iter::once(workspace).chain(nested.iter().map(PathBuf::as_path)) {
+        match shared_hooks(repository, workspace, &refused) {
+            SharedHooks::Reopen(hooks) => reopened.extend(hooks),
+            SharedHooks::Unservable => return Err(unservable_hooks()),
+        }
+    }
+    Ok(reopened.into_iter().collect())
 }
 
 /// A file named `HEAD` lets a later host Git take its directory for a bare
@@ -187,20 +230,20 @@ pub(super) fn head_carrier_pattern(root: &Path) -> Result<String, RestrictedPyte
     ))
 }
 
-/// Version-control metadata, editor and devcontainer settings, and every
+/// The host-trigger catalog's workspace surfaces (other version-control
+/// metadata, editor and devcontainer settings, attribute files), and every
 /// harness directory (plugins, hooks, settings, MCP and instruction files a
 /// harness loads on its next start), at any depth.
 pub(crate) fn protected_patterns(workspace: &Path) -> Result<Vec<String>, RestrictedPytestError> {
     let root = ci(&workspace.to_string_lossy())?;
-    let directories: Vec<&str> = PROTECTED_DIRECTORIES
-        .iter()
-        .chain(HARNESS_DIRECTORIES)
-        .copied()
+    let directories: Vec<&str> = catalog(host_trigger_catalog::workspace_directories())?
+        .into_iter()
+        .chain(HARNESS_DIRECTORIES.iter().copied())
         .collect();
-    let files: Vec<&str> = HARNESS_CONFIG_FILES
-        .iter()
-        .chain(HARNESS_INSTRUCTION_FILES)
-        .copied()
+    let files: Vec<&str> = catalog(host_trigger_catalog::workspace_files())?
+        .into_iter()
+        .chain(HARNESS_CONFIG_FILES.iter().copied())
+        .chain(HARNESS_INSTRUCTION_FILES.iter().copied())
         .collect();
     let prefix = format!("^{root}/(.*/)?");
     let mut patterns = bounded(&prefix, &directories, "(/.*)?$")?;
@@ -227,7 +270,7 @@ fn quoted_len(value: &str) -> usize {
             .count()
 }
 
-fn bounded(
+pub(in crate::restricted_pytest) fn bounded(
     prefix: &str,
     names: &[&str],
     suffix: &str,
@@ -285,8 +328,10 @@ pub(super) fn denial_patterns(
 
 /// The network a run's inline Node source needs when it serves and fetches
 /// only on literal loopback ports, derived again from the exact command
-/// about to run: each port may be bound, accepted on and connected to on
-/// the loopback address. Every other address stays denied by default.
+/// about to run: each port may be bound and accepted on, and connected to on
+/// the loopback address. macOS does not limit binding and accepting to
+/// loopback (see `workspace_grant::loopback_any_port`), so a server that binds
+/// a wildcard address on its port also answers the machine's other addresses.
 pub(super) fn loopback_rules(ports: &[u16]) -> Vec<String> {
     ports
         .iter()
@@ -320,6 +365,11 @@ pub(super) fn compose_with(
     files: &[PathBuf],
     grant: &GrantRules,
 ) -> Result<String, RestrictedPytestError> {
+    // The run's own Guard home names the daemon ports and state kept out of
+    // the box; a blank or absent one keeps the caller's.
+    let _guard_home = crate::browser_guard_origin::scope_call_guard_home(
+        input.guard_home.as_deref().and_then(Path::to_str),
+    );
     let workspace = &input.workspace;
     if !workspace.is_absolute() || !input.private_root.is_absolute() {
         return Err(invalid());
@@ -329,6 +379,24 @@ pub(super) fn compose_with(
         .as_ref()
         .map(|linked| linked.checked(workspace))
         .transpose()?;
+    // A protected file with a second name is beyond every path rule below, so
+    // its other names are withheld by their own paths at the end.
+    let mut link_roots = vec![workspace.as_path()];
+    link_roots.extend(linked.as_ref().map(|linked| linked.checkout()));
+    let scratch = input.scratch_root.as_deref();
+    if scratch.is_some_and(|root| {
+        !crate::pretool::workspace_scratch_granted(
+            root,
+            workspace,
+            input.home.as_deref(),
+            input.guard_home.as_deref(),
+        )
+    }) {
+        return Err(invalid());
+    }
+    link_roots.extend(scratch);
+    let mut found = git_folders::Found::default();
+    let aliases = links::protected_names(&link_roots, &mut found)?;
     // The only read grants a workspace run takes beyond the system and its
     // toolchain are scripts the command launches, each one regular file.
     let mut scripts = input
@@ -353,11 +421,48 @@ pub(super) fn compose_with(
     ]));
     extra_reads.extend(input.exec_roots.iter().cloned());
     extra_reads.extend(input.read_only_roots.iter().cloned());
+    // The session's shared `$TMPDIR`, when the caller names one, must be the
+    // closed directory the session module made; anything else refuses.
+    let session_tmp = input
+        .session_tmp
+        .as_deref()
+        .map(|tmp| crate::contained_session_tmp::checked(tmp).ok_or_else(invalid))
+        .transpose()?;
     let mut writable = vec![workspace.clone(), input.private_root.clone()];
     writable.extend(grant.writes.iter().cloned());
+    writable.extend(session_tmp.clone());
+    let session_tmp_exec = session_tmp.clone();
+    let session_tmp_rules = session_tmp.clone();
     let mut roots = vec![workspace.clone(), input.private_root.clone()];
+    roots.extend(session_tmp);
     roots.extend(linked.map(|linked| linked.checkout().to_path_buf()));
+    // With contained entry on, the sibling checkouts the workspace's own
+    // manifests depend on by path, read-only; the credential denials below
+    // still cover what they hold.
+    if input.derive_roots {
+        roots.extend(super::super::derived_roots::declared(
+            workspace,
+            input.home.as_deref(),
+            input.guard_home.as_deref(),
+        ));
+    }
+    // What the user's own prompts named this session, read-only, under the
+    // same credential denials.
+    roots.extend(crate::contained_prompt_reads::rechecked(
+        &input.session_reads,
+        workspace,
+        input.home.as_deref(),
+        input.guard_home.as_deref(),
+    ));
+    roots.extend(scratch.map(Path::to_path_buf));
     roots.extend_from_slice(system_roots);
+    roots.extend(super::user_site::homebrew_sites());
+    if let Some(root) = &input.user_site_root {
+        if !super::user_site::grantable(root) {
+            return Err(invalid());
+        }
+        roots.push(root.clone());
+    }
     roots.extend(extra_reads.iter().cloned());
     let mut metadata = vec![PathBuf::from("/")];
     metadata.extend(ancestor_paths(&roots));
@@ -381,8 +486,11 @@ pub(super) fn compose_with(
     // the plan gives the run for temporary files. That directory is the run's
     // own and already writable, as the workspace is, and the workspace is
     // executable too, so running what this command itself just built reaches
-    // nothing the command could not already run.
+    // nothing the command could not already run. With contained entry on,
+    // `$TMPDIR` is the session's shared directory instead, writable for the
+    // same reason, so a program built there runs too.
     let mut executable = vec![workspace.clone(), input.private_root.clone()];
+    executable.extend(session_tmp_exec);
     executable.extend(linked.map(|linked| linked.checkout().to_path_buf()));
     // The same sealed directories the reachability check names, so a command
     // judged containable is one the profile can actually run. The tools that
@@ -415,6 +523,7 @@ pub(super) fn compose_with(
         format!("(deny process-exec {})", filter(&privileged, "literal")),
         "(allow signal (target self) (target children))".to_owned(),
         "(allow sysctl-read)".to_owned(),
+        PYTHON_SEMAPHORES.to_owned(),
         // `getpwuid`, `getgrgid` and `getgrouplist` reach the user database
         // through this one opendirectoryd endpoint; without it `id`, Python's
         // `pwd`, Go's `os/user`, ssh and git cannot name the current user.
@@ -442,6 +551,7 @@ pub(super) fn compose_with(
         ),
     ];
     let mut repositories: Vec<&Path> = vec![workspace, &input.private_root];
+    repositories.extend(session_tmp_rules.as_deref());
     if let Some(linked) = linked {
         // A linked worktree's objects, refs and reflogs live in the main
         // checkout's `.git`, which its rules below cover as well.
@@ -458,9 +568,12 @@ pub(super) fn compose_with(
         repositories.push(linked.checkout());
     }
     // Seatbelt checks only the paths an operation names, so a repository or
-    // protected file built or edited in the private root could be moved into
-    // the workspace. Both roots therefore get the same rules.
-    for root in repositories {
+    // protected file built or edited in the private root, or in the session's
+    // shared `$TMPDIR`, could be moved into the workspace inside a directory
+    // whose own name is harmless. Every writable root therefore gets the same
+    // rules, so such a file can never be created or named there to be moved.
+    // The session's `$TMPDIR` takes the rules the private one it replaces had.
+    for &root in &repositories {
         lines.push(regex_rule("file-write*", &git_exec_pattern(root)?));
         lines.push(regex_rule("file-write*", &bare_head_pattern(root)?));
         lines.push(regex_rule(
@@ -474,6 +587,9 @@ pub(super) fn compose_with(
         for pattern in protected_patterns(root)? {
             lines.push(regex_rule("file-write*", &pattern));
         }
+    }
+    for pattern in git_folders::denial_patterns(&link_roots, &found)? {
+        lines.push(regex_rule("file-write*", &pattern));
     }
     // The repository's own `HEAD`, which checkout and branch switches
     // rewrite, and its reflog, which every commit appends to.
@@ -500,21 +616,89 @@ pub(super) fn compose_with(
             filter(&[linked.admin.join("logs")], "literal")
         ));
     }
+    // After every allow above, the two `literal` ones included: no link in
+    // Git's data, which a later Git run would write through.
+    let shared = linked.map(|linked| linked.common.as_path());
+    let git_data = found.git_folders.iter().map(PathBuf::as_path).chain(shared);
+    lines.extend(git_folders::link_denials(&repositories, git_data)?);
+    // After every allow above: the objects the undo journal does not copy.
+    lines.extend(git_seal::rules(&workspace.join(".git"))?);
+    if let Some(linked) = linked {
+        lines.extend(git_seal::rules(&linked.common)?);
+    }
+    // A configured or linked hook is not under the workspace's `.git/hooks`.
+    let mut withheld = refused_by_name(workspace);
+    withheld.extend(refused_nested(&found.nested, workspace));
+    if !withheld.is_empty() {
+        lines.push(format!(
+            "(deny process-exec* {})",
+            filter(&withheld, "literal")
+        ));
+    }
+    // Nor is a submodule's or a nested repository's, in any folder.
+    lines.push(regex_rule(
+        "process-exec*",
+        &withheld_hook_pattern(workspace)?,
+    ));
+    let reopened = reopened_hooks(workspace, &found.nested)?;
+    if !reopened.is_empty() {
+        lines.push(format!(
+            "(allow process-exec* {})",
+            filter(&reopened, "literal")
+        ));
+    }
     for pattern in denial_patterns(workspace, &input.write_denials)? {
         lines.push(regex_rule("file-write*", &pattern));
     }
+    lines.push(TCP_BIND_ONLY.to_owned());
     // The daemon's state is read again here, at launch: the port it settled
     // on may have changed since the command was judged.
     let home = std::env::var("HOME").ok();
-    lines.extend(loopback_rules(&crate::pretool::launch_loopback_ports(
+    lines.extend(loopback_rules(&served_ports(
         &input.command,
         input.cwd.to_str(),
         home.as_deref(),
     )));
     lines.extend(grant.network.iter().cloned());
+    // The egress broker, when the run has a session: its port is the one
+    // route out of the box, and only by address (GSB-T066).
+    if let Some(port) = input.broker_port.filter(|port| *port != 0) {
+        lines.push(format!(
+            "(allow network-outbound (remote ip \"localhost:{port}\"))"
+        ));
+    }
+    // Guard's own home: its state file, store and sockets are never read,
+    // written or connected to from a box, whatever root holds it (GSB-T121).
+    let guard_home = guard_home_paths(&[workspace, &input.private_root]);
+    if !guard_home.is_empty() {
+        lines.push(format!(
+            "(deny file-read* file-write* {})",
+            filter(&guard_home, "subpath")
+        ));
+    }
     // Last, so no earlier allow can reopen a credential for reading or writing.
     for pattern in patterns() {
         lines.push(regex_rule("file-read* file-write*", &pattern));
+    }
+    if !aliases.closed.is_empty() {
+        lines.push(format!(
+            "(deny file-read* file-write* {})",
+            filter(&aliases.closed, "literal")
+        ));
+    }
+    let unwritable = [&aliases.unwritable[..], &aliases.indexes].concat();
+    if !unwritable.is_empty() {
+        lines.push(format!(
+            "(deny file-write* {})",
+            filter(&unwritable, "literal")
+        ));
+    }
+    let withheld_names = [&aliases.closed[..], &unwritable].concat();
+    if !withheld_names.is_empty() {
+        let pinned = links::alias_ancestors(&link_roots, &withheld_names);
+        if !pinned.is_empty() {
+            lines.push(format!("(deny file-write* {})", filter(&pinned, "literal")));
+        }
     }
     // The one exception: a committed, secret-free document those patterns
     // name, which the read review already opens. It is reopened for reading
@@ -524,7 +708,8 @@ pub(super) fn compose_with(
     // document is pinned too: none can be renamed away, removed, or created
     // anew from another directory, which would put a different file at the
     // reopened path.
-    let documents = crate::pretool::search_scope_tracked::sandbox_readable_documents(workspace);
+    let mut documents = crate::pretool::search_scope_tracked::sandbox_readable_documents(workspace);
+    documents.retain(|document| !guard_home.iter().any(|home| document.starts_with(home)));
     if let (false, Ok(root)) = (documents.is_empty(), std::fs::canonicalize(workspace)) {
         let mut pinned: Vec<&Path> = documents
             .iter()
@@ -554,7 +739,67 @@ pub(super) fn compose_with(
             }
         }
     }
-    Ok(lines.join("\n"))
+    // Last of all: a Guard home inside the workspace is never read or written,
+    // whatever an earlier rule reopened. The sink denies writes above it.
+    if let Some(guard_home) = input
+        .guard_home
+        .as_deref()
+        .and_then(|guard_home| crate::contained_entry::guard_home_within(workspace, guard_home))
+    {
+        lines.push(format!(
+            "(deny file-read* file-write* {})",
+            filter(&[guard_home], "subpath")
+        ));
+    }
+    lines.extend(super::workspace_box_marks::rules(input)?);
+    let profile = super::super::denial_tag::tagged(lines, input.denial_tag.as_deref())?.join("\n");
+    // The self-check before each run (GSB-T066): whatever composed the
+    // profile, the box may hold only the rules `network_rule_is_loopback`
+    // names. Anything else is a composition fault, and the run fails closed.
+    if !profile.lines().all(network_rule_is_loopback) {
+        return Err(invalid());
+    }
+    Ok(profile)
+}
+
+/// Whether `line`, when it allows a network operation, allows exactly one
+/// loopback endpoint: `localhost:<port>` or the `localhost:*` of an approved
+/// loopback grant. The one other network line it takes is [`TCP_BIND_ONLY`],
+/// character for character. Every line that allows no network passes.
+pub(super) fn network_rule_is_loopback(line: &str) -> bool {
+    if line == TCP_BIND_ONLY {
+        return true;
+    }
+    let line = line.trim();
+    let Some(allowed) = line.strip_prefix("(allow ") else {
+        return true;
+    };
+    // The operations run up to the first filter or the closing parenthesis.
+    let operations = allowed.split(['(', ')']).next().unwrap_or_default();
+    let mut operations = operations.split_whitespace();
+    if !operations
+        .clone()
+        .any(|operation| operation == "default" || operation.starts_with("network"))
+    {
+        return true;
+    }
+    if operations.nth(1).is_some() {
+        return false;
+    }
+    let Some(rest) = ["bind", "inbound", "outbound"]
+        .iter()
+        .find_map(|operation| line.strip_prefix(&format!("(allow network-{operation} ")))
+    else {
+        return false;
+    };
+    let Some(endpoint) = ["(local ip \"localhost:", "(remote ip \"localhost:"]
+        .iter()
+        .find_map(|filter| rest.strip_prefix(filter))
+        .and_then(|endpoint| endpoint.strip_suffix("\"))"))
+    else {
+        return false;
+    };
+    endpoint == "*" || endpoint.parse::<u16>().is_ok_and(|port| port != 0)
 }
 
 #[cfg(test)]
@@ -566,5 +811,41 @@ mod tests {
         let long = "n".repeat(SEATBELT_PATTERN_BUDGET);
         assert!(bounded("^", &["ok", &long], "$").is_err());
         assert!(bounded("^", &["hooks", "plugins"], "$").is_ok());
+    }
+
+    #[test]
+    fn the_self_check_admits_only_loopback_network_by_port() {
+        for line in [
+            "(allow network-outbound (remote ip \"localhost:48123\"))",
+            "(allow network-bind (local ip \"localhost:*\"))",
+            "(allow network-bind (local tcp \"localhost:*\"))",
+            "(allow network-inbound (local ip \"localhost:3000\"))",
+            "(deny network*)",
+            "(allow file-read* (literal \"/w/network\"))",
+            "(deny default)",
+        ] {
+            assert!(network_rule_is_loopback(line), "{line}");
+        }
+        for line in [
+            "(allow network*)",
+            "(allow network-outbound)",
+            "(allow network-outbound (remote ip \"*:443\"))",
+            "(allow network-outbound (remote tcp \"*:*\"))",
+            "(allow network-bind)",
+            "(allow network-bind (local tcp \"*:*\"))",
+            "(allow network-bind (local tcp \"localhost:8080\"))",
+            "(allow network-bind (local udp \"localhost:*\"))",
+            "(allow network-bind (local tcp \"localhost:*\") (local ip \"*:*\"))",
+            "(allow network-bind (local tcp \"localhost:*\"))(allow network-inbound)",
+            "(allow network-inbound (local tcp \"localhost:*\"))",
+            "(allow network-outbound (remote tcp \"localhost:*\"))",
+            "(allow network-outbound (remote ip \"localhost:0\"))",
+            "(allow network-outbound (remote ip \"localhost:1)) (allow network*\"))",
+            "(allow network-outbound (remote unix-socket (path-literal \"/var/run/x\")))",
+            "(allow default)",
+            "(allow file-read* network-outbound)",
+        ] {
+            assert!(!network_rule_is_loopback(line), "{line}");
+        }
     }
 }

@@ -201,6 +201,35 @@ def test_v2_listing_metadata_has_separate_credit_and_claim_authority(tmp_path: P
     assert row["listing"]["path"] == "contributions/extension-listings/command.blitcp.json"
 
 
+def test_v3_icon_is_projected_into_both_directory_versions(tmp_path: Path) -> None:
+    from jsonschema import Draft202012Validator
+
+    root = copy_sources(tmp_path)
+    listing_path = root / "contributions/extension-listings/command.blitcp.json"
+    listing = {
+        "schemaVersion": "guard.extension-listing.v3",
+        "extensionId": "command.blitcp",
+        "tagline": "Reviewed file-transfer operation coverage for blitcp.",
+        "summary": "Reviews destructive file-transfer operations through a bounded native command contract.",
+        "category": "delivery-remote",
+        "limitations": ["Coverage is limited to reviewed operations and the surrounding Guard policy."],
+        "icon": {"url": "https://example.com/blitcp-icon.svg", "alt": "Blitcp icon"},
+        "contributors": [],
+        "originalContributions": [],
+        "upstream": None,
+    }
+    listing_path.parent.mkdir(parents=True, exist_ok=True)
+    listing_path.write_text(json.dumps(listing))
+    v1 = exporter.export_directory(root)
+    v2 = exporter.export_directory_v2(root)
+    assert next(item for item in v1["entries"] if item["id"] == "command.blitcp")["icon"] == listing["icon"]
+    assert next(item for item in v2["entries"] if item["id"] == "command.blitcp")["icon"] == listing["icon"]
+    v1_schema = json.loads((REPOSITORY / "contracts/extensions/directory.v1.schema.json").read_text())
+    v2_schema = json.loads((REPOSITORY / "contracts/extensions/directory.v2.schema.json").read_text())
+    Draft202012Validator(v1_schema).validate(v1)
+    Draft202012Validator(v2_schema).validate(v2)
+
+
 def test_v2_directory_supplies_a_valid_summary_for_a_short_legacy_description(tmp_path: Path) -> None:
     root = copy_sources(tmp_path)
     contribution = root / "contributions/extensions/command.blitcp.json"

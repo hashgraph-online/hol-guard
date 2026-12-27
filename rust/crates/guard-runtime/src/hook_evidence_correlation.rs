@@ -190,9 +190,11 @@ fn opaque_strong_identifier(value: &str) -> bool {
     let Some(first) = characters.next() else {
         return false;
     };
+    // Oh My Pi joins the provider's call id and item id with `|`
+    // (`call_…|fc_…`), so the separator is part of its native identifier.
     first.is_ascii_alphanumeric()
         && characters.all(|character| {
-            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | ':' | '-')
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | ':' | '-' | '|')
         })
 }
 

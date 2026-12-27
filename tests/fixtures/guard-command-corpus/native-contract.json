@@ -268,14 +268,16 @@
       "variant_remainder": 0
     },
     {
-      "basis": "a substitution whose commands are named prints arguments, so the owners of every program it runs bound it at review",
+      "basis": "a printf whose only argument is one whole quoted substitution of a plain workspace read prints exactly what that read prints, so it decides as the read itself",
       "expected": {
+        "decision": "allow",
         "decision_plane_floor": "require-reapproval",
         "evaluation_error": null,
+        "explicitly_benign": true,
         "model_confidence": "uncertain",
         "model_uncertainty": "command_substitution_not_yet_supported",
-        "native_floor": "review",
-        "native_reason": "native_command_review_required",
+        "native_floor": "allow",
+        "native_reason": "native_exact_safe_command",
         "path_overridden": false,
         "uncertain_rule_ids": []
       },

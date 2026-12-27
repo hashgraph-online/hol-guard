@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.contracts.guard_cloud_review import validate_exact_command_result
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.review_contracts import (
     build_local_review_request_claim,
@@ -33,6 +32,7 @@ from codex_plugin_scanner.guard.runtime.exact_cloud_review_transport import (
     EXACT_CLOUD_REVIEW_COMMAND_API_BASE,
     lease_next_job,
 )
+from tests.guard_cloud_review_result_oracle import validate_exact_command_result
 from tests.guard_exact_cloud_review_support import (
     add_review_request as _add_request,
 )

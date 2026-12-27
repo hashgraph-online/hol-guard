@@ -12,15 +12,25 @@
 #[path = "chain_directory_copies.rs"]
 mod directory_copies;
 pub(super) use directory_copies::{creation_chain, mkdir_chain, removal_chain};
+#[path = "chain_temporary_readers.rs"]
+mod readers;
+use readers::gh_only_reads;
+#[path = "chain_workspace_files.rs"]
+mod workspace_files;
+pub(super) use readers::{gh_read, git_read, temporary_peers};
+pub(super) use workspace_files::{lone_file_step, only_reads};
 
-use crate::CanonicalCommandV1;
+use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Component, Path, PathBuf};
 
-/// Segments that print, filter or copy a file. None changes directory,
-/// renames a file or creates a link.
+/// Segments that print, filter or copy a file, or set a limit or a
+/// file-creation mask on the shell itself. None changes directory, renames a
+/// file or creates a link. `ulimit` and `umask` still need their own proof,
+/// which takes only a mask that keeps group and other write bits off, so a
+/// file a later step creates is never more open than it would be alone.
 const CHAIN_PEERS: &[&str] = &[
     "cat", "cmp", "cp", "cut", "diff", "echo", "grep", "head", "jq", "ls", "nl", "printf", "rg",
-    "sort", "tail", "tr", "true", "uniq", "wc",
+    "sort", "tail", "tr", "true", "false", ":", "ulimit", "umask", "uniq", "wc",
 ];
 
 /// Scratch editors that may also share a chain. Each segment is still proven
@@ -28,7 +38,7 @@ const CHAIN_PEERS: &[&str] = &[
 /// or as an inert in-place edit of one file the proof names. Neither changes
 /// directory or creates a link, and an in-place edit replaces only the file
 /// it was given, so no segment can swap another leaf for a symlink.
-const EDIT_PEERS: &[&str] = &["awk", "sed"];
+pub(super) const EDIT_PEERS: &[&str] = &["awk", "sed"];
 
 /// Every segment is a plain peer spelled by name, with no wrapper, no
 /// environment assignment and no path override.
@@ -36,79 +46,19 @@ pub(super) fn peers_only(model: &CanonicalCommandV1) -> bool {
     plain_chain(model, EDIT_PEERS)
 }
 
-/// Git subcommands that only read objects and history. None writes a file
-/// outside the repository, changes directory, renames a file or creates a
-/// link, so one may share a chain with a temporary file it fills or reads:
-/// `git -C ../app show <rev>:src/a.ts > /tmp/a.ts && wc -l /tmp/a.ts`. A
-/// working-tree command (`status`, `checkout`, `pull`) or a `--output` flag
-/// stays out, and each Git segment still needs its own proof.
-const GIT_OBJECT_READERS: &[&str] = &[
-    "cat-file",
-    "diff",
-    "log",
-    "ls-files",
-    "ls-tree",
-    "merge-base",
-    "rev-list",
-    "rev-parse",
-    "show",
-    "show-ref",
-];
-
-/// GitHub CLI reads that only print what they fetch: `gh pr view 7 --json
-/// files > /tmp/pr7.json; jq -c . /tmp/pr7.json`. None writes a file, changes
-/// directory, renames a file or creates a link, so one may fill or sit beside
-/// a temporary file the way a Git object read does. A command that checks
-/// out, clones or downloads stays out, and each `gh` segment still needs its
-/// own proof.
-const GH_READERS: &[(&str, &[&str])] = &[
-    ("issue", &["list", "view"]),
-    ("pr", &["checks", "diff", "list", "view"]),
-    ("release", &["list", "view"]),
-    ("repo", &["view"]),
-    ("run", &["list", "view"]),
-];
-
-/// `gh api ...` or one of [`GH_READERS`]. `gh` takes no global option before
-/// its command, so the first two words name it.
-fn gh_read(segment: &crate::CommandSegmentV1) -> bool {
-    match segment.arguments.as_slice() {
-        [command, ..] if command == "api" => true,
-        [command, subcommand, ..] => GH_READERS
-            .iter()
-            .any(|(name, reads)| command == name && reads.contains(&subcommand.as_str())),
-        _ => false,
-    }
-}
-
-/// Plain peers beside Git object reads, GitHub CLI reads or a `base64`
-/// decode. This is the
-/// guard for a temporary file a chain writes or reads; [`peers_only`] stays
-/// the guard for copies and workspace writes, so `cat a | base64 -d > run.sh`
-/// keeps its review. `base64` is held to `base64_reads.rs`, which never admits
-/// its output-file option.
-pub(super) fn temporary_peers(model: &CanonicalCommandV1) -> bool {
-    peers_only(model)
-        || plain_chain(model, &["base64"])
-        || (plain_chain(model, &["git"])
-            && model.segments.iter().all(|segment| {
-                segment.executable.as_deref() != Some("git")
-                    || (directory_copies::git_subcommand(segment)
-                        .is_some_and(|name| GIT_OBJECT_READERS.contains(&name))
-                        && !segment
-                            .arguments
-                            .iter()
-                            .any(|argument| argument.starts_with("--output")))
-            }))
-        || (plain_chain(model, &["gh"])
-            && model
-                .segments
-                .iter()
-                .all(|segment| segment.executable.as_deref() != Some("gh") || gh_read(segment)))
-}
-
 /// Like [`peers_only`], but `extra` names may also appear in the chain.
 pub(super) fn plain_chain(model: &CanonicalCommandV1, extra: &[&str]) -> bool {
+    plain_segments(model, |_, executable| {
+        CHAIN_PEERS.contains(&executable) || extra.contains(&executable)
+    })
+}
+
+/// Every segment is spelled by name, with no wrapper, no environment
+/// assignment and no path override, and `peer` admits it.
+fn plain_segments(
+    model: &CanonicalCommandV1,
+    peer: impl Fn(&crate::CommandSegmentV1, &str) -> bool,
+) -> bool {
     model.confidence == "exact"
         && model.uncertainty_reason.is_none()
         && !model.path_overridden
@@ -117,9 +67,10 @@ pub(super) fn plain_chain(model: &CanonicalCommandV1, extra: &[&str]) -> bool {
             segment.wrapper_chain.is_empty()
                 && segment.environment_names.is_empty()
                 && !segment.path_overridden
-                && segment.executable.as_deref().is_some_and(|executable| {
-                    CHAIN_PEERS.contains(&executable) || extra.contains(&executable)
-                })
+                && segment
+                    .executable
+                    .as_deref()
+                    .is_some_and(|executable| peer(segment, executable))
         })
 }
 
@@ -157,10 +108,24 @@ const PIPE_FILTERS: &[&str] = &[
 ];
 
 /// Commands that may only start the pipeline: they print text or fetched
-/// content. `gh` qualifies only for `gh api`, which never touches the tree.
-fn pipe_source(executable: &str, arguments: &[String]) -> bool {
-    matches!(executable, "curl" | "echo" | "printf")
-        || (executable == "gh" && arguments.first().is_some_and(|value| value == "api"))
+/// content. `gh` qualifies only for its reads, which never touch the tree.
+fn pipe_source(executable: &str, segment: &CommandSegmentV1) -> bool {
+    matches!(executable, "curl" | "echo" | "printf") || (executable == "gh" && gh_read(segment))
+}
+
+/// A [`final_pipeline_write`] that starts with a GitHub read, as in
+/// `gh pr view 7 --json files | jq .files > files.json`. The read saved
+/// without a filter may go to a file in the project, and a stream filter adds
+/// nothing the target check has to know, so the filtered copy may go there
+/// too. A call that changes something on GitHub earns no write here even when
+/// the call itself is allowed, and a page `curl` fetched stays limited to
+/// temporary files.
+pub(super) fn github_pipeline_write(model: &CanonicalCommandV1) -> bool {
+    model
+        .segments
+        .first()
+        .is_some_and(|first| first.executable.as_deref() == Some("gh") && gh_only_reads(first))
+        && final_pipeline_write(model)
 }
 
 /// One pipeline, `a | b | c`, whose last command alone carries the file
@@ -184,7 +149,7 @@ pub(super) fn final_pipeline_write(model: &CanonicalCommandV1) -> bool {
                 && !segment.path_overridden
                 && segment.executable.as_deref().is_some_and(|executable| {
                     PIPE_FILTERS.contains(&executable)
-                        || (index == 0 && pipe_source(executable, &segment.arguments))
+                        || (index == 0 && pipe_source(executable, segment))
                 })
         })
 }
@@ -196,6 +161,83 @@ pub(super) fn plain_pipe(chars: &[char], index: usize) -> bool {
         && (index == 0 || chars[index - 1] != '|')
 }
 
+/// The spelling the host gives a temporary path the shell wrote. Git Bash on
+/// Windows keeps its temporary directory at `/tmp`, which Windows reads as
+/// neither absolute nor a path in the profile's `AppData\Local\Temp` folder
+/// that the temporary screens locate from the canonical home. A `/tmp/` word
+/// with plain components below it is that same folder, so the screens see the
+/// drive path they already admit. Every other word, and every word on other
+/// hosts, is returned as written.
+///
+/// Git Bash mounts `/tmp` on the user's `TEMP`, so the word is read as the
+/// profile folder only while this process's `TEMP` and `TMP` are that folder.
+/// Otherwise the screens would prove a different file from the one the shell
+/// touches, and the word stays as written, keeping its review.
+#[cfg(windows)]
+pub(super) fn host_temporary_spelling<'a>(
+    value: &'a str,
+    home_dir: Option<&str>,
+) -> std::borrow::Cow<'a, str> {
+    if !value.starts_with("/tmp/") || !home_dir.is_some_and(temporary_folder_is_profile_temp) {
+        return std::borrow::Cow::Borrowed(value);
+    }
+    profile_temporary_spelling(value, home_dir)
+}
+
+/// Whether `TEMP` and `TMP` both resolve to `<home>\AppData\Local\Temp`.
+#[cfg(windows)]
+fn temporary_folder_is_profile_temp(home: &str) -> bool {
+    let Ok(profile) = std::fs::canonicalize(
+        Path::new(home.trim_end_matches(['\\', '/']))
+            .join("AppData")
+            .join("Local")
+            .join("Temp"),
+    ) else {
+        return false;
+    };
+    ["TEMP", "TMP"].iter().all(|name| {
+        std::env::var_os(name)
+            .and_then(|spelled| std::fs::canonicalize(spelled).ok())
+            .is_some_and(|temporary| temporary == profile)
+    })
+}
+
+/// The `/tmp/...` word spelled below the profile's temporary folder.
+#[cfg(windows)]
+fn profile_temporary_spelling<'a>(
+    value: &'a str,
+    home_dir: Option<&str>,
+) -> std::borrow::Cow<'a, str> {
+    let Some(rest) = value.strip_prefix("/tmp/") else {
+        return std::borrow::Cow::Borrowed(value);
+    };
+    let Some(home) = home_dir
+        .map(|home| home.trim_end_matches(['\\', '/']))
+        .filter(|home| Path::new(home).is_absolute())
+    else {
+        return std::borrow::Cow::Borrowed(value);
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    if parts
+        .iter()
+        .any(|part| part.is_empty() || matches!(*part, "." | "..") || part.contains(['\\', ':']))
+    {
+        return std::borrow::Cow::Borrowed(value);
+    }
+    std::borrow::Cow::Owned(format!(
+        "{home}\\AppData\\Local\\Temp\\{}",
+        parts.join("\\")
+    ))
+}
+
+#[cfg(not(windows))]
+pub(super) fn host_temporary_spelling<'a>(
+    value: &'a str,
+    _home_dir: Option<&str>,
+) -> std::borrow::Cow<'a, str> {
+    std::borrow::Cow::Borrowed(value)
+}
+
 /// An absolute temporary path that is absent or a regular single-link file
 /// the user owns. Hidden and credential-shaped names never qualify.
 pub(super) fn temporary_file_target(
@@ -203,6 +245,7 @@ pub(super) fn temporary_file_target(
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
+    let value = &*host_temporary_spelling(value, home_dir);
     let path = Path::new(value);
     // `Path::components` drops interior `.` parts, so screen the text too.
     path.is_absolute()
@@ -224,6 +267,7 @@ pub(super) fn absent_temporary_read_target(
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
+    let value = &*host_temporary_spelling(value, home_dir);
     Path::new(value).is_absolute()
         && std::fs::symlink_metadata(value)
             .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
@@ -233,7 +277,10 @@ pub(super) fn absent_temporary_read_target(
 /// A read of an absent temporary file relies on the chain not creating a link
 /// at that path first, so it is only proven beside plain peers. `mkdir` makes
 /// directories and never links, and `rm` only removes names, so either may
-/// share such a chain too.
+/// share such a chain too. A [`removal_chain`] that ends in a Git read, as in
+/// `rm -f /tmp/notes.txt; git log`, adds only `touch`, which creates a plain
+/// file, and Git subcommands that never write the work tree, so no peer of
+/// that chain creates a link either.
 pub(super) fn absent_reads_bounded(
     model: &CanonicalCommandV1,
     context: super::PathContext<'_>,
@@ -242,11 +289,41 @@ pub(super) fn absent_reads_bounded(
         || temporary_peers(model)
         || plain_chain(model, &["awk", "mkdir", "rm", "sed"])
         || fetch_then_read(model)
+        || directory_hops_bounded(model, context)
+        || (model
+            .segments
+            .iter()
+            .any(|segment| segment.executable.as_deref() == Some("git"))
+            && removal_chain(model, context))
         || !model.segments.iter().any(|segment| {
             segment.arguments.iter().any(|argument| {
                 absent_temporary_read_target(argument, context.home_dir, context.cwd)
             })
         })
+}
+
+/// `ls -d /tmp/build 2>&1 | head; cd ../app && git log --oneline -1`: a `cd`
+/// changes only the directory later relative paths resolve against. It
+/// creates no file and no link, and an absent temporary read target is always
+/// an absolute path, so a hop cannot change which file that read names. The
+/// chain is judged as it would be without its plain one-operand hops. Each
+/// segment, the hops included, still needs its own proof.
+fn directory_hops_bounded(model: &CanonicalCommandV1, context: super::PathContext<'_>) -> bool {
+    let hop = |segment: &crate::CommandSegmentV1| segment.executable.as_deref() == Some("cd");
+    let plain_hop = |segment: &crate::CommandSegmentV1| {
+        segment.wrapper_chain.is_empty()
+            && segment.environment_names.is_empty()
+            && !segment.path_overridden
+            && matches!(segment.arguments.as_slice(), [target] if !target.starts_with('-'))
+    };
+    if !model.segments.iter().any(hop) || !model.segments.iter().filter(|s| hop(s)).all(plain_hop) {
+        return false;
+    }
+    let mut rest = model.clone();
+    rest.segments.retain(|segment| !hop(segment));
+    !rest.segments.is_empty()
+        && !readers::reads_work_tree(&rest)
+        && absent_reads_bounded(&rest, context)
 }
 
 /// `gh api repos/o/r/contents/a.json --jq .content > /tmp/a.b64 && base64 -D -i
@@ -282,13 +359,18 @@ fn fetch_then_read(model: &CanonicalCommandV1) -> bool {
 /// `safe_copy_arguments` still holds the source to the ordinary read proof.
 /// The destination still passes every check a single `cp` gets. A third
 /// shape, a copy into a directory an earlier `mkdir` creates, is described in
-/// `chain_directory_copies.rs`.
+/// `chain_directory_copies.rs`, and a fourth, copies between checked files
+/// beside steps that only print, in `chain_workspace_files.rs`.
 pub(super) fn copy_segments_allowed(
     model: &CanonicalCommandV1,
     segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
-    if model.segments.len() == 1 || directory_copies::copies_beside_mkdir(model, segment, context) {
+    if model.segments.len() == 1
+        || directory_copies::copies_beside_mkdir(model, segment, context)
+        || workspace_files::copies_beside_reads(model, context)
+        || lone_file_step(model, segment, context)
+    {
         return true;
     }
     let (source, destination) = match segment.arguments.as_slice() {
@@ -365,3 +447,11 @@ fn private_scratch_parent(argument: &str, home_dir: Option<&str>) -> bool {
 fn private_scratch_parent(_argument: &str, _home_dir: Option<&str>) -> bool {
     false
 }
+
+#[cfg(all(test, windows))]
+#[path = "chain_temporary_windows_tests.rs"]
+mod windows_tests;
+
+#[cfg(test)]
+#[path = "chain_temporary_sed_tests.rs"]
+mod sed_tests;

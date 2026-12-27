@@ -89,3 +89,87 @@ fn a_malformed_request_is_refused() {
     assert!(dispatch(&json!({"items": [1]})).is_err());
     assert!(dispatch(&json!({"items": [], "extra": 1})).is_err());
 }
+
+#[test]
+fn mcp_report_uses_protect_filter_and_persists_public_order_and_urls() {
+    let report = super::mcp_report(&json!({
+        "generated_at": "2030-01-01T00:00:00Z",
+        "dashboard_url": "http://127.0.0.1:4781///",
+        "items": [
+            {"cli_id":"z", "name":"ALPHA", "state":"allowed", "surface":"mcp"},
+            {"cli_id":"mcp/é?/", "name":"Zulu", "state":"allowed", "surface":"mcp",
+             "mcp_catalog":{"changes":{"added":true}}, "source_label":"sample configuration",
+             "remote_origin":"https://mcp.example.test/echo", "declared_sources":["codex:remote"]},
+            {"cli_id":"a", "name":"alpha", "state":"allowed", "surface":"mcp"},
+            {"cli_id":"blocked", "name":"Other", "state":"blocked", "surface":"mcp"},
+            {"cli_id":"hidden", "name":"Hidden", "state":"unset", "surface":"mcp", "suggestable":false},
+            {"cli_id":"future", "name":"Unknown state", "state":"future", "surface":"mcp"},
+            {"cli_id":"shell", "name":"Shell", "state":"allowed", "surface":"cli"}
+        ]
+    })).unwrap();
+    assert_eq!(report["kind"], "mcp");
+    assert_eq!(report["count"], 4);
+    assert_eq!(
+        report["counts"],
+        json!({"needs_setup":1,"allowed":2,"blocked":1})
+    );
+    assert_eq!(report["protect_url"], "http://127.0.0.1:4781/extensions");
+    let items = report["items"].as_array().unwrap();
+    assert_eq!(
+        items
+            .iter()
+            .map(|row| row["cli_id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["mcp/é?/", "a", "z", "blocked"]
+    );
+    assert_eq!(
+        items[0],
+        json!({
+            "cli_id":"mcp/é?/", "name":"Zulu", "status":"needs_setup", "source_label":"sample configuration",
+            "remote_origin":"https://mcp.example.test/echo", "declared_sources":["codex:remote"],
+            "setup_url":"http://127.0.0.1:4781/extensions/local-cli/mcp%2F%C3%A9%3F%2F",
+        })
+    );
+}
+
+#[test]
+fn mcp_report_does_not_make_links_when_the_dashboard_is_not_running() {
+    let report = super::mcp_report(&json!({
+        "generated_at":"now", "dashboard_url":null, "items":[
+            {"cli_id":"local-cli.example", "name":"Example", "surface":"mcp", "state":"allowed"}
+        ]
+    }))
+    .unwrap();
+    assert_eq!(report["protect_url"], Value::Null);
+    assert_eq!(report["items"][0]["setup_url"], Value::Null);
+    assert!(super::mcp_report(&json!({"generated_at":"now","items":[]})).is_err());
+}
+
+#[test]
+fn mcp_report_reserves_link_bytes_before_constructing_rows() {
+    let request = json!({
+        "generated_at": "now",
+        "dashboard_url": "http://127.0.0.1:4781/",
+        "items": [
+            {"cli_id":"example/A", "name":"Example", "surface":"mcp", "state":"allowed"},
+            {"cli_id":"example/é", "name":"Other", "surface":"mcp", "state":"blocked"},
+            {"cli_id":"ignored", "name":"Shell", "surface":"cli", "state":"allowed"}
+        ]
+    });
+    let report = super::mcp_report(&request).unwrap();
+    let bytes = report["protect_url"].as_str().unwrap().len()
+        + report["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["setup_url"].as_str().unwrap().len())
+            .sum::<usize>();
+    assert_eq!(
+        super::mcp_report_with_link_budget(&request, bytes - 1),
+        Err(crate::runner_authority_op::ERR_RESPONSE_TOO_LARGE),
+    );
+    assert_eq!(
+        super::mcp_report_with_link_budget(&request, bytes).unwrap(),
+        report,
+    );
+}

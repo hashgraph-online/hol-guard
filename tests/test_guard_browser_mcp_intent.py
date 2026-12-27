@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.mcp_tool_calls import (
-    build_tool_call_artifact,
-)
 from codex_plugin_scanner.guard.models import GuardArtifact
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
 from tests.browser_mcp_intent_client import normalize_browser_mcp_intent
+from tests.legacy_mcp_driver.legacy_tool_calls import (
+    build_tool_call_artifact,
+)
 from tests.mcp_call_projection_support import McpCallProjection, McpCallProjector
 
 

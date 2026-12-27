@@ -7,7 +7,7 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use super::codex::{config_path, hooks_path};
-use super::codex_hook_state::with_syntax;
+use super::codex_hook_state::{unguarded_stopping_hook, with_syntax};
 use super::codex_live_hooks::intercept;
 use super::codex_live_state::live_hook_state;
 use super::{Ctx, Failure, Step};
@@ -81,6 +81,15 @@ pub(super) fn runtime_hooks_verified(ctx: &Ctx, fields: &Map<String, Value>) -> 
         Err(_) => false,
     };
     Ok(json!({ "verified": verified }))
+}
+
+/// The live config still registers a stopping hook without the shell guard,
+/// so managed hook repair must rewrite it.
+pub(super) fn stopping_hooks_outdated(ctx: &Ctx) -> bool {
+    match &LiveHooks::read(ctx).toml_hooks {
+        PyVal::Dict(hooks) => unguarded_stopping_hook(ctx, hooks),
+        _ => false,
+    }
 }
 
 /// `read_toml_payload`: the payload, or nothing when the file is missing or

@@ -15,16 +15,20 @@ import os
 import re
 import sys
 from collections.abc import Mapping
-from dataclasses import replace
 from pathlib import Path
 
+from .native_plugin_release_evidence import NativePluginReleaseEvidenceError, compose_if_supported
 from .plugin_release_evidence import (
-    build_plugin_release_evidence,
+    CLAIM,
+    SCHEMA_VERSION,
+    PluginReleaseEvidence,
     plugin_release_evidence_json,
     plugin_release_evidence_sha256,
+    project_plugin_release_public_facts,
 )
 from .plugin_release_registration import DEFAULT_ENDPOINT, register_plugin_release_evidence
 from .plugin_release_sbom import build_plugin_release_sbom
+from .plugin_release_sbom_admission import NativeReleaseSbomAdmissionError
 
 
 def _env(name: str, default: str = "") -> str:
@@ -45,11 +49,52 @@ def _int_env(name: str) -> int:
     return int(value) if value.isdigit() else 0
 
 
+def _optional_int_env(name: str) -> int | None:
+    value = _env(name)
+    return int(value) if value.isdigit() else None
+
+
+def _scanner_score_evidence() -> tuple[int | None, Mapping[str, object] | None]:
+    weighted_score = _optional_int_env("WEIGHTED_SCORE")
+    dimensions: Mapping[str, object] | None = None
+    scanner_path = _env("SCANNER_JSON_PATH")
+    if not scanner_path:
+        return weighted_score, dimensions
+    try:
+        scanner_payload = json.loads(Path(scanner_path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return weighted_score, dimensions
+    if not isinstance(scanner_payload, Mapping):
+        return weighted_score, dimensions
+    universal = scanner_payload.get("universal")
+    decision = universal.get("decision") if isinstance(universal, Mapping) else None
+    if not isinstance(decision, Mapping):
+        return weighted_score, dimensions
+    candidate_weighted_score = decision.get("weightedScore")
+    if (
+        weighted_score is None
+        and isinstance(candidate_weighted_score, int)
+        and not isinstance(candidate_weighted_score, bool)
+    ):
+        weighted_score = candidate_weighted_score
+    score_dimensions = decision.get("scoreDimensions")
+    if score_dimensions is not None and not isinstance(score_dimensions, Mapping):
+        raise ValueError("scanner scoreDimensions must be an object when supplied")
+    if isinstance(score_dimensions, Mapping):
+        candidate_dimensions: dict[str, object] = {}
+        for key, value in score_dimensions.items():
+            if isinstance(key, str):
+                candidate_dimensions[key] = value
+        dimensions = candidate_dimensions
+    return weighted_score, dimensions
+
+
 def evidence_step() -> int:
     check_report = json.loads(Path(_env("CHECK_PATH")).read_text(encoding="utf-8"))
     if not isinstance(check_report, Mapping):
         raise ValueError("Plugin Kit check report must be a JSON object")
-    evidence = build_plugin_release_evidence(
+    weighted_score, score_dimensions = _scanner_score_evidence()
+    facts = project_plugin_release_public_facts(
         repository=_env("REPOSITORY"),
         commit_sha=_env("COMMIT_SHA"),
         ref=_env("REF"),
@@ -62,36 +107,63 @@ def evidence_step() -> int:
         findings_total=_int_env("FINDINGS_TOTAL"),
         check_report=check_report,
         visibility="private" if _env("VISIBILITY") == "private" else "public",
+        weighted_score=weighted_score,
+        score_dimensions=score_dimensions,
     )
     sbom_path = _env("SBOM_PATH")
     sbom = (
         build_plugin_release_sbom(
             plugin_dir=Path(_env("PLUGIN_DIR") or "."),
-            servers=evidence.mcp_servers,
-            repository=evidence.repository,
-            commit_sha=evidence.commit_sha,
-            plugin_name=evidence.plugin_name,
-            plugin_version=evidence.plugin_version,
-            guard_version=evidence.guard_version,
+            servers=facts["mcp_servers"],
+            repository=facts["repository"],
+            commit_sha=facts["commit_sha"],
+            plugin_name=facts["plugin_name"],
+            plugin_version=facts["plugin_version"],
+            guard_version=facts["guard_version"],
         )
         if sbom_path
         else None
     )
+    sbom_summary = sbom.summary if sbom is not None else None
+    native = compose_if_supported(facts, sbom_summary)
+    if native is None:
+        # Genuine prior/standalone path or explicitly unsupported public shape,
+        # before any native dispatch. No fallback after selected failure.
+        evidence = PluginReleaseEvidence(
+            schema_version=SCHEMA_VERSION,
+            claim=CLAIM,
+            sensitive_content_included=False,
+            sbom=sbom_summary,
+            **facts,
+        )
+        body = plugin_release_evidence_json(evidence)
+        digest = plugin_release_evidence_sha256(evidence)
+        check_passed = evidence.check_passed
+        projected_weighted_score = evidence.weighted_score
+        supported_runtimes = sum(1 for runtime in evidence.runtimes if runtime.supported)
+    else:
+        body = native.body
+        digest = native.sha256
+        check_passed = native.check_passed
+        projected_weighted_score = native.weighted_score
+        supported_runtimes = native.supported_runtimes
+
+    # Only write the existing artifacts once the selected composition settles.
     if sbom is None:
         sbom_path = ""
     else:
         Path(sbom_path).write_text(sbom.document, encoding="utf-8")
-        evidence = replace(evidence, sbom=sbom.summary)
     path = Path(_env("EVIDENCE_PATH"))
-    path.write_text(plugin_release_evidence_json(evidence), encoding="utf-8")
+    path.write_text(body, encoding="utf-8")
     _write_outputs(
         {
             "evidence_path": str(path),
             "sbom_path": sbom_path,
-            "sbom_components": str(evidence.sbom.components) if evidence.sbom else "0",
-            "evidence_sha256": plugin_release_evidence_sha256(evidence),
-            "check_passed": "true" if evidence.check_passed else "false",
-            "supported_runtimes": str(sum(1 for runtime in evidence.runtimes if runtime.supported)),
+            "sbom_components": str(sbom_summary.components) if sbom_summary else "0",
+            "evidence_sha256": digest,
+            "check_passed": "true" if check_passed else "false",
+            "weighted_score": str(projected_weighted_score) if projected_weighted_score is not None else "",
+            "supported_runtimes": str(supported_runtimes),
         }
     )
     return 0
@@ -302,7 +374,14 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) != 1 or args[0] not in _STEPS:
         print(f"usage: plugin_release_runner {{{','.join(_STEPS)}}}", file=sys.stderr)
         return 2
-    return _STEPS[args[0]]()
+    try:
+        return _STEPS[args[0]]()
+    except NativePluginReleaseEvidenceError:
+        print("Could not build native release evidence.", file=sys.stderr)
+        return 2
+    except NativeReleaseSbomAdmissionError as error:
+        print(f"Could not build release SBOM: {error}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

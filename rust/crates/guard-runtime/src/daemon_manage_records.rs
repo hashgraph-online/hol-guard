@@ -320,6 +320,21 @@ pub(super) fn clear_state_if_current(home: &Path, expected: &Map<String, Value>)
     write_tombstone(&state_path(home))
 }
 
+/// A manual stop can clear a corrupt record, but keeps any newly published
+/// generation that arrived while the recorded process was being checked.
+pub(super) fn clear_observed_state(home: &Path, expected: Option<&Map<String, Value>>) -> bool {
+    if ensure_private_directory(home).is_err() {
+        return false;
+    }
+    let Ok(_lock) = StateWriteLock::acquire(home) else {
+        return false;
+    };
+    if load_state_unverified(home).as_ref() != expected {
+        return false;
+    }
+    write_tombstone(&state_path(home))
+}
+
 /// `clear_guard_daemon_state`.
 pub(super) fn clear_state(home: &Path) -> std::io::Result<()> {
     ensure_private_directory(home)?;

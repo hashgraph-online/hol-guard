@@ -53,6 +53,13 @@ def observed_paths(case: Mapping[str, Any]) -> list[str]:
     return sorted(codes)
 
 
+def declared_paths(scenario: Scenario, case: Mapping[str, Any]) -> tuple[str, ...]:
+    """The codes this run had to reach: the Windows set on a Windows run that names one."""
+    if case.get("platform") == "windows" and scenario.windows_decision_paths:
+        return scenario.windows_decision_paths
+    return scenario.decision_paths
+
+
 def case_coverage(scenario: Scenario, case: Mapping[str, Any]) -> dict[str, list[str]]:
     """What this case was written to reach, what it reached, and the gap.
 
@@ -60,7 +67,7 @@ def case_coverage(scenario: Scenario, case: Mapping[str, Any]) -> dict[str, list
     judge recomputes it from the evidence to compare against the published JSON.
     """
     observed = observed_paths(case)
-    declared = list(scenario.decision_paths)
+    declared = list(declared_paths(scenario, case))
     return {
         "declared": declared,
         "observed": observed,

@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.mcp_tool_calls import allow_tool_call, block_tool_call
 from codex_plugin_scanner.guard.models import GuardArtifact
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver.legacy_tool_calls import allow_tool_call, block_tool_call
 
 
 def _artifact() -> GuardArtifact:

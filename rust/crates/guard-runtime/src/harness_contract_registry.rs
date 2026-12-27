@@ -9,6 +9,9 @@
 //!   contract has. When two contracts claim one name the later one answers.
 //! - `{"op": "harnesses"}` answers `{"harnesses": [...]}`: the canonical
 //!   harness names in file order.
+//! - `{"op": "managed_install_summary", "harness", "manifest_mode"}` answers
+//!   `{"summary": {...}}`: integration labels for a recorded install, without
+//!   receiving the rest of its manifest.
 //!
 //! A contract is `{harness, install_aliases, config_paths, event_surfaces,
 //! native_approval, browser_fallback, resume_support, known_blind_spots,
@@ -105,8 +108,52 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
                 .ok_or(ERR_INVALID)?;
             Ok(json!({ "contract": registry.contract(name) }))
         }
+        ("managed_install_summary", 3) => {
+            let name = fields
+                .get("harness")
+                .and_then(Value::as_str)
+                .ok_or(ERR_INVALID)?;
+            let mode = match fields.get("manifest_mode") {
+                Some(Value::Null) => None,
+                Some(Value::String(mode)) => Some(mode.as_str()),
+                _ => return Err(ERR_INVALID),
+            };
+            Ok(json!({"summary": managed_install_summary(registry.contract(name), mode)}))
+        }
         _ => Err(ERR_INVALID),
     }
+}
+
+fn managed_install_summary(contract: Option<&Value>, mode: Option<&str>) -> Row {
+    let mut summary = Row::new();
+    if let Some(contract) = contract {
+        let native = contract["native_approval"] == Value::Bool(true);
+        summary.insert("native_hooks".into(), json!(native));
+        summary.insert(
+            "browser_fallback".into(),
+            contract["browser_fallback"].clone(),
+        );
+        summary.insert(
+            "primary_integration".into(),
+            json!(if native {
+                "native_hooks"
+            } else {
+                "browser_fallback"
+            }),
+        );
+    }
+    if mode == Some("native-provider-hooks") {
+        summary.insert("primary_integration".into(), json!("native-provider-hooks"));
+        summary.insert("coverage_status".into(), json!("limited"));
+    }
+    summary
+}
+
+pub(crate) fn canonical_name(name: &str) -> Result<Option<&'static str>, &'static str> {
+    let registry = bundled().ok_or(ERR_INVALID)?;
+    Ok(registry
+        .contract(name)
+        .and_then(|contract| contract["harness"].as_str()))
 }
 
 /// The config paths a harness's contract names, by harness or install alias.

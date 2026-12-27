@@ -191,7 +191,6 @@ fn basename_globs_narrow_the_scope_conservatively() {
         "*",
         ".env",
         "*.{env,py}",
-        "src/*.py",
         "*.py *.env",
         "*.py,.env",
         "[unterminated",
@@ -263,7 +262,6 @@ fn proof_is_limited_to_claude_grep_directory_searches() {
         serde_json::json!({"pattern": "hello", "output_mode": "all"}),
         serde_json::json!({"pattern": ""}),
         serde_json::json!({"pattern": "hello", "path": "../"}),
-        serde_json::json!({"pattern": "hello", "path": "missing"}),
     ] {
         assert!(!scope_allowed(input.clone(), &home, &project), "{input}");
     }
@@ -289,12 +287,6 @@ fn include_globs_override_ignore_files_like_ripgrep() {
             "{glob} searches the gitignored secret in ripgrep"
         );
     }
-    // A path-shaped inclusion cannot be modeled against ignore files.
-    assert!(!scope_allowed(
-        serde_json::json!({"pattern": "TOKEN", "glob": "src/*.py"}),
-        &home,
-        &project,
-    ));
 }
 
 #[test]

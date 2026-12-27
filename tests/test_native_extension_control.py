@@ -1,8 +1,8 @@
-"""The Python bridge builds the extension-control request and splits a large question.
+"""The native bridge composes controls; the test scenario client batches resolver questions.
 
 The composition and resolution rules are pinned by the Rust op's own tests and
 by ``test_guard_extension_control_resolver.py`` against the real runtime. These
-tests pin the request the bridge builds, how it splits a question across
+tests pin the live composition request and how the scenario client splits questions across
 requests, and how it presents a bound ``ok`` reply. Decoding and refusal of a
 bad reply is pinned in ``test_native_extension_control_answers.py``.
 """
@@ -23,6 +23,7 @@ from codex_plugin_scanner.guard.runtime.extension_control_contract import (
     ResolverFailureCode,
 )
 from codex_plugin_scanner.guard.runtime.extension_trust import trust_class_for
+from tests import native_extension_control_scenarios as scenario_bridge
 from tests.native_extension_control_support import (
     DIGEST,
     EXTENSION,
@@ -39,6 +40,24 @@ from tests.native_extension_control_support import (
 )
 
 pytestmark = pytest.mark.native_route_unpinned
+
+
+def test_scenario_resolution_client_is_not_shipped_by_the_live_bridge() -> None:
+    for name in (
+        "ControlItem",
+        "ControlScenario",
+        "ControlAnswer",
+        "ScenarioAnswer",
+        "resolve_scenarios",
+        "_answer",
+        "_scenario_answers",
+        "_item_wire",
+        "_Piece",
+        "_pieces",
+        "_batches",
+    ):
+        assert not hasattr(bridge, name)
+        assert hasattr(scenario_bridge, name)
 
 
 def test_compose_sends_every_layer_field_and_presents_the_composition(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -96,17 +115,17 @@ def test_compose_of_no_layers_still_asks_the_runtime(monkeypatch: pytest.MonkeyP
 
 def test_resolve_sends_the_registry_projection_and_every_item_field(monkeypatch: pytest.MonkeyPatch) -> None:
     requests = resident_answers(monkeypatch, echo_answers)
-    scenario = bridge.ControlScenario(
+    scenario = scenario_bridge.ControlScenario(
         (make_layer(),),
         (
-            bridge.ControlItem((EXTENSION,), (PERMISSION,)),
-            bridge.ControlItem(active_extension_id=EXTENSION),
+            scenario_bridge.ControlItem((EXTENSION,), (PERMISSION,)),
+            scenario_bridge.ControlItem(active_extension_id=EXTENSION),
         ),
         ControlSurface.TRUSTED_LOCAL_RECOVERY,
         ResolverFailureCode.AUTHORITY_TAMPERED,
     )
 
-    [answered] = bridge.resolve_scenarios(make_registry(), (scenario,))
+    [answered] = scenario_bridge.resolve_scenarios(make_registry(), (scenario,))
     assert [item.active for item in answered.items] == [None, True]
 
     query = request_query(requests[0])
@@ -145,9 +164,11 @@ def test_resolve_sends_the_curated_trust_class_only_when_asked(monkeypatch: pyte
     requests = resident_answers(
         monkeypatch, lambda request: bound_reply(request, resolve_payload([item_answer(active=True)]))
     )
-    scenario = bridge.ControlScenario((make_layer(),), (bridge.ControlItem(active_extension_id=EXTENSION),))
+    scenario = scenario_bridge.ControlScenario(
+        (make_layer(),), (scenario_bridge.ControlItem(active_extension_id=EXTENSION),)
+    )
 
-    answer = bridge.resolve_scenarios(make_registry(), (scenario,), trust_classes=True)[0].items[0]
+    answer = scenario_bridge.resolve_scenarios(make_registry(), (scenario,), trust_classes=True)[0].items[0]
 
     assert answer.active is True
     query = request_query(requests[0])
@@ -170,15 +191,16 @@ def test_resolve_presents_blocking_reasons_failures_and_enabled_permissions(monk
     )
     resident_answers(monkeypatch, lambda request: bound_reply(request, resolve_payload([answer], lockdown=True)))
 
-    result = bridge.resolve_scenarios(
-        make_registry(), (bridge.ControlScenario((make_layer(),), (bridge.ControlItem((EXTENSION,)),)),)
+    result = scenario_bridge.resolve_scenarios(
+        make_registry(),
+        (scenario_bridge.ControlScenario((make_layer(),), (scenario_bridge.ControlItem((EXTENSION,)),)),),
     )
 
     assert result == (
-        bridge.ScenarioAnswer(
+        scenario_bridge.ScenarioAnswer(
             True,
             (
-                bridge.ControlAnswer(
+                scenario_bridge.ControlAnswer(
                     True,
                     ("control.disabled-extension",),
                     (
@@ -197,42 +219,44 @@ def test_resolve_presents_blocking_reasons_failures_and_enabled_permissions(monk
 
 def test_resolve_keeps_only_the_layers_the_resolver_admits_plus_one(monkeypatch: pytest.MonkeyPatch) -> None:
     requests = resident_answers(monkeypatch, echo_answers)
-    layers = tuple(make_layer(ControlLayerKind.LOCAL_ADMIN) for _ in range(bridge.MAX_CONTROL_LAYERS + 4))
+    layers = tuple(make_layer(ControlLayerKind.LOCAL_ADMIN) for _ in range(scenario_bridge.MAX_CONTROL_LAYERS + 4))
 
-    bridge.resolve_scenarios(make_registry(), (bridge.ControlScenario(layers, (bridge.ControlItem((EXTENSION,)),)),))
+    scenario_bridge.resolve_scenarios(
+        make_registry(), (scenario_bridge.ControlScenario(layers, (scenario_bridge.ControlItem((EXTENSION,)),)),)
+    )
 
     query = request_query(requests[0])
-    assert len(query["scenarios"][0]["layers"]) == bridge.MAX_CONTROL_LAYERS + 1
+    assert len(query["scenarios"][0]["layers"]) == scenario_bridge.MAX_CONTROL_LAYERS + 1
 
 
 def test_resolve_of_no_scenarios_asks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     requests = resident_answers(monkeypatch, lambda request: pytest.fail("resident must not be asked"))
 
-    assert bridge.resolve_scenarios(make_registry(), ()) == ()
+    assert scenario_bridge.resolve_scenarios(make_registry(), ()) == ()
     assert requests == []
 
 
 def test_a_scenario_without_items_is_still_asked_and_answered(monkeypatch: pytest.MonkeyPatch) -> None:
     requests = resident_answers(monkeypatch, echo_answers)
 
-    result = bridge.resolve_scenarios(make_registry(), (bridge.ControlScenario((make_layer(),), ()),))
+    result = scenario_bridge.resolve_scenarios(make_registry(), (scenario_bridge.ControlScenario((make_layer(),), ()),))
 
-    assert result == (bridge.ScenarioAnswer(False, ()),)
+    assert result == (scenario_bridge.ScenarioAnswer(False, ()),)
     assert len(requests) == 1
 
 
 def test_items_beyond_one_requests_bound_are_split_and_reassembled_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
     requests = resident_answers(monkeypatch, echo_answers)
-    count = bridge._MAX_ITEMS_PER_REQUEST * 2 + 1
-    scenario = bridge.ControlScenario(
-        (make_layer(),), tuple(bridge.ControlItem((f"command.item{index}",)) for index in range(count))
+    count = scenario_bridge._MAX_ITEMS_PER_REQUEST * 2 + 1
+    scenario = scenario_bridge.ControlScenario(
+        (make_layer(),), tuple(scenario_bridge.ControlItem((f"command.item{index}",)) for index in range(count))
     )
 
-    [answered] = bridge.resolve_scenarios(make_registry(), (scenario,))
+    [answered] = scenario_bridge.resolve_scenarios(make_registry(), (scenario,))
 
     assert [len(request_query(request)["scenarios"][0]["items"]) for request in requests] == [
-        bridge._MAX_ITEMS_PER_REQUEST,
-        bridge._MAX_ITEMS_PER_REQUEST,
+        scenario_bridge._MAX_ITEMS_PER_REQUEST,
+        scenario_bridge._MAX_ITEMS_PER_REQUEST,
         1,
     ]
     assert [item.reason_codes for item in answered.items] == [(f"command.item{index}",) for index in range(count)]
@@ -240,16 +264,16 @@ def test_items_beyond_one_requests_bound_are_split_and_reassembled_in_order(monk
 
 def test_scenarios_beyond_one_requests_bound_are_split_and_answered_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
     requests = resident_answers(monkeypatch, echo_answers)
-    count = bridge._MAX_SCENARIOS_PER_REQUEST + 3
+    count = scenario_bridge._MAX_SCENARIOS_PER_REQUEST + 3
     scenarios = tuple(
-        bridge.ControlScenario((make_layer(),), (bridge.ControlItem((f"command.scenario{index}",)),))
+        scenario_bridge.ControlScenario((make_layer(),), (scenario_bridge.ControlItem((f"command.scenario{index}",)),))
         for index in range(count)
     )
 
-    answered = bridge.resolve_scenarios(make_registry(), scenarios)
+    answered = scenario_bridge.resolve_scenarios(make_registry(), scenarios)
 
     assert [len(request_query(request)["scenarios"]) for request in requests] == [
-        bridge._MAX_SCENARIOS_PER_REQUEST,
+        scenario_bridge._MAX_SCENARIOS_PER_REQUEST,
         3,
     ]
     assert [scenario.items[0].reason_codes for scenario in answered] == [
@@ -257,10 +281,12 @@ def test_scenarios_beyond_one_requests_bound_are_split_and_answered_in_order(mon
     ]
 
 
-def _padded_scenario(index: int, size: int) -> bridge.ControlScenario:
+def _padded_scenario(index: int, size: int) -> scenario_bridge.ControlScenario:
     """One scenario whose single item carries ``size`` bytes of extension id."""
 
-    return bridge.ControlScenario((make_layer(),), (bridge.ControlItem((f"command.s{index}." + "x" * size,)),))
+    return scenario_bridge.ControlScenario(
+        (make_layer(),), (scenario_bridge.ControlItem((f"command.s{index}." + "x" * size,)),)
+    )
 
 
 def _blank_answers(request: dict[str, object]) -> dict[str, object]:
@@ -278,7 +304,7 @@ def test_scenarios_beyond_one_requests_byte_bound_are_split_and_answered_in_orde
     requests = resident_answers(monkeypatch, _blank_answers)
     scenarios = tuple(_padded_scenario(index, 1_500_000) for index in range(3))
 
-    answered = bridge.resolve_scenarios(make_registry(), scenarios)
+    answered = scenario_bridge.resolve_scenarios(make_registry(), scenarios)
 
     assert len(answered) == 3
     assert [len(request_query(request)["scenarios"]) for request in requests] == [2, 1]
@@ -290,7 +316,7 @@ def test_a_piece_no_request_can_carry_refuses_the_question_before_asking(monkeyp
     scenarios = (_padded_scenario(0, 1_000), _padded_scenario(1, bridge._MAX_BATCH_BYTES))
 
     with pytest.raises(bridge.NativeExtensionControlError) as caught:
-        bridge.resolve_scenarios(make_registry(), scenarios)
+        scenario_bridge.resolve_scenarios(make_registry(), scenarios)
 
     assert caught.value.code == "native_extension_control_too_large"
     assert requests == []
@@ -307,10 +333,11 @@ def test_every_piece_of_one_scenario_must_agree_on_the_lockdown(monkeypatch: pyt
         return reply
 
     resident_answers(monkeypatch, reply)
-    scenario = bridge.ControlScenario(
-        (make_layer(),), tuple(bridge.ControlItem((EXTENSION,)) for _ in range(bridge._MAX_ITEMS_PER_REQUEST + 1))
+    scenario = scenario_bridge.ControlScenario(
+        (make_layer(),),
+        tuple(scenario_bridge.ControlItem((EXTENSION,)) for _ in range(scenario_bridge._MAX_ITEMS_PER_REQUEST + 1)),
     )
 
     with pytest.raises(bridge.NativeExtensionControlError) as caught:
-        bridge.resolve_scenarios(make_registry(), (scenario,))
+        scenario_bridge.resolve_scenarios(make_registry(), (scenario,))
     assert caught.value.code == "native_extension_control_payload_invalid"

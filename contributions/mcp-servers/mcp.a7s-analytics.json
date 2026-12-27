@@ -1,0 +1,236 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.a7s-analytics",
+  "version": "1.0.0",
+  "name": "A7s Analytics (A7s.ai)",
+  "description": "Official hosted Streamable HTTP MCP server for A7s Analytics (A7s.ai) at https://a7s.ai/mcp (OAuth 2.1 or workspace Bearer API key). Reviews tools that write sites, funnels, annotations, context, keywords, or reports, trigger AEO crawls, submit IndexNow URLs, spend metered credits (intelligence:spend), or are unlisted. Read-only traffic, SEO, Cloudflare, revenue, and credit-estimate tools inherit Guard defaults. External and off until locally enabled.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "a7s.ai",
+    "displayName": "A7s Analytics (A7s.ai)",
+    "url": "https://a7s.ai"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCloud",
+    "background": "#0F172A"
+  },
+  "homepage": "https://a7s.ai/docs/mcp",
+  "launch": {
+    "kind": "remote-http",
+    "url": "https://a7s.ai/mcp",
+    "serverNames": [
+      "a7s",
+      "a7s-analytics",
+      "a7s-mcp"
+    ]
+  },
+  "riskClasses": [
+    "external-network-read",
+    "external-account-read",
+    "external-shared-state-write",
+    "external-billing-change",
+    "external-public-publish"
+  ],
+  "tools": [
+    {
+      "name": "create_site",
+      "state": "review"
+    },
+    {
+      "name": "create_annotation",
+      "state": "review"
+    },
+    {
+      "name": "create_funnel",
+      "state": "review"
+    },
+    {
+      "name": "update_site_context",
+      "state": "review"
+    },
+    {
+      "name": "run_aeo_audit",
+      "state": "review"
+    },
+    {
+      "name": "add_rank_keywords",
+      "state": "review"
+    },
+    {
+      "name": "save_keywords",
+      "state": "review"
+    },
+    {
+      "name": "submit_indexnow_urls",
+      "state": "review"
+    },
+    {
+      "name": "save_report",
+      "state": "review"
+    },
+    {
+      "name": "run_ai_visibility_check",
+      "state": "review"
+    },
+    {
+      "name": "explore_ai_prompt",
+      "state": "review"
+    },
+    {
+      "name": "run_rank_check",
+      "state": "review"
+    },
+    {
+      "name": "check_serp_and_aio",
+      "state": "review"
+    },
+    {
+      "name": "research_keywords",
+      "state": "review"
+    },
+    {
+      "name": "enrich_keywords_metrics",
+      "state": "review"
+    },
+    {
+      "name": "get_competitor_overview",
+      "state": "review"
+    },
+    {
+      "name": "get_backlinks_profile",
+      "state": "review"
+    },
+    {
+      "name": "run_page_lighthouse",
+      "state": "review"
+    },
+    {
+      "name": "list_sites",
+      "state": "inherit"
+    },
+    {
+      "name": "get_workspace_overview",
+      "state": "inherit"
+    },
+    {
+      "name": "get_top_stats",
+      "state": "inherit"
+    },
+    {
+      "name": "get_session_stats",
+      "state": "inherit"
+    },
+    {
+      "name": "get_timeseries",
+      "state": "inherit"
+    },
+    {
+      "name": "get_breakdown",
+      "state": "inherit"
+    },
+    {
+      "name": "get_ai_readers",
+      "state": "inherit"
+    },
+    {
+      "name": "get_realtime",
+      "state": "inherit"
+    },
+    {
+      "name": "get_revenue",
+      "state": "inherit"
+    },
+    {
+      "name": "get_search_console_summary",
+      "state": "inherit"
+    },
+    {
+      "name": "get_search_queries",
+      "state": "inherit"
+    },
+    {
+      "name": "get_search_pages",
+      "state": "inherit"
+    },
+    {
+      "name": "get_seo_opportunities",
+      "state": "inherit"
+    },
+    {
+      "name": "get_cloudflare_summary",
+      "state": "inherit"
+    },
+    {
+      "name": "get_cloudflare_ai_crawlers",
+      "state": "inherit"
+    },
+    {
+      "name": "get_cloudflare_edge_paths",
+      "state": "inherit"
+    },
+    {
+      "name": "list_annotations",
+      "state": "inherit"
+    },
+    {
+      "name": "get_install_status",
+      "state": "inherit"
+    },
+    {
+      "name": "list_funnels",
+      "state": "inherit"
+    },
+    {
+      "name": "get_funnel_report",
+      "state": "inherit"
+    },
+    {
+      "name": "get_credit_balance",
+      "state": "inherit"
+    },
+    {
+      "name": "estimate_action_credits",
+      "state": "inherit"
+    },
+    {
+      "name": "get_site_context",
+      "state": "inherit"
+    },
+    {
+      "name": "get_aeo_audit",
+      "state": "inherit"
+    },
+    {
+      "name": "get_ai_visibility_summary",
+      "state": "inherit"
+    },
+    {
+      "name": "get_rank_tracking",
+      "state": "inherit"
+    },
+    {
+      "name": "list_saved_keywords",
+      "state": "inherit"
+    },
+    {
+      "name": "list_reports",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://a7s.ai/docs/mcp",
+    "https://a7s.ai/docs/mcp.md",
+    "https://a7s.ai/docs/plans-and-limits",
+    "https://github.com/A7s-AI/a7s"
+  ],
+  "saferAlternatives": [
+    "Prefer stats:read credentials with read-only analytics tools (list_sites, get_top_stats, get_seo_opportunities, get_cloudflare_edge_paths) and zero-credit helpers (estimate_action_credits, get_credit_balance).",
+    "Keep site:write tools (create_site, submit_indexnow_urls, run_aeo_audit), metered intelligence:spend tools, and unlisted tools on Review, and set per-key scopes and daily MCP credit caps in the A7s Analytics dashboard."
+  ]
+}

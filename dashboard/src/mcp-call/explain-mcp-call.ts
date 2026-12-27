@@ -1,6 +1,6 @@
 import { harnessDisplayName } from "../approval-center-utils";
 import type { GuardActionEnvelope, GuardApprovalRequest } from "../guard-types";
-import { explainBrowserTool } from "./browser-tools";
+import { explainBrowserCard, parseBrowserCard } from "./browser-card";
 import { explainComposioTool, THOUGHT_CAPTION, type McpCallBody } from "./composio-calls";
 import type { McpCallExplanation } from "./mcp-call-types";
 import { explainHostAppTool, hostAppTool, type HostAppTool } from "./host-app-tools";
@@ -38,7 +38,9 @@ const AGENT_TEXT_KEYS = ["thought", "use_case"];
 export function explainMcpCall(item: GuardApprovalRequest): McpCallExplanation | null {
   const envelope = item.action_envelope_json;
   if (!envelope) return null;
-  const ref = resolveMcpRef(envelope);
+  // Core's browser card comes from the driver profile that lists the tool, so it outranks every name-based reading.
+  const browserCard = parseBrowserCard(item.browser_card);
+  const ref = resolveMcpRef(envelope) ?? (browserCard === null ? null : bareToolRef(envelope));
   if (ref === null) return null;
 
   const raw = recordOf(envelope.raw_payload_redacted);
@@ -50,22 +52,33 @@ export function explainMcpCall(item: GuardApprovalRequest): McpCallExplanation |
   const harness = host?.requester ?? harnessDisplayName(item.harness);
   const connector = host?.app ?? (ref.server.length > 0 ? serviceDisplayName(ref.server) : UNKNOWN_SERVER);
   const body =
+    (browserCard !== null ? explainBrowserCard(browserCard, {
+          connector,
+          input,
+          inputUnread: input === null && selected.text !== null,
+          harness: item.harness,
+          mcpServer: item.action_envelope_json?.mcp_server ?? null,
+        }) : null) ??
     (host !== null ? explainHostAppTool(host, input) : null) ??
     (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ??
-    (host === null ? explainBrowserTool(ref.server, shortTool, { harness, connector, input }) : null) ??
     explainGenericTool({ harness, connector, shortTool, input });
+
+  const reviewedBy = ref.server.length > 0 ? connector : null;
 
   return {
     ...body,
-    consequence: consequenceFor(body.effect, whereItActs(body, connector)),
+    consequence: body.consequence ?? consequenceFor(body.effect, whereItActs(body, connector)),
     connector,
     requester: harness,
     rawInput: selected.text,
     truncated: wasTruncated(item, selected),
     toolId: ref.server.length > 0 ? `${ref.server} / ${ref.tool}` : ref.tool,
-    whyAsked: whyAskedFor(host, ref.server.length > 0 ? connector : null),
+    // Core only builds a browser card for a tool its driver profile covers, so the tool is not the reason.
+    whyAsked: browserCard !== null ? BROWSER_STEP_ASKED : whyAskedFor(host, reviewedBy),
   };
 }
+
+const BROWSER_STEP_ASKED = "Guard asks before a browser step that its checks or your settings do not clear.";
 
 function whyAskedFor(host: HostAppTool | null, connector: string | null): string {
   if (host !== null) return `Guard asks before any tool it has not reviewed, including tools built into ${host.app}.`;
@@ -96,6 +109,14 @@ function resolveMcpRef(envelope: GuardActionEnvelope): McpServerRef | null {
   const tool = recordedTool(envelope, fromToolName, fromMcpTool);
   if (tool === null) return null;
   return unwrapCodexApps({ server: recordedServer(envelope, fromToolName, fromMcpTool), tool });
+}
+
+/**
+ * Cursor names a tool without its server, and Core records the line that starts the server as the
+ * action. Only Core's browser card then tells such a call from a shell command.
+ */
+function bareToolRef(envelope: GuardActionEnvelope): McpServerRef | null {
+  return isPlainNamePart(envelope.tool_name) ? { server: "", tool: envelope.tool_name } : null;
 }
 
 function recordedTool(envelope: GuardActionEnvelope, fromToolName: McpServerRef | null, fromMcpTool: McpServerRef | null): string | null {

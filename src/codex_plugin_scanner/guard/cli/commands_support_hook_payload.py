@@ -9,30 +9,11 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from ..native_hook_adapter import UnsupportedHarnessError
+from ..approvals import approval_prompt_plan
+from ..native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from ..native_hook_render import native_evaluation_has_terminal_policy_action
-
-
-def _coalesce_string(*values: object | None) -> str:
-    """Return the first non-empty display value during circular CLI imports."""
-
-    for value in values:
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return "unknown-artifact"
-
-
-def _canonical_harness_name(value: str) -> str:
-    """Resolve harness aliases lazily to avoid the CLI support import cycle."""
-
-    from .commands_support_runtime_resolution import (
-        _canonical_harness_name as resolve_canonical_harness_name,
-    )
-
-    return resolve_canonical_harness_name(value)
 
 
 def _managed_install_for(store: GuardStore, harness: str) -> dict[str, object] | None:
@@ -43,55 +24,16 @@ def _managed_install_for(store: GuardStore, harness: str) -> dict[str, object] |
     return resolve_managed_install_for(store, harness)
 
 
-def _hook_event_name(payload: dict[str, object]) -> str | None:
-    """Read hook event names lazily to avoid the CLI support import cycle."""
-
-    from .commands_support_runtime_artifacts import _hook_event_name as resolve_hook_event_name
-
-    return resolve_hook_event_name(payload)
-
-
 if TYPE_CHECKING:
     from ..store import GuardStore
     from ._commands_shared import _GUARD_CLIENT_VERSION, _now
     from .commands_support_interaction import _attach_primary_approval_link, _preferred_approval_review_url
-    from .commands_support_runtime_policy import _approval_delivery_payload, _localize_pending_approval_copy
+    from .commands_support_runtime_policy import _localize_pending_approval_copy
 
 
 from ._commands_shared import *
 from .commands_parser_helpers import *
 from ..browser_opener import open_browser_url
-from .commands_support_hook_payload_loader import _load_hook_payload as _load_hook_payload_impl
-
-
-def _load_hook_payload(
-    event_file: str | None,
-    *,
-    input_text: str | None = None,
-    harness: str | None = None,
-    normalize: bool = True,
-) -> dict[str, object]:
-    """Load the raw hook payload; the native runtime prepares it per harness.
-
-    ``harness`` and ``normalize`` are accepted for the hook command's call
-    shape and ignored: Python never rewrites a payload before native authority.
-    """
-
-    return _load_hook_payload_impl(event_file, input_text=input_text)
-
-_BLOCKING_ACTIONS = frozenset({"review", "require-reapproval", "sandbox-required", "block"})
-
-
-def _object_list(value: object | None) -> list[object]:
-    if isinstance(value, list):
-        return value
-    return []
-
-
-def _mapping_list(value: object | None) -> list[Mapping[str, object]]:
-    if not isinstance(value, list):
-        return []
-    return [item for item in value if isinstance(item, Mapping)]
 
 
 def _daemon_failure_reason(error: RuntimeError) -> str:
@@ -108,8 +50,6 @@ def _headless_approval_resolver(
     store: GuardStore,
     config,
 ):
-    should_wait_for_approvals = not bool(getattr(args, "json", False))
-
     def resolve(detection, payload):
         # A block or sandbox-required answer is not a question to put to a
         # user, and the resident that produced the evaluation decides that. A
@@ -122,34 +62,79 @@ def _headless_approval_resolver(
             return payload
         managed_install = _managed_install_for(store, args.harness)
         approval_flow = approval_prompt_flow(args.harness, managed_install=managed_install)
+        prompt = approval_prompt_plan(approval_flow, config.approval_surface_policy)
         approval_center_url = schedule_guard_daemon_ensure(
             context.guard_home,
             home_dir=context.home_dir,
         )
 
-        def apply_delivery_and_wait(payload, queued, *, complete=True):
-            """Attach delivery copy and either record the pending wait or block on approvals.
-
-            Returns the wait result, or None when no wait was performed. An
-            incomplete queue never waits: approving the requests that were
-            written must not resume a launch whose other findings have none.
-            """
-            payload["approval_delivery"] = _approval_delivery_payload(args.harness, managed_install=managed_install)
+        def deliver(queued, *, client=None):
+            payload["approval_requests"] = queued
+            _attach_primary_approval_link(
+                payload, harness=args.harness, approval_center_url=approval_center_url,
+            )
+            payload["approval_center_url"] = approval_center_url
+            payload["review_hint"] = approval_center_hint(
+                context=context,
+                harness=args.harness,
+                approval_center_url=approval_center_url,
+                queued=queued,
+                managed_install=managed_install if client is not None else None,
+                review_url=_preferred_approval_review_url(payload, harness=args.harness),
+            )
+            payload["approval_delivery"] = prompt.get("delivery", {})
             _localize_pending_approval_copy(payload, harness=args.harness)
-            if str(approval_flow["tier"]) != "native-or-center" or not should_wait_for_approvals or not complete:
+            request_ids = [item.get("request_id") if isinstance(item, dict) else None for item in queued]
+            request = {
+                "request_ids": request_ids,
+                "complete": "approval_queue_unavailable" not in payload,
+                "json": bool(getattr(args, "json", False)),
+                "tier": approval_flow["tier"],
+                "center_url": approval_center_url,
+            }
+            result = None
+            try:
+                plan = native_runner_authority("hook_launch_approval", request, guard_home=context.guard_home)
+                if not plan["wait"]:
+                    payload.update(plan["patch"])
+                    return payload
+                result = wait_for_approval_requests(
+                    store=store,
+                    request_ids=plan["request_ids"],
+                    timeout_seconds=config.approval_wait_timeout_seconds,
+                )
+                # Send only settlement fields, never the full store records.
+                rows = result.get("items")
+                settlement = {
+                    "resolved": result.get("resolved"),
+                    "pending_request_ids": result.get("pending_request_ids"),
+                    "items": [
+                        {key: row.get(key) for key in ("request_id", "status", "resolution_action")}
+                        if isinstance(row, dict) else None
+                        for row in (rows if isinstance(rows, list) else [])
+                    ],
+                }
+                decision = native_runner_authority(
+                    "hook_launch_approval", {**request, "result": settlement}, guard_home=context.guard_home,
+                )
+            except NativeRunnerAuthorityError:
+                payload["blocked"] = True
                 payload["approval_wait"] = {
                     "resolved": False,
-                    "pending_request_ids": [str(item["request_id"]) for item in queued if "request_id" in item],
+                    "pending_request_ids": [item for item in request_ids if isinstance(item, str) and item.strip()],
                     "items": [],
+                    "reason": "approval_authority_unavailable",
                 }
-                return None
-            wait_result = wait_for_approval_requests(
-                store=store,
-                request_ids=[str(item["request_id"]) for item in queued if "request_id" in item],
-                timeout_seconds=config.approval_wait_timeout_seconds,
-            )
-            payload["approval_wait"] = wait_result
-            return wait_result
+                if client is not None and result is not None:
+                    with suppress(RuntimeError):
+                        client.update_operation_status(operation_id=payload["operation_id"], status="blocked")
+                return payload
+            payload["approval_wait"] = result
+            payload.update(decision["patch"])
+            if client is not None:
+                with suppress(RuntimeError):
+                    client.update_operation_status(operation_id=payload["operation_id"], **decision["operation"])
+            return payload
 
         def resolve_from_local_queue():
             try:
@@ -172,38 +157,7 @@ def _headless_approval_resolver(
                 )
                 queued = approvals_queued_before(queue_error)
                 payload["approval_queue_unavailable"] = type(queue_error).__name__
-            payload["approval_requests"] = queued
-            _attach_primary_approval_link(
-                payload,
-                harness=args.harness,
-                approval_center_url=approval_center_url,
-            )
-            payload["approval_center_url"] = approval_center_url
-            payload["review_hint"] = approval_center_hint(
-                context=context,
-                harness=args.harness,
-                approval_center_url=approval_center_url,
-                queued=queued,
-                review_url=_preferred_approval_review_url(payload, harness=args.harness),
-            )
-            wait_result = apply_delivery_and_wait(
-                payload, queued, complete="approval_queue_unavailable" not in payload
-            )
-            if wait_result is None:
-                return payload
-            if bool(wait_result.get("resolved")):
-                resolved_items = _mapping_list(wait_result.get("items"))
-                payload["blocked"] = any(str(item.get("resolution_action")) == "block" for item in resolved_items)
-                if not payload["blocked"]:
-                    payload["blocked"] = False
-                    payload["review_hint"] = "Approval received. Guard is resuming the harness launch."
-            else:
-                pending_request_ids = _object_list(wait_result.get("pending_request_ids"))
-                payload["review_hint"] = (
-                    f"Approval is still pending in the Guard approval center at {approval_center_url}. Resolve request "
-                    f"{', '.join(str(item) for item in pending_request_ids)}."
-                )
-            return payload
+            return deliver(queued)
 
         try:
             daemon_client = load_guard_surface_daemon_client(context.guard_home)
@@ -231,10 +185,7 @@ def _headless_approval_resolver(
                 detection=detection.to_dict(),
                 evaluation=payload,
                 approval_center_url=approval_center_url,
-                approval_surface_policy=_approval_surface_policy_for_flow(
-                    config.approval_surface_policy,
-                    approval_flow,
-                ),
+                approval_surface_policy=_prompt_policy(prompt),
                 open_key=None,
                 redaction_level=config.receipt_redaction_level,
             )
@@ -249,54 +200,7 @@ def _headless_approval_resolver(
         )
         payload["session_id"] = str(session["session_id"])
         payload["operation_id"] = str(operation["operation_id"])
-        payload["approval_requests"] = queued
-        _attach_primary_approval_link(
-            payload,
-            harness=args.harness,
-            approval_center_url=approval_center_url,
-        )
-        payload["approval_center_url"] = approval_center_url
-        payload["review_hint"] = approval_center_hint(
-            context=context,
-            harness=args.harness,
-            approval_center_url=approval_center_url,
-            queued=queued,
-            managed_install=managed_install,
-            review_url=_preferred_approval_review_url(payload, harness=args.harness),
-        )
-        wait_result = apply_delivery_and_wait(payload, queued)
-        if wait_result is None:
-            return payload
-        if bool(wait_result.get("resolved")):
-            resolved_items = _mapping_list(wait_result.get("items"))
-            payload["blocked"] = any(str(item.get("resolution_action")) == "block" for item in resolved_items)
-            if not payload["blocked"]:
-                payload["blocked"] = False
-                with suppress(RuntimeError):
-                    daemon_client.update_operation_status(
-                        operation_id=str(operation["operation_id"]),
-                        status="completed",
-                    )
-                payload["review_hint"] = "Approval received. Guard is resuming the harness launch."
-            else:
-                with suppress(RuntimeError):
-                    daemon_client.update_operation_status(
-                        operation_id=str(operation["operation_id"]),
-                        status="blocked",
-                    )
-        else:
-            pending_request_ids = _object_list(wait_result.get("pending_request_ids"))
-            with suppress(RuntimeError):
-                daemon_client.update_operation_status(
-                    operation_id=str(operation["operation_id"]),
-                    status="waiting_on_approval",
-                    approval_request_ids=[str(item["request_id"]) for item in queued if "request_id" in item],
-                )
-            payload["review_hint"] = (
-                f"Approval is still pending in the Guard approval center at {approval_center_url}. Resolve request "
-                f"{', '.join(str(item) for item in pending_request_ids)}."
-            )
-        return payload
+        return deliver(queued, client=daemon_client)
 
     return resolve
 
@@ -363,43 +267,16 @@ def _public_approval_center_url(browser_url: str | None) -> str | None:
     return urllib.parse.urlunparse(parsed._replace(fragment=urllib.parse.urlencode(fragment_pairs)))
 
 def _approval_surface_policy_for_flow(config_policy: str, approval_flow: dict[str, object]) -> str:
-    if approval_flow.get("tier") != "approval-center":
-        return "notify-only"
-    if approval_flow.get("auto_open_browser") is False:
-        return "never-auto-open"
-    return config_policy
+    return _prompt_policy(approval_prompt_plan(approval_flow, config_policy))
 
-def _hook_action_envelope(
-    *,
-    harness: str,
-    payload: dict[str, object],
-    home_dir: Path,
-    workspace: Path | None,
-    guard_home: Path | None = None,
-) -> GuardActionEnvelope | None:
-    try:
-        return normalize_harness_payload(
-            _canonical_harness_name(harness),
-            _hook_event_name(payload) or "PreToolUse",
-            payload,
-            workspace=workspace,
-            home_dir=home_dir,
-            guard_home=guard_home,
-        )
-    except UnsupportedHarnessError:
-        # Which harnesses have an action adapter is the resident's registry.
-        # A second list here would quietly withhold the envelope from a
-        # harness the adapter had learned, so the answer comes from asking.
-        return None
+def _prompt_policy(prompt: dict[str, object]) -> str:
+    policy = prompt.get("policy")
+    return policy if isinstance(policy, str) else "notify-only"
 
-def _action_envelope_json(envelope: GuardActionEnvelope | None) -> dict[str, object] | None:
-    return envelope.to_dict() if envelope is not None else None
 
 __all__ = [
-    "_action_envelope_json",
     "_approval_center_browser_url",
-    "_approval_surface_policy_for_flow", "_browser_url_with_guard_params", "_coalesce_string",
-    "_headless_approval_resolver", "_hook_action_envelope",
-    "_load_hook_payload",
+    "_approval_surface_policy_for_flow", "_browser_url_with_guard_params",
+    "_headless_approval_resolver",
     "_open_approval_center", "_public_approval_center_url",
 ]

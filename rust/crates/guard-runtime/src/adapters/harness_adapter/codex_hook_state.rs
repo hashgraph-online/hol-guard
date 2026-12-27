@@ -6,11 +6,9 @@ use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
-use super::codex::{
-    compact, flag, registered, text, ENFORCEMENT_BOUNDARY, EVENTS, HOOK_UNAVAILABLE,
-};
-use super::codex_live_hooks::{event_matches, FALLBACK_REASONS};
-use super::codex_merge::Entries;
+use super::codex::{compact, registered, text, ENFORCEMENT_BOUNDARY, EVENTS, HOOK_UNAVAILABLE};
+use super::codex_live_hooks::{event_matches, groups, FALLBACK_REASONS};
+use super::codex_merge::{get, Entries};
 use super::codex_owners::{long_paths, EVENTS as OWNER_EVENTS};
 use super::files::{self, Doc};
 use super::{codex_config_hooks, Ctx, Failure, Step};
@@ -49,8 +47,8 @@ pub(super) fn decide(
         Ok(owned_matches(status, reason, held, hooks, syntax))
     })?;
     let matched = |event: &str| matches.get(event).and_then(Value::as_bool) == Some(true);
-    let [pre, permission, prompt, post] = EVENTS.map(|(event, ..)| matched(event));
-    let managed = pre && permission && prompt && post;
+    let [pre, permission, prompt, post, start] = EVENTS.map(|(event, ..)| matched(event));
+    let managed = pre && permission && prompt && post && start;
     let shell = pre && permission;
     let valid = integrity
         .iter()
@@ -76,7 +74,14 @@ pub(super) fn decide(
         }
         _ => false,
     };
+    let unguarded = match read.get("toml_hooks") {
+        Some(PyVal::Dict(hooks)) => unguarded_stopping_hook(ctx, hooks),
+        _ => false,
+    };
     let mut state = Doc::default();
+    if unguarded {
+        state.set("hook_form_outdated", PyVal::Bool(true));
+    }
     state
         .set("config_path", files::text(config))
         .set("config_present", PyVal::Bool(Path::new(config).is_file()))
@@ -128,6 +133,34 @@ pub(super) fn decide(
     Ok(json!({ "state": compact(&state.value(), false) }))
 }
 
+/// Codex skips hooks it has not trusted, and an unguarded stopping hook lets
+/// a call proceed when Guard cannot run, so neither is called active.
+pub(super) fn flag_warning(flag: &str) -> &'static str {
+    match flag {
+        "hook_trust_stale" => "Codex has not trusted the current HOL Guard hooks, so Codex skips them. Open Codex, run /hooks, and press t to trust them.",
+        _ => "Codex hooks from an earlier Guard version do not stop a call when Guard cannot run. Run `hol-guard install codex` or `hol-guard update` to update them.",
+    }
+}
+
+/// A Guard stopping hook in the form that lets a call proceed when Guard
+/// cannot run. Windows registers no shell guard.
+pub(super) fn unguarded_stopping_hook(ctx: &Ctx, hooks: &Entries) -> bool {
+    let unguarded = |handler: &PyVal| {
+        handler
+            .as_dict()
+            .and_then(|handler| get(handler, "command"))
+            .and_then(PyVal::as_str)
+            .is_some_and(crate::codex_hook_fail_closed::is_unguarded)
+    };
+    !ctx.windows
+        && ["PreToolUse", "PermissionRequest"].iter().any(|event| {
+            groups(hooks, event).iter().any(|group| {
+                let handlers = group.as_dict().and_then(|group| get(group, "hooks"));
+                matches!(handlers, Some(PyVal::List(handlers)) if handlers.iter().any(unguarded))
+            })
+        })
+}
+
 /// `overlay_live_owned_event_matches`: the manifest's recorded matches,
 /// widened by the live hooks only when the manifest is merely stale.
 pub(super) fn owned_matches(
@@ -149,13 +182,14 @@ pub(super) fn owned_matches(
         .collect()
 }
 
-/// Runs `body` over the caller's `windows` and `long_paths`. A short name
-/// the request does not name is expanded by this host.
+/// Runs `body` with the resident's command syntax unless a caller specifies
+/// one. A short name the request does not name is expanded by this host.
 pub(super) fn with_syntax<T>(
     fields: &Map<String, Value>,
     body: impl FnOnce(&mut Syntax) -> Step<T>,
 ) -> Step<T> {
-    let mut syntax = Syntax::new(flag(fields, "windows")?, long_paths(fields)?);
+    let mut syntax = Syntax::from_host_hint(fields.get("windows"), long_paths(fields)?)
+        .ok_or(Failure::Invalid)?;
     body(&mut syntax)
 }
 

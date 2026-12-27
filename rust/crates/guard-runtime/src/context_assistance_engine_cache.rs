@@ -67,6 +67,20 @@ impl Engine {
             )?;
             current_sources(&scope)?;
             policy_current(&self.home, &mut scope, runtime)?;
+            // Replacing the graph also drops its per-session views. Rebuild
+            // only live views from remaining grants. Compile checks the original
+            // deadline before obtaining a new client on the empty graph.
+            for session in self.agents.reset_views(id) {
+                if scope.graph.is_shared() {
+                    scope.graph.create_view(
+                        runtime,
+                        session,
+                        allowed(&scope.sources, &scope.policy),
+                        &scope.revision,
+                        true,
+                    )?;
+                }
+            }
             let mut result = metadata(id, &scope);
             result["saved_copy_erasure"] =
                 serde_json::to_value(erasure).map_err(|_| RuntimeError::RequestInvalid)?;
@@ -181,6 +195,8 @@ impl Engine {
         };
         let slot = cache.open_slot(&key, config.storage.retention_hours, now)?;
         let mut backend = Backend::open_saved(runtime, config, access, slot)?;
+        #[cfg(feature = "agent_network_mls")]
+        backend.bind_network_workspace(&namespace);
         if let Some((generation, producer)) = deferred {
             backend.defer_scope(generation, namespace, producer);
         }

@@ -103,9 +103,9 @@ pub fn evaluate_with_node(
     )
 }
 
-/// As [`evaluate_with_node`], with a Python the workspace sandbox may run as
-/// well. Hosted runners keep Python in a tool cache the sandbox refuses to
-/// execute from, just as they do Node.
+/// As [`evaluate_with_node`], with the system's own Python found first. The
+/// contained Python profiles start only a system interpreter or a virtual
+/// environment of an approved one, not a version manager's bare install.
 #[cfg(unix)]
 pub fn evaluate_with_node_and_python(
     harness: &str,
@@ -120,11 +120,9 @@ pub fn evaluate_with_node_and_python(
         ".nvm/versions/node/v25.2.1/bin",
         &["node", "npm", "npx"],
     );
-    let python = stand_ins(home, ".pyenv/versions/3.12.8/bin", &["python3"]);
     let path = format!(
-        "{}:{}:{}",
+        "{}:/usr/bin:/bin:{}",
         node.display(),
-        python.display(),
         std::env::var("PATH").unwrap()
     );
     evaluate_on_path(
@@ -136,7 +134,29 @@ pub fn evaluate_with_node_and_python(
     )
 }
 
-/// Writes runnable stand-ins for `names` into `home`/`dir` and returns that
+/// As [`evaluate_with_node_and_python`], with a version manager's Python found
+/// first, which the contained Python profiles refuse to start.
+#[cfg(unix)]
+pub fn evaluate_with_managed_python(
+    harness: &str,
+    event: &str,
+    payload: &serde_json::Value,
+    controls: Option<&guard_command::native_command_controls::CompiledNativeCommandControls>,
+    home: &std::path::Path,
+    cwd: Option<&str>,
+) -> guard_contracts::PreToolResultV1 {
+    let python = stand_ins(home, ".pyenv/versions/3.12.8/bin", &["python3"]);
+    let path = format!("{}:{}", python.display(), std::env::var("PATH").unwrap());
+    evaluate_on_path(
+        (harness, event),
+        payload,
+        (controls, None),
+        (home.to_str(), cwd, true),
+        path,
+    )
+}
+
+/// Writes stand-ins for `names` into `home`/`dir` and returns that
 /// directory.
 #[cfg(unix)]
 fn stand_ins(home: &std::path::Path, dir: &str, names: &[&str]) -> std::path::PathBuf {
@@ -145,7 +165,13 @@ fn stand_ins(home: &std::path::Path, dir: &str, names: &[&str]) -> std::path::Pa
     std::fs::create_dir_all(&bin).unwrap();
     for name in names {
         let tool = bin.join(name);
-        std::fs::write(&tool, "#!/bin/sh\nexit 0\n").unwrap();
+        // The contained Node profiles start a native program, never a script.
+        let bytes: &[u8] = if *name == "node" {
+            b"\x7fELF"
+        } else {
+            b"#!/bin/sh\nexit 0\n"
+        };
+        std::fs::write(&tool, bytes).unwrap();
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     bin
@@ -184,6 +210,31 @@ pub fn evaluate_for_guard_home(
     path: String,
     guard_home: Option<&str>,
 ) -> guard_contracts::PreToolResultV1 {
+    evaluate_stamped(
+        (harness, event),
+        payload,
+        (controls, deadline),
+        (home, cwd, shell_home_matches),
+        path,
+        guard_home,
+        |_| {},
+    )
+}
+
+/// As [`evaluate_for_guard_home`], with `adjust` changing the stamped
+/// execution environment before the hook reads it.
+pub fn evaluate_stamped(
+    (harness, event): (&str, &str),
+    payload: &serde_json::Value,
+    (controls, deadline): (
+        Option<&guard_command::native_command_controls::CompiledNativeCommandControls>,
+        Option<std::time::Instant>,
+    ),
+    (home, cwd, shell_home_matches): (Option<&str>, Option<&str>, bool),
+    path: String,
+    guard_home: Option<&str>,
+    adjust: impl FnOnce(&mut guard_contracts::GuardExecutionEnvironmentV1),
+) -> guard_contracts::PreToolResultV1 {
     use sha2::{Digest, Sha256};
     let mut environment = std::collections::BTreeMap::from([
         ("PATH", path.clone()),
@@ -194,7 +245,7 @@ pub fn evaluate_for_guard_home(
     if let Some(home) = shell_home {
         environment.insert("HOME", home.to_owned());
     }
-    let context = guard_contracts::GuardExecutionEnvironmentV1 {
+    let mut context = guard_contracts::GuardExecutionEnvironmentV1 {
         path,
         environment_names: environment.keys().map(|key| (*key).to_owned()).collect(),
         environment_digest: hex::encode(Sha256::digest(serde_json::to_vec(&environment).unwrap())),
@@ -205,6 +256,7 @@ pub fn evaluate_for_guard_home(
         git_config_no_system: true,
         ..Default::default()
     };
+    adjust(&mut context);
     guard_command::pretool::evaluate_pre_tool_envelope_with_execution_context(
         harness,
         event,
@@ -220,14 +272,17 @@ pub fn evaluate_for_guard_home(
             rustup_override_absent: false,
             go_toolchain_inert: false,
             cargo_config_inert: false,
+            cargo_compiler_inert: false,
             npm_config_inert: false,
             pip_config_inert: false,
             python_environment_inert: false,
+            perl_environment_inert: false,
             shell_home_matches: false,
             ripgrep_config_absent: false,
             gem_config_absent: false,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },
@@ -321,4 +376,26 @@ pub fn git(home: &std::path::Path, directory: &std::path::Path, arguments: &[&st
         .status()
         .unwrap();
     assert!(status.success(), "git {arguments:?}");
+}
+
+/// Whether a command a Unix host runs in the workspace sandbox is held the way
+/// this host holds it. Windows has a sandbox of its own that takes fewer
+/// command shapes, so there the command may keep its review instead. It never
+/// becomes a plain run on either.
+#[allow(dead_code)]
+pub fn contained_here(action: &str, reason: &str) -> bool {
+    if cfg!(windows) {
+        matches!(action, "review" | "sandbox-required")
+    } else {
+        action == "sandbox-required" && reason == "native_workspace_containment_required"
+    }
+}
+
+/// Whether a list of Git steps runs without a question. On Windows the runner
+/// may take such a list step by step: it proves each step again on its own,
+/// under the same permissions, and then starts Git outside the sandbox.
+#[allow(dead_code)]
+pub fn runs_git_steps(result: &guard_contracts::PreToolResultV1) -> bool {
+    result.decision == "allow"
+        || (cfg!(windows) && result.reason_code == "native_workspace_containment_required")
 }

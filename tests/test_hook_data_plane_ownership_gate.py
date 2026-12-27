@@ -68,6 +68,17 @@ def test_changed_path_gate_maps_every_production_adapter(monkeypatch: pytest.Mon
     assert changed == (path,)
 
 
+def test_uncertain_response_decoder_is_only_resident_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    path = "src/codex_plugin_scanner/guard/native_resident_uncertainty.py"
+    manifest = MODULE._manifest()
+    owners = [node for node in manifest["nodes"] if any(MODULE._matches(path, pattern) for pattern in node["paths"])]
+    assert [(owner["id"], owner["class"]) for owner in owners] == [
+        ("resident_client_and_supervisor", "python_transport")
+    ]
+    monkeypatch.setattr(MODULE, "_changed_files", lambda _base_ref: (path,))
+    assert MODULE._changed_path_gate(manifest, "base") == (path,)
+
+
 def test_contract_inventory_matches_registered_harnesses() -> None:
     manifest = MODULE._manifest()
 
@@ -198,8 +209,9 @@ def test_pretool_graph_gate_requires_typed_terminal_in_cli_unavailable_helper(tm
     _copy_pretool_graph_sources(tmp_path)
     cli = tmp_path / "src/codex_plugin_scanner/guard/cli/commands_hook_native_authority.py"
     source = cli.read_text(encoding="utf-8")
-    assert "response = availability_harness_response(" in source
-    cli.write_text(source.replace("response = availability_harness_response(", "response = dict("), encoding="utf-8")
+    native_terminal = "availability_harness_response("
+    assert source.count(native_terminal) == 1
+    cli.write_text(source.replace(native_terminal, "dict("), encoding="utf-8")
 
     assert "CLI native route has no fail-safe native terminal" in MODULE._graph_failures(tmp_path)
 
@@ -208,12 +220,20 @@ def test_pretool_graph_gate_rejects_cli_normalization_before_native(tmp_path: Pa
     _copy_pretool_graph_sources(tmp_path)
     cli = tmp_path / "src/codex_plugin_scanner/guard/cli/commands_hook.py"
     source = cli.read_text(encoding="utf-8")
-    assert "normalize=False" in source
-    cli.write_text(source.replace("normalize=False", "normalize=True", 1), encoding="utf-8")
+    raw_load = "event_file=event_file, started_at=started_at, requested_harness=requested_harness"
+    assert source.count(raw_load) == 1
+    cli.write_text(source.replace(raw_load, raw_load + ", normalize=True", 1), encoding="utf-8")
 
     failures = MODULE._graph_failures(tmp_path)
 
     assert any("normalizes payload before native authority" in failure for failure in failures)
+
+
+def test_pretool_graph_gate_requires_forwarding_admission(tmp_path: Path) -> None:
+    _copy_pretool_graph_sources(tmp_path)
+    cli = tmp_path / "src/codex_plugin_scanner/guard/cli/commands_hook.py"
+    cli.write_text(cli.read_text(encoding="utf-8").replace("admission=admission,", ""), encoding="utf-8")
+    assert "CLI hook command does not forward native admission and timing" in MODULE._graph_failures(tmp_path)
 
 
 def test_authority_job_diffs_against_the_base_with_full_history() -> None:

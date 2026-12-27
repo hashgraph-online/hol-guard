@@ -4,9 +4,17 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
+from unittest.mock import Mock
 
 import pytest
 
+from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.hook_review.hook_worker_readiness import (
+    workspace_readiness_facts,
+    workspace_readiness_step,
+)
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -20,6 +28,33 @@ _FAILURES = (
     # snapshot, so the wait must not spend the publish timeout on each call.
     "native_command_program_binding_mismatch",
 )
+
+
+def test_cold_readiness_keeps_a_pending_overlay_separate_from_the_snapshot_ack(tmp_path: Path) -> None:
+    publisher = SimpleNamespace(
+        register_workspace=Mock(),
+        start=Mock(),
+        workspace_policy_pending=lambda _workspace: True,
+        workspace_admissible_without_overlay=lambda _workspace, **_: False,
+        wait_until_ready=Mock(return_value=False),
+        current_snapshot_binding=Mock(return_value={"generation": 1}),
+        current_covered_workspace_binding=Mock(return_value=None),
+    )
+    worker = cast(HookWorker, SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher))
+    workspace = tmp_path / "workspace"
+    deadline = time.monotonic() + 5
+
+    facts = workspace_readiness_step(worker, workspace, {"action": "begin"}, deadline=deadline, include_proof=True)
+    assert facts["workspace_preparation"] == {"acknowledged": True, "covered_by_ack": False, "overlay_pending": True}
+    assert workspace_readiness_facts(worker, workspace, deadline=deadline, include_proof=True) == {
+        "workspace_preparation": {"acknowledged": False, "covered_by_ack": False, "overlay_pending": True}
+    }
+    assert publisher.register_workspace.call_args.kwargs["deadline"] == deadline
+    workspace_readiness_step(
+        worker, workspace, {"action": "wait", "wait_ms": 5_000}, deadline=deadline, include_proof=True
+    )
+    assert publisher.wait_until_ready.call_args.args == (deadline,)
+    assert publisher.wait_until_ready.call_args.kwargs["workspace"] == workspace
 
 
 @pytest.mark.parametrize("reason_code", _FAILURES)

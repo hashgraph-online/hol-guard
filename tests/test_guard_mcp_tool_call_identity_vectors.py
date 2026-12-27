@@ -18,15 +18,15 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.config import GuardConfig
-from codex_plugin_scanner.guard.mcp_tool_calls import (
-    _tool_call_configuration,
-    build_tool_call_artifact,
-    build_tool_call_hash,
-)
 from codex_plugin_scanner.guard.native_context import bind_context_digest_home
 from codex_plugin_scanner.guard.runtime.approval_context import current_extension_control_binding_digest
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
 from codex_plugin_scanner.guard.store_mcp_catalog import tool_definition_authority_hash
+from tests.legacy_mcp_driver.legacy_tool_calls import (
+    _tool_call_configuration,
+    build_tool_call_artifact,
+    build_tool_call_hash,
+)
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "mcp_tool_call_identity" / "parity_vectors.json"
 _WORKSPACE = "/work/space"
@@ -332,7 +332,7 @@ def test_python_builders_match_recorded_vectors(native_context_digest: Path) -> 
 
 
 def test_oversized_request_error_is_reported_with_its_code(monkeypatch: pytest.MonkeyPatch) -> None:
-    from codex_plugin_scanner.guard import native_mcp_tool_call_identity as identity
+    from tests.legacy_mcp_driver import legacy_identity as identity
 
     def refuse(**kwargs: object) -> dict[str, object]:
         return {

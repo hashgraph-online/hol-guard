@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -11,11 +12,80 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import store_connection_schema
+from codex_plugin_scanner.guard import store_connection_schema, store_storage_gate
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
+from codex_plugin_scanner.guard.review_event_wake import review_event_wake_signal
 from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.guard_sqlite_recovery_support import quarantined_databases, read_runtime_row
+from tests.guard_sqlite_recovery_support import quarantined_databases, read_runtime_row, use_legacy_recovery
+
+
+def test_native_recovery_schema_matches_the_empty_store(tmp_path: Path) -> None:
+    from contextlib import closing
+
+    from scripts.generate_sqlite_recovery_schema import (
+        export_recovery_schema,
+        read_recovery_schema_files,
+        recovery_schema_files,
+    )
+
+    store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
+    with store._stage_replacement_schema() as staged, closing(sqlite3.connect(staged)) as connection:  # pyright: ignore[reportPrivateUsage]
+        assert read_recovery_schema_files() == recovery_schema_files(export_recovery_schema(connection))
+
+
+@pytest.mark.parametrize("native_schema", [False, True])
+@pytest.mark.parametrize("lost_reply", [False, True])
+def test_recovery_only_stages_a_python_schema_for_older_runtimes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_schema: bool, lost_reply: bool
+) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.sqlite_recovery import recover_sqlite_store_natively
+
+    staged = tmp_path / "replacement.db"
+    other_scratch = tmp_path / "sqlite-recovery-other"
+    other_scratch.mkdir()
+
+    @contextmanager
+    def stage() -> Iterator[Path]:
+        assert not native_schema
+        staged.touch()
+        try:
+            yield staged
+        finally:
+            staged.unlink()
+
+    def answer(
+        feature: str, command: str, request: runtime_request.RequestWithFeatures, **kwargs: object
+    ) -> dict[str, object] | None:
+        assert (feature, command) == ("native-sqlite-store-probe-v1", "sqlite-store-probe")
+        features = ("native-sqlite-store-recovery-v1",)
+        if native_schema:
+            features += ("native-sqlite-store-recovery-schema-v1",)
+        payload = request.build(features)
+        assert isinstance(payload, dict)
+        assert payload["expected_stamp"] == (1, 2, 3, 4)
+        if native_schema:
+            assert payload["op"] == "quarantine_fresh"
+            native_staged = Path(str(payload["staged"]))
+            assert native_staged.name == "guard.db"
+            assert native_staged.parent.parent.resolve() == tmp_path.resolve()
+            assert native_staged.parent.is_dir()
+            assert not native_staged.exists()
+            # The subprocess may leave partial output behind when it times out.
+            native_staged.write_bytes(b"native schema")
+        else:
+            assert payload["op"] == "quarantine"
+            assert payload["staged"] == str(staged)
+            assert staged.is_file()
+        return None if lost_reply else {"status": "installed"}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    assert recover_sqlite_store_natively(tmp_path, "quarantine-id", {}, (1, 2, 3, 4), stage) == (
+        True,
+        None if lost_reply else {"status": "installed"},
+    )
+    assert list(tmp_path.iterdir()) == [other_scratch]
 
 
 def _corrupt_store(path: Path) -> bytes:
@@ -32,6 +102,197 @@ def _main_quarantined_databases(guard_home: Path) -> list[Path]:
     ]
 
 
+@pytest.fixture
+def legacy_recovery_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    use_legacy_recovery(monkeypatch)
+
+
+@pytest.mark.parametrize("exclusive", [False, True])
+def test_storage_gate_defers_during_interrupted_native_quarantine(tmp_path: Path, exclusive: bool) -> None:
+    pending = tmp_path / "guard.db.quarantine-pending"
+    pending.touch()
+
+    with (
+        pytest.raises(BlockingIOError, match="quarantine is pending"),
+        store_storage_gate.hold_storage_gate(tmp_path, exclusive=exclusive),
+    ):
+        pytest.fail("the store opened with a pending quarantine")
+    with store_storage_gate.try_hold_storage_gate(tmp_path, exclusive=exclusive) as held:
+        assert not held
+
+    pending.unlink()
+    with store_storage_gate.try_hold_storage_gate(tmp_path, exclusive=exclusive) as held:
+        assert held
+
+
+def test_store_access_lets_native_recovery_resolve_its_journal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
+    pending = store.guard_home / "guard.db.quarantine-pending"
+    pending.touch()
+    resumed = []
+
+    def resume(guard_home: Path) -> dict[str, object]:
+        resumed.append(guard_home)
+        pending.unlink()
+        return {"status": "ready"}
+
+    monkeypatch.setattr(store_connection_schema, "resume_interrupted_sqlite_recovery", resume)
+    with store._connect() as connection:
+        assert connection.execute("pragma quick_check").fetchone()[0] == "ok"
+    assert resumed == [store.guard_home]
+
+
+@pytest.mark.parametrize("journal", [None, "committed", "uncommitted"])
+def test_evidence_recovery_owns_staging_without_blocking_journal_resume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, journal: str | None
+) -> None:
+    from codex_plugin_scanner.guard import sqlite_connection_cache
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.sqlite_recovery import recover_sqlite_evidence_notice
+
+    pending = tmp_path / "guard.db.quarantine-pending"
+    if journal is not None:
+        pending.touch()
+    closed: list[Path] = []
+    deadlines: list[object] = []
+    fixture_identity = str(tmp_path / "guard.db")
+    observed_identity = "observed-store"
+
+    def answer(
+        feature: str, command: str, request: runtime_request.RequestWithFeatures, **kwargs: object
+    ) -> dict[str, object] | None:
+        assert (feature, command) == ("native-sqlite-store-probe-v1", "sqlite-store-probe")
+        deadlines.append(kwargs["deadline"])
+        payload = request.build(("native-sqlite-evidence-recovery-v1",))
+        assert isinstance(payload, dict)
+        assert payload["op"] == "recover_evidence"
+        assert payload["evidence_recovery"] == {
+            "code": "native_guard_store_sqlite_corrupt",
+            "store_key": fixture_identity if len(deadlines) == 1 else observed_identity,
+            "accept_healthy": True,
+        }
+        assert closed == [tmp_path / "guard.db"] * len(deadlines)
+        if pending.exists():
+            assert payload.get("staged") is None
+            pending.unlink()
+            if journal == "uncommitted":
+                return {"status": "staging_required", "store_key": observed_identity}
+            return {"status": "reinitialized"}
+        staged = Path(str(payload["staged"]))
+        assert staged.parent.parent == tmp_path
+        assert staged.parent.name.startswith("sqlite-recovery-")
+        staged.write_bytes(b"partial staging after a timeout")
+        if journal == "uncommitted":
+            return {"status": "reinitialized"}
+        return None
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    monkeypatch.setattr(sqlite_connection_cache, "close_idle_store_connections", closed.append)
+    corruption_code = "native_guard_store_sqlite_corrupt"
+    result = recover_sqlite_evidence_notice(tmp_path, corruption_code, fixture_identity, accept_healthy=True)
+    assert result == (True, {"status": "reinitialized"} if journal is not None else None)
+    assert len(deadlines) == (2 if journal == "uncommitted" else 1)
+    assert all(deadline == deadlines[0] for deadline in deadlines)
+    assert not pending.exists()
+    assert list(tmp_path.glob("sqlite-recovery-*")) == []
+
+
+def test_native_evidence_recovery_takes_scratch_even_with_a_pending_journal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import sqlite_connection_cache
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.sqlite_recovery import recover_sqlite_evidence_notice
+
+    (tmp_path / "guard.db.quarantine-pending").touch()
+    closed: list[Path] = []
+
+    def answer(_feature: str, _command: str, request: runtime_request.RequestWithFeatures, **_kwargs: object) -> None:
+        payload = request.build(("native-sqlite-evidence-recovery-v1", "native-sqlite-evidence-recovery-scratch-v1"))
+        assert isinstance(payload, dict)
+        assert payload["op"] == "recover_evidence_with_scratch"
+        assert closed == [tmp_path / "guard.db"]
+        scratch = Path(str(payload["staged"]))
+        assert scratch.parent == tmp_path
+        (scratch / "guard.db").touch()
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    monkeypatch.setattr(sqlite_connection_cache, "close_idle_store_connections", closed.append)
+    assert recover_sqlite_evidence_notice(
+        tmp_path, "native_guard_store_sqlite_corrupt", "known-store", accept_healthy=True
+    ) == (True, None)
+    assert list(tmp_path.glob("sqlite-recovery-*")) == []
+
+
+def test_lost_evidence_recovery_reply_wakes_review_without_acknowledging_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import sqlite_recovery
+
+    store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
+    wake = review_event_wake_signal(store.path)
+    before = wake.generation()
+    monkeypatch.setattr(sqlite_recovery, "recover_sqlite_evidence_notice", lambda *args, **kwargs: (True, None))
+
+    assert not sqlite_recovery.apply_sqlite_evidence_recovery(
+        store, store.guard_home, "native_guard_store_sqlite_corrupt", None, accept_healthy=False
+    )
+    assert wake.generation() == before + 1
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_native_recovery_reconciles_a_lost_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replaced: bool
+) -> None:
+    store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
+    original = _corrupt_store(store.path)
+    quarantined = tmp_path / "quarantined.db"
+    wake = review_event_wake_signal(store.path)
+    before = wake.generation()
+    resumed = []
+
+    # Closing the last idle WAL connection can update the main database's mtime.
+    expected_mtime_ns = store.path.stat().st_mtime_ns - 1_000_000_000
+    close_idle = store_connection_schema.close_idle_store_connections
+
+    def close_with_checkpoint(path: Path) -> None:
+        assert path == store.path
+        with store_storage_gate.try_hold_storage_gate(store.guard_home, exclusive=True) as held:
+            assert not held
+        close_idle(path)
+        os.utime(store.path, ns=(expected_mtime_ns, expected_mtime_ns))
+
+    def recover(*args: object) -> tuple[bool, None]:
+        stamp = args[3]
+        assert isinstance(stamp, tuple)
+        assert stamp[3] == store.path.stat().st_mtime_ns == expected_mtime_ns
+        if replaced:
+            with store._stage_replacement_schema() as staged:
+                store.path.rename(quarantined)
+                staged.rename(store.path)
+        return True, None
+
+    def resume(home: Path) -> dict[str, object]:
+        resumed.append(home)
+        return {"status": "ready"}
+
+    monkeypatch.setattr(store_connection_schema, "close_idle_store_connections", close_with_checkpoint)
+    monkeypatch.setattr(store_connection_schema, "recover_sqlite_store_natively", recover)
+    monkeypatch.setattr(store_connection_schema, "resume_interrupted_sqlite_recovery", resume)
+
+    assert store._recover_fatal_sqlite_store(sqlite3.DatabaseError("file is not a database")) is replaced
+    assert resumed == [store.guard_home]
+    if replaced:
+        assert store._last_sqlite_recovery == "replaced"
+        assert wake.generation() == before + 1
+        assert quarantined.read_bytes() == original
+        with store._connect() as connection:
+            assert connection.execute("pragma quick_check").fetchone()[0] == "ok"
+    else:
+        assert store.path.read_bytes() == original
+        assert wake.generation() == before
+
+
 def test_store_startup_quarantines_corruption_and_recovers(tmp_path: Path) -> None:
     guard_home = tmp_path / "guard"
     guard_home.mkdir()
@@ -44,6 +305,24 @@ def test_store_startup_quarantines_corruption_and_recovers(tmp_path: Path) -> No
     assert quarantined[0].read_bytes() == corrupt_bytes
     with sqlite3.connect(store.path) as connection:
         assert connection.execute("pragma quick_check").fetchone() == ("ok",)
+
+
+def test_replacement_schema_prepares_a_single_file_beside_an_unusable_store(tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
+    corrupt_bytes = _corrupt_store(store.path)
+
+    with store._stage_replacement_schema() as staged:
+        assert store.path.read_bytes() == corrupt_bytes
+        assert list(staged.parent.iterdir()) == [staged]
+        if os.name == "posix":
+            assert staged.stat().st_mode & 0o077 == 0
+        with sqlite3.connect(staged) as connection:
+            assert connection.execute("pragma quick_check").fetchone() == ("ok",)
+            assert connection.execute("pragma auto_vacuum").fetchone() == (2,)
+            assert connection.execute("select count(*) from approval_requests").fetchone() == (0,)
+            assert connection.execute("select count(*) from schema_migrations").fetchone()[0] > 0
+    assert not staged.exists()
+    assert store.path.read_bytes() == corrupt_bytes
 
 
 def test_daemon_managed_startup_quarantines_corruption(tmp_path: Path) -> None:
@@ -219,6 +498,7 @@ def test_transient_io_error_does_not_quarantine_healthy_store(
         {"first_state": "fatal", "second_state": "io", "guard_home_accepts_write": True, "identity_stable": True},
     ],
 )
+@pytest.mark.usefixtures("legacy_recovery_runtime")
 def test_io_probe_answers_never_quarantine_the_store(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -246,6 +526,7 @@ def test_io_probe_answers_never_quarantine_the_store(
     assert store.path.is_file()
 
 
+@pytest.mark.usefixtures("legacy_recovery_runtime")
 def test_recovery_restores_readable_quarantined_store(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -279,6 +560,7 @@ def test_recovery_restores_readable_quarantined_store(
     assert granted["state"] == "allowed"
 
 
+@pytest.mark.usefixtures("legacy_recovery_runtime")
 def test_connect_retries_after_restored_readable_store(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

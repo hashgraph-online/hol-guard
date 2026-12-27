@@ -23,13 +23,18 @@ def install_frozen_contract() -> None:
     _frozen_contract = True
 
 
+def frozen_contract_active() -> bool:
+    """Whether this caller authenticates as the frozen executable."""
+    from .frozen_runtime_commands import is_frozen_guard_runtime
+
+    return _frozen_contract or is_frozen_guard_runtime()
+
+
 def hook_python() -> str:
     """The interpreter a hook relaunches: a frozen Guard by its resolved bytes
     (the hook manifest authenticates exactly those), else this interpreter."""
-    from .frozen_runtime_commands import is_frozen_guard_runtime
-
     executable = Path(sys.executable).expanduser()
-    if _frozen_contract or is_frozen_guard_runtime():
+    if frozen_contract_active():
         return str(executable.resolve(strict=True))
     return str(executable.absolute())
 
@@ -48,6 +53,7 @@ def _native_runtime() -> dict[str, object] | None:
         "size": identity.size,
         "sha256": identity.sha256,
         "features": sorted(status.capabilities.features),
+        "bundled": status.manifest is not None,
     }
 
 
@@ -106,7 +112,6 @@ def _attest_facts() -> dict[str, object]:
 def caller_identity() -> dict[str, object]:
     """This process's interpreter, frozen state, launchers, package root and version."""
     from ..version import __version__
-    from .frozen_runtime_commands import is_frozen_guard_runtime
     from .stable_guard_cli import (
         frozen_cli_path_is_runnable,
         frozen_launcher_is_prune_safe,
@@ -116,7 +121,7 @@ def caller_identity() -> dict[str, object]:
     )
 
     executable = Path(sys.executable).expanduser()
-    frozen = _frozen_contract or is_frozen_guard_runtime()
+    frozen = frozen_contract_active()
     absolute = str(executable.absolute())
     frozen_launcher = resolve_frozen_guard_cli() if frozen else None
     return {
@@ -130,6 +135,7 @@ def caller_identity() -> dict[str, object]:
         "cli_executable": prune_safe_cli_executable(absolute) if frozen else absolute,
         "package_root": str(Path(__file__).resolve().parents[2]),
         "version": __version__,
+        "windows_base_prefix": sys.base_prefix if sys.platform == "win32" else None,
         "native_runtime": _native_runtime(),
         "attest_facts": None if frozen else _attest_facts(),
     }

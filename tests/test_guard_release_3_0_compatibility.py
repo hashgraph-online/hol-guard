@@ -7,7 +7,7 @@ breaks that contract. They are the executable evidence behind
 
 Covered contracts:
 - The surface-schema advertised method list and the runtime ``SERVER_METHODS``
-  list are negotiated together in a single ``initialize_client`` handshake, and
+  list are negotiated together in a single native HTTP initialization handshake, and
   a 2.x client receives both plus the negotiated protocol version.
 - A 2.x-era receipt store (schema migrations 10 and 16 present, rollup bucket
   state stale) is reconstructed by the resident rollup rebuild so archived
@@ -16,14 +16,14 @@ Covered contracts:
 
 from __future__ import annotations
 
+import json
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.runtime.surface_server import (
-    SERVER_METHODS,
-    GuardSurfaceRuntime,
-)
+from ci.guard_daemon_harness import GuardDaemonServer
 from codex_plugin_scanner.guard.schemas.surface_server import build_surface_server_contract
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -51,13 +51,60 @@ _NEGOTIATED_RUNTIME_METHODS = (
 _UNIMPLEMENTED_ADVERTISED_METHODS = frozenset({"operation/item/add", "client/attach", "client/heartbeat"})
 
 
-def _runtime(tmp_path: Path) -> GuardSurfaceRuntime:
-    return GuardSurfaceRuntime(GuardStore(tmp_path / "guard"))
+# Exact previously advertised method and notification lists, independent of implementation.
+_SERVER_METHODS = {
+    "initialize",
+    "session/list",
+    "session/start",
+    "session/attach",
+    "session/resume",
+    "session/archive",
+    "operation/start",
+    "operation/status",
+    "operation/resume",
+    "approval/list",
+    "approval/get",
+    "approval/respond",
+    "approval/subscribe",
+    "receipt/list",
+    "receipt/get",
+    "policy/get",
+}
+_SERVER_NOTIFICATIONS = [
+    "session/started",
+    "session/attached",
+    "operation/started",
+    "operation/waitingApproval",
+    "operation/resumed",
+    "operation/completed",
+    "item/completed",
+    "approval/requested",
+    "approval/resolved",
+    "receipt/created",
+    "policy/changed",
+]
+
+
+def _initialize(tmp_path: Path, **payload: object) -> dict[str, object]:
+    daemon = GuardDaemonServer(GuardStore(tmp_path / "guard"), host="127.0.0.1", port=0)
+    try:
+        daemon.start()
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{daemon.port}/v1/initialize",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-Guard-Token": daemon.auth_token},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return json.loads(response.read())
+    finally:
+        daemon.stop()
 
 
 class TestSurfaceRuntimeNegotiationContract:
     def test_initialize_returns_both_method_lists_and_negotiated_version(self, tmp_path: Path) -> None:
-        payload = _runtime(tmp_path).initialize_client(
+        payload = _initialize(
+            tmp_path,
             client_name="legacy-adapter",
             client_title="Legacy Adapter",
             version="2.2.0",
@@ -74,7 +121,23 @@ class TestSurfaceRuntimeNegotiationContract:
 
         # Both lists are returned in one handshake so a client can reconcile them.
         assert advertised, "advertised schema method list must be present"
-        assert implemented == set(SERVER_METHODS)
+        assert implemented == _SERVER_METHODS
+        assert server_capabilities["notifications"] == _SERVER_NOTIFICATIONS
+        assert server_capabilities["surfaces"] == [
+            "cli",
+            "approval-center",
+            "harness-adapter",
+            "cloud-dashboard",
+            "agent-sdk",
+        ]
+        assert payload["sessions"] == []
+        assert payload["client"] == {
+            "client_name": "legacy-adapter",
+            "client_title": "Legacy Adapter",
+            "version": "2.2.0",
+            "surface": "harness-adapter",
+            "capabilities": [],
+        }
         # Advertised-but-unimplemented methods are not routed by the runtime.
         assert _UNIMPLEMENTED_ADVERTISED_METHODS.isdisjoint(implemented)
         assert advertised >= _UNIMPLEMENTED_ADVERTISED_METHODS
@@ -86,7 +149,8 @@ class TestSurfaceRuntimeNegotiationContract:
         assert payload["schema_version"] == build_surface_server_contract()["schema_version"]
 
     def test_initialize_negotiates_same_major_protocol_version(self, tmp_path: Path) -> None:
-        payload = _runtime(tmp_path).initialize_client(
+        payload = _initialize(
+            tmp_path,
             client_name="legacy-adapter",
             client_title=None,
             version="2.1.0",
@@ -97,8 +161,9 @@ class TestSurfaceRuntimeNegotiationContract:
         assert payload["protocol_version"].split(".", maxsplit=1)[0] == "1"
 
     def test_initialize_rejects_incompatible_protocol_version(self, tmp_path: Path) -> None:
-        with pytest.raises(ValueError, match="unsupported_protocol_version"):
-            _runtime(tmp_path).initialize_client(
+        with pytest.raises(urllib.error.HTTPError) as rejected:
+            _initialize(
+                tmp_path,
                 client_name="legacy-adapter",
                 client_title=None,
                 version="2.1.0",
@@ -106,6 +171,8 @@ class TestSurfaceRuntimeNegotiationContract:
                 capabilities=(),
                 supported_protocol_versions=("99.0",),
             )
+        assert rejected.value.code == 400
+        assert json.loads(rejected.value.read()) == {"error": "unsupported_protocol_version"}
 
 
 class TestLegacyReceiptRollupReconstruction:

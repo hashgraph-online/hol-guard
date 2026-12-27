@@ -17,6 +17,7 @@ from codex_plugin_scanner.guard import native_resident_decision as shared
 from codex_plugin_scanner.guard.runtime.extension_control_contract import (
     ControlSurface,
 )
+from tests import native_extension_control_scenarios as scenario_bridge
 from tests.native_extension_control_support import (
     COMPOSED,
     EXTENSION,
@@ -121,27 +122,31 @@ def test_a_malformed_composition_raises(monkeypatch: pytest.MonkeyPatch, payload
 )
 def test_a_malformed_resolution_raises(monkeypatch: pytest.MonkeyPatch, payload: dict[str, object]) -> None:
     resident_answers(monkeypatch, lambda request: bound_reply(request, payload))
-    scenario = bridge.ControlScenario((make_layer(),), (bridge.ControlItem((EXTENSION,)),))
+    scenario = scenario_bridge.ControlScenario((make_layer(),), (scenario_bridge.ControlItem((EXTENSION,)),))
 
     with pytest.raises(bridge.NativeExtensionControlError):
-        bridge.resolve_scenarios(make_registry(), (scenario,))
+        scenario_bridge.resolve_scenarios(make_registry(), (scenario,))
 
 
 def test_an_item_that_asked_for_activity_must_be_answered_with_a_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
     resident_answers(monkeypatch, lambda request: bound_reply(request, resolve_payload([item_answer(active=None)])))
-    scenario = bridge.ControlScenario((make_layer(),), (bridge.ControlItem(active_extension_id=EXTENSION),))
+    scenario = scenario_bridge.ControlScenario(
+        (make_layer(),), (scenario_bridge.ControlItem(active_extension_id=EXTENSION),)
+    )
 
     with pytest.raises(bridge.NativeExtensionControlError) as caught:
-        bridge.resolve_scenarios(make_registry(), (scenario,), trust_classes=True)
+        scenario_bridge.resolve_scenarios(make_registry(), (scenario,), trust_classes=True)
     assert caught.value.code == "native_extension_control_payload_invalid"
 
 
 @pytest.mark.parametrize("active", [True, False])
 def test_the_activity_verdict_is_presented_exactly(monkeypatch: pytest.MonkeyPatch, active: bool) -> None:
     resident_answers(monkeypatch, lambda request: bound_reply(request, resolve_payload([item_answer(active=active)])))
-    scenario = bridge.ControlScenario((make_layer(),), (bridge.ControlItem(active_extension_id=EXTENSION),))
+    scenario = scenario_bridge.ControlScenario(
+        (make_layer(),), (scenario_bridge.ControlItem(active_extension_id=EXTENSION),)
+    )
 
-    answer = bridge.resolve_scenarios(make_registry(), (scenario,), trust_classes=True)[0].items[0]
+    answer = scenario_bridge.resolve_scenarios(make_registry(), (scenario,), trust_classes=True)[0].items[0]
 
     assert answer.active is active
 
@@ -167,10 +172,10 @@ def test_an_unbound_reply_raises(
     monkeypatch: pytest.MonkeyPatch, mutate: Callable[[dict[str, object]], object]
 ) -> None:
     resident_answers(monkeypatch, mutate)
-    scenario = bridge.ControlScenario((make_layer(),), (bridge.ControlItem((EXTENSION,)),))
+    scenario = scenario_bridge.ControlScenario((make_layer(),), (scenario_bridge.ControlItem((EXTENSION,)),))
 
     with pytest.raises(bridge.NativeExtensionControlError) as caught:
-        bridge.resolve_scenarios(make_registry(), (scenario,))
+        scenario_bridge.resolve_scenarios(make_registry(), (scenario,))
     assert caught.value.code == "native_extension_control_unavailable"
 
 
@@ -181,10 +186,10 @@ def test_a_rejected_request_raises_with_the_runtimes_code(monkeypatch: pytest.Mo
             request, {}, status="error", code="native_extension_control_registry_invalid", payload=None
         ),
     )
-    scenario = bridge.ControlScenario((make_layer(),), (bridge.ControlItem((EXTENSION,)),))
+    scenario = scenario_bridge.ControlScenario((make_layer(),), (scenario_bridge.ControlItem((EXTENSION,)),))
 
     with pytest.raises(bridge.NativeExtensionControlError) as caught:
-        bridge.resolve_scenarios(make_registry(), (scenario,))
+        scenario_bridge.resolve_scenarios(make_registry(), (scenario,))
     assert caught.value.code == "native_extension_control_registry_invalid"
     with pytest.raises(bridge.NativeExtensionControlError) as composed:
         bridge.compose_control_layers((make_layer(),))
@@ -194,10 +199,10 @@ def test_a_rejected_request_raises_with_the_runtimes_code(monkeypatch: pytest.Mo
 def test_no_runtime_is_no_answer_and_never_a_default_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
     resident_answers(monkeypatch, lambda request: pytest.fail("resident must not be asked"))
     monkeypatch.setattr(shared, "ensure_resident_prerequisite", lambda _home: False)
-    scenario = bridge.ControlScenario((make_layer(),), (bridge.ControlItem((EXTENSION,)),))
+    scenario = scenario_bridge.ControlScenario((make_layer(),), (scenario_bridge.ControlItem((EXTENSION,)),))
 
     with pytest.raises(bridge.NativeExtensionControlError) as resolving:
-        bridge.resolve_scenarios(make_registry(), (scenario,))
+        scenario_bridge.resolve_scenarios(make_registry(), (scenario,))
     with pytest.raises(bridge.NativeExtensionControlError) as composing:
         bridge.compose_control_layers((make_layer(),))
     assert resolving.value.code == composing.value.code == "native_extension_control_unavailable"
@@ -211,12 +216,13 @@ def test_a_failed_later_request_fails_the_whole_question(monkeypatch: pytest.Mon
         return echo_answers(request) if len(asked) == 1 else None
 
     resident_answers(monkeypatch, reply)
-    scenario = bridge.ControlScenario(
-        (make_layer(),), tuple(bridge.ControlItem((EXTENSION,)) for _ in range(bridge._MAX_ITEMS_PER_REQUEST + 1))
+    scenario = scenario_bridge.ControlScenario(
+        (make_layer(),),
+        tuple(scenario_bridge.ControlItem((EXTENSION,)) for _ in range(scenario_bridge._MAX_ITEMS_PER_REQUEST + 1)),
     )
 
     with pytest.raises(bridge.NativeExtensionControlError):
-        bridge.resolve_scenarios(make_registry(), (scenario,))
+        scenario_bridge.resolve_scenarios(make_registry(), (scenario,))
     assert len(asked) == 2
 
 

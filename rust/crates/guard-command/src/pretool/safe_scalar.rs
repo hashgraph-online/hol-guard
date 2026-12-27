@@ -2,6 +2,9 @@
 /// bound the shell secret-read walk already treats as a pure delay.
 pub(super) const MAX_SAFE_SLEEP_SECONDS: f64 = 3600.0;
 
+#[path = "fanout_process_ids.rs"]
+pub(super) mod process_ids;
+
 #[path = "process_probes.rs"]
 mod process_probes;
 #[cfg(all(test, unix))]
@@ -44,6 +47,9 @@ pub(super) fn psql_environment(
                     && (!cfg!(windows) || unset(&["APPDATA"]))
             }),
         routing_unset: unset(&PSQL_ROUTING_VARIABLES),
+        tar_options_unset: unset(&super::archive_listing::tar_listing::STEERING_VARIABLES),
+        decompressor_options_unset: unset(&super::decompress_reads::STEERING_VARIABLES),
+        unzip_options_unset: unset(&["UNZIP", "UNZIPOPT"]),
     }
 }
 
@@ -123,7 +129,7 @@ pub(super) fn bounded_total_sleep(model: &crate::CanonicalCommandV1) -> bool {
 /// and matching flags plus exactly one literal pattern. `-l` and `-a` print
 /// the matched process names or command lines, the same view `ps aux` gives.
 /// `-P 4120` keeps only the children of a parent id, and with it the pattern
-/// may be left out, as `pgrep -P 4120` lists every child.
+/// may be left out, as `pgrep -P 4120` lists every child. `-d,` joins the ids.
 pub(super) fn safe_pgrep_arguments(arguments: &[String]) -> bool {
     let mut patterns = 0_usize;
     let mut parents = false;
@@ -142,6 +148,16 @@ pub(super) fn safe_pgrep_arguments(arguments: &[String]) -> bool {
                 return false;
             }
             parents = true;
+        } else if let Some(value) = argument.strip_prefix("-d") {
+            let value = if value.is_empty() {
+                index += 1;
+                arguments.get(index - 1).map_or("", String::as_str)
+            } else {
+                value
+            };
+            if !crate::read_only_fanout::process::id_separator(value) {
+                return false;
+            }
         } else if let Some(flags) = argument.strip_prefix('-') {
             if flags.is_empty()
                 || !flags.bytes().all(|flag| {
@@ -220,6 +236,17 @@ pub(super) fn safe_ps_arguments(arguments: &[String]) -> bool {
             match flag {
                 'A' | 'a' | 'f' | 'x' | 'w' | 'j' | 'l' | 'c' | 'm' | 'r' | 'h' => {}
                 'e' if !cfg!(target_os = "macos") => {}
+                // procps `-C name` selects processes by command name. BSD `ps`
+                // takes `-C` alone and rejects the following word as an
+                // illegal argument, so the name must be its own word and must
+                // not read as another option there: `-Ce` or `-C -e` would
+                // print each process's environment on macOS.
+                'C' => {
+                    if index + flag.len_utf8() != flags.len() {
+                        return false;
+                    }
+                    expect_value = Some(flag);
+                }
                 'o' | 'O' | 'p' | 'q' | 'u' | 'U' | 'g' | 'G' | 't' => {
                     let rest = &flags[index + flag.len_utf8()..];
                     if rest.is_empty() {
@@ -237,6 +264,11 @@ pub(super) fn safe_ps_arguments(arguments: &[String]) -> bool {
 }
 
 fn ps_option_value(option: char, value: &str) -> bool {
+    // `-C -e` would hand `-e` to `ps` as a command name on one platform and
+    // as the environment flag on another; refuse the ambiguity.
+    if option == 'C' && value.starts_with('-') {
+        return false;
+    }
     !value.is_empty()
         && value.len() <= 256
         && value.bytes().all(|byte| match option {
@@ -290,61 +322,16 @@ pub(super) fn node_syntax_check_arguments(
     }
 }
 
-pub(super) fn safe_date_arguments(arguments: &[String]) -> bool {
-    let mut saw_format = false;
-    let mut expect_epoch = false;
-    for argument in arguments {
-        if expect_epoch {
-            if !(argument.starts_with('@')
-                && argument.len() > 1
-                && argument.len() <= 21
-                && argument.bytes().skip(1).all(|byte| byte.is_ascii_digit()))
-            {
-                return false;
-            }
-            expect_epoch = false;
-            continue;
-        }
-        if matches!(
-            argument.as_str(),
-            "-u" | "--utc"
-                | "--universal"
-                | "-R"
-                | "--rfc-email"
-                | "--rfc-2822"
-                | "-I"
-                | "--iso-8601"
-                | "--rfc-3339"
-        ) || ((argument.starts_with("--iso-8601=") || argument.starts_with("--rfc-3339="))
-            && argument.len() <= 40
-            && !argument.contains('\n'))
-        {
-            continue;
-        }
-        if matches!(argument.as_str(), "-d" | "--date") {
-            expect_epoch = true;
-            continue;
-        }
-        if let Some(value) = argument.strip_prefix("--date=") {
-            if !(value.starts_with('@')
-                && value.len() > 1
-                && value.len() <= 21
-                && value.bytes().skip(1).all(|byte| byte.is_ascii_digit()))
-            {
-                return false;
-            }
-            continue;
-        }
-        if argument.starts_with('+') && argument.len() <= 256 && !argument.contains('\n') {
-            if saw_format {
-                return false;
-            }
-            saw_format = true;
-            continue;
-        }
-        return false;
-    }
-    !expect_epoch
+/// A lone `node --help` (or `-h`) prints Node's option list and exits
+/// without reading a script or a project file. Unlike `--version`, Node
+/// answers it from JavaScript after its bootstrap, so a `--require` or
+/// `--import` preload inherited through `NODE_OPTIONS` runs first; the call
+/// is admitted only when no inherited Node or npm variable can load code.
+/// Guard's own read-only Node sandbox asks about this probe before every
+/// contained Vitest, Node test or Node tool run.
+pub(super) fn node_help_arguments(arguments: &[String], context: super::PathContext<'_>) -> bool {
+    context.npm_config_inert
+        && matches!(arguments, [flag] if matches!(flag.as_str(), "--help" | "-h"))
 }
 
 #[cfg(test)]

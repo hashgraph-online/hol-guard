@@ -47,7 +47,9 @@
 //! - `GOENV`, `XDG_CONFIG_HOME` on the platforms that use it, and `APPDATA`
 //!   on Windows, move the file below, so a redirected one is a second place
 //!   every setting above could come from. An `XDG_CONFIG_HOME` whose value
-//!   spells out `~/.config` names a file read below, so it is not screened.
+//!   spells out `~/.config`, or an `APPDATA` the hook found naming the
+//!   profile's own `AppData\Roaming` (Windows sets it in every process),
+//!   names a file read below, so it is not screened.
 //!
 //! The same settings have a stored spelling: `go env -w` writes them to the
 //! go environment file under the user configuration directory, which the
@@ -253,7 +255,7 @@ fn go_env_inert(path: &Path) -> bool {
     if !metadata.is_file() || metadata.len() > MAX_GO_ENV_FILE_BYTES {
         return false;
     }
-    let Ok(contents) = fs::read_to_string(path) else {
+    let Ok(contents) = crate::pretool::regular_file::read_regular_to_string(path) else {
         return false;
     };
     contents.lines().all(|line| {

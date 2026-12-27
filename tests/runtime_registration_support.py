@@ -16,7 +16,6 @@ from typing import cast
 import pytest
 
 from ci.guard_daemon_harness import GuardDaemonServer
-from codex_plugin_scanner.guard.models import GuardRuntimeRegistration
 from codex_plugin_scanner.guard.runtime.containment_contract import (
     CONTAINMENT_POLICY_VERSION,
     CONTAINMENT_SCHEMA_VERSION,
@@ -38,10 +37,6 @@ CONTAINMENT_CHECK_IDS = (
     "containment_compatibility",
     "sandbox",
 )
-
-
-def registration() -> GuardRuntimeRegistration:
-    return GuardRuntimeRegistration(daemon_host="127.0.0.1", daemon_port=9100, started_at=T0)
 
 
 def passing_containment_health() -> dict[str, object]:

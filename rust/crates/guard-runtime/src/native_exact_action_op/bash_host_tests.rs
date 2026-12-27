@@ -75,9 +75,41 @@ fn bash_final_host_context_marks_only_an_inert_node_options_value() {
     assert!(inert.node_options_inert);
     assert!(!preload.node_options_inert);
     assert!(!stamp(None).node_options_inert);
-    assert!(!serde_json::to_string(&inert).unwrap().contains("8192"));
+    // A digest is hex and can spell the number by chance, so it is left out.
+    // The flag's name cannot be spelled in hex.
+    let mut undigested = inert.clone();
+    undigested.environment_digest.clear();
+    let undigested = serde_json::to_string(&undigested).unwrap();
+    assert!(!undigested.contains("8192"));
+    assert!(!serde_json::to_string(&inert)
+        .unwrap()
+        .contains("max-old-space-size"));
     // Both carry the same names, so only the verdict separates their digests.
     assert_ne!(inert.environment_digest, preload.environment_digest);
+}
+
+#[test]
+fn bash_final_host_context_marks_only_a_default_appdata_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let intended = intended(root.path());
+    let stamp = |value: Option<String>| {
+        let mut values = environment(root.path());
+        values.extend(value.map(|value| ("APPDATA".into(), value.into())));
+        restamp(&intended, root.path(), values)
+            .unwrap()
+            .execution_environment
+    };
+    let default = root.path().join("AppData/Roaming");
+    let default = stamp(Some(default.to_str().unwrap().to_owned()));
+    let relocated = stamp(Some("/opt/elsewhere/Roaming".to_owned()));
+    assert!(default.appdata_default);
+    assert!(!relocated.appdata_default);
+    assert!(!stamp(None).appdata_default);
+    assert!(!serde_json::to_string(&relocated)
+        .unwrap()
+        .contains("elsewhere"));
+    // Both carry the same names, so only the verdict separates their digests.
+    assert_ne!(default.environment_digest, relocated.environment_digest);
 }
 
 #[test]

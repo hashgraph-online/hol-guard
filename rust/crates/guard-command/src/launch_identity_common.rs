@@ -173,27 +173,6 @@ fn expand_user_windows(path: &Path, text: &str) -> std::path::PathBuf {
     std::path::PathBuf::from(home)
 }
 
-// Python `Path.resolve`/`os.path.realpath` on Windows strips the `\\?\`
-// prefix `GetFinalPathNameByHandle` adds (`canonicalize` keeps it): an
-// ordinary drive path `\\?\C:\x` resolves to `C:\x`, and
-// `\\?\UNC\server\share` to `\\server\share`. A caller-supplied
-// `\\?\` prefix is preserved — realpath never strips a prefix the input
-// already carried.
-#[cfg(any(windows, test))]
-pub(crate) fn strip_generated_extended_prefix(original: &str, mut resolved: String) -> String {
-    if original.starts_with("\\\\?\\") {
-        return resolved;
-    }
-    if resolved.starts_with("\\\\?\\UNC\\") {
-        resolved.replace_range(..8, "\\\\");
-        return resolved;
-    }
-    if resolved.starts_with("\\\\?\\") {
-        resolved.replace_range(..4, "");
-    }
-    resolved
-}
-
 pub(crate) fn normalized_launch_cwd(cwd: Option<&Path>) -> std::path::PathBuf {
     let candidate = cwd
         .map(expand_user)
@@ -212,17 +191,10 @@ pub(crate) fn normalized_launch_cwd(cwd: Option<&Path>) -> std::path::PathBuf {
     });
     // On Windows `canonicalize` returns the `\\?\`-prefixed path from
     // `GetFinalPathNameByHandle`; Python's `resolve` strips that generated
-    // prefix for ordinary inputs, so `launch_cwd` must do the same to keep
-    // the identity bytes consistent with Python's Windows cwd representation.
-    #[cfg(windows)]
-    let resolved = std::path::PathBuf::from(strip_generated_extended_prefix(
-        &candidate.to_string_lossy(),
-        resolved
-            .into_os_string()
-            .into_string()
-            .unwrap_or_else(|path| path.to_string_lossy().into_owned()),
-    ));
-    resolved
+    // prefix where the plain spelling names the same directory, so
+    // `launch_cwd` must do the same to keep the identity bytes consistent with
+    // Python's Windows cwd representation.
+    crate::windows_path_spelling::realpath_spelling(&candidate, resolved)
 }
 
 // The approval binding digest for a package-manager launch.
@@ -424,33 +396,5 @@ mod tests {
         );
         assert_eq!(windows_home_text(None, Some("D:".to_string()), None), None);
         assert_eq!(windows_home_text(None, None, None), None);
-    }
-
-    #[test]
-    fn extended_prefix_strip_matches_python_realpath() {
-        // Ordinary drive input: canonicalize's generated \\?\ prefix is
-        // removed, matching Path.resolve.
-        assert_eq!(
-            strip_generated_extended_prefix("C:\\work", "\\\\?\\C:\\work".to_string()),
-            "C:\\work"
-        );
-        // UNC: \\?\UNC\server\share collapses to \\server\share.
-        assert_eq!(
-            strip_generated_extended_prefix(
-                "\\\\server\\share\\dir",
-                "\\\\?\\UNC\\server\\share\\dir".to_string()
-            ),
-            "\\\\server\\share\\dir"
-        );
-        // Caller-supplied \\?\ prefix is preserved verbatim.
-        assert_eq!(
-            strip_generated_extended_prefix("\\\\?\\C:\\work", "\\\\?\\C:\\work".to_string()),
-            "\\\\?\\C:\\work"
-        );
-        // Non-prefixed results pass through unchanged.
-        assert_eq!(
-            strip_generated_extended_prefix("C:\\work", "C:\\work".to_string()),
-            "C:\\work"
-        );
     }
 }

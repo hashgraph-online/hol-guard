@@ -140,6 +140,7 @@ mod tests {
             execution_context_cwds: vec![],
             execution_context_reason_codes: vec![],
             routine_local_runner: false,
+            launch_keeps_npm_environment: false,
         }
     }
 

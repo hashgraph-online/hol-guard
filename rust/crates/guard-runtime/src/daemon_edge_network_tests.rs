@@ -42,4 +42,17 @@ fn containment_health_without_a_daemon_fingerprint_is_left_to_the_daemon() {
     assert!(containment_health(&config(None)).is_none());
     assert!(containment_health(&config(Some("not-a-digest"))).is_none());
     assert!(containment_health(&config(Some(&"A".repeat(64)))).is_none());
+    assert!(containment_repair_signals(&config(None)).is_none());
+}
+
+#[test]
+fn containment_repair_preserves_the_check_names_and_evidence_errors() {
+    let signals = containment_evidence_signals(&json!({"backend": "macos-sandbox"})).unwrap();
+    assert_eq!(signals.len(), CONTAINMENT_CHECK_IDS.len());
+    for check in CONTAINMENT_CHECK_IDS {
+        assert_eq!(
+            signals[check],
+            json!({"status": "fail", "reason_code": "containment_health_invalid"})
+        );
+    }
 }

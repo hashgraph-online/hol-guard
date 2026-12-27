@@ -86,7 +86,7 @@ fn step_message(failure: Failure) -> String {
 
 /// The store's row for an active install, or `None` for an absent, inactive
 /// or unreadable one, which an update leaves alone.
-fn active_install(ctx: &Ctx, harness: &str) -> Option<Value> {
+pub(super) fn active_install(ctx: &Ctx, harness: &str) -> Option<Value> {
     managed_store::managed_install(&ctx.guard_home, harness)
         .ok()
         .flatten()

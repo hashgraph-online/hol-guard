@@ -49,7 +49,7 @@ export function cigarWillHelpPrompts(status: ContextAssistanceStatus | null): bo
 /** `setupHint` asks for the two project-file switches, which the home screen turns on in place. */
 export type CigarHomeCopy = { headline: string; detail: string; setupHint: boolean };
 
-const PROMPT_PROMISE = "Every prompt you send in Claude Code, Codex, Pi or Oh My Pi gets the few project files that match it.";
+const PROMPT_PROMISE = "Every prompt you send in Claude Code, Codex, Devin, Pi, Oh My Pi and other supported apps gets the few project files that match it.";
 const NO_FILES_YET = "Prompts get no project files yet, because reading project files is off.";
 
 /** One headline and one sentence for the home screen. Only native state proves CIGAR is on. */

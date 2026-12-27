@@ -7,6 +7,7 @@ import json
 import pytest
 
 from codex_plugin_scanner.cli import main
+from codex_plugin_scanner.guard.cli import commands as commands_module
 from codex_plugin_scanner.guard.cli import commands_dispatch_local, render
 from codex_plugin_scanner.guard.cli.render import emit_guard_payload
 from codex_plugin_scanner.guard.store import GuardStore
@@ -23,7 +24,6 @@ def test_guard_protect_human_output_signs_loopback_link_without_persisting_token
     monkeypatch,
     native_context_digest,
 ) -> None:
-    import codex_plugin_scanner.guard.cli.commands as commands_module
     from codex_plugin_scanner.guard.runtime import runner as guard_runner_module
 
     home_dir = tmp_path / "home"

@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::policy_enforcement::post::PostAdmission;
+use crate::test_paths::absolute;
 
 /// The user's approval on this exact call, with no inspection proof.
 fn approved(approved: bool) -> PostAdmission {
@@ -11,6 +12,11 @@ fn approved(approved: bool) -> PostAdmission {
         approved,
         inspection: false,
     }
+}
+
+/// Guard's own wait for an answer, on the Guard home `home`.
+fn wait_on(home: &str) -> String {
+    format!("hol-guard approvals wait abc123 --json --home '{home}'")
 }
 
 fn subprocess_review() -> PolicySnapshotV3 {
@@ -123,6 +129,7 @@ fn own_approval_wait_passes_the_subprocess_floor() {
         inspection_review(),
         false,
         None,
+        None,
     )
     .unwrap();
     assert_eq!(held.decision, "deny");
@@ -132,6 +139,7 @@ fn own_approval_wait_passes_the_subprocess_floor() {
         &json!({}),
         inspection_review(),
         true,
+        None,
         None,
     )
     .unwrap();
@@ -150,6 +158,7 @@ fn own_approval_wait_keeps_other_reviews_and_sensitive_targets() {
         other,
         true,
         None,
+        None,
     )
     .unwrap();
     assert_eq!(held.decision, "deny");
@@ -163,6 +172,7 @@ fn own_approval_wait_keeps_other_reviews_and_sensitive_targets() {
         sensitive,
         true,
         None,
+        None,
     )
     .unwrap();
     assert_eq!(held.decision, "deny");
@@ -171,26 +181,27 @@ fn own_approval_wait_keeps_other_reviews_and_sensitive_targets() {
 #[test]
 fn guard_home_must_match_for_the_inspection_witness() {
     let payload = |command: &str| json!({"tool_name": "bash", "tool_input": {"command": command}});
-    let home = "/home/test/fixture/guard-home";
+    let home = absolute("/home/test/fixture/guard-home");
+    let cwd = absolute("/home/test/fixture");
     assert!(crate::policy_enforcement::guard_approval_inspection(
-        &payload("hol-guard approvals wait abc123 --json --home /home/test/fixture/guard-home"),
-        home,
-        Some("/home/test/fixture"),
+        &payload(&wait_on(&home)),
+        &home,
+        Some(&cwd),
     ));
     assert!(!crate::policy_enforcement::guard_approval_inspection(
-        &payload("hol-guard approvals wait abc123 --json --home /home/test/other"),
-        home,
-        Some("/home/test/fixture"),
+        &payload(&wait_on(&absolute("/home/test/other"))),
+        &home,
+        Some(&cwd),
     ));
     assert!(!crate::policy_enforcement::guard_approval_inspection(
-        &payload("hol-guard approvals approve abc123 --home /home/test/fixture/guard-home"),
-        home,
-        Some("/home/test/fixture"),
+        &payload(&wait_on(&home).replace("wait", "approve")),
+        &home,
+        Some(&cwd),
     ));
     assert!(!crate::policy_enforcement::guard_approval_inspection(
-        &payload("hol-guard approvals wait abc123 --home /home/test/fixture/guard-home; rm -rf x"),
-        home,
-        Some("/home/test/fixture"),
+        &payload(&(wait_on(&home) + "; rm -rf x")),
+        &home,
+        Some(&cwd),
     ));
 }
 
@@ -235,14 +246,12 @@ fn own_approval_wait_result_is_not_held_by_the_subprocess_floor() {
     let mut request = post_request(json!({
         "tool_call_id": "call-wait",
         "tool_name": "bash",
-        "tool_input": {
-            "command": "hol-guard approvals wait abc123 --json --home /home/test/fixture/guard-home"
-        },
+        "tool_input": {"command": wait_on(&absolute("/home/test/fixture/guard-home"))},
         "tool_response": "{\"resolved\": true}"
     }));
     request.harness = "omp".into();
-    request.guard_home = "/home/test/fixture/guard-home".into();
-    request.cwd = Some("/home/test/fixture".into());
+    request.guard_home = absolute("/home/test/fixture/guard-home");
+    request.cwd = Some(absolute("/home/test/fixture"));
     assert!(crate::policy_enforcement::post::own_approval_wait(&request));
     let passed = post_for(
         &request,
@@ -253,7 +262,7 @@ fn own_approval_wait_result_is_not_held_by_the_subprocess_floor() {
     );
     assert_eq!(passed.decision, "allow");
 
-    request.guard_home = "/home/test/other".into();
+    request.guard_home = absolute("/home/test/other");
     assert!(!crate::policy_enforcement::post::own_approval_wait(
         &request
     ));
@@ -305,14 +314,12 @@ fn an_approved_inspection_call_clears_the_execution_review_floor() {
     let mut request = post_request(json!({
         "tool_call_id": "call-wait",
         "tool_name": "bash",
-        "tool_input": {
-            "command": "hol-guard approvals wait abc123 --json --home /home/test/fixture/guard-home"
-        },
+        "tool_input": {"command": wait_on(&absolute("/home/test/fixture/guard-home"))},
         "tool_response": "{\"resolved\": true}"
     }));
     request.harness = "omp".into();
-    request.guard_home = "/home/test/fixture/guard-home".into();
-    request.cwd = Some("/home/test/fixture".into());
+    request.guard_home = absolute("/home/test/fixture/guard-home");
+    request.cwd = Some(absolute("/home/test/fixture"));
     assert!(crate::policy_enforcement::post::own_approval_wait(&request));
 
     let inspection_only = post_with(
@@ -368,6 +375,7 @@ fn command_envelope(home: &std::path::Path, command: &str) -> guard_contracts::G
         observe_local_cli: false,
         record_receipt: false,
         record_activity: false,
+        post_tool_evidence_ack: false,
         record_pre_tool_activity: false,
         structured_output_config: None,
         containment_sink: None,
@@ -442,9 +450,51 @@ fn guards_own_safety_guide_output_is_not_held_by_the_subprocess_floor() {
         &request
     ));
     request.payload["tool_input"]["command"] = json!("cat ~/.hol-support/SAFETY.md");
-    request.home_dir = "/home/test/other".into();
+    request.home_dir = absolute("/home/test/other");
     assert!(!crate::policy_enforcement::post::own_approval_wait(
         &request
     ));
     let _ = std::fs::remove_dir_all(home);
+}
+
+/// An MCP call the user approved (Allow once, Always allow or a site grant)
+/// ran because of that approval; the unreviewed-tool setting that sent it to
+/// review may not withhold its clean output again. A secret in the output
+/// still holds, and so does a block setting.
+#[test]
+fn an_approved_mcp_call_output_is_not_held_by_the_mcp_tool_review() {
+    let with_setting = |action: &str| {
+        let mut reviewed = policy("allow");
+        reviewed
+            .risk_actions
+            .insert("mcp_dangerous_tool".into(), action.into());
+        snapshot(reviewed)
+    };
+    let mut request = post_request(json!({
+        "tool_use_id": "call-browser",
+        "tool_name": "mcp__playwright__browser_navigate",
+        "tool_input": {"url": "https://docs.example.test/guide"},
+        "tool_response": "Navigated to the guide page."
+    }));
+    request.harness = "claude-code".into();
+    let review = with_setting("review");
+    let unapproved = post_with(&review, &request, approved(false));
+    assert_eq!(unapproved.decision, "deny");
+    assert_eq!(unapproved.reason_code, "native_policy_review_required");
+    assert_eq!(
+        post_with(&review, &request, approved(true)).decision,
+        "allow"
+    );
+    let inspection_only = PostAdmission {
+        approved: false,
+        inspection: true,
+    };
+    assert_eq!(
+        post_with(&review, &request, inspection_only).decision,
+        "deny"
+    );
+    assert_eq!(
+        post_with(&with_setting("block"), &request, approved(true)).decision,
+        "deny"
+    );
 }

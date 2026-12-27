@@ -5,15 +5,11 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.codex_live_decision import (
-    complete_codex_live_decision,
-    resolve_codex_live_allow_authority,
-)
-from codex_plugin_scanner.guard.codex_live_decision_revalidation import revalidate_codex_live_allow
 from codex_plugin_scanner.guard.config import update_guard_settings
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.live_process_identity import (
@@ -23,6 +19,7 @@ from codex_plugin_scanner.guard.live_process_identity import (
     process_start_token,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.test_codex_live_decision_revalidation import revalidate_codex_live_allow
 from tests.test_native_review_codex_live_wait import _allow_once
 
 
@@ -40,7 +37,7 @@ def test_real_codex_hook_honors_once_across_transport_changes(
     scratch = workspace / "sandbox-dir"
     scratch.mkdir()
     (scratch / "notes.txt").write_text("disposable maintenance fixture\n", encoding="utf-8")
-    payload = {
+    payload: dict[str, object] = {
         "hook_event_name": "PreToolUse",
         "session_id": "codex-approval-transport",
         "tool_use_id": "call-first",
@@ -52,7 +49,13 @@ def test_real_codex_hook_honors_once_across_transport_changes(
         "guard_remaining_ms": 60_000,
     }
 
-    def review(hook_payload: dict[str, object], **claims: object) -> dict[str, object]:
+    def review(
+        hook_payload: dict[str, object],
+        *,
+        claim_saved_approval: bool = True,
+        claimed_saved_allow_hash: str | None = None,
+        claimed_approval_request_id: str | None = None,
+    ) -> dict[str, object]:
         return worker.review_http_payload(
             payload=hook_payload,
             params={},
@@ -60,7 +63,12 @@ def test_real_codex_hook_honors_once_across_transport_changes(
             home_dir=home,
             guard_home=store.guard_home,
             workspace=workspace,
-            **claims,
+            # The daemon always reviews against a deadline. Without one, a policy
+            # snapshot replaced mid-review cannot be refreshed and blocks.
+            deadline=time.monotonic() + 60,
+            claim_saved_approval=claim_saved_approval,
+            claimed_saved_allow_hash=claimed_saved_allow_hash,
+            claimed_approval_request_id=claimed_approval_request_id,
         )
 
     try:
@@ -78,7 +86,7 @@ def test_real_codex_hook_honors_once_across_transport_changes(
             finally:
                 bridge.terminate()
                 bridge.wait(timeout=5)
-            retry = {
+            retry: dict[str, object] = {
                 **payload,
                 "tool_use_id": "call-retry",
                 CODEX_BROWSER_WAIT_PROCESS_KEY: retry_process,
@@ -91,7 +99,7 @@ def test_real_codex_hook_honors_once_across_transport_changes(
                 retry["session_id"] = "another-session"
             response = review(retry)
             if completion in {"changed-command", "changed-session"}:
-                assert response["policy_action"] == "review"
+                assert response["policy_action"] == "review", response
                 assert response.get("approval_reuse_status") != "accepted"
                 assert scratch.is_dir()
                 return
@@ -100,13 +108,12 @@ def test_real_codex_hook_honors_once_across_transport_changes(
                 for row in store.list_approval_requests(status=None)
             ]
             assert store.list_approval_requests(status="pending") == []
-            assert review(retry)["policy_action"] == "review"
+            repeated = review(retry)
+            assert repeated["policy_action"] == "review", repeated
         else:
             row = store.get_approval_request(request_id)
             assert row is not None
-            authority = resolve_codex_live_allow_authority(
-                store, request=row, request_id=request_id, now=str(row["resolved_at"])
-            )
+            authority = store.codex_live_allow_authority(row, now=str(row["resolved_at"]))
             assert authority is not None
             # live-decision receives prepared input, without the HTTP hint.
             hook_input = {key: value for key, value in payload.items() if key != "guard_remaining_ms"}
@@ -126,8 +133,8 @@ def test_real_codex_hook_honors_once_across_transport_changes(
                 ),
             )
             assert authorized is True
-            completed = complete_codex_live_decision(
-                store, request_id=request_id, now=str(row["resolved_at"]), fresh_allow_authorized=authorized
+            completed = store.complete_codex_live_decision(
+                request_id, now=str(row["resolved_at"]), fresh_allow_authorized=authorized
             )
             assert completed["completed"] is True, completed
         # This is an admission test only. Never execute the reported removal.

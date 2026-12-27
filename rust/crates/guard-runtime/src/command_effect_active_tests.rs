@@ -156,6 +156,76 @@ fn optional_command_effect_uses_admitted_catalog_and_rejects_tampering() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
+/// Host callers build the control snapshot from the saved permissions and
+/// never see the security state of the active packs, which the admitted digest
+/// also covers. The same permissions must still be judged, and anything else
+/// must still be refused.
+#[test]
+fn a_snapshot_without_pack_security_is_judged_under_the_admitted_one() {
+    let home = std::env::temp_dir().join(format!(
+        "guard-command-effect-pack-security-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&home).unwrap();
+    let home = home.canonicalize().unwrap();
+    let controls = crate::contributed_mcp_catalog_test_support::controls_for_binding(
+        &home,
+        false,
+        &[],
+        &[],
+        |binding| binding.active_security_digest = Some("5a".repeat(32)),
+    );
+    let admitted = command_request(&controls, "ssh web-1 uptime > out.log 2>&1 &");
+    let expected = evaluate(&admitted, Some(&controls)).unwrap();
+    assert_eq!(
+        expected["controlling_rule_id"],
+        "command.remote.ssh.execution"
+    );
+
+    // The snapshot a host caller sends: `edit` changes what it saw, and the
+    // digest is recomputed so only the comparison with the admitted one can
+    // refuse it.
+    let host = |edit: &dyn Fn(&mut guard_contracts::NativeCommandControlBindingV1)| {
+        let mut binding = controls.control_binding().clone();
+        binding.active_security_digest = None;
+        edit(&mut binding);
+        binding.effective_digest = binding.compute_effective_digest().unwrap();
+        let mut request = admitted.clone();
+        request.control_snapshot = serde_json::to_value(binding).unwrap();
+        evaluate(&request, Some(&controls))
+    };
+    assert_eq!(host(&|_| {}).unwrap(), expected);
+
+    let mismatch = "native_command_extension_evidence_binding_mismatch";
+    assert_eq!(
+        host(&|binding| binding.revision += 1).unwrap_err(),
+        mismatch
+    );
+    assert_eq!(
+        host(&|binding| binding.managed_revision += 1).unwrap_err(),
+        mismatch
+    );
+    assert_eq!(
+        host(&|binding| binding.health = "degraded-acknowledged".into()).unwrap_err(),
+        mismatch
+    );
+    assert_eq!(
+        host(&|binding| {
+            for layer in &mut binding.layers {
+                layer.global_lockdown = !layer.global_lockdown;
+            }
+        })
+        .unwrap_err(),
+        mismatch
+    );
+    // A caller that names pack security must name the admitted one.
+    assert_eq!(
+        host(&|binding| binding.active_security_digest = Some("6b".repeat(32))).unwrap_err(),
+        mismatch
+    );
+    std::fs::remove_dir_all(home).unwrap();
+}
+
 /// On an enrolled home a recursive removal used to meet the critical
 /// destructive-filesystem floor, which blocked it outright. Removing work Git
 /// cannot restore now asks for approval, removing only what Git can restore

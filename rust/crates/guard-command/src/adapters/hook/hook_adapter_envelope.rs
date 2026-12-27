@@ -79,6 +79,7 @@ pub fn canonical_harness(harness: &str) -> Option<&'static str> {
         "devin" | "devin-cli" | "cognition-devin" => "devin",
         "cline" | "cline-cli" | "cline-vscode" => "cline",
         "muse" | "muse-code" => "muse",
+        "qoder" | "qoder-cli" | "qodercli" => "qoder",
         _ => return None,
     })
 }

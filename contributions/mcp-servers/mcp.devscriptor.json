@@ -1,0 +1,363 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.devscriptor",
+  "version": "1.0.0",
+  "name": "Devscriptor",
+  "description": "Devscriptor is a local code-intelligence server for code graphs, search, language-server navigation and context notes. Requires review for file changes, context and index maintenance, background jobs, watcher and server changes, language-server installation and whole-project embedding. Queries and navigation inherit host policy. Off until locally enabled.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.vladimirpesic",
+    "displayName": "Vladimir Pesic",
+    "url": "https://github.com/vladimirpesic/devscriptor"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCommandLine",
+    "background": "#3B82F6"
+  },
+  "homepage": "https://github.com/vladimirpesic/devscriptor",
+  "license": "GPL-3.0-only",
+  "launch": {
+    "kind": "direct-command",
+    "command": "devscriptor"
+  },
+  "riskClasses": [
+    "local-source-read",
+    "local-file-write",
+    "local-sqlite-write",
+    "local-data-deletion",
+    "external-network-read",
+    "package-or-source-installation",
+    "external-command-execution"
+  ],
+  "tools": [
+    {
+      "name": "scan_codebase",
+      "state": "review"
+    },
+    {
+      "name": "analyze_code",
+      "state": "inherit"
+    },
+    {
+      "name": "start_analysis",
+      "state": "review"
+    },
+    {
+      "name": "get_analysis_progress",
+      "state": "inherit"
+    },
+    {
+      "name": "list_analysis_jobs",
+      "state": "inherit"
+    },
+    {
+      "name": "cleanup_old_jobs",
+      "state": "review"
+    },
+    {
+      "name": "cancel_analysis",
+      "state": "review"
+    },
+    {
+      "name": "get_statistics",
+      "state": "inherit"
+    },
+    {
+      "name": "health_check",
+      "state": "inherit"
+    },
+    {
+      "name": "search_entities",
+      "state": "inherit"
+    },
+    {
+      "name": "search_functions",
+      "state": "inherit"
+    },
+    {
+      "name": "search_classes",
+      "state": "inherit"
+    },
+    {
+      "name": "fuzzy_search",
+      "state": "inherit"
+    },
+    {
+      "name": "semantic_search",
+      "state": "inherit"
+    },
+    {
+      "name": "generate_embeddings",
+      "state": "review"
+    },
+    {
+      "name": "find_dead_code",
+      "state": "inherit"
+    },
+    {
+      "name": "analyze_complexity",
+      "state": "inherit"
+    },
+    {
+      "name": "get_entity_details",
+      "state": "inherit"
+    },
+    {
+      "name": "get_relationships",
+      "state": "inherit"
+    },
+    {
+      "name": "get_change_impact",
+      "state": "inherit"
+    },
+    {
+      "name": "add_context_note",
+      "state": "review"
+    },
+    {
+      "name": "search_context",
+      "state": "inherit"
+    },
+    {
+      "name": "get_related_context",
+      "state": "inherit"
+    },
+    {
+      "name": "prune_context",
+      "state": "review"
+    },
+    {
+      "name": "get_context_statistics",
+      "state": "inherit"
+    },
+    {
+      "name": "describe_file",
+      "state": "inherit"
+    },
+    {
+      "name": "describe_modification",
+      "state": "inherit"
+    },
+    {
+      "name": "get_file_context",
+      "state": "inherit"
+    },
+    {
+      "name": "validate_file_edit",
+      "state": "inherit"
+    },
+    {
+      "name": "query_with_context",
+      "state": "inherit"
+    },
+    {
+      "name": "start_watching",
+      "state": "review"
+    },
+    {
+      "name": "stop_watching",
+      "state": "review"
+    },
+    {
+      "name": "get_watch_status",
+      "state": "inherit"
+    },
+    {
+      "name": "get_hover",
+      "state": "inherit"
+    },
+    {
+      "name": "get_definition",
+      "state": "inherit"
+    },
+    {
+      "name": "get_references",
+      "state": "inherit"
+    },
+    {
+      "name": "get_type_definitions",
+      "state": "inherit"
+    },
+    {
+      "name": "get_implementations",
+      "state": "inherit"
+    },
+    {
+      "name": "get_completions",
+      "state": "inherit"
+    },
+    {
+      "name": "get_completion_resolve",
+      "state": "inherit"
+    },
+    {
+      "name": "get_diagnostics",
+      "state": "inherit"
+    },
+    {
+      "name": "get_code_actions",
+      "state": "inherit"
+    },
+    {
+      "name": "get_code_action_resolve",
+      "state": "inherit"
+    },
+    {
+      "name": "get_document_symbols",
+      "state": "inherit"
+    },
+    {
+      "name": "get_workspace_symbols",
+      "state": "inherit"
+    },
+    {
+      "name": "get_symbols",
+      "state": "inherit"
+    },
+    {
+      "name": "get_project_symbols",
+      "state": "inherit"
+    },
+    {
+      "name": "get_call_hierarchy",
+      "state": "inherit"
+    },
+    {
+      "name": "get_incoming_calls",
+      "state": "inherit"
+    },
+    {
+      "name": "get_outgoing_calls",
+      "state": "inherit"
+    },
+    {
+      "name": "get_type_hierarchy",
+      "state": "inherit"
+    },
+    {
+      "name": "get_subtypes",
+      "state": "inherit"
+    },
+    {
+      "name": "get_supertypes",
+      "state": "inherit"
+    },
+    {
+      "name": "get_highlights",
+      "state": "inherit"
+    },
+    {
+      "name": "get_colors",
+      "state": "inherit"
+    },
+    {
+      "name": "get_folding_ranges",
+      "state": "inherit"
+    },
+    {
+      "name": "get_selection_range",
+      "state": "inherit"
+    },
+    {
+      "name": "get_linked_editing_range",
+      "state": "inherit"
+    },
+    {
+      "name": "get_inlay_hints",
+      "state": "inherit"
+    },
+    {
+      "name": "get_links",
+      "state": "inherit"
+    },
+    {
+      "name": "get_semantic_tokens",
+      "state": "inherit"
+    },
+    {
+      "name": "format_document",
+      "state": "review"
+    },
+    {
+      "name": "get_range_format",
+      "state": "review"
+    },
+    {
+      "name": "rename_symbol",
+      "state": "review"
+    },
+    {
+      "name": "get_server_status",
+      "state": "inherit"
+    },
+    {
+      "name": "get_server_capabilities",
+      "state": "inherit"
+    },
+    {
+      "name": "get_server_projects",
+      "state": "inherit"
+    },
+    {
+      "name": "get_project_files",
+      "state": "inherit"
+    },
+    {
+      "name": "start_server",
+      "state": "review"
+    },
+    {
+      "name": "stop_server",
+      "state": "review"
+    },
+    {
+      "name": "restart_server",
+      "state": "review"
+    },
+    {
+      "name": "lsp_arch_detect",
+      "state": "inherit"
+    },
+    {
+      "name": "lsp_arch_check",
+      "state": "inherit"
+    },
+    {
+      "name": "lsp_arch_batch_check",
+      "state": "inherit"
+    },
+    {
+      "name": "lsp_arch_status",
+      "state": "inherit"
+    },
+    {
+      "name": "lsp_arch_setup",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "inherit"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/vladimirpesic/devscriptor",
+    "https://github.com/vladimirpesic/devscriptor/blob/v1.3.1/docs/mcp.md",
+    "https://github.com/vladimirpesic/devscriptor/blob/v1.3.1/crates/mcp/src/tool_annotations.rs",
+    "https://github.com/vladimirpesic/devscriptor/blob/v1.3.1/docs/privacy.md",
+    "https://github.com/vladimirpesic/devscriptor/blob/v1.3.1/docs/security.md",
+    "https://github.com/vladimirpesic/devscriptor/blob/v1.3.1/docs/lsp.md",
+    "https://github.com/vladimirpesic/devscriptor/blob/v1.3.1/docs/context-graph.md"
+  ],
+  "saferAlternatives": [
+    "Run devscriptor embed once before agents use it: the embedding model (~160 MB) is then cached and no tool downloads it again. Its files come from a pinned Hugging Face revision or Devscriptor's GitHub mirror, SHA-256 checked; nothing is sent.",
+    "With no cached model, the first semantic_search, query_with_context, search_context (semantic or hybrid) or start_watching with embed downloads it. generate_embeddings stays on Review: it also embeds the whole project, using about 1.3 GB of RAM.",
+    "format_document, get_range_format and rename_symbol write their edits to the files on disk. get_code_actions and get_code_action_resolve only return edits and apply none.",
+    "prune_context defaults to dry_run. With dry_run false it archives notes older than max_age_days (default 90) and deletes archived notes older than twice that.",
+    "An LSP query starts its language server on first use: one on PATH, in VS Code's extensions, installed by lsp_arch_setup or named by DEVSCRIPTOR_LSP_CONFIG. From 1.3.1 a repository supplies none until devscriptor lsp trust approves its devscriptor-lsp.toml.",
+    "Language servers can run project code, as in an editor: rust-analyzer runs Cargo build scripts, proc macros and cargo check. Analyse a codebase you do not trust in a container or sandbox.",
+    "lsp_arch_setup installs servers from Devscriptor's GitHub mirror (SHA-256 pinned), else through npm, go install, dotnet tool, gem or Coursier, or from upstream releases. DEVSCRIPTOR_LSP_MIRROR_URL overrides the mirror.",
+    "The index, context notes and language-server state stay on the machine. Devscriptor has no API keys, no telemetry and no backend."
+  ]
+}

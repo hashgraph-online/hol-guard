@@ -38,9 +38,8 @@ def asks_for_approval(config: object) -> bool:
 
 
 _APPROVAL_WAIT = (
-    "It is waiting for the user to approve it in the HOL Guard inbox (`hol-guard approvals`). "
-    "Allow once lets this exact action run one time; Always allow keeps allowing it until the user removes "
-    "that choice. Do not retry the same action until it is approved; continue with other work meanwhile."
+    "It is waiting for the user's approval in the HOL Guard inbox (`hol-guard approvals`). "
+    "Do not retry it until it is approved; continue with other work meanwhile."
 )
 # A queued row whose retry cannot reuse a one-time approval (no retry binding):
 # telling the agent to wait for approval sends it into a retry that is blocked again.
@@ -67,11 +66,7 @@ _CONNECTOR_SETUP_WAIT = (
 )
 # A local CLI or script Guard has not been set up for is an ordinary review: the user's Allow once or
 # Always allow in the inbox is what lets the agent's retry run (`docs/guard/approval-invariant.md`).
-_CONNECTOR_APPROVAL_WAIT = (
-    "It is waiting for the user to approve it in the HOL Guard inbox (`hol-guard approvals`), where "
-    "Allow once or Always allow lets it run. Do not retry the same action until it is approved; "
-    "continue with other work meanwhile."
-)
+_CONNECTOR_APPROVAL_WAIT = _APPROVAL_WAIT
 _CONNECTOR_SURFACE_LABELS = {"cli": "local CLI", "package-scripts": "package script", "mcp": "MCP server"}
 # Connector surfaces whose setup review is an ordinary approvable review.
 LOCAL_CONNECTOR_SURFACES = frozenset({"cli", "package-scripts"})
@@ -144,6 +139,16 @@ _BUILD_REVIEW_PREFIX = "HOL Guard requires review before this build or test comm
 # narrowing a search does not apply to it.
 _READ_REVIEW_PREFIX = "HOL Guard requires review before this file read"
 
+# A review of a chained command names the unproven step and says whether splitting
+# helps; the generic "split it" advice would repeat or contradict it.
+_CHAIN_REVIEW_PREFIX = "HOL Guard requires review because this command chains "
+
+# The generic review already says the command could not be confirmed read-only
+# and, for several steps, that splitting it helps; the hint keeps only the
+# advice the reason does not give.
+_UNPROVEN_REVIEW_PREFIX = "HOL Guard requires review because this command could not be confirmed read-only."
+_UNPROVEN_REVIEW_HINT = "Use a simpler built-in tool where one fits."
+
 
 # The native review text offers inbox approval. When no approval can let the
 # action run, that offer contradicts the note that follows, so it is dropped.
@@ -169,8 +174,13 @@ def safe_alternative_reason(
     """
     if reason_code is None and approval_queued is None:
         return f"{reason.strip()} {SAFE_ALTERNATIVE_GUIDANCE}".strip()
-    own_text = reason.lstrip().startswith((_BUILD_REVIEW_PREFIX, _READ_REVIEW_PREFIX))
-    hint = "" if own_text else _REASON_CODE_HINTS.get(reason_code or "", "")
+    own_text = reason.lstrip().startswith((_BUILD_REVIEW_PREFIX, _READ_REVIEW_PREFIX, _CHAIN_REVIEW_PREFIX))
+    if own_text:
+        hint = ""
+    elif reason.lstrip().startswith(_UNPROVEN_REVIEW_PREFIX) and reason_code == "native_command_review_required":
+        hint = _UNPROVEN_REVIEW_HINT
+    else:
+        hint = _REASON_CODE_HINTS.get(reason_code or "", "")
     if not approval_queued:
         wait = _NOT_QUEUED
     elif retry_reuses_approval:

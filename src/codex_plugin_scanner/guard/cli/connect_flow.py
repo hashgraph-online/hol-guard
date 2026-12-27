@@ -278,6 +278,7 @@ def _build_browser_authorize_url(
     machine_label: str,
     cloud_workspace_id: str | None = None,
     cloud_actions_declined: bool = False,
+    network_enrollment: bool = False,
 ) -> str:
     params: dict[str, str] = {
         "response_type": "code",
@@ -296,6 +297,8 @@ def _build_browser_authorize_url(
         params["workspace_id"] = cloud_workspace_id
     if cloud_actions_declined:
         params["cloud_actions"] = "off"
+    if network_enrollment and client_id == "guard-local-daemon":
+        params["network_enrollment"] = "on"
     query = urllib.parse.urlencode(params)
     return f"{authorize_endpoint}?{query}"
 
@@ -398,6 +401,7 @@ def start_guard_browser_session(
     machine_label: str,
     cloud_workspace_id: str | None = None,
     cloud_actions_declined: bool = False,
+    network_enrollment: bool = False,
 ) -> GuardOAuthBrowserSession:
     _, allowed_origin = resolve_connect_url(connect_url)
     client = resolve_guard_oauth_client_config(allowed_origin)
@@ -422,6 +426,7 @@ def start_guard_browser_session(
         machine_label=machine_label,
         cloud_workspace_id=cloud_workspace_id,
         cloud_actions_declined=cloud_actions_declined,
+        network_enrollment=network_enrollment,
     )
     session.authorize_url = authorize_url
     session.pkce_verifier = pkce_verifier

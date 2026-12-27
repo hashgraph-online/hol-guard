@@ -44,7 +44,7 @@ const PATH_KEYS: [&str; 3] = ["file_path", "filePath", "path"];
 /// The largest manifest read from disk as the baseline of a write.
 const MAX_MANIFEST_BYTES: u64 = 1 << 20;
 
-fn manifest(path: &str) -> bool {
+pub(super) fn manifest(path: &str) -> bool {
     path.trim_end_matches(['"', '\''])
         .rsplit(['/', '\\'])
         .next()
@@ -120,7 +120,7 @@ fn existing_keys(path: &str, cwd: Option<&str>) -> Vec<String> {
     };
     match std::fs::metadata(&full) {
         Ok(meta) if meta.is_file() && meta.len() <= MAX_MANIFEST_BYTES => {
-            std::fs::read_to_string(&full)
+            crate::pretool::regular_file::read_regular_to_string(&full)
                 .map(|body| install_keys(&body))
                 .unwrap_or_default()
         }

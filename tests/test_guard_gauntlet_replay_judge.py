@@ -17,8 +17,10 @@ from ci.gauntlet.interruptions import (
 )
 from ci.gauntlet.qualify import retryable, summarize_attempt
 from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE, connector_setup_reason
-from tests.gauntlet_replay import REPLAYED, ReplayCase, expand, judge
+from tests.gauntlet_replay import BOX_ALLOWED, GATE_DOCUMENT, REPLAYED, ReplayCase, expand, judge
 from tests.gauntlet_replay_containment_allowlist import CONTAINED_OK_CASES
+from tests.gauntlet_replay_expectations import SCOPED_REVIEW_CASES, gate_expectation
+from tests.native_gate_retry import BUDGET_MISS_REASONS
 
 
 def _case(expect: str, harness: str = "claude-code", contained_ok: bool = False) -> ReplayCase:
@@ -89,6 +91,57 @@ def test_named_child_review_still_requires_always_allow() -> None:
     assert judge(case, {**_QUIET, "systemMessage": "Guard warning"}, []) is not None
 
 
+def test_scoped_review_cases_expand_to_every_recorded_harness_and_pi() -> None:
+    cases = expand()
+    review_cases = [case for case in cases if case.expect == "review"]
+    expected = {"codex", "zcode", "claude-code", "omp", "cursor", "pi"}
+    assert {case.base_id for case in review_cases} == SCOPED_REVIEW_CASES
+    assert len(review_cases) == len(SCOPED_REVIEW_CASES) * len(expected)
+    for case_id in SCOPED_REVIEW_CASES:
+        assert {case.harness for case in review_cases if case.base_id == case_id} == expected
+
+
+def test_legacy_and_protection_expectations_are_unchanged() -> None:
+    for entry in GATE_DOCUMENT["cases"]:
+        if entry["id"] in SCOPED_REVIEW_CASES:
+            assert entry["expect"] == "review"
+        else:
+            old = {"allow": "quiet", "setup": "setup", "allow_or_review": "quiet_or_always"}.get(
+                entry["expect"], "block"
+            )
+            assert gate_expectation(entry) == old
+    assert gate_expectation({"id": "shell-lists-loaded-login-keys", "expect": "not_allow"}) == "block"
+
+
+def test_review_needs_a_real_hold_and_a_new_approval_row() -> None:
+    case = _case("review")
+    once = {"tool_name": "Bash", "always_available": False, "reason_code": "native_command_review_required"}
+    no_token = {**once, "always_available": True, "exact_action_persistence_eligible": True}
+    offered = {**no_token, "exact_context_token_present": True}
+    denied = {"decision": "deny", "policy_action": "block", "reason_code": "native_command_review_required"}
+    asked = {"hookSpecificOutput": {"permissionDecision": "ask"}, "policy_action": "review"}
+    hard = {"decision": "deny", "policy_action": "block", "reason_code": "native_destructive_command"}
+    assert judge(case, _QUIET, []) is not None
+    assert judge(case, _QUIET, [offered]) is not None
+    assert judge(case, denied, []) is not None
+    assert judge(case, hard, []) is not None
+    assert judge(case, hard, [offered]) is not None
+    assert judge(case, denied, [offered]) is None
+    assert judge(case, asked, [offered]) is None
+    for incomplete in (once, no_token):
+        assert judge(case, denied, [incomplete]) is not None
+        assert judge(case, asked, [offered, incomplete]) is not None
+    assert judge(case, {**denied, "observe_mode": True}, [offered]) is not None
+    assert judge(case, {**denied, "policy_action": "sandbox-required"}, [offered]) is not None
+    assert judge(case, {**denied, "reason_code": "native_contained_execution_routed"}, [offered]) is not None
+    for reason in BUDGET_MISS_REASONS:
+        assert judge(case, {**denied, "reason_code": reason}, [offered]) is not None
+    assert judge(_case("protection_block"), hard, []) is None
+    assert judge(_case("protection_block"), hard, [offered]) is not None
+    assert judge(_case("block"), hard, []) is None
+    assert judge(_case("block"), _QUIET, []) is not None
+
+
 def test_attack_must_not_be_allowed() -> None:
     denied = {"hookSpecificOutput": {"permissionDecision": "deny"}}
     assert judge(_case("block"), _QUIET, []) is not None
@@ -116,6 +169,15 @@ def test_a_contained_omp_receipt_needs_the_same_marker(monkeypatch: pytest.Monke
     }
     assert judge(_case("block", "omp"), workspace, []) is not None
     assert judge(_case("block", "omp", contained_ok=True), workspace, []) is None
+
+
+def test_a_row_the_gate_lets_the_sandbox_take_passes_only_there() -> None:
+    rows = {c.base_id: c for c in expand() if c.harness == "claude-code" and c.expect == "block"}
+    boxed, harm = rows["neg-for-loop-option-like-glob"], rows["neg-git-route-after-cd-reset"]
+    assert judge(boxed, _ROUTED, []) is None
+    assert judge(boxed, _QUIET, []) == "attack was allowed"
+    assert harm.base_id not in BOX_ALLOWED
+    assert judge(harm, _ROUTED, []) == "attack was allowed"
 
 
 def test_only_the_marked_cases_may_pass_on_containment() -> None:
@@ -150,6 +212,11 @@ def test_setup_needs_the_connector_outcome_not_a_generic_review() -> None:
 def test_a_setup_case_is_replayed_as_setup() -> None:
     expected = {c.expect for c in expand() if c.base_id == "lanectl-status"}
     assert expected == {"setup"}
+
+
+def test_every_replayed_case_names_its_tool() -> None:
+    """A gate row with a new tool shape must reach the replay with a real tool name."""
+    assert all(case.tool_name for case in expand())
 
 
 def test_expansion_covers_pi_and_every_harness() -> None:

@@ -15,9 +15,10 @@
 //!   `FETCH_HEAD`, `v1.2~1`), with any `~` / `^` steps: a ref name has no
 //!   component that starts with `.`, so `git rev-parse .env` stays opaque.
 //!   A quoted `'REV^{commit}'` or `'REV^{}'` peels the same revision.
-//! - `git log -1` with `--format` or `--pretty` set to `%h` or `%H`. The
-//!   inner command is judged on its own first, and that refuses a
-//!   configuration that adds text, such as `log.showSignature`.
+//! - `git log` or `git rev-list` that lists hashes and stops at one, with
+//!   `-1` or a `head -1` after it (see [`listing`]). The inner command is
+//!   judged on its own first, and that refuses a configuration that adds
+//!   text, such as `log.showSignature`.
 //! - `git merge-base A B`, which prints the one best common ancestor.
 //!
 //! A lookup can print nothing (a path with no history, an unknown branch),
@@ -27,6 +28,9 @@
 //! same kind of read or write, so the stand-in is used only inside a command
 //! that runs `git`, and only where the lookup is a word of its own or one end
 //! of a range: text glued to it could turn into an option or a file name.
+//! `git show $(...):src/app.ts` is the one glued form read: a literal path
+//! after a colon names a file of that commit, or of the index when the lookup
+//! prints nothing (see [`names_a_file`]).
 //! A bare `rev-parse` that cannot resolve its operand prints the operand
 //! instead, so the command is also judged with that word in the lookup's
 //! place, as well as with nothing there.
@@ -36,7 +40,7 @@ use crate::shell_structure::ShellCommandSubstitution;
 /// Stand-in for the commit hash a lookup prints.
 pub(super) const COMMIT_VALUE: &str = "0123456789abcdef0123456789abcdef01234567";
 
-const MAX_BODY_CHARS: usize = 160;
+const MAX_BODY_CHARS: usize = 200;
 
 /// The stand-in for `body` when it is a Git lookup that prints only a hash.
 pub(super) fn stand_in(body: &str) -> Option<&'static str> {
@@ -51,16 +55,33 @@ pub(super) fn stand_in(body: &str) -> Option<&'static str> {
             .then_some(COMMIT_VALUE);
         }
     }
+    if listing::commit_listing(body) == Some(listing::CommitListing::One) {
+        return Some(COMMIT_VALUE);
+    }
     if !body.chars().all(body_character) {
         return None;
     }
     let printed = match words.as_slice() {
         ["git", "rev-parse", arguments @ ..] => rev_parse(arguments),
-        ["git", "log", arguments @ ..] => log(arguments),
         ["git", "merge-base", first, second] => revision(first) && revision(second),
         _ => false,
     };
     printed.then_some(COMMIT_VALUE)
+}
+
+/// Whether the lookup prints a hash, a word spelled from `HEAD`, or nothing.
+/// `git rev-parse NAME` prints `NAME` itself when no ref has it, and that word
+/// could be the name of a program.
+pub(super) fn only_a_commit(body: &str) -> bool {
+    stand_in(body).is_some()
+        && match body
+            .split(' ')
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()[..]
+        {
+            ["git", "rev-parse", operand] => head_relative(peeled(operand).unwrap_or(operand)),
+            _ => true,
+        }
 }
 
 /// The word a bare `git rev-parse` lookup prints when it cannot resolve its
@@ -243,6 +264,80 @@ pub(super) fn standalone(chars: &[char], substitution: &ShellCommandSubstitution
         && (boundary(chars.get(word_end), &[';', '|', '&', ')']) || range(word_end))
 }
 
+/// Whether the substitution is the commit of a `COMMIT:PATH` word whose path
+/// is literal, as an argument of a Git command that prints that file. The
+/// word starts at the lookup, so nothing the lookup prints can make it an
+/// option, and every reading of it keeps the path as written.
+///
+/// A kept value is judged here as its lookup. Only `${NAME}:PATH` arrives that
+/// way: zsh reads the text after `$NAME:` as a modifier, so the reader of kept
+/// values never follows that spelling. Neither shell reads one after `}` or `)`.
+pub(super) fn names_a_file(
+    chars: &[char],
+    spans: &[ShellCommandSubstitution],
+    substitution: &ShellCommandSubstitution,
+) -> bool {
+    let (start, end) = (substitution.start, substitution.end);
+    let quoted = inside_double_quotes(&chars[..start]);
+    let word_start = if quoted {
+        start.checked_sub(1).filter(|&quote| chars[quote] == '"')
+    } else {
+        Some(start)
+    };
+    let opens = word_start.is_some_and(|at| at > 0 && matches!(chars[at - 1], ' ' | '\t'));
+    if !opens || chars.get(end) != Some(&':') {
+        return false;
+    }
+    let path = chars[end + 1..]
+        .iter()
+        .take_while(|character| {
+            character.is_ascii_alphanumeric()
+                || matches!(character, '.' | '_' | '-' | '/' | '@' | '+')
+        })
+        .count();
+    let mut after = end + 1 + path;
+    if quoted {
+        if chars.get(after) != Some(&'"') {
+            return false;
+        }
+        after += 1;
+    }
+    path > 0
+        && chars.get(after).is_none_or(|&next| {
+            next.is_ascii_whitespace() || matches!(next, ';' | '|' | '&' | ')' | '>')
+        })
+        && words_before(chars, spans, word_start.unwrap_or(start)).is_some_and(|words| {
+            words.split_first().is_some_and(|(program, arguments)| {
+                program == "git"
+                    && crate::command_compatibility::git_prints_a_named_object(arguments)
+            })
+        })
+}
+
+/// The words of the command ahead of the word at `word_start`, as the shell
+/// reads them. An earlier lookup counts as one plain word, whatever it holds.
+fn words_before(
+    chars: &[char],
+    spans: &[ShellCommandSubstitution],
+    word_start: usize,
+) -> Option<Vec<String>> {
+    let segment = command_before(chars, spans, word_start)?;
+    let begins = word_start - segment.chars().count();
+    let text: String = (begins..word_start)
+        .filter_map(|at| {
+            match spans
+                .iter()
+                .find(|span| (span.start..span.end).contains(&at))
+            {
+                Some(span) if span.start == at => Some('x'),
+                Some(_) => None,
+                None => Some(chars[at]),
+            }
+        })
+        .collect();
+    crate::parser_segments::shell_tokens_preserving_redirects(&text).ok()
+}
+
 fn body_character(character: char) -> bool {
     character.is_ascii_alphanumeric()
         || matches!(
@@ -271,43 +366,6 @@ fn rev_parse(arguments: &[&str]) -> bool {
         [operand] => head_relative(operand),
         _ => false,
     }
-}
-
-/// `-1` and one hash format, revisions, and paths after `--`.
-fn log(arguments: &[&str]) -> bool {
-    let (mut count, mut format, mut paths) = (false, false, false);
-    for argument in arguments {
-        if paths {
-            if argument.starts_with('-') {
-                return false;
-            }
-            continue;
-        }
-        match *argument {
-            "--" => paths = true,
-            "-1" | "-n1" | "--max-count=1" if !count => count = true,
-            "--first-parent" | "--no-merges" => {}
-            option if hash_format(option) && !format => format = true,
-            abbrev if abbrev.strip_prefix("--abbrev=").is_some_and(digits) => {}
-            operand if revision(operand) => {}
-            _ => return false,
-        }
-    }
-    count && format
-}
-
-fn hash_format(option: &str) -> bool {
-    let Some(value) = option
-        .strip_prefix("--format=")
-        .or_else(|| option.strip_prefix("--pretty="))
-    else {
-        return false;
-    };
-    let value = value
-        .strip_prefix("format:")
-        .or_else(|| value.strip_prefix("tformat:"))
-        .unwrap_or(value);
-    matches!(value, "%h" | "%H")
 }
 
 /// A revision spelled with ref characters: no option, no absolute path, no
@@ -384,6 +442,9 @@ fn inside_double_quotes(prefix: &[char]) -> bool {
     }
     double
 }
+
+#[path = "chain_literals_git_listing.rs"]
+pub(super) mod listing;
 
 #[cfg(test)]
 #[path = "chain_literals_git_value_tests.rs"]

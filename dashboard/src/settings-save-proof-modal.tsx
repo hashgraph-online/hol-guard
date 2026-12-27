@@ -27,6 +27,7 @@ type SettingsSaveProofModalProps = {
   confirmLabel: string;
   error: string | null;
   pending: boolean;
+  submissionBlocked?: boolean;
   onCancel: () => void;
   onConfirm: (credentials: SettingsSaveProofCredentials) => void;
 };
@@ -267,7 +268,7 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
   const handleConfirm = useCallback((event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (
-      props.pending
+      props.pending || props.submissionBlocked
       || isSettingsSaveProofSubmitDisabled(
         props.mode,
         { currentPassword, newPassword, confirmPassword, totpCode },
@@ -309,22 +310,23 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-save-proof-title"
+      aria-describedby="settings-save-proof-detail"
     >
       <form
         ref={dialogRef}
-        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+        className="max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
         onSubmit={handleConfirm}
       >
         <div className="flex items-center gap-3">
           <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-brand-blue/10">
             <HiMiniKey className="h-5 w-5 text-brand-blue" aria-hidden="true" />
           </span>
-          <div>
+          <div className="min-w-0">
             <SectionLabel>Approval required</SectionLabel>
             <h2 id="settings-save-proof-title" className="text-lg font-semibold tracking-tight text-brand-dark">
               {props.title}
             </h2>
-            <p className="text-sm text-brand-dark/70">{props.detail}</p>
+            <p id="settings-save-proof-detail" className="whitespace-pre-wrap break-words text-sm text-brand-dark/70">{props.detail}</p>
           </div>
         </div>
 
@@ -408,7 +410,7 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
           >
             Go back
           </button>
-          <ActionButton type="submit" disabled={props.pending || confirmDisabled}>
+          <ActionButton type="submit" disabled={props.pending || props.submissionBlocked || confirmDisabled}>
             {props.pending ? "Working…" : props.confirmLabel}
           </ActionButton>
         </div>

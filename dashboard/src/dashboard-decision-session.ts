@@ -100,6 +100,10 @@ export function rememberLinkedGuardSession(guardToken: string): string {
   const ended = scope?.kind === "request" && dashboardSessionExpired(scope, now);
   const firstSeen = lastLinkedSession !== guardToken && !ended;
   lastLinkedSession = guardToken;
+  // A connect link reaches only the connect page. Saving it as the
+  // dashboard's session would leave every later tab unable to do anything
+  // else, so the tab uses it while the link is open and keeps nothing.
+  if (scope?.kind === "connect") return guardToken;
   if (scope?.kind === "request" && scope.requestId) {
     if (firstSeen) {
       forgetExpiredRequestSessions(now);
@@ -184,7 +188,7 @@ export function decisionSessionCandidates(requestId: string, current: string | n
       live.push({ token, scope });
       continue;
     }
-    if (scope.kind === "request" && scope.requestId !== requestId) continue;
+    if (scope.kind === "connect" || (scope.kind === "request" && scope.requestId !== requestId)) continue;
     if (!dashboardSessionExpired(scope, now)) {
       live.push({ token, scope });
     } else if (scope.kind === "full") {

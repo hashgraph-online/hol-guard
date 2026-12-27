@@ -126,7 +126,7 @@ fn checkout_relative(argument: &str) -> bool {
 /// A bounded `head`, `tail` or `wc` of the previous stage's output. A `wc`
 /// reading its standard input prints counts of what it was handed and names
 /// no file of its own, so it reveals less than the lines `head` prints.
-pub(super) fn stdin_stage(
+pub(in crate::pretool) fn stdin_stage(
     segment: &CommandSegmentV1,
     context: super::super::PathContext<'_>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,

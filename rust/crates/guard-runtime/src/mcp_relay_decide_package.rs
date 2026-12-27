@@ -114,6 +114,7 @@ fn strips_agree(value: &Value) -> bool {
 /// Whether `path` is an absolute path `str(Path(path))` prints unchanged and
 /// `resolve()` leaves no `.` or `..` in: no empty component (`//`, a trailing
 /// `/`), no `.`, no `..` and no NUL.
+#[cfg(not(windows))]
 fn resolved_path_text(path: &str) -> bool {
     if path == "/" {
         return true;
@@ -125,6 +126,37 @@ fn resolved_path_text(path: &str) -> bool {
         && rest
             .split('/')
             .all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
+/// Windows realpath can retain an explicit extended prefix (or a prefix
+/// required to name a directory faithfully). Require the same settled
+/// spelling as the direct lane, never a drive-relative or device path.
+#[cfg(windows)]
+fn resolved_path_text(path: &str) -> bool {
+    use std::path::{Component, Prefix};
+
+    if path.contains(['\0', '/'])
+        || path.split('\\').any(|part| part == "." || part == "..")
+        || !Path::new(path).is_absolute()
+    {
+        return false;
+    }
+    let Some(Component::Prefix(prefix)) = Path::new(path).components().next() else {
+        return false;
+    };
+    let directory_prefix = match prefix.kind() {
+        Prefix::Disk(_)
+        | Prefix::UNC(_, _)
+        | Prefix::VerbatimDisk(_)
+        | Prefix::VerbatimUNC(_, _) => true,
+        // A volume GUID has no plain spelling.
+        Prefix::Verbatim(name) => name
+            .to_str()
+            .is_some_and(|name| name.starts_with("Volume{") && name.ends_with('}')),
+        _ => false,
+    };
+    directory_prefix
+        && crate::mcp_relay_ready::settled_directory(path).is_ok_and(|settled| settled == path)
 }
 
 #[cfg(test)]

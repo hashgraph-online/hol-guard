@@ -15,7 +15,6 @@
 //! at all answers with the host outage response, as the direct hook path's
 //! unverified block does; the transport never picks an action itself.
 
-use std::collections::BTreeSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use guard_command::command_model::parse_shell_command;
@@ -39,10 +38,6 @@ mod compound;
 pub(crate) use compound::cd_then_launch;
 
 const IDENTIFY_BUDGET_MS: u64 = 2_000;
-const ROOT_COMMAND_ID: &str = "root";
-const OTHER_COMMAND_ID: &str = "other";
-/// `MAX_LOCAL_CLI_COMMANDS`: the merged catalog, root and other included.
-const MAX_COMMANDS: usize = 101;
 /// `_MAX_DEPTH`: command tokens read from one invocation.
 const MAX_DEPTH: usize = 4;
 const STORE_FAILED: &str = "native_local_cli_hook_store_failed";
@@ -306,44 +301,7 @@ pub(crate) fn merged_commands(
     runner: &str,
     discovered: &[PackageScriptCommandV1],
 ) -> Vec<PackageScriptCommandV1> {
-    let tool_name = format!("{runner} run");
-    let label = match tool_name.trim() {
-        "" => "tool",
-        trimmed => trimmed,
-    };
-    let entry =
-        |command_id: &str, name: &str, usage: String, description: String| PackageScriptCommandV1 {
-            command_id: command_id.to_owned(),
-            name: name.to_owned(),
-            usage,
-            description,
-            parent_id: None,
-        };
-    let mut merged = vec![entry(
-        ROOT_COMMAND_ID,
-        label,
-        label.to_owned(),
-        format!("Run {label} without a subcommand."),
-    )];
-    let mut seen: BTreeSet<&str> = [ROOT_COMMAND_ID, OTHER_COMMAND_ID].into();
-    for command in discovered {
-        if !crate::local_mcp_grant_identity::is_command_id(&command.command_id)
-            || !seen.insert(command.command_id.as_str())
-        {
-            continue;
-        }
-        merged.push(command.clone());
-        if merged.len() >= MAX_COMMANDS - 1 {
-            break;
-        }
-    }
-    merged.push(entry(
-        OTHER_COMMAND_ID,
-        "Other commands",
-        format!("{label} …"),
-        "Any other command from this file that --help did not list.".to_owned(),
-    ));
-    merged
+    crate::local_cli_catalog_presentation::merge(&format!("{runner} run"), discovered)
 }
 
 fn unlisted(request: &LocalCliHookRequestV1, compound: bool) -> Result<Vec<UnlistedCliV1>, ()> {

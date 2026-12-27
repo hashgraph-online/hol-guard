@@ -75,12 +75,15 @@ pub(in crate::daemon_edge) fn serve(
         return Outcome::Answered;
     };
     let verified = redeems(&request, &issued);
+    let asked = std::time::Instant::now();
     if verified {
         if let Some(response) = direct_answer(&request, config) {
             return write_answer(client, &response, reads, stalled_write);
         }
     }
-    if let Some(response) = reviewed_answer(client, &request, config, reads, verified) {
+    // The client's clock kept running while the resident was asked.
+    let spent = asked.elapsed();
+    if let Some(response) = reviewed_answer(client, &request, config, reads, verified, spent) {
         return write_answer(client, &response, reads, stalled_write);
     }
     if let Some(response) = refused_answer(client, &request, config, reads) {
@@ -233,11 +236,13 @@ fn reviewed_answer(
     config: &ReadConfig,
     reads: &NativeReads,
     verified: bool,
+    spent: std::time::Duration,
 ) -> Option<Vec<u8>> {
     let head_len = replay::find_head_end(request)?;
     let head = parse_request(&request[..head_len])?;
     let port = client.local_addr().ok()?.port();
-    super::hook_review::respond(&head, &request[head_len..], port, config, reads, verified)
+    let body = &request[head_len..];
+    super::hook_review::respond(&head, body, port, config, reads, verified, spent)
 }
 
 /// Writes the challenge answer as an HTTP/1.1 response the client can reuse

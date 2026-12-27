@@ -913,6 +913,7 @@ fn sourcing_a_file_that_is_not_there_reviews_instead_of_blocking() {
         "source ./missing-env.sh && pytest -q",
         ". ./missing-env.sh",
         ". ./scripts/env.sh",
+        "timeout 5 bash -c 'source ./settings'",
     ] {
         let (_, code) = reviewed(&root, command);
         assert_ne!(code, FAILED, "{command}");
@@ -948,5 +949,8 @@ fn a_sourced_file_that_is_there_and_unreadable_keeps_its_failure() {
     std::fs::write(root.join("project").join("env.sh"), [0xff, 0xfe, 0x0a]).unwrap();
     let (_, code) = reviewed(&root, ". ./env.sh && pytest -q");
     assert_eq!(code, FAILED);
+    std::fs::write(root.join("project").join("settings"), [0xff, 0xfe, 0x0a]).unwrap();
+    let (action, code) = reviewed(&root, "timeout 5 bash -c 'source ./settings'");
+    assert_eq!(action, "block", "{code}");
     let _ = std::fs::remove_dir_all(&root);
 }

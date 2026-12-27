@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .models import CategoryResult
+from .path_support import read_text_file_within_root
 from .trust_models import (
     TrustAdapterScore,
     TrustAdapterSpec,
@@ -136,10 +137,10 @@ def url_host(value: str | None) -> str:
     return (urlparse(value).hostname or "").lower()
 
 
-def parse_skill_frontmatter(skill_file: Path) -> dict[str, object] | None:
+def parse_skill_frontmatter(plugin_dir: Path, skill_file: Path) -> dict[str, object] | None:
     try:
-        content = skill_file.read_text(encoding="utf-8")
-    except OSError:
+        content = read_text_file_within_root(plugin_dir, skill_file)
+    except (OSError, UnicodeError):
         return None
     if not content.startswith("---"):
         return None

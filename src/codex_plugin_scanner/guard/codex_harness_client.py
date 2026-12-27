@@ -19,17 +19,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from .codex_hook_file_integrity import CodexHookIntegrityError
 from .codex_hook_integrity import hook_manifest_file
 from .codex_hook_manifest import CodexHookManifestSpec
 from .config import MAX_APPROVAL_WAIT_TIMEOUT_SECONDS, load_guard_config, resolve_guard_home
 from .harness_context import HarnessContext
 from .native_harness_client import ask
+from .native_runtime import _installed_package_root
 
 if TYPE_CHECKING:
     from .runtime_transition import TransitionFile
 
-_MANAGED_HOOK_TIMEOUT_GRACE_SECONDS = 5
+# Five seconds for the hook to start and answer, plus the 20 s before the hook's
+# own deadline at which the native bridge ends the browser wait so its deny
+# reaches Codex in time. Without that margin the wait would fall short of the
+# configured approval wait.
+_MANAGED_HOOK_TIMEOUT_GRACE_SECONDS = 25
 _LIVE_STATE_TIMEOUT_SECONDS = 10.0
 # A spent budget still needs the runtime to read the files and decide.
 _LIVE_STATE_MIN_SECONDS = 5.0
@@ -178,11 +182,9 @@ def raise_untrusted(untrusted: object) -> None:
 
 def codex_install_facts(context: HarnessContext) -> dict[str, object]:
     """What the runtime's Codex install and uninstall cannot read: this launch and the installed package's root."""
-    from . import codex_hook_self_binding
-
     return {
         "launch": _launch_facts(context),
-        "package_root": str(codex_hook_self_binding.install_package_root()),
+        "package_root": str(_installed_package_root()),
     }
 
 
@@ -287,93 +289,24 @@ def live_hook_fields(context: HarnessContext) -> tuple[dict[str, Any], float]:
     return request, timeout
 
 
-def live_hook_ask(op: str, context: HarnessContext) -> dict[str, Any]:
+def live_hook_ask(op: str, context: HarnessContext, *, doctor: Mapping[str, object] | None = None) -> dict[str, Any]:
     """Ask a live hook state op: the runtime reads the config and hooks files,
     authenticates and verifies the hook manifest, and decides which managed
     events Guard owns."""
     request, timeout = live_hook_fields(context)
+    if doctor is not None:
+        request["doctor"] = dict(doctor)
     return dict(ask(op, context, harness="codex", timeout_seconds=timeout, **request))
-
-
-def _group_text(group: object) -> str | None:
-    """One hook group as JSON text; the runtime reads what JSON can carry."""
-    try:
-        return json.dumps(group, allow_nan=False)
-    except (TypeError, ValueError, RecursionError):
-        return None
-
-
-def verify_manifest_state(
-    spec: CodexHookManifestSpec, *, hooks: object, captured_text: str | None = None
-) -> dict[str, object]:
-    """The integrity state of the manifest on disk, or of ``captured_text``,
-    against ``spec``. The runtime authenticates it under its own key."""
-    from .codex_hook_events import MANAGED_CODEX_HOOK_EVENTS
-    from .codex_hook_file_integrity import _python_package_roots
-
-    context = HarnessContext(home_dir=spec.home_dir, workspace_dir=spec.workspace_dir, guard_home=spec.guard_home)
-    wire_hooks: dict[str, list[str | None]] | None = None
-    if isinstance(hooks, dict):
-        wire_hooks = {
-            event: [_group_text(group) for group in hooks[event]]
-            for event in MANAGED_CODEX_HOOK_EVENTS
-            if isinstance(hooks.get(event), list)
-        }
-    timeout, spent = _live_budget()
-    try:
-        answer = ask(
-            "verify_manifest",
-            context,
-            harness="codex",
-            timeout_seconds=timeout,
-            spec=spec.payload(),
-            hooks=wire_hooks,
-            manifest_text=captured_text,
-            package_roots=[str(root) for root in _python_package_roots()],
-            budget_spent=spent,
-        )
-    except (TypeError, ValueError, OSError, RuntimeError):
-        answer = {}
-    state = answer.get("state")
-    if not isinstance(state, dict):
-        # A runtime that does not answer leaves the installation unverified,
-        # never valid; status and doctor report it rather than fail.
-        try:
-            manifest_text_path = str(hook_manifest_file(spec.guard_home, spec.config_path))
-        except CodexHookIntegrityError:
-            # The runtime that names the path did not answer either.
-            manifest_text_path = ""
-        return _unavailable_state(manifest_text_path)
-    return dict(state)
-
-
-_UNAVAILABLE_REASON = "codex_hook_manifest_verification_unavailable"
-_UNAVAILABLE_MESSAGE = "Guard could not verify the Codex hook installation; run repair and retry."
-
-
-def _unavailable_state(manifest_path: str) -> dict[str, object]:
-    """The integrity state of an installation the runtime could not verify."""
-    from .codex_hook_events import MANAGED_CODEX_HOOK_EVENTS
-
-    return {
-        "event_matches": dict.fromkeys(MANAGED_CODEX_HOOK_EVENTS, False),
-        "foreign_hook_entries_present": False,
-        "foreign_hook_group_count": 0,
-        "integrity_message": _UNAVAILABLE_MESSAGE,
-        "integrity_reason": _UNAVAILABLE_REASON,
-        "integrity_status": "tampered",
-        "manifest_schema_version": None,
-        "manifest_package_version": None,
-        "manifest_generated_at": None,
-        "bridge_sha256": None,
-        "interpreter_sha256": None,
-        "manifest_path": manifest_path,
-    }
 
 
 def codex_native_hook_state(context: HarnessContext) -> dict[str, object]:
     """The live Codex hook state, decided natively."""
-    state = json.loads(_reply_text(live_hook_ask("live_hook_state", context), "state"))
+    return decode_live_hook_state(live_hook_ask("live_hook_state", context))
+
+
+def decode_live_hook_state(answer: Mapping[str, object]) -> dict[str, object]:
+    """Read the hook-state document the runtime returned."""
+    state = json.loads(_reply_text(answer, "state"))
     if not isinstance(state, dict):
         raise ValueError("Harness adapter answer is malformed")
-    return state
+    return cast("dict[str, object]", state)

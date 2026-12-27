@@ -129,8 +129,8 @@ fn a_checked_out_gitlink_keeps_status_unproven_when_no_path_has_a_filter() {
             None,
             soon(),
             &[],
-            false,
-            true,
+            super::Scope::Ordinary,
+            Some(&[]),
         )
     };
     // The gitlink is recorded but not checked out: nothing has a filter.
@@ -138,6 +138,81 @@ fn a_checked_out_gitlink_keeps_status_unproven_when_no_path_has_a_filter() {
     // Checked out in place, status would open it under its own configuration.
     std::fs::create_dir_all(repository.join("module/.git")).unwrap();
     assert_eq!(inspect(), Some(false));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A chain of working-tree diffs asks the filter question once per segment.
+/// Within one evaluation the first answer stands for the rest, and a
+/// different question is still asked.
+#[cfg(unix)]
+#[test]
+fn one_evaluation_asks_each_filter_question_once() {
+    let root = std::env::temp_dir().join(format!("guard-filter-memo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (home, repository) = (root.join("home"), root.join("repository"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&repository).unwrap();
+    std::fs::write(
+        home.join(".gitconfig"),
+        "[filter \"demo\"]\n\tclean = cat\n\tsmudge = cat\n",
+    )
+    .unwrap();
+    let git = git_binary();
+    let run = |arguments: &[&str]| {
+        // A repository-location override inherited from the caller, such as
+        // `GIT_WORK_TREE`, would point Git away from the fixture.
+        assert!(std::process::Command::new(&git)
+            .env_clear()
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", &home)
+            .arg("-C")
+            .arg(&repository)
+            .args(arguments)
+            .status()
+            .unwrap()
+            .success());
+    };
+    run(&["init", "--quiet"]);
+    std::fs::write(repository.join(".gitattributes"), "*.dat filter=demo\n").unwrap();
+    std::fs::write(repository.join("README.md"), "fixture\n").unwrap();
+    std::fs::write(repository.join("table.dat"), "rows\n").unwrap();
+    run(&["add", ".gitattributes", "README.md", "table.dat"]);
+    // Inspect the same isolated Git configuration used to build the fixture.
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        git_config_no_system: true,
+        ..Default::default()
+    };
+    let inspect = |named: &[&str]| {
+        unused(
+            &git,
+            &[],
+            &repository,
+            &home,
+            Some(&environment),
+            soon(),
+            named,
+            super::Scope::Ordinary,
+            Some(&[]),
+        )
+    };
+    let spawns = super::super::super::git_probe::spawns;
+    super::super::super::git_probe::with_memo(|| {
+        let before = spawns();
+        assert_eq!(inspect(&[]), Some(false));
+        let first = spawns() - before;
+        assert!(first > 0);
+        let before = spawns();
+        assert_eq!(inspect(&[]), Some(false));
+        assert_eq!(spawns(), before);
+        // Another question is its own answer.
+        assert_eq!(inspect(&["README.md"]), Some(true));
+        assert!(spawns() > before);
+    });
+    // Outside an evaluation nothing is remembered.
+    let before = spawns();
+    assert_eq!(inspect(&[]), Some(false));
+    assert!(spawns() > before);
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -182,4 +257,56 @@ fn only_a_cached_index_comparison_leaves_the_working_tree_alone() {
         "diff",
         &words(&["--no-index", "--cached"])
     ));
+}
+
+#[test]
+fn a_git_that_gives_no_answer_does_not_prove_there_is_no_repository() {
+    let root = std::env::temp_dir().join(format!("guard-filter-answer-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let ask = |binary: &Path| {
+        unused(
+            binary,
+            &[],
+            &root,
+            &root,
+            None,
+            soon(),
+            &[],
+            super::Scope::Status,
+            None,
+        )
+    };
+    assert_eq!(ask(&root.join("no-such-git")), None, "Git did not start");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let answers = [
+            ("exit 1", None),
+            ("exit 128", None),
+            ("kill -9 $$", None),
+            ("echo 'fatal: out of memory' >&2; exit 128", None),
+            (
+                "echo 'fatal: this operation must be run in a work tree' >&2; exit 128",
+                None,
+            ),
+            (
+                "echo 'fatal: not a git repository (or any of the parent directories): .git' >&2; exit 128",
+                Some(true),
+            ),
+            (
+                "echo 'fatal: not a git repository' >&2; exit 1",
+                None,
+            ),
+        ];
+        for (index, (body, expected)) in answers.into_iter().enumerate() {
+            let binary = root.join(format!("git-{index}"));
+            std::fs::write(&binary, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let before = crate::pretool::git_probe::spawns();
+            assert_eq!(ask(&binary), expected, "{body}");
+            let spawned = crate::pretool::git_probe::spawns() - before;
+            assert_eq!(spawned, 1, "one question, one Git process: {body}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
 }

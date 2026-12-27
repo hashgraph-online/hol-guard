@@ -28,7 +28,6 @@ use guard_contracts::{
     CODEX_HOOK_FILE_IDENTITY_REQUEST_SCHEMA, CODEX_HOOK_FILE_IDENTITY_RESULT_SCHEMA,
 };
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::package_authority_op::request_digest_with_limit;
 
@@ -238,13 +237,20 @@ enum GroupWrite {
     NeedsPrivateGroup { owner_uid: u32 },
 }
 
+/// gid 0 everywhere, and on macOS also `admin` (80), whose members can
+/// already become root.
+fn root_group_trusted(gid: u32, macos: bool) -> bool {
+    gid == 0 || (macos && gid == 80)
+}
+
 fn group_write(ask: &IdentityAsk<'_>, role: &str, facts: &FileFacts) -> GroupWrite {
-    // Members of gid 0 already have the privilege needed to replace a
-    // root-owned interpreter regardless of its group-write bit. The
-    // GitHub-hosted Python toolcache uses this conventional 0775, root:root
-    // layout.
+    // A group that can already replace a root-owned interpreter gains nothing
+    // from its group-write bit. The GitHub-hosted Python toolcache uses 0775
+    // root:root, and the python.org installer for macOS root:admin.
+    let macos = cfg!(target_os = "macos");
     if role == "interpreter"
-        && (ask.current_uid == Some(facts.uid) || (facts.uid == 0 && facts.gid == 0))
+        && (ask.current_uid == Some(facts.uid)
+            || (facts.uid == 0 && root_group_trusted(facts.gid, macos)))
     {
         return GroupWrite::Trusted;
     }
@@ -450,9 +456,15 @@ fn digest_matches(file: fs::File, size: u64, expected: &str) -> bool {
 /// writer extending the file underneath the read cannot hold the worker past
 /// the length that was measured, and one truncating it hashes short, which the
 /// comparison answers as the mismatch it is.
+///
+/// Every Codex hook call checks the interpreter and the native runtime this
+/// way, and the runtime is tens of megabytes. `ring` hashes with the CPU's
+/// SHA-256 instructions where they exist (ARMv8 and x86 SHA extensions);
+/// `sha2` 0.10 has none on ARM without its C assembly feature, and spent about
+/// half a second per hook on an ARM Linux host.
 pub(crate) fn sha256_file(file: fs::File, size: u64) -> Option<String> {
     let mut file = file.take(size);
-    let mut digest = Sha256::new();
+    let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
     // A manifest names hook scripts far more often than interpreters, so the
     // read buffer follows the file rather than reserving a megabyte for every
     // question in a batch.
@@ -465,7 +477,7 @@ pub(crate) fn sha256_file(file: fs::File, size: u64) -> Option<String> {
         }
         digest.update(&buffer[..read]);
     }
-    Some(format!("{:x}", digest.finalize()))
+    Some(hex::encode(digest.finish().as_ref()))
 }
 
 fn constant_time_equals(left: &[u8], right: &[u8]) -> bool {

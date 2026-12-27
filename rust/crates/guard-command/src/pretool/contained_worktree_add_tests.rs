@@ -2,6 +2,9 @@ use super::{inside_home_or_temporary, runs_git, split};
 use crate::pretool::PathContext;
 use std::path::Path;
 
+/// `/tmp` is no absolute folder on Windows.
+const ROOT: &str = if cfg!(windows) { "C:/tmp" } else { "/tmp" };
+
 fn parts(text: &str) -> Option<(String, String, String)> {
     split(text).map(|parts| (parts.add, parts.entered, parts.checks))
 }
@@ -40,10 +43,12 @@ fn splits_the_add_from_the_checks_it_enters() {
         )
     );
     assert_eq!(
-        parts("git -C /tmp/app worktree add /tmp/app-fix && cd /tmp/app-fix && npm test"),
+        parts(&format!(
+            "git -C {ROOT}/app worktree add {ROOT}/app-fix && cd {ROOT}/app-fix && npm test"
+        )),
         triple(
-            "git -C /tmp/app worktree add /tmp/app-fix",
-            "cd /tmp/app-fix && npm test",
+            &format!("git -C {ROOT}/app worktree add {ROOT}/app-fix"),
+            &format!("cd {ROOT}/app-fix && npm test"),
             "npm test",
         )
     );
@@ -108,7 +113,7 @@ fn git_steps_or_unparsed_checks_count_as_git() {
 
 #[test]
 fn only_checkouts_in_home_or_a_temporary_directory_are_served() {
-    let home = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&std::env::temp_dir()).unwrap();
     let home_text = home.to_str().unwrap();
     let context = PathContext {
         home_dir: Some(home_text),

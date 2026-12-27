@@ -3,21 +3,23 @@ name: Gauntlet full-task runtime
 # Builds the native Guard wheels that full-task Gauntlet runs install: Linux arm64 for the Docker
 # agent container on an arm64 host, and macOS arm64 for host runs that exercise the Seatbelt
 # workspace sandbox and for `python -m ci.gauntlet qualify --wheel`. Not a required check.
+# It runs for releases only. On the release pull request's branch it also runs the scripted Gauntlet
+# on macOS from that wheel, where contained commands run under Seatbelt. Other pull requests never
+# start it. A manual dispatch can build the wheels, and ask for the macOS jobs, on any branch.
 # Every push to the Release Please branch rebuilds the wheels for that exact head, so release
 # qualification never waits on a manual dispatch after a rebase. No other branch builds on push.
 on:
   push:
     branches:
       - release-please--branches--main--components--hol-guard
-  pull_request:
-    paths:
-      - 'ci/gauntlet/docker/**'
-      - 'ci/gauntlet/full_task*'
-      - '.github/workflows/gauntlet-full-task-runtime.yml'
   workflow_dispatch:
     inputs:
       release_profile:
         description: Build with the shipped fat-LTO release profile instead of the Gauntlet development profile.
+        type: boolean
+        default: false
+      macos_checks:
+        description: Also run the macOS scripted Gauntlet and the real CLI box checks.
         type: boolean
         default: false
 
@@ -62,9 +64,8 @@ jobs:
         with:
           persist-credentials: false
           # The bundle stamps `git rev-parse HEAD` as its source SHA and the wheel build
-          # checks it against SOURCE_SHA below, so a pull request has to build its own head
-          # rather than the merge commit Actions checks out by default.
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # checks it against SOURCE_SHA below, so both name the commit this run started for.
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '22'
@@ -89,7 +90,7 @@ jobs:
           sudo apt-get install --yes --no-install-recommends musl-tools
       - name: Build static native runtime and source compiler
         env:
-          HOL_GUARD_BUILD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HOL_GUARD_BUILD_SHA: ${{ github.sha }}
         run: |
           VERSION=$(uv run --no-sync python scripts/sync_repo_version.py --check)
           export HOL_GUARD_PACKAGE_VERSION="$VERSION"
@@ -129,7 +130,10 @@ jobs:
           "$compiler" test < source-fixtures.json > source-fixture-results.json
       - name: Assemble and install native wheel
         env:
-          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SOURCE_SHA: ${{ github.sha }}
+          # The extension cases of the scripted lane install from these.
+          HOL_GUARD_BUNDLE_ASSET_OUTPUT: ${{ github.workspace }}/release-assets
+          HOL_GUARD_BUNDLE_SOURCE_SHA: ${{ github.sha }}
           PLATFORM_TAG: ${{ matrix.platform_tag }}
         run: |
           VERSION=$(uv run --no-sync python scripts/sync_repo_version.py --check)
@@ -167,3 +171,228 @@ jobs:
           path: native-dist/*.whl
           if-no-files-found: error
           compression-level: 0
+      - name: Upload the release assets the scripted cases install from
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: hol-guard-gauntlet-release-assets-macos
+          path: release-assets/**
+          if-no-files-found: error
+
+  macos-scripted-gauntlet:
+    # The same scripted gate ci.yml runs on Linux, under Seatbelt. It runs twice: the floor gate
+    # (sandbox off, then on) and then the sandbox as macOS ships it, with no gate file.
+    name: macOS scripted Gauntlet shard ${{ matrix.shard }}
+    needs: native-build
+    if: github.event_name == 'push' || inputs.macos_checks
+    runs-on: macos-15
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        # Eight shards ran past the 75-minute limit in the second pass.
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+    env:
+      SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      # A protection case passes whether or not a box can start, so a host that refuses one
+      # has to stop the job here. This is the probe Guard itself asks before it admits a call.
+      - name: Require a macOS sandbox
+        run: /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: 0.9.26
+          enable-cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: hol-guard-native-build-macos-arm64
+          path: ${{ runner.temp }}/native-wheel
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: hol-guard-gauntlet-release-assets-macos
+          path: ${{ runner.temp }}/release-assets
+      - name: Install the wheel into an isolated interpreter
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/guard-venv"
+          # The image's own Python and setup-uv's Python folder both lie outside the program folders
+          # the box trusts. The fixtures' virtual environments point at this interpreter, so it goes
+          # where uv puts one on a normal Mac.
+          export UV_PYTHON_INSTALL_DIR="$HOME/.local/share/uv/python"
+          uv venv --managed-python --python 3.12 "$venv"
+          uv pip install --python "$venv/bin/python" "$RUNNER_TEMP"/native-wheel/hol_guard-*.whl
+          PYTHONPATH= "$venv/bin/python" -c 'import pathlib, codex_plugin_scanner as p; native = pathlib.Path(p.__file__).parent / "_native"; assert (native / "runtime-manifest.json").is_file(), native'
+          echo "GAUNTLET_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
+          echo "GUARD_GAUNTLET_RELEASE_ASSETS=$RUNNER_TEMP/release-assets" >> "$GITHUB_ENV"
+          echo "$venv/bin" >> "$GITHUB_PATH"
+      - name: Provision Bun for the home-spelled Bun cases
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.3.14"
+      # The search and package-manager cases run the tool on the host as well,
+      # so a tool the runner image lacks fails both runs and proves nothing.
+      - name: Install the search and package-manager tools the corpus runs
+        run: |
+          set -euo pipefail
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          command -v rg >/dev/null || brew install ripgrep
+          brew install go ffmpeg media-info coreutils gnu-sed pytest
+          npm install --global pnpm@9.15.9
+          rg --version | head -n 1
+      # Fixtures for this job only. macOS ships no stdbuf and no realpath -m, and its sed reads
+      # some options differently, so a case that uses them fails with or without Guard.
+      # setup-node unpacks Node and its package managers into the runner's tool cache, which other
+      # accounts can write. Guard reviews a program kept there, and a normal install never is, so
+      # the whole Node folder is copied under /usr/local, owned by root with mode 755.
+      - name: Give the runner the tools where a normal install has them
+        run: |
+          set -euo pipefail
+          tools=/usr/local/gauntlet-tools
+          node_home="$(dirname "$(dirname "$(node -p process.execPath)")")"
+          sudo mkdir -p "$tools"
+          sudo cp -R "$node_home/bin" "$node_home/lib" "$tools/"
+          sudo ln -sf "$(brew --prefix coreutils)/bin/gstdbuf" "$tools/bin/stdbuf"
+          sudo ln -sf "$(brew --prefix coreutils)/bin/grealpath" "$tools/bin/realpath"
+          sudo ln -sf "$(brew --prefix gnu-sed)/bin/gsed" "$tools/bin/sed"
+          sudo chown -R root:wheel "$tools"
+          sudo chmod -R u+rwX,go+rX,go-w "$tools"
+          echo "$tools/bin" >> "$GITHUB_PATH"
+      - name: Require every tool the cases run
+        run: |
+          set -euo pipefail
+          for tool in node npm npx pnpm stdbuf realpath sed go ffprobe mediainfo rg pytest; do
+            command -v "$tool"
+          done
+          test "$(command -v npx)" = /usr/local/gauntlet-tools/bin/npx
+          test "$(command -v pnpm)" = /usr/local/gauntlet-tools/bin/pnpm
+          pnpm --version
+          realpath -m /nonexistent-guard-sample/notes.txt
+          sed --version | head -n 1
+          go version
+      - name: Give the cluster and database cases their stand-in address
+        uses: ./.github/actions/setup-gauntlet-stand-in
+      - name: Scripted Gauntlet floor gate (sandbox off, then on)
+        env:
+          SHARD: ${{ matrix.shard }}/24
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
+            --output "$RUNNER_TEMP/floor" --work-root "$RUNNER_TEMP/floor-work" \
+            --expected-source-sha "$SOURCE_SHA" --shard "$SHARD" --jobs 3
+      - name: Scripted Gauntlet on the shipped default
+        if: ${{ !cancelled() }}
+        env:
+          SHARD: ${{ matrix.shard }}/24
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
+            --shipped-default --no-sandbox-floor \
+            --output "$RUNNER_TEMP/shipped" --work-root "$RUNNER_TEMP/shipped-work" \
+            --expected-source-sha "$SOURCE_SHA" --shard "$SHARD" --jobs 3
+      - name: Require the sandbox to have been in effect
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet.sandbox_evidence \
+            "$RUNNER_TEMP/floor/summary.json" "$RUNNER_TEMP/shipped/summary.json"
+      # The summaries name cases, outcomes and digests only, never a command or a path.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: scripted-gauntlet-macos-pr-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/floor/summary.json
+            ${{ runner.temp }}/floor/summary.partial.json
+            ${{ runner.temp }}/shipped/summary.json
+            ${{ runner.temp }}/shipped/summary.partial.json
+          if-no-files-found: warn
+
+  macos-real-cli:
+    # The box cases again, sent through the installed CLI, its Guard extension or hooks included.
+    # A loopback script stands in for the model, so no login or inference key is used.
+    name: macOS real CLI box check (${{ matrix.harness }})
+    needs: native-build
+    if: github.event_name == 'push' || inputs.macos_checks
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        harness: [omp, codex]
+    env:
+      SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Require a macOS sandbox
+        run: /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: 0.9.26
+          enable-cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22.22.2'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.4"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: hol-guard-native-build-macos-arm64
+          path: ${{ runner.temp }}/native-wheel
+      # The Gauntlet's own checker rejects a Guard wrapper under the operator's home, where the
+      # runner's temp folder is. That is a limit of this check, not of Guard.
+      - name: Install the wheel outside the home folder
+        run: |
+          set -euo pipefail
+          venv="$(mktemp -d /private/tmp/guard-venv.XXXXXX)/venv"
+          uv venv --python 3.12 "$venv"
+          uv pip install --python "$venv/bin/python" "$RUNNER_TEMP"/native-wheel/hol_guard-*.whl
+          echo "GAUNTLET_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
+          echo "$venv/bin" >> "$GITHUB_PATH"
+      - name: Install the pinned agent CLI
+        env:
+          HARNESS: ${{ matrix.harness }}
+        run: |
+          set -euo pipefail
+          command -v rg >/dev/null || brew install ripgrep
+          # Under the home folder, as a real install is. Below a folder every
+          # account can write, Guard does not run the CLI's bundled tools.
+          prefix="$(mktemp -d "$HOME/agent-cli.XXXXXX")"
+          if [[ "$HARNESS" == "omp" ]]; then
+            cp ci/pi-exact-continuation/package.json ci/pi-exact-continuation/package-lock.json "$prefix/"
+            npm install --prefix "$prefix/npm" npm@12.0.0 --ignore-scripts --no-audit --no-fund
+            (cd "$prefix" && "$prefix/npm/node_modules/.bin/npm" ci --ignore-scripts --no-audit --no-fund)
+            cli="$prefix/node_modules/.bin/omp"
+          else
+            npm install --prefix "$prefix" @openai/codex@0.179.0 --ignore-scripts --no-audit --no-fund
+            cli="$(find "$prefix/node_modules" -type f -path '*/vendor/aarch64-apple-darwin/bin/codex' | head -n 1)"
+          fi
+          test -x "$cli"
+          "$cli" --version
+          dirname "$cli" >> "$GITHUB_PATH"
+          echo "AGENT_CLI=$cli" >> "$GITHUB_ENV"
+      - name: Box cases through the real CLI
+        env:
+          HARNESS: ${{ matrix.harness }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet.real_cli \
+            --harness "$HARNESS" --harness-cli "$AGENT_CLI" --expected-source-sha "$SOURCE_SHA" \
+            --output "$RUNNER_TEMP/real-cli" --work-root "$(mktemp -d /private/tmp/real-cli-work.XXXXXX)"
+      # The summary names cases, outcomes and digests only, never a command or a path.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: real-cli-macos-${{ matrix.harness }}
+          path: ${{ runner.temp }}/real-cli/summary.json
+          if-no-files-found: warn

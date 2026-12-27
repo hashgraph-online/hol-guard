@@ -31,6 +31,66 @@ pub(in crate::pretool) fn safe_head_tail_stdin_arguments(arguments: &[String]) -
     )
 }
 
+/// The files `head` or `tail` opens, using the same option grammar as the
+/// read proof. `None` means that grammar does not accept the line.
+pub(in crate::pretool) fn head_tail_file_operands(
+    arguments: &[String],
+    follow: bool,
+) -> Option<Vec<&str>> {
+    let mut operands = Vec::new();
+    let mut expect_count = false;
+    let mut after_options = false;
+    for argument in arguments {
+        if expect_count {
+            if !head_tail_count(argument) {
+                return None;
+            }
+            expect_count = false;
+            continue;
+        }
+        if after_options {
+            operands.push(argument.as_str());
+            continue;
+        }
+        if argument == "--" {
+            after_options = true;
+            continue;
+        }
+        if matches!(argument.as_str(), "-n" | "--lines" | "-c" | "--bytes") {
+            expect_count = true;
+            continue;
+        }
+        if follow && follow_option(argument) {
+            continue;
+        }
+        if let Some(count_follows) = header_cluster(argument) {
+            expect_count = count_follows;
+            continue;
+        }
+        if let Some(value) = argument
+            .strip_prefix("--lines=")
+            .or_else(|| argument.strip_prefix("--bytes="))
+        {
+            if !head_tail_count(value) {
+                return None;
+            }
+            continue;
+        }
+        if let Some(value) = argument.strip_prefix('-') {
+            if value.strip_prefix(['n', 'c']).is_some_and(head_tail_count)
+                || (!value.starts_with('+') && head_tail_count(value))
+            {
+                continue;
+            }
+        }
+        if argument.starts_with(['-', '+']) {
+            return None;
+        }
+        operands.push(argument.as_str());
+    }
+    (!expect_count).then_some(operands)
+}
+
 /// A `tail` option that keeps reading the file this proof checked: `-f` and
 /// its long spellings. The descriptor stays open, so what is printed is what
 /// is appended to the same file, and nothing is written, moved or truncated.
@@ -49,6 +109,32 @@ fn follow_option(argument: &str) -> bool {
     matches!(argument, "-f" | "--follow" | "--follow=descriptor")
 }
 
+/// A header option, alone or clustered ahead of a count: `-q`, `-v`, `-qn1`,
+/// `-vc10`, or `-qn` with the count in the next word. `-q` drops the
+/// `==> name <==` line printed before each file and `-v` prints it for a
+/// single file too. Neither changes which file is read or how much of it, so
+/// the operands still meet the same proof. `Some(true)` asks for the count in
+/// the next word. Any other letter in the cluster is not read here.
+fn header_cluster(argument: &str) -> Option<bool> {
+    match argument {
+        "--quiet" | "--silent" | "--verbose" => return Some(false),
+        _ => {}
+    }
+    let letters = argument.strip_prefix('-')?;
+    let rest = letters.trim_start_matches(['q', 'v']);
+    if rest.len() == letters.len() {
+        return None;
+    }
+    match rest {
+        "" => Some(false),
+        "n" | "c" => Some(true),
+        _ => rest
+            .strip_prefix(['n', 'c'])
+            .is_some_and(head_tail_count)
+            .then_some(false),
+    }
+}
+
 /// A head/tail count: `20`, or `+31` for "from line 31" (`tail -n +31`).
 fn head_tail_count(value: &str) -> bool {
     let digits = value.strip_prefix('+').unwrap_or(value);
@@ -62,59 +148,17 @@ fn safe_head_tail_with_targets(
     allow_target: bool,
     follow: bool,
 ) -> bool {
+    let Some(operands) = head_tail_file_operands(arguments, follow) else {
+        return false;
+    };
+    let following = follow
+        && arguments
+            .iter()
+            .take_while(|argument| argument.as_str() != "--")
+            .any(|argument| follow_option(argument));
     let mut targets = 0usize;
-    let mut expect_count = false;
-    let mut after_options = false;
-    let mut following = false;
-    for argument in arguments {
-        if expect_count {
-            if !head_tail_count(argument) {
-                return false;
-            }
-            expect_count = false;
-            continue;
-        }
-        if after_options {
-            if !allow_target || argument == "-" || !command_read_target(argument, context, false) {
-                return false;
-            }
-            targets += 1;
-            continue;
-        }
-        if argument == "--" {
-            after_options = true;
-            continue;
-        }
-        if matches!(argument.as_str(), "-n" | "--lines" | "-c" | "--bytes") {
-            expect_count = true;
-            continue;
-        }
-        if follow && follow_option(argument) {
-            following = true;
-            continue;
-        }
-        if let Some(value) = argument
-            .strip_prefix("--lines=")
-            .or_else(|| argument.strip_prefix("--bytes="))
-        {
-            if !head_tail_count(value) {
-                return false;
-            }
-            continue;
-        }
-        // `-20`, and the attached `-n+31` and `-c10` spellings.
-        if let Some(value) = argument.strip_prefix('-') {
-            if value.strip_prefix(['n', 'c']).is_some_and(head_tail_count)
-                || (!value.starts_with('+') && head_tail_count(value))
-            {
-                continue;
-            }
-        }
-        // A bare `+N` before `--` is a file name to `head` but, with one
-        // file beside it, GNU `tail`'s old spelling of `-n +N`, which also
-        // takes a trailing `f` to follow. Neither reading is proven here;
-        // `-n +N` remains an option/value pair above.
-        if argument.starts_with(['-', '+']) {
+    for argument in operands {
+        if argument == "-" {
             return false;
         }
         if !allow_target || !command_read_target(argument, context, false) {
@@ -130,7 +174,7 @@ fn safe_head_tail_with_targets(
     if following && targets == 0 {
         return false;
     }
-    targets <= MAX_PLAIN_FILE_TARGETS && (targets > 0 || piped_input) && !expect_count
+    targets <= MAX_PLAIN_FILE_TARGETS && (targets > 0 || piped_input)
 }
 
 #[cfg(test)]

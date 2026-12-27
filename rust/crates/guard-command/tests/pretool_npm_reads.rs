@@ -1,4 +1,5 @@
 use crate::git_helper_fixture as fixture;
+use crate::plain_paths;
 use fixture::*;
 use serde_json::json;
 
@@ -38,14 +39,17 @@ fn decide(
             rustup_override_absent: false,
             go_toolchain_inert: false,
             cargo_config_inert: false,
+            cargo_compiler_inert: false,
             npm_config_inert: false,
             pip_config_inert: false,
             python_environment_inert: false,
+            perl_environment_inert: false,
             shell_home_matches: false,
             ripgrep_config_absent: false,
             gem_config_absent: false,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },
@@ -60,7 +64,7 @@ fn decide(
 fn registry_and_tree_reads_continue_unless_configuration_moves_npm() {
     let root = std::env::temp_dir().join(format!("guard-npm-reads-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    let root = std::fs::canonicalize(root).unwrap();
+    let root = plain_paths::canonicalize(root).unwrap();
     let _cleanup = FixtureCleanup(root.clone());
     let home = root.join("home");
     let plain = root.join("plain");
@@ -197,7 +201,7 @@ fn registry_and_tree_reads_continue_unless_configuration_moves_npm() {
 fn a_global_configuration_file_is_read_wherever_node_was_installed() {
     let root = std::env::temp_dir().join(format!("guard-npm-global-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    let root = std::fs::canonicalize(root).unwrap();
+    let root = plain_paths::canonicalize(root).unwrap();
     let _cleanup = FixtureCleanup(root.clone());
     let home = root.join("home");
     let project = root.join("project");
@@ -278,7 +282,7 @@ fn a_global_configuration_file_is_read_wherever_node_was_installed() {
 fn a_stray_file_in_a_version_root_leaves_reads_alone() {
     let root = std::env::temp_dir().join(format!("guard-npm-stray-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    let root = std::fs::canonicalize(root).unwrap();
+    let root = plain_paths::canonicalize(root).unwrap();
     let _cleanup = FixtureCleanup(root.clone());
     let home = root.join("home");
     let project = root.join("project");

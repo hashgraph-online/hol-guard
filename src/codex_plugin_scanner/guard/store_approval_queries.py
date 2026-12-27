@@ -10,7 +10,7 @@ from .store_approvals import InvalidApprovalCursorError, _decode_page_cursor
 # pyright: reportAttributeAccessIssue=false, reportUndefinedVariable=false
 # ruff: noqa: F403,F405
 from .store_base import *
-from .temporary_mcp_approvals import temporary_mcp_approval_payloads
+from .temporary_mcp_approvals import temporary_mcp_offer_hints
 from .trusted_local_tools import local_tool_approval_payload
 
 _NO_ANSWER = "native_guard_store_unavailable"
@@ -49,11 +49,8 @@ def hook_approval_center_url(store: object) -> str:
 def _with_approval_hints(payloads: list[dict[str, object]], guard_home: Path) -> list[dict[str, object]]:
     """Attach the queue hints the resident leaves to Python, as the scope payload did."""
 
-    for payload, temporary_mcp_approval in zip(
-        payloads, temporary_mcp_approval_payloads(payloads, guard_home=guard_home), strict=True
-    ):
-        if temporary_mcp_approval is not None:
-            payload["temporary_mcp_approval"] = temporary_mcp_approval
+    for payload, offer_hints in zip(payloads, temporary_mcp_offer_hints(payloads, guard_home=guard_home), strict=True):
+        payload.update(offer_hints)
         local_tool_approval = local_tool_approval_payload(payload)
         if local_tool_approval is not None:
             payload["local_tool_approval"] = local_tool_approval
@@ -87,6 +84,7 @@ class StoreApprovalQueriesMixin:
         limit: int | None = 50,
         cursor: str | None = None,
         search: str | None = None,
+        exclude_quiet_holds: bool = False,
     ) -> list[dict[str, object]]:
         items = self._native_approval_pages(
             "list_approval_requests",
@@ -96,6 +94,7 @@ class StoreApprovalQueriesMixin:
                 "limit": limit,
                 "cursor": _cursor_marker(cursor),
                 "search": search,
+                "exclude_quiet_holds": exclude_quiet_holds,
             },
         )["items"]
         return _with_approval_hints(items, self.guard_home)
@@ -225,6 +224,7 @@ class StoreApprovalQueriesMixin:
         resolved_at_from: str | None = None,
         resolved_at_before: str | None = None,
         exclude_watch_only: bool = False,
+        exclude_quiet_holds: bool = False,
     ) -> int:
         return int(
             self._native_approval_read(
@@ -236,12 +236,17 @@ class StoreApprovalQueriesMixin:
                     "resolved_at_from": resolved_at_from,
                     "resolved_at_before": resolved_at_before,
                     "exclude_watch_only": exclude_watch_only,
+                    "exclude_quiet_holds": exclude_quiet_holds,
                 },
             )
         )
 
-    def oldest_approval_request_created_at(self, *, status: str = "pending") -> str | None:
-        return self._native_approval_read("oldest_approval_request_created_at", {"status": status})
+    def oldest_approval_request_created_at(
+        self, *, status: str = "pending", exclude_quiet_holds: bool = False
+    ) -> str | None:
+        return self._native_approval_read(
+            "oldest_approval_request_created_at", {"status": status, "exclude_quiet_holds": exclude_quiet_holds}
+        )
 
     def clear_approval_requests(self, *, harness: str | None = None, status: str | None = None) -> int:
         """Delete the matching requests and their resume rows; returns how many requests went."""

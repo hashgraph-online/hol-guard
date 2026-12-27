@@ -136,9 +136,8 @@ pub(crate) fn parse_launch_config(argument: &str, frozen: bool) -> Option<Bridge
     })
 }
 
-/// The daemon-start command an install derives from its launcher
-/// (`daemon_start_command` or `frozen_daemon_start_command`,
-/// `bounded_cli_hook_native.py`): the canonical home is the `--home`
+/// The daemon-start command an install derives from its launcher.
+/// The canonical home is the `--home`
 /// argument, else `Path.home()`. Empty when there is no home to name.
 pub(super) fn daemon_start_command(
     python_executable: &str,

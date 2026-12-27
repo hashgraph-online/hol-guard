@@ -1,0 +1,27 @@
+name: Browser driver drift
+# Fails when a first-party browser driver adds, renames or drops a tool that its
+# profile does not match, in the reviewed release or the newest one. Starting the
+# drivers runs upstream code, so this job holds no secret and no write permission.
+# It only compares: the daily upstream drift job opens the issue with the drafted
+# profile change.
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+permissions: {}
+
+jobs:
+  drift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - name: Compare the built-in browsers' recorded tools with their profiles
+        run: python3 -m scripts.browser_recorded_tools
+      - name: Compare each driver's tools with its profile
+        run: python3 -m scripts.browser_tool_drift --fail-on-drift --no-draft

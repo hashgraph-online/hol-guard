@@ -11,11 +11,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
-from contextlib import closing
 from datetime import datetime, timezone
 from uuid import uuid4
-
-from .models import GuardRuntimeRegistration
 
 # ruff: noqa: F403,F405
 from .store_base import *
@@ -149,20 +146,6 @@ class StoreReceiptsRuntimeMixin:
             )
         )
 
-    def list_receipts_for_command_detail_backfill(
-        self,
-        *,
-        limit: int = 2000,
-        days: int = 7,
-        before_rowid: int | None = None,
-    ) -> list[dict[str, object]]:
-        return list(
-            self._native_store_call(
-                "list_receipts_for_command_detail_backfill",
-                {"limit": limit, "days": days, "before_rowid": before_rowid, "now": _now_iso()},
-            )
-        )
-
     def latest_receipt_rowid(self, *, harness: str | None = None) -> int | None:
         value = self._native_store_call("latest_receipt_rowid", {"harness": harness})
         return value if isinstance(value, int) else None
@@ -261,64 +244,26 @@ class StoreReceiptsRuntimeMixin:
             },
         )
 
-    def try_touch_runtime_state(
-        self,
-        *,
-        session_id: str,
-        last_heartbeat_at: str,
-        timeout_seconds: float,
-        registration: GuardRuntimeRegistration | None = None,
-    ) -> bool:
-        """Persist a heartbeat without inheriting the store's long busy timeout.
-
-        When the runtime row is gone (for example after the store was
-        quarantined and re-initialized during uptime), a serving daemon can
-        recreate it by passing its registration identity. The insert never
-        steals a row owned by another session.
-
-        The connection is held under the shared storage gate; while the
-        exclusive gate holds the store for quarantine recovery this returns
-        False without touching the database, and the heartbeat writer retries
-        on its own cadence rather than blocking on the lock.
-        """
-
-        bounded_timeout = min(max(timeout_seconds, 0.0), 1.0)
-        try:
-            with self._try_hold_storage_gate(exclusive=False) as gate_held:
-                if not gate_held:
-                    return False
-                with closing(sqlite3.connect(self.path, timeout=bounded_timeout)) as connection:
-                    connection.execute(f"pragma busy_timeout={int(bounded_timeout * 1000)}")
-                    cursor = connection.execute(
-                        """
-                        update guard_runtime_state
-                        set last_heartbeat_at = ?
-                        where state_key = 'runtime'
-                          and session_id = ?
-                        """,
-                        (last_heartbeat_at, session_id),
-                    )
-                    if cursor.rowcount == 0 and registration is not None:
-                        connection.execute(
-                            """
-                            insert into guard_runtime_state (
-                              state_key, session_id, daemon_host, daemon_port, started_at, last_heartbeat_at
-                            )
-                            values ('runtime', ?, ?, ?, ?, ?)
-                            on conflict(state_key) do nothing
-                            """,
-                            (
-                                session_id,
-                                registration.daemon_host,
-                                registration.daemon_port,
-                                registration.started_at,
-                                last_heartbeat_at,
-                            ),
-                        )
-                    connection.commit()
-        except (OSError, sqlite3.Error):
-            return False
-        return True
+    def try_repair_runtime_state(
+        self, *, session_id: str, daemon_port: int, started_at: str, last_heartbeat_at: str
+    ) -> str | None:
+        with self._try_hold_storage_gate(exclusive=False) as gate_held:
+            if not gate_held:
+                return None
+            answer = self._native_store_call(
+                "repair_daemon_registration",
+                {
+                    "session_id": session_id,
+                    "daemon_host": "127.0.0.1",
+                    "daemon_port": daemon_port,
+                    "started_at": started_at,
+                    "last_heartbeat_at": last_heartbeat_at,
+                },
+                busy_timeout_seconds=1.0,
+            )
+        if answer is not None and not isinstance(answer, str):
+            raise RuntimeError("native repair_daemon_registration returned an invalid session")
+        return answer
 
     def get_runtime_state(self) -> dict[str, object] | None:
         answer = self._native_store_call("get_runtime_state", {})

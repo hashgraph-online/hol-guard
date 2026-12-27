@@ -28,7 +28,28 @@ const MAX_COMMAND_BYTES: usize = 8192;
 /// `{` and one unquoted `}` that open a group at the start of the command or
 /// after `&&`, `||`, `;` or a newline, hold a terminated command list, and
 /// close as the last non-blank character.
+///
+/// This is the text a sink may run in the group's place, so a list behind
+/// `&&` or `||` keeps its group (see [`unwrap_for_decision`]).
 pub(crate) fn unwrap(command: &str) -> Option<String> {
+    unwrap_reading(command, true)
+}
+
+/// The trailing group's command list as a decision reads it.
+///
+/// `cd web && { npm ci; npm test; }` flattens to `cd web && npm ci; npm test`,
+/// which runs `npm test` in more cases than the group does, never fewer, and
+/// names the same commands. Only the commands inside the group gain a case:
+/// the operator before it still governs the first of them, and the directory
+/// tracker reads a command after `cd web && npm ci;` exactly as it reads one
+/// inside the group, so no command is judged somewhere it cannot run. That
+/// is the reading `trailing_group::unwrap` already gives a subshell. A sink
+/// cannot run the flattened text, so it takes [`unwrap`] instead.
+pub(crate) fn unwrap_for_decision(command: &str) -> Option<String> {
+    unwrap_reading(command, false)
+}
+
+fn unwrap_reading(command: &str, keep_conditional_list: bool) -> Option<String> {
     let command = command.trim();
     if command.len() > MAX_COMMAND_BYTES
         || command.contains("<<")
@@ -64,10 +85,11 @@ pub(crate) fn unwrap(command: &str) -> Option<String> {
     };
     // `cd web && { npm ci; npm test; }` runs `npm test` only when `cd web`
     // succeeded, and the braces are the whole of that: blanking them leaves a
-    // text that runs it either way, and that text is what the decision and the
-    // sandbox shape are bound to. A list behind `&&` or `||` therefore keeps
-    // its group. A group that opens the command, or holds a single command
-    // behind one of those operators, means the same either way.
+    // text that runs it either way. A sink runs the text it is given, so the
+    // runnable reading keeps a list behind `&&` or `||` in its group; the
+    // decision reading may drop it, because it only judges more cases. A
+    // group that opens the command, or holds a single command behind one of
+    // those operators, means the same either way.
     let first = inner.iter().position(|c| !c.is_whitespace())?;
     // A `;` terminator is blanked along with the braces, so it is not part of
     // the body. A newline one stays where it is, and the character before it
@@ -78,7 +100,7 @@ pub(crate) fn unwrap(command: &str) -> Option<String> {
         None => &inner[first..=last],
     };
     let body_is_a_list = holds_a_list_operator(body);
-    if follows_a_conditional(&chars, open) && body_is_a_list {
+    if keep_conditional_list && follows_a_conditional(&chars, open) && body_is_a_list {
         return None;
     }
     // A group that is not the last element of the command keeps whatever

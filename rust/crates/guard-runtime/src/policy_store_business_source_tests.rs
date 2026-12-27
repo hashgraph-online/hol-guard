@@ -211,3 +211,56 @@ fn first_legacy_decision_materializes_lease_before_first_source_activation() {
     fs2::FileExt::unlock(&lock).unwrap();
     fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn decisions_queue_behind_a_writer_waiting_at_the_entry_gate() {
+    use std::os::unix::fs::OpenOptionsExt;
+    let root = test_root("business-source-entry-gate");
+    let key = install_test_key(&root, 83);
+    let store = PolicySnapshotStore::new(&root, &"a".repeat(64)).unwrap();
+    let mut snapshot = signed_snapshot(1, &key, &root);
+    install_source(
+        &mut snapshot,
+        &source_document(),
+        1,
+        &key,
+        &root,
+        BusinessSourcePhase::Committed,
+    );
+    let gate = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(root.join("extension-control-authority.gate"))
+        .unwrap();
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(root.join("extension-control-authority.lock"))
+        .unwrap();
+    // A decision already inside keeps its shared lease, as a review fence does.
+    let inside = store.command_authority_lease(&snapshot).unwrap();
+    // A writer now holds the gate while it waits for the exclusive lease.
+    fs2::FileExt::try_lock_exclusive(&gate).unwrap();
+    // A later decision holds back at the gate so the readers inside can drain,
+    // instead of joining them at once. It is never refused: it may be running
+    // inside the very review whose lease the writer is waiting for.
+    let started = std::time::Instant::now();
+    let nested = store.command_authority_lease(&snapshot).unwrap();
+    assert!(started.elapsed() >= std::time::Duration::from_millis(200));
+    drop(nested);
+    drop(inside);
+    // Once the readers drain, the writer gets its exclusive lease.
+    fs2::FileExt::try_lock_exclusive(&lock).unwrap();
+    fs2::FileExt::unlock(&lock).unwrap();
+    fs2::FileExt::unlock(&gate).unwrap();
+    // With the gate free, decisions take the lease without waiting.
+    let started = std::time::Instant::now();
+    let lease = store.command_authority_lease(&snapshot).unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_millis(200));
+    assert!(fs2::FileExt::try_lock_exclusive(&lock).is_err());
+    drop(lease);
+    fs::remove_dir_all(root).unwrap();
+}

@@ -38,7 +38,8 @@ def _layout(tmp_path: Path) -> tuple[Path, Path]:
 def _review(tmp_path: Path, commands: tuple[str, ...]) -> dict[str, dict[str, object]]:
     home, workspace = _layout(tmp_path)
     spelled = tuple(
-        command.replace("HOME", str(home)).replace("SCRATCH", str((tmp_path / "scratch").resolve()))
+        # Forward slashes: a shell reads the backslashes of a Windows path as escapes.
+        command.replace("HOME", home.as_posix()).replace("SCRATCH", (tmp_path / "scratch").resolve().as_posix())
         for command in commands
     )
     fixtures = real_native_review_fixtures(spelled, cwd=workspace, home_dir=home, controls=CHECKOUT_PERMISSIONS)

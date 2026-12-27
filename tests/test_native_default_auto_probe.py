@@ -3,7 +3,8 @@ from __future__ import annotations
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -74,13 +75,13 @@ def test_installed_corpus_waits_before_mode_changes(tmp_path: Path, monkeypatch:
 
         def snapshot(self) -> Mapping[str, object]:
             self.reads += 1
-            return {"routes": {"native_resident": min(19 + self.reads, 23)}}
+            return {"routes": {"native_resident": min(self.reads, 2)}}
 
     class CompleteWriter:
         def stats(self) -> Mapping[str, object]:
             return {
-                "receipt_accepted": 23,
-                "receipt_processed": 23,
+                "receipt_accepted": 2,
+                "receipt_processed": 2,
                 "receipt_dropped": 0,
                 "receipt_durable_pending": 0,
                 "receipt_deduped": 0,
@@ -106,7 +107,10 @@ def test_installed_corpus_waits_before_mode_changes(tmp_path: Path, monkeypatch:
             events.append("stopped")
 
     def exercise_routes(daemon, guard_home, workspace, routes, route_receipts, reason_codes) -> None:
-        route_receipts.extend({"route": "native_resident"} for _ in range(23))
+        route_receipts.extend(
+            {"harness": "claude-code", "event": event, "route": "native_resident"}
+            for event in ("PreToolUse", "PostToolUse")
+        )
 
     def exercise_modes(*args: object) -> dict[str, object]:
         assert metrics.reads >= 2, "Mode changes started before the last route was recorded"
@@ -115,13 +119,26 @@ def test_installed_corpus_waits_before_mode_changes(tmp_path: Path, monkeypatch:
 
     monkeypatch.setattr(probe, "GuardStore", lambda *args: object())
     monkeypatch.setattr(probe, "GuardDaemonServer", FakeDaemon)
-    monkeypatch.setattr(probe, "_ownership_routes", lambda: {})
+    monkeypatch.setattr(
+        probe,
+        "_ownership_routes",
+        lambda: {"claude-code": {"pre_tool_use": "installed_native", "post_tool_use": "installed_native"}},
+    )
     monkeypatch.setattr(probe, "_exercise_installed_routes", exercise_routes)
     monkeypatch.setattr(probe, "_exercise_mode_invariants", exercise_modes)
     result = probe._installed_hook_corpus(tmp_path)
-    assert result["native_resident_decisions"] == 23
-    assert result["route_count"] == 23
+    assert result["native_resident_decisions"] == 2
+    assert result["route_count"] == 2
     assert events == ["started", "modes", "stopped"]
+
+
+def test_installed_route_corpus_rejects_duplicate_receipts() -> None:
+    from scripts.native_probe_receipts import verify_installed_route_identities
+
+    receipt = {"harness": "claude-code", "event": "PreToolUse"}
+    expected = {("claude-code", "PreToolUse"), ("claude-code", "PostToolUse")}
+    with pytest.raises(RuntimeError, match="installed route corpus mismatch"):
+        verify_installed_route_identities([receipt, receipt], expected)
 
 
 def test_probe_loads_when_an_installed_dependency_owns_the_ci_namespace(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -268,12 +285,15 @@ def test_probe_cleans_both_homes_without_masking_failures(
     closed: list[Path] = []
     stopped: list[Path] = []
 
-    def smoke(root: Path) -> None:
+    health = SimpleNamespace(state="healthy", reason="native_ready", resident_failures=0, oneshot_failures=0)
+
+    def smoke(root: Path) -> SimpleNamespace:
         roots.append(root)
         (root / "guard-home").mkdir()
         (root / "hook-home").mkdir()
         if smoke_fails:
             raise RuntimeError("smoke check failed")
+        return health
 
     def close_clients(home: Path) -> bool:
         closed.append(home)
@@ -287,10 +307,8 @@ def test_probe_cleans_both_homes_without_masking_failures(
         stopped.append(home)
         return subprocess.CompletedProcess(command, returncode=0)
 
-    health = SimpleNamespace(state="healthy", reason="native_ready", resident_failures=0, oneshot_failures=0)
     monkeypatch.setattr(probe, "_short_temp_parent", lambda: str(tmp_path))
     monkeypatch.setattr(probe, "_run_native_smoke", smoke)
-    monkeypatch.setattr(probe, "native_runtime_health", lambda home: health)
     monkeypatch.setattr(probe, "_native_state_files", lambda home: [tmp_path / "generation.json"])
     monkeypatch.setattr(probe, "_installed_hook_corpus", lambda root: {"route_count": 21})
     monkeypatch.setattr(probe, "close_native_residents", close_clients)
@@ -401,3 +419,29 @@ def test_probe_loads_from_a_script_under_scripts() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_smoke_reads_health_before_its_publisher_closes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Closing the publisher cuts off its own reads, which count as failures."""
+    from ci.native_runtime import probe_native_default_auto as probe
+
+    serving = True
+
+    @contextmanager
+    def snapshot(home: Path) -> Iterator[dict[str, object]]:
+        nonlocal serving
+        yield {}
+        serving = False
+
+    responses = iter(
+        (
+            SimpleNamespace(decision="allow"),
+            SimpleNamespace(decision="deny", reason_code="output_secret_match"),
+        )
+    )
+    monkeypatch.setattr(probe, "native_policy_snapshot", snapshot)
+    monkeypatch.setattr(probe, "review_post_tool_native", lambda *args, **kwargs: next(responses))
+    monkeypatch.setattr(probe, "native_runtime_health", lambda home: "healthy" if serving else "degraded")
+
+    assert probe._run_native_smoke(tmp_path) == "healthy"
+    assert not serving

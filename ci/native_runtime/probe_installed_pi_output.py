@@ -27,6 +27,12 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
+# Run directly, only this folder (or, with -I, nothing here) is on the import path. The root goes
+# last so that the installed wheel stays the package under test.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.append(str(_REPO_ROOT))
+
 try:
     from ci.native_runtime.pi_probe_guard_evidence import (
         FETCH,
@@ -210,6 +216,8 @@ def _run(
 
 def _isolated_env(*, home: Path, python_path: Path) -> dict[str, str]:
     env = {key: value for key, value in os.environ.items() if key in _ENV_ALLOWLIST}
+    # The agent and the daemon must read Git Bash's /tmp as the same folder.
+    env.update(_profile_temporary_environment(home))
     bin_dir = home / ".local" / "bin"
     env["PATH"] = os.pathsep.join((str(bin_dir), str(python_path.parent), env.get("PATH", "")))
     env["HOME"] = str(home)
@@ -668,16 +676,54 @@ def _close_startup_resource(resource: Any | None) -> BaseException | None:
     return None
 
 
+def _profile_temporary_environment(home: Path) -> dict[str, str]:
+    """On Windows, the case profile's temporary folder for the daemon.
+
+    A real user's resident runs with ``TEMP`` and ``TMP`` naming their own
+    ``AppData\\Local\\Temp``, and Guard reads Git Bash's ``/tmp`` as that folder
+    only while they do. Inheriting the driver's own temporary folder instead
+    would put every ``/tmp`` scratch path in a case home to review.
+    """
+    if os.name != "nt":
+        return {}
+    temporary = home / "AppData" / "Local" / "Temp"
+    temporary.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return {"TEMP": str(temporary), "TMP": str(temporary), "TMPDIR": str(temporary)}
+
+
 def _start_installed_daemon(
-    *, guard_home: Path, home: Path, workspace: Path, identity: Any, register_workspace_policy: bool = True
+    *,
+    guard_home: Path,
+    home: Path,
+    workspace: Path,
+    identity: Any,
+    register_workspace_policy: bool = True,
+    environment: dict[str, str] | None = None,
+    fast_path: bool = False,
 ) -> Any:
-    """Start the installed Guard daemon that the generated extension will use."""
+    """Start the installed Guard daemon that the generated extension will use.
+
+    ``environment`` is added to the daemon process's environment. It is also set in this process
+    while the daemon starts: publishing the workspace policy starts the native resident from here,
+    and that resident, which later decides the agent's hook calls, keeps the environment it was
+    started with.
+
+    ``fast_path`` lets the native runtime answer hooks itself, as it does under an installed
+    daemon. A lane whose judge reads the hook worker leaves it off, because such an answer never
+    passes through the worker.
+    """
     from ci.guard_daemon_harness import GuardDaemonServer
+    from ci.native_runtime.scoped_process_environment import apply_process_environment
+    from ci.native_runtime.served_home import serve_home
     from codex_plugin_scanner.guard.store import GuardStore
 
     store: Any | None = None
     daemon: Any | None = None
+    environment = {**_profile_temporary_environment(home), **(environment or {})} or None
+    restore_environment = apply_process_environment(environment)
     try:
+        if fast_path:
+            serve_home(home)
         store = GuardStore(
             guard_home,
             source="default",
@@ -690,6 +736,7 @@ def _start_installed_daemon(
             port=0,
             home_dir=home,
             workspace_dir=workspace,
+            environment=environment,
         )
         # Match the native default probe: publish the policy overlay before the
         # first generated-extension request pays the workspace registration cost.
@@ -702,7 +749,11 @@ def _start_installed_daemon(
         if register_workspace_policy and callable(register_workspace):
             _ = register_workspace(workspace)
         daemon.start()
+        # The agent starts next and its hooks keep a short deadline of their
+        # own; an installed daemon has its hook worker built long before then.
+        daemon.wait_for_hook_worker()
     except BaseException as startup_error:
+        serve_home(None)
         cleanup_failure: BaseException | None = None
         cleanup_unsafe = False
         if daemon is not None:
@@ -734,16 +785,19 @@ def _start_installed_daemon(
                 f"installed Guard daemon startup cleanup failed: {type(cleanup_failure).__name__}"
             ) from startup_error
         raise
+    finally:
+        restore_environment()
     return daemon
 
 
-def _prepare_installed_daemon_workspace(daemon: Any, workspace: Path) -> Any:
+def _prepare_installed_daemon_workspace(daemon: Any, workspace: Path, *, deadline: float | None = None) -> Any:
     """Synchronously publish the workspace policy before exercising Node."""
     hook_worker = getattr(getattr(daemon, "_server", None), "hook_worker", None)
     prepare = getattr(hook_worker, "prepare_workspace_policy", None)
     if not callable(prepare):
         raise ProbeError("installed Guard daemon did not expose workspace readiness")
-    deadline = time.monotonic() + _DAEMON_READINESS_TIMEOUT
+    if deadline is None:
+        deadline = time.monotonic() + _DAEMON_READINESS_TIMEOUT
     try:
         prepared = prepare(workspace, deadline=deadline)
     except BaseException as exc:
@@ -768,6 +822,8 @@ def _bounded_daemon_finish(daemon: Any) -> bool:
 
 
 def _cleanup_installed_daemon(daemon: Any) -> None:
+    from ci.native_runtime.served_home import serve_home
+
     stop_timeout: _DaemonCallTimeoutError | None = None
     try:
         try:
@@ -796,6 +852,8 @@ def _cleanup_installed_daemon(daemon: Any) -> None:
         if isinstance(exc, ProbeError):
             raise ProbeCleanupUnsafeError(str(exc)) from exc
         raise ProbeCleanupUnsafeError(f"authenticated Guard daemon cleanup failed: {type(exc).__name__}") from exc
+    finally:
+        serve_home(None)
 
 
 def _native_state_files(guard_home: Path) -> tuple[Path, ...]:

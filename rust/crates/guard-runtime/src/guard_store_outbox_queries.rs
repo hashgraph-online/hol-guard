@@ -210,38 +210,55 @@ pub(crate) fn acknowledge(
         ),
         &params,
     )?;
-    let mut params = vec![Value::from(source)];
-    params.extend(binding.values());
-    let rows = query_all(
+    let mut binding_params = vec![Value::from(source)];
+    binding_params.extend(binding.values());
+    let first_unacked = query_one(
         connection,
-        "select stream_sequence, acknowledged_at from guard_review_outbox_events \
+        "select min(stream_sequence) as first_unacked from guard_review_outbox_events \
          where oauth_source = ? and oauth_subject_hash = ? and workspace_id = ? \
-         and machine_id = ? and machine_installation_id = ? and binding_status = 'ready' \
-         order by stream_sequence",
-        &params,
-    )?;
-    let prefix: Vec<i64> = rows
-        .iter()
-        .take_while(|row| !crate::guard_store_db::is_null(row, "acknowledged_at"))
-        .map(|row| int(row, "stream_sequence"))
-        .collect();
-    let Some(last) = prefix.last().copied() else {
+         and machine_id = ? and machine_installation_id = ? \
+         and binding_status = 'ready' and acknowledged_at is null",
+        &binding_params,
+    )?
+    .and_then(|row| row.get("first_unacked").and_then(Value::as_i64));
+    let last = match first_unacked {
+        Some(limit) => {
+            let mut max_params = binding_params.clone();
+            max_params.push(Value::from(limit));
+            query_one(
+                connection,
+                "select max(stream_sequence) as last_acked from guard_review_outbox_events \
+                 where oauth_source = ? and oauth_subject_hash = ? and workspace_id = ? \
+                 and machine_id = ? and machine_installation_id = ? \
+                 and binding_status = 'ready' and stream_sequence < ?",
+                &max_params,
+            )?
+            .and_then(|row| row.get("last_acked").and_then(Value::as_i64))
+        }
+        None => query_one(
+            connection,
+            "select max(stream_sequence) as last_acked from guard_review_outbox_events \
+             where oauth_source = ? and oauth_subject_hash = ? and workspace_id = ? \
+             and machine_id = ? and machine_installation_id = ? \
+             and binding_status = 'ready'",
+            &binding_params,
+        )?
+        .and_then(|row| row.get("last_acked").and_then(Value::as_i64)),
+    };
+    let Some(last) = last else {
         return Ok(0);
     };
+    let mut delete_params = binding_params.clone();
+    delete_params.push(Value::from(last));
     let deleted = exec(
         connection,
-        &format!(
-            "delete from guard_review_outbox_events \
-             where stream_sequence in ({}) and binding_status = 'ready'",
-            placeholders(prefix.len())
-        ),
-        &prefix
-            .iter()
-            .map(|sequence| Value::from(*sequence))
-            .collect::<Vec<_>>(),
+        "delete from guard_review_outbox_events \
+         where oauth_source = ? and oauth_subject_hash = ? and workspace_id = ? \
+         and machine_id = ? and machine_installation_id = ? \
+         and binding_status = 'ready' and stream_sequence <= ?",
+        &delete_params,
     )?;
-    let mut params = vec![Value::from(source)];
-    params.extend(binding.values());
+    let mut params = binding_params;
     params.push(Value::from(last));
     params.push(Value::from(acknowledged_at));
     exec(
@@ -379,13 +396,13 @@ fn diagnostics_query(source: &str, workspace: Option<&Value>) -> (String, Vec<Va
         return (
             format!(
                 "select \
-                 sum(case when binding_status = 'quarantined' then 1 else 0 end) as quarantined_depth, \
-                 sum(case when binding_status = 'quarantined' and {IDENTITY_REASONS} then 1 else 0 end) as identity_quarantined_depth, \
-                 sum(case when binding_status = 'quarantined' and {IDENTITY_REASONS} \
-                   and oauth_source is not null and workspace_id is not null then 1 else 0 end) as identity_mismatch_depth, \
-                 sum(case when binding_status = 'quarantined' \
-                   and (oauth_source is null or workspace_id is null) then 1 else 0 end) as unbound_depth, \
-                 0 as other_workspace_depth from guard_review_outbox_events"
+                 coalesce(count(*), 0) as quarantined_depth, \
+                 coalesce(sum(case when {IDENTITY_REASONS} then 1 else 0 end), 0) as identity_quarantined_depth, \
+                 coalesce(sum(case when {IDENTITY_REASONS} \
+                   and oauth_source is not null and workspace_id is not null then 1 else 0 end), 0) as identity_mismatch_depth, \
+                 coalesce(sum(case when oauth_source is null or workspace_id is null then 1 else 0 end), 0) as unbound_depth, \
+                 0 as other_workspace_depth from guard_review_outbox_events \
+                 where binding_status = 'quarantined'"
             ),
             Vec::new(),
         );
@@ -393,17 +410,16 @@ fn diagnostics_query(source: &str, workspace: Option<&Value>) -> (String, Vec<Va
     let scope = "(oauth_source = ? or (oauth_source is null and (workspace_id is null or workspace_id = ?)))";
     let query = format!(
         "select \
-         sum(case when binding_status = 'quarantined' and {scope} then 1 else 0 end) as quarantined_depth, \
-         sum(case when binding_status = 'quarantined' and {IDENTITY_REASONS} and {scope} then 1 else 0 end) as identity_quarantined_depth, \
-         sum(case when binding_status = 'quarantined' and {IDENTITY_REASONS} \
+         coalesce(sum(case when {scope} then 1 else 0 end), 0) as quarantined_depth, \
+         coalesce(sum(case when {IDENTITY_REASONS} and {scope} then 1 else 0 end), 0) as identity_quarantined_depth, \
+         coalesce(sum(case when {IDENTITY_REASONS} \
            and oauth_source is not null and workspace_id is not null \
-           and oauth_source = ? and workspace_id = ? then 1 else 0 end) as identity_mismatch_depth, \
-         sum(case when binding_status = 'quarantined' \
-           and (oauth_source is null or workspace_id is null) \
-           and (workspace_id is null or workspace_id = ?) then 1 else 0 end) as unbound_depth, \
-         sum(case when binding_status = 'quarantined' and workspace_id is not null \
-           and workspace_id != ? and (oauth_source = ? or oauth_source is null) then 1 else 0 end) as other_workspace_depth \
-         from guard_review_outbox_events"
+           and oauth_source = ? and workspace_id = ? then 1 else 0 end), 0) as identity_mismatch_depth, \
+         coalesce(sum(case when (oauth_source is null or workspace_id is null) \
+           and (workspace_id is null or workspace_id = ?) then 1 else 0 end), 0) as unbound_depth, \
+         coalesce(sum(case when workspace_id is not null \
+           and workspace_id != ? and (oauth_source = ? or oauth_source is null) then 1 else 0 end), 0) as other_workspace_depth \
+         from guard_review_outbox_events where binding_status = 'quarantined'"
     );
     let s = Value::from(source);
     let w = workspace.clone();

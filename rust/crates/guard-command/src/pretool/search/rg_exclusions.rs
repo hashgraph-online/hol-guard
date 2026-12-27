@@ -10,7 +10,7 @@
 //! directory nor reads a file whose name a `!NAME` glob matches. Only plain
 //! names count, and only while every glob of the command is one: a later
 //! inclusion glob can re-include what an earlier exclusion left out.
-use super::{rg, sibling, ReadContext};
+use super::{options, rg, sibling, ReadContext};
 
 /// Exclusions a suggestion may add before it gives up.
 const MAX_SUGGESTED: usize = 3;
@@ -37,6 +37,150 @@ fn plain_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+}
+
+/// Option arity for this name-only pass, not permission to use an option.
+/// Unknown switches are deliberately not guessed, even if another pass rejects them.
+enum RgArity {
+    Flag,
+    Value,
+    Glob,
+}
+
+fn rg_long_arity(name: &str) -> Option<RgArity> {
+    if matches!(name, "--glob" | "--iglob") {
+        return Some(RgArity::Glob);
+    }
+    if options::rg_value_role(name).is_some()
+        || matches!(
+            name,
+            "--ignore-file"
+                | "--pre"
+                | "--pre-glob"
+                | "--hostname-bin"
+                | "--max-filesize"
+                | "--hyperlink-format"
+                | "--generate"
+        )
+    {
+        return Some(RgArity::Value);
+    }
+    if options::safe_rg_flag(name)
+        || matches!(
+            name,
+            "--hidden"
+                | "--follow"
+                | "--unrestricted"
+                | "--no-ignore"
+                | "--no-ignore-dot"
+                | "--no-ignore-exclude"
+                | "--no-ignore-files"
+                | "--no-ignore-global"
+                | "--no-ignore-parent"
+                | "--no-ignore-vcs"
+                | "--glob-case-insensitive"
+                | "--ignore-file-case-insensitive"
+                | "--line-regexp"
+                | "--mmap"
+                | "--multiline"
+                | "--multiline-dotall"
+                | "--auto-hybrid-regex"
+                | "--max-columns-preview"
+                | "--sort-files"
+                | "--no-ignore-messages"
+        )
+    {
+        return Some(RgArity::Flag);
+    }
+    None
+}
+
+fn rg_short_arity(letter: char) -> Option<RgArity> {
+    if letter == 'g' {
+        return Some(RgArity::Glob);
+    }
+    if letter == 'd' || rg::RG_SHORT_VALUE_OPTIONS.contains(&letter) {
+        return Some(RgArity::Value);
+    }
+    "abcFhHiIlLnNopPqsSuUvVwxz0."
+        .contains(letter)
+        .then_some(RgArity::Flag)
+}
+
+/// Return only argument indices proven to be negative glob values.
+/// A previous option takes its next word even when it looks like a flag.
+/// Unknown arity returns no exemptions. A config file can insert options or
+/// end option parsing, so unless `config_absent` says the caller knows that
+/// none is read, a correctly parsed --no-config is required. A later inclusion
+/// can re-include a previously excluded file, so only exclusions after the
+/// last inclusion can be exempted.
+pub(in crate::pretool) fn rg_excluding_words(
+    arguments: &[String],
+    config_absent: bool,
+) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut config_disabled = config_absent;
+    let mut words = arguments.iter().enumerate();
+    while let Some((at, word)) = words.next() {
+        if word == "--" {
+            break;
+        }
+        if word.starts_with('\\') && word.replace('\\', "").starts_with('-') {
+            return Vec::new();
+        }
+        let (role, attached) = if word.starts_with("--") {
+            let (name, value) = match word.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (word.as_str(), None),
+            };
+            match rg_long_arity(name) {
+                Some(RgArity::Flag) if value.is_none() => {
+                    config_disabled |= name == "--no-config";
+                    continue;
+                }
+                Some(RgArity::Flag) | None => return Vec::new(),
+                Some(role) => (role, value),
+            }
+        } else if let Some(short) = word.strip_prefix('-') {
+            let mut valued = None;
+            for (index, letter) in short.char_indices() {
+                match rg_short_arity(letter) {
+                    Some(RgArity::Flag) => continue,
+                    Some(role) => {
+                        let rest = &short[index + letter.len_utf8()..];
+                        valued = Some((role, (!rest.is_empty()).then_some(rest)));
+                        break;
+                    }
+                    None => return Vec::new(),
+                }
+            }
+            let Some(valued) = valued else {
+                continue;
+            };
+            valued
+        } else {
+            continue;
+        };
+        let value = match attached {
+            Some(value) => Some((at, value)),
+            None => words.next().map(|(at, value)| (at, value.as_str())),
+        };
+        let Some((at, value)) = value else {
+            return Vec::new();
+        };
+        if matches!(role, RgArity::Glob) {
+            if value.starts_with('!') {
+                found.push(at);
+            } else {
+                found.clear();
+            }
+        }
+    }
+    if config_disabled {
+        found
+    } else {
+        Vec::new()
+    }
 }
 
 /// A review reason for a command that is one `rg` plus filters of its output,
@@ -169,7 +313,7 @@ fn operands(arguments: &[String]) -> Vec<String> {
                 .split_once('=')
                 .map_or(argument.as_str(), |pair| pair.0);
             pattern_from_option |= matches!(name, "--regexp" | "--file" | "--files");
-            skip = !argument.contains('=') && super::options::rg_value_role(name).is_some();
+            skip = !argument.contains('=') && options::rg_value_role(name).is_some();
         } else if options && argument.starts_with('-') && argument.len() > 1 {
             let short = &argument[1..];
             let at = short.find(|option| "efgABCEjmMrtT".contains(option));

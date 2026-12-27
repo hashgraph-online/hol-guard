@@ -7,7 +7,7 @@ Each case is one event and the decision it must produce. The runner reports ``pa
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
 from importlib import resources
@@ -16,9 +16,29 @@ from typing import Final, Literal, TypeAlias, cast
 from jsonschema import Draft202012Validator
 
 from .business_policy_document_import import has_business_rules
-from .policy_decision_engine import PolicyEventError, compile_local_rows, decide_rows, parse_event
+from .native_context import _native_runtime_status_memo
+from .native_policy_document_decision import PolicyDocumentDecisionUnavailableError
+from .native_runner_authority import (
+    NativeRunnerAuthorityError,
+    NativeRunnerAuthorityRefusalError,
+    native_runner_authority,
+)
+from .policy_decision_engine import (
+    PolicyEventError,
+    compile_local_rows,
+    decide_rows,
+    parse_event,
+    policy_decision_row_payload,
+)
 from .policy_document import GuardPolicyDocument, canonical_policy_document_bytes, policy_document_digest
+from .policy_document_types import CompiledPolicyRow
 
+_EXAMPLES_FEATURE = "native-policy-authoring-examples-v1"
+_EXAMPLES_REQUEST_BYTES = 3 * 1024 * 1024
+# The general resident frame caps each JSON collection. The older typed
+# per-case route owns compatibility with larger row sets.
+_EXAMPLES_MAX_BATCH_ROW_CHECKS = 256 * 1024
+_EXAMPLES_MAX_ROWS = 4096
 TESTS_EXTENSION: Final = "x-hol.tests"
 BUSINESS_RULES_CODE: Final = "business_rules_not_evaluated_locally"
 TestStatus: TypeAlias = Literal["pass", "fail", "ambiguous"]
@@ -152,6 +172,124 @@ def _unsupported_results(cases: list[dict[str, object]]) -> tuple[PolicyTestResu
     return tuple(results)
 
 
+def _native_examples_supported() -> bool:
+    status = _native_runtime_status_memo()
+    return bool(
+        status.available
+        and status.compatible
+        and status.identity is not None
+        and status.capabilities is not None
+        and _EXAMPLES_FEATURE in status.capabilities.features
+    )
+
+
+def _wire_case(case: dict[str, object]) -> dict[str, object]:
+    expect = cast(dict[str, object], case["expect"])
+    event = None
+    diagnostic = None
+    try:
+        event = asdict(parse_event(case["event"]))
+    except PolicyEventError as error:
+        diagnostic = str(error)
+    return {
+        "id": case["id"],
+        "name": case.get("name"),
+        "expect": {"effect": expect["effect"], "rule_id": expect.get("ruleId")},
+        "event": event,
+        "event_error": diagnostic,
+    }
+
+
+def _hydrate_example(row: object, case: dict[str, object]) -> PolicyTestResult:
+    if not isinstance(row, dict) or set(row) != {"id", "name", "status", "expected", "actual", "message"}:
+        raise PolicyDocumentDecisionUnavailableError
+    expect = cast(dict[str, object], case["expect"])
+    actual = row["actual"]
+    if (
+        row["id"] != case["id"]
+        or row["name"] != case.get("name")
+        or row["expected"] != {"effect": expect["effect"], "ruleId": expect.get("ruleId")}
+        or row["status"] not in ("pass", "fail", "ambiguous")
+        or not isinstance(row["message"], str)
+        or not isinstance(actual, dict)
+        or set(actual) != {"effect", "ruleId"}
+        or actual["effect"] not in ("allow", "block", "default", "error")
+        or (actual["ruleId"] is not None and not isinstance(actual["ruleId"], str))
+    ):
+        raise PolicyDocumentDecisionUnavailableError
+    return PolicyTestResult(
+        str(case["id"]),
+        cast("str | None", case.get("name")),
+        cast("TestStatus", row["status"]),
+        str(expect["effect"]),
+        cast("str | None", expect.get("ruleId")),
+        cast("str", actual["effect"]),
+        cast("str | None", actual["ruleId"]),
+        row["message"],
+    )
+
+
+def _native_examples(
+    rows: tuple[CompiledPolicyRow, ...],
+    cases: list[dict[str, object]],
+    now: str,
+) -> tuple[PolicyTestResult, ...] | None:
+    if not cases or len(rows) > _EXAMPLES_MAX_ROWS:
+        return None
+    wire_cases = [_wire_case(case) for case in cases]
+    valid_count = sum(case["event"] is not None for case in wire_cases)
+    if not valid_count or len(rows) * valid_count > _EXAMPLES_MAX_BATCH_ROW_CHECKS or not _native_examples_supported():
+        # No valid event requires a decision. The local parser can report the
+        # errors without discovering or contacting a resident.
+        return None
+    args: dict[str, object] = {
+        "rows": [policy_decision_row_payload(row) for row in rows],
+        "now": now,
+        "cases": wire_cases,
+    }
+    # A representation limit can use the earlier per-case native path. A
+    # timeout or malformed answer from the selected batch path never retries.
+    try:
+        if len(json.dumps(args, ensure_ascii=True).encode("ascii")) > _EXAMPLES_REQUEST_BYTES:
+            return None
+    except (TypeError, ValueError):
+        return None
+    try:
+        result = native_runner_authority("policy_authoring_examples", args, timeout_seconds=10.0)
+    except NativeRunnerAuthorityRefusalError as error:
+        if str(error) in {
+            "native_runner_authority_unknown_kind",
+            "native_runner_authority_request_too_large",
+            "native_runner_authority_response_too_large",
+            "native_runner_authority_policy_examples_response_too_large",
+            "native_runner_authority_policy_examples_work_limit",
+        }:
+            return None
+        raise PolicyDocumentDecisionUnavailableError from error
+    except NativeRunnerAuthorityError as error:
+        raise PolicyDocumentDecisionUnavailableError from error
+    if set(result) == {"decision_error"}:
+        code = result["decision_error"]
+        if isinstance(code, str) and code.startswith("native_policy_document_decision_"):
+            raise PolicyDocumentDecisionUnavailableError(code)
+        raise PolicyDocumentDecisionUnavailableError
+    if set(result) != {"total", "passed", "failed", "results"} or type(result["total"]) is not int:
+        raise PolicyDocumentDecisionUnavailableError
+    raw_rows = result["results"]
+    if not isinstance(raw_rows, list) or len(raw_rows) != len(cases) or result["total"] != len(cases):
+        raise PolicyDocumentDecisionUnavailableError
+    outputs = tuple(_hydrate_example(row, case) for row, case in zip(raw_rows, cases, strict=True))
+    count = sum(row.status == "pass" for row in outputs)
+    if (
+        type(result["passed"]) is not int
+        or type(result["failed"]) is not int
+        or result["passed"] != count
+        or result["failed"] != len(outputs) - count
+    ):
+        raise PolicyDocumentDecisionUnavailableError
+    return outputs
+
+
 def run_policy_tests(document: GuardPolicyDocument, *, now: str | None = None) -> PolicyTestRun:
     """Decide every stored example and compare it with the expectation."""
 
@@ -160,6 +298,9 @@ def run_policy_tests(document: GuardPolicyDocument, *, now: str | None = None) -
         return PolicyTestRun(document.metadata.id, policy_document_digest(document), _unsupported_results(cases))
     rows = compile_local_rows(document)
     evaluation_time = now or _now()
+    native = _native_examples(rows, cases, evaluation_time)
+    if native is not None:
+        return PolicyTestRun(document.metadata.id, policy_document_digest(document), native)
     results: list[PolicyTestResult] = []
     for case in cases:
         expect = cast(dict[str, object], case["expect"])

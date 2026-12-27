@@ -8,11 +8,11 @@ from codex_plugin_scanner.guard.approval_gate import update_settings
 from codex_plugin_scanner.guard.approval_scope_support import request_scope_contract
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.local_clis.local_cli_api import LocalCliApiError, LocalCliApiService
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact, build_tool_call_hash, evaluate_tool_call
 from codex_plugin_scanner.guard.models import PolicyDecision
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher_inputs import NativePolicySnapshotPublisherInputs
 from codex_plugin_scanner.guard.runtime.custom_extension_continuity import record_local_custom_extension_mutation
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact, build_tool_call_hash, evaluate_tool_call
 from tests.native_store_shims import record_composio_discovery
 from tests.python_oracles.composio_discovery import ComposioActionSchema
 from tests.python_oracles.observed_mcp_tools import observed_mcp_tool
@@ -58,7 +58,8 @@ def test_protected_transaction_saves_deny_and_native_choice_without_granting_all
     inputs.store = store
     inputs._condition = Condition()
     inputs._workspace_paths = set()
-    assert inputs._compiled_effective_policy()["mcp_provider_actions"] == choices
+    policy, _ = inputs._compiled_effective_policy()
+    assert policy["mcp_provider_actions"] == choices
     # Saving unrelated outer choices must preserve the inner restriction.
     _save(store, source, updates=())
     assert store.read_mcp_provider_choices() == choices

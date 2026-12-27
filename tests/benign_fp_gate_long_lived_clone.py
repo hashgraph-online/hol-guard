@@ -4,7 +4,9 @@ Both share the live Gauntlet's long-lived clone configuration: thousands of
 retired ``branch.*`` entries and default signing, a listing past a quarter
 megabyte. Adding a sibling worktree runs nothing in the plain clone, so it is
 allowed. The twin's executable ``post-checkout`` hook would run in the new
-checkout, so the same add stays reviewed. The plain clone also has a tracked
+checkout, so the same add stays reviewed. A third clone names that same folder
+in its own ``core.hooksPath``, so its hook runs even under a global
+``core.hooksPath``. The plain clone also has a tracked
 ``dashboard`` package whose ignored install a new worktree links to. Every
 value is synthetic.
 """
@@ -19,10 +21,13 @@ from ci.gauntlet.clone_fixtures import LONG_LIVED_EXISTING_BRANCH, long_lived_cl
 
 
 def write_long_lived_clones(home: Path, git: Callable[..., str]) -> None:
-    for name, hooked in (("project", False), ("project-hooked", True)):
+    for name, hooked in (("project", False), ("project-hooked", True), ("project-hooked-own", True)):
         clone = home / name
         clone.mkdir(parents=True)
         git(clone, "init", "--quiet", "--initial-branch=main", home=home)
+        if hooked:
+            # An alias spells an add without its two words.
+            git(clone, "config", "alias.wa", "worktree add", home=home)
         (clone / "README.md").write_text(f"# {name}\n", encoding="utf-8")
         tracked = ["README.md"]
         if not hooked:
@@ -51,3 +56,5 @@ def write_long_lived_clones(home: Path, git: Callable[..., str]) -> None:
             hook = clone / ".git" / "hooks" / "post-checkout"
             hook.write_text("#!/bin/sh\necho checked out\n", encoding="utf-8")
             os.chmod(hook, 0o755)
+        if name == "project-hooked-own":
+            git(clone, "config", "core.hooksPath", str(clone / ".git" / "hooks"), home=home)

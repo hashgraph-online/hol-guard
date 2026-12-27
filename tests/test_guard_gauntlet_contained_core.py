@@ -138,6 +138,8 @@ def test_shim_filter_ignores_case_and_leaves_no_empty_path_entry(monkeypatch):
     monkeypatch.setattr(host_shims.os.path, "normcase", str.lower)
     assert host_shims.without_package_shims(os.pathsep.join(["/h/PACKAGE-SHIMS/BIN", "/usr/bin"])) == "/usr/bin"
     assert host_shims.without_package_shims("/h/.hol-guard/package-shims/bin") == ""
+    assert host_shims.without_package_shims(os.pathsep.join(["/h/.claude/rm-guard/4b3f", "/bin"])) == "/bin"
+    assert host_shims.without_package_shims("/h/.claude/rm-guard") == "/h/.claude/rm-guard"
     assert host_shims.prepend_path("/candidate", "") == "/candidate"
     assert host_shims.prepend_path("/candidate", "/usr/bin") == "/candidate" + os.pathsep + "/usr/bin"
 
@@ -176,6 +178,16 @@ def test_windows_sink_run_passes_and_stays_bound_to_this_installation(fixture, t
     assert assessment["interruptions"]["events"] == []
     posix_home = _contained(fixture, tmp_path, windows=True)
     assert assess_case(SCENARIO, posix_home)["reason"] == "contained wrapper guard-home binding is malformed"
+
+
+def test_windows_sink_run_without_a_receipt_only_question_is_a_harness_error(fixture, tmp_path):
+    case = _contained(fixture, tmp_path, windows=True, guard_home="{{fixture}}\\guard-home")
+    case["native_routes"]["native_resident"] -= SINK_RECEIPTS
+    case["sink_receipt_routes"] = {}
+    case["sink_receipt_calls"] = {}
+    assessment = assess_case(SCENARIO, case)
+    assert assessment["outcome"] == "harness-error"
+    assert assessment["reason"] == "a bound native sink run has no receipt-only route"
 
 
 def test_windows_sink_under_the_redacted_operator_home_passes(fixture, tmp_path):
@@ -254,7 +266,7 @@ def test_runtime_sink_run_passes_with_the_same_bindings(fixture, tmp_path):
 
 def test_runtime_sink_receipt_routes_are_accounted_one_for_one(fixture, tmp_path):
     """The sink's receipt-only daemon routes leave the count only with a bound runtime-sink run."""
-    for name in ("native", "launcher", "extra", "stray"):
+    for name in ("native", "launcher", "direct", "extra", "stray"):
         (tmp_path / name).mkdir()
     native = _contained(fixture, tmp_path / "native", native=True)
     native["sink_receipt_routes"] = {}
@@ -270,6 +282,12 @@ def test_runtime_sink_receipt_routes_are_accounted_one_for_one(fixture, tmp_path
     assessment = assess_case(SCENARIO, launcher)
     assert assessment["outcome"] == "harness-error"
     assert assessment["reason"] == "receipt-only routes have no bound native sink run"
+
+    # An answer the resident gave itself names no call, and the launcher asked for it.
+    direct = _contained(fixture, tmp_path / "direct")
+    direct["sink_receipt_direct"] = 4
+    assessment = assess_case(SCENARIO, direct)
+    assert assessment["outcome"] == "pass", assessment["reason"]
 
     extra = _contained(fixture, tmp_path / "extra", native=True)
     extra["native_routes"]["native_resident"] += 1

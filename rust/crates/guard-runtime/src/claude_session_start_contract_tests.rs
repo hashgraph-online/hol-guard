@@ -74,7 +74,11 @@ fn compiled_contract_matches_the_lane_and_bridge_constants() {
         "HOL Guard protection is active for this workspace."
     );
     assert_eq!(contract.pruned_events, ["PermissionDenied"]);
-    assert_eq!(contract.runtime_groups.len(), 6);
+    assert_eq!(contract.runtime_groups.len(), 7);
+    // BP-T040: the session end reaches Guard, so a session's browser state ends with it.
+    let session_end = contract.runtime_groups.last().unwrap();
+    assert_eq!(session_end.event, "SessionEnd");
+    assert_eq!(session_end.matcher, None);
 }
 
 #[test]
@@ -266,4 +270,19 @@ fn guard_markers_are_recognized_like_python() {
     assert_eq!(is_guard_handler(&contract, &http), Ok(true));
     let remote = json!({"type": "http", "url": "http://10.0.0.1:9/v1/hooks/claude-code"});
     assert_eq!(is_guard_handler(&contract, &remote), Ok(false));
+}
+
+/// The form earlier releases wrote: the same argv without the shell guard.
+#[test]
+fn a_tool_hook_without_its_guard_is_refreshed() {
+    assert!(current_after(|_| {}));
+    assert!(!current_after(|settings| {
+        let handler = guard_handler(settings, "PreToolUse");
+        let args = handler["args"].as_array().unwrap().clone();
+        handler["command"] = args[4].clone();
+        handler["args"] = json!(args[5..]);
+    }));
+    assert!(!current_after(|settings| {
+        guard_handler(settings, "PreToolUse")["args"][1] = json!("exit 0");
+    }));
 }

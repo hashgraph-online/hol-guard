@@ -1,7 +1,6 @@
-//! `validate_native_decision_receipt` in `native_decision_receipt.py`, on
-//! the receipt a daemon answer carries as Python's `json.loads` parsed it:
-//! the exact field set, each field's type and bounds, the encoded size, and
-//! the decision id that must be the SHA-256 of the receipt's identity.
+//! Validate the receipt a daemon answer carries. Check the exact field set,
+//! field types and bounds, the encoded size, and the SHA-256 decision identity
+//! using the same JSON encoding as hook clients.
 
 use sha2::{Digest, Sha256};
 
@@ -329,7 +328,7 @@ pub(crate) fn sealed_decision_id(receipt: &PyVal) -> String {
     hex::encode(Sha256::digest(canonical_identity(receipt).as_bytes()))
 }
 
-/// `validate_native_decision_receipt(value) is not None`.
+/// Whether this value is a complete, identity-bound decision receipt.
 pub(crate) fn valid(receipt: &PyVal) -> bool {
     let Some(entries) = receipt.as_dict() else {
         return false;

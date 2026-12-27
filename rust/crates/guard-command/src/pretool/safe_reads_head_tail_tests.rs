@@ -90,6 +90,9 @@ fn the_operand_count_has_the_cat_bound() {
     // Reading standard input names no operand at all.
     assert!(!safe_head_tail_stdin_arguments(&arguments("Cargo.toml")));
     assert!(safe_head_tail_stdin_arguments(&arguments("-n 3")));
+    // `-` names standard input, and that spelling stays unproven in both modes.
+    assert!(!safe_head_tail_stdin_arguments(&arguments("-- -")));
+    assert!(!safe_head_tail_stdin_arguments(&arguments("-n 3 -- -")));
 }
 
 #[test]
@@ -156,4 +159,51 @@ fn following_proves_no_file_the_single_file_proof_refuses() {
         context(root),
         false
     ));
+}
+
+#[test]
+fn a_header_option_reads_the_same_files() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    for line in [
+        "-q Cargo.toml build.rs",
+        "-v Cargo.toml",
+        "--quiet -n 5 Cargo.toml build.rs",
+        "--silent Cargo.toml",
+        "--verbose Cargo.toml",
+        "-qn1 Cargo.toml build.rs",
+        "-qn +3 Cargo.toml",
+        "-vc10 Cargo.toml",
+        "-qvn 2 Cargo.toml",
+    ] {
+        for follow in [false, true] {
+            assert!(
+                safe_head_tail_arguments(&arguments(line), false, context(root), follow),
+                "{line}"
+            );
+        }
+    }
+    assert!(safe_head_tail_stdin_arguments(&arguments("-qn1")));
+    for line in [
+        // A cluster still has to end in a count it can read.
+        "-qn Cargo.toml",
+        "-qnx Cargo.toml",
+        "-qn1x Cargo.toml",
+        // Letters other than the header ones are not read through a cluster.
+        "-qf Cargo.toml",
+        "-qF Cargo.toml",
+        "-qr Cargo.toml",
+        "-qz Cargo.toml",
+        "-q5 Cargo.toml",
+        "-q --pid 1 Cargo.toml",
+        "--quiet=yes Cargo.toml",
+        // The header option changes nothing about which file is read.
+        "-q .env",
+        "-qn1 Cargo.toml .env",
+        "-q",
+    ] {
+        assert!(
+            !safe_head_tail_arguments(&arguments(line), false, context(root), true),
+            "{line}"
+        );
+    }
 }

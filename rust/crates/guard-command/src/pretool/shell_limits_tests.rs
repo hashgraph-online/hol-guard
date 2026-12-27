@@ -59,7 +59,7 @@ fn the_hard_limit_the_core_dump_and_every_other_shape_keep_their_review() {
 
 #[test]
 fn no_other_command_reaches_this_prover() {
-    for basename in ["umask", "ulimits", "limit", "bash", "sh"] {
+    for basename in ["ulimits", "limit", "bash", "sh"] {
         assert!(!safe_shell_limit(basename, &arguments(&["-n", "10240"])));
     }
 }
@@ -75,4 +75,50 @@ fn the_bare_spelling_is_proven_knowing_it_writes_the_hard_limit_too() {
     assert!(safe_shell_limit("ulimit", &arguments(&["-n", "10240"])));
     assert!(safe_shell_limit("ulimit", &arguments(&["-Sn", "10240"])));
     assert!(!safe_shell_limit("ulimit", &arguments(&["-Hn", "10240"])));
+}
+
+#[test]
+fn a_mask_read_or_a_mask_that_keeps_shared_writes_off_proves() {
+    for values in [
+        vec![],
+        vec!["-S"],
+        vec!["-p"],
+        vec!["022"],
+        vec!["0022"],
+        vec!["077"],
+        vec!["027"],
+        vec!["0077"],
+        vec!["-S", "077"],
+    ] {
+        assert!(
+            safe_shell_limit("umask", &arguments(&values)),
+            "umask {values:?} keeps new files private to their owner"
+        );
+    }
+}
+
+#[test]
+fn a_mask_that_lets_others_write_or_one_not_read_here_keeps_its_review() {
+    for values in [
+        // Group or world write left open for every file the shell creates next.
+        vec!["000"],
+        vec!["002"],
+        vec!["020"],
+        vec!["0"],
+        // Symbolic modes, unreadable values and extra operands.
+        vec!["u=rwx,g=,o="],
+        vec!["a+w"],
+        vec!["$(cat mask)"],
+        vec!["08"],
+        vec!["00022"],
+        vec![""],
+        vec!["-p", "022"],
+        vec!["022", "077"],
+        vec!["-S", "-p"],
+    ] {
+        assert!(
+            !safe_shell_limit("umask", &arguments(&values)),
+            "umask {values:?} is not a mask this prover reads"
+        );
+    }
 }

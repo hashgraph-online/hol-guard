@@ -15,7 +15,7 @@ def test_hook_link_import_does_not_load_approval_or_cli_orchestration() -> None:
         [
             sys.executable,
             "-c",
-            "import sys; import codex_plugin_scanner.guard.approval_hook_copy; "
+            "import sys; import codex_plugin_scanner.guard.desktop_review_link; "
             "assert 'codex_plugin_scanner.guard.approvals' not in sys.modules; "
             "assert 'codex_plugin_scanner.guard.cli.connect_flow' not in sys.modules",
         ],

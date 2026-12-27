@@ -4,7 +4,7 @@
 
 use serde_json::{json, Map, Value};
 
-use super::cursor::{malformed, runtime, BRIDGE_UNAVAILABLE};
+use super::cursor::{malformed, runtime, HookFormat, BRIDGE_UNAVAILABLE};
 use super::{attested_cli, caller, hook_render, isolated_python, proxy_launch, Ctx, Failure, Step};
 use crate::claude_hook_bridge_recovery::frozen_recovery_command;
 const BRIDGE_FEATURE: &str = "cursor-hook-bridge-v1";
@@ -15,6 +15,7 @@ pub(super) use super::attested_cli::Attested as Attestation;
 pub(super) struct Facts {
     /// The native hook bridge, `None` under the suite's Python pin.
     pub(super) bridge: Option<String>,
+    pub(super) format: HookFormat,
     pub(super) pinned: bool,
     pub(super) attestation: Result<Attestation, String>,
     pub(super) interpreter: Option<String>,
@@ -57,8 +58,23 @@ impl Ask<'_> {
         let ctx = self.ctx;
         let pinned = ctx.env("HOL_GUARD_CURSOR_HOOK_BRIDGE") == Some("python")
             && ctx.env("HOL_GUARD_TEST_MODE") == Some("1");
-        let bridge =
-            proxy_launch::bridge(ctx, BRIDGE_FEATURE, Some(&ctx.guard_home))?.filter(|_| !pinned);
+        let descriptor_bridge = if pinned {
+            None
+        } else {
+            proxy_launch::bridge(
+                ctx,
+                crate::cursor_hook_descriptor::FEATURE,
+                Some(&ctx.guard_home),
+            )?
+        };
+        let (bridge, format) = match descriptor_bridge {
+            Some(path) => (Some(path), HookFormat::Descriptor),
+            None => {
+                let bridge = proxy_launch::bridge(ctx, BRIDGE_FEATURE, Some(&ctx.guard_home))?
+                    .filter(|_| !pinned);
+                (bridge, HookFormat::Legacy)
+            }
+        };
         let attestation = attested_cli::attested(ctx, self.preparing)?;
         let frozen_recovery = match &attestation {
             Ok(attested) if attested.python.is_none() => {
@@ -72,6 +88,7 @@ impl Ask<'_> {
         };
         Ok(Facts {
             bridge,
+            format,
             pinned,
             attestation,
             interpreter: isolated_python::for_root(ctx.env("SYSTEMROOT")),

@@ -11,6 +11,7 @@ from scripts.ci import runtime_majority_report as report_module
 from scripts.ci.runtime_majority_python import build_graph, closure, count_python_loc
 from scripts.ci.runtime_majority_report import DEFAULT_SCOPE, ScopeError, build_report, load_scope, main
 from scripts.ci.runtime_majority_rust import analyze_source, measure_rust, walk_module_tree
+from tests.shared_setup_store import shipped_report as shipped_report
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,11 +47,6 @@ def test_rust_inner_cfg_test_attribute_strips_whole_file() -> None:
 def test_python_loc_skips_comments_and_blank_lines_but_counts_docstrings() -> None:
     source = '"""doc\nstring"""\n\n# comment\nx = 1  # trailing\n\n\ndef f():\n    return x\n'
     assert count_python_loc(source) == 5
-
-
-@pytest.fixture(scope="module")
-def shipped_report() -> dict:
-    return build_report(REPO_ROOT, REPO_ROOT / DEFAULT_SCOPE)
 
 
 def _write(path: Path, text: str = "x = 1\n") -> None:

@@ -80,6 +80,32 @@ Profiles in `contributions/browser-drivers/` follow
 including its Installed Guard check. Leave `publisher.verified` as `false`, never claim a generic
 name, and use synthetic origins and identifiers in every gate row and Gauntlet case.
 
+## Provider integration contributions
+
+Manifests in `contributions/provider-integrations/` follow
+[Contribute a provider integration](docs/guard/extensions/provider-integration-contributing.md). Draft
+the recorded responses with `hol-guard extensions generate --provider`, check with
+`hol-guard extensions validate --provider`, and fill in the **Provider integration** pull-request
+template. Leave `publisher.verified` as `false`: maintainers set it only after a calibration report.
+A provider may only tighten a decision, so a manifest, recording or test that lets a provider answer
+allow something is wrong. Use synthetic origins, hosts and keys in every recording and fixture, and
+never check in a real provider key.
+
+## False-positive fixes
+
+A false positive is fixed without removing protection.
+
+- A false-positive fix never removes a stop that a protection case depends on. Before relaxing a
+  rule, find every Gauntlet protection case that names its reason code, and keep each one passing as
+  written. Do not delete, skip, relabel or re-judge a case to make a fix pass.
+- From rung 2 of the sandbox rollout ladder, fix a false positive on that harness and platform pair
+  by releasing the command shape into Guard's box, with a Gauntlet case for it. Do not add a new
+  proof that releases the shape to the host.
+- Every fix lands with a case: a quiet neighbor that must now run, and a twin that must still be
+  stopped. A new case follows the registration steps for scenarios, the case baseline and the
+  threat-coverage document.
+- If a fix cannot keep both properties, bring it to a maintainer instead of choosing.
+
 ## Repository review guidance
 
 ### File-size review policy

@@ -134,6 +134,22 @@ pub(crate) fn review_verdict(request: &HookLocalCliRuleRequestV1) -> RuleVerdict
     }
 }
 
+/// Whether the CLI the command launches has every command and option its
+/// catalog lists set to allow. A failed read answers no.
+pub(crate) fn allows_every_command(request: &HookLocalCliRuleRequestV1) -> bool {
+    let check = check(request);
+    super::launch_for(&request.payload, &check)
+        .ok()
+        .flatten()
+        .is_some_and(|launched| {
+            crate::local_cli_grant_op::every_command_allowed(
+                check.guard_home,
+                &launched.launch.cli_id,
+            )
+            .unwrap_or(false)
+        })
+}
+
 #[cfg(test)]
 #[path = "hook_direct_local_cli_rule_op_tests.rs"]
 mod tests;

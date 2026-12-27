@@ -16,8 +16,6 @@ use fixture::FixtureCleanup;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
-const CONTAINED: (&str, &str) = ("sandbox-required", "native_workspace_containment_required");
-
 fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
     let root = std::env::temp_dir().join(format!(
         "guard-python-heredoc-{label}-{}",
@@ -46,6 +44,14 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
             "\"\"\"Tools.\n\n.. [1] See the guide.\n\"\"\"\n\ndef chunked(it):\n    \"\"\"Split it.\n\n    .. deprecated:: 1.0\n    \"\"\"\n    return it\n",
         ),
         ("docpath", "\"\"\"/home/user/.aws/credentials\"\"\"\n"),
+        (
+            "doctested",
+            "\"\"\"Recipes.\n\n.. [1] https://docs.python.org/3/library/itertools.html\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n",
+        ),
+        (
+            "docreader",
+            "\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\nprint(__doc__)\n",
+        ),
     ] {
         std::fs::write(project.join(format!("pkg/{name}.py")), source).unwrap();
     }
@@ -102,6 +108,18 @@ fn outcome(root: &Path, command: &str) -> (String, String) {
     (result.minimum_action, result.reason_code)
 }
 
+/// Whether `command` still asks the user. The Windows sandbox may take four of
+/// these shapes: a Git step or a search beside the program is judged on its own
+/// again before it runs, and `python -c` ignores a coding line.
+fn stays_held((action, _): &(String, String), command: &str) -> bool {
+    let boxed = cfg!(windows)
+        && (command.ends_with("\ngit add -A")
+            || command.contains("rg \"X\\$HOME\" pkg")
+            || command.starts_with("rg -nz ")
+            || (!command.contains('\r') && command.replace('=', ": ").contains("coding: utf-7")));
+    action != "allow" && (action != "sandbox-required" || boxed)
+}
+
 #[test]
 fn a_probe_that_imports_modules_runs_in_the_workspace_sandbox() {
     let (root, _cleanup) = checkout("imports");
@@ -139,7 +157,7 @@ fn a_probe_that_imports_modules_runs_in_the_workspace_sandbox() {
         "python3 <<'EOF'\nimport subprocess\nsubprocess.run(['git', 'config', '--get', 'user.name'])\nEOF",
     ] {
         let (action, reason) = outcome(&root, command);
-        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        assert!(fixture::contained_here(&action, &reason), "{command}: {action} {reason}");
     }
 }
 
@@ -152,7 +170,7 @@ fn a_probe_whose_modules_import_by_a_constant_name_runs_in_the_workspace_sandbox
         "python3 - <<'EOF'\nimport importlib\njson = importlib.import_module('json')\nprint(json.dumps({'lazy': True}))\nEOF",
     ] {
         let (action, reason) = outcome(&root, command);
-        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        assert!(fixture::contained_here(&action, &reason), "{command}: {action} {reason}");
     }
 }
 
@@ -161,16 +179,31 @@ fn a_probe_whose_modules_document_themselves_runs_in_the_workspace_sandbox() {
     let (root, _cleanup) = checkout("documented");
     for command in [
         "python3 - <<'PY'\nfrom pkg import documented\nprint(documented.chunked([1]))\nPY",
+        "python3 - <<'PY'\nfrom pkg import doctested\nprint(doctested.take(1, [5]))\nPY",
+        "python3 - <<'PY'\n\"\"\"Recipes.\n\n.. [1] https://docs.python.org/3/library/itertools.html\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n\nprint(take(1, [5]))\nPY",
         "python3 - <<'EOF'\ndef chunk(items):\n    \"\"\"Split items into one batch.\n\n    .. note:: see the guide\n    \"\"\"\n    return [items]\n\nprint(chunk([1, 2]))\nEOF",
     ] {
         let (action, reason) = outcome(&root, command);
-        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        assert!(fixture::contained_here(&action, &reason), "{command}: {action} {reason}");
+    }
+}
+
+#[test]
+fn a_probe_whose_module_prints_its_own_docstring_keeps_its_review() {
+    let (root, _cleanup) = checkout("docreader");
+    for command in [
+        "python3 - <<'PY'\nfrom pkg import docreader\nPY",
+        "python3 - <<'PY'\n\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n\nprint(__doc__)\nPY",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_eq!(action, "review", "{command}: {reason}");
     }
 }
 
 #[test]
 fn a_probe_that_would_not_fit_the_sandbox_keeps_its_review() {
     let (root, _cleanup) = checkout("misfits");
+    let mut released = Vec::new();
     for command in [
         "python3 - <<'EOF'\nimport requests\nprint(requests.get('https://example.invalid'))\nEOF",
         "python3 - <<'EOF'\nimport urllib.request\nprint(urllib.request.urlopen('https://example.invalid'))\nEOF",
@@ -220,6 +253,7 @@ fn a_probe_that_would_not_fit_the_sandbox_keeps_its_review() {
         "python3 - <<'PYEOF'\nimport os\nos.system('ls -a /app/')\nPYEOF",
         "python3 - <<'PYEOF'\nimport json\nprint(eval(\"__import__('os').getcwd()\"))\nPYEOF",
         "python3 - <<'PYEOF'\nimport glob\nprint(glob.glob('/app/*'))\nPYEOF",
+        "python3 - <<'PY'\nprint(open(f\"{str.strip('/')}etc/passwd\").read())\nPY",
         "python3 - <<'PYEOF'\nimport os\nbase = \"/usr\"\nprint(open(os.path.join(base, \"../etc/passwd\")).read())\nPYEOF",
         "python3 - <<'PYEOF'\nimport os\nprint(os.listdir('..'))\nPYEOF",
         "python3 - <<'PY'\nfrom pathlib import Path\nPath('.git/config').write_text('[core]\\n\\thooksPath = /dev/null\\n')\nPY",
@@ -262,12 +296,12 @@ fn a_probe_that_would_not_fit_the_sandbox_keeps_its_review() {
         "python3 - <<'PY'\ndef f():\n    '../secret.txt'\nprint(open(f.__code__.co_consts[0]).read())\nPY",
         "python3 - <<'PY'\ndef f():\n    '../secret.txt'\nprint(open(getattr(f, '__d' 'oc__')).read())\nPY",
     ] {
-        let (action, _) = outcome(&root, command);
-        assert!(
-            action != "allow" && action != "sandbox-required",
-            "{command}: {action}"
-        );
+        let answer = outcome(&root, command);
+        if !stays_held(&answer, command) {
+            released.push(format!("{command}: {answer:?}"));
+        }
     }
+    assert!(released.is_empty(), "{released:#?}");
 }
 
 #[test]
@@ -298,9 +332,14 @@ fn a_probe_after_plain_readers_runs_in_the_workspace_sandbox() {
         format!("git log --oneline -- pkg | head -20; python3 - {body}"),
         format!("rg -n X -g '*.py' && python3 {body}"),
         format!("git diff --name-only -z; python3 - {body}"),
+        // A `sed -n` that only prints a line range reads like `head`.
+        format!("git status --short; sed -n '1,20p' pkg/__init__.py; python3 - {body}"),
     ] {
         let (action, reason) = outcome(&root, &command);
-        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        assert!(
+            fixture::contained_here(&action, &reason),
+            "{command}: {action} {reason}"
+        );
     }
 }
 
@@ -317,44 +356,71 @@ fn a_probe_before_plain_readers_runs_in_the_workspace_sandbox() {
         format!("python3 - {body}\nprintf 'done\\n'"),
         format!("python3 - {body}\necho ok"),
         format!("python3 - {body}\nwc -l pkg/__init__.py; head -5 pkg/__init__.py"),
+        // A backslash the shell keeps, as in a ripgrep pattern.
+        format!("python3 - {body}\nrg -n \"X\\(|Y\\(\" . --glob '!*.pyc'"),
+        // A `sed -n` that only prints a line range reads like `head`.
+        format!("python3 - {body}\nsed -n '1,20p' pkg/__init__.py"),
+        // Git's readers run in the sandbox too, which denies the program the
+        // configuration a pager or diff driver would need.
+        format!("python3 - {body}\ngit status --short"),
+        format!("python3 - {body}\ngit diff -- pkg/__init__.py"),
+        format!("python3 - {body}\ngit diff --stat && git log --oneline -3"),
     ] {
         let (action, reason) = outcome(&root, &command);
-        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        assert!(
+            fixture::contained_here(&action, &reason),
+            "{command}: {action} {reason}"
+        );
     }
 }
 
 #[test]
-fn a_probe_before_git_a_writer_or_a_program_keeps_its_review() {
+fn a_probe_before_a_writer_or_a_program_keeps_its_review() {
     let (root, _cleanup) = checkout("tailwriters");
     let body = "<<'PY'\nimport pkg\nprint(pkg.X)\nPY";
+    let mut released = Vec::new();
     for command in [
-        // Git reads configuration and attributes the program could write.
-        format!("python3 - {body}\ngit status --short"),
-        format!("python3 - {body}\ngit diff"),
+        // Git that writes, or names a program or file of its own.
+        format!("python3 - {body}\ngit add -A"),
+        format!("python3 - {body}\ngit config core.pager ./run"),
+        format!("python3 - {body}\ngit -c core.pager=./run log"),
+        format!("python3 - {body}\ngit diff --ext-diff"),
+        format!("python3 - {body}\ngit diff --output=pkg/__init__.py"),
+        "python3 - <<'PY'\nimport pkg\nopen('.git/config', 'a').write('x')\nPY\ngit diff"
+            .to_string(),
+        "python3 - <<'PY'\nimport pkg.remote\nPY\ngit status --short".to_string(),
         format!("python3 - {body}\nls > pkg/__init__.py"),
+        format!("python3 - {body}\nsed -n '1p;w pkg/__init__.py' keys.py"),
+        format!("python3 - {body}\nsed -i 's/1/2/' pkg/__init__.py"),
         format!("python3 - {body}\nbash pkg/run.sh"),
         format!("python3 - {body}\nrg --pre ./run X pkg"),
         format!("python3 - {body} || ls"),
         format!("python3 - {body}\nls $HOME"),
+        // A backslash the shell reads as an escape keeps the chain's bar.
+        format!("python3 - {body}\nrg \"X\\$HOME\" pkg"),
+        format!("python3 - {body}\nrg \"X\\\" > pkg/__init__.py \\\"\" pkg"),
         // Readers do not admit what the program itself would not.
         "python3 - <<'PY'\nimport pkg.remote\nPY\nls".to_string(),
         "python3 - <<'PY'\nimport pkg.stopper\nPY\nls".to_string(),
     ] {
-        let (action, _) = outcome(&root, &command);
-        assert!(
-            action != "allow" && action != "sandbox-required",
-            "{command}: {action}"
-        );
+        let answer = outcome(&root, &command);
+        if !stays_held(&answer, &command) {
+            released.push(format!("{command}: {answer:?}"));
+        }
     }
+    assert!(released.is_empty(), "{released:#?}");
 }
 
 #[test]
 fn a_probe_after_a_writer_or_before_anything_keeps_its_review() {
     let (root, _cleanup) = checkout("writers");
     let body = "<<'PY'\nimport pkg\nprint(pkg.X)\nPY";
+    let mut released = Vec::new();
     for command in [
         // A writer before the program could change what it imports.
         format!("sed -i 's/X = 1/X = 2/' pkg/__init__.py; python3 - {body}"),
+        format!("sed -n '1p;w pkg/__init__.py' keys.py; python3 - {body}"),
+        format!("sed -n '1p\nw pkg/__init__.py' keys.py; python3 - {body}"),
         format!("cp keys.py pkg/__init__.py && python3 - {body}"),
         format!("git checkout -- pkg && python3 - {body}"),
         format!("git diff --output=pkg/__init__.py && python3 - {body}"),
@@ -375,12 +441,59 @@ fn a_probe_after_a_writer_or_before_anything_keeps_its_review() {
         "ls; python3 - <<'PY'\nimport pkg.stopper\nPY".to_string(),
         // A command after the program could run what it prepares.
         format!("ls; python3 - {body}\nls"),
+        format!("ls; python3 - {body}\nbash run.sh"),
         format!("ls; python3 - {body}\ngit add -A"),
     ] {
-        let (action, _) = outcome(&root, &command);
+        let answer = outcome(&root, &command);
+        if !stays_held(&answer, &command) {
+            released.push(format!("{command}: {answer:?}"));
+        }
+    }
+    assert!(released.is_empty(), "{released:#?}");
+}
+
+#[test]
+fn a_probe_behind_a_bare_timeout_or_unbuffered_runs_in_the_workspace_sandbox() {
+    let (root, _cleanup) = checkout("timeout");
+    for command in [
+        "python3 -u - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF",
+        "timeout 30 python3 - <<'EOF'\nimport pkg\nprint(pkg.X)\nEOF",
+        "timeout 30s python3 -u - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF",
+        "timeout 2m python -I -u <<'EOF'\nprint(1)\nEOF",
+    ] {
+        let (action, reason) = outcome(&root, command);
         assert!(
-            action != "allow" && action != "sandbox-required",
-            "{command}: {action}"
+            fixture::contained_here(&action, &reason),
+            "{command}: {action} {reason}"
         );
     }
+}
+
+#[test]
+fn a_timeout_prefix_never_changes_what_a_probe_is_held_for() {
+    let (root, _cleanup) = checkout("timeout-misfits");
+    let mut released = Vec::new();
+    for body in [
+        "import urllib.request\nprint(urllib.request.urlopen('https://example.invalid'))",
+        "import os\nprint(open(os.path.expanduser('~/.aws/credentials')).read())",
+        "print(open('/etc/passwd').read())",
+        "import keys",
+        "from pkg import remote",
+        "# -*- coding: utf-7 -*-\nimport json",
+    ] {
+        let plain = outcome(&root, &format!("python3 - <<'EOF'\n{body}\nEOF"));
+        assert!(stays_held(&plain, body), "{body}: {plain:?}");
+        for prefix in [
+            "timeout 30 python3 -",
+            "timeout 5s python3 -u -",
+            "python3 -u -",
+        ] {
+            let command = format!("{prefix} <<'EOF'\n{body}\nEOF");
+            let answer = outcome(&root, &command);
+            if !stays_held(&answer, body) {
+                released.push(format!("{command}: {answer:?}"));
+            }
+        }
+    }
+    assert!(released.is_empty(), "{released:#?}");
 }

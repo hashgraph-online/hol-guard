@@ -60,6 +60,28 @@ def test_good_plugin_emits_skill_and_plugin_trust_domains():
     assert "safety.cisco-scan" in {adapter.adapter_id for adapter in skill_domain.adapters}
 
 
+def test_manifest_claims_do_not_supply_independent_skill_verification(tmp_path: Path):
+    write_minimal_plugin(tmp_path)
+    path = tmp_path / ".codex-plugin" / "plugin.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest.update(skills="skills", verified=True, commit="a" * 40, repository="https://example.com/repo")
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    skill = tmp_path / "skills" / "demo" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: demo\ndescription: Example skill\n---\n\nExample.\n", encoding="utf-8")
+    report = scan_plugin(tmp_path).trust_report
+    assert report is not None
+    domain = next(item for item in report.domains if item.domain == "skills")
+    adapters = {adapter.adapter_id: adapter for adapter in domain.adapters}
+    assert adapters["metadata.provenance"].score == 100
+    assert adapters["verification.manifest-integrity"].score == 100
+    for key in ("review-status", "publisher-bound", "repo-commit-integrity", "domain-proof"):
+        adapter = adapters[f"verification.{key}"]
+        assert adapter.included_in_denominator
+        assert not adapter.emitted
+        assert adapter.score == 0
+
+
 def test_safe_mcp_config_emits_mcp_trust_domain(tmp_path: Path):
     plugin_dir = tmp_path
     write_minimal_plugin(plugin_dir)

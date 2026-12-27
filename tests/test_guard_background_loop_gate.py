@@ -133,7 +133,7 @@ def test_a_restarted_library_process_does_not_refetch_or_relog_a_failing_refresh
 def test_a_changed_failure_is_logged_again(tmp_path, monkeypatch, ledger, recorded) -> None:
     outcomes = iter(["error", AuthorityHealth.TAMPERED, AuthorityHealth.TAMPERED])
 
-    def enroll(_digest):
+    def enroll(_digest, **_kwargs):
         outcome = next(outcomes)
         if outcome == "error":
             raise ValueError("authority lease busy")
@@ -183,7 +183,9 @@ def test_without_a_ledger_every_failure_is_logged_as_before(tmp_path, monkeypatc
 def test_an_unchanged_skipped_enrollment_is_logged_once(tmp_path, monkeypatch, ledger, recorded) -> None:
     store = SimpleNamespace(
         guard_home=tmp_path,
-        enroll_extension_control_authority_by_default=lambda _digest: SimpleNamespace(health=AuthorityHealth.TAMPERED),
+        enroll_extension_control_authority_by_default=lambda _digest, **_kwargs: SimpleNamespace(
+            health=AuthorityHealth.TAMPERED
+        ),
     )
     for _ in range(3):
         host = object.__new__(extension_control_host.ExtensionControlHost)
@@ -197,7 +199,7 @@ def test_a_protected_enrollment_after_a_skip_recovers(tmp_path, monkeypatch, led
     views = iter([AuthorityHealth.TAMPERED, AuthorityHealth.PROTECTED, AuthorityHealth.PROTECTED])
     store = SimpleNamespace(
         guard_home=tmp_path,
-        enroll_extension_control_authority_by_default=lambda _digest: SimpleNamespace(health=next(views)),
+        enroll_extension_control_authority_by_default=lambda _digest, **_kwargs: SimpleNamespace(health=next(views)),
     )
     for _ in range(3):
         host = object.__new__(extension_control_host.ExtensionControlHost)
@@ -308,7 +310,7 @@ def test_a_recovery_no_sink_took_is_said_by_a_later_success(tmp_path, monkeypatc
     views = iter([AuthorityHealth.TAMPERED, AuthorityHealth.PROTECTED, AuthorityHealth.PROTECTED])
     store = SimpleNamespace(
         guard_home=tmp_path,
-        enroll_extension_control_authority_by_default=lambda _digest: SimpleNamespace(health=next(views)),
+        enroll_extension_control_authority_by_default=lambda _digest, **_kwargs: SimpleNamespace(health=next(views)),
     )
     events: list[tuple[str, str]] = []
     taking = [True]

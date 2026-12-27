@@ -215,3 +215,144 @@ pub(super) fn bun_lockfile_binary_fallback_packages(
         },
     )]
 }
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct CloudUvCopyFacts {
+    source_free: bool,
+    explicit_transitive: bool,
+}
+
+impl CloudUvCopyFacts {
+    fn from_raw(raw: &Map<String, Value>, package: &Map<String, Value>) -> Self {
+        // Only fields of the cloud package-result projection are understood.
+        // Future or unknown fields may carry source/target constraints.
+        const RESULT_FIELDS: &[&str] = &[
+            "decision",
+            "ecosystem",
+            "name",
+            "requestedVersion",
+            "resolvedVersion",
+            "version",
+            "recommendedFixVersion",
+            "riskScore",
+            "direct",
+            "dependencyPath",
+            "reasons",
+            // These are advisory-feed facts in the recorded cloud schema,
+            // not package-install source selectors.
+            "advisoryIds",
+            "sourceKeys",
+            "sourceStale",
+            "status",
+        ];
+        let known_fields = raw.keys().all(|key| {
+            RESULT_FIELDS.contains(&key.as_str())
+                || super::package_copy::UV_COPY_SOURCE_FIELDS.contains(&key.as_str())
+        });
+        let exact_metadata = ["name", "recommendedFixVersion"].iter().all(|key| {
+            raw.get(*key)
+                .and_then(Value::as_str)
+                .is_some_and(|value| package.get(*key).and_then(Value::as_str) == Some(value))
+        });
+        let advisory_fields_are_typed =
+            ["advisoryIds", "sourceKeys"]
+                .iter()
+                .all(|key| match raw.get(*key) {
+                    None | Some(Value::Null) => true,
+                    Some(Value::Array(items)) => items.iter().all(Value::is_string),
+                    _ => false,
+                })
+                && matches!(
+                    raw.get("sourceStale"),
+                    None | Some(Value::Null) | Some(Value::Bool(_))
+                )
+                && matches!(
+                    raw.get("status"),
+                    None | Some(Value::Null) | Some(Value::String(_))
+                );
+        let source_free = known_fields
+            && advisory_fields_are_typed
+            && super::package_copy::uv_copy_source_fields_absent(raw)
+            && raw.get("ecosystem").and_then(Value::as_str) == Some("pypi")
+            && exact_metadata
+            && super::package_copy::uv_copy_reasons_are_ordinary(raw.get("reasons"), true);
+        let path_is_well_typed = matches!(
+            raw.get("dependencyPath"),
+            None | Some(Value::Null) | Some(Value::String(_))
+        );
+        Self {
+            source_free,
+            explicit_transitive: raw.get("direct").and_then(Value::as_bool) == Some(false)
+                && path_is_well_typed,
+        }
+    }
+
+    /// Only the local cloud merger creates this private context. No raw
+    /// cloud field or package result can supply or override it.
+    pub(super) fn fix_context(
+        mut self,
+        artifact: &GuardArtifact,
+        raw_reasons: Option<&Value>,
+    ) -> Map<String, Value> {
+        let mut context = super::package_copy::request_fix_context(artifact);
+        self.source_free &= super::package_copy::uv_copy_reasons_are_ordinary(raw_reasons, true);
+        self.add_to_context(&mut context);
+        context
+    }
+
+    fn add_to_context(self, context: &mut Map<String, Value>) {
+        if optional_string(context.get("packageManager")).as_deref() == Some("uv") {
+            context.insert(
+                super::package_copy::UV_CLOUD_COPY_FACTS.to_owned(),
+                serde_json::json!({
+                    "sourceFree": self.source_free,
+                    "explicitTransitive": self.explicit_transitive,
+                }),
+            );
+        }
+    }
+}
+
+/// Every package result in a Guard Cloud response, deciding package first.
+/// Carry copy-only facts for the same first highest-ranked raw entry. Strict
+/// greater-than retains the first tie, just like the original stable sort.
+pub(super) fn packages_from_cloud_response(
+    raw_packages: &[Value],
+) -> (Vec<Map<String, Value>>, CloudUvCopyFacts) {
+    let mut packages = Vec::new();
+    let mut primary: Option<(u8, CloudUvCopyFacts)> = None;
+    for raw in raw_packages.iter().filter_map(Value::as_object) {
+        let package = package_from_cloud_result(raw);
+        let rank = package_decision_rank(&package);
+        if primary.is_none_or(|(previous, _)| rank > previous) {
+            primary = Some((rank, CloudUvCopyFacts::from_raw(raw, &package)));
+        }
+        packages.push(package);
+    }
+    deciding_packages_first(&mut packages);
+    (
+        packages,
+        primary.map(|(_, facts)| facts).unwrap_or_default(),
+    )
+}
+
+fn package_decision_rank(package: &Map<String, Value>) -> u8 {
+    decision_rank(
+        package
+            .get("decision")
+            .and_then(Value::as_str)
+            .unwrap_or("monitor"),
+    )
+}
+
+/// Order Guard Cloud's package results worst decision first, the way the
+/// local bundle path does, so the summary and block card name the package
+/// that set the decision instead of whichever one Cloud listed first. The
+/// sort is stable, so packages with the same decision keep Cloud's order.
+pub(super) fn deciding_packages_first(packages: &mut [Map<String, Value>]) {
+    packages.sort_by_key(|package| std::cmp::Reverse(package_decision_rank(package)));
+}
+
+#[cfg(test)]
+#[path = "cloud_packages_tests.rs"]
+mod tests;

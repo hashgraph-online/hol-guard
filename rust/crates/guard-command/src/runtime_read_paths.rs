@@ -15,6 +15,17 @@ use std::path::{Path, PathBuf};
 
 pub(crate) const MAX_DECODED_PAYLOAD_BYTES: u64 = 32 * 1024;
 
+/// The local path a `file:` address names. An address that names a host and
+/// no share on it, as `file://notes.txt` does, names no file on Windows, and
+/// `Url::to_file_path` is not prepared for one.
+pub(crate) fn file_url_path(url: &url::Url) -> Option<PathBuf> {
+    let shareless = url.host().is_some() && matches!(url.path(), "" | "/");
+    if cfg!(windows) && shareless {
+        return None;
+    }
+    url.to_file_path().ok()
+}
+
 /// `os.path.realpath`-shaped canonicalization: on Windows the verbatim
 /// `\\?\` prefix `std::fs::canonicalize` adds is removed so the text
 /// compares with `normalize_path` output.
@@ -345,18 +356,23 @@ pub(crate) fn read_small_runtime_text_file(
 
 /// `O_RDONLY | O_NOFOLLOW`; `symlink_metadata` above already rejected links.
 /// Windows has no `O_NOFOLLOW` (Python used flags `0` there), so the no-follow
-/// regular-file check before this open is the guard.
+/// regular-file check before this open is the guard. `O_NONBLOCK` keeps a
+/// named pipe swapped in after that check from holding the review, and the
+/// opened handle must still be a regular file.
 #[cfg(unix)]
-fn open_runtime_file(path: &Path) -> Option<std::fs::File> {
+pub(crate) fn open_runtime_file(path: &Path) -> Option<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
         .ok()
+        .filter(|file| file.metadata().is_ok_and(|metadata| metadata.is_file()))
 }
 
 #[cfg(not(unix))]
-fn open_runtime_file(path: &Path) -> Option<std::fs::File> {
-    std::fs::File::open(path).ok()
+pub(crate) fn open_runtime_file(path: &Path) -> Option<std::fs::File> {
+    std::fs::File::open(path)
+        .ok()
+        .filter(|file| file.metadata().is_ok_and(|metadata| metadata.is_file()))
 }

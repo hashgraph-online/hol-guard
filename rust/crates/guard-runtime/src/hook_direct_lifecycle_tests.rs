@@ -83,7 +83,9 @@ fn hooks_the_daemon_handles_itself_defer() {
     let long = "x".repeat(65);
     assert_eq!(deferred(&run(&lane, lifecycle(&long))), unsupported);
     assert_eq!(run(&lane, lifecycle("Notification"))["outcome"], "answer");
-    // The Cursor client renders its own lifecycle hooks.
+    // Cursor's session start is only watched. Its client renders the other lifecycle hooks.
+    let started = run_as(&lane, "cursor", Some(HOME), lifecycle("SessionStart"));
+    assert_eq!(started["outcome"], "answer", "{started}");
     assert_eq!(
         deferred(&run_as(&lane, "cursor", Some(HOME), lifecycle("stop"))),
         unsupported
@@ -164,29 +166,6 @@ fn a_claude_permission_dialog_without_a_notice_is_left_to_claude() {
         )),
         "direct_hook_event_unsupported"
     );
-}
-
-#[test]
-fn a_passthrough_permission_request_is_left_to_the_harness() {
-    let lane = lane("permission-passthrough", json!({}));
-    let passthrough = json!({
-        "harness_response": {
-            "hookSpecificOutput": { "hookEventName": "PermissionRequest" },
-        }
-    });
-    for harness in ["codex", "copilot", "devin", "zcode"] {
-        for payload in [
-            permission_request(json!("synthetic")),
-            json!({ "hookEventName": "permission_request_v2" }),
-            json!({ "hookEventName": "permissionRequest" }),
-        ] {
-            let result = run_as(&lane, harness, Some(HOME), payload.clone());
-            assert_eq!(result["outcome"], "answer", "{harness} {payload}: {result}");
-            assert_eq!(result["edge"], passthrough, "{harness} {payload}");
-        }
-    }
-    // The answer carries no decision and records nothing.
-    assert_eq!(drain(&lane, None)["records"], json!([]));
 }
 
 #[test]
@@ -490,6 +469,9 @@ fn a_busy_store_leaves_the_notice_to_the_daemon() {
 
 #[path = "hook_direct_lifecycle_notification_tests.rs"]
 mod notification;
+
+#[path = "hook_direct_lifecycle_passthrough_tests.rs"]
+mod passthrough;
 
 #[path = "hook_direct_lifecycle_stop_tests.rs"]
 mod stop;

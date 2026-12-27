@@ -359,6 +359,47 @@ fn a_quoted_sql_password_holding_the_other_quote_is_a_secret() {
 }
 
 #[test]
+fn author_identifiers_do_not_exempt_auth_fields() {
+    let id = joined(&["0000ab12-0000", "-4abc-8def", "-0abc00000000"]);
+    assert!(!holds_literal_secret(&format!("'book_author_index:{id}'")));
+    for field in ["auth", "author_token", "apiKey-author", "authorAuth"] {
+        assert!(holds_literal_secret(&format!("{field}: '{id}'")), "{field}");
+    }
+    assert!(holds_literal_secret(&format!("author: '{id}AZ7'")));
+}
+
+#[test]
+fn numbered_event_labels_require_both_the_field_and_the_complete_shape() {
+    for text in [
+        "eventKey: 'batch-42-v2'",
+        r#"printf '%s\n' "eventKey: 'batch-42-v2'""#,
+        r#"printf '%s\n' "source_event_key: 'ab_12_r3_end'""#,
+        r"printf '%s\n' 'book_author_index:0000ab12-0000-4abc-8def-0abc00000000'",
+        "source_event_key = 'ab_12_r3_end'",
+        r#"{"externalEventKey": "route-17-p4"}"#,
+    ] {
+        assert!(!holds_literal_secret(text), "{text}");
+    }
+    for text in [
+        "apiKey: 'batch-42-v2'",
+        r#"printf '%s\n' "eventKey: 'batch-42-v2'"suffix"#,
+        "authEventKey: 'batch-42-v2'",
+        "eventKey='batch-42-v2'suffix command",
+        "eventKey='batch-42-v2'\"suffix\"",
+        r#"{"eventKey":"batch-42-v2"suffix}"#,
+        "'eventKey: batch-42-v2'suffix",
+        "eventKey: 'batch-421799-v2'",
+        "eventKey: 'batch-42-v2-Z7q6Mm9x'",
+        &format!(
+            "eventKey: 'batch-42-v2', token: '{}'",
+            joined(&["k7m2q9", "x4vb3n"])
+        ),
+    ] {
+        assert!(holds_literal_secret(text), "{text}");
+    }
+}
+
+#[test]
 fn a_metric_name_carrying_a_window_is_not_a_secret() {
     for text in [
         "      metricKey: 'downloads_30d',",
@@ -427,4 +468,51 @@ fn a_git_signing_key_id_is_not_a_secret() {
     ] {
         assert!(holds_literal_secret(text), "{text}");
     }
+}
+
+/// Git names the key that signs a commit by the address on it as readily as
+/// by its key ID, and the author address sits under a name with `AUTH` in it.
+/// A GitHub no-reply address starts with the account number, which read as a
+/// generated value. An address under any other name, or one whose part before
+/// `@` is itself generated, keeps the screen.
+#[test]
+fn a_signing_or_author_address_is_not_a_secret() {
+    for text in [
+        "git -c user.signingkey=4815162+dev@users.noreply.github.com commit -S -m x",
+        "git -c user.signingKey=4815162+dev@users.noreply.github.com commit -m x",
+        "git -c user.name=dev -c user.email=4815162+dev@users.noreply.github.com -c user.signingkey=4815162+dev@users.noreply.github.com commit -m x",
+        "git -c user.signingkey='4815162+dev@users.noreply.github.com' commit -m x",
+        "git config --global user.signingkey=4815162+dev@users.noreply.github.com",
+        "git -c user.signingkey=8812345@example.com tag -s v1 -m x",
+        "GIT_AUTHOR_EMAIL=4815162+dev@users.noreply.github.com git commit -m x",
+        "export GIT_AUTHOR_EMAIL=\"4815162+dev@users.noreply.github.com\"",
+    ] {
+        assert!(!holds_literal_secret(text), "{text}");
+    }
+    let generated = joined(&["Xq7vR2", "mK9pL4", "wT8nB3", "cZ6hJ1"]);
+    // A digit run in the domain makes the whole address read as a sequence,
+    // so each part is judged on its own.
+    let hex_local = joined(&["7f3a9b2c", "4d6e8f01"]);
+    for text in [
+        format!("git -c user.signingkey={hex_local}@01234567.example.com commit -m x"),
+        format!("git -c user.signingkey={generated}@example.com commit -m x"),
+        format!("git -c user.signingkey=dev@{generated}.example.com commit -m x"),
+        format!("GIT_AUTHOR_EMAIL=dev@mail.{generated}.io git commit -m x"),
+        format!("GIT_AUTHOR_EMAIL={generated} git commit -m x"),
+        format!("git -c user.signingkey={generated} commit -m x"),
+        "API_KEY=4815162+dev@users.noreply.github.com npm publish".to_string(),
+    ] {
+        assert!(holds_literal_secret(&text), "{text}");
+    }
+}
+
+#[test]
+fn a_document_is_screened_past_the_first_window() {
+    use crate::pretool::document_holds_literal_secret;
+    let literal = format!("secret_code = \"{}\"\n", joined(&["Fdyg", "nrahkfd"]));
+    let filler = "plain words on a line\n".repeat(super::SCAN_LIMIT / 20);
+    assert!(document_holds_literal_secret(&literal));
+    assert!(document_holds_literal_secret(&format!("{filler}{literal}")));
+    assert!(!document_holds_literal_secret(&filler));
+    assert!(!document_holds_literal_secret(""));
 }

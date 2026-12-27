@@ -252,3 +252,21 @@ fn the_longer_namespace_wins_and_ties_break_by_id() {
         assert_eq!(found.driver.id, "browser.b-twin");
     }
 }
+
+#[test]
+fn a_named_call_tries_its_server_name_as_a_package() {
+    let drivers = [pilot()];
+    let by_package =
+        BrowserToolCallIdentity::named("press", Some("@example-org/pilot-mcp"), Some("press"));
+    let found = match_browser_driver(&drivers, &by_package).expect("package match");
+    assert_eq!(found.kind, BrowserDriverMatchKind::Package);
+    assert!(!found.is_unclassified());
+    let by_name = BrowserToolCallIdentity::named("press", Some("example-pilot"), Some("press"));
+    assert_eq!(
+        match_browser_driver(&drivers, &by_name).map(|found| found.kind),
+        Some(BrowserDriverMatchKind::McpServerName)
+    );
+    let unlisted =
+        BrowserToolCallIdentity::named("press", Some("@example-org/other"), Some("press"));
+    assert!(match_browser_driver(&drivers, &unlisted).is_none());
+}

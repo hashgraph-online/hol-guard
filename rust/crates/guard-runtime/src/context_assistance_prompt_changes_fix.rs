@@ -19,7 +19,7 @@ pub(super) fn about_failure(prompt: &str) -> bool {
         ["broke", "broken"].contains(&word)
             || word.starts_with("fail")
             || word.starts_with("regress")
-    })
+    }) || super::reworded::stopped(&super::asked::words(&prompt.to_lowercase()))
 }
 
 /// `changed` with the lead after its first paragraph, worded for `app`, when
@@ -39,10 +39,19 @@ pub(super) fn led(
     let Some((head, tail)) = changed.text.split_once("\n\n") else {
         return changed;
     };
-    let check = command(prompt, root).map_or_else(
-        || "then run the tests that use it once to check".to_owned(),
-        |command| format!("then run `{command}` once to check"),
-    );
+    // Several commits can each break something the newest did not touch, so
+    // the check is the whole suite rather than the tests the prompt names.
+    let several = super::newest::several(prompt);
+    let check = match command(prompt, root) {
+        _ if several => "then run the whole test suite once to check".to_owned(),
+        Some(command) => format!("then run `{command}` once to check"),
+        None => "then run the tests that use it once to check".to_owned(),
+    };
+    let (shows, they, them) = if several {
+        ("newest changes", "they", "them")
+    } else {
+        ("newest change", "it", "it")
+    };
     let how = if app == "codex" {
         format!(
             "without running the tests first or opening the file: the code shown is what it \
@@ -56,8 +65,8 @@ read before it is edited), edit it, {check}"
         )
     };
     changed.text = format!(
-        "{head}\n\nThis note shows the newest change. Where it caused the failure, fix it from \
-the code shown here {how}.\n\n{tail}"
+        "{head}\n\nThis note shows the {shows}. Where {they} caused the failure, fix {them} \
+from the code shown here {how}.\n\n{tail}"
     );
     changed
 }

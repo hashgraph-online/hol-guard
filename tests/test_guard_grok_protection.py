@@ -137,7 +137,7 @@ def test_grok_protection_checks_flag_stale_matchers(tmp_path: Path, monkeypatch)
     checks = _grok_protection_checks(ctx)
     assert checks["pretool_catchall_installed"] is False
     assert checks["ready"] is False
-    assert any("stale" in warning.lower() for warning in checks["warnings"])
+    assert any("could not verify that Grok checks every tool" in warning for warning in checks["warnings"])
 
 
 def test_grok_protection_checks_reject_empty_catchall(tmp_path: Path, monkeypatch) -> None:

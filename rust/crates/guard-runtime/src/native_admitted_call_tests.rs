@@ -2,7 +2,7 @@ use guard_contracts::{GuardStoreRequestV1, GUARD_STORE_REQUEST_SCHEMA};
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 
-use super::{call_key, LOOKUP_METHOD, RECORD_METHOD};
+use super::{call_key, LOOKUP_METHOD, RECORD_METHOD, REVIEW_METHOD};
 use crate::guard_store_cmd_vectors_tests::temp_home;
 use crate::guard_store_op::evaluate_guard_store_request;
 
@@ -40,7 +40,7 @@ fn seeded_home(tag: &str) -> std::path::PathBuf {
 }
 
 fn call(home: &std::path::Path, method: &str, payload: &Map<String, Value>, now: &str) -> Value {
-    call_as(home, "omp", method, payload, now)
+    call_as(home, "omp", method, payload, now, None)
 }
 
 fn call_as(
@@ -49,11 +49,19 @@ fn call_as(
     method: &str,
     payload: &Map<String, Value>,
     now: &str,
+    approval_reuse_status: Option<Value>,
 ) -> Value {
     let mut args = Map::new();
     args.insert("harness".to_owned(), json!(harness));
     args.insert("payload".to_owned(), Value::Object(payload.clone()));
     args.insert("now".to_owned(), json!(now));
+    if let Some(status) = approval_reuse_status {
+        args.insert("approval_reuse_status".to_owned(), status);
+    }
+    call_with(home, method, args)
+}
+
+fn call_with(home: &std::path::Path, method: &str, args: Map<String, Value>) -> Value {
     let request = GuardStoreRequestV1 {
         schema: GUARD_STORE_REQUEST_SCHEMA.to_owned(),
         request_id: "admitted-call".to_owned(),
@@ -135,17 +143,17 @@ fn codex_post_tool_use_finds_the_admitted_call() {
     let home = seeded_home("admitted-call-codex");
     let pre = codex_payload("PreToolUse", "exec-1");
     assert_eq!(
-        call_as(&home, "codex", RECORD_METHOD, &pre, AT),
+        call_as(&home, "codex", RECORD_METHOD, &pre, AT, None),
         json!(true)
     );
     let post = codex_payload("PostToolUse", "exec-1");
     assert_eq!(
-        call_as(&home, "codex", LOOKUP_METHOD, &post, AT),
+        call_as(&home, "codex", LOOKUP_METHOD, &post, AT, None),
         json!(true)
     );
     let other = codex_payload("PostToolUse", "exec-2");
     assert_eq!(
-        call_as(&home, "codex", LOOKUP_METHOD, &other, AT),
+        call_as(&home, "codex", LOOKUP_METHOD, &other, AT, None),
         json!(false)
     );
 }
@@ -169,6 +177,55 @@ fn post_tool_use_finds_only_the_admitted_call() {
     let mut other_tool = admitted.clone();
     other_tool.insert("tool_name".to_owned(), json!("write"));
     assert_eq!(call(&home, LOOKUP_METHOD, &other_tool, AT), json!(false));
+}
+
+#[test]
+fn only_an_explicitly_accepted_review_writes_a_witness() {
+    let home = seeded_home("admitted-call-status");
+    let admitted = payload("call-1", "ls -la");
+    assert_eq!(call(&home, REVIEW_METHOD, &admitted, AT), json!(false));
+    for method in [REVIEW_METHOD, RECORD_METHOD] {
+        for status in [
+            json!("blocked"),
+            json!("pending"),
+            json!("rejected"),
+            json!("not-applicable"),
+            json!("Accepted"),
+            Value::Null,
+            json!(true),
+            json!({"status": "accepted"}),
+        ] {
+            assert_eq!(
+                call_as(&home, "omp", method, &admitted, AT, Some(status.clone())),
+                json!(false),
+                "{method} with {status}"
+            );
+        }
+    }
+    assert_eq!(call(&home, LOOKUP_METHOD, &admitted, AT), json!(false));
+    assert_eq!(
+        call_as(
+            &home,
+            "omp",
+            REVIEW_METHOD,
+            &admitted,
+            AT,
+            Some(json!("accepted"))
+        ),
+        json!(true)
+    );
+    assert_eq!(
+        call_as(
+            &home,
+            "omp",
+            REVIEW_METHOD,
+            &admitted,
+            AT,
+            Some(json!("accepted"))
+        ),
+        json!(false)
+    );
+    assert_eq!(call(&home, LOOKUP_METHOD, &admitted, AT), json!(true));
 }
 
 #[test]
@@ -211,4 +268,80 @@ fn recording_a_witness_prunes_expired_ones() {
         call(&home, LOOKUP_METHOD, &fresh, "2026-01-01T01:30:00+00:00"),
         json!(true)
     );
+}
+
+/// An approval the user gave a shell call leaves the shim a host receipt for
+/// that call, once, so the approved call runs on the host rather than in the
+/// box (ADR 0028).
+#[cfg(unix)]
+#[test]
+fn an_approved_shell_call_leaves_the_shim_one_host_receipt() {
+    let home = seeded_home("admitted-shell-receipt");
+    std::fs::create_dir_all(home.join("shell/omp")).unwrap();
+    let mut approved = payload("call-receipt", "make check");
+    approved.insert("cwd".to_owned(), json!(home.to_str().unwrap()));
+    approved.insert("session_id".to_owned(), json!("session-1"));
+    let accepted = Some(json!("accepted"));
+    let take = || {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        crate::shell_receipt::take(&home, "omp", "session-1", &home, "make check", now)
+    };
+    let declined = call_as(
+        &home,
+        "omp",
+        REVIEW_METHOD,
+        &approved,
+        AT,
+        Some(json!("denied")),
+    );
+    assert_ne!(declined, json!(true));
+    assert!(!take(), "a declined review leaves no receipt");
+    let recorded = call_as(&home, "omp", REVIEW_METHOD, &approved, AT, accepted.clone());
+    assert_eq!(recorded, json!(true));
+    assert!(take());
+    call_as(&home, "omp", REVIEW_METHOD, &approved, AT, accepted);
+    assert!(
+        !take(),
+        "a repeated admission of the same call issues no second receipt"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_saved_approval_issues_its_receipt_from_the_relayed_call() {
+    // The saved-approval producer sends only the call's identity as the
+    // witness and the full call beside the relay launch.
+    let home = seeded_home("admitted-relayed-receipt");
+    std::fs::create_dir_all(home.join("shell/omp")).unwrap();
+    let cwd = home.to_str().unwrap().to_owned();
+    let admit = |witness_id: &str, relayed_id: &str| {
+        let mut full = payload(relayed_id, "make check");
+        full.insert("cwd".to_owned(), json!(cwd));
+        full.insert("session_id".to_owned(), json!("session-1"));
+        let args = json!({
+            "harness": "omp",
+            "payload": {"tool_name": "bash", "tool_call_id": witness_id},
+            "now": AT,
+            "approval_reuse_status": "accepted",
+            "relay_call": {"workspace": cwd, "home_dir": cwd, "payload": full},
+        });
+        call_with(&home, REVIEW_METHOD, args.as_object().unwrap().clone())
+    };
+    let take = || {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        crate::shell_receipt::take(&home, "omp", "session-1", &home, "make check", now)
+    };
+    assert_eq!(admit("call-other", "call-relayed"), json!(true));
+    assert!(
+        !take(),
+        "a relayed call that is not the witness issues nothing"
+    );
+    assert_eq!(admit("call-relayed", "call-relayed"), json!(true));
+    assert!(take());
 }

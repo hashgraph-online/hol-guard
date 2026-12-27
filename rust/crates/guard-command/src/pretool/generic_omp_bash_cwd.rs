@@ -6,10 +6,9 @@
 //! wrong files, and a Git command in a repository below the session
 //! directory could not prove its configuration.
 
+use super::call_directory::{HOST_FIELD, INPUT_KEYS};
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf, Prefix};
-
-const INPUT_KEYS: [&str; 3] = ["tool_input", "toolInput", "arguments"];
 
 pub(super) enum BashCwd {
     /// No `cwd` argument, or one naming the session directory.
@@ -29,7 +28,7 @@ pub(super) enum BashCwd {
 pub(super) fn resolve(payload: &Value, home_dir: Option<&str>, session: Option<&str>) -> BashCwd {
     let mut values = INPUT_KEYS
         .iter()
-        .filter_map(|key| payload.get(*key)?.as_object()?.get("cwd"));
+        .filter_map(|key| payload.get(*key)?.as_object()?.get(HOST_FIELD));
     let Some(first) = values.next() else {
         return BashCwd::Session;
     };
@@ -161,7 +160,7 @@ fn session_worktree(target: &Path, root: &Path) -> bool {
 fn registered_repository(worktree: &Path) -> Option<PathBuf> {
     use std::io::Read;
     let mut contents = String::new();
-    std::fs::File::open(worktree.join(".git"))
+    crate::pretool::regular_file::open_regular(worktree.join(".git"))
         .ok()?
         .take(4097)
         .read_to_string(&mut contents)

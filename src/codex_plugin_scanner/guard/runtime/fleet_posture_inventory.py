@@ -85,7 +85,10 @@ class ReportableInventoryRow:
 
 
 def reportable_inventory_rows(
-    rows: Iterable[Mapping[str, object]], *, guard_home: Path | None = None
+    rows: Iterable[Mapping[str, object]],
+    *,
+    guard_home: Path | None = None,
+    deadline_monotonic: float | None = None,
 ) -> list[ReportableInventoryRow]:
     """Rows fleet posture reports, so ``extensions list`` and ``mcp list`` show what Guard Cloud can receive."""
 
@@ -93,7 +96,9 @@ def reportable_inventory_rows(
     from ..native_runner_authority import native_runner_authority
 
     source = list(rows)
-    payload = native_runner_authority("fleet_inventory_rows", {"rows": projected_rows(source)}, guard_home)
+    payload = native_runner_authority(
+        "fleet_inventory_rows", {"rows": projected_rows(source)}, guard_home, deadline_monotonic=deadline_monotonic
+    )
     selected: list[Any] = payload["rows"]
     return [
         ReportableInventoryRow(

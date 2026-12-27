@@ -21,21 +21,47 @@ pub fn _aibom_connection_status(deps: &ReportingDeps<'_>) -> String {
 
 /// `_markdown_table_cell(value)`
 pub(super) fn _markdown_table_cell(value: &Value) -> String {
-    // `html.escape(" ".join(str(value).splitlines()), quote=False)` — collapse
-    // newlines to spaces, then `&` `<` `>` escaping, then markdown punct escape.
-    let raw = value_display(value);
-    let joined = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    let escaped = joined
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
-    static MD_RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"([\\|`*_\[\]()!~])").expect("md cell re"));
-    MD_RE.replace_all(&escaped, "\\$1").to_string()
+    markdown_cell_fragment(&value_display(value), true)
+}
+
+/// Escape a whole cell or one complete transport fragment of a cell.
+pub fn markdown_cell_fragment(raw: &str, last: bool) -> String {
+    let mut output = String::new();
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\r' | '\n' | '\u{000b}' | '\u{000c}' | '\u{001c}' | '\u{001d}' | '\u{001e}'
+            | '\u{0085}' | '\u{2028}' | '\u{2029}' => {
+                // Match splitlines followed by joining with one space, even
+                // for CRLF or a final newline in untrusted stored metadata.
+                if ch == '\r' && chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                if chars.peek().is_some() || !last {
+                    output.push(' ');
+                }
+            }
+            '&' => output.push_str("&amp;"),
+            '<' => output.push_str("&lt;"),
+            '>' => output.push_str("&gt;"),
+            '\\' | '|' | '`' | '*' | '_' | '[' | ']' | '(' | ')' | '!' | '~' => {
+                output.push('\\');
+                output.push(ch);
+            }
+            _ => output.push(ch),
+        }
+    }
+    output
 }
 
 /// `_render_aibom_markdown(payload)`
 pub fn _render_aibom_markdown(payload: &Map<String, Value>) -> String {
+    let (header, rows, footer) = markdown_parts(payload);
+    header + &rows + &footer
+}
+
+/// Separate document sections so a report can be assembled from bounded row pages.
+pub fn markdown_parts(payload: &Map<String, Value>) -> (String, String, String) {
     let layer_summary = payload.get("layer_summary");
     let trust_summary = payload.get("trust_summary");
     let mut lines: Vec<String> = vec![
@@ -65,6 +91,8 @@ pub fn _render_aibom_markdown(payload: &Map<String, Value>) -> String {
     lines.push(String::new());
     lines.push("| Artifact | Harness | Type | Scope | Verdict | Present |".to_string());
     lines.push("| --- | --- | --- | --- | --- | --- |".to_string());
+    let header = lines.join("\n") + "\n";
+    let mut rows = String::new();
     if let Some(artifacts) = payload.get("artifacts").and_then(Value::as_array) {
         for item in artifacts {
             let item = match item.as_object() {
@@ -95,9 +123,10 @@ pub fn _render_aibom_markdown(payload: &Map<String, Value>) -> String {
                 }
                 .to_string(),
             );
-            lines.push(format!("| {} |", cells.join(" | ")));
+            rows.push_str(&format!("| {} |\n", cells.join(" | ")));
         }
     }
+    let mut lines = Vec::new();
     if let Some(trust_summary) = trust_summary.and_then(Value::as_object) {
         let get = |k: &str| trust_summary.get(k).cloned().unwrap_or(json!(0));
         lines.push(String::new());
@@ -114,9 +143,12 @@ pub fn _render_aibom_markdown(payload: &Map<String, Value>) -> String {
         ));
         lines.push(String::new());
     }
-    let mut out = lines.join("\n");
-    out.push('\n');
-    out
+    let footer = if lines.is_empty() {
+        String::new()
+    } else {
+        lines.join("\n") + "\n"
+    };
+    (header, rows, footer)
 }
 
 /// `round()` — Python banker's rounding for floats.

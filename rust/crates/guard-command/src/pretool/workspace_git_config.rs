@@ -2,7 +2,9 @@
 //! sandbox: helper paths inside the workspace become write-denied so a
 //! sandboxed command cannot plant code a later, unsandboxed Git would run.
 use super::workspace_git_environment::{global_config_paths, GitVariables};
-use config_entries::{entries, names_data};
+pub(super) use config_entries::entries;
+use config_entries::{is_relative, names_data};
+pub(crate) use repository::{repository_config, repository_configs};
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -30,7 +32,7 @@ fn read_config(path: &Path, follow: bool) -> Result<Option<String>, ()> {
         Ok(_) => {}
     }
     let mut bytes = Vec::new();
-    fs::File::open(path)
+    crate::pretool::regular_file::open_regular(path)
         .map_err(|_| ())?
         .take(MAX_CONFIG_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -39,35 +41,6 @@ fn read_config(path: &Path, follow: bool) -> Result<Option<String>, ()> {
         return Err(());
     }
     String::from_utf8(bytes).map(Some).map_err(|_| ())
-}
-
-/// `Ok(None)` when `root` has no repository, `Ok(Some(text))` for a plain,
-/// bounded `.git/config`, and `Err` for anything the sandbox cannot reason
-/// about (symlinked `.git`, a gitfile other than a verified linked worktree's,
-/// oversized or binary config, or a `config.worktree`, which Git also reads
-/// and this reader does not). A linked worktree reads its shared repository's
-/// configuration, and the admin entry's `config.worktree` as well.
-pub(crate) fn repository_config(root: &Path) -> Result<Option<String>, ()> {
-    let git = root.join(".git");
-    let directories = match fs::symlink_metadata(&git) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err(()),
-        Ok(metadata) if metadata.is_dir() => vec![git],
-        Ok(metadata) if metadata.is_file() => {
-            let (common, admin) = super::worktree_writes::linked_worktree_dirs(root).ok_or(())?;
-            vec![common, admin]
-        }
-        Ok(_) => return Err(()),
-    };
-    for directory in &directories {
-        match fs::symlink_metadata(directory.join("config.worktree")) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            _ => return Err(()),
-        }
-    }
-    Ok(Some(
-        read_config(&directories[0].join("config"), false)?.unwrap_or_default(),
-    ))
 }
 
 /// The URL of every remote the repository whose work tree is `root` names, or
@@ -86,9 +59,9 @@ pub(super) fn remote_urls(root: &Path) -> Option<Vec<String>> {
     });
     (!rewritten).then(|| {
         entries
-            .into_iter()
+            .iter()
             .filter(|(section, key, _)| section == "remote" && key == "url")
-            .map(|(_, _, value)| value)
+            .map(|(_, _, value)| value.clone())
             .collect()
     })
 }
@@ -161,8 +134,24 @@ fn denials_within(
 ) -> Option<Vec<PathBuf>> {
     let mut denials = match root {
         Some(root) => {
-            let config = repository_config(root).ok()?.unwrap_or_default();
-            helper_denials(&config, root, workspace, home)?
+            let mut denials = Vec::new();
+            let configs = repository_configs(root).ok()?.unwrap_or_default();
+            for (index, config) in configs.iter().enumerate() {
+                // An include in a `config.worktree` resolves against a Git
+                // directory this reader does not track; keep the review.
+                let include = |(section, key, _): &(String, String, String)| {
+                    section.starts_with("include") && key == "path"
+                };
+                if index > 0 && entries(config)?.iter().any(include) {
+                    return None;
+                }
+                for path in helper_denials(config, root, workspace, home)? {
+                    if !denials.contains(&path) {
+                        denials.push(path);
+                    }
+                }
+            }
+            denials
         }
         None => Vec::new(),
     };
@@ -184,18 +173,18 @@ fn denials_within(
             continue;
         };
         let directory = resolved.parent()?.to_path_buf();
-        for (section, key, value) in entries(&config)? {
+        for (section, key, value) in entries(&config)?.iter() {
             if section.starts_with("include") && key == "path" {
-                pending.push((expand(&directory, home, &value)?, depth + 1));
+                pending.push((expand(&directory, home, value)?, depth + 1));
             } else if key == "hookspath" {
-                let relative = !value.trim_matches('"').starts_with(['~', '/']);
-                let path = expand(base, home, &value)?;
+                let relative = is_relative(value);
+                let path = expand(base, home, value)?;
                 if relative && !path.starts_with(base) {
                     return None;
                 }
                 deny_linked(&mut denials, path, workspace)?;
-            } else if section != "branch" && section != "user" && !names_data(&section, &key) {
-                helper_word_denials(&mut denials, &value, base, home, workspace)?;
+            } else if section != "branch" && section != "user" && !names_data(section, key) {
+                helper_word_denials(&mut denials, value, base, home, workspace)?;
             }
         }
     }
@@ -352,7 +341,7 @@ fn helper_denials(
 ) -> Option<Vec<PathBuf>> {
     let git_dir = root.join(".git");
     let mut denials: Vec<PathBuf> = Vec::new();
-    for (section, key, value) in entries(config)? {
+    for (section, key, value) in entries(config)?.iter() {
         let section = section.as_str();
         let key = key.as_str();
         let mut candidates: Vec<PathBuf> = Vec::new();
@@ -360,7 +349,7 @@ fn helper_denials(
             // Git resolves a relative include against the including file's
             // directory, `.git/`. Included repository configuration could
             // name its own helpers, and this reader does not follow it.
-            if inside(&git_dir, root, &value).is_some() {
+            if inside(&git_dir, root, value).is_some() {
                 return None;
             }
         } else if key == "hookspath" {
@@ -370,18 +359,18 @@ fn helper_denials(
             if value.contains(['#', ';', '\\']) {
                 return None;
             }
-            if super::git_hook_files::names_no_hooks(&value) {
+            if super::git_hook_files::names_no_hooks(value) {
                 continue;
             }
-            let relative = !value.trim().trim_matches('"').starts_with(['~', '/']);
-            let path = expand(root, home, &value)?;
+            let relative = is_relative(value);
+            let path = expand(root, home, value)?;
             let below_home = home.is_some_and(|home| path.starts_with(home) && path != home);
             if !path.starts_with(root) && (relative || !below_home) {
                 return None;
             }
             candidates.push(path);
         } else if section != "branch" && section != "user" && !names_data(section, key) {
-            helper_word_denials(&mut denials, &value, root, home, workspace)?;
+            helper_word_denials(&mut denials, value, root, home, workspace)?;
         }
         for path in candidates {
             // An unbounded list, or a path that is or holds the workspace,
@@ -492,9 +481,16 @@ fn bare_variable(word: &str) -> bool {
 #[path = "workspace_git_config_entries.rs"]
 mod config_entries;
 
+#[path = "workspace_git_config_repository.rs"]
+mod repository;
+
 #[path = "workspace_git_config_echoed.rs"]
 mod echoed;
 
 #[cfg(test)]
 #[path = "workspace_git_config_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workspace_git_config_worktree_tests.rs"]
+mod worktree_tests;

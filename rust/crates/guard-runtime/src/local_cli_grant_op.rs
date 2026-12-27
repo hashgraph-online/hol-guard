@@ -490,6 +490,7 @@ fn observation_surface(connection: &Connection, cli_id: &str) -> Result<String, 
 
 #[path = "local_cli_grant_options.rs"]
 mod options;
+pub(crate) use options::every_command_allowed;
 pub(crate) use options::invocation_entries;
 use options::{invocation_state, options_decide, MAX_OPTIONS};
 

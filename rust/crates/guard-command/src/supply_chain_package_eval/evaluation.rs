@@ -23,6 +23,10 @@ pub struct EvaluationDraft {
     pub policy_version: String,
     pub external_archive_downloads: Vec<RestrictedArchiveDownload>,
     pub external_archive_source_hashes: Vec<String>,
+    /// The package manager and command the request used, for the suggested fix
+    /// only. Package entries feed saved approvals and evidence ids, so results
+    /// that arrive without these must not gain them there.
+    pub fix_context: Map<String, Value>,
 }
 
 /// Aggregated dependency seams for the evaluator — one injection point so
@@ -96,13 +100,24 @@ pub fn evaluate_package_request_artifact(
     );
     match (result, error) {
         (Some(result), _) => {
-            let result = match ReviewTriggers::load(deps, store, artifact, workspace_dir) {
-                Some(triggers) => apply_review_triggers(deps, artifact, &triggers, result),
+            let triggers = ReviewTriggers::load(deps, store, artifact, workspace_dir);
+            let result = match triggers.as_ref() {
+                Some(triggers) => apply_review_triggers(deps, artifact, triggers, result),
                 None => result,
             };
-            Ok(super::hold_unresolved_package_cwd(
-                deps.identity,
+            let mut result = super::hold_unresolved_package_cwd(deps.identity, artifact, result);
+            registry_popularity::apply_final_popularity(
+                deps,
                 artifact,
+                workspace_dir,
+                triggers.as_ref(),
+                &mut result,
+            );
+            Ok(connected_driver::apply_connected_drivers(
+                deps,
+                store,
+                artifact,
+                workspace_dir,
                 result,
             ))
         }
@@ -296,6 +311,7 @@ pub(super) fn empty_evaluation(
         evidence_ids: Vec::new(),
         external_archive_downloads: Vec::new(),
         external_archive_source_hashes: Vec::new(),
+        uv_copy_witness: None,
     }
 }
 
@@ -339,6 +355,7 @@ pub(super) fn no_change_evaluation(
         evidence_ids: Vec::new(),
         external_archive_downloads: Vec::new(),
         external_archive_source_hashes: Vec::new(),
+        uv_copy_witness: None,
     }
 }
 

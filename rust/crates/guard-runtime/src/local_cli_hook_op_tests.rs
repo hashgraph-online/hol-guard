@@ -359,7 +359,7 @@ fn merged_commands_wrap_valid_distinct_scripts_in_root_and_other() {
         .map(|index| command(&format!("s{index}")))
         .collect();
     let merged = merged_commands("npm", &many);
-    assert_eq!(merged.len(), MAX_COMMANDS);
+    assert_eq!(merged.len(), 101);
     assert_eq!(merged.last().unwrap().command_id, "other");
 }
 

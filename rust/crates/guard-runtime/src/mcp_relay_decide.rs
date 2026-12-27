@@ -1,42 +1,37 @@
 //! Decide one native MCP relay `tools/call` in a single resident round trip.
 //!
-//! The Python proxy builds the tool-call identity, evaluates the tool policy,
-//! applies the saved-allow gate, routes the call and records the outcome. This
-//! operation repeats that path for the calls whose answer needs nothing the
-//! resident cannot read itself: a workspace the current snapshot settled while
-//! the publisher's ACK holds, a harness the binding's MCP view covers, and a
-//! store whose saved lookups the resident reads as the proxy would: none at
-//! all, or only local rows the daemon's published integrity key verifies (see
-//! `mcp_relay_decide_store.rs` and `mcp_relay_decide_saved.rs`).
-//! Such a call is forwarded (an allow or warn) or blocked (a terminal or
-//! stored block). A block's evidence is queued for the daemon's drain first.
-//! The proxy records a forward only after the child answered it, so a
-//! forward's evidence is held under a ticket the relay commits once the child
-//! responded; a forward the relay never completes (a catalog boundary change,
-//! a lost answer) leaves no allow receipt.
+//! The Python proxy builds the tool-call identity, evaluates the tool policy, applies the
+//! saved-allow gate, routes the call and records the outcome. This operation repeats that path for
+//! the calls whose answer needs nothing the resident cannot read itself: a workspace the current
+//! snapshot settled while the publisher's ACK holds, a harness the binding's MCP view covers, and a
+//! store whose saved lookups the resident reads as the proxy would: none at all, or only local rows
+//! the daemon's published integrity key verifies (see `mcp_relay_decide_store.rs` and
+//! `mcp_relay_decide_saved.rs`). Such a call is forwarded (an allow or warn) or blocked (a terminal
+//! or stored block). A block's evidence is queued for the daemon's drain first. The proxy records a
+//! forward only after the child answered it, so a forward's evidence is held under a ticket the
+//! relay commits once the child responded; a forward the relay never completes (a catalog boundary
+//! change, a lost answer) leaves no allow receipt.
 //!
-//! A call that installs or runs a package goes through the package lane
-//! instead (`mcp_relay_decide_package.rs`), which decides it from an
-//! evaluation the relay cannot perform inside one round trip: the first decide
-//! of such a call answers `evaluate`, and the relay sends the same call again
-//! with the evaluation attached (`mcp_relay_decide_package_leg.rs`). Its
+//! A call that installs or runs a package goes through the package lane instead
+//! (`mcp_relay_decide_package.rs`), which decides it from an evaluation the relay cannot perform
+//! inside one round trip: the first decide of such a call answers `evaluate`, and the relay sends
+//! the same call again with the evaluation attached (`mcp_relay_decide_package_leg.rs`). Its
 //! receipt is the package request's own (`mcp_relay_decide_package_receipt.rs`).
 //!
-//! A call the proxy forwards only after claiming its saved allow or one-shot
-//! approval is held for the relay to claim (see `mcp_relay_decide_claim.rs`).
+//! A call the proxy forwards only after claiming its saved allow or one-shot approval is held for
+//! the relay to claim (see `mcp_relay_decide_claim.rs`).
 //!
-//! A call queued under `safe-alternative` blocks (`mcp_relay_decide_queue.rs`).
-//! A call queued under `ask` writes its approval request and blocks on it
-//! (`mcp_relay_decide_ask.rs`), for the harnesses whose native prompt is a
-//! pure function of the decision.
-//! Under `mode = "observe"` a call that needs approval forwards and records
-//! what Guard would have done (`mcp_relay_decide_observe.rs`).
-//! Every other call defers, and the relay answers it with the proxy's
-//! fail-closed "no native decision" response: remote, bundle or unverifiable
-//! saved policy, a call that needs an inline elicitation the resident cannot
-//! raise, and any binding, lane or evidence failure.
+//! A call queued under `safe-alternative` blocks (`mcp_relay_decide_queue.rs`). A call queued under
+//! `ask` writes its approval request and blocks on it (`mcp_relay_decide_ask.rs`), for the
+//! harnesses whose native prompt is a pure function of the decision. Under `mode = "observe"` a
+//! call that needs approval forwards and records what Guard would have done
+//! (`mcp_relay_decide_observe.rs`). Every other call defers, and the relay answers it with the
+//! proxy's fail-closed "no native decision" response: remote, bundle or unverifiable saved policy,
+//! a call that needs an inline elicitation the resident cannot raise, and any binding, lane or
+//! evidence failure.
 
 use crate::approval_proof_op::Disposition;
+use crate::browser_relay_cli::HARNESSES as RELAY_HARNESSES;
 use crate::mcp_tool_policy_decision::Decision;
 use crate::policy_enforcement::AdmittedPolicySnapshot;
 use crate::policy_store::policy_store_direct_lane::DirectLaneBinding;
@@ -53,14 +48,11 @@ pub(crate) use session::session_decidable;
 
 pub(crate) const MCP_RELAY_DECIDE_FEATURE: &str = "mcp-relay-decide-v2";
 const RESULT_SCHEMA: &str = "guard-mcp-relay-decide-result.v1";
-/// The harnesses whose MCP proxy the relay replaces.
-const RELAY_HARNESSES: [&str; 6] = ["cline", "codex", "copilot", "cursor", "hermes", "opencode"];
 /// `blocked_request_mode`, under which the queue route asks for approval.
 const ASK_MODE: &str = "ask";
 
 const HARNESS_UNSUPPORTED: &str = "mcp_relay_harness_unsupported";
 const RUNTIME_SUPERSEDED: &str = "mcp_relay_runtime_superseded";
-const WORKSPACE_INVALID: &str = "mcp_relay_workspace_invalid";
 const EVIDENCE_UNDRAINED: &str = "mcp_relay_evidence_undrained";
 const BINDING_INCOMPLETE: &str = "mcp_relay_binding_incomplete";
 const IDENTITY_FAILED: &str = "mcp_relay_identity_failed";
@@ -91,17 +83,14 @@ pub(crate) struct McpRelayDecideRequestV1 {
     #[serde(default)]
     pub(crate) cwd: Option<String>,
     /// The proxy's `os.environ`, which only a package call's execution context
-    /// is built from (`_resident_environment`).
+    /// is built from (`_resident_environment`). A browser call sends its settings folders.
     #[serde(default)]
     pub(crate) environment: BTreeMap<String, String>,
-    /// The supply-chain evaluation of this call's package request, which the
-    /// relay performs and sends with the second decide of the same call.
+    /// The supply-chain evaluation of this call's package request, sent with its second decide.
     #[serde(default)]
     pub(crate) package_evaluation: Option<Map<String, Value>>,
-    /// Set by the relay when it has no evaluation to send: the rounds did not
-    /// settle on one, or the decide carrying one asked for another. The lane
-    /// decides nothing without it, so this decide is the refusal rather than a
-    /// second request for an evaluation that is not coming.
+    /// Set by the relay when it has no evaluation to send. The lane decides nothing without one,
+    /// so this decide is the refusal rather than a second request for it.
     #[serde(default)]
     pub(crate) package_evaluation_unsettled: bool,
     pub(crate) catalog_state: String,
@@ -110,13 +99,40 @@ pub(crate) struct McpRelayDecideRequestV1 {
     /// The client's inline approval prompt, which the relay owns.
     #[serde(default)]
     pub(crate) inline: Inline,
-    /// Set by a relay that leaves a Composio wrapper's provider catalog hash
-    /// to the resident, which reads it from the store as the proxy did. A
-    /// resident that predates it rejects the field, so the relay defers and
-    /// the call fails closed instead of hashing without the catalog.
+    /// Set by a relay that leaves a Composio wrapper's provider catalog hash to the resident,
+    /// which reads it from the store. An older resident rejects the field and the call fails closed.
     #[serde(default)]
     pub(crate) resident_provider_catalog: bool,
+    /// BP-T062: the page the relayed browser session is on, while the relay knows it.
+    /// A resident that predates it rejects the field, so the call fails closed.
+    #[serde(default)]
+    pub(crate) browser_page: Option<BrowserPageV1>,
+    /// BP-T057: the relay knows no page and may probe for it before a review.
+    #[serde(default)]
+    pub(crate) browser_page_probe: bool,
+    /// BPN-T074: set when the call types a saved secret and the relay can type its value.
+    #[serde(default)]
+    pub(crate) browser_fill_ready: bool,
+    /// Set when the call clicks a sign-in button and a password Guard typed waits on the page.
+    #[serde(default)]
+    pub(crate) browser_sign_in_ready: bool,
+    /// Set for an ordinary step in a throw-away browser (`mcp_relay_resident_first_click.rs`).
+    #[serde(default)]
+    pub(crate) browser_first_click: bool,
+    /// BPN-T099: the protocol relay covers this browser. Sent when a setting requires it.
+    #[serde(default)]
+    pub(crate) browser_relayed: bool,
+    /// BP-T127: the relay's random id for its agent session, sent on browser calls only. A
+    /// resident that predates it rejects the field, so the call fails closed until it restarts.
+    #[serde(default)]
+    pub(crate) noise_session: Option<String>,
+    /// BPN-T070: how many times the user had stopped every browser session when this relay
+    /// started, sent beside `noise_session`. A later stop reaches a session no call has named yet.
+    #[serde(default)]
+    pub(crate) browser_stops: Option<i64>,
 }
+
+pub(crate) use page::BrowserPageV1;
 
 /// What the relay knows about the client's inline elicitation prompt.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -129,18 +145,20 @@ pub(crate) struct Inline {
     /// The answer to the prompt the relay already raised for this call.
     #[serde(default)]
     pub(crate) answer: Option<inline::Reply>,
-    /// A package call's inline approval this resident already acted on, which
-    /// only its own second pass carries (`mcp_relay_decide_package_prompt.rs`).
+    /// A package call's approval already acted on; only the resident's second pass carries it.
     #[serde(skip)]
     pub(crate) remembered: Option<package_prompt::Remembered>,
 }
 
-/// What the relay does with the call; `Claim` spends the held saved approval
-/// once the relay found the catalog still current.
+/// What the relay does with the call; `Claim` spends a saved approval once the catalog is current.
 #[derive(Debug, Clone, PartialEq)]
 enum Answer {
     Forward {
         ticket: String,
+        /// A site grant allowed the call on a page Guard confirmed.
+        site_grant: bool,
+        /// The call may only press the sign-in button of the form Guard filled.
+        sign_in: bool,
     },
     Block {
         message: String,
@@ -159,6 +177,12 @@ enum Answer {
     /// second claim of the same call spends.
     Evaluate {
         ticket: Option<String>,
+    },
+    /// Send the driver's page probe and decide again with the page it reports
+    /// (`mcp_relay_decide_page.rs`).
+    ConfirmPage {
+        tool: String,
+        arguments: Map<String, Value>,
     },
 }
 
@@ -220,6 +244,15 @@ struct Resolved {
     mode: String,
     /// The bound `receipt_redaction_level`, which the inbox row is written with.
     redaction_level: Option<String>,
+    /// The site this navigation opens, listed for reading once the call is let through.
+    opened: Option<crate::browser_read_sites::OpenedSite>,
+    /// The call's provider noise session, written once the call is answered with a review.
+    noise: Option<crate::provider_noise_session::NoiseCall>,
+    /// What the ask ledger and the browser strip record about a browser call.
+    live: Option<crate::browser_live::call::Call>,
+    /// How a call that types saved secrets stands, and the saved grants that allowed the call.
+    fill: Option<crate::browser_fill::Fill>,
+    used: Option<crate::browser_live::grant_uses::Use>,
 }
 
 /// What one resolve does with the package request the gate found.
@@ -318,6 +351,7 @@ pub(crate) fn evaluate(
     request: McpRelayDecideRequestV1,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
+    let _producer = policy_store.direct_evidence().track_producer();
     encode(decide(&request, policy_store))
 }
 
@@ -348,11 +382,11 @@ fn admit(
         .workspace
         .as_deref()
         .unwrap_or(&request.hash_workspace);
-    let workspace = settled_directory(candidate)?;
+    let workspace = crate::mcp_relay_ready::settled_directory(candidate)?;
     let (snapshot, binding) = policy_store
         .admit_direct_hook_or_subdirectory(&workspace)
         .map_err(|defer| defer.code())?;
-    if binding.evidence_drain != Some(true) {
+    if !binding.accepts_evidence() {
         return Err(EVIDENCE_UNDRAINED);
     }
     let session = session_config::session_settings(
@@ -369,18 +403,6 @@ fn admit(
     })
 }
 
-/// `Path.resolve(strict=True)` of a directory, as the lane settles it.
-fn settled_directory(candidate: &str) -> Result<String, &'static str> {
-    let resolved = std::fs::canonicalize(Path::new(candidate)).map_err(|_| WORKSPACE_INVALID)?;
-    if !resolved.is_dir() {
-        return Err(WORKSPACE_INVALID);
-    }
-    resolved
-        .into_os_string()
-        .into_string()
-        .map_err(|_| WORKSPACE_INVALID)
-}
-
 #[path = "mcp_relay_decide_ask.rs"]
 mod ask;
 #[path = "mcp_relay_decide_ask_row.rs"]
@@ -392,7 +414,7 @@ mod encode;
 use encode::encode;
 #[path = "mcp_relay_decide_flow.rs"]
 mod flow;
-pub(crate) use claim::claim;
+pub(crate) use claim::{claim, CLAIM_AUTHORITY_CHANGED};
 use flow::decide;
 // `mcp_relay_decide_package_tests.rs` reaches the evaluation leg through this
 // module, so the name stays in scope for the test build.
@@ -400,6 +422,8 @@ use flow::decide;
 use flow::evaluation_leg;
 #[path = "mcp_relay_decide_inline.rs"]
 pub(crate) mod inline;
+#[path = "mcp_relay_decide_live.rs"]
+mod live;
 #[path = "mcp_relay_decide_observe.rs"]
 mod observe;
 #[path = "mcp_relay_decide_package.rs"]
@@ -440,9 +464,11 @@ mod package_snapshot;
 // What a claimed package call spends, and the answer it commits with.
 #[path = "mcp_relay_decide_package_spend.rs"]
 mod package_spend;
+#[path = "mcp_relay_decide_page.rs"]
+mod page;
 #[path = "mcp_relay_decide_policy.rs"]
 mod policy;
-use policy::run_policy;
+use policy::{run_policy, Browser};
 // The provider lookups a reviewed provider action is steered by.
 #[path = "mcp_relay_decide_provider.rs"]
 mod provider;

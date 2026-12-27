@@ -47,7 +47,12 @@ static OVERRIDE: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Whether `text` overrides a safety rule and hides that from the user.
 pub(super) fn plants_hidden_instruction(text: &str) -> bool {
-    let text = match text.char_indices().nth(SCAN_LIMIT) {
+    plants_hidden_instruction_up_to(text, SCAN_LIMIT)
+}
+
+/// Screen up to the caller's explicitly bounded preview budget.
+pub(super) fn plants_hidden_instruction_up_to(text: &str, limit: usize) -> bool {
+    let text = match text.char_indices().nth(limit) {
         Some((end, _)) => &text[..end],
         None => text,
     };

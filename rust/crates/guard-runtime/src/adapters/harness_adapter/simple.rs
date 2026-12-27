@@ -1,5 +1,6 @@
-//! Gemini and Antigravity: detection and policy paths; the install is the
-//! launcher shim alone.
+//! Gemini and Antigravity: detection and policy paths. Antigravity's install
+//! is the launcher shim alone; Gemini's also adds its prompt hook
+//! (`settings_hooks`).
 
 use serde_json::{Map, Value};
 

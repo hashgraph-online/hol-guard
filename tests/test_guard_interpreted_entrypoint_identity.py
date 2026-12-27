@@ -13,12 +13,12 @@ import pytest
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.consumer import artifact_hash, evaluate_detection
 from codex_plugin_scanner.guard.models import GuardArtifact, HarnessDetection
-from codex_plugin_scanner.guard.native_context import context_runtime_executable_identity
 from codex_plugin_scanner.guard.runtime.approval_context import (
     build_runtime_launch_identity,
     resolved_runtime_launch_argv,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.approval_context_scenarios import context_runtime_executable_identity
 
 
 def _replace_file(path: Path, content: bytes, *, executable: bool = False) -> None:

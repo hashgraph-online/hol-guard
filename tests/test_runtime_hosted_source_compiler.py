@@ -3,6 +3,7 @@
 ``guard-command-source`` stays a standalone build-time binary, while the wheel
 ships only ``hol-guard-runtime``. These tests run both executables from one
 build over the same inputs and require identical stdout bytes and exit codes.
+Batch parity omits only its elapsed-time telemetry.
 """
 
 from __future__ import annotations
@@ -151,12 +152,37 @@ def test_runtime_hosts_program_parity(runtime: Path, compiler: Path, build_reque
     assert code == 0
 
 
+def _batch_output_without_timing(stdout: bytes) -> object:
+    result = json.loads(stdout)
+    for case in result["cases"]:
+        observations = case["payload"]["command_extensions"]
+        elapsed = observations.pop("evaluation_elapsed_ms")
+        assert type(elapsed) is int and elapsed >= 0
+    return result
+
+
 def test_runtime_hosts_evaluation_batch(runtime: Path, compiler: Path) -> None:
     request = {
         "schema": "guard.command-extension-evaluation-batch.v1",
         "cases": [{"id": "embedded-identity", "command": "pwd"}],
     }
-    _assert_same(runtime, compiler, ["evaluate-batch"], json.dumps(request).encode())
+    payload = json.dumps(request).encode()
+    expected_code, expected, expected_err = _invoke(compiler, ["evaluate-batch"], payload)
+    actual_code, actual, actual_err = _invoke(runtime, ["evaluate-batch"], payload)
+    assert actual_code == expected_code == 0
+    assert actual_err == expected_err
+    # Both engines emit measured time, not deterministic command semantics.
+    assert _batch_output_without_timing(actual) == _batch_output_without_timing(expected)
+
+
+def test_batch_parity_discards_only_elapsed_time() -> None:
+    def output(elapsed: int, receipt: str) -> bytes:
+        return json.dumps(
+            {"cases": [{"payload": {"command_extensions": {"evaluation_elapsed_ms": elapsed, "receipt": receipt}}}]}
+        ).encode()
+
+    assert _batch_output_without_timing(output(7, "sample")) == _batch_output_without_timing(output(0, "sample"))
+    assert _batch_output_without_timing(output(7, "sample")) != _batch_output_without_timing(output(7, "changed"))
 
 
 @pytest.mark.parametrize(

@@ -30,6 +30,8 @@ def test_input_prepares_cold_workspace_and_retries_failed_setup(tmp_path: Path, 
 const callbacks = {}, notices = [], events = [];
 const GUARD_CONFIG_PATH = '/fixture/settings.json';
 const GUARD_TIMEOUT_MS = 4250, GUARD_DEADLINE_RESERVE_MS = 250;
+const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS, GUARD_TOOL_HOOK_DAEMON_MS = undefined;
+const GUARD_DAEMON_TIMEOUT_MS = GUARD_TIMEOUT_MS;
 let inputApprovalResumeGeneration = 0;
 const pi = { on(name, callback) { callbacks[name] = callback; } };
 let connection = {stateId: 'daemon-a'}, ready = true, setupCalls = 0;
@@ -141,6 +143,8 @@ def test_pending_input_returns_in_time_and_rejects_changed_context(tmp_path: Pat
     script = (
         """
 const GUARD_CONFIG_PATH = '/fixture/settings.json', GUARD_TIMEOUT_MS = 30, GUARD_DEADLINE_RESERVE_MS = 10;
+const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS, GUARD_TOOL_HOOK_DAEMON_MS = undefined;
+const GUARD_DAEMON_TIMEOUT_MS = GUARD_TIMEOUT_MS;
 const callbacks = {}, notices = [];
 let inputApprovalResumeGeneration = 0, setupCalls = 0, reviews = 0, finished = false;
 const pi = {on(name, callback) {callbacks[name] = callback;}};

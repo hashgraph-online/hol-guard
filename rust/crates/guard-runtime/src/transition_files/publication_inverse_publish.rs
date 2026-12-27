@@ -13,8 +13,10 @@ use serde_json::{json, Map, Value};
 
 use super::inspect::{decode, sha256_hex};
 use super::publication::{Call, MAX_RECORD};
+use super::publication_inverse_pinned::ask;
+use super::publication_inverse_plan::{restored_prefix, RESTORE_ORDER};
 use super::publication_io::{read_private, rollback_identity, write_private};
-use super::{compare, Ask, Fault, Step};
+use super::{compare, Fault, Step};
 
 const JOURNAL_CHANGED: Fault = Fault::Transition("publication_inverse_journal_changed");
 const GENERATION_CHANGED: Fault = Fault::Transition("publication_inverse_generation_changed");
@@ -49,6 +51,43 @@ fn check_journal(
     Ok(())
 }
 
+/// Compare the three captured targets and return the same checks to repeat at
+/// publication. A missing captured target must still be missing. Dependencies
+/// have already been pinned separately and carry no rollback identity.
+pub(super) fn generations_op(call: &Call<'_>) -> Step<Value> {
+    let invalid = || Fault::Transition("files_invalid");
+    let items = |key: &str| {
+        call.args
+            .get(key)
+            .and_then(Value::as_array)
+            .ok_or_else(invalid)
+    };
+    let files = items("files")?;
+    let identities = items("file_identities")?;
+    let restored = restored_prefix(call.args.get("restored")).ok_or_else(invalid)?;
+    if files.len() != RESTORE_ORDER.len() || identities.len() != files.len() {
+        return Err(invalid());
+    }
+    let mut guard: Vec<Value> = items("dependencies")?
+        .iter()
+        .map(|file| json!({"file": file, "generation": "before", "identity": null}))
+        .collect();
+    let start = guard.len();
+    for (index, (file, identity)) in files.iter().zip(identities).enumerate() {
+        let generation = if restored.contains(&index) {
+            "after"
+        } else {
+            "before"
+        };
+        guard.push(json!({
+            "file": file, "generation": generation, "identity": identity,
+            "require_identity": true,
+        }));
+    }
+    check_entries(call, &guard[start..])?;
+    Ok(json!({"guard": guard, "next": RESTORE_ORDER.get(restored.len())}))
+}
+
 /// `before_publish=self.compare`: every file of `guard` still holds its
 /// generation at the identity the caller last saw (`null` when unchecked).
 fn check_guard(call: &Call<'_>) -> Step<()> {
@@ -58,19 +97,13 @@ fn check_guard(call: &Call<'_>) -> Step<()> {
     let entries = entries
         .as_array()
         .ok_or(Fault::Transition("files_invalid"))?;
-    let roots = match call.args.get("package_roots") {
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|item| item.as_str().map(PathBuf::from))
-            .collect::<Option<Vec<_>>>()
-            .ok_or(Fault::Transition("files_invalid"))?,
-        _ => Vec::new(),
-    };
-    let ask = Ask {
-        budget: *call.budget,
-        package_roots: roots,
-    };
+    check_entries(call, entries)
+}
+
+fn check_entries(call: &Call<'_>, entries: &[Value]) -> Step<()> {
+    let ask = ask(call)?;
     for entry in entries {
+        call.budget.hook()?;
         let file = entry
             .get("file")
             .ok_or(Fault::Transition("files_invalid"))?;
@@ -79,16 +112,23 @@ fn check_guard(call: &Call<'_>) -> Step<()> {
             Some("after") => "after",
             _ => return Err(Fault::Transition("files_invalid")),
         };
-        let identity = entry.get("identity").filter(|value| !value.is_null());
+        let required = entry.get("require_identity") == Some(&Value::Bool(true));
+        let identity = entry
+            .get("identity")
+            .filter(|value| required || !value.is_null());
+        if required && identity.is_none() {
+            return Err(Fault::Transition("files_invalid"));
+        }
         let path = file
             .get("path")
             .and_then(Value::as_str)
             .map(PathBuf::from)
             .ok_or(Fault::Transition("files_invalid"))?;
         let same = || -> Step<bool> {
-            Ok(identity.is_none_or(|expected| {
-                rollback_identity(&path).ok().flatten().as_ref() == Some(expected)
-            }))
+            let Some(expected) = identity else {
+                return Ok(true);
+            };
+            Ok(rollback_identity(&path)?.as_ref().unwrap_or(&Value::Null) == expected)
         };
         if !same()? {
             return Err(GENERATION_CHANGED);

@@ -1,21 +1,48 @@
 //! The pure parts of admitting a runtime hook: its event, deadline, lane and
 //! client, and the directories it named, settled in process.
 
+use std::time::Duration;
+
+use guard_command::harness_identity::canonical_harness_id;
+use guard_command::hook_adapter_envelope::is_shell_tool;
+use guard_command::package_intent_parser::shell_tool_name;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use super::Request;
+use super::{ReadConfig, Request};
 use crate::claude_hook_bridge_render::py_strip;
 use crate::directory_trust::{
     evaluate, DirectoryTrustCandidateV1, DirectoryTrustRequestV1, DIRECTORY_TRUST_REQUEST_SCHEMA,
 };
-use crate::hook_payload_facts_op::hook_budget_seconds;
+use crate::hook_payload_facts_op::{hook_budget_seconds, tool_name, UNNAMED_TOOL};
+use crate::hook_watch_posture::harness_in_watch;
 
 /// A tool hook's admission window, and the longer one a prompt gets: the
 /// first prompt in a new workspace waits for its policy overlay to publish.
 const TOOL_ADMISSION_SECONDS: f64 = 3.0;
 const PROMPT_ADMISSION_SECONDS: f64 = 10.0;
 const MAX_TOOL_BUDGET_SECONDS: f64 = 4.0;
+/// Oh My Pi stops an extension's `tool_call` handler only after 30 s
+/// (`extensionHandlers.toolCallTimeoutMs`), and its extension hints up to
+/// 7.35 s for a tool hook, so a loaded host may take that long to review one.
+/// Claude Code gives Guard's `PreToolUse` and `PostToolUse` hooks 30 s, and
+/// its bridge waits up to 17.5 s for the daemon on them and hints what is
+/// left of that. Codex gives each tool hook 125 s, and its bridge waits up to
+/// 8.5 s for the daemon. Each client's hint, not this cap, sets how long a
+/// review may run; the cap only bounds a hint no bridge would send.
+const HINTED_MAX_TOOL_BUDGET_SECONDS: f64 = 20.0;
+/// How long past its deadline a hook still waits for a review to finish.
+pub(super) const LATE_ANSWER_GRACE: Duration = Duration::from_millis(400);
+
+/// Whether a tool hook on this route may use the whole time its client
+/// hinted, up to [`HINTED_MAX_TOOL_BUDGET_SECONDS`]: Oh My Pi, Claude Code,
+/// Codex and Grok, whose hosts wait far longer than the client does, and
+/// Qoder, whose host waits 310 s for a hook that carries an approval request.
+/// Other routes keep the 3 s window, so their clients' shorter waits stay
+/// covered.
+pub(super) fn uses_hinted_tool_budget(harness: &str) -> bool {
+    matches!(harness, "omp" | "claude-code" | "codex" | "qoder" | "grok")
+}
 /// `native_directory_trust.UNAVAILABLE_REASON`.
 const DIRECTORY_TRUST_UNAVAILABLE: &str = "native_directory_trust_unavailable";
 
@@ -62,7 +89,15 @@ pub(super) fn take_hint(payload: &mut Map<String, Value>) -> (Option<f64>, bool)
 
 /// `RuntimeHookDeadline.for_admission`: the hint bounded to the event's
 /// budget, less the transport reserve, and never past the admission window.
-pub(super) fn expires_at(now: f64, hint: Option<f64>, missing: bool, prompt: bool) -> f64 {
+/// A tool hook on a route [`uses_hinted_tool_budget`] names may use its whole
+/// hinted budget.
+pub(super) fn expires_at(
+    now: f64,
+    hint: Option<f64>,
+    missing: bool,
+    prompt: bool,
+    hinted_route: bool,
+) -> f64 {
     let hinted = hint.unwrap_or(TOOL_ADMISSION_SECONDS);
     let (admission, value, maximum) = if prompt {
         let value = if missing {
@@ -71,6 +106,15 @@ pub(super) fn expires_at(now: f64, hint: Option<f64>, missing: bool, prompt: boo
             hinted
         };
         (PROMPT_ADMISSION_SECONDS, value, PROMPT_ADMISSION_SECONDS)
+    } else if hinted_route {
+        // The client stops waiting when its hint runs out, so the late-answer
+        // grace has to fit inside the hint too.
+        let value = hint.map_or(hinted, |hint| hint - LATE_ANSWER_GRACE.as_secs_f64());
+        (
+            HINTED_MAX_TOOL_BUDGET_SECONDS,
+            value,
+            HINTED_MAX_TOOL_BUDGET_SECONDS,
+        )
     } else {
         (TOOL_ADMISSION_SECONDS, hinted, MAX_TOOL_BUDGET_SECONDS)
     };
@@ -126,15 +170,19 @@ pub(super) const MISSING_WORKDIR_CODE: &str = "hook_workdir_missing";
 /// anywhere, so answering at once with what is wrong costs nothing and lets
 /// the agent fix the path. `named` lists the directories the hook named in the
 /// order the route settles them (`exec_command` workdir, payload `cwd`, query
-/// `workspace`); the first one present is the one that was refused.
+/// `workspace`); the first one present is the one that was refused. A call
+/// that starts no command, such as a file read or a connector's tool, needs no
+/// working directory and is reviewed as usual.
 pub(super) fn missing_workdir(
     event: &str,
+    payload: &Map<String, Value>,
     rejection: &Rejection,
     named: &[Option<&str>],
 ) -> Option<String> {
     if event != "PreToolUse"
         || rejection.parameter != "workspace"
         || rejection.reason != "unexpected_root"
+        || !starts_a_command(payload)
     {
         return None;
     }
@@ -152,14 +200,40 @@ pub(super) fn missing_workdir(
     missing.then(|| {
         format!(
             "HOL Guard stopped this command because its working directory does not exist: \
-             {path}. Check the path and run the command again."
+             {path}. Check the path and run the command again from a folder that exists."
         )
     })
 }
 
+/// Whether a tool call runs a shell command. A call that names no tool counts
+/// as one.
+fn starts_a_command(payload: &Map<String, Value>) -> bool {
+    let name = tool_name(payload);
+    is_shell_tool(Some(&name))
+        || shell_tool_name(&name)
+        || matches!(
+            name.to_lowercase().as_str(),
+            "exec" | "exec_command" | "functions.exec_command" | UNNAMED_TOOL
+        )
+}
+
+/// Whether a call from a folder that is gone goes to the ordinary review
+/// instead of being refused at once. `app` is the app that made the call,
+/// which is not always the one whose route carried it: Cursor uses Claude
+/// Code's.
+///
+/// Claude Code does not run such a command. It moves to a folder that exists
+/// and tells the agent, and the next call works. A refusal here comes before
+/// that, so the app never moves and every later command is refused too. An
+/// app in Watch is recorded and never stopped.
+pub(super) fn app_carries_on(config: &ReadConfig, app: &str) -> bool {
+    let app = canonical_harness_id(app).unwrap_or(app);
+    app == "claude-code" || harness_in_watch(std::path::Path::new(&config.guard_home), app)
+}
+
 /// The reservation a referenced payload takes before it is read.
 pub(super) const MAX_PAYLOAD_REFERENCE_BYTES: u64 = 5 * 1024 * 1024;
-const PAYLOAD_REFERENCE_KEY: &str = "guard_payload_ref";
+pub(super) const PAYLOAD_REFERENCE_KEY: &str = "guard_payload_ref";
 
 /// The path an out-of-band payload reference names, once its metadata reads
 /// as Guard's writer left it: version 1, a path, and a sha256 digest. `None`

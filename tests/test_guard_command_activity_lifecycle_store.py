@@ -14,7 +14,8 @@ import pytest
 
 from codex_plugin_scanner.guard import store_command_activity_health_schema as health_schema
 from codex_plugin_scanner.guard.native_guard_store import NativeGuardStoreUnavailable
-from codex_plugin_scanner.guard.runtime.command_activity_contract import (
+from codex_plugin_scanner.guard.store import GuardStore
+from scripts.ci.command_activity_oracle import (
     ActivityApprovalReuseStatus,
     ActivityDecisionReason,
     ActivityLatencyBucket,
@@ -28,7 +29,6 @@ from codex_plugin_scanner.guard.runtime.command_activity_contract import (
     CorrelationKind,
     ReceiptLinkStatus,
 )
-from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_store_shims import (
     get_command_activity_by_request_correlation,
     record_command_activity,

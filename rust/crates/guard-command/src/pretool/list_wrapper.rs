@@ -8,7 +8,8 @@
 //! `!` is the one wrapper whose reach is narrower than the list: it negates
 //! the first pipeline, so a `&&` or `||` successor runs on the opposite
 //! outcome once it is gone. A negation is therefore only read as its list
-//! when that list is a single pipeline.
+//! when that list is a single pipeline. [`negated_steps`] reads the lists that
+//! negate a step of their own.
 //!
 //! Guard's own launcher is left out. The invocations it is admitted for, such
 //! as the contained test runner, are proved by their exact text because the
@@ -18,10 +19,16 @@
 
 use super::script_content::foreground_job;
 
+#[path = "listed_names.rs"]
+mod names;
+#[path = "negated_steps.rs"]
+mod negated_steps;
+
 const MAX_COMMAND_BYTES: usize = 8192;
 
-/// The command list a `!`-negated or `&`-backgrounded command runs, or `None`
-/// when the command carries neither wrapper or the text is not understood.
+/// The command list a `!`-negated or `&`-backgrounded command runs, or the
+/// `xargs` pipeline a read over listed names does the work of. `None` when the
+/// command is neither or the text is not understood.
 pub(crate) fn unwrapped(command: &str) -> Option<String> {
     let command = command.trim();
     if command.len() > MAX_COMMAND_BYTES
@@ -34,10 +41,19 @@ pub(crate) fn unwrapped(command: &str) -> Option<String> {
     }
     let foreground = foreground_job(command).map_or(command, str::trim);
     let unnegated = unnegated(foreground).unwrap_or(foreground);
-    if unnegated == command || super::guard_diagnostics::names_launcher(unnegated) {
+    if super::guard_diagnostics::names_launcher(unnegated) {
         return None;
     }
+    if unnegated == command {
+        return names::piped(command);
+    }
     Some(unnegated.to_owned())
+}
+
+/// The command list `command` runs once its wrapper is off: the whole list's,
+/// as [`unwrapped`] reads it, or the `!` of single steps inside it.
+pub(super) fn as_list(command: &str) -> Option<String> {
+    unwrapped(command).or_else(|| negated_steps::unnegated(command))
 }
 
 /// The pipeline a `!` negates, for one item of a command list a construct

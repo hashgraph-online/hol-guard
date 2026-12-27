@@ -56,7 +56,7 @@ pub(super) fn write_command_marker_op(
 }
 
 /// `encode_authority`: the record with its MAC, and its canonical bytes.
-pub(super) fn sign_marker(record: &Value, key: &[u8]) -> Result<(Value, Vec<u8>), String> {
+pub(crate) fn sign_marker(record: &Value, key: &[u8]) -> Result<(Value, Vec<u8>), String> {
     let mut signed = record.as_object().ok_or(INVALID)?.clone();
     signed.insert("mac".to_owned(), Value::String(ZERO_DIGEST.to_owned()));
     let domain = validate(&signed)?;
@@ -75,6 +75,25 @@ pub(super) fn sign_marker(record: &Value, key: &[u8]) -> Result<(Value, Vec<u8>)
         return Err(INVALID.to_owned());
     }
     Ok((signed, encoded))
+}
+
+/// Verify a private marker using the authority codec without publishing it.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub(crate) fn authenticate_existing(state_base: &Path, key: &[u8; 32]) -> Result<(), String> {
+    let private_root = crate::resident_state::private_root_for_state_base(state_base)?;
+    let bytes = crate::policy_store::read_private_file(
+        &state_base.join(MARKER_FILE),
+        MAX_MARKER_BYTES as u64,
+        "command_authority",
+        &private_root,
+    )?
+    .ok_or(INVALID)?;
+    let record = crate::strict_json_value(&bytes).map_err(|_| INVALID)?;
+    let (_, expected) = sign_marker(&record, key)?;
+    if !crate::constant_time_eq(&expected, &bytes) {
+        return Err(INVALID.to_owned());
+    }
+    Ok(())
 }
 
 /// `_validate_record`: the exact field set for the schema, a valid authority

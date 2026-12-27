@@ -176,3 +176,34 @@ fn a_journal_that_changed_or_vanished_is_not_the_one_the_inverse_pinned() {
         "{altered}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn pending_inverse_checks_absence_and_requires_ordered_progress() {
+    let root = tempfile::TempDir::new().unwrap();
+    let dir = root.path().canonicalize().unwrap();
+    let files = ["config", "manifest", "receipt"]
+        .map(|name| change(dir.join(name).to_str().unwrap(), b"new"));
+    let mut request = json!({
+        "op": "publication_inverse_generations",
+        "home": dir, "files": files, "dependencies": [],
+        "restored": [], "file_identities": [null, null, null],
+    });
+    let first = dispatch(&request).unwrap();
+    assert_eq!(first["value"]["next"], 1, "{first}");
+    assert_eq!(first["value"]["guard"][0]["require_identity"], true);
+    for invalid in [json!([0]), json!([1, 1]), json!([1, 2, 0, 0])] {
+        request["restored"] = invalid;
+        assert!(dispatch(&request).unwrap()["error"].is_object());
+    }
+    request["restored"] = json!([]);
+    request["file_identities"] = json!([null, null]);
+    assert!(dispatch(&request).unwrap()["error"].is_object());
+    request["file_identities"] = json!([null, null, null]);
+    std::fs::write(dir.join("config"), b"foreign").unwrap();
+    let error = dispatch(&request).unwrap()["error"].clone();
+    assert_eq!(
+        error["transition"],
+        "publication_inverse_generation_changed"
+    );
+}

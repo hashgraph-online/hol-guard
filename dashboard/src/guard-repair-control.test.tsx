@@ -7,12 +7,14 @@ import {
   repairHeadline,
   repairStepLabel,
   repairStepTone,
+  withApprovalLinkStep,
 } from "./guard-repair-control";
 import {
   describeAffectedHarness,
   GuardHookRemovalPanel,
   remainingHooksMessage,
   removalOutcomeMessage,
+  RemovalResult,
 } from "./guard-hook-removal-panel";
 import { normalizeHookRemovalReport, normalizeRepairReport } from "./guard-repair-api";
 
@@ -102,6 +104,29 @@ assert.match(repairHeadline(mixedReport), /Run Repair Guard again to continue th
 assert.doesNotMatch(repairHeadline(mixedReport), /reaches the same answer/);
 assert.match(repairHeadline(mixedReport), /Harness hooks/);
 
+assert.equal(repairStepLabel(mixedReport.steps[0]), "Not finished");
+
+// A skipped step was not verified, so it is never counted among the healthy ones.
+const skippedMarkup = renderToStaticMarkup(
+  <GuardRepairStepList
+    steps={[report.steps[0], { ...report.steps[0], step: "shims", title: "Package shims", status: "skipped" }]}
+  />,
+);
+assert.match(skippedMarkup, /1 check needed no repair/);
+assert.match(skippedMarkup, /1 check was skipped/);
+
+assert.match(
+  repairHeadline({ ...report, steps: [{ ...report.steps[0], status: "skipped" }] }),
+  /could not confirm every step/,
+);
+
+const healthy = { ...report, status: "healthy" as const, steps: [report.steps[0]] };
+assert.equal(withApprovalLinkStep(healthy, ["locator"]).status, "healthy", "dropping the saved link location is no repair");
+assert.equal(withApprovalLinkStep(healthy, ["locator", "daemon_state"]).status, "repaired");
+const unchecked = withApprovalLinkStep(healthy, null);
+assert.equal(unchecked.status, "partial");
+assert.equal(unchecked.steps[1].status, "error");
+
 const idleRepair = renderToStaticMarkup(<GuardRepairControl description="Hooks timing out?" />);
 assert.match(idleRepair, /Repair Guard/);
 assert.doesNotMatch(idleRepair, /role="dialog"/);
@@ -121,6 +146,14 @@ assert.equal(removal.reinstall_command, "hol-guard install --all");
 assert.match(removalOutcomeMessage(removal), /removed/);
 assert.match(removalOutcomeMessage({ ...removal, status: "partial" }), /could not be removed/);
 assert.equal(remainingHooksMessage(removal), "Check: no Guard hooks remain in any app.");
+for (const post_state of [undefined, { clean: false, remaining_harnesses: [] }, { clean: true, remaining_harnesses: [7] }]) {
+  assert.equal(remainingHooksMessage(normalizeHookRemovalReport({ ...removal, post_state })), "Could not verify hook removal.");
+}
+const incomplete = normalizeHookRemovalReport({
+  ...removal,
+  post_state: { clean: false, remaining_harnesses: [{ harness: "cursor", reasons: ["hook_scan_unavailable"] }] },
+});
+assert.equal(remainingHooksMessage(incomplete), "Check these apps for remaining Guard hooks: cursor.");
 assert.equal(
   remainingHooksMessage({
     ...removal,
@@ -128,7 +161,35 @@ assert.equal(
   }),
   "Still has Guard hooks: codex, cursor.",
 );
+const uncertain = normalizeHookRemovalReport({
+  ...removal,
+  status: "partial",
+  outcome_unconfirmed: true,
+  backup_dir: null,
+  possible_backup_dir: "/tmp/inert-removal-backups",
+  post_state: undefined,
+});
+const uncertainMarkup = renderToStaticMarkup(<RemovalResult report={uncertain} />);
+assert.match(uncertainMarkup, /could not confirm which hooks were removed/);
+assert.match(uncertainMarkup, /Apps in the removal plan/);
+assert.match(uncertainMarkup, /Backup copies may exist in:/);
+assert.match(uncertainMarkup, /inert-removal-backups/);
+assert.doesNotMatch(uncertainMarkup, /Apps changed|Backups:|try again/);
+const confirmedMarkup = renderToStaticMarkup(<RemovalResult report={removal} />);
+assert.match(confirmedMarkup, /Apps changed/);
+assert.match(confirmedMarkup, /Backups:/);
+assert.doesNotMatch(confirmedMarkup, /Backup copies may exist in:/);
+assert.equal(normalizeHookRemovalReport({ ...removal, outcome_unconfirmed: "true" }).outcome_unconfirmed, false);
 assert.throws(() => normalizeHookRemovalReport(null));
+
+// Folded checks open from a full-size target, in a colour the theme defines.
+const foldedMarkup = renderToStaticMarkup(
+  <GuardRepairStepList
+    steps={[{ step: "daemon", title: "Guard daemon", status: "ok", summary: "Healthy.", needs_attention: [], budget_exhausted: false }]}
+  />,
+);
+assert.match(foldedMarkup, /<summary class="[^"]*\bpy-3\b[^"]*\btext-brand-dark\b/);
+assert.doesNotMatch(foldedMarkup, /brand-primary/);
 
 const idleRemoval = renderToStaticMarkup(<GuardHookRemovalPanel />);
 assert.match(idleRemoval, /Remove Guard from all apps/);

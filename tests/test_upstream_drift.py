@@ -324,12 +324,36 @@ def test_refresh_refuses_to_pin_a_removed_method(tmp_path):
 def test_scheduled_workflow_only_reads():
     workflow = yaml.safe_load((ROOT / ".github/workflows/upstream-drift.yml").read_text())
     assert workflow["permissions"] == {}
-    [job] = workflow["jobs"].values()
-    assert job["permissions"] == {"contents": "read"}
-    checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
-    assert checkout["with"]["persist-credentials"] is False
+    jobs = workflow["jobs"]
+    assert set(jobs) == {"report", "browser-tools", "browser-tools-render", "browser-tools-issue"}
+    for name in ("report", "browser-tools", "browser-tools-render"):
+        job = jobs[name]
+        assert job["permissions"] == {"contents": "read"}
+        checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+        assert checkout["with"]["persist-credentials"] is False
     # Run as a module: as a script, scripts/ci would shadow the top-level ci package.
-    assert any(step.get("run", "").startswith("python -m scripts.upstream_drift ") for step in job["steps"])
+    assert any(step.get("run", "").startswith("python -m scripts.upstream_drift ") for step in jobs["report"]["steps"])
+    assert any(
+        step.get("run", "").startswith("python -m scripts.browser_tool_drift ")
+        for step in jobs["browser-tools"]["steps"]
+    )
+    # The upstream job hands over only its JSON report. A job that runs no upstream code rebuilds
+    # the issue body from it; the job that may write issues publishes only that rebuilt body.
+    upload = next(
+        step for step in jobs["browser-tools"]["steps"] if step.get("uses", "").startswith("actions/upload-artifact@")
+    )
+    assert upload["with"]["path"] == "browser-tool-drift.json"
+    render = jobs["browser-tools-render"]
+    assert render["needs"] == "browser-tools"
+    assert not any("npx" in step.get("run", "") or "pip" in step.get("run", "") for step in render["steps"])
+    assert any("--render-report" in step.get("run", "") for step in render["steps"])
+    issue = jobs["browser-tools-issue"]
+    assert issue["permissions"] == {"issues": "write"}
+    assert issue["needs"] == "browser-tools-render"
+    download = next(step for step in issue["steps"] if step.get("uses", "").startswith("actions/download-artifact@"))
+    assert download["with"]["name"] == "browser-tool-issue"
+    assert not any(step.get("uses", "").startswith("actions/checkout@") for step in issue["steps"])
+    assert not any("npx" in step.get("run", "") or "python" in step.get("run", "") for step in issue["steps"])
 
 
 def _profile(root: Path, name: str, *, bundled: bool = True, **fields: object) -> None:

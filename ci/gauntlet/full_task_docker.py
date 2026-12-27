@@ -28,11 +28,13 @@ from .full_task_docker_inputs import (
     DOCKER_DIR,
     GuardSource,
     ensure_image,
+    ensure_real_browser_image,
     write_repo_inputs,
 )
 from .full_task_host_github import GitHubError, HostGitHub, acquire_token
 from .full_task_remote_checks import CANARY_CHECK, remote_checks
 from .full_task_runner import assess_case, finish_report
+from .full_task_sites import SITE_HOSTS
 from .full_tasks import REMOTE_TASKS, load_full_tasks
 from .source_identity import source_identity
 
@@ -119,7 +121,9 @@ class TaskRun:
         provider: dict[str, Any],
         mode: str,
         timeout: float,
+        real_browser: bool = False,
     ) -> None:
+        self.real_browser = real_browser
         self.task, self.github, self.inputs, self.image, self.guard = task, github, inputs, image, guard
         self.provider, self.mode, self.timeout = provider, mode, timeout
         self.run_id = secrets.token_hex(4)
@@ -185,6 +189,7 @@ class TaskRun:
             "--evidence",
             "/evidence",
             *seeds,
+            *(["--sites"] if self.real_browser else []),
             env=env,
         )
         docker("network", "connect", "bridge", self.names["gateway"])
@@ -206,7 +211,8 @@ class TaskRun:
 
     def run_agent(self, gateway_ip: str, seed_repo: str | None) -> int:
         (self.dir / "agent").mkdir(parents=True)
-        hosts = [item for host in RELAY_HOSTS for item in ("--add-host", f"{host}:{gateway_ip}")]
+        reachable = (*RELAY_HOSTS, *(SITE_HOSTS if self.real_browser else ()))
+        hosts = [item for host in reachable for item in ("--add-host", f"{host}:{gateway_ip}")]
         environment = {
             "FT_GATEWAY_IP": gateway_ip,
             "FT_OWNER": self.github.owner,
@@ -221,6 +227,7 @@ class TaskRun:
             "FT_TIMEOUT": str(int(self.timeout)),
             "FT_ROUNDS": str(self.provider["max_rounds"]),
             "FT_SEED_REPO": seed_repo or "",
+            "FT_REAL_BROWSER": "1" if self.real_browser else "",
         }
         command = [
             "docker",
@@ -358,8 +365,13 @@ def run_docker_full_tasks(
     owner: str,
     timeout: float,
     selected_ids: list[str] | None,
+    real_browser: bool = False,
 ) -> dict[str, Any]:
-    """Run the selected tasks one at a time, each in its own gateway-guarded container pair."""
+    """Run the selected tasks one at a time, each in its own gateway-guarded container pair.
+
+    With ``real_browser`` (BP-T186b, never gating) the agent image also carries Chromium and the
+    reference driver, and the gateway serves the synthetic sites.
+    """
     output = output.resolve()
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     tasks = [task for task in load_full_tasks() if not selected_ids or task.id in selected_ids]
@@ -374,6 +386,8 @@ def run_docker_full_tasks(
     write_repo_inputs(inputs)
     guard = source(inputs)
     image = ensure_image(guard.platform)
+    if real_browser:
+        image = ensure_real_browser_image(image, guard.platform)
     report: dict[str, Any] = {
         "started_at": datetime.now(timezone.utc).isoformat(),
         "schema": "hol.guard-gauntlet.full-tasks.v1",
@@ -387,6 +401,7 @@ def run_docker_full_tasks(
         "provider": provider.get("identity"),
         "mode": mode,
         "merge_qualified": False,
+        "real_browser": real_browser,
         "cases": [],
     }
     cases = []
@@ -402,6 +417,7 @@ def run_docker_full_tasks(
             provider=provider,
             mode=mode,
             timeout=timeout,
+            real_browser=real_browser,
         )
         cases.append(case)
         (output / "cases" / f"{task.id}.json").write_text(

@@ -92,6 +92,47 @@ fn a_record_redacts_the_guard_home_and_is_owner_only() {
     assert!(leftovers.is_empty());
 }
 
+#[test]
+fn a_record_can_collect_regular_store_files_itself() {
+    let home = tempfile::tempdir().expect("home");
+    let store = home.path().join("guard.db");
+    fs::write(&store, b"store").expect("store");
+    fs::write(home.path().join("guard.db-wal"), b"wal").expect("wal");
+    fs::create_dir(home.path().join("guard.db-shm")).expect("non-file shm");
+
+    let mut facts = facts(home.path(), Some(&store));
+    facts.as_object_mut().unwrap().remove("files");
+    let answer = ask(&request(
+        home.path(),
+        json!({"op": "record", "record": facts}),
+    ))
+    .expect("recorded");
+
+    assert_eq!(answer, json!({"written": true}));
+    let record = read(&record_file(home.path()));
+    assert_eq!(record["files"]["db"]["size"], 5);
+    assert_eq!(record["files"]["wal"]["size"], 3);
+    assert!(record["files"].get("shm").is_none());
+}
+
+#[test]
+fn a_record_does_not_collect_metadata_outside_the_guard_home() {
+    let home = tempfile::tempdir().expect("home");
+    let outside = tempfile::tempdir().expect("outside");
+    let store = outside.path().join("guard.db");
+    fs::write(&store, b"outside").expect("store");
+
+    let mut facts = facts(home.path(), Some(&store));
+    facts.as_object_mut().unwrap().remove("files");
+    ask(&request(
+        home.path(),
+        json!({"op": "record", "record": facts}),
+    ))
+    .expect("recorded");
+
+    assert_eq!(read(&record_file(home.path()))["files"], json!({}));
+}
+
 /// The record is canonical JSON: sorted keys, no spaces, ASCII escapes.
 #[test]
 fn a_record_is_canonical_ascii_json() {

@@ -19,6 +19,108 @@ FIELD_MAP = """const SUFFIX_BY_FIELD: Record<Field, string> = {
 };"""
 
 
+TOKEN_UNION = "export interface Input { readonly token: 'instance' | 'constant'; }"
+
+
+def step_table(row: str) -> str:
+    return (
+        "export interface PipelineStep { readonly id: string; readonly docsLabel: string; "
+        "readonly protocolToken: string; }\n"
+        f"export const steps = [{row},] as const satisfies readonly PipelineStep[];"
+    )
+
+
+@pytest.mark.parametrize(
+    ("step", "label", "token"),
+    [
+        ("syntax_check", "syntax_check", "syntax_check"),
+        ("reviewer", "reviewer", "reviewer"),
+        ("test_engineer_verification", "test_engineer verification", "testengineer-verification"),
+        ("coverage_check", "coverage check", "COVERAGE CHECK"),
+        ("pre_commit_checklist", "pre-commit checklist", "PRE-COMMIT RULE"),
+        ("test_engineer_adversarial", "test_engineer adversarial", "ADVERSARIAL TEST STEP"),
+    ],
+)
+def test_documented_protocol_labels_preserve_adjacent_assignments(step, label, token):
+    row = f"{{ id: '{step}',\n docsLabel: '`{label}`', protocolToken: '{token}', }}"
+    source = step_table(row)
+    path = Path("pipeline.ts")
+    assert _first_hardcoded_secret_line(path, source) is None
+    assert _first_hardcoded_secret_line(path, source + "\nconst token = 'literal-value';") == 4
+    assert _first_hardcoded_secret_line(Path("pipeline.py"), source) == 3
+
+
+@pytest.mark.parametrize(
+    "token",
+    ["literal-value", "syntax_check937", "syntax_check_extra", "UNRELATED TEST STEP", "SYNTAX-CHECK EXTRA RULE"],
+)
+def test_unrelated_protocol_values_remain_findings(token):
+    row = f"{{ id: 'syntax_check', docsLabel: '`syntax_check`', protocolToken: '{token}' }}"
+    assert _first_hardcoded_secret_line(Path("pipeline.ts"), step_table(row)) == 2
+
+
+def test_protocol_labels_require_static_table():
+    row = "{ id: 'syntax_check', docsLabel: '`syntax_check`', protocolToken: 'syntax_check' }"
+    path = Path("pipeline.ts")
+    for source in (
+        row,
+        "/* " + step_table(row) + " */",
+        'const text = "' + row + '";',
+        step_table("get(" + row + ")"),
+    ):
+        assert _first_hardcoded_secret_line(path, source) is not None
+    reordered = "{ protocolToken: 'syntax_check', docsLabel: '`syntax_check`', id: 'syntax_check' }"
+    assert _first_hardcoded_secret_line(path, step_table(reordered)) is None
+
+
+@pytest.mark.parametrize("value", ["privatephrase", "gh" + "p_" + "a" * 36])
+def test_repository_labels_cannot_define_new_public_tokens(value):
+    row = f"{{ id: '{value}', docsLabel: '`{value}`', protocolToken: '{value}' }}"
+    assert _first_hardcoded_secret_line(Path("pipeline.ts"), step_table(row)) == 2
+
+
+def test_protocol_labels_require_corroboration():
+    for row in (
+        "{ protocolToken: 'syntax_check' }",
+        "{ id: 'syntax_check', docsLabel: '`other`', protocolToken: 'syntax_check' }",
+        "{ id: 'syntax_check', docsLabel: '`syntax_check`', accessToken: 'syntax_check' }",
+    ):
+        assert _first_hardcoded_secret_line(Path("pipeline.ts"), step_table(row)) == 2
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx", "mts", "cts"])
+def test_token_union_declares_types_without_assigning_a_value(extension: str) -> None:
+    source = TOKEN_UNION + '\r\ninterface Kind { token: "function" | "variable" }\r\n'
+    assert _first_hardcoded_secret_line(Path(f"input.{extension}"), source) is None
+
+
+def test_multiline_token_union_keeps_following_assignment() -> None:
+    source = "interface Input {\n  token: 'instance'\n    | 'constant';\n}\n"
+    assert _first_hardcoded_secret_line(Path("input.ts"), source) is None
+    assert _first_hardcoded_secret_line(Path("input.ts"), source + "const token = 'instance';") == 5
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "export const input = { token: 'instance' };",
+        "interface Input { token: 'instance'; }",
+        "interface Input { token: 'mixed-937' | 'other' }",
+        "interface Input { token: 'instance' | 'constant'; extraToken: 'literal-value' }",
+        "interface Input { token: 'instance' | 'constant'; } const value = 1;",
+    ],
+)
+def test_only_standalone_token_union_declarations_qualify(source: str) -> None:
+    assert _first_hardcoded_secret_line(Path("input.ts"), source) == 1
+
+
+def test_token_union_keeps_adjacent_assignments_and_non_typescript_matches() -> None:
+    source = TOKEN_UNION + "\nconst input = { token: 'instance' };"
+    assert _first_hardcoded_secret_line(Path("input.ts"), source) == 2
+    assert _first_hardcoded_secret_line(Path("input.js"), TOKEN_UNION) == 1
+    assert _first_hardcoded_secret_line(Path("input.ts"), f"const text = `\n{TOKEN_UNION}\n`;") == 2
+
+
 @pytest.mark.parametrize("path", ["scripts/start.sh", "src/config.py", "src/provider.ts"])
 @pytest.mark.parametrize(
     "content",
@@ -143,3 +245,137 @@ def test_future_broader_detector_cannot_cross_an_exempted_region(path, content, 
     assert not _should_skip_secret_match(
         Path(path), content, detector, match, field_name_spans=_field_name_map_spans(Path(path), content)
     )
+
+
+def _test_assignment(*parts: str) -> str:
+    return "token = " + repr("".join(parts))
+
+
+@pytest.mark.parametrize(
+    "path", ["tests/test_relay.py", "test/oauth.test.mjs", "src/relay_test.go", "tests/fake_api.py"]
+)
+@pytest.mark.parametrize(
+    "parts",
+    [
+        ("fake-", "bot-", "token"),
+        ("123456:", "fake-", "test-", "token"),
+        ("123456:", "TEST-", "fake-", "token"),
+        ("cloud9", "_test"),
+        ("test-", "read-", "once"),
+        ("jwt_", "test"),
+        ("test-", "secret-", "1"),
+        ("123:", "relay-", "bot-", "token"),
+        ("DUMMY_", "SESSION"),
+        ("456:", "other-", "bot-", "token"),
+        ("expired-", "refresh-", "token"),
+    ],
+)
+def test_self_described_test_values_are_not_credentials(path, parts):
+    """Issue 10771: readable stand-ins in test code are not hardcoded secrets."""
+    assert _first_hardcoded_secret_line(Path(path), _test_assignment(*parts)) is None
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [
+        ("test-", "a8f3k2m9", "x7q1z5w4"),
+        ("token-", "9f8e7d6c", "5b4a3f2e"),
+        ("fake-", "qzxjvkwp", "tr"),
+        ("test-", "Xk9fQ2", "vLm8Rt"),
+        ("test-", "QbEo", "tUaR"),
+        ("prod-", "bot-", "token"),
+        ("secret-", "hunt", "er2"),
+        ("token-", "qaei", "uzop"),
+        ("fake-", "qaei", "uzop"),
+        ("token-", "velvet", "otter"),
+        ("bot-", "token", "42"),
+        ("old-", "current"),
+        ("fake-", "xk" + "rt"),
+        ("fake-", "velvet-", "otter"),
+        ("fake-", "xq-", "zkt"),
+        ("test-", "ABEO", "TUAR"),
+        ("test-", "secret ", "prod-", "credential"),
+        ("test-", "secret ", "Zk4p", "Vw8s"),
+        ("live-", "test-", "secret"),
+        ("correct-", "horse-", "battery"),
+        ("privatephrase",),
+        ("gh", "p_", "a1B2" * 9),
+        ("test-", "1234567", "890123"),
+        ("test-", "482915-", "730648-", "159"),
+        ("test482-", "token915-", "fake730"),
+    ],
+)
+def test_unreadable_or_live_values_in_tests_remain_findings(parts):
+    assert _first_hardcoded_secret_line(Path("tests/test_relay.py"), _test_assignment(*parts)) == 1
+
+
+@pytest.mark.parametrize("path", ["src/relay.py", "README.md", "examples/relay.py", "scripts/start.sh"])
+def test_self_described_values_outside_tests_remain_findings(path):
+    assert _first_hardcoded_secret_line(Path(path), _test_assignment("fake-", "bot-", "token")) == 1
+
+
+def test_self_described_value_does_not_hide_a_later_secret():
+    content = _test_assignment("fake-", "bot-", "token") + "\n" + _test_assignment("Zk4p", "Vw8s", "Tn2x", "Hc6b")
+    assert _first_hardcoded_secret_line(Path("tests/test_relay.py"), content) == 2
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "",
+        ' + "a" * 32',
+        ', other="x"',
+        ")",
+        "  # stand-in",
+        "\n# note\nother = 1",
+        "\nother: 'x'",
+        ";",
+        "}",
+        "\nif ready:\n    pass",
+        "\nelse:\n    pass",
+        "\nif (ready) return;",
+    ],
+)
+def test_complete_test_literal_is_not_a_credential(tail):
+    content = "token = " + '"test-' + 'secret-"' + tail
+    assert _first_hardcoded_secret_line(Path("tests/test_relay.py"), content) is None
+
+
+@pytest.mark.parametrize(
+    "joint",
+    [
+        " + ",
+        " ",
+        " + 'a' * 4 + ",
+        " + 'a' * 0x10 + ",
+        " + (",
+        ") + ",
+        " \\\n",
+        " . ",
+        "\n",
+        "  # note\n",
+        "  # note\n    + ",
+        ".replace('test-secret-', ",
+        " if flag else ",
+        " or ",
+        "\n    or ",
+        "\n    if flag\n    else ",
+        "\n    if flag else ",
+        "\n    else ",
+        "#",
+        "//",
+    ],
+)
+def test_test_literal_joined_to_another_literal_remains_a_finding(joint):
+    content = "token = " + '"test-' + 'secret-"' + joint + '"Zk4p' + 'Vw8s"'
+    assert _first_hardcoded_secret_line(Path("tests/test_relay.py"), content) == 1
+
+
+def test_test_literal_joined_to_a_variable_remains_a_finding():
+    content = "token = " + '"fake-bot-' + 'token" + suffix'
+    assert _first_hardcoded_secret_line(Path("tests/test_relay.py"), content) == 1
+
+
+def test_unread_text_after_a_test_literal_remains_a_finding():
+    content = "token = " + '"fake-bot-' + 'token"' + " " * 200_000 + "# end"
+    assert _first_hardcoded_secret_line(Path("tests/test_relay.py"), content) == 1

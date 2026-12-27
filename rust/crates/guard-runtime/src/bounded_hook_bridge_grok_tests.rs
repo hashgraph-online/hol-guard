@@ -304,6 +304,24 @@ fn a_tool_call_is_answered_from_the_daemon() {
     let sent = body(&requests[0]);
     assert_eq!(sent["cwd"], "/work");
     assert_eq!(sent["tool_name"], "Bash");
+    let left = sent["guard_remaining_ms"].as_u64().unwrap();
+    assert!((1..=4000).contains(&left), "{left}");
+}
+
+#[test]
+fn a_tool_call_with_long_hook_timeout_hints_up_to_seventeen_point_five_seconds() {
+    let fixture = Fixture::new(
+        "grok-pretool-long-budget",
+        vec![(200, json!({"policy_action": "allow"}))],
+    );
+    let mut client = fixture.client();
+    client.timeout_seconds = 85.0;
+    client.deadline = Instant::now() + Duration::from_secs(85);
+    assert_eq!(answer(&client.route(PRE_TOOL)).1, 0);
+    let requests = fixture.requests();
+    assert_eq!(requests.len(), 1);
+    let left = body(&requests[0])["guard_remaining_ms"].as_u64().unwrap();
+    assert!((10_000..=17_500).contains(&left), "{left}");
 }
 
 #[test]

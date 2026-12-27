@@ -9,7 +9,7 @@ from codex_plugin_scanner.guard.memory_decision_event import (
     build_memory_decision_event,
     event_to_cloud_payload,
 )
-from codex_plugin_scanner.guard.native_memory_pattern import MemoryPattern, memory_pattern_verdict
+from tests.memory_pattern_native_client import MemoryPattern, memory_pattern_verdict
 
 
 def _native_fingerprint(

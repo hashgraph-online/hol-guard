@@ -50,6 +50,10 @@ def _text(value: object) -> str | None:
     return None
 
 
+def _home_arg(value: object) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def _payload(args: Mapping[str, Any]) -> dict[str, object]:
     payload = args.get("payload")
     return dict(payload) if isinstance(payload, dict) else {}
@@ -67,12 +71,16 @@ def _workspace_dir(store: GuardStore, payload: Mapping[str, object], *, reject_i
 
 
 def supply_chain_context(
-    store: GuardStore, payload: Mapping[str, object], *, reject_invalid_explicit: bool = False
+    store: GuardStore,
+    payload: Mapping[str, object],
+    *,
+    reject_invalid_explicit: bool = False,
+    home_dir: str | None = None,
 ) -> HarnessContext:
     """The harness context for the project folder a request names."""
 
     return HarnessContext(
-        home_dir=Path.home().resolve(),
+        home_dir=Path(home_dir or Path.home()).expanduser().resolve(),
         workspace_dir=_workspace_dir(store, payload, reject_invalid_explicit=reject_invalid_explicit),
         guard_home=store.guard_home,
     )
@@ -169,7 +177,9 @@ def prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
         "workspace_id": store.get_cloud_workspace_id(),
     }
     try:
-        context = supply_chain_context(store, payload, reject_invalid_explicit=operation == "audit")
+        context = supply_chain_context(
+            store, payload, reject_invalid_explicit=operation == "audit", home_dir=_home_arg(args.get("home_dir"))
+        )
     except NativeRunnerAuthorityError:
         return {**answer, "workspace": "unavailable"}
     except ValueError as error:
@@ -240,7 +250,9 @@ def run(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     payload = _payload(args)
     managers = _managers(args)
     try:
-        context = supply_chain_context(store, payload, reject_invalid_explicit=operation == "audit")
+        context = supply_chain_context(
+            store, payload, reject_invalid_explicit=operation == "audit", home_dir=_home_arg(args.get("home_dir"))
+        )
         if operation == "activate":
             code, response = _activate_package_firewall_runtime(context)
             return {"reply": [code, response]}
@@ -293,7 +305,9 @@ def repair_all(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     payload = _payload(args)
     install_missing = args.get("install_missing") is True
     try:
-        context = supply_chain_context(store, payload, reject_invalid_explicit=False)
+        context = supply_chain_context(
+            store, payload, reject_invalid_explicit=False, home_dir=_home_arg(args.get("home_dir"))
+        )
     except NativeRunnerAuthorityError:
         return {"workspace": "unavailable"}
     result = coordinate_supply_chain_repair(
@@ -343,7 +357,7 @@ def remediate(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     managers = _managers(args) or (manager,)
     payload = _payload(args)
     try:
-        context = supply_chain_context(store, payload)
+        context = supply_chain_context(store, payload, home_dir=_home_arg(args.get("home_dir")))
         result = {"manager": manager, **activate_package_shims(context, managers=managers)}
     except NativeRunnerAuthorityError:
         return {"workspace": "unavailable"}

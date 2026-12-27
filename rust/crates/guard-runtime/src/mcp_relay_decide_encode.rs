@@ -5,8 +5,20 @@ use serde_json::json;
 
 pub(super) fn encode(answer: Result<Answer, &'static str>) -> Result<Vec<u8>, String> {
     let body = match answer {
-        Ok(Answer::Forward { ticket }) => {
-            json!({"schema": RESULT_SCHEMA, "outcome": "forward", "ticket": ticket})
+        Ok(Answer::Forward {
+            ticket,
+            site_grant,
+            sign_in,
+        }) => {
+            let mut body = json!({"schema": RESULT_SCHEMA, "outcome": "forward", "ticket": ticket});
+            // Sent only when set, so every other forward reads as it did before.
+            if site_grant {
+                body["site_grant"] = json!(true);
+            }
+            if sign_in {
+                body["browser_sign_in"] = json!(true);
+            }
+            body
         }
         Ok(Answer::Claim { ticket }) => {
             json!({"schema": RESULT_SCHEMA, "outcome": "claim", "ticket": ticket})
@@ -20,6 +32,11 @@ pub(super) fn encode(answer: Result<Answer, &'static str>) -> Result<Vec<u8>, St
             }
             None => json!({"schema": RESULT_SCHEMA, "outcome": "evaluate"}),
         },
+        Ok(Answer::ConfirmPage { tool, arguments }) => json!({
+            "schema": RESULT_SCHEMA,
+            "outcome": "confirm_page",
+            "params": {"name": tool, "arguments": arguments},
+        }),
         Ok(Answer::Block { message, data }) => json!({
             "schema": RESULT_SCHEMA,
             "outcome": "block",

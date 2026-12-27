@@ -22,6 +22,10 @@ fn write_stderr_line(text: &str) {
 }
 
 pub(super) fn fail(harness: &str, event_name: &str, unmap: bool) -> i32 {
+    if harness == super::gemini::HARNESS {
+        write_stdout(super::gemini::NO_CONTEXT);
+        return 0;
+    }
     let (payload, code) = failure_output(harness, event_name, unmap);
     write_stdout(&payload);
     code
@@ -35,6 +39,11 @@ fn refuse(harness: &str, event_name: &str, reason: &str, unmap: bool) -> i32 {
 
 /// Write the answer for `route` and return its exit code.
 pub(super) fn emit(harness: &str, route: Route) -> i32 {
+    if harness == super::gemini::HARNESS {
+        // Gemini's hook only carries CIGAR's note, whichever path answered.
+        write_stdout(&super::gemini::only_note(&route).stdout);
+        return 0;
+    }
     match route {
         Route::Respond {
             stdout,

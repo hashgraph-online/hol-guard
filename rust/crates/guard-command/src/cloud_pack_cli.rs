@@ -16,6 +16,7 @@
 //! | `explain`  | `actionId`, `arguments`, optional pack | facts and preset decisions |
 //! | `policy`   | `preset` name or `policyPack`      | fact rules and pack digest |
 //! | `simulate` | `preset` or `policyPack`, stored `calls` | decision and matched rules per call |
+//! | `reach`    | `command` text                     | effect classes in enforced mode |
 //! | `classify` | `name`, optional `inputSchema`, `class`, `preset` or `policyPack` | class proposal, facts and unclassified action |
 //!
 //! Results are `{"ok":true,...}` or `{"ok":false,"error":{"code":..}}`. A
@@ -154,6 +155,12 @@ fn answer_op(op: &str, mut request: Map<String, Value>) -> Result<Value, Value> 
                 result["action"] = json!(pack.unclassified_action(&proposal));
             }
             result
+        }
+        "reach" => {
+            let Some(Value::String(command)) = request.remove("command") else {
+                return Err(refuse("request_invalid", Some("/command")));
+            };
+            crate::command_effect_reach::command_effect_reach(&command)
         }
         "render" | "extract" | "project" | "explain" => return answer_action(op, request),
         _ => return Err(refuse("op_unsupported", Some("/op"))),

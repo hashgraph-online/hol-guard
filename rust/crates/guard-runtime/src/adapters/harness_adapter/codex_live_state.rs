@@ -35,10 +35,45 @@ const MAX_MANIFEST_DEPTH: usize = 31;
 
 pub(super) use crate::codex_hook_manifest_refusal::UNAVAILABLE;
 
+/// Launch needs the authenticated live state. A registration that merely
+/// intercepts a shell event is insufficient proof of ownership.
+pub(super) fn authorize_shell_launch(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
+    let answer = read_state(ctx, fields, true)?;
+    let state: Value = serde_json::from_str(answer["state"].as_str().ok_or(Failure::Invalid)?)
+        .map_err(|_| Failure::Invalid)?;
+    if state["shell_protection_active"] != true {
+        return Err(Failure::Runtime(format!(
+            "{}: Guard refused to launch Codex because the managed PreToolUse and PermissionRequest \
+             hooks are missing or disabled. Run `hol-guard install codex` or `hol-guard update` \
+             to repair the native-hook enforcement boundary.",
+            super::codex::HOOK_UNAVAILABLE
+        )));
+    }
+    Ok(json!({"authorized": true}))
+}
+
 /// `codex_native_hook_state`. Request fields: `spec` (the installation the
 /// caller expects), `package_roots`, `windows`, `long_paths` and an optional
-/// `budget_spent`.
+/// `budget_spent`. Doctor can send its base diagnostics to receive warnings
+/// and setup status from the same authenticated read.
 pub(super) fn live_hook_state(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
+    read_state(ctx, fields, false)
+}
+
+fn read_state(ctx: &Ctx, fields: &Map<String, Value>, launch: bool) -> Step<Value> {
+    let doctor = fields
+        .get("doctor")
+        .map(|value| {
+            value
+                .as_object()
+                .filter(|fields| {
+                    fields.len() == 2
+                        && fields.contains_key("warnings")
+                        && fields.contains_key("base_status")
+                })
+                .ok_or(Failure::Invalid)
+        })
+        .transpose()?;
     let spec = fields
         .get("spec")
         .and_then(Value::as_object)
@@ -54,6 +89,14 @@ pub(super) fn live_hook_state(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Va
         json_hooks,
         tokens,
     } = LiveHooks::read(ctx);
+    if launch
+        && !super::codex_config_hooks::shell_ready(ctx, fields, &toml_hooks, &tokens, &config)?
+    {
+        return Err(Failure::Runtime(format!(
+            "{}: Codex shell hooks are disabled or untrusted. Check /hooks and run `hol-guard install codex`.",
+            super::codex::HOOK_UNAVAILABLE
+        )));
+    }
     let live = live_hooks(&toml_hooks, &json_hooks);
     let state = verified_live_state(ctx, spec, fields, &config, live, &tokens)?;
     let integrity = match pyjson::parse(&Value::Object(state).to_string()) {
@@ -68,7 +111,18 @@ pub(super) fn live_hook_state(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Va
     let mut base = fields.clone();
     base.insert("config_path".into(), json!(path_text(&config)));
     base.insert("hooks_path".into(), json!(path_text(&hooks_file)));
-    decide(ctx, &base, read, integrity, Some(&tokens))
+    let mut answer = decide(ctx, &base, read, integrity, Some(&tokens))?;
+    if let Some(doctor) = doctor {
+        let state: Map<String, Value> =
+            serde_json::from_str(answer["state"].as_str().ok_or(Failure::Invalid)?)
+                .map_err(|_| Failure::Invalid)?;
+        answer["doctor"] = super::codex_live_hooks::doctor(
+            &state,
+            doctor.get("warnings"),
+            doctor.get("base_status"),
+        )?;
+    }
+    Ok(answer)
 }
 
 /// The resident verifier's integrity state for the live `hooks` (with the

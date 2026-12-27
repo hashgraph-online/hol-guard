@@ -17,45 +17,38 @@ named for its generation, which the kernel releases when that process exits.
 
 from __future__ import annotations
 
-import base64
 import contextlib
-import json
 import os
-import stat
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping
 from pathlib import Path
 
 from .native_command_control_authority import AUTHORITY_FILE_NAME
 from .native_policy_snapshot_constants import NATIVE_RUNTIME_STATE_DIRECTORY
+from .native_policy_snapshot_direct_lane_hook_state import _path_valid
+from .native_policy_snapshot_direct_lane_hook_state import with_direct_hook_state as with_direct_hook_state
 from .native_policy_snapshot_direct_lane_owner import (
-    hold_liveness,
-    names_target,
-    prune_liveness,
-    renewable,
-    writer_alive,
+    AckTarget,
+    WorkspaceReadinessLease,
+    hold_native_liveness,
+    retire_posix_ack_natively,
+    stage_workspace_readiness,
+    write_posix_ack_natively,
 )
-from .native_policy_snapshot_direct_lane_windows import unlink_windows_ack, write_windows_ack
+from .native_policy_snapshot_direct_lane_windows import WindowsAckPublication, WindowsAckReclaim, prune_windows_ack
+from .resident_evidence_drain import EVIDENCE_SCHEDULED_RECOVERY_FEATURE, EVIDENCE_SHUTDOWN_RECOVERY_FEATURE
 
 DIRECT_LANE_ACK_DIRECTORY = "direct-lane"
 DIRECT_LANE_ACK_FILE_NAME = "ack.json"
 DIRECT_LANE_ACK_SCHEMA = "guard-direct-lane-ack.v1"
-DIRECT_LANE_ACK_LEASE_MS = 15_000
-# Renew once a third of the lease has elapsed so one slow poll cannot lapse it.
-DIRECT_LANE_ACK_RENEW_REMAINING_MS = 10_000
+DIRECT_LANE_ACK_LEASE_MS = 45_000
+# Renew once a third of the lease has elapsed so slow polls under load cannot lapse it.
+DIRECT_LANE_ACK_RENEW_REMAINING_MS = 30_000
 
 # Mirrors the resident limits in guard-policy-snapshot's direct_lane module.
 _MAX_WORKSPACES = 512
 _MAX_INPUTS = 256
-_MAX_PATH_BYTES = 4096
-_MAX_HARNESS_POSTURES = 32
-_MAX_HARNESS_KEY_BYTES = 64
-_HARNESS_POSTURES = frozenset({"protected", "extra_careful", "watch"})
-_MAX_SINK_ARGS = 8
-_MAX_SINK_ARG_BYTES = 16_384
-_MAX_INTEGRITY_KEY_B64_BYTES = 2048
-_MAX_INTEGRITY_KEY_ID_BYTES = 256
 _I64_MIN = -(1 << 63)
 _I64_MAX = (1 << 63) - 1
 _U64_MAX = (1 << 64) - 1
@@ -70,14 +63,11 @@ _DATABASE_FILE_NAMES = frozenset({"guard.db", "guard.db-wal", "guard.db-shm", "g
 # Serializes each barrier value change with its file operation, so a renewal
 # can never resurrect an ACK that a concurrent withdrawal just unlinked.
 _ACK_LOCK = threading.Lock()
-
-
-def _path_valid(value: str) -> bool:
-    try:
-        encoded = value.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return 0 < len(encoded) <= _MAX_PATH_BYTES and "\0" not in value and os.path.isabs(value)
+# The final evidence drain needs the last consumer even while native ACK
+# withdrawal is doing I/O. Writers keep ACK ordering (ACK lock first); only
+# the brief metadata access is shared with readers, never the file operation.
+_EVIDENCE_CONSUMER_LOCK = threading.Lock()
+DIRECT_LANE_OBSERVATIONS_FEATURE = "native-policy-snapshot-direct-lane-observations-v1"
 
 
 def _stat_valid(stat_identity: tuple[int, int, int, int]) -> bool:
@@ -128,6 +118,36 @@ def direct_lane_binding(
     if len({entry["path"] for entry in bound_inputs}) != len(bound_inputs):
         return None
     return {"workspaces": bound_workspaces, "inputs": bound_inputs}
+
+
+def direct_lane_observations(
+    *,
+    inputs: Iterable[tuple[str, tuple[int, int, int, int] | None]],
+    workspaces: Iterable[Path],
+) -> dict[str, object]:
+    """Encode observed values without deciding which paths bind the lane."""
+
+    def utf8_path(path: str) -> str:
+        # An unencodable input makes the lane unusable. An unencodable
+        # workspace is simply unknown, just like any other unsupported path.
+        try:
+            path.encode("utf-8")
+        except UnicodeEncodeError:
+            return ""
+        return path
+
+    return {
+        "inputs": [
+            {
+                "path": utf8_path(path),
+                "stat": None
+                if identity is None
+                else dict(zip(("mtime_ns", "size", "ino", "ctime_ns"), identity, strict=True)),
+            }
+            for path, identity in inputs
+        ],
+        "workspaces": [utf8_path(str(path)) for path in workspaces],
+    }
 
 
 def daemon_home_dir() -> str:
@@ -189,110 +209,33 @@ def direct_lane_integrity_key(store: object) -> tuple[bytes, str] | None:
     return key, key_id
 
 
-def _integrity_key_fields(integrity_key: tuple[bytes, str]) -> dict[str, str] | None:
-    key, key_id = integrity_key
-    if not isinstance(key, bytes) or not key or not isinstance(key_id, str):
-        return None
-    encoded = base64.urlsafe_b64encode(key).rstrip(b"=").decode("ascii")
-    try:
-        key_id_bytes = key_id.encode("utf-8")
-    except UnicodeEncodeError:
-        return None
-    if (
-        len(encoded) > _MAX_INTEGRITY_KEY_B64_BYTES
-        or not 0 < len(key_id_bytes) <= _MAX_INTEGRITY_KEY_ID_BYTES
-        or any(ord(char) < 0x20 or 0x7F <= ord(char) <= 0x9F for char in key_id)
-    ):
-        return None
-    return {"integrity_key_b64": encoded, "integrity_key_id": key_id}
-
-
-def _sink_command_valid(command: Sequence[str]) -> bool:
-    def arg_valid(value: str) -> bool:
-        try:
-            encoded = value.encode("utf-8")
-        except UnicodeEncodeError:
-            return False
-        return 0 < len(encoded) <= _MAX_SINK_ARG_BYTES and "\0" not in value
-
-    return (
-        0 < len(command) <= _MAX_SINK_ARGS
-        and _path_valid(command[0])
-        and all(isinstance(value, str) and arg_valid(value) for value in command)
-    )
-
-
-def with_direct_hook_state(
-    binding: Mapping[str, object] | None,
-    *,
-    home_dir: str,
-    harness_postures: Mapping[str, str],
-    local_cli_block_rules: bool,
-    evidence_drain: bool,
-    contained_sink_command: Sequence[str] | None = None,
-    integrity_key: tuple[bytes, str] | None = None,
-    connector_setup_notice: bool = False,
-    resident_activity: bool = False,
-) -> dict[str, object] | None:
-    """Add the daemon state a direct hook needs beyond the snapshot.
-
-    A field the resident cannot accept is left out, so the lane still proves
-    freshness and direct hooks defer as incomplete. ``evidence_drain`` is
-    true only while this daemon drains the evidence of direct answers.
-    Without ``contained_sink_command`` a Claude Code sandbox requirement
-    defers to this daemon, which routes it. Without ``integrity_key`` a
-    Claude PermissionRequest with a pending notice defers to this daemon.
-    ``connector_setup_notice`` is true only while the evidence drain raises
-    the setup notice of a connector review the resident queued; without it
-    such a review defers to this daemon. ``resident_activity`` is true only
-    while the evidence drain skips the command activity the resident queued
-    for a direct answer; without it the drain records every activity.
-    """
-
-    if binding is None:
-        return None
-    bound: dict[str, object] = {
-        **binding,
-        "local_cli_block_rules": local_cli_block_rules,
-        "evidence_drain": evidence_drain,
-    }
-    if _path_valid(home_dir):
-        bound["home_dir"] = home_dir
-    if len(harness_postures) <= _MAX_HARNESS_POSTURES and all(
-        0 < len(harness.encode("utf-8", "surrogatepass")) <= _MAX_HARNESS_KEY_BYTES and posture in _HARNESS_POSTURES
-        for harness, posture in harness_postures.items()
-    ):
-        bound["harness_postures"] = dict(sorted(harness_postures.items()))
-    if contained_sink_command is not None and _sink_command_valid(contained_sink_command):
-        bound["contained_sink_command"] = list(contained_sink_command)
-    if integrity_key is not None and (fields := _integrity_key_fields(integrity_key)) is not None:
-        bound.update(fields)
-    if connector_setup_notice:
-        bound["connector_setup_notice"] = True
-    if resident_activity:
-        bound["resident_activity"] = True
-    return bound
-
-
 class NativePolicySnapshotDirectLaneAck:
     """Mirror the publisher's ACK barrier into the resident's direct-lane ACK file."""
 
     guard_home: Path  # pyright: ignore[reportUninitializedInstanceVariable]
     _acked_value: bool = False
-    _direct_lane_ack_target: tuple[int, str] | None = None
+    _direct_lane_ack_target: AckTarget | None = None
     # The ACK this publisher last wrote. Only that one is ever withdrawn.
-    _direct_lane_written_target: tuple[int, str] | None = None
+    _direct_lane_written_target: AckTarget | None = None
+    _windows_ack: WindowsAckPublication | None = None
+    _windows_ack_features: frozenset[str] = frozenset()
+    _windows_ack_reclaim: WindowsAckReclaim | None = None
     # A shared lock held while this publisher keeps an ACK, so a new
     # publisher can tell a live peer's ACK from one a dead process left.
     _direct_lane_liveness_fd: int | None = None
     _direct_lane_liveness_generation: int | None = None
+    _workspace_readiness_lease: WorkspaceReadinessLease | None = None
     _direct_lane_lease_expires_at_ms: int = 0
     # The custom command-line rule revision the open lane was bound against.
     _direct_lane_local_cli_revision: int | None = None
     # Set while the daemon drains direct-answer evidence from the resident.
     _direct_evidence_drain_enabled: bool = False
+    _native_evidence_consumer_enabled: bool = False
     # The open ACK was published for a resident that queues evidence.
     _direct_lane_evidence_bound: bool = False
+    # Retained after withdrawal so shutdown can name the exact former owner.
+    _direct_evidence_consumer: tuple[int, str] | None = None
+    _direct_evidence_consumer_attempt: tuple[str, int | None] | None = None
     # The home the serving daemon gives a hook that names none.
     _direct_lane_daemon_home: str | None = None
     # The approval center origin and working directory the open lane bound.
@@ -339,24 +282,79 @@ class NativePolicySnapshotDirectLaneAck:
                 self._direct_lane_lease_expires_at_ms = 0
                 self._unlink_direct_lane_ack()
 
-    def _publish_direct_lane_ack(self, snapshot: Mapping[str, object], *, evidence_drain: bool = False) -> None:
+    def _retire_publisher_ack(self, deadline: float) -> bool:
+        if not _ACK_LOCK.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            return False
+        try:
+            self._acked_value = False
+            return self._close_direct_lane_ack_locked(deadline_monotonic=deadline)
+        finally:
+            _ACK_LOCK.release()
+
+    def _publish_direct_lane_ack(
+        self,
+        snapshot: Mapping[str, object],
+        *,
+        evidence_drain: bool = False,
+        readiness_lease: WorkspaceReadinessLease | None = None,
+        consumer: tuple[int, str] | None = None,
+        runtime_features: Collection[str] = (),
+    ) -> bool:
         """Open the lane for the snapshot whose ACK was just committed."""
 
         generation = snapshot.get("generation")
         policy_digest = snapshot.get("policy_digest")
         if isinstance(generation, bool) or not isinstance(generation, int) or not isinstance(policy_digest, str):
-            return
+            return False
         with _ACK_LOCK:
+            self._release_workspace_readiness_lease()
             if not self._acked_value:
-                return
+                return False
             # The binding was compiled while the drain was up. Writing the ACK
             # after the drain stopped would let the resident allow hooks whose
             # evidence nobody records.
             if evidence_drain and not self._direct_evidence_drain_enabled:
-                return
-            self._direct_lane_ack_target = (generation, policy_digest)
+                return False
+            if consumer is not None and not self.native_evidence_consumer_enabled(runtime_features):
+                return False
+            target = (generation, policy_digest)
+            self._direct_lane_ack_target = (*target, consumer[1]) if consumer is not None else target
             self._direct_lane_evidence_bound = evidence_drain
+            if os.name == "nt":
+                self._windows_ack_features = frozenset(runtime_features)
             self._write_direct_lane_ack_locked()
+            if (
+                readiness_lease is not None
+                and readiness_lease.confirmed
+                and self._direct_lane_lease_expires_at_ms > _now_ms()
+            ):
+                self._workspace_readiness_lease = readiness_lease
+                return True
+            return False
+
+    def _new_workspace_readiness_lease(self) -> WorkspaceReadinessLease | None:
+        return stage_workspace_readiness(self._direct_lane_ack_path())
+
+    def _release_workspace_readiness_lease(self, deadline: float | None = None) -> None:
+        lease = self._workspace_readiness_lease
+        self._workspace_readiness_lease = None
+        if lease is not None:
+            lease.close(deadline)
+
+    def _workspace_readiness_publication(self, target: tuple[object, object]) -> str | None:
+        with _ACK_LOCK:
+            lease = self._workspace_readiness_lease
+            written = self._direct_lane_written_target
+            if (
+                lease is not None
+                and written is not None
+                and written == self._direct_lane_ack_target
+                and written[:2] == target
+                and (os.name == "nt" or len(written) == 2 or written[2] == lease.publication)
+                and self._direct_lane_lease_expires_at_ms > _now_ms()
+            ):
+                return lease.publication
+        return None
 
     def _renew_direct_lane_ack(self) -> None:
         """Extend the lease while the barrier stays acknowledged."""
@@ -380,40 +378,103 @@ class NativePolicySnapshotDirectLaneAck:
                 return
             if self._acked_value:
                 self._write_direct_lane_ack_locked(unless_superseded=True)
+            reclaim = self._windows_ack_reclaim is not None and self._windows_ack_reclaim.due(time.monotonic())
+        rebind = getattr(self, "_rebind_direct_lane", None)
+        if reclaim and callable(rebind):
+            rebind()
 
-    def _recheck_direct_lane_local_cli(self, revision: int | None) -> None:
+    def _recheck_direct_lane_local_cli(self, revision: int | None) -> bool:
         """Close the lane once custom command-line rules move past the binding.
 
         The binding records whether any block rule existed, which only the
         daemon applies. Any later rule change sends hooks back to the daemon
-        until the next publish binds the new state.
+        until the next publish binds the new state. Returns whether the lane
+        closed, so the caller can queue that publish. An unreadable revision
+        (-1) queues it too: nothing compares a closed lane again, so one
+        missed read would otherwise keep it closed until the lease renews.
         """
 
         if self._direct_lane_ack_target is None or revision == self._direct_lane_local_cli_revision:
-            return
+            return False
         self._close_direct_lane_ack()
+        return isinstance(revision, int)
 
     def _close_direct_lane_ack(self) -> None:
         """Stop direct hooks without withdrawing the daemon's own ACK."""
 
         with _ACK_LOCK:
-            self._direct_lane_ack_target = None
-            self._direct_lane_lease_expires_at_ms = 0
-            self._direct_lane_evidence_bound = False
-            self._unlink_direct_lane_ack()
+            self._close_direct_lane_ack_locked()
 
-    def enable_direct_evidence_drain(self, enabled: bool) -> None:
+    def _close_direct_lane_ack_locked(self, *, deadline_monotonic: float | None = None) -> bool:
+        self._direct_lane_ack_target = None
+        self._direct_lane_lease_expires_at_ms = 0
+        self._direct_lane_evidence_bound = False
+        return self._unlink_direct_lane_ack(deadline_monotonic=deadline_monotonic)
+
+    def _quiesce_windows_evidence_ack(self, *, deadline_monotonic: float) -> bool:
+        remaining = max(0.0, deadline_monotonic - time.monotonic())
+        if not _ACK_LOCK.acquire(timeout=remaining):
+            return False
+        try:
+            self._direct_evidence_drain_enabled = False
+            self._native_evidence_consumer_enabled = False
+            return self._close_direct_lane_ack_locked(deadline_monotonic=deadline_monotonic)
+        finally:
+            _ACK_LOCK.release()
+
+    def enable_direct_evidence_drain(self, enabled: bool, *, native_consumer: bool = False) -> None:
         """Advertise the evidence drain in the next binding, or stop direct hooks."""
 
         with _ACK_LOCK:
             self._direct_evidence_drain_enabled = enabled
-        if not enabled:
+            self._native_evidence_consumer_enabled = enabled and native_consumer
+            target = self._direct_lane_ack_target
+            withdraw_consumer = target is not None and len(target) == 3 and not native_consumer
+        if not enabled or withdraw_consumer:
             self._close_direct_lane_ack()
 
     def direct_evidence_bound(self) -> bool:
         """Whether the next push may bind the drain."""
 
         return self._direct_evidence_drain_enabled
+
+    def native_evidence_consumer_enabled(self, runtime_features: Collection[str] = ()) -> bool:
+        """Whether the active drain can recover a fatal from a native-owned queue."""
+
+        return self._direct_evidence_drain_enabled and (
+            self._native_evidence_consumer_enabled
+            or (
+                EVIDENCE_SCHEDULED_RECOVERY_FEATURE in runtime_features
+                and EVIDENCE_SHUTDOWN_RECOVERY_FEATURE in runtime_features
+            )
+        )
+
+    def direct_evidence_consumer(self) -> tuple[int, str] | None:
+        """Return the latest accepted native consumer, including after withdrawal."""
+
+        with _EVIDENCE_CONSUMER_LOCK:
+            return self._direct_evidence_consumer
+
+    def _record_direct_evidence_consumer(self, consumer: tuple[int, str] | None) -> None:
+        with _ACK_LOCK, _EVIDENCE_CONSUMER_LOCK:
+            self._direct_evidence_consumer = consumer
+            self._direct_evidence_consumer_attempt = None
+
+    def direct_evidence_consumer_attempt(self) -> tuple[str, int | None] | None:
+        """Return the submitted consumer whose admission still needs confirmation."""
+
+        with _EVIDENCE_CONSUMER_LOCK:
+            return self._direct_evidence_consumer_attempt
+
+    def _record_direct_evidence_consumer_attempt(
+        self, publication: str | None, *, resident_generation: int | None
+    ) -> None:
+        with _ACK_LOCK, _EVIDENCE_CONSUMER_LOCK:
+            if publication is not None:
+                self._direct_evidence_consumer_attempt = (publication, resident_generation)
+            elif self._direct_evidence_consumer_attempt is None and self._direct_evidence_consumer is not None:
+                generation, previous = self._direct_evidence_consumer
+                self._direct_evidence_consumer_attempt = (previous, generation)
 
     def direct_hook_transport(self) -> tuple[Path, Callable[..., bytes | None]] | None:
         """Skip optional hook RPCs when this publisher cannot bind a home.
@@ -452,8 +513,8 @@ class NativePolicySnapshotDirectLaneAck:
     def _direct_lane_ack_path(self) -> Path:
         return self.guard_home / NATIVE_RUNTIME_STATE_DIRECTORY / DIRECT_LANE_ACK_DIRECTORY / DIRECT_LANE_ACK_FILE_NAME
 
-    def _unlink_direct_lane_ack(self) -> None:
-        """Withdraw the ACK this publisher wrote, leaving a peer's in place.
+    def _unlink_direct_lane_ack(self, *, deadline_monotonic: float | None = None) -> bool:
+        """Confirm withdrawal of this publisher's ACK, leaving a peer's in place.
 
         Request and hook processes build publishers that share the daemon's
         ACK path. One that withdrew whatever file it found would close the
@@ -462,27 +523,66 @@ class NativePolicySnapshotDirectLaneAck:
         """
 
         owned = self._direct_lane_written_target
+        windows_ack = self._windows_ack
+        windows_publication: str | None = None
+        previous_publication: str | None = None
+        if os.name == "nt":
+            # The resident may now own the submitted publication even if
+            # Python never received its receipt and only wrote the older ACK.
+            # Caller holds ACK ownership; writers also take the ACK lock.
+            attempted = self._direct_evidence_consumer_attempt
+            accepted = self._direct_evidence_consumer
+            if attempted is not None:
+                windows_publication = attempted[0]
+                if accepted is not None and accepted[1] != windows_publication:
+                    previous_publication = accepted[1]
+            elif accepted is not None:
+                windows_publication = accepted[1]
         self._direct_lane_written_target = None
-        if owned is None:
+        self._windows_ack = None
+        self._release_workspace_readiness_lease(deadline_monotonic)
+        if owned is None and windows_ack is None and windows_publication is None:
             self._release_direct_lane_liveness()
-            return
+            return True
         path = self._direct_lane_ack_path()
         try:
             if os.name == "nt":
-                if names_target(path, owned):
-                    unlink_windows_ack(self.guard_home, path)
-                return
-            with _ack_file_lock(path):
-                if names_target(path, owned):
-                    path.unlink()
-        except FileNotFoundError:
-            pass
-        except (OSError, RuntimeError):
+                if windows_ack is None and windows_publication is not None:
+                    windows_ack = WindowsAckPublication()
+                if windows_ack is not None:
+                    target = (owned[0], owned[1]) if owned is not None else None
+                    windows_ack.withdraw(
+                        self.guard_home,
+                        path,
+                        target,
+                        publication=windows_publication,
+                        previous_publication=previous_publication,
+                        deadline_monotonic=deadline_monotonic,
+                    )
+                return True
+            if (
+                owned is not None
+                and retire_posix_ack_natively(self.guard_home, target=owned, deadline=deadline_monotonic) is not True
+            ):
+                raise OSError("native POSIX ACK withdrawal was not confirmed")
+        except (OSError, RuntimeError) as error:
+            if isinstance(error, FileNotFoundError) and windows_publication is None:
+                return True
             # A failed Windows binding or delete raises NativePolicySnapshotError.
             # The lease still bounds how long the resident can trust it.
             self._direct_lane_lease_expires_at_ms = 0
+            if owned is not None and os.name != "nt":
+                # Keep the ownership proof until a retry can verify the file
+                # is gone or belongs to a peer.
+                self._direct_lane_written_target = owned
+            if windows_ack is not None:
+                self._direct_lane_written_target = owned
+                self._windows_ack = windows_ack
+            return False
         finally:
-            self._release_direct_lane_liveness()
+            if self._direct_lane_written_target is None:
+                self._release_direct_lane_liveness()
+        return True
 
     def _withdraw_abandoned_direct_lane_ack(self) -> None:
         """Remove an ACK whose publisher is gone, never a live peer's.
@@ -492,22 +592,18 @@ class NativePolicySnapshotDirectLaneAck:
         lock for the generation on disk is free, its writer is gone and the
         resident must stop trusting that ACK now rather than when its lease
         runs out, even while an older publisher still holds its own lock.
-        Windows has no such lock here, so it keeps withdrawing any ACK it
-        finds.
+        Current Windows publishers record a process generation for the
+        resident to check before it withdraws the ACK.
         """
 
         path = self._direct_lane_ack_path()
         try:
             if os.name == "nt":
-                unlink_windows_ack(self.guard_home, path)
+                prune_windows_ack(self.guard_home, path)
                 return
             if not path.parent.is_dir():
                 return
-            with _ack_file_lock(path):
-                with contextlib.suppress(FileNotFoundError):
-                    if not writer_alive(path):
-                        path.unlink()
-                prune_liveness(path)
+            _ = retire_posix_ack_natively(self.guard_home)
         except FileNotFoundError:
             pass
         except (OSError, RuntimeError):
@@ -522,6 +618,11 @@ class NativePolicySnapshotDirectLaneAck:
             with contextlib.suppress(OSError):
                 os.close(descriptor)
 
+    def _bind_direct_lane_liveness(self, descriptor: int, generation: int) -> None:
+        self._release_direct_lane_liveness()
+        self._direct_lane_liveness_fd = descriptor
+        self._direct_lane_liveness_generation = generation
+
     def _write_direct_lane_ack_locked(self, *, unless_superseded: bool = False) -> None:
         """Write the ACK for the current target.
 
@@ -535,87 +636,48 @@ class NativePolicySnapshotDirectLaneAck:
         target = self._direct_lane_ack_target
         if target is None:
             return
-        generation, policy_digest = target
-        lease_expires_at_ms = _now_ms() + DIRECT_LANE_ACK_LEASE_MS
-        body = json.dumps(
-            {
-                "schema": DIRECT_LANE_ACK_SCHEMA,
-                "generation": generation,
-                "policy_digest": policy_digest,
-                "lease_expires_at_ms": lease_expires_at_ms,
-            },
-            separators=(",", ":"),
-        ).encode("ascii")
+        generation = target[0]
         path = self._direct_lane_ack_path()
         try:
             if os.name == "nt":
-                if unless_superseded and not renewable(path, target):
-                    return
-                write_windows_ack(self.guard_home, path, body)
-                self._direct_lane_written_target = target
-                self._direct_lane_lease_expires_at_ms = lease_expires_at_ms
-                return
-            _ensure_private_directory(path.parent)
-            with _ack_file_lock(path):
-                if unless_superseded and not renewable(path, target):
-                    return
-                temporary = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-                descriptor = os.open(
-                    temporary,
-                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
-                    0o600,
+                if self._windows_ack is None:
+                    self._windows_ack = WindowsAckPublication()
+                expiry = self._windows_ack.issue_natively(
+                    self.guard_home, path, target, renew=unless_superseded, runtime_features=self._windows_ack_features
                 )
-                try:
-                    with os.fdopen(descriptor, "wb") as handle:
-                        handle.write(body)
-                    # Held before the ACK appears, so no new publisher can
-                    # mistake it for one a dead process left behind.
-                    if self._direct_lane_liveness_generation != generation:
-                        held = hold_liveness(path, generation)
-                        self._release_direct_lane_liveness()
-                        self._direct_lane_liveness_fd = held
-                        self._direct_lane_liveness_generation = generation
-                    os.replace(temporary, path)
-                except BaseException:
-                    with contextlib.suppress(OSError):
-                        temporary.unlink()
-                    raise
+                if expiry:
+                    self._direct_lane_written_target = target
+                    self._direct_lane_lease_expires_at_ms = expiry
+                return
+
+            def prepare() -> None:
+                if self._direct_lane_liveness_generation != generation:
+                    descriptor = hold_native_liveness(self.guard_home, generation)
+                    if descriptor is None:
+                        raise OSError("native POSIX generation lease unavailable")
+                    self._bind_direct_lane_liveness(descriptor, generation)
+
+            answer = write_posix_ack_natively(self.guard_home, target, renew=unless_superseded, prepare=prepare)
+            if answer is None:
+                raise OSError("native POSIX ACK command unavailable")
+            if answer.get("outcome") == "superseded":
+                return
+            expiry = answer.get("lease_expires_at_ms")
+            if answer.get("outcome") != "unavailable":
+                # An unanswered write may have committed. Retain its exact
+                # ownership for the next Rust withdrawal.
                 self._direct_lane_written_target = target
-        except (OSError, RuntimeError):
+            if answer.get("outcome") != "written" or type(expiry) is not int or expiry <= _now_ms():
+                raise OSError("native POSIX ACK write was not confirmed")
+            self._direct_lane_lease_expires_at_ms = expiry
+        except (OSError, RuntimeError) as error:
             # Without a fresh ACK file the resident defers every direct hook.
             self._direct_lane_lease_expires_at_ms = 0
-            return
-        self._direct_lane_lease_expires_at_ms = lease_expires_at_ms
-
-
-@contextlib.contextmanager
-def _ack_file_lock(path: Path) -> Iterator[None]:
-    """Hold an exclusive lock shared by every process writing `path`."""
-
-    import fcntl
-
-    descriptor = os.open(
-        path.with_name(f".{path.name}.lock"),
-        os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
-        0o600,
-    )
-    try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(descriptor)
-
-
-def _ensure_private_directory(directory: Path) -> None:
-    with contextlib.suppress(FileExistsError):
-        os.mkdir(directory, 0o700)
-    metadata = os.lstat(directory)
-    if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid():
-        raise OSError("direct lane ACK directory is not private")
-    if stat.S_IMODE(metadata.st_mode) & 0o077:
-        # Owner-only. A directory needs the execute bit, and 0o644 would leave it readable.
-        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
-        os.chmod(directory, 0o700)
+            if os.name == "nt" and self._direct_evidence_drain_enabled:
+                if self._windows_ack_reclaim is None:
+                    self._windows_ack_reclaim = WindowsAckReclaim()
+                self._windows_ack_reclaim.note(error)
+            self._release_workspace_readiness_lease()
 
 
 def _now_ms() -> int:

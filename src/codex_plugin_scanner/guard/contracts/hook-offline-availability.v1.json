@@ -1,0 +1,258 @@
+{
+  "pre_tool": {
+    "stamps": [
+      "local_cli_rule_blocked", "recording_only_response", "requires_approval",
+      "exact_command_block", "containment_route", "containment_rewrite"
+    ],
+    "expired": [[[true, true, false], "rendered"]],
+    "routes": {
+      "custom_block": ["custom_block"],
+      "approval": ["approval"],
+      "exact": ["exact", "rendered"],
+      "exact_then_outage": ["exact", "outage"],
+      "outage": ["outage"],
+      "rendered": ["rendered"]
+    }
+  },
+  "schema": "hol-guard.hook-offline-availability.v1",
+  "event_fields": ["event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName"],
+  "worker_routes": {
+    "hook_review": {"call": "review", "claim": true},
+    "review_without_claim": {"call": "review", "claim": false, "continuation": true},
+    "cursor_pretool": {"call": "cursor", "claim": true},
+    "permission_passthrough": {"call": "permission", "next": "hook_review"},
+    "claude_question": {"call": "question", "next": "review_without_claim", "after_loss": "review_without_claim"}
+  },
+  "worker_aliases": {
+    "pretool": "PreToolUse",
+    "pretooluse": "PreToolUse",
+    "pretoolcall": "PreToolUse",
+    "beforeshellexecution": "PreToolUse",
+    "beforereadfile": "PreToolUse",
+    "beforewritefile": "PreToolUse",
+    "beforemcpexecution": "PreToolUse",
+    "posttool": "PostToolUse",
+    "posttooluse": "PostToolUse",
+    "posttoolcall": "PostToolUse",
+    "aftershellexecution": "PostToolUse",
+    "afterreadfile": "PostToolUse",
+    "afterwritefile": "PostToolUse",
+    "aftermcpexecution": "PostToolUse",
+    "permissionrequest": "PermissionRequest",
+    "permissionrequestv2": "PermissionRequest",
+    "prompt": "UserPromptSubmit",
+    "userpromptsubmit": "UserPromptSubmit",
+    "userpromptsubmitted": "UserPromptSubmit"
+  },
+  "default_event": "PreToolUse",
+  "wire_aliases": {
+    "prompt": "UserPromptSubmit",
+    "userpromptsubmit": "UserPromptSubmit",
+    "userpromptsubmitted": "UserPromptSubmit"
+  },
+  "passive": [
+    "sessionstart",
+    "sessionend",
+    "subagentstart",
+    "subagentstop",
+    "subagentend",
+    "stop",
+    "notification",
+    "taskstart",
+    "taskerror",
+    "sessionshutdown",
+    "permissiondenied",
+    "postcompaction",
+    "posttool",
+    "posttooluse",
+    "posttoolcall"
+  ],
+  "passive_prefix": "after",
+  "activity": [
+    "PostToolUse",
+    "PostToolUseFailure"
+  ],
+  "outage_activity": {
+    "*": [false, false, true, false, false, false],
+    "PostToolUse": [true, false, true, false, false, false],
+    "PostToolUseFailure": [true, false, true, false, false, false]
+  },
+  "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+  "codes": {
+    "*": "native_hook_event_unavailable",
+    "PreToolUse": "native_pre_tool_unavailable",
+    "PostToolUse": "native_post_tool_unavailable"
+  },
+  "permission": {
+    "PermissionRequest": {
+      "claude-code": {
+        "guard_permission_passthrough": true,
+        "hookSpecificOutput": {
+          "hookEventName": "PermissionRequest"
+        }
+      },
+      "codex": {
+        "hookSpecificOutput": {
+          "hookEventName": "PermissionRequest"
+        }
+      },
+      "copilot": {
+        "hookSpecificOutput": {
+          "hookEventName": "PermissionRequest"
+        }
+      },
+      "devin": {
+        "hookSpecificOutput": {
+          "hookEventName": "PermissionRequest"
+        }
+      },
+      "zcode": {
+        "hookSpecificOutput": {
+          "hookEventName": "PermissionRequest"
+        }
+      },
+      "muse": {
+        "hookSpecificOutput": {
+          "hookEventName": "PermissionRequest"
+        }
+      }
+    },
+    "copilotPermissionRequest": {
+      "copilot": {
+        "hookSpecificOutput": {
+          "hookEventName": "copilotPermissionRequest"
+        }
+      }
+    }
+  },
+  "stateless_permission": {
+    "PermissionRequest": {
+      "codex": {
+        "hookSpecificOutput": {
+          "hookEventName": "PermissionRequest"
+        }
+      },
+      "copilot": {
+        "hookSpecificOutput": {
+          "hookEventName": "PermissionRequest"
+        }
+      },
+      "devin": {
+        "hookSpecificOutput": {
+          "hookEventName": "PermissionRequest"
+        }
+      },
+      "zcode": {
+        "hookSpecificOutput": {
+          "hookEventName": "PermissionRequest"
+        }
+      },
+      "muse": {
+        "hookSpecificOutput": {
+          "hookEventName": "PermissionRequest"
+        }
+      }
+    },
+    "copilotPermissionRequest": {
+      "copilot": {
+        "hookSpecificOutput": {
+          "hookEventName": "copilotPermissionRequest"
+        }
+      }
+    }
+  },
+  "structured": {
+    "PostToolUse": {
+      "pi": {
+        "decision": "allow",
+        "policy_action": "allow",
+        "reason_code": "$reason_code",
+        "structured_content_mediation": {
+          "action": "withhold",
+          "reason_code": "structured_native_edge_unavailable",
+          "schema": "guard-structured-content-mediation.v1"
+        }
+      },
+      "omp": {
+        "decision": "allow",
+        "policy_action": "allow",
+        "reason_code": "$reason_code",
+        "structured_content_mediation": {
+          "action": "withhold",
+          "reason_code": "structured_native_edge_unavailable",
+          "schema": "guard-structured-content-mediation.v1"
+        }
+      },
+      "pi-agent": {
+        "continue": true,
+        "hookSpecificOutput": {
+          "hookEventName": "PostToolUse"
+        },
+        "policy_action": "allow",
+        "reason_code": "$reason_code",
+        "structured_content_mediation": {
+          "action": "withhold",
+          "reason_code": "structured_native_edge_unavailable",
+          "schema": "guard-structured-content-mediation.v1"
+        }
+      },
+      "pi-coding-agent": {
+        "continue": true,
+        "hookSpecificOutput": {
+          "hookEventName": "PostToolUse"
+        },
+        "policy_action": "allow",
+        "reason_code": "$reason_code",
+        "structured_content_mediation": {
+          "action": "withhold",
+          "reason_code": "structured_native_edge_unavailable",
+          "schema": "guard-structured-content-mediation.v1"
+        }
+      },
+      "oh-my-pi": {
+        "continue": true,
+        "hookSpecificOutput": {
+          "hookEventName": "PostToolUse"
+        },
+        "policy_action": "allow",
+        "reason_code": "$reason_code",
+        "structured_content_mediation": {
+          "action": "withhold",
+          "reason_code": "structured_native_edge_unavailable",
+          "schema": "guard-structured-content-mediation.v1"
+        }
+      }
+    }
+  },
+  "review_refresh": {
+    "admission_events": ["PreToolUse", "UserPromptSubmit"],
+    "post_tool_error": "native_policy_snapshot_not_current",
+    "watch_continue": ["native_policy_snapshot_not_current"],
+    "watch_delivery": {
+      "native_policy_snapshot_not_current": {
+        "PreToolUse": [null, "Watch recorded this action without stopping it."]
+      }
+    },
+    "modes": {
+      "native_policy_snapshot_not_current": "any_acknowledged",
+      "native_command_control_authority_not_current": "enforce",
+      "native_command_control_mutation_in_progress": "enforce"
+    },
+    "accepted": {
+      "any_acknowledged": [true, true],
+      "enforce": [false, true]
+    }
+  },
+  "structured_delivery": {
+    "missing": ["offline", "offline", "offline", "offline"],
+    "empty": ["unchanged", "offline", "offline", "offline"],
+    "nonempty": ["withhold", "withhold", "withhold", "withhold"]
+  },
+  "overlay": {
+    "structured_content_mediation": {
+      "schema": "guard-structured-content-mediation.v1",
+      "action": "withhold",
+      "reason_code": "structured_native_edge_unavailable"
+    }
+  }
+}

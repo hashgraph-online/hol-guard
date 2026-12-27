@@ -73,7 +73,7 @@ def test_degraded_protection_exposes_recovery_actions() -> None:
 
 
 def test_protection_repair_requires_local_auth_token(native_approval_reuse_runtime: Path) -> None:
-    from codex_plugin_scanner.guard.native_daemon_route import native_route_facts
+    from tests.native_daemon_route_scenarios import native_route_facts
 
     assert native_route_facts(
         "POST", "/v1/protection/repair", guard_home=native_approval_reuse_runtime

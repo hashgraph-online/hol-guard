@@ -34,9 +34,13 @@ def usage(total: int, completion: int = 2) -> dict[str, Any]:
 class Route:
     """Stand in for the adapter: no process, no port, just the relay settings."""
 
-    def __init__(self, response: Any) -> None:
+    def __init__(self, response: Any, stderr: str = "") -> None:
         self.response = response
         self.stopped = False
+        self.stderr = stderr
+
+    def stderr_tail(self) -> str:
+        return self.stderr
 
     def __enter__(self) -> Route:
         return self
@@ -53,8 +57,8 @@ class Route:
         }
 
 
-def install(monkeypatch: pytest.MonkeyPatch, response: Any) -> Route:
-    route = Route(response)
+def install(monkeypatch: pytest.MonkeyPatch, response: Any, stderr: str = "") -> Route:
+    route = Route(response, stderr)
     monkeypatch.setattr(lane_preflight, "NativeLunaRoute", lambda **kwargs: route)
 
     class Opened:
@@ -120,6 +124,13 @@ def test_keepalives_do_not_let_a_stalled_lane_outlive_the_probe(
 def test_a_transport_failure_names_the_lane_rather_than_the_product(monkeypatch: pytest.MonkeyPatch) -> None:
     install(monkeypatch, OSError("connection refused"))
     with pytest.raises(RuntimeError, match="not answering"):
+        lane_preflight.check_lane(Path("/sdk"))
+
+
+def test_a_transport_failure_carries_the_providers_own_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    reason = "\nadapter stderr:\nnative round failed: Native inference incomplete: 402 monthly usage is used up"
+    install(monkeypatch, ConnectionResetError(54, "Connection reset by peer"), stderr=reason)
+    with pytest.raises(RuntimeError, match="402 monthly usage is used up"):
         lane_preflight.check_lane(Path("/sdk"))
 
 

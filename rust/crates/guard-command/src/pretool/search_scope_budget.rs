@@ -5,9 +5,33 @@
 //! run and remembers what it found, so a command read again under another
 //! spelling is not walked twice.
 
+use super::search_pattern_clearance::PatternClearance;
+use super::search_scope_filter::SearchFilter;
+use super::search_scope_walk::{walk_scope_cleared, Ignores};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+/// The entries a content walk may inspect with no clock to bound it.
+pub(super) const MAX_SCOPE_ENTRIES: usize = 20_000;
+/// A names-only walk checks only entry metadata and links, never contents,
+/// so it may cover an ordinary mid-size repository in full. A content walk
+/// checks little more, and may too while the hook's clock bounds it.
+pub(super) const MAX_NAME_SCOPE_ENTRIES: usize = 100_000;
+
+/// The entries a walk may inspect once it has entered `nested` checkouts.
+///
+/// Each checkout brings a plain count of its own. A count the caller raised,
+/// `raised`, is a total: checkouts below the root lift it only when their
+/// plain counts add up to more.
+pub(super) fn entry_allowance(raised: Option<usize>, names: bool, nested: usize) -> usize {
+    let plain = if names {
+        MAX_NAME_SCOPE_ENTRIES
+    } else {
+        MAX_SCOPE_ENTRIES
+    };
+    raised.unwrap_or(plain).max(plain * (nested + 1))
+}
 
 /// The wall clock every include walk in one evaluation may spend between
 /// them.
@@ -66,6 +90,10 @@ thread_local! {
     /// redirect rewrite. Those are not separate submissions and must not get
     /// budgets of their own, so only the outermost opens the budget.
     static INCLUDE_SCOPE_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The hook's deadline for the submission open on this thread, when its
+    /// caller set one.
+    static SUBMISSION_DEADLINE: std::cell::Cell<Option<Instant>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// What an include walk is decided by: the directory it starts at, the globs
@@ -84,8 +112,16 @@ pub(super) type IncludeScopeKey = (PathBuf, String, Option<String>);
 /// The answers of the previous submission are dropped with it, because a
 /// tree is read again when the next one asks: what is in it may have changed
 /// since.
+#[cfg(test)]
 #[must_use]
 pub(crate) fn begin_include_scope_budget() -> IncludeScopeBudget {
+    begin_submission_budget(None)
+}
+
+/// [`begin_include_scope_budget`] for a submission the hook must answer by
+/// `deadline`. Only the outermost reading records it, like the budget.
+#[must_use]
+pub(crate) fn begin_submission_budget(deadline: Option<Instant>) -> IncludeScopeBudget {
     let depth = INCLUDE_SCOPE_DEPTH.with(|depth| {
         let entered = depth.get() + 1;
         depth.set(entered);
@@ -99,6 +135,7 @@ pub(crate) fn begin_include_scope_budget() -> IncludeScopeBudget {
             )));
         });
         INCLUDE_SCOPE_ANSWERS.with(|answers| answers.borrow_mut().clear());
+        SUBMISSION_DEADLINE.with(|stored| stored.set(deadline));
     }
     IncludeScopeBudget
 }
@@ -116,6 +153,7 @@ impl Drop for IncludeScopeBudget {
         if left == 0 {
             INCLUDE_SCOPE_SPENT.with(|spent| spent.set(None));
             INCLUDE_SCOPE_ANSWERS.with(|answers| answers.borrow_mut().clear());
+            SUBMISSION_DEADLINE.with(|stored| stored.set(None));
         }
     }
 }
@@ -127,6 +165,48 @@ fn clear_include_scope_budget() {
     INCLUDE_SCOPE_DEPTH.with(|depth| depth.set(0));
     INCLUDE_SCOPE_SPENT.with(|spent| spent.set(None));
     INCLUDE_SCOPE_ANSWERS.with(|answers| answers.borrow_mut().clear());
+    SUBMISSION_DEADLINE.with(|stored| stored.set(None));
+}
+
+/// When a walk held only to its entry count must stop: early enough that
+/// the extension check after it still fits inside the hook's deadline, the
+/// reserve a Git probe keeps. Without a deadline there is no clock.
+///
+/// Such a walk over a large checkout can take longer than the hook has. Run
+/// to the end, it left no time for the rest of the decision, and the hook
+/// failed without a review the user could approve.
+pub(in crate::pretool) fn submission_walk_stop() -> Option<Instant> {
+    SUBMISSION_DEADLINE
+        .with(std::cell::Cell::get)
+        .map(|deadline| {
+            deadline
+                .checked_sub(super::git_probe::HOOK_RESERVE)
+                .unwrap_or(deadline)
+        })
+}
+
+/// Whether a content walk below `root` reaches nothing sensitive.
+///
+/// Every reading of a submission asks the same tree the same question, so the
+/// walk runs once. A refusal is kept too: one that ran out of time would run
+/// out again for every later reading.
+pub(in crate::pretool) fn content_walk_proven(
+    root: &Path,
+    filter: &SearchFilter,
+    ignores: Ignores,
+    clearance: Option<&PatternClearance>,
+    home: Option<&str>,
+) -> bool {
+    let key = format!("content-walk\0{ignores:?}\0{root:?}\0{filter:?}\0{home:?}");
+    let walk = || {
+        #[cfg(test)]
+        super::search::count_walk("content-walk", root);
+        walk_scope_cleared(root, filter, ignores, clearance, home, &mut None).is_ok()
+    };
+    match clearance {
+        Some(clearance) => super::search::memoized_cleared(key, clearance, walk),
+        None => super::search::memoized_keyed(key, walk),
+    }
 }
 
 /// When an include walk starting now has to stop: what is left of the
@@ -190,3 +270,7 @@ pub(super) fn charged_include_walk(
 #[cfg(test)]
 #[path = "search_scope_budget_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "search_scope_large_tree_tests.rs"]
+mod large_tree_tests;

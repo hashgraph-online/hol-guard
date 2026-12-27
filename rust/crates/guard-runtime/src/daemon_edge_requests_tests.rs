@@ -291,6 +291,11 @@ fn a_standalone_edge_answers_held_reads_itself() {
     }
 }
 
+const OFFERING_INTENT: &str = r#"{"version":1,"intent":"browser.navigation",
+"operation":"navigate","target_origin":"https://shop.example.test",
+"target_domain":"shop.example.test","mcp_server_name":"playwright",
+"mcp_server_identity_hash":"a1b2c3","risk_categories":["browser_navigation"]}"#;
+
 #[test]
 fn a_standalone_edge_answers_rows_the_daemon_would_offer_a_grant_on() {
     let store = store("page_mixed");
@@ -300,7 +305,7 @@ fn a_standalone_edge_answers_rows_the_daemon_would_offer_a_grant_on() {
         .unwrap()
         .execute(
             "UPDATE approval_requests SET browser_intent_json = ?1 WHERE request_id = ?2",
-            rusqlite::params![r#"{"kind":"open"}"#, request_id],
+            rusqlite::params![OFFERING_INTENT, request_id],
         )
         .unwrap();
     assert_eq!(
@@ -312,6 +317,19 @@ fn a_standalone_edge_answers_rows_the_daemon_would_offer_a_grant_on() {
         detail(&request_id, "", false, LOCAL, &store.config, &store.reads).unwrap();
     assert_eq!(status, 200);
     assert_eq!(body["request_id"], json!(request_id));
+    assert_eq!(body["temporary_mcp_approval"]["eligible"], json!(true));
+    assert_eq!(
+        body["browser_site_deny"]["site"],
+        json!("https://shop.example.test")
+    );
+    // The list the dashboard refreshes from offers the same choices.
+    let (_, page, _) = list("", true, &store.config, &store.reads).unwrap();
+    let rows = page["items"].as_array().unwrap();
+    let row = rows.iter().find(|row| row["request_id"] == request_id);
+    assert_eq!(
+        row.unwrap()["temporary_mcp_approval"],
+        body["temporary_mcp_approval"]
+    );
 }
 
 #[test]

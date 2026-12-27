@@ -94,3 +94,19 @@ fn fail_secure_unknown_options_rejects_only_unnamed_options() {
     assert!(require(&["auto-review", "enable", "-X"]));
     assert!(!require(&["auto-review", "enable", "-Y"]));
 }
+
+#[test]
+fn command_sequence_treats_delimiter_operands_as_data() {
+    let mut value = command(&["ctl", "ttyUSB1", "capture", "start", "--", "--capté.log"]);
+    value.segments[0].executable = Some("xcomm".into());
+    let config = json!({
+        "executables": ["xcomm"],
+        "command_arities": [["ctl", 1], ["capture", 0], ["start", 0]],
+        "target_commands": ["start"],
+        "options_with_values": [],
+        "forbidden_flags": [],
+        "ignore_forbidden_flags_after_delimiter": true
+    });
+    let matcher = DatabaseMatcher::from_config("command-sequence.v1", config).unwrap();
+    assert_eq!(matcher.match_segments(&value).unwrap(), vec![0]);
+}

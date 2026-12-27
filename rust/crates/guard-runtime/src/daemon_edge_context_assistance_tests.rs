@@ -120,6 +120,7 @@ fn engine_refusals_keep_their_http_status() {
         ("native_context_assistance_disabled", 409),
         ("native_context_assistance_busy", 409),
         ("native_context_assistance_context_resource_limit", 429),
+        ("native_context_assistance_context_path_limit", 429),
         ("native_context_assistance_unavailable", 503),
         ("native_context_assistance_runtime_retired", 503),
     ] {
@@ -211,6 +212,32 @@ fn workspace_routes_need_an_input_object() {
             (400, json!({"error": "invalid_context_input"}), false)
         );
         assert!(resident.seen.borrow().is_empty(), "{path}");
+    }
+}
+
+#[cfg(feature = "agent_network_mls")]
+#[test]
+fn network_workspace_results_pass_strict_dashboard_validation() {
+    for (kind, result) in [
+        ("workspace_access", json!({"review_id":"draft"})),
+        (
+            "workspace_grant",
+            json!({"work_id":"job","state":"running"}),
+        ),
+        (
+            "workspace_grant",
+            json!({"binding":{"effect_digest":"digest"}}),
+        ),
+    ] {
+        let data = crate::context_assistance_service::network_workspace_result(result.clone());
+        let resident = Resident::new();
+        let answer = workspace(
+            kind,
+            Map::new(),
+            resident.answer(Ok(payload(kind, json!({"data":data})))),
+        )
+        .unwrap();
+        assert_eq!(answer["result"], result);
     }
 }
 

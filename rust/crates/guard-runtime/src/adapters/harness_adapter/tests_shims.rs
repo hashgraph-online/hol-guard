@@ -33,7 +33,10 @@ fn the_python_launcher_re_enters_guard_through_the_trusted_loader() {
         json!({"interpreter": interpreter()}),
     );
     let (posix, windows) = launchers(&answer);
-    assert!(posix.starts_with("#!/opt/python/bin/python3\n"), "{posix}");
+    assert!(
+        super::runs_with(&posix, "/opt/python/bin/python3"),
+        "{posix}"
+    );
     // `repr` picks double quotes because the launcher source holds single quotes.
     assert!(
         posix.contains("'-c', \"import importlib.util, os, sys; "),
@@ -61,7 +64,7 @@ fn a_desktop_core_launcher_is_run_directly_with_cmd_safe_arguments() {
     let durable = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
     fs::create_dir_all(&durable).unwrap();
     let durable = tempfile::TempDir::new_in(durable).unwrap();
-    let data = fs::canonicalize(durable.path()).unwrap().join("data");
+    let data = crate::test_paths::real(durable.path()).join("data");
     let core = data.join("org.hol.guard.desktop").join("core");
     fs::create_dir_all(&core).unwrap();
     let desktop = core.join("current-hol-guard");
@@ -119,4 +122,136 @@ fn the_removal_plan_names_every_launcher_without_deleting_one() {
         manifest["notes"],
         json!(["Removed the Guard launcher shim for cursor."])
     );
+}
+
+fn current_interpreter() -> Value {
+    let mut facts = interpreter();
+    facts.as_object_mut().unwrap().remove("launcher_env");
+    facts["launcher_environment"] = json!("context.v1");
+    facts["launcher_strict_link_loops"] = json!(true);
+    facts
+}
+
+#[cfg(unix)]
+#[test]
+fn current_launcher_matches_legacy_bytes_for_the_same_environment() {
+    use std::os::unix::fs::symlink;
+
+    let home = Home::new();
+    symlink("home", home.root.join("alias")).unwrap();
+    let caller_path = home.home().join("source");
+    let absolute_path = "/opt/fixtures/vendor";
+    let expected = format!(
+        "{}:{absolute_path}://fixtures/registry",
+        caller_path.display()
+    );
+    let ctx_env = json!({
+        "PYTHONPATH": " alias/source : ~/source : /opt/fixtures//vendor : //fixtures/registry ",
+        "HOL_GUARD_NATIVE": "force",
+        "HOL_GUARD_NATIVE_BINARY": "/opt/fixtures/guard-runtime",
+        "HOL_GUARD_NATIVE_DIAGNOSTIC": "",
+        "FIXTURE_PRIVATE_ENV": "do-not-persist",
+    });
+    let current = home.ask_env(
+        "devin",
+        "prepare_guard_shim",
+        json!({
+            "interpreter": current_interpreter(),
+        }),
+        ctx_env.clone(),
+    );
+
+    let mut legacy = interpreter();
+    legacy["launcher_env"] = json!([
+        ["PYTHONPATH", expected.as_str()],
+        ["HOL_GUARD_NATIVE", "force"],
+        ["HOL_GUARD_NATIVE_BINARY", "/opt/fixtures/guard-runtime"],
+    ]);
+    let old = home.ask_env(
+        "devin",
+        "prepare_guard_shim",
+        json!({"interpreter": legacy}),
+        ctx_env,
+    );
+    assert_eq!(launchers(&current), launchers(&old));
+    assert_eq!(current["manifest"], old["manifest"]);
+    let (posix, windows) = launchers(&current);
+    assert!(posix.contains(&expected));
+    assert!(!posix.contains("do-not-persist"));
+    assert!(!posix.contains("HOL_GUARD_NATIVE_DIAGNOSTIC"));
+    assert!(!windows.contains("do-not-persist"));
+}
+
+#[test]
+fn a_missing_unknown_or_ambiguous_environment_contract_cannot_publish() {
+    let home = Home::new();
+    let mut request = json!({
+        "harness": "devin",
+        "op": "apply_guard_shims",
+        "shims": [{"harness": "devin"}],
+        "interpreter": current_interpreter(),
+        "context": home.context(json!({"PYTHONPATH": "fixtures"})),
+    });
+    for invalid in [
+        json!({}),
+        json!({"launcher_environment": "context.v2"}),
+        json!({"launcher_environment": "context.v1"}),
+        json!({"launcher_environment": "context.v1", "launcher_strict_link_loops": true, "launcher_env": []}),
+    ] {
+        let mut facts = current_interpreter();
+        let wire = facts.as_object_mut().unwrap();
+        wire.remove("launcher_environment");
+        wire.remove("launcher_strict_link_loops");
+        wire.extend(invalid.as_object().unwrap().clone());
+        request["interpreter"] = facts;
+        assert!(super::dispatch(&request).is_err());
+        assert!(!home.guard().join("bin").exists());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_shim_environment_matches_the_legacy_separated_import_paths() {
+    let home = Home::new();
+    let relative = home.root.join("source");
+    let expected = format!("{};C:\\fixtures\\vendor", relative.display());
+    let ctx_env = json!({
+        "PYTHONPATH": "source; .\\source ; C:/fixtures/vendor/ ;",
+        "HOL_GUARD_NATIVE": "force",
+    });
+    let current = home.ask_env(
+        "devin",
+        "prepare_guard_shim",
+        json!({
+            "interpreter": current_interpreter(),
+        }),
+        ctx_env.clone(),
+    );
+    let mut legacy = interpreter();
+    legacy["launcher_env"] = json!([["PYTHONPATH", expected], ["HOL_GUARD_NATIVE", "force"]]);
+    let old = home.ask_env(
+        "devin",
+        "prepare_guard_shim",
+        json!({"interpreter": legacy}),
+        ctx_env,
+    );
+    assert_eq!(launchers(&current), launchers(&old));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cwd_that_disappeared_does_not_persist_relative_import_paths() {
+    let home = Home::new();
+    let mut context = home.context(json!({"PYTHONPATH": "source:/opt/fixtures/vendor"}));
+    context["cwd"] = Value::Null;
+    let answer = super::dispatch(&json!({
+        "harness": "devin",
+        "op": "prepare_guard_shim",
+        "interpreter": current_interpreter(),
+        "context": context,
+    }))
+    .unwrap();
+    let (posix, _) = launchers(&answer);
+    assert!(posix.contains("base_env = {'PYTHONPATH': '/opt/fixtures/vendor'}"));
+    assert!(!home.guard().join("bin").exists());
 }

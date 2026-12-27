@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from codex_plugin_scanner.guard.native_hook_authority_state import hook_authority_state
+from tests.claude_notice_support import call_claude_authority_state
 
 if TYPE_CHECKING:
     from codex_plugin_scanner.guard.store import GuardStore
@@ -47,7 +47,7 @@ def write_native_allow(store: GuardStore, artifact_id: str) -> bool:
         "action": "allow",
         "reason": "native approval",
     }
-    result = hook_authority_state(
+    result = call_claude_authority_state(
         store,
         "claude_question_save",
         now="2026-04-11T00:00:00+00:00",

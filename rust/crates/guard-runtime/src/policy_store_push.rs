@@ -12,6 +12,36 @@ impl PolicySnapshotStore {
         admit: impl FnOnce(PolicySnapshotV3, &Path) -> Result<AdmittedPolicySnapshot, String>,
     ) -> Result<Vec<u8>, String> {
         let direct_lane = request.direct_lane.take();
+        let workspace_readiness_publication = if cfg!(unix) {
+            direct_lane
+                .as_ref()
+                .and_then(|binding| binding.workspace_readiness_lease.as_ref())
+                .map(|lease| lease.publication.clone())
+        } else if cfg!(windows) {
+            direct_lane
+                .as_ref()
+                .and_then(|binding| binding.windows_workspace_readiness_lease.as_ref())
+                .map(|lease| lease.publication.clone())
+        } else {
+            None
+        };
+        let windows_evidence_publication = if cfg!(windows) {
+            direct_lane
+                .as_ref()
+                .filter(|binding| binding.workspace_readiness_lease.is_none())
+                .and_then(|binding| binding.evidence_consumer.clone())
+        } else {
+            None
+        };
+        if direct_lane
+            .as_ref()
+            .is_some_and(|binding| binding.evidence_consumer.is_some())
+            && (self.resident_generation == 0
+                || (workspace_readiness_publication.is_none()
+                    && windows_evidence_publication.is_none()))
+        {
+            return Err("direct_hook_evidence_consumer_unavailable".to_owned());
+        }
         let _command_lease = self.command_authority_lease(&request.snapshot)?;
         let snapshot_bytes = snapshot_bytes(&request.snapshot).map_err(snapshot_error)?;
         let now = now_ms()?;
@@ -55,7 +85,13 @@ impl PolicySnapshotStore {
                 // bound to, so the publisher can reopen the lane after a
                 // benign input change without allocating a generation.
                 self.bind_direct_lane(current.generation, &current.policy_digest, direct_lane);
-                return encode_ack(current.as_ref(), true, self.resident_generation);
+                return encode_ack(
+                    current.as_ref(),
+                    true,
+                    self.resident_generation,
+                    workspace_readiness_publication,
+                    windows_evidence_publication,
+                );
             }
         } else if request.snapshot.generation <= state.generation_floor {
             // There is no current snapshot to compare for normal idempotent
@@ -120,6 +156,7 @@ impl PolicySnapshotStore {
         // it across the atomic replacement and expected-fingerprint publication
         // so a legitimate push never presents a new file with an old expected
         // identity to the watcher.
+        crate::codex_hook_fail_closed::retire_watch(&self.state_base)?;
         persist_authority_with_control_floor(
             &self.authority_path,
             admitted.generation,
@@ -129,6 +166,8 @@ impl PolicySnapshotStore {
             control_floor.as_ref(),
             business_floor.as_deref(),
         )?;
+        // A posture commit for the replaced snapshot may have put it back.
+        let watch_retired = crate::codex_hook_fail_closed::retire_watch(&self.state_base);
         state.generation_floor = admitted.generation;
         state.policy_digest = Some(admitted.policy_digest.clone());
         state.snapshot = Some(Arc::clone(&admitted));
@@ -144,6 +183,13 @@ impl PolicySnapshotStore {
             !policy_store_authority::authorities_unchanged(self),
             Ordering::SeqCst,
         );
-        encode_ack(admitted.snapshot(), false, self.resident_generation)
+        watch_retired?;
+        encode_ack(
+            admitted.snapshot(),
+            false,
+            self.resident_generation,
+            workspace_readiness_publication,
+            windows_evidence_publication,
+        )
     }
 }

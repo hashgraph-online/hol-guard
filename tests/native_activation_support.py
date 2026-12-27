@@ -161,6 +161,9 @@ def activation_slot_call(connect):
     from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 
     def call(method, args):
+        if method == "command_pack_baseline_retained" and args == {}:
+            with connect() as connection:
+                return _baseline_retention(connection)
         if method == "list_command_pack_pending_records" and args == {}:
             return {"items": _pending_items(connect)}
         assert method == "read_command_pack_activation" and args == {}
@@ -179,6 +182,32 @@ def activation_slot_call(connect):
         return {"state": "present", "row": {name: row[name] for name in fields}}
 
     return call
+
+
+def _baseline_retention(connection):
+    marker_table = "extension_control_schema_migration"
+    slot_table = "extension_command_pack_activation"
+
+    def exists(table):
+        return (
+            connection.execute(
+                "select 1 from sqlite_master where type in ('table', 'view') and name = ? collate nocase",
+                (table,),
+            ).fetchone()
+            is not None
+        )
+
+    if not exists(marker_table):
+        return {"state": "schema_missing", "table": marker_table}
+    marker = connection.execute(
+        "select version from extension_control_schema_migration where singleton = 1 limit 1"
+    ).fetchone()
+    if marker is None or marker[0] not in (5, 6):
+        return {"present": False}
+    if not exists(slot_table):
+        return {"state": "schema_missing", "table": slot_table}
+    occupied = connection.execute("select 1 from extension_command_pack_activation where singleton = 1").fetchone()
+    return {"present": occupied is not None}
 
 
 def _pending_items(connect):

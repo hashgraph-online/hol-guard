@@ -1,8 +1,7 @@
 use std::cell::OnceCell;
 
+use super::cloud_failures::{CloudOutcome, LocalCloudFallbackReason};
 use super::*;
-
-type CloudOutcome = (Option<PackageEvalResult>, Option<Map<String, Value>>);
 
 const INVALID_PAYLOAD: &str = "Guard Cloud sync returned an invalid response payload.";
 
@@ -67,7 +66,6 @@ enum Fetched {
     Done(Box<CloudOutcome>),
 }
 
-/// Per-request state of `_evaluate_with_cloud` (:1090-1506).
 struct CloudContext<'a> {
     deps: &'a SupplyChainEvalDeps<'a>,
     store: &'a dyn SupplyChainStore,
@@ -148,11 +146,16 @@ impl CloudContext<'_> {
         )
     }
 
+    fn local_fail_closed(&self, code: &str, message: &str, decision: &str) -> CloudOutcome {
+        let (result, _) = self.fail_closed(code, message, decision);
+        (result, Some(LocalCloudFallbackReason::new(code, message)))
+    }
+
     fn handle_os_error(&self, error: &EvalError) -> CloudOutcome {
         if self.deps.guard_sync.is_timeout_error(error) {
             if self.failure_decision() == "block" {
                 // A timeout is an availability failure, not a package verdict.
-                return self.fail_closed(
+                return self.local_fail_closed(
                     "cloud_timeout",
                     "Guard Cloud evaluation timed out, so this package request is paused for explicit review.",
                     "ask",
@@ -160,7 +163,7 @@ impl CloudContext<'_> {
             }
             return (
                 None,
-                Some(cloud_fallback_reason(
+                Some(LocalCloudFallbackReason::new(
                     "cloud_timeout",
                     "Guard cloud evaluation timed out, so Guard fell back to local intelligence.",
                 )),
@@ -168,7 +171,7 @@ impl CloudContext<'_> {
         }
         let decision = self.failure_decision();
         if decision == "block" {
-            return self.fail_closed(
+            return self.local_fail_closed(
                 "cloud_http_error",
                 "Guard Cloud evaluation could not be reached, so Guard blocked the install rather than bypassing Cloud package protection.",
                 &decision,
@@ -176,7 +179,7 @@ impl CloudContext<'_> {
         }
         (
             None,
-            Some(cloud_fallback_reason(
+            Some(LocalCloudFallbackReason::new(
                 "cloud_http_error",
                 "Guard Cloud evaluation could not be reached, so Guard used local package intelligence.",
             )),
@@ -196,10 +199,10 @@ impl CloudContext<'_> {
         let outage = super::cloud_failures::refresh_outage_as_validation(error);
         let error = outage.as_ref().unwrap_or(error);
         match error {
-            EvalError::Validation(reason) => {
+            EvalError::Validation(reason) | EvalError::HttpStatus(429, reason) => {
                 if self.can_fallback_from_cloud_failure() {
                     let (code, message) = super::cloud_failures::auth_failure_reason(reason, true);
-                    return (None, Some(cloud_fallback_reason(code, &message)));
+                    return (None, Some(LocalCloudFallbackReason::new(code, &message)));
                 }
                 let mut decision = self.failure_decision();
                 if decision == "block" && self.fail_closed_decision() != "block" {
@@ -208,7 +211,7 @@ impl CloudContext<'_> {
                     decision = "ask".to_owned();
                 }
                 let (code, message) = super::cloud_failures::auth_failure_reason(reason, false);
-                self.fail_closed(code, &message, &decision)
+                self.local_fail_closed(code, &message, &decision)
             }
             EvalError::NotFound(_) => {
                 if self.can_fallback_from_cloud_failure() {
@@ -222,7 +225,7 @@ impl CloudContext<'_> {
                     if configured {
                         return (
                             None,
-                            Some(cloud_fallback_reason(
+                            Some(LocalCloudFallbackReason::new(
                                 "cloud_auth_error",
                                 "Guard Cloud credentials were unavailable, so Guard used local package intelligence.",
                             )),
@@ -230,7 +233,7 @@ impl CloudContext<'_> {
                     }
                     return (None, None);
                 }
-                self.fail_closed(
+                self.local_fail_closed(
                     "cloud_auth_error",
                     "Guard Cloud credentials were unavailable. Guard blocked this package request rather than bypassing Cloud package protection.",
                     &self.failure_decision(),
@@ -238,7 +241,7 @@ impl CloudContext<'_> {
             }
             // A trusted-session failure (typically a token refresh error) is
             // availability, not a package verdict: every level routes it to review.
-            _ => self.fail_closed(
+            _ => self.local_fail_closed(
                 "cloud_auth_error",
                 "Guard cloud evaluation could not establish a trusted session, so this package request needs review.",
                 "ask",
@@ -297,7 +300,7 @@ impl CloudContext<'_> {
     }
 
     fn http_status_outcome(&self, status: u16, edge_block: Option<&str>) -> CloudOutcome {
-        if let Some(failed) = cloud_http_fail_closed_evaluation_full(
+        if let Some((failed, reason)) = cloud_http_fail_closed_evaluation_full(
             self.deps,
             status,
             edge_block,
@@ -308,12 +311,12 @@ impl CloudContext<'_> {
             self.bundle_meta,
             &self.failure_decision(),
         ) {
-            return (Some(failed), None);
+            return (Some(failed), Some(reason));
         }
         if status == 401 {
             return (
                 None,
-                Some(cloud_fallback_reason(
+                Some(LocalCloudFallbackReason::new(
                     "cloud_auth_error",
                     "Guard cloud evaluation was not authorized, so Guard used local package intelligence.",
                 )),
@@ -326,7 +329,7 @@ impl CloudContext<'_> {
         };
         (
             None,
-            Some(cloud_fallback_reason(
+            Some(LocalCloudFallbackReason::new(
                 code,
                 &format!(
                     "Guard cloud evaluation returned HTTP {status}, so Guard fell back to local intelligence."
@@ -343,24 +346,18 @@ impl CloudContext<'_> {
                 &self.failure_decision(),
             );
         };
-        let packages: Vec<Map<String, Value>> = raw_packages
-            .iter()
-            .filter_map(Value::as_object)
-            .map(package_from_cloud_result)
-            .collect();
+        let (packages, uv_copy_facts) = packages_from_cloud_response(raw_packages);
         let decision = normalize_bundle_action(&string_or(payload, "decision", "monitor"));
         let policy_hash = self
             .bundle_meta
             .and_then(|meta| meta.get("policy_hash").cloned());
-        let draft = EvaluationDraft {
+        let mut draft = EvaluationDraft {
             decision: decision.clone(),
             enforcement: string_or(payload, "enforcement", "premium_cloud"),
             entitlement_state: string_or(payload, "entitlementState", "premium"),
             cache_status: string_or(payload, "cacheStatus", "miss"),
             packages,
             reasons: dict_items(payload.get("reasons")),
-            matched_rule_id: None,
-            exception_id: None,
             refresh_required: false,
             record_monitor_evidence: decision == "monitor",
             bundle_version: self
@@ -370,8 +367,10 @@ impl CloudContext<'_> {
                 Some(Value::String(text)) if !text.is_empty() => text.clone(),
                 _ => policy_hash.unwrap_or_else(|| "local:none".to_owned()),
             },
+            fix_context: uv_copy_facts.fix_context(self.artifact, payload.get("reasons")),
             ..Default::default()
         };
+        set_cloud_matched_rule_id(&mut draft, payload);
         let package_intent_hash = self
             .artifact
             .artifact_id
@@ -416,9 +415,8 @@ impl CloudContext<'_> {
     }
 }
 
-/// `_evaluate_with_cloud` — POST the evaluation request, walk the
-/// entitlement/fail-closed/reconnect ladder and return the cloud evaluation.
-/// `(None, reason)` means the caller continues with local/bundle evaluation.
+/// POST the evaluation request and resolve the entitlement/fail-closed ladder.
+/// A local reason may accompany a fail-closed result that defers to a bundle.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn evaluate_with_cloud(
     deps: &SupplyChainEvalDeps<'_>,

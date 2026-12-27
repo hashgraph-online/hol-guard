@@ -1,6 +1,5 @@
 //! Parity vectors recorded from the retired Python artifact-hook routing
-//! (`finalize_native_artifact_hook`, frozen in
-//! `scripts/ci/record_artifact_directive_vectors.py`), replayed through the
+//! (`finalize_native_artifact_hook`, fixture at 2e5ab3f1204b), replayed through the
 //! resident `hook_decide` operation.
 
 use guard_contracts::{HOOK_DECISION_ARTIFACT_DIRECTIVE_FEATURE, HOOK_DECISION_REQUEST_SCHEMA};

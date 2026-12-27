@@ -14,7 +14,8 @@ use crate::CommandSegmentV1;
 /// redirect opens a file, a glob or a brace expansion splits into further
 /// operands, and a substitution brings in text no screen has seen. The model
 /// keeps each of them inside the word it was written against.
-const EXPANDABLE: [char; 12] = ['<', '>', '*', '?', '[', '{', '}', '$', '`', '&', ';', '('];
+pub(super) const EXPANDABLE: [char; 12] =
+    ['<', '>', '*', '?', '[', '{', '}', '$', '`', '&', ';', '('];
 
 /// Whether a segment is a later pipeline stage whose words a caller may set
 /// aside as patterns. Being handed standard input is not enough on its own:

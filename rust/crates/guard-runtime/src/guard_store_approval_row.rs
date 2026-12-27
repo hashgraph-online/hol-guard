@@ -201,5 +201,6 @@ pub(crate) fn insert(
         ),
         &params,
     )?;
+    crate::browser_prompt_stats::record_raised(connection, request.browser_intent.as_ref());
     Ok(())
 }

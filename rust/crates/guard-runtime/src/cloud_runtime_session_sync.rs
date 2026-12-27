@@ -19,7 +19,19 @@ const RUNTIME_SESSION_TIMEOUTS: Timeouts = (10.0, 90.0);
 
 /// The summary saved when Cloud has no runtime session route (404) or asks
 /// the device to slow down (429). The session stays local until the next sync.
-fn skipped_summary(session: &Value, reason: &str, recorded_at: &str) -> Value {
+fn skipped_summary(
+    session: &Value,
+    previous: Option<&Value>,
+    reason: &str,
+    recorded_at: &str,
+) -> Value {
+    // A skipped upload supplies no new pairing. Keep only the known machine
+    // identity, never a previous sync timestamp or catalog credential.
+    let device_id = previous
+        .and_then(|row| row.get("runtime_device_id"))
+        .and_then(Value::as_str)
+        .filter(|id| !id.trim().is_empty())
+        .or_else(|| session.get("deviceId").and_then(Value::as_str));
     json!({
         "synced_at": null,
         "runtime_session_synced_at": null,
@@ -31,7 +43,7 @@ fn skipped_summary(session: &Value, reason: &str, recorded_at: &str) -> Value {
         "runtime_harness": session.get("harness").cloned().unwrap_or(Value::Null),
         "runtime_surface": session.get("surface").cloned().unwrap_or(Value::Null),
         "runtime_workspace": session.get("workspace").cloned().unwrap_or(Value::Null),
-        "runtime_device_id": session.get("deviceId").cloned().unwrap_or(Value::Null),
+        "runtime_device_id": device_id,
     })
 }
 
@@ -78,7 +90,8 @@ pub(crate) fn sync_runtime_session(
             } else {
                 RATE_LIMITED
             };
-            let mut summary = skipped_summary(session, reason, &recorded_at);
+            let previous = store.payload(RUNTIME_SESSION_SUMMARY_KEY)?;
+            let mut summary = skipped_summary(session, previous.as_ref(), reason, &recorded_at);
             if status == 429 {
                 summary["retry_after_seconds"] = json!(retry_after_seconds(retry_after.as_deref()));
             }
@@ -105,7 +118,7 @@ mod tests {
             "workspace": "local-machine",
             "deviceId": "device-1",
         });
-        let summary = skipped_summary(&session, RATE_LIMITED, "2026-11-19T00:00:00+00:00");
+        let summary = skipped_summary(&session, None, RATE_LIMITED, "2026-11-19T00:00:00+00:00");
         assert_eq!(summary["runtime_session_id"], json!("session-1"));
         assert_eq!(summary["runtime_device_id"], json!("device-1"));
         assert_eq!(summary["runtime_sessions_visible"], json!(0));
@@ -115,5 +128,17 @@ mod tests {
             summary["local_guard_online_at"],
             json!("2026-11-19T00:00:00+00:00")
         );
+    }
+
+    #[test]
+    fn repeated_skips_keep_the_paired_device_without_claiming_a_sync() {
+        let session = json!({"deviceId": "installation"});
+        let mut prior = json!({"runtime_device_id": "paired", "synced_at": "earlier"});
+        for reason in [RATE_LIMITED, RATE_LIMITED, ENDPOINT_UNAVAILABLE] {
+            prior = skipped_summary(&session, Some(&prior), reason, "now");
+            assert_eq!(prior["runtime_device_id"], "paired");
+            assert_eq!(prior["runtime_session_sync_reason"], reason);
+            assert!(prior["runtime_session_synced_at"].is_null());
+        }
     }
 }

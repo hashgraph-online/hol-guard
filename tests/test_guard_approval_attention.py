@@ -14,6 +14,7 @@ from codex_plugin_scanner.guard.runtime.approval_attention import (
 )
 from codex_plugin_scanner.guard.runtime.surface_server import GuardSurfaceRuntime
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.surface_session_fixtures import seed_session
 
 
 def _write_attention_config(guard_home: Path, *, delay: int = 20, immediate_severity: str = "critical") -> None:
@@ -45,7 +46,8 @@ def _queue_operation(
     _write_attention_config(guard_home)
     store = GuardStore(guard_home)
     runtime = GuardSurfaceRuntime(store)
-    session = runtime.start_session(
+    session = seed_session(
+        store,
         harness=harness,
         surface="harness-adapter",
         workspace=str(workspace),
@@ -169,7 +171,19 @@ def test_attention_policy_cancels_resolved_operation(tmp_path: Path) -> None:
     operation = result["operation"]
     assert isinstance(operation, dict)
 
-    runtime.mark_operation_outcome(str(operation["operation_id"]), "completed")
+    # Stage the resolved row directly; this test exercises attention cancellation,
+    # not the native HTTP status transition.
+    store.upsert_guard_operation(
+        operation_id=str(operation["operation_id"]),
+        session_id=str(operation["session_id"]),
+        harness=str(operation["harness"]),
+        operation_type=str(operation["operation_type"]),
+        status="completed",
+        approval_request_ids=list(operation["approval_request_ids"]),
+        resume_token=str(operation["resume_token"]),
+        metadata=dict(operation["metadata"]),
+        now=str(operation["updated_at"]),
+    )
     now[0] += 20
     coordinator.process_due()
 
@@ -185,6 +199,31 @@ def test_attention_policy_opens_critical_request_without_delay(tmp_path: Path) -
     coordinator.process_due()
 
     assert opened_urls == ["http://127.0.0.1:5474/requests/pending"]
+
+
+def test_attention_policy_opens_nothing_while_a_browser_session_holds_the_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard.runtime import approval_attention
+
+    store, runtime, result = _queue_operation(tmp_path, harness="pi", severity="critical")
+    held = [True]
+    monkeypatch.setattr(approval_attention, "approval_page_held", lambda _home: held[0])
+    now = [100.0]
+    opened_urls: list[str] = []
+    coordinator = _schedule(store, runtime, result, now=now, opened_urls=opened_urls)
+
+    coordinator.process_due()
+
+    assert opened_urls == []
+    # The held item stays pending and opens once the session lets go.
+    held[0] = False
+    now[0] += approval_attention._HELD_RECHECK_SECONDS - 1
+    coordinator.process_due()
+    assert opened_urls == []
+    now[0] += 1
+    coordinator.process_due()
+    assert len(opened_urls) == 1
 
 
 def test_attention_policy_does_not_reopen_same_critical_request(tmp_path: Path) -> None:

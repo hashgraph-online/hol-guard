@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "guard.extension-listing.v3",
+  "extensionId": "mcp.daecore",
+  "tagline": "Shared local memory for AI agents across tools and sessions, with source citations and correction history.",
+  "summary": "An agent in Claude Code can save a decision and cite the document behind it. In a later Codex session, another agent can recall the decision, inspect its sources, and correct or retire it as the project changes.",
+  "category": "specialized-tools",
+  "limitations": [
+    "The preset recognizes the daecore-mcp launcher. With Daecore's usual Python relay, hook coverage depends on the host reporting the tool under the daecore server name.",
+    "Reading a memory can disclose private content and indexed documents to the connected agent."
+  ],
+  "icon": {
+    "url": "https://raw.githubusercontent.com/tuan-hg/daecore/v0.3.1/assets/brand/logo-light.png",
+    "alt": "Daecore logo"
+  },
+  "documentationUrl": "https://github.com/tuan-hg/daecore/blob/main/docs/reference/mcp-tools.md",
+  "tags": ["mcp", "agent-memory", "local-memory"],
+  "contributors": [
+    {"githubId": "178530187", "githubLogin": "tuan-hg", "roles": ["author"]}
+  ],
+  "originalContributions": [],
+  "upstream": {"name": "Daecore", "url": "https://github.com/tuan-hg/daecore"}
+}

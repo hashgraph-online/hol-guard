@@ -1,0 +1,860 @@
+{
+  "schemaVersion": "guard.effect-registry.v1",
+  "classes": [
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "git.fetch.pinned",
+      "area": "git",
+      "tier": "routine-crossing",
+      "summary": "A fetch or clone from a remote pinned before the session started.",
+      "conditions": [
+        {
+          "id": "pinned-remote",
+          "summary": "The destination was pinned before the session started."
+        }
+      ],
+      "target": "git-remote-ref",
+      "preview": [
+        "remote"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "git.fetch.unpinned",
+      "area": "git",
+      "tier": "denied",
+      "summary": "An authenticated fetch from a remote no pin names.",
+      "conditions": [],
+      "target": "git-remote-ref",
+      "preview": [
+        "remote"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "git.push.routine",
+      "area": "git",
+      "tier": "routine-crossing",
+      "summary": "A fast-forward push of an unprotected branch to a pinned remote, with no workflow, credential file or secret in it.",
+      "conditions": [
+        {
+          "id": "pinned-remote",
+          "summary": "The destination was pinned before the session started."
+        },
+        {
+          "id": "fast-forward",
+          "summary": "The remote ref moves forward or is created."
+        },
+        {
+          "id": "unprotected-ref",
+          "summary": "No protection pattern or code-host rule covers the ref."
+        },
+        {
+          "id": "no-workflow-change",
+          "summary": "No workflow definition changes."
+        },
+        {
+          "id": "no-credential-file",
+          "summary": "No credential file is added."
+        },
+        {
+          "id": "no-secret-literal",
+          "summary": "No added text carries a secret literal."
+        },
+        {
+          "id": "no-known-secret",
+          "summary": "No managed credential value is in the request."
+        }
+      ],
+      "target": "git-remote-ref",
+      "preview": [
+        "remote",
+        "ref",
+        "oldObject",
+        "newObject",
+        "commitCount"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "git.push.force",
+      "area": "git",
+      "tier": "held-crossing",
+      "summary": "A push that rewrites a remote branch.",
+      "conditions": [],
+      "target": "git-remote-ref",
+      "preview": [
+        "remote",
+        "ref",
+        "oldObject",
+        "newObject"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "git.push.protected",
+      "area": "git",
+      "tier": "held-crossing",
+      "summary": "A push to a ref a protection pattern or the code host protects.",
+      "conditions": [],
+      "target": "git-remote-ref",
+      "preview": [
+        "remote",
+        "ref",
+        "oldObject",
+        "newObject"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "git.push.delete-ref",
+      "area": "git",
+      "tier": "held-crossing",
+      "summary": "A push that deletes a remote ref.",
+      "conditions": [],
+      "target": "git-remote-ref",
+      "preview": [
+        "remote",
+        "ref",
+        "oldObject",
+        "newObject"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "git.push.tag",
+      "area": "git",
+      "tier": "held-crossing",
+      "summary": "A push that creates or moves a tag.",
+      "conditions": [],
+      "target": "git-remote-ref",
+      "preview": [
+        "remote",
+        "ref",
+        "oldObject",
+        "newObject"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "git.push.workflow-change",
+      "area": "git",
+      "tier": "held-crossing",
+      "summary": "A push that changes a workflow definition.",
+      "conditions": [],
+      "target": "git-remote-ref",
+      "preview": [
+        "remote",
+        "ref",
+        "oldObject",
+        "newObject"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "git.push.foreign-remote",
+      "area": "git",
+      "tier": "held-crossing",
+      "summary": "A push to a remote no pin names.",
+      "conditions": [],
+      "target": "git-remote-ref",
+      "preview": [
+        "remote",
+        "ref",
+        "oldObject",
+        "newObject"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "git.push.credential-file",
+      "area": "git",
+      "tier": "held-crossing",
+      "summary": "A push that adds a credential file.",
+      "conditions": [],
+      "target": "git-remote-ref",
+      "preview": [
+        "remote",
+        "ref",
+        "oldObject",
+        "newObject"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "git.push.secret-literal",
+      "area": "git",
+      "tier": "held-crossing",
+      "summary": "A push whose added text carries a secret literal.",
+      "conditions": [],
+      "target": "git-remote-ref",
+      "preview": [
+        "remote",
+        "ref",
+        "oldObject",
+        "newObject"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "git.push.known-secret",
+      "area": "git",
+      "tier": "denied",
+      "summary": "A push that carries a credential the session lends.",
+      "conditions": [],
+      "target": "git-remote-ref",
+      "preview": [
+        "remote",
+        "ref"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "code-host.api.read",
+      "area": "code-host",
+      "tier": "routine-crossing",
+      "summary": "A read of the code host's API, lent the person's token only for a pinned repository.",
+      "conditions": [
+        {
+          "id": "brokered-credential",
+          "summary": "The broker holds the credential; the box never sees it."
+        }
+      ],
+      "target": "code-host-repository",
+      "preview": [
+        "repository",
+        "method",
+        "path"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "code-host.api.write",
+      "area": "code-host",
+      "tier": "routine-crossing",
+      "summary": "Opening or updating a pull request, or a comment, on a pinned repository.",
+      "conditions": [
+        {
+          "id": "brokered-credential",
+          "summary": "The broker holds the credential; the box never sees it."
+        },
+        {
+          "id": "pinned-repository",
+          "summary": "The repository is one the workspace's remotes name."
+        },
+        {
+          "id": "no-known-secret",
+          "summary": "No managed credential value is in the request."
+        }
+      ],
+      "target": "code-host-repository",
+      "preview": [
+        "repository",
+        "method",
+        "path"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "code-host.api.held",
+      "area": "code-host",
+      "tier": "held-crossing",
+      "summary": "Any other write: merge, release, settings, secrets, webhooks, collaborators, visibility, delete or another repository.",
+      "conditions": [],
+      "target": "code-host-repository",
+      "preview": [
+        "repository",
+        "method",
+        "path"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "package.install.fetch",
+      "area": "package-install",
+      "tier": "routine-crossing",
+      "summary": "A package document or tarball read from a pinned registry.",
+      "conditions": [
+        {
+          "id": "pinned-remote",
+          "summary": "The destination was pinned before the session started."
+        },
+        {
+          "id": "brokered-credential",
+          "summary": "The broker holds the credential; the box never sees it."
+        }
+      ],
+      "target": "package-name-version",
+      "preview": [
+        "registry",
+        "package",
+        "version"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "package.install.audit",
+      "area": "package-install",
+      "tier": "routine-crossing",
+      "summary": "A dependency audit report sent to a pinned registry with no credential.",
+      "conditions": [
+        {
+          "id": "pinned-remote",
+          "summary": "The destination was pinned before the session started."
+        }
+      ],
+      "target": "package-name-version",
+      "preview": [
+        "registry"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "package.install.held",
+      "area": "package-install",
+      "tier": "held-crossing",
+      "summary": "An unknown or young package, held before it lands.",
+      "conditions": [],
+      "target": "package-name-version",
+      "preview": [
+        "registry",
+        "package",
+        "version"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "package.install.blocked",
+      "area": "package-install",
+      "tier": "denied",
+      "summary": "A package with a bad verdict.",
+      "conditions": [],
+      "target": "package-name-version",
+      "preview": [
+        "registry",
+        "package",
+        "version"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "package.publish.registry",
+      "area": "package-publish",
+      "tier": "held-crossing",
+      "summary": "A publish or any other write to a package registry.",
+      "conditions": [],
+      "target": "package-name-version",
+      "preview": [
+        "registry",
+        "package",
+        "version"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "web.read.bounded",
+      "area": "web-read",
+      "tier": "routine-crossing",
+      "summary": "A bounded GET or HEAD with no body to a host no pin names.",
+      "conditions": [
+        {
+          "id": "bounded-read",
+          "summary": "GET or HEAD, no body, a target within the read budget."
+        }
+      ],
+      "target": "http-origin",
+      "preview": [
+        "origin",
+        "method",
+        "path"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "web.read.pinned",
+      "area": "web-read",
+      "tier": "routine-crossing",
+      "summary": "A read with no credential on a host the session pins.",
+      "conditions": [
+        {
+          "id": "pinned-remote",
+          "summary": "The destination was pinned before the session started."
+        }
+      ],
+      "target": "http-origin",
+      "preview": [
+        "origin",
+        "method",
+        "path"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "cloud.read",
+      "area": "cloud-action",
+      "tier": "routine-crossing",
+      "summary": "A cloud action pack action whose facts say read.",
+      "conditions": [
+        {
+          "id": "pack-read",
+          "summary": "The matched pack action's facts say read."
+        }
+      ],
+      "target": "cloud-resource",
+      "preview": [
+        "provider",
+        "action",
+        "resource"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "cloud.api.read",
+      "area": "cloud-action",
+      "tier": "routine-crossing",
+      "summary": "A single read action on a cloud provider's API, signed by the broker with the person's key pair.",
+      "conditions": [
+        {
+          "id": "brokered-credential",
+          "summary": "The broker holds the credential; the box never sees it."
+        },
+        {
+          "id": "single-read-action",
+          "summary": "The request names one action the cloud adapter reads as a read."
+        }
+      ],
+      "target": "cloud-resource",
+      "preview": [
+        "provider",
+        "action",
+        "resource"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "cluster.api.read",
+      "area": "cloud-action",
+      "tier": "routine-crossing",
+      "summary": "A read of a cluster API server's own paths, watches included, sent by the broker with the person's cluster credential.",
+      "conditions": [
+        {
+          "id": "brokered-credential",
+          "summary": "The broker holds the credential; the box never sees it."
+        },
+        {
+          "id": "cluster-read",
+          "summary": "The cluster adapter reads the request as a GET or HEAD of the API's own paths that names no secret, channel or impersonation."
+        }
+      ],
+      "target": "cloud-resource",
+      "preview": [
+        "provider",
+        "action",
+        "resource"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "cloud.write.reversible",
+      "area": "cloud-action",
+      "tier": "routine-crossing",
+      "summary": "A pack draft, update or send that its facts call reversible, on a target the broker pinned, outside production.",
+      "conditions": [
+        {
+          "id": "pack-reversible",
+          "summary": "The matched pack action's facts say reversible."
+        },
+        {
+          "id": "pinned-target",
+          "summary": "The built-in rule for the host confirmed the target is pinned."
+        },
+        {
+          "id": "not-production",
+          "summary": "The pack does not say the environment is production."
+        }
+      ],
+      "target": "cloud-resource",
+      "preview": [
+        "provider",
+        "action",
+        "resource"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "cloud.draft.held",
+      "area": "cloud-action",
+      "tier": "held-crossing",
+      "summary": "A pack action that drafts a change.",
+      "conditions": [],
+      "target": "cloud-resource",
+      "preview": [
+        "provider",
+        "action",
+        "resource"
+      ],
+      "relaxable": true,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "cloud.update.held",
+      "area": "cloud-action",
+      "tier": "held-crossing",
+      "summary": "A pack action that changes a resource.",
+      "conditions": [],
+      "target": "cloud-resource",
+      "preview": [
+        "provider",
+        "action",
+        "resource"
+      ],
+      "relaxable": true,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "cloud.delete.held",
+      "area": "cloud-action",
+      "tier": "held-crossing",
+      "summary": "A pack action that deletes a resource.",
+      "conditions": [],
+      "target": "cloud-resource",
+      "preview": [
+        "provider",
+        "action",
+        "resource"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "cloud.execute.held",
+      "area": "cloud-action",
+      "tier": "held-crossing",
+      "summary": "A pack action that runs a job, deployment or workflow.",
+      "conditions": [],
+      "target": "cloud-resource",
+      "preview": [
+        "provider",
+        "action",
+        "resource"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "cloud.export.held",
+      "area": "cloud-action",
+      "tier": "held-crossing",
+      "summary": "A pack action that moves data out of the account.",
+      "conditions": [],
+      "target": "cloud-resource",
+      "preview": [
+        "provider",
+        "action",
+        "resource"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "cloud.admin.held",
+      "area": "cloud-action",
+      "tier": "held-crossing",
+      "summary": "A pack action that changes access, settings or billing.",
+      "conditions": [],
+      "target": "cloud-resource",
+      "preview": [
+        "provider",
+        "action",
+        "resource"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "message.send.held",
+      "area": "message",
+      "tier": "held-crossing",
+      "summary": "A pack action that sends a message to people.",
+      "conditions": [],
+      "target": "audience",
+      "preview": [
+        "provider",
+        "action",
+        "resource",
+        "audience"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "message.share.held",
+      "area": "message",
+      "tier": "held-crossing",
+      "summary": "A pack action that shares a resource with people.",
+      "conditions": [],
+      "target": "audience",
+      "preview": [
+        "provider",
+        "action",
+        "resource",
+        "audience"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "payment.pay.held",
+      "area": "payment",
+      "tier": "held-crossing",
+      "summary": "A pack action that moves money.",
+      "conditions": [],
+      "target": "audience",
+      "preview": [
+        "provider",
+        "action",
+        "resource",
+        "amount"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "database.read.pinned",
+      "area": "remote-database",
+      "tier": "routine-crossing",
+      "summary": "A read statement on a pinned database.",
+      "conditions": [
+        {
+          "id": "pinned-remote",
+          "summary": "The destination was pinned before the session started."
+        }
+      ],
+      "target": "database",
+      "preview": [
+        "database",
+        "statement"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "database.change.held",
+      "area": "remote-database",
+      "tier": "held-crossing",
+      "summary": "Drop, truncate, unbounded delete or update, or an unknown statement.",
+      "conditions": [],
+      "target": "database",
+      "preview": [
+        "database",
+        "statement"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "mcp.tool.read",
+      "area": "remote-mcp",
+      "tier": "routine-crossing",
+      "summary": "A remote MCP tool a contribution marks read.",
+      "conditions": [
+        {
+          "id": "contribution-read",
+          "summary": "The matched contribution's facts say read."
+        }
+      ],
+      "target": "mcp-tool",
+      "preview": [
+        "server",
+        "tool"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "mcp.tool.held",
+      "area": "remote-mcp",
+      "tier": "held-crossing",
+      "summary": "A remote MCP tool a contribution marks as a change.",
+      "conditions": [],
+      "target": "mcp-tool",
+      "preview": [
+        "server",
+        "tool",
+        "arguments"
+      ],
+      "relaxable": true,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "host-trigger.write.held",
+      "area": "host-trigger",
+      "tier": "held-crossing",
+      "summary": "A change to a file the host runs outside the box, bound to the diff.",
+      "conditions": [],
+      "target": "workspace-path",
+      "preview": [
+        "path",
+        "diff"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "outside-root.read.denied",
+      "area": "outside-root",
+      "tier": "denied",
+      "summary": "A read outside the session's roots.",
+      "conditions": [],
+      "target": "workspace-path",
+      "preview": [
+        "path"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "outside-root.write.denied",
+      "area": "outside-root",
+      "tier": "denied",
+      "summary": "A write outside the session's roots.",
+      "conditions": [],
+      "target": "workspace-path",
+      "preview": [
+        "path"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "outside-root.secret.blocked",
+      "area": "outside-root",
+      "tier": "denied",
+      "summary": "Access to a secret path class.",
+      "conditions": [],
+      "target": "workspace-path",
+      "preview": [
+        "path"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "host-run.pinned",
+      "area": "host-run",
+      "tier": "routine-crossing",
+      "summary": "A program policy pins as a host capability.",
+      "conditions": [
+        {
+          "id": "pinned-program",
+          "summary": "Policy names the resolved program as a host capability."
+        }
+      ],
+      "target": "host-program",
+      "preview": [
+        "program"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "host-run.program.held",
+      "area": "host-run",
+      "tier": "held-crossing",
+      "summary": "A program run on the host, bound to the resolved program and arguments.",
+      "conditions": [],
+      "target": "host-program",
+      "preview": [
+        "program",
+        "arguments"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "unknown",
+      "area": "unknown",
+      "tier": "held-crossing",
+      "summary": "An effect no class matches. Held on a pinned destination with a brokered credential, denied anywhere else.",
+      "conditions": [],
+      "target": "none",
+      "preview": [
+        "destination",
+        "method"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    }
+  ]
+}

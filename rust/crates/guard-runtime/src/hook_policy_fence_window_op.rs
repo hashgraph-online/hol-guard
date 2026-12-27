@@ -15,8 +15,13 @@ use crate::resident_protocol::encode_response;
 
 pub(crate) const HOOK_POLICY_FENCE_WINDOW_FEATURE: &str = "hook-policy-fence-window-v1";
 pub(crate) const HOOK_REVIEW_FENCE_FEATURE: &str = "hook-review-fence-v1";
+pub(crate) const POST_TOOL_REVIEW_REFRESH_FEATURE: &str = "hook-post-tool-review-refresh-v1";
 pub(crate) const HOOK_POLICY_FENCE_WINDOW_WRITE_FEATURE: &str = "hook-policy-fence-window-write-v1";
 pub(crate) const HOOK_POLICY_FENCE_WINDOW_WAIT_FEATURE: &str = "hook-policy-fence-window-wait-v1";
+pub(crate) const REVIEW_REFRESH_COMMAND: &str = "hook-review-refresh";
+pub(crate) const REVIEW_REFRESH_FEATURE: &str = "hook-review-refresh-v1";
+pub(crate) const REVIEW_LEASE_COMMAND: &str = "hook-review-lease";
+pub(crate) const REVIEW_LEASE_FEATURE: &str = "native-hook-review-lease-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-policy-fence-window-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-policy-fence-window-result.v1";
 const EVENT_NAME: &str = "policy_source_fence_window";
@@ -30,6 +35,10 @@ const MAX_BATCH_EVENTS: usize = 16;
 const MAX_PENDING_EVENTS: usize = 2 * MAX_BATCH_EVENTS;
 const REVIEW_FENCE_MAX_WAIT_MS: u64 = 250;
 const REVIEW_FENCE_POLL_MS: u64 = 2;
+const POLICY_SOURCE_FENCE_ERROR: &str = "native_business_source_mutation_in_progress";
+const SNAPSHOT_NOT_CURRENT_ERROR: &str = "native_policy_snapshot_not_current";
+const CONTROL_BINDING_REFRESH_ERROR: &str = "native_command_control_authority_not_current";
+const CONTROL_MUTATION_REFRESH_ERROR: &str = "native_command_control_mutation_in_progress";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,6 +65,24 @@ pub(crate) struct HookPolicyFenceWindowRequestV1 {
     pub(crate) event_name: Option<String>,
     #[serde(default)]
     pub(crate) recording_only: bool,
+    #[serde(default)]
+    pub(crate) failure_code: Option<String>,
+    #[serde(default)]
+    pub(crate) refreshed_once: bool,
+    #[serde(default)]
+    pub(crate) publisher_enabled: bool,
+    #[serde(default)]
+    pub(crate) snapshot_present: bool,
+    #[serde(default)]
+    pub(crate) snapshot_enforcing: bool,
+    #[serde(default)]
+    pub(crate) generation: Option<i64>,
+    #[serde(default)]
+    pub(crate) fenced: Option<bool>,
+    #[serde(default)]
+    pub(crate) binding_before: Option<Value>,
+    #[serde(default)]
+    pub(crate) binding_after: Option<Value>,
 }
 
 #[derive(Serialize)]
@@ -121,6 +148,10 @@ fn review_lease(guard_home: &str, timeout_ms: u64) -> Result<Option<File>, Strin
         thread::sleep(Duration::from_millis(REVIEW_FENCE_POLL_MS));
     }
 }
+
+#[path = "hook_review_lease_command.rs"]
+mod lease_command;
+pub(crate) use lease_command::run_review_lease;
 
 fn now_micros() -> Result<i64, String> {
     let duration = SystemTime::now()
@@ -218,6 +249,9 @@ pub(crate) fn evaluate(request: &HookPolicyFenceWindowRequestV1) -> Result<Vec<u
                 | "wait"
                 | "review_enter"
                 | "review_leave"
+                | "review_decide"
+                | "review_post_tool_decide"
+                | "review_bind"
         )
     {
         return Err("hook_policy_fence_window_payload_invalid".to_owned());
@@ -239,6 +273,15 @@ pub(crate) fn evaluate(request: &HookPolicyFenceWindowRequestV1) -> Result<Vec<u
                 "poll": poll,
             },
         }));
+    }
+    if matches!(
+        request.action.as_str(),
+        "review_decide" | "review_post_tool_decide"
+    ) {
+        return review::evaluate(request);
+    }
+    if request.action == "review_bind" {
+        return review::evaluate_binding(request);
     }
     if request.action == "review_enter" {
         let eligible = request.bound
@@ -435,6 +478,10 @@ pub(crate) fn evaluate(request: &HookPolicyFenceWindowRequestV1) -> Result<Vec<u
 
 #[path = "hook_policy_fence_window_persistence.rs"]
 mod persistence;
+
+#[path = "hook_policy_fence_window_review.rs"]
+mod review;
+pub(crate) use review::{refresh_plan, run_refresh_command, WATCH_REASON};
 
 #[cfg(test)]
 #[path = "hook_policy_fence_window_op_tests.rs"]

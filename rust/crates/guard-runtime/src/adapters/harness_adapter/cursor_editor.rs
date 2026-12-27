@@ -273,7 +273,7 @@ fn prepare_editor(spec: &Spec, ask: &Ask, facts: &Facts) -> Step<Result<Prepared
     let found = servers(ask, &detected)?;
     let planned = editor_plan(ask, &found, &state, &payload.0)?;
     apply_servers(ask, &mut payload, &planned.refresh, &found.managed)?;
-    let hooks = match plan::prepare(ask, facts)? {
+    let hooks = match plan::prepare(ask, facts, false)? {
         Ok(hooks) => hooks,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -418,7 +418,12 @@ pub(super) fn dispatch(spec: &Spec, op: &str, ask: &Ask) -> Step<Value> {
         "hooks_install" => {
             let facts = ask.facts()?;
             ensure_authority(ask, &facts)?;
-            prepared_answer(plan::prepare(ask, &facts)?)
+            let require_managed_scripts = ask
+                .fields
+                .get("require_managed_scripts")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            prepared_answer(plan::prepare(ask, &facts, require_managed_scripts)?)
         }
         "verify" => plan::verify(ask).map(|()| json!({})),
         "uninstall" => uninstall(ask),

@@ -182,8 +182,8 @@ fn launch_contracts(manifest: &Object, interpreter: &Object, launch: &Launch<'_>
     {
         return Err(refused("hook daemon-start contract is invalid"));
     }
-    let recovery = payload(Some(&argv[2]), "Codex daemon recovery")?;
-    if Value::Object(recovery) != json!({"guard_home": home, "home_dir": home_dir}) {
+    let recovery = crate::codex_hook_launch_result::recovery_paths(&argv[2]);
+    if !recovery.is_some_and(|paths| paths.guard_home == home && paths.home_dir == home_dir) {
         return Err(refused("hook daemon-start context is invalid"));
     }
     Ok(())

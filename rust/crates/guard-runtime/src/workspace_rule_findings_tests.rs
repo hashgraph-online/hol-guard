@@ -383,3 +383,25 @@ fn every_detector_in_a_request_is_added_in_order() {
     );
     assert_eq!(coverage["hook_config"]["commands_scanned"], json!(0));
 }
+
+#[test]
+fn snapshot_batches_cannot_drop_or_reassign_hook_coverage() {
+    let mut request = serde_json::json!({
+        "coverage": {},
+        "results": super::specs::SPECS.iter().map(|spec| serde_json::json!([spec.detector, null])).collect::<Vec<_>>(),
+        "snapshot_sources": super::specs::SPECS.iter().map(|spec| spec.snapshot_field).collect::<Vec<_>>(),
+    });
+    let answer = super::dispatch(&request).unwrap();
+    assert_eq!(answer["coverage"]["detectors"]["hook_config_v1"], "not_run");
+    request["snapshot_sources"][2] = serde_json::json!("skills");
+    assert!(super::dispatch(&request).is_err());
+    request["snapshot_sources"][2] = serde_json::json!("hooks");
+    request["results"].as_array_mut().unwrap().swap(0, 2);
+    assert!(super::dispatch(&request).is_err());
+    request["results"].as_array_mut().unwrap().remove(0);
+    request["snapshot_sources"]
+        .as_array_mut()
+        .unwrap()
+        .remove(0);
+    assert!(super::dispatch(&request).is_err());
+}
