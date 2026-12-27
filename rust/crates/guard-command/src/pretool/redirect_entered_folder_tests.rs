@@ -63,8 +63,8 @@ fn a_read_saved_after_a_cd_into_the_project_is_read() {
             "deep/sorted.txt",
         ),
         (
-            format!("cd {root} && echo one >> log.txt"),
-            format!("cd {root} && echo one"),
+            format!("cd \"{root}\" && echo one >> log.txt"),
+            format!("cd \"{root}\" && echo one"),
             "log.txt",
         ),
         (
@@ -94,7 +94,7 @@ fn every_other_save_after_a_cd_is_not_read() {
         "cd docs && head -5 plan.md; echo one > .vscode/tasks.json".to_owned(),
         "cd docs && echo one > .vscode/tasks.json".to_owned(),
         // Another folder than one in the project, or none the text settles.
-        format!("cd {other} && echo one > note.txt"),
+        format!("cd \"{other}\" && echo one > note.txt"),
         "cd .. && echo one > note.txt".to_owned(),
         "cd ../other && echo one > note.txt".to_owned(),
         "cd missing && echo one > note.txt".to_owned(),
@@ -184,7 +184,61 @@ fn a_save_that_can_run_without_the_cd_is_proven_where_the_list_starts() {
         bench.read(&command).is_some()
     };
     assert!(read("&&"));
-    for joint in [";", "||", "&", "\n"] {
+    assert!(read("2>&1 &&"));
+    for joint in [";", "||", "&", "\n", "2>&1;", "2>&1 &"] {
         assert!(!read(joint), "{joint:?}");
     }
+}
+
+/// The entered folder adds nothing to what the root form decides: a file is
+/// taken after the `cd` exactly when it is taken spelled from where the
+/// session starts.
+#[test]
+fn a_save_after_a_cd_is_held_when_its_spelling_from_the_root_is() {
+    let bench = Bench::new();
+    for folder in ["nested/.git", "Project Docs", "_darcs/patches"] {
+        std::fs::create_dir_all(bench.work.join(folder)).unwrap();
+    }
+    let at = |cwd: &std::path::Path, command: &str| {
+        let context = PathContext {
+            home_dir: bench.home.to_str(),
+            cwd: cwd.to_str(),
+            cdpath_unset: true,
+            ..PathContext::default()
+        };
+        let taken = |read: Option<RedirectProjection>| read.is_some_and(|read| read.bounded_writes);
+        if command.starts_with("cd ") {
+            taken(project(command, context))
+        } else {
+            taken(project_text(command, context))
+        }
+    };
+    let inside = bench.work.join("_darcs");
+    for (cwd, entered, root, expected) in [
+        // A checkout below the project is part of the folder the session has.
+        (
+            &bench.work,
+            "cd nested && echo one > note.txt",
+            "echo one > nested/note.txt",
+            true,
+        ),
+        // A folder name with a space is not read in either spelling.
+        (
+            &bench.work,
+            "cd \"Project Docs\" && echo one > note.txt",
+            "echo one > \"Project Docs/note.txt\"",
+            false,
+        ),
+        // A session that starts inside such a folder has it as its project.
+        (
+            &inside,
+            "cd patches && echo one > note.txt",
+            "echo one > patches/note.txt",
+            true,
+        ),
+    ] {
+        assert_eq!(at(cwd, root), expected, "{root}");
+        assert_eq!(at(cwd, entered), expected, "{entered}");
+    }
+    assert!(!at(&bench.work, "cd _darcs/patches && echo one > note.txt"));
 }

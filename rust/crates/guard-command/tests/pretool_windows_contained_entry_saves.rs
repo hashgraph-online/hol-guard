@@ -84,9 +84,9 @@ fn a_read_saved_after_a_cd_into_the_project_runs() {
         "cd docs && sort plan.md | uniq > sorted.txt; head -3 sorted.txt".to_owned(),
         "cd ./docs && echo one >> log.txt".to_owned(),
         "cd docs && head -5 plan.md > first.txt 2>&1".to_owned(),
-        format!("cd {work} && grep -n TODO docs/plan.md > todo.txt"),
+        format!("cd \"{work}\" && grep -n TODO docs/plan.md > todo.txt"),
         format!("cd \"{work}/docs\" && ls > files.txt"),
-        format!("cd {drive} && ls docs > files.txt"),
+        format!("cd \"{drive}\" && ls docs > files.txt"),
     ] {
         for (action, reason) in bench.both(&command) {
             assert_eq!(action, "allow", "{command}: {reason}");
@@ -102,7 +102,7 @@ fn a_save_that_leaves_the_project_or_is_held_by_name_is_still_reviewed() {
     for command in [
         "cd docs && grep -n TODO plan.md > ../../todo.txt".to_owned(),
         "cd .. && echo one > note.txt".to_owned(),
-        format!("cd {other} && grep -n TODO docs/plan.md > todo.txt"),
+        format!("cd \"{other}\" && grep -n TODO docs/plan.md > todo.txt"),
         "cd .git/hooks && echo 'npm run build' > pre-commit".to_owned(),
         "cd docs && echo one > .env".to_owned(),
         "cd docs && cat ~/.ssh/id_rsa > key.txt".to_owned(),

@@ -83,10 +83,11 @@ pub(super) fn project(raw: &str, context: PathContext<'_>) -> Option<RedirectPro
 }
 
 /// Whether nothing of `rest` runs when the `cd` before it fails: `&&` and `|`
-/// are its only joints. A joint inside quotes counts as one, which only asks
-/// for the second proof.
+/// are its only joints. The `&` of `2>&1` is none. A joint inside quotes counts
+/// as one, which only asks for the second proof.
 fn needs_the_folder(rest: &str) -> bool {
-    !rest.replace("&&", " ").contains([';', '&', '\n', '\r']) && !rest.contains("||")
+    let joints = rest.replace("&&", " ").replace(">&", " ");
+    !joints.contains([';', '&', '\n', '\r']) && !joints.contains("||")
 }
 
 /// The one folder a plain `cd` names. Its text holds only characters the shell
