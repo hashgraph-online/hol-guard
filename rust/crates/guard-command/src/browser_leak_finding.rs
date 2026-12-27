@@ -15,6 +15,10 @@ pub const ADVICE: [&str; 3] = [
     "Follow links on the site's pages instead.",
 ];
 
+/// How a hold that was stored earlier ends. Its review still has to be found by what it says.
+pub const FORMER_ADVICE: [&str; 1] =
+    ["Leave out names, addresses, paths, keys and copied text, then try again."];
+
 /// Why a step would leak.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LeakFinding {

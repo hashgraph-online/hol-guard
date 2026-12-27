@@ -16,7 +16,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use guard_command::browser_leak_check::{LeakSession, ADVICE};
+use guard_command::browser_leak_check::{LeakSession, ADVICE, FORMER_ADVICE};
 use guard_command::browser_leak_pages::Pages;
 use guard_command::browser_leak_step::Leak;
 use guard_command::browser_opened_tabs::OpenedTabs;
@@ -76,6 +76,7 @@ pub(crate) fn sentence(reason: &str) -> &str {
         .trim_start();
     ADVICE
         .iter()
+        .chain(&FORMER_ADVICE)
         .chain(&route::ADVICE)
         .find_map(|advice| reason.strip_suffix(advice))
         .unwrap_or(reason)
