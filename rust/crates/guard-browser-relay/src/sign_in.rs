@@ -33,14 +33,15 @@ is asked";
 /// Reads the button under a point and the form it sends. It is a function of the site, the typed
 /// value and the point. The answer is `no`, or a JSON object with the button's words, the text
 /// fields of the form, the path it goes to, and the names and values of all else it sends:
-/// hidden fields, choices, the button itself and the address's own fields. A form that sends more
-/// of these than Guard reads is `no`. Properties a page can plant on a form (`<input name=action>`)
+/// the names of the text fields, hidden fields, choices, the button itself and the address's own
+/// fields. A form that sends more of these than Guard reads is `no`, and so is a picture button,
+/// which also sends the place it was pressed. Properties a page can plant on a form (`<input name=action>`)
 /// are not read.
 const PRESSED: &str = "((site,value,x,y)=>{if(location.origin!==site)return 'no';\
 let e=document.elementFromPoint(x,y);\
 while(e&&e.shadowRoot){const i=e.shadowRoot.elementFromPoint(x,y);if(!i||i===e)break;e=i}\
 const b=e&&e.closest('button,input');\
-if(!b||b.disabled||!(b.type==='submit'||b.type==='image')||!b.form)return 'no';\
+if(!b||b.disabled||b.type!=='submit'||!b.form)return 'no';\
 const f=b.form;const at=(n,a)=>Element.prototype.getAttribute.call(n,a);\
 const to=at(b,'formaction')||at(f,'action')||'';\
 let u;try{u=new URL(to,to?document.baseURI:location.href)}catch{return 'no'}\
@@ -51,16 +52,16 @@ let sent=0;const sends=(n,v)=>{sent+=v.length;hidden.push(n||'',v)};\
 for(const [n,v] of u.searchParams)sends(n,v);\
 sends(at(b,'name'),at(b,'value')||'');\
 for(const i of b.getRootNode().querySelectorAll('input,textarea,select')){\
-if(i.form!==f||i.matches(':disabled'))continue;\
-if(i.localName==='select'){for(const o of i.selectedOptions)sends(at(i,'name'),o.value);continue}\
-if(!i.value)continue;\
-if(i.type==='password'){if(i.value===value)held++;else other++}\
-else if(i.localName==='textarea'||\
+if(i.form!==f||i.matches(':disabled')||['submit','image','button','reset'].includes(i.type)||\
+(i.type==='checkbox'||i.type==='radio')&&!i.checked)continue;\
+const n=at(i,'name');if(at(i,'dirname'))other++;\
+if(i.localName==='select'){for(const o of i.selectedOptions)sends(n,o.value);continue}\
+if(i.type==='password'||i.type==='file'||i.localName==='textarea'||\
 ['text','email','tel','url','search','number','date','datetime-local','month','week','time']\
-.includes(i.type))texts.push(i.value);\
-else if(i.type==='file')other++;\
-else if(i.type==='hidden'||(i.type==='checkbox'||i.type==='radio')&&i.checked)\
-sends(at(i,'name'),i.value)}\
+.includes(i.type)){hidden.push(n||'');if(!i.value)continue;\
+if(i.type==='file')other++;else if(i.type!=='password')texts.push(i.value);\
+else if(i.value===value)held++;else other++}\
+else sends(n,i.value)}\
 if(held!==1||other||sent>65536)return 'no';\
 const name=(b.localName==='input'?b.value:b.innerText)||at(b,'aria-label')||at(b,'alt')||'';\
 return JSON.stringify({name:name.trim(),texts,hidden,to:to_path})})";
