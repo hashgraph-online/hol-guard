@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
+from ..native_hook_availability import offline_availability
 from ..native_hook_direct import dispatch_native_review
 from ..native_hook_edge_envelope import completed_harness_response, handoff_steps, pre_tool_handoff
 from ..native_hook_render import (
@@ -17,7 +18,6 @@ from ..native_resident_client import (
     native_resident_client_failure_code,
     record_native_resident_client_failure_code,
 )
-from ..native_resident_decision import ResidentDecisionError
 from ..native_runtime import NativeRuntimeStatus
 from ..resident_evidence_edge import PostToolEvidenceAttempt, evidence_plan
 from .hook_native_review_approval import pause_native_pre_tool_for_approval
@@ -48,7 +48,7 @@ def _edge_harness_response(edge: Mapping[str, object]) -> dict[str, object]:
     return completed_harness_response(rendered, edge)
 
 
-_EDGE_REWRITE_UNAVAILABLE = "native_containment_rewrite_unavailable"
+_OUTAGES = offline_availability()["pre_tool"]["outages"]
 
 
 class _HookWorkerMetrics(Protocol):
@@ -79,27 +79,6 @@ class _HookWorkerNativeHost(Protocol):
     _record_post_tool_activity: Callable[..., None]
     _record_native_decision_receipt: Callable[[object], Mapping[str, object] | None]
     _apply_structured_unavailable_overlay: Callable[..., dict[str, object]]
-
-
-def _containment_outage(
-    host: _HookWorkerNativeHost,
-    payload: dict[str, object],
-    harness: str,
-    error: ResidentDecisionError,
-    guard_home: Path,
-    deadline: float | None,
-) -> tuple[dict[str, object], bool]:
-    """The host outage answer when the resident does not route a PreToolUse call."""
-    response = _record_unavailable_native(
-        host,
-        payload,
-        harness=harness,
-        event_name="PreToolUse",
-        reason_code=error.code,
-        guard_home=guard_home,
-        deadline=deadline,
-    )
-    return (response, False)
 
 
 class HookWorkerNativeMixin:
@@ -338,9 +317,8 @@ class HookWorkerNativeMixin:
                     )
                 return response, True
 
-            route = pre_tool_handoff(edge, recording=recording_only, workspace=workspace, deadline=deadline)
-            steps = handoff_steps(route)
-            if not steps:
+            def unavailable(step: str, *, reason_code: str | None = None) -> tuple[dict[str, object], bool]:
+                fields = _OUTAGES[step]
                 flush_final_receipt()
                 return (
                     _record_unavailable_native(
@@ -348,12 +326,18 @@ class HookWorkerNativeMixin:
                         payload,
                         harness=native_harness,
                         event_name=native_event,
-                        reason_code="native_hook_edge_invalid_response",
+                        reason_code=fields["reason_code"] if reason_code is None else reason_code,
+                        reason=fields.get("reason"),
                         guard_home=guard_home,
                         deadline=deadline,
                     ),
                     False,
                 )
+
+            route = pre_tool_handoff(edge, recording=recording_only, workspace=workspace, deadline=deadline)
+            steps = handoff_steps(route)
+            if not steps:
+                return unavailable("invalid")
             if steps[0] == "custom_block":
                 # The decoder binds this stamp to the Rust rule. Older residents
                 # could decorate only the outer response with a staged note.
@@ -394,33 +378,14 @@ class HookWorkerNativeMixin:
                     deadline=deadline,
                 )
 
-                def unavailable(reason_code: str):
-                    flush_final_receipt()
-                    return (
-                        _record_unavailable_native(
-                            self,
-                            payload,
-                            harness=native_harness,
-                            event_name="PreToolUse",
-                            reason_code=reason_code,
-                            reason="HOL Guard could not identify this command safely.",
-                            guard_home=guard_home,
-                            deadline=deadline,
-                        ),
-                        False,
-                    )
-
                 if command_check.failure_code is not None:
-                    return unavailable(command_check.failure_code)
+                    return unavailable("exact", reason_code=command_check.failure_code)
                 if command_check.response is not None:
                     command_block = completed_harness_response(command_check.response, edge, deadline)
                     return finish(command_block)
-            rendered = _edge_harness_response(edge)
             if steps[-1] != "rendered":
-                error = ResidentDecisionError(_EDGE_REWRITE_UNAVAILABLE)
-                flush_final_receipt()
-                return _containment_outage(self, payload, native_harness, error, guard_home, deadline)
-            return finish(rendered, activity_recorded=recorded)
+                return unavailable("outage")
+            return finish(_edge_harness_response(edge), activity_recorded=recorded)
         return (_edge_harness_response(edge), True)
 
     def _record_native_decision_receipt(self: _HookWorkerNativeHost, receipt: object) -> Mapping[str, object] | None:

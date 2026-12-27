@@ -1,4 +1,17 @@
 {
+  "launch_approval_outage": {
+    "patch": {
+      "blocked": true,
+      "approval_wait": {
+        "resolved": false,
+        "pending_request_ids": [],
+        "items": [],
+        "reason": "approval_authority_unavailable"
+      }
+    },
+    "operation": {"status": "blocked"},
+    "terminal": {"blocked": true, "launched": false, "launch_command": []}
+  },
   "authority_repair": {
     "seconds": 60,
     "owner_seconds": 5,
@@ -929,6 +942,11 @@
     }
   },
   "pre_tool": {
+    "outages": {
+      "invalid": {"reason_code": "native_hook_edge_invalid_response"},
+      "exact": {"reason": "HOL Guard could not identify this command safely."},
+      "outage": {"reason_code": "native_containment_rewrite_unavailable"}
+    },
     "completion": {
       "feature": "native-hook-completion-fields-v1", "command": "hook-edge-handoff", "timeout_ms": 1000,
       "queued_review": {

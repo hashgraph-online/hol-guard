@@ -3,6 +3,19 @@ use crate::runner_authority_op::{KindResult, ERR_INVALID};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
+/// No second authority call is possible when planning or settlement failed.
+/// Supply the refusal with the package and let the transport bind queued IDs.
+pub(crate) fn outage() -> Value {
+    json!({
+        "patch": {"blocked":true, "approval_wait":{
+            "resolved":false, "pending_request_ids":[], "items":[],
+            "reason":"approval_authority_unavailable"
+        }},
+        "operation": {"status":"blocked"},
+        "terminal": {"blocked":true, "launched":false, "launch_command":[]}
+    })
+}
+
 pub(crate) fn dispatch(args: &Value) -> KindResult {
     let queued = args["request_ids"].as_array().ok_or(ERR_INVALID)?;
     let mut seen = HashSet::new();

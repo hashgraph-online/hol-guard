@@ -279,6 +279,11 @@ pub(crate) fn delivery_plan() -> Value {
     );
     json!({
         "legacy": legacy_routes(),
+        "outages": {
+            "invalid": {"reason_code": INVALID},
+            "exact": {"reason": "HOL Guard could not identify this command safely."},
+            "outage": {"reason_code": "native_containment_rewrite_unavailable"}
+        },
         "completion": completion_transport(),
         "exact": exact_delivery(),
         "expired": expired,

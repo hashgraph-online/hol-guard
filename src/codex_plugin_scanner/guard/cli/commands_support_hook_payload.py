@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from copy import deepcopy
 from typing import TYPE_CHECKING
 
 from ..approvals import approval_prompt_plan
+from ..native_hook_availability import offline_availability
 from ..native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from ..native_hook_render import native_posture_granted
 
@@ -115,16 +117,15 @@ def _headless_approval_resolver(
                     "hook_launch_approval", {**request, "result": settlement}, guard_home=context.guard_home,
                 )
             except NativeRunnerAuthorityError:
-                payload["blocked"] = True
-                payload["approval_wait"] = {
-                    "resolved": False,
-                    "pending_request_ids": [item for item in request_ids if isinstance(item, str) and item.strip()],
-                    "items": [],
-                    "reason": "approval_authority_unavailable",
-                }
+                outage = offline_availability()["launch_approval_outage"]
+                patch = deepcopy(outage["patch"])
+                patch["approval_wait"]["pending_request_ids"] = [
+                    item for item in request_ids if isinstance(item, str) and item.strip()
+                ]
+                payload.update(patch)
                 if client is not None and result is not None:
                     with suppress(RuntimeError):
-                        client.update_operation_status(operation_id=payload["operation_id"], status="blocked")
+                        client.update_operation_status(operation_id=payload["operation_id"], **outage["operation"])
                 return payload
             payload["approval_wait"] = result
             payload.update(decision["patch"])

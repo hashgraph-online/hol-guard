@@ -136,9 +136,9 @@ def lifecycle_gate_requirement(args: argparse.Namespace) -> LifecycleGateRequire
         # `repair` is the same operation as `doctor --repair` (dry-run exempt above).
         return LifecycleGateRequirement("doctor.repair", "all")
     if command == "hooks":
-        from ..hook_removal_sweep import _OFFLINE
+        from ..native_hook_availability import offline_removal
 
-        cli = _OFFLINE["cli"]
+        cli = offline_removal()["cli"]
         parser = cli["parser"]
         if _string_attribute(args, parser["dest"]) == parser["command"]:
             return LifecycleGateRequirement(cli["gate"]["action"], cli["gate"]["subject"])

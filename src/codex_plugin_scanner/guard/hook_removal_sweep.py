@@ -17,16 +17,13 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Mapping
-from pathlib import Path
-from typing import Any, NamedTuple, cast
+from typing import NamedTuple, cast
 
 from .harness_context import HarnessContext
 from .mdm.runtime_request import runtime_answer, runtime_offers
+from .native_hook_availability import offline_removal
 
-_OFFLINE_PATH = Path(__file__).with_name("contracts") / "hook-removal-offline.v1.json"
-_OFFLINE: dict[str, Any] = json.loads(_OFFLINE_PATH.read_text(encoding="utf-8"))
-if _OFFLINE.get("schema") != "hook-removal-offline.v1":
-    raise ValueError("invalid offline removal contract")
+_OFFLINE = offline_removal()
 _WIRE = _OFFLINE["transport"]
 _COMMAND: str = _WIRE["command"]
 _SCHEMA: str = _WIRE["schema"]

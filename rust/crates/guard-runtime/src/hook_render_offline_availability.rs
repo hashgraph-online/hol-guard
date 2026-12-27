@@ -294,6 +294,7 @@ pub(super) fn project() -> Result<Value, String> {
     Ok(json!({
         "schema": "hol-guard.hook-offline-availability.v1",
         "authority_repair": crate::transition_files::repair_transport(),
+        "launch_approval_outage": crate::hook_launch_approval::outage(),
         "manifest_refusals": crate::codex_hook_manifest_refusal::transport(),
         "event_fields": facts::CLI_EVENT_KEYS,
         "payload_facts": facts::transport(),

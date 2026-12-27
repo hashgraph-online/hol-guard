@@ -4,6 +4,9 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
+- [x] Define the failed approval wait, operation status and terminal launch refusal in Rust. Supply worker diagnostics for invalid handoffs, exact command failures and unavailable rewrites from the packaged plan.
+- [ ] Verify the installed refusal plan against the native runtime. Repeat the runtime scope check after separating lifecycle gate lookup from the removal sweep.
+
 - [x] Verify the shared Rust grant planner on the installed macOS arm64 wheel at `cdddce8274`. With both current and 3.62.0 runtimes, a valid grant survived recheck, a shared credential directory received no state path, and redirecting home, replacing the state directory with a link, stopping the helper or revoking the grant prevented use. Restoring the original directory restored the valid grant. Run these checks in the existing Linux and macOS installed jobs.
 - [x] Compare the same wheel to the source archive. All 1,266 Guard Python modules matched and all 31 retired modules were absent. Both runtime selections preserved launch targets. The current resident returned a committed queue answer and refused a lost reply without a second write.
 - [x] Verify termination on the local frozen build at `8b317eb61d`. The native daemon passed the public health check, journaled its own process ID with reason `signal_term` and terminated by that signal without fallback. This leaves the separate interrupt and signing checks open.

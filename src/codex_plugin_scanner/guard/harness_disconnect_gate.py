@@ -31,9 +31,9 @@ def disconnect_requires_fresh_authenticator(action: str) -> bool:
     """True when removing app protection must collect a new authenticator code."""
 
     if action.startswith("hooks."):
-        from .hook_removal_sweep import _OFFLINE
+        from .native_hook_availability import offline_removal
 
-        return bool(action == _OFFLINE["cli"]["gate"]["action"])
+        return bool(action == offline_removal()["cli"]["gate"]["action"])
     return action in _FRESH_AUTHENTICATOR_ACTIONS
 
 

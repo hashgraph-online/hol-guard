@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 from time import monotonic
@@ -24,6 +25,16 @@ _RUNTIME_AVAILABILITY_LOCK = Lock()
 _OFFLINE_AVAILABILITY: dict[str, Any] = json.loads(
     (Path(__file__).resolve().parent / "contracts" / "hook-offline-availability.v1.json").read_text(encoding="utf-8")
 )
+
+
+@lru_cache(maxsize=1)
+def offline_removal() -> dict[str, Any]:
+    """Read the packaged gate without loading the removal sweep or its transport."""
+    path = Path(__file__).with_name("contracts") / "hook-removal-offline.v1.json"
+    contract: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    if contract.get("schema") != "hook-removal-offline.v1":
+        raise ValueError("invalid offline removal contract")
+    return contract
 
 
 def offline_availability() -> dict[str, Any]:

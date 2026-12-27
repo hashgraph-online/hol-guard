@@ -136,6 +136,8 @@ The canonical remaining work is tracked in `docs/guard/rust-runtime-hardening-to
 
 ## Hook migration completion
 
+Keep launch settlement and worker failures in the combined migration PR. If the authority cannot plan or settle a launch, the packaged Rust response keeps it blocked through policy refresh. Retain the queued request IDs for follow-up. A failed worker handoff must flush a deferred receipt once, without attempting another review.
+
 Dashboard removal requires a grant for the same action, scope and subject as the CLI. Rust rejects a disabled gate during issuance and requires a new code when an authenticator is configured. A missing grant from an earlier resident leaves settings untouched. The terminal confirmation path is available only through the CLI.
 
 Use one Rust rule for CLI state directories in the sandbox and installed launcher. After the second receipt, verify both the complete grant and the state path against the original plan. Reject a redirected home or a newly linked state directory before launching. A run with no grant at either receipt needs no extra helper process.
