@@ -10,6 +10,7 @@
 use super::redirect_projection::project_saved_list;
 use crate::contained_entry;
 use crate::harness_config_names::saved_file_steers_harness;
+use crate::pretool::restricted_test_commands::test_script_name;
 use crate::pretool::script_content::{read_only::read_only, Language};
 use crate::pretool::windows_workspace::{Action, Chain, FileStep, Program};
 use crate::pretool::workspace_contained::host_triggers::is_host_trigger;
@@ -77,7 +78,7 @@ pub(super) fn rejudge(
     };
     if judged.minimum_action != "sandbox-required"
         || !(judged.reason_code == REASON
-            || judged.reason_code == READ_ONLY_SCRIPT && only_reads(&chain))
+            || judged.reason_code == READ_ONLY_SCRIPT && plain_script(&chain))
         || judged.action.sensitive_target
         || !same_evidence(&raw, &judged)
     {
@@ -88,10 +89,15 @@ pub(super) fn rejudge(
     result
 }
 
-/// Whether the list is one script file whose source only reads. The same
-/// answer is given to programs that are merely kept from writing (inline
+/// Whether the list is one ordinary script file whose source only reads. The
+/// same answer is given to programs that are merely kept from writing (inline
 /// Python, a test run), and the sandbox that saves the output would let them.
-fn only_reads(chain: &Chain) -> bool {
+///
+/// The scan of the source can miss a write, such as `open` with a computed
+/// mode. That gains an ordinary script nothing, since one that plainly writes
+/// is given this sandbox too. A test-named one that writes is not, so none is
+/// taken on the scan's word.
+fn plain_script(chain: &Chain) -> bool {
     let [step] = chain.steps.as_slice() else {
         return false;
     };
@@ -101,7 +107,8 @@ fn only_reads(chain: &Chain) -> bool {
     let Program::PythonScript { script, .. } = &run.program else {
         return false;
     };
-    read_only(Language::Python, &chain.root.join(&run.cwd).join(script))
+    !test_script_name(script)
+        && read_only(Language::Python, &chain.root.join(&run.cwd).join(script))
 }
 
 /// Whether the extensions read the list the same way with its save. The

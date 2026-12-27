@@ -102,7 +102,7 @@ fn python_unittest_args(arguments: &[String]) -> bool {
     })
 }
 
-fn test_script_name(script: &str) -> bool {
+pub(super) fn test_script_name(script: &str) -> bool {
     let name = script.rsplit('/').next().unwrap_or(script);
     let Some(stem) = name.strip_suffix(".py") else {
         return false;

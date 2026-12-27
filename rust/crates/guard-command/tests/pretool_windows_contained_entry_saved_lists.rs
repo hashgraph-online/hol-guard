@@ -339,6 +339,11 @@ fn a_file_git_ignores_may_be_written_over() {
     // Programs a sandbox that only reads would keep from writing.
     put("test_writes.py", "open('notes.txt', 'w').write('gone')\n");
     put("test_reads.py", "print(open('data.json').read())\n");
+    put("shows.py", "print(open('data.json').read())\n");
+    put(
+        "test_computed.py",
+        "from pathlib import Path\nPath('notes.txt').open(chr(119)).write('gone')\n",
+    );
     std::fs::hard_link(bench.work.join("linked.log"), bench.home.join("second.txt")).unwrap();
 
     let held: Vec<_> = [
@@ -349,7 +354,7 @@ fn a_file_git_ignores_may_be_written_over() {
         "mkdir -p logs && python3 calc.py > logs/run.txt; tail -3 logs/run.txt",
         "python3 calc.py > run.log",
         "python3 calc.py data.json > run.log 2>&1",
-        "python3 test_reads.py > run.log",
+        "python3 shows.py > run.log",
         "python3 calc.py > LOGS/run.txt",
     ]
     .into_iter()
@@ -378,6 +383,9 @@ fn a_file_git_ignores_may_be_written_over() {
         "python3 calc.py > logs/inner/kept.txt",
         "python3 calc.py > logs/inner/kept.txt; echo \"rc $?\"",
         "python3 test_writes.py > run.log",
+        // The mode is computed, which the scan of the source does not see.
+        "python3 test_computed.py > run.log",
+        "python3 test_reads.py > run.log",
         "python3 -c \"open('notes.txt', 'w').write('gone')\" > run.log",
         "python3 -m unittest > run.log",
         "python3 calc.py data.json > calc.py",
