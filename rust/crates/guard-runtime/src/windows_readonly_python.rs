@@ -214,5 +214,8 @@ pub(super) fn withheld(packages: Packages) -> impl Fn(&Path) -> bool {
 }
 
 #[cfg(test)]
+#[path = "windows_readonly_python_lists_tests.rs"]
+mod lists_tests;
+#[cfg(test)]
 #[path = "windows_readonly_python_tests.rs"]
 mod tests;
