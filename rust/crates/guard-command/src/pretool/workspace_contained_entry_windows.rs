@@ -122,6 +122,12 @@ fn refused(guard_home: &Path, root: &Path, text: &str) -> bool {
 /// The folder the launch of `text` roots its box in, or `None` when the
 /// sandbox cannot run it or refused it before.
 pub(super) fn launch_root(context: PathContext<'_>, text: &str) -> Option<PathBuf> {
+    launch_chain(context, text)
+        .map(|chain| crate::runtime_read_paths::strip_verbatim_prefix(chain.root))
+}
+
+/// The list the sandbox launches for `text`, by the same rule.
+pub(in crate::pretool) fn launch_chain(context: PathContext<'_>, text: &str) -> Option<Chain> {
     // The call may be read here without its redirects, and that text has no
     // note of its own.
     if call_refused() {
@@ -129,8 +135,7 @@ pub(super) fn launch_root(context: PathContext<'_>, text: &str) -> Option<PathBu
     }
     let guard_home = Path::new(context.guard_home?);
     let chain = boxed(text, context.cwd?, context.home_dir, guard_home)?;
-    (!refused(guard_home, &chain.root, text))
-        .then(|| crate::runtime_read_paths::strip_verbatim_prefix(chain.root))
+    (!refused(guard_home, &chain.root, text)).then_some(chain)
 }
 
 thread_local! {

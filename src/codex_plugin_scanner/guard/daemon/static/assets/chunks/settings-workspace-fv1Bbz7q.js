@@ -222,7 +222,7 @@ function RepairStepItems({ steps }) {
 function QuietSteps({ steps, label }) {
   if (steps.length === 0) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "py-1", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer text-xs font-medium text-brand-primary", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-3 text-sm font-medium text-brand-dark", children: [
       steps.length,
       " ",
       label
@@ -304,7 +304,7 @@ function GuardRepairControl({
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-medium text-brand-dark", children: repairHeadline(phase.report) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(GuardRepairStepList, { steps: phase.report.steps })
       ] }) : null,
-      phase.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-brand-attention", children: phase.message }) : null
+      phase.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-brand-attention-text", children: phase.message }) : null
     ] }),
     phase.kind === "proof" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
       ApprovalProofModal,
