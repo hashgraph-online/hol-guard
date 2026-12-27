@@ -8,7 +8,7 @@ Keep one combined delivery branch through removal and review. Before launching e
 
 ### Combined delivery and recovery
 
-Keep one open migration PR. Collect changes locally and run one hosted verification cycle for the combined build. If review or verification finds a defect, collect the corrections on that branch before the next cycle. A green intermediate commit does not close the migration.
+Batch changes to the worker, CLI, control plane, evidence and upgrade paths on [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Run the affected workflows against one installed build before pushing. Collect review fixes locally for the next hosted run on the same branch. Record the commit, runtime and platform in the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion). Close the migration only after removing the remaining Python hook code and verifying the merged build.
 
 Replaying an older discovery must preserve each newer tool revision and proposal timestamp. An unseen tool in the same batch must still pass the normal policy barrier. A project change during a contained retry requires a fresh receipt. A cancelled launcher must release its helper before returning control. Removal must recognize the exact saved Windows launcher and preserve locally edited copies.
 
@@ -18,7 +18,7 @@ Keep accepted command activity and discovery records in the Rust writer when the
 
 Keep receipt retries possible when the journal refuses an append. After recovery, submitting the same receipt twice must persist one decision. Keep the legacy structured response table compatible with the worker route. Only a timely empty object from a checked destination may lift the offline restriction.
 
-Use [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) for the worker, CLI, control plane, evidence, upgrades and Python removals. Follow the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion). Keep intermediate commits local and exercise affected workflows on one installed build before pushing the batch. Resolve review findings on the same branch. Record the commit, runtime and platform for each result.
+When the clock moves backward, the writer must still apply a fresh discovery through the policy barrier. Preserve the latest recorded timestamp so a delayed retry cannot undo that update. A quiet shutdown reply without a consumer or publication binding cannot confirm retirement.
 
 Rust must decide when an unleased review can spend a saved approval. Missing or changed policy bindings must block delivery even when both readings are absent.
 

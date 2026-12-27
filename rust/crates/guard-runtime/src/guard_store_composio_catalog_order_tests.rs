@@ -169,6 +169,35 @@ fn stale_subsets_keep_new_slugs_and_distinct_proposals_without_refreshing_old_on
 }
 
 #[test]
+fn first_delivery_after_clock_rollback_preserves_the_retry_cutoff() {
+    const SLUG: &str = "SLACK_SEARCH_MESSAGES";
+    let fixture = Fixture::new("composio-clock-rollback");
+    let initial = dated_step(&fixture, "2026-09-27T12:03:00Z", "initial", false);
+    assert_eq!(fixture.run(&initial)["status"], "ok");
+    let before = catalog_row(&fixture, SLUG);
+    let mut fresh = dated_step(&fixture, "2026-09-27T12:01:00Z", "fresh", false);
+    fresh["wire_args"]["retrying_discovery"] = json!(false);
+    fresh["wire_args"]["barrier_closed"] = json!(false);
+    assert_eq!(fixture.run(&fresh)["payload"], json!({"need_barrier":true}));
+    assert_eq!(catalog_row(&fixture, SLUG), before);
+    fresh["wire_args"]["barrier_closed"] = json!(true);
+    assert_eq!(
+        fixture.run(&fresh)["payload"],
+        json!({"authority_changed":true})
+    );
+    let after = catalog_row(&fixture, SLUG);
+    assert_eq!(after["toolkit"], "fresh");
+    assert_eq!(after["revision"], 2);
+    assert_eq!(after["updated_at"], before["updated_at"]);
+    let delayed = dated_step(&fixture, "2026-09-27T12:02:00Z", "delayed", true);
+    assert_eq!(
+        fixture.run(&delayed)["payload"],
+        json!({"authority_changed":false})
+    );
+    assert_eq!(catalog_row(&fixture, SLUG), after);
+}
+
+#[test]
 fn unknown_catalog_timestamps_do_not_authorize_replacement() {
     const SLUG: &str = "SLACK_SEARCH_MESSAGES";
     let fixture = Fixture::new("composio-discovery-invalid-time");

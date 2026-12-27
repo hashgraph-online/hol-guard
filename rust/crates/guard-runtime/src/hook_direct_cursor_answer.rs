@@ -11,7 +11,10 @@ use serde_json::Value;
 /// terminal block or sandbox floor. The daemon may pause a review and repair
 /// an authority block, so neither of those is answered here; the caller
 /// hands a review to the saved decision path.
-pub(in super::super) fn answer(edge: &[u8], recording_only: bool) -> Result<Value, HookDirectDefer> {
+pub(in super::super) fn answer(
+    edge: &[u8],
+    recording_only: bool,
+) -> Result<Value, HookDirectDefer> {
     let parsed = reviewed_edge(edge, PRE_TOOL_USE)?;
     let text = |value: Option<&Value>, name: &str| {
         value

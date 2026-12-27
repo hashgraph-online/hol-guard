@@ -121,6 +121,9 @@ pub(crate) fn record_composio_discovery(
         return value_error("invalid provider discovery timestamp");
     };
     let retrying = args.flag("retrying_discovery")?;
+    // Only a first delivery from the writer explicitly supplies false.
+    // Older callers omit the flag and must still prove timestamp order.
+    let fresh = args.raw("retrying_discovery") == Some(&Value::Bool(false));
     let source_tool = args.str("source_tool")?;
     let actions = actions(args, "actions")?;
     require_matching_observation(
@@ -151,9 +154,9 @@ pub(crate) fn record_composio_discovery(
                 // equal-time writes and copies in this batch keep their order.
                 // A malformed stored timestamp cannot prove a safe overwrite.
                 if stored.as_ref().is_some_and(|stored| {
-                    stored
-                        .updated_at
-                        .is_none_or(|updated| seen < updated || (seen == updated && retrying))
+                    parse_utc(&stored.updated_at).is_none_or(|updated| {
+                        (!fresh && seen < updated) || (seen == updated && retrying)
+                    })
                 }) {
                     continue;
                 }
@@ -170,6 +173,8 @@ pub(crate) fn record_composio_discovery(
                     )
             }
         };
+        // Keep the retry cutoff even if the clock rolled back on a fresh write.
+        let updated_at = later_timestamp(previous.as_ref().map(|row| &row.updated_at), seen_at);
         authority_changed |= previous.is_none_or(|previous| previous.revision != revision);
         staged.insert(
             action.tool_slug,
@@ -177,16 +182,16 @@ pub(crate) fn record_composio_discovery(
                 revision,
                 authority_hash: authority_hash.clone(),
                 full_schema: action.full_schema,
-                updated_at: Some(seen),
+                updated_at: updated_at.clone(),
             },
         );
-        prepared.push((action, schema_text, authority_hash, revision));
+        prepared.push((action, schema_text, authority_hash, revision, updated_at));
     }
     if authority_changed && !args.flag("barrier_closed")? {
         return Ok(json!({ "need_barrier": true }));
     }
 
-    for (action, schema_text, authority_hash, revision) in prepared {
+    for (action, schema_text, authority_hash, revision, updated_at) in prepared {
         exec(
             connection,
             "insert into local_mcp_provider_action \
@@ -209,7 +214,7 @@ pub(crate) fn record_composio_discovery(
                 Value::from(i64::from(action.full_schema)),
                 Value::from(source_tool),
                 Value::from(revision),
-                Value::from(seen_at),
+                updated_at,
             ],
         )?;
     }
@@ -249,7 +254,7 @@ struct StoredAction {
     revision: i64,
     authority_hash: String,
     full_schema: bool,
-    updated_at: Option<i64>,
+    updated_at: Value,
 }
 
 fn previous_revision(
@@ -272,7 +277,7 @@ fn previous_revision(
         revision: int(&row, "revision"),
         authority_hash: text(&row, "authority_hash").to_owned(),
         full_schema: int(&row, "full_schema") != 0,
-        updated_at: row.get("updated_at").and_then(parse_utc),
+        updated_at: row.get("updated_at").cloned().unwrap_or(Value::Null),
     }))
 }
 

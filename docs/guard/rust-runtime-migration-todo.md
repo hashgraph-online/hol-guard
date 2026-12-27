@@ -8,7 +8,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
-- [ ] Finish the source and wheel inventory. At `f743e8b77e`, 43 Guard Python paths containing `hook` cover 11,845 lines. The combined branch retires 30 modules. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
+- [ ] Finish the source and wheel inventory. At `120be076ae`, the ownership check tracks 8,109 lines across 29 Python files for hook control and transport. The overlapping set of 43 Guard Python paths containing `hook` covers 11,855 lines. The combined branch retires 30 modules. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
 - [ ] Retire the Python grant transport with the contained launcher. Verify the shared Rust command check on both runtime selections, including publish chains, altered digests, wrong shells and scratch roots. Keep the grant recheck immediately before launch.
@@ -41,6 +41,14 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 - [ ] Compare the whole branch with current main. Rebuild after the final removals and verify the installed package, parity, platform results and source inventory together. Earlier results apply only to the named builds.
 - [ ] Push the combined candidate to the existing PR. Batch review fixes, rerun affected checks, verify hosted checks and review threads on the final commit, then verify the merged result.
+
+### Combined build at `120be076ae`
+
+- [x] Match all 1,269 installed Guard modules and exclude 30 retired modules on macOS arm64. Both wheel archives matched the 1,151 modules in the import audit.
+- [x] Install 3.62.0, upgrade to 3.63.0 and uninstall. Session refresh kept a user hook and replaced four stale routes. Forcing the previous binary into the newer installation still refused the missing probe marker.
+- [x] Exercise both runtime selections. Each passed the six queue cases, seven removal checks and six installed observation checks. The Windows owner-loss check skipped on macOS.
+- [x] Verify ordered evidence across six resident requests and two shutdowns. The recovery and repair checks passed, including interrupted publication. Two cases warned about forking a multithreaded process.
+- [ ] Confirm the final hosted run. Check shutdown with a counted consumer, an unbound page without a consumer and regressing counters.
 
 ### Earlier checkpoints
 

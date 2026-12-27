@@ -122,8 +122,7 @@ fn a_ready_reply_cannot_drop_or_replace_the_wait_receipt() {
 
 #[test]
 fn only_the_daemon_restarts_registration_after_a_publisher_change() {
-    let first =
-        json!({"publisher": "0123456789abcdef0123456789abcdef", "workspace": "/workspace"});
+    let first = json!({"publisher": "0123456789abcdef0123456789abcdef", "workspace": "/workspace"});
     let replacement =
         json!({"publisher": "fedcba9876543210fedcba9876543210", "workspace": "/workspace"});
     let mut replies = [
