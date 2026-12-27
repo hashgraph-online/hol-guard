@@ -11,7 +11,8 @@ use serde_json::Value;
 const MAX_PIECE: usize = 23;
 /// Up to this many pieces are put together in every order and number. More are paired.
 const EVERY_ORDER: usize = 5;
-const MAX_PAIRED: usize = 24;
+/// A call with more than this is not understood, so no answer for a whole site covers it.
+const MAX_PAIRED: usize = 64;
 
 /// Every way to join the short values in `values`, one on each line. `None` for less than two.
 pub(crate) fn joined_pieces<'a>(values: impl Iterator<Item = &'a Value>) -> Option<String> {
@@ -38,6 +39,15 @@ pub(crate) fn joined_pieces<'a>(values: impl Iterator<Item = &'a Value>) -> Opti
         }
     }
     Some(lines.into_iter().collect::<Vec<_>>().join("\n"))
+}
+
+/// Whether every pair of the short values in `values` is read.
+pub(crate) fn all_paired<'a>(values: impl Iterator<Item = &'a Value>) -> bool {
+    let mut pieces = Vec::new();
+    for value in values {
+        collect(value, &mut pieces);
+    }
+    pieces.len() <= MAX_PAIRED
 }
 
 fn collect(value: &Value, pieces: &mut Vec<String>) {

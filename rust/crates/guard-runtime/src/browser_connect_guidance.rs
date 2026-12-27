@@ -182,8 +182,10 @@ pub(crate) fn note_for(
     for driver in &DRIVERS {
         let plan = connect::plan(driver.id, harness, environment).ok()?;
         // An entry under the driver's own name with other settings is the person's own way to
-        // start it, so the agent has browser tools then too.
-        if matches!(plan.server.action, "already_connected" | "conflict") {
+        // start it, so the agent has browser tools then too, unless that entry is switched off.
+        if plan.server.action == "already_connected"
+            || (plan.server.action == "conflict" && !plan.server.turned_off)
+        {
             return None;
         }
         if plan.writes() {

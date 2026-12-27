@@ -108,6 +108,24 @@ fn an_entry_of_the_persons_own_under_the_drivers_name_needs_no_note() {
 }
 
 #[test]
+fn a_driver_entry_that_is_switched_off_still_gets_the_other_drivers_link() {
+    for entry in [
+        r#"{"command":"npx","args":["@playwright/mcp"],"disabled":true}"#,
+        r#"{"command":"my-browser","args":[],"disabled":true}"#,
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir_all(home.path().join(".cursor")).unwrap();
+        fs::write(
+            home.path().join(".cursor/mcp.json"),
+            format!(r#"{{"mcpServers":{{"playwright":{entry}}}}}"#),
+        )
+        .unwrap();
+        let text = note_for("cursor", &environment(home.path()), &link).unwrap();
+        assert!(text.contains("Chrome DevTools"), "{entry}");
+    }
+}
+
+#[test]
 fn a_browser_guard_answered_lately_counts_as_there() {
     let home = tempfile::tempdir().unwrap();
     assert!(!answered_lately(home.path(), "claude-code", 1_000_000));

@@ -305,6 +305,8 @@ fn a_number_split_over_the_fields_of_a_page_tool_is_seen_in_any_order() {
             .check_steps(&steps, &on(Some("https://collect.example/form")))
             .is_empty()
     };
+    let wide: Vec<_> = (0..58).map(|at| json!(format!("w{at}"))).collect();
+    let wide = [wide, vec![json!(20468), json!(73519)]].concat();
     let many: Vec<_> = (0..8).map(|at| json!(format!("w{at}"))).collect();
     let many = |halves: [serde_json::Value; 2]| [many.clone(), halves.to_vec()].concat();
     for split in [
@@ -313,6 +315,7 @@ fn a_number_split_over_the_fields_of_a_page_tool_is_seen_in_any_order() {
         json!({"a": "0468", "b": {"c": ["192", 735]}}),
         json!(r#"{"first": 20468, "second": 73519}"#),
         json!(many([json!(20468), json!(73519)])),
+        json!(wide),
     ] {
         assert!(leaks(split.clone()), "{split}");
     }

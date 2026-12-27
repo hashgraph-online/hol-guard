@@ -65,6 +65,9 @@ pub fn ordinary_name<'a>(operation: &str, arguments: &'a Map<String, Value>) -> 
             return None;
         }
     }
+    if !crate::browser_leak_pieces::all_paired(arguments.values()) {
+        return None;
+    }
     texts.push(name.to_owned());
     texts
         .iter()
