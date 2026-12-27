@@ -19,6 +19,7 @@ use super::sink_peel::{
     Token,
 };
 use run_step::{bare, run};
+pub(in crate::pretool) use run_step::existing_save_target;
 use std::path::{Path, PathBuf};
 
 #[path = "windows_workspace_find.rs"]

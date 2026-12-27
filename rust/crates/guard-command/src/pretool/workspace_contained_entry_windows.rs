@@ -74,7 +74,12 @@ fn boxable(chain: &Chain, guard_home: &Path) -> bool {
             redirect: Some(file),
             scratch_log: false,
             ..
-        }) if !copied(&chain.root, file) || (cargo && in_build_folder(&chain.root, file)) => false,
+        }) if !windows_workspace::existing_save_target(&chain.root, file)
+            || !copied(&chain.root, file)
+            || (cargo && in_build_folder(&chain.root, file)) =>
+        {
+            false
+        }
         Action::Run(run) => match &run.program {
             Program::Reader { stages } => !changed || !reads_past_the_copy(stages),
             // It is started from the environment the workspace holds.
@@ -332,6 +337,37 @@ mod tests {
         ] {
             assert!(!fits(vec![run(Program::Go), grep(words)]), "{words:?}");
         }
+    }
+
+    #[test]
+    fn automatic_entry_needs_an_existing_save_parent_and_preserves_cargo_withholding() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("work");
+        let guard = fixture.path().join("guard");
+        std::fs::create_dir_all(root.join("target")).unwrap();
+        std::fs::create_dir_all(&guard).unwrap();
+        let root = root.canonicalize().unwrap();
+        let guard = guard.canonicalize().unwrap();
+        let can = |relative, program| {
+            let Action::Run(mut save) = run(program) else {
+                unreachable!()
+            };
+            save.cwd = root.clone();
+            save.redirect = Some(root.join(relative));
+            let chain = Chain {
+                root: root.clone(),
+                steps: vec![Step {
+                    link: Link::First,
+                    action: Action::Run(save),
+                }],
+            };
+            boxable(&chain, &guard)
+        };
+        assert!(can("run.log", Program::Go));
+        assert!(can("target/run.log", Program::Go));
+        assert!(!can("target/run.log", Program::Cargo { toolchain: None }));
+        assert!(!can("missing/run.log", Program::Go));
+        assert!(!can("target", Program::Go));
     }
 
     #[test]

@@ -149,6 +149,20 @@ fn redirect_target(target: &str, current: &Path, root: &Path) -> Option<PathBuf>
     remove::removable(target, current, root, false).filter(|entry| !withheld(entry, root))
 }
 
+/// Recheck the typed save's parent and leaf by the same proof the original
+/// redirect reader used. The wider execution reader may plan a missing
+/// parent, but the pre-tool gate must not infer a new automatic admission
+/// from that ability.
+pub(in crate::pretool) fn existing_save_target(root: &Path, file: &Path) -> bool {
+    let Some((parent, name)) = file
+        .parent()
+        .zip(file.file_name().and_then(|name| name.to_str()))
+    else {
+        return false;
+    };
+    remove::removable(name, parent, root, false).as_deref() == Some(file) && !withheld(file, root)
+}
+
 /// Whether the sandbox withholds `entry` or a folder it is in, by its name as
 /// written or as stored: Windows also opens a file by its short name and with
 /// dots after it.
