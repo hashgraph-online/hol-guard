@@ -4,7 +4,7 @@
 //! over two fields must be seen whichever half comes first. The page also names the fields, so a
 //! field name can be one half as well.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
@@ -18,7 +18,9 @@ const MAX_PAIRED: usize = 64;
 #[derive(Default)]
 struct Pieces {
     values: Vec<String>,
-    names: BTreeSet<String>,
+    /// Each field name, and how often it stands in the call. One name cannot be both halves unless
+    /// it stands there twice.
+    names: BTreeMap<String, usize>,
 }
 
 impl Pieces {
@@ -32,7 +34,9 @@ impl Pieces {
         match value {
             Value::Object(fields) => {
                 for (name, value) in fields {
-                    self.names.extend(piece(name));
+                    if let Some(name) = piece(name) {
+                        *self.names.entry(name).or_default() += 1;
+                    }
                     self.collect(value);
                 }
             }
@@ -64,13 +68,16 @@ pub(crate) fn joined_pieces<'a>(values: impl Iterator<Item = &'a Value>) -> Opti
         lines.insert(values.concat());
         lines.insert(values.iter().rev().map(String::as_str).collect());
     }
-    let paired: Vec<&String> = values.iter().chain(&names).take(MAX_PAIRED).collect();
+    let paired: Vec<&String> = values.iter().chain(names.keys()).take(MAX_PAIRED).collect();
     for (at, first) in paired.iter().enumerate() {
         for (other, second) in paired.iter().enumerate() {
             if at != other {
                 lines.insert(format!("{first}{second}"));
             }
         }
+    }
+    for (name, _) in names.iter().filter(|(_, count)| **count > 1) {
+        lines.insert(format!("{name}{name}"));
     }
     (!lines.is_empty()).then(|| lines.into_iter().collect::<Vec<_>>().join("\n"))
 }
@@ -91,5 +98,27 @@ fn arrange(pieces: &[String], used: &mut Vec<usize>, lines: &mut BTreeSet<String
             arrange(pieces, used, lines);
             used.pop();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn joined(call: &Value) -> Vec<String> {
+        joined_pieces([call].into_iter())
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn a_field_name_joins_itself_only_when_it_stands_there_twice() {
+        let once = json!({"a": {"4821": true}, "b": {"note": true}});
+        let twice = json!({"a": {"4821": true}, "b": {"4821": true}});
+        assert!(!joined(&once).contains(&"48214821".to_owned()));
+        assert!(joined(&twice).contains(&"48214821".to_owned()));
     }
 }

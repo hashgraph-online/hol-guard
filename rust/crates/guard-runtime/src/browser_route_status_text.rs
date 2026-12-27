@@ -29,7 +29,16 @@ impl Status {
         match self.word() {
             "on" => "Browser protection is on.".to_owned(),
             "ready" => {
-                "Browser protection is ready. Guard has not seen a browser step yet.".to_owned()
+                let last = self.routes.iter().filter_map(|route| route.last.as_ref());
+                last.map(|(at, _)| *at).max().map_or_else(
+                    || "Browser protection is ready. Guard has not seen a browser step yet.".into(),
+                    |at| {
+                        format!(
+                            "Browser protection is set up. Guard last checked a browser step on {}.",
+                            day(at)
+                        )
+                    },
+                )
             }
             "stopped" => "Guard is not running. No browser step runs until it answers.".to_owned(),
             "off" => "Browser protection is off by your choice.".to_owned(),
@@ -76,7 +85,11 @@ fn state_words(route: &Route) -> String {
             format!("Protected, last checked a step on {}", day(*at))
         }
         (State::Protected, None) => "Protected".to_owned(),
-        (State::Ready, _) => "Ready, no browser step seen yet".to_owned(),
+        (State::Ready, Some((at, version))) => format!(
+            "Set up, not checked since. Guard {version} last checked a step on {}",
+            day(*at)
+        ),
+        (State::Ready, None) => "Ready, no browser step seen yet".to_owned(),
         (State::NotProtected, _) => "Not protected".to_owned(),
         (State::Off, _) => "Off by your choice".to_owned(),
     }

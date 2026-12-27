@@ -56,15 +56,19 @@ export function normalizeBrowserRoutes(payload: unknown): BrowserRoutes {
   return { state, headline, routes: payload.routes.map(routeRow) };
 }
 
+const day = (unix: number): string => new Date(unix * 1000).toISOString().slice(0, 10);
+
 /** The state in words. *Protected* names the day Guard last checked a step. */
 export function routeStateLabel(row: BrowserRouteRow): string {
   switch (row.state) {
     case "protected":
       return row.lastAnsweredUnix === null
         ? "Protected"
-        : `Protected, last checked a step on ${new Date(row.lastAnsweredUnix * 1000).toISOString().slice(0, 10)}`;
+        : `Protected, last checked a step on ${day(row.lastAnsweredUnix)}`;
     case "ready":
-      return "Ready, no browser step seen yet";
+      return row.lastAnsweredUnix === null
+        ? "Ready, no browser step seen yet"
+        : `Set up, not checked since. Last checked a step on ${day(row.lastAnsweredUnix)}`;
     case "not_protected":
       return "Not protected";
     case "off":

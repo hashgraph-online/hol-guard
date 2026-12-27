@@ -2,13 +2,14 @@
 //!
 //! | State           | Means                                                             |
 //! | --------------- | ----------------------------------------------------------------- |
-//! | `protected`     | set up, and Guard has answered a call from this route             |
-//! | `ready`         | set up, and no call from this route seen yet                      |
+//! | `protected`     | set up, and an answer from this route shows that it works now     |
+//! | `ready`         | set up, and no such answer: none yet, or only an earlier one      |
 //! | `not_protected` | something keeps the route's calls from Guard; names the one fix   |
 //! | `off`           | the person turned Guard off for this AI tool, so nothing warns    |
 //!
 //! `hol-guard status`, `hol-guard doctor`, `hol-guard browser doctor` and the dashboard all read
-//! this module, so they cannot disagree. A settings file alone never makes a route `protected`,
+//! this module, so they cannot disagree. A settings file alone never makes a route `protected`, nor
+//! does an answer from before the last change to Guard or to the AI tool's hooks (`Facts::proves`),
 //! and a store that cannot be read is a problem to name, not a route nobody used. Nothing here
 //! writes.
 
@@ -163,7 +164,7 @@ impl Status {
         !self.direct.is_empty() && !self.direct_checked
     }
 
-    /// `on` only when Guard runs, has answered a browser and no other route is open.
+    /// `on` only when Guard runs, a current answer shows that a route works and none is open.
     pub(crate) fn word(&self) -> &'static str {
         if self.has_open_direct() {
             "attention"
@@ -217,7 +218,7 @@ fn routes(environment: &Environment, facts: &Facts) -> Vec<Route> {
         let mut seen: BTreeSet<String> = BTreeSet::new();
         for (driver, tools) in drivers(environment, harness, facts) {
             let gap = hooks::gap(environment, harness, &tools);
-            routes.push(route(facts, harness, &driver, gap.as_ref()));
+            routes.push(route(environment, facts, harness, &driver, gap.as_ref()));
             seen.insert(driver);
         }
     }
@@ -241,7 +242,7 @@ fn routes(environment: &Environment, facts: &Facts) -> Vec<Route> {
             drivers.insert(OTHER_DRIVER);
         }
         for driver in drivers {
-            routes.push(route(facts, harness, driver, gap.as_ref()));
+            routes.push(route(environment, facts, harness, driver, gap.as_ref()));
         }
     }
     routes
@@ -288,7 +289,13 @@ fn drivers(environment: &Environment, harness: &str, facts: &Facts) -> Vec<(Stri
 }
 
 /// The state of one route, from what stands between its calls and Guard and what Guard answered.
-fn route(facts: &Facts, harness: &str, driver: &str, gap: Option<&Gap>) -> Route {
+fn route(
+    environment: &Environment,
+    facts: &Facts,
+    harness: &str,
+    driver: &str,
+    gap: Option<&Gap>,
+) -> Route {
     let tool = text::harness_name(harness);
     let last = facts
         .answered()
@@ -339,7 +346,10 @@ fn route(facts: &Facts, harness: &str, driver: &str, gap: Option<&Gap>) -> Route
     } else if facts.only_records(harness) {
         let reason = format!("Guard only records in {tool} (Watch mode).");
         (State::Off, Some(reason), None)
-    } else if last.is_some() {
+    } else if last.as_ref().is_some_and(|(at, version)| {
+        let now = chrono::Utc::now().timestamp();
+        facts.proves(environment, harness, (*at, version), now)
+    }) {
         (State::Protected, None, None)
     } else {
         (State::Ready, None, None)

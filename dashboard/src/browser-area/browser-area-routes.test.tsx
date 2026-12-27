@@ -33,6 +33,11 @@ assert.match(section(all, "developer"), /9\.9\.9/);
 assert.match(section(all, "developer"), /2025-06-15 15:06 UTC/);
 assert.match(section(all, "developer"), /Guard version that answered/);
 
+// An earlier answer is history: the row gives its date and does not say that the browser is protected.
+const earlier = section(read("ready", [{ ...base, state: "ready", last_answered_unix: 1_750_000_000, version: "9.9.8" }]));
+assert.match(earlier, /Set up, not checked since\. Last checked a step on 2025-06-15/);
+assert.doesNotMatch(earlier, /Protected|text-brand-green-text/);
+
 // A tool turned off on purpose, or one not used yet, asks for nothing and is not green.
 const quiet = section(read("off", [{ ...base, state: "off" }, { ...base, driver: "browser.second", state: "ready" }]));
 assert.doesNotMatch(quiet, /<button|text-brand-attention-text|text-brand-green-text/);
