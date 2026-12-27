@@ -37,6 +37,12 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Earlier checkpoints
 
+- [x] Capture one real repair request with the current installation at `8916db89ac`. Replay on the current runtime, then with 3.62.0 selected and the verified bundled helper, then on the current runtime again. All three preserved the subject and file bytes and left the missing manifest absent.
+
+- [x] At `8916db89ac`, include the workspace launch module in the compiler input manifest. All 14 manifest checks passed locally, including both failures from coverage shard 71 on `2bf8756dac`.
+- [x] Verify 17 repair and inverse cases on the installed macOS wheel at `8916db89ac`. These cover replay, changed subjects, changed dependencies and expired inverse requests. Forcing 3.62.0 to install this package failed authentication during setup for all 17 cases.
+- [x] On the same build, match 1,267 modules and exclude 31 retired modules. Both wheel archives matched the 1,149 modules in the import graph. Verify workspace binding, contained Vitest execution and both policy refusals, nine installed integration checks, seven removal checks per runtime and installed exports.
+
 - [x] At `f097f91388`, compare the import graph with both macOS wheels. All 1,149 modules in the graph and its direct callers matched. The 42 hook-named modules had 133 direct importers. The shared process launcher had 30, including the scanner integration. This measures dependencies, not execution coverage.
 - [x] On that installed build, admit a real resident workspace plan, check the publish suffix, reject seven altered requests and admit the original again on both runtime selections. Verify both Linux shell spellings, cross-platform refusal, bootstrap prefixes and scratch rejection in the verifier. The Linux sandbox itself still needs a Linux host.
 - [x] Run the contained Vitest project on the current wheel. It completed cleanly and stopped for invalid policy in either directory. Separate standalone project samples on the previous wheel required review before launch, so they do not demonstrate a successful workspace run.

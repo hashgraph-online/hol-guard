@@ -148,6 +148,10 @@ The canonical remaining work is tracked in `docs/guard/rust-runtime-hardening-to
 
 ## Hook migration completion
 
+After checking live dependencies, Rust must reopen the captured repair or inverse request with the current installation key. Require the original digest, operation ID, rebuilt subject, installation context and review window. Reject a digest-only acknowledgement. The caller must still enforce the authenticated expiry when the reply arrives. A successful replay conveys no approval.
+
+Include shared workspace launch rules in the host compiler fingerprint. Check the compiler's dependency list before publishing the combined candidate.
+
 Keep launch settlement and worker failures in the combined migration PR. If the authority cannot plan or settle a launch, the packaged Rust response keeps it blocked through policy refresh. Retain the queued request IDs for follow-up. A failed worker handoff must flush a deferred receipt once, without attempting another review.
 
 Dashboard removal requires a grant for the same action, scope and subject as the CLI. Rust rejects a disabled gate during issuance and requires a new code when an authenticator is configured. A missing grant from an earlier resident leaves settings untouched. The terminal confirmation path is available only through the CLI.
