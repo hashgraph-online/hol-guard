@@ -3,7 +3,7 @@
 //! sink does with its output.
 use super::home_bun::{self, HOME_BUN, HOME_BUN_MARK};
 use super::scratch::scratch_target;
-use super::{plain, remove, within, Program, Run, Stderr};
+use super::{inline, plain, remove, within, Program, Run, Stderr};
 use crate::pretool::contained_wrapper_plan::ContainedOutput;
 use crate::pretool::sink_peel::{
     filter_chain, operator, passthrough, python_resolved, stderr_redirect, word, Token,
@@ -58,19 +58,22 @@ pub(super) fn run(
         return None;
     }
     let words: Vec<&str> = words.iter().map(word).collect();
-    if words
-        .iter()
-        .any(|word| word.chars().any(|c| CORE_ARGUMENT_REJECT.contains(c)))
-    {
+    // The program text after `python3 -c` goes to the interpreter as one
+    // argument, so a `;` or `>` inside it is Python, not the shell's.
+    let source = if wide { inline::source(&words) } else { None };
+    if words.iter().enumerate().any(|(index, word)| {
+        Some(index) != source && word.chars().any(|c| CORE_ARGUMENT_REJECT.contains(c))
+    }) {
         return None;
     }
     let (program, rest) = program(&words, current, root, home)?;
     // An inline Python run is read only when `> file` takes its output or a
     // workspace `PYTHONPATH` setting is carried in front of it, which the
     // read-only route does not take; any other `python3 -c` keeps the route
-    // it had.
+    // it had, unless only the workspace sandbox reads the list.
     if matches!(&program, Program::Python { environment, .. } if environment.is_empty())
         && file.is_none()
+        && !wide
     {
         return None;
     }

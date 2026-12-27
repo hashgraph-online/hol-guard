@@ -5,9 +5,9 @@
 //! the hook judges its imports and the paths it opens from there.
 
 use super::{
-    admissible, carried_python_setting, commands, directories_follow_the_plan, items, lex, listed,
-    one_copy_runs, python_resolved, sandboxed_part, settings, split_in, word, Action, Chain, Item,
-    Link, Program, Reading, Run, Stderr, Step, MAX_STEPS,
+    admissible, carried_python_setting, commands, directories_follow_the_plan, inline, items, lex,
+    listed, one_copy_runs, python_resolved, sandboxed_part, settings, split_in, word, Action,
+    Chain, Item, Link, Program, Reading, Run, Stderr, Step, MAX_STEPS,
 };
 use std::path::{Path, PathBuf};
 
@@ -83,6 +83,7 @@ pub(super) fn list_then_python(
     let python = python_heredoc(settings::heredoc_argv(heredoc)?, workspace, home)?;
     let listed = split_in(head, workspace, home, reading, false)?;
     if listed.root != python.root
+        || inline::any(&listed)
         || listed
             .steps
             .iter()
@@ -127,6 +128,7 @@ pub(super) fn python_then_list(
     }
     let listed = split_in(tail, workspace, home, reading, false)?;
     if listed.root != python.root
+        || inline::any(&listed)
         || listed
             .steps
             .iter()
