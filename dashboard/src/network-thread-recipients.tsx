@@ -5,13 +5,10 @@ import { name } from "./network-thread-transcript";
 
 export type Recipient = Pick<ContextWorkspaceScope, "app" | "scope_id">;
 
-export function useConfirmedTeam(team: Recipient[] | undefined, choose: (team: Recipient[]) => void) {
+export function useConfirmedTeam(team: Recipient[] | undefined, choose: (team: Recipient[]) => boolean) {
   const applied = useRef<Recipient[] | undefined>(undefined);
   useLayoutEffect(() => {
-    if (team && applied.current !== team) {
-      applied.current = team;
-      choose(team);
-    }
+    if (team && applied.current !== team && choose(team)) applied.current = team;
   }, [team, choose]);
 }
 

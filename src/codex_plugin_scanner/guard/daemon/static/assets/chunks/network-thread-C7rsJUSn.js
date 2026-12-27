@@ -1,5 +1,5 @@
 import { r as reactExports, n as harnessDisplayName, j as jsxRuntimeExports, A as ActionButton, s as ask, S as SettingsSaveProofModal, G as fetchSettings, l as listContextWorkspaces, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, p as projectSessions } from "./network-workspace-B7JD0C0t.js";
+import { l as localName, p as projectSessions } from "./network-workspace-BxYH47Lh.js";
 import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-h-DiZnwk.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
@@ -181,10 +181,7 @@ function SaveReply({
 function useConfirmedTeam(team, choose) {
   const applied = reactExports.useRef(void 0);
   reactExports.useLayoutEffect(() => {
-    if (team && applied.current !== team) {
-      applied.current = team;
-      choose(team);
-    }
+    if (team && applied.current !== team && choose(team)) applied.current = team;
   }, [team, choose]);
 }
 function ThreadRecipients({ projects, sessions, recipients, change }) {
@@ -561,7 +558,7 @@ function OverviewConversation({
     const changed = next2.find((p) => p.app === "codex")?.scope_id !== choices.find((p) => p.app === "codex")?.scope_id;
     if (writing && changed && brief.trim()) {
       if (localProject) setNoteError("Save or cancel your brief before changing its project.");
-      return;
+      return false;
     }
     if (attachment && !next2.some((p) => p.scope_id === attachment.scope_id)) {
       setAttachment(void 0);
@@ -573,6 +570,7 @@ function OverviewConversation({
     }
     setNoteError("");
     setChoices(next2);
+    return true;
   }
   useConfirmedTeam(team, choose);
   const enough = new Set(projects.map((p) => p.app)).size >= 2;

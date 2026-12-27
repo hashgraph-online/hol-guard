@@ -25,8 +25,7 @@ import { NetworkProfiles, useEnrollmentScope } from "./network-profiles";
 
 const OverviewConversation = lazy(() => import("./network-thread"));
 
-// The lazy workspace can remount while a save is in flight. Only its current
-// instance may react to completion. No membership or credentials are retained.
+// Only the mounted workspace handles a late save. Keep no membership or credentials here.
 let notifyNetworkSaved: ((uncertainRoute?: string) => void) | undefined;
 // Only the two setup paths can be marked. Acknowledge each via All Clusters.
 const unconfirmedSetup = new Set<string>();
@@ -37,6 +36,8 @@ function subscribeSetup(listener: () => void) {
 }
 
 const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" };
+
+function openCigarSettings() { window.open("/cigar?section=runtime", "_blank", "noopener,noreferrer"); }
 
 export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (harness: string) => void; cloudWorkspace?: string | null; cloudProfile?: GuardCloudUserProfile | null; enrollmentAgent?: string; alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
   const enrollmentScope = useEnrollmentScope(props.cloudProfile, props.cloudWorkspace);
@@ -111,8 +112,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   useEffect(() => {
     if (onlyDestination) openAgentPicker("/clusters/" + encodeURIComponent(onlyDestination));
   }, [onlyDestination, openAgentPicker]);
-  // Keep the draft mounted through a failed refresh. Only live status supplies
-  // recipients and the epoch, so a stale review cannot start delivery.
+  // A failed refresh keeps the draft mounted. Only live status supplies recipients and the epoch.
   const contextNetwork = activeTab === "context" ? savedNetwork : undefined;
   const contextUnavailable = !!contextNetwork && statusUnavailable;
   const [destination, setDestination] = useState('');
@@ -455,7 +455,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           refresh={refreshNetworkStatus} status={status ?? undefined} cloudProfile={props.cloudProfile} />}
       {activeTab === "agents" && !routeNetworkId && !statusUnavailable && !props.enrollmentAgent &&
         <AgentDestinations status={status} open={openAgentPicker} />}
-      {contextNetwork && <NetworkContextPanel setup={() => props.onNavigate("/cigar?section=runtime")} suggestion={section?.owner === enrollmentScope ? section.suggestion : undefined} initialProject={section?.owner === enrollmentScope ? section.project : undefined} epoch={sendEpoch} rekeyRequired={contextNetwork.mls_epoch_update_required} key={`${enrollmentScope}:${contextNetwork.network_id}`} proposals={proposals} networkId={contextNetwork.network_id} recipients={selectedNetwork?.context_recipients ?? []} pendingSends={contextNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
+      {contextNetwork && <NetworkContextPanel setup={openCigarSettings} suggestion={section?.owner === enrollmentScope ? section.suggestion : undefined} initialProject={section?.owner === enrollmentScope ? section.project : undefined} epoch={sendEpoch} rekeyRequired={contextNetwork.mls_epoch_update_required} key={`${enrollmentScope}:${contextNetwork.network_id}`} proposals={proposals} networkId={contextNetwork.network_id} recipients={selectedNetwork?.context_recipients ?? []} pendingSends={contextNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
       <NetworkWorkPanel key={routeNetworkId ?? ""} networkId={routeNetworkId} onNavigate={props.onNavigate} active={activeTab === 'work' && (!routeNetworkId || !!selectedNetwork)} />
     </section>
     )}
@@ -463,7 +463,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       ? <div hidden={statusUnavailable} inert={statusUnavailable}>
           <NetworkEnrollmentPanel inactive={statusUnavailable} key={enrollmentScope} suggestion={props.cloudProfile?.display_name ?? undefined} initialAgent={route === "/clusters" ? props.enrollmentAgent : undefined} scope={routeNetworkId ?? undefined} status={status}
             continueMessaging={inviteSetup ? reviewClusterRequest : undefined} continueLabel={inviteSetup ? "Return to join request" : undefined}
-            selection={!inviteSetup && selectedNetwork ? { choose: openContext, setup: () => window.open("/cigar?section=runtime", "_blank", "noopener,noreferrer"), apps: props.localApps, failed: rosterState === "failed",
+            selection={!inviteSetup && selectedNetwork ? { choose: openContext, setup: openCigarSettings, apps: props.localApps, failed: rosterState === "failed",
               manageApp: section?.route === route ? section.manageApp : undefined, onManageOpened: () => setSection(s => s === section && s?.manageApp ? { ...s, manageApp: undefined } : s),
               openConversation: team => setSection({ route, tab: "swarm", owner: enrollmentScope, team }), roster: rosterState === "ready" ? roster : undefined, refresh: () => setRosterRevision(v => v + 1) } : undefined}
             checks={props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp }} onNavigate={props.onNavigate} />

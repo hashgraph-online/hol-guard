@@ -218,7 +218,7 @@ export default function OverviewConversation({
     const changed = next.find((p) => p.app === "codex")?.scope_id !== choices.find((p) => p.app === "codex")?.scope_id;
     if (writing && changed && brief.trim()) {
       if (localProject) setNoteError("Save or cancel your brief before changing its project.");
-      return;
+      return false;
     }
     if (attachment && !next.some((p) => p.scope_id === attachment.scope_id)) {
       setAttachment(undefined);
@@ -230,6 +230,7 @@ export default function OverviewConversation({
     }
     setNoteError("");
     setChoices(next);
+    return true;
   }
   useConfirmedTeam(team, choose);
   const enough = new Set(projects.map((p) => p.app)).size >= 2;
