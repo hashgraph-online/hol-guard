@@ -1,8 +1,8 @@
 #![cfg(windows)]
 
-//! A read saved to a file after a `cd` into the project runs without a
-//! question on Windows, as the same save at the project root does. The switch
-//! of the workspace sandbox changes nothing here: no list below needs it.
+//! A save after changing directory on Windows must retain review or a stronger
+//! outcome until the launch binds the entered directory identity. A projected
+//! read alone cannot authorize an uncontained write.
 
 use crate::windows_chains::*;
 use guard_command::contained_entry;
@@ -73,7 +73,7 @@ impl Bench {
 }
 
 #[test]
-fn a_read_saved_after_a_cd_into_the_project_runs() {
+fn a_read_saved_after_a_cd_into_the_project_stays_held() {
     let _host = answering(true);
     let bench = Bench::new();
     let work = bench.spelled("work");
@@ -89,7 +89,13 @@ fn a_read_saved_after_a_cd_into_the_project_runs() {
         format!("cd \"{drive}\" && ls docs > files.txt"),
     ] {
         for (action, reason) in bench.both(&command) {
-            assert_eq!(action, "allow", "{command}: {reason}");
+            assert!(
+                matches!(
+                    action.as_str(),
+                    "review" | "require-reapproval" | "sandbox-required" | "block"
+                ),
+                "{command}: {action} {reason}"
+            );
         }
     }
 }
