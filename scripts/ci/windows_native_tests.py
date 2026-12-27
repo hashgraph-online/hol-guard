@@ -4,7 +4,7 @@ The required Windows jobs run a fixed list of Rust tests. Compiling the two
 large test crates takes most of their time, so a run whose Rust inputs match a
 main build reuses that build's test executables. The tests themselves always
 run: `run` starts every selection in `windows_native_test_suites.py` and fails
-when one runs no test.
+when one runs no test or a required named native Git regression is missing.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci.compiler_state import remove_state
 from scripts.ci.fast_native_runtime import RELEASE, build_environment, build_from_state
-from scripts.ci.windows_native_test_suites import SUITES, Target
+from scripts.ci.windows_native_test_suites import GIT_REQUIRED_NAMES, SUITES, Target
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "manifest.json"
@@ -109,10 +109,14 @@ def run(suite: str, directory: Path) -> int:
         environment = {**os.environ, "CARGO_MANIFEST_DIR": str(package)}
         for arguments in target.runs:
             print(f"::group::{target.name} {' '.join(arguments)}", flush=True)
+            required_names = GIT_REQUIRED_NAMES.get((target.name, arguments), ())
+            selection_env = (
+                {**environment, "HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS": "1"} if required_names else environment
+            )
             completed = subprocess.run(
                 [str((directory / entry["executable"]).resolve()), *arguments],
                 cwd=package,
-                env=environment,
+                env=selection_env,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 encoding="utf-8",
@@ -129,6 +133,12 @@ def run(suite: str, directory: Path) -> int:
                 # A renamed test would otherwise pass by matching nothing.
                 failures += 1
                 print(f"::error::{target.name} ran no test: {' '.join(arguments)}", flush=True)
+            else:
+                output_lines = set(completed.stdout.splitlines())
+                missing = [name for name in required_names if f"test {name} ... ok" not in output_lines]
+                if missing:
+                    failures += 1
+                    print(f"::error::{target.name} missing successful named tests: {', '.join(missing)}", flush=True)
     return failures
 
 

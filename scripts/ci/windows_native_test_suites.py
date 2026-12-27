@@ -74,6 +74,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("windows_readonly::python", "--nocapture"),
                 # A hook program that is missing, damaged or stopped still stops the call.
                 ("claude_hook_fail_closed", "--nocapture"),
+                # Native Git projection with required prerequisites.
+                ("windows_readonly::git::tests",),
             ),
         ),
     ),
@@ -114,8 +116,35 @@ SUITES: dict[str, tuple[Target, ...]] = {
         Target(
             "guard-contained-process",
             ("-p", "guard-contained-process", "--lib"),
-            (("box_layer", "withheld_left", "time_limit", "--nocapture"),),
+            (
+                ("box_layer", "withheld_left", "time_limit", "--nocapture"),
+                ("windows::readonly::git_tests",),
+            ),
         ),
         Target("guard-browser-relay", ("-p", "guard-browser-relay", "--lib"), ((),)),
+    ),
+}
+
+
+# These selections must prove every named case, not merely run a nonempty set.
+# The fixture-dependent skip sites read this per-selection environment.
+GIT_REQUIRED_NAMES = {
+    ("hol-guard-runtime", ("windows_readonly::git::tests",)): (
+        "windows_readonly::git::tests::missing_prerequisite_fails_in_strict_mode",
+        "windows_readonly::git::tests::only_repository_state_is_kept",
+        "windows_readonly::git::tests::the_written_configuration_holds_only_read_settings",
+        "windows_readonly::git::tests::only_code_that_names_git_copies_the_repository",
+        "windows_readonly::git::tests::the_copied_history_names_files_but_holds_none_of_their_contents",
+        "windows_readonly::git::tests::a_repository_with_no_commit_gets_no_history",
+    ),
+    ("guard-contained-process", ("windows::readonly::git_tests",)): (
+        "windows::readonly::git_tests::missing_prerequisite_fails_in_strict_mode",
+        "windows::readonly::git_tests::fixture_path_spelling_preserves_non_drive_prefixes",
+        "windows::readonly::git_tests::python_fixture_starts_in_readonly_containment",
+        "windows::readonly::git_tests::git_status_in_a_contained_run_reads_the_copied_repository",
+        "windows::readonly::git_tests::git_without_the_copied_repository_reports_no_repository",
+        "windows::readonly::git_tests::a_repository_over_the_budget_is_left_out",
+        "windows::readonly::git_tests::git_status_in_a_linked_worktree_reads_that_worktree",
+        "windows::readonly::git_tests::a_git_file_naming_a_worktree_that_does_not_name_it_back_is_not_followed",
     ),
 }
