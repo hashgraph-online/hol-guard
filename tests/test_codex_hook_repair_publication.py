@@ -133,6 +133,41 @@ def test_legacy_resident_consumes_claim_only_once(prepared_repair, monkeypatch):
         assert not manifest.exists()
 
 
+@pytest.mark.parametrize(
+    ("stage", "field", "value"),
+    [("prepare", "key_created", 0), ("prepare", "before_manifest", "AA=="), ("write", "mode", 0o644)],
+)
+def test_legacy_repair_refuses_unbound_fields(prepared_repair, monkeypatch, stage, field, value):  # noqa: F811
+    from codex_plugin_scanner.guard import codex_hook_authority_record as authority
+
+    context, config, manifest, prepared = prepared_repair
+    original = repair.publication_record
+    planner = "plan_repair_inverse" if stage == "prepare" else "plan_repair_write"
+    plan = getattr(authority, planner)
+    changed = []
+
+    def legacy(op, home, **fields):
+        if op == "repair_publish":
+            return original(op, home, grant_id=fields["grant_id"], publication=fields["publication"])
+        assert op != "write"
+        return original(op, home, **fields)
+
+    def alter_reply(*args):
+        answer = plan(*args)
+        answer[stage][field] = value
+        changed.append(field)
+        return answer
+
+    monkeypatch.setattr(repair, "publication_record", legacy)
+    monkeypatch.setattr(authority, planner, alter_reply)
+    with codex_install_transaction(context.guard_home, config, actor=CODEX_AUTHORITY_REPAIR_ACTION) as owner:
+        with pytest.raises(TransitionError, match="native_transition_invalid"):
+            repair.publish_codex_hook_repair(_authorize(prepared, owner))
+        assert changed == [field]
+        assert not manifest.exists()
+        assert not hook_publication_pending(context.guard_home)
+
+
 @pytest.mark.parametrize("changed", [False, True], ids=["missing-planner", "changed-manifest"])
 def test_legacy_inverse_refusal_never_replays_or_writes(prepared_repair, monkeypatch, changed):  # noqa: F811
     context, config, manifest, prepared = prepared_repair

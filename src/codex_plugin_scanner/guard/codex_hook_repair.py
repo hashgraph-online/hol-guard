@@ -295,23 +295,11 @@ def _publish_repair_manifest(pending: PendingCodexHookRepair, *, native_apply: b
     ):
         if not native_apply:
             fields = _legacy_step(authorization, pending.publication_monotonic, pending)
-            # Never let a mismatched helper reply redirect the resident's generic write.
-            if (
-                fields.keys() != {"path", "payload", "mode", "private"}
-                or fields["path"] != str(plan.manifest_change.path)
-                or fields["payload"] != _encode(pending.manifest_bytes)
-                or fields["private"] is not True
-            ):
-                raise TransitionError("native_transition_invalid")
-            pending.compare("before")
-            publication_record(
-                "write",
-                plan.manifest_change.path.parent,
-                path=fields["path"],
-                payload=fields["payload"],
-                mode=fields["mode"],
-                private=fields["private"],
+            _bind_legacy_fields(
+                "write", fields, manifest_path=str(plan.manifest_change.path), manifest=_encode(pending.manifest_bytes)
             )
+            pending.compare("before")
+            publication_record("write", plan.manifest_change.path.parent, **fields)
             return
         publication_record(
             "repair_apply",
@@ -323,6 +311,19 @@ def _publish_repair_manifest(pending: PendingCodexHookRepair, *, native_apply: b
             deadline=authorization.deadline_monotonic,
             **plan._fields(),
         )
+
+
+def _bind_legacy_fields(operation: str, fields: dict[str, object], **bindings: object) -> None:
+    """Require the exact native template before forwarding to a legacy resident."""
+    from .native_hook_availability import _same_field, offline_availability
+
+    template = offline_availability()["authority_repair"]["publication"]["legacy"][operation]
+    expected = {
+        key: bindings[value[1:]] if isinstance(value, str) and value.startswith("$") else value
+        for key, value in template.items()
+    }
+    if not _same_field(fields, expected):
+        raise TransitionError("native_transition_invalid")
 
 
 def _legacy_step(
@@ -377,6 +378,16 @@ def _prepare_legacy_inverse(
     )
     if receipt.manifest_bytes != plan.manifest_change.after:
         raise TransitionError("generation_changed")
+    _bind_legacy_fields(
+        "prepare",
+        fields,
+        config_path=os.path.abspath(plan.config_path),
+        config=_encode(receipt.config_bytes),
+        receipt=_encode(receipt.receipt_bytes),
+        manifest=_encode(receipt.manifest_bytes),
+        publication=publication,
+        plan=plan.payload(),
+    )
     authorization.compare_before()
     owner = _owner_and_pending(plan)
     if owner.operation_id != authorization.owner_operation_id or owner.pid != authorization.owner_pid:

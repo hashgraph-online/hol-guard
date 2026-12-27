@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import re
 import signal
@@ -13,12 +14,20 @@ from pathlib import Path
 from scripts.cigar_benchmark_processes import kernel_image
 
 
+def _digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 class FrozenDaemon:
     def __init__(self, executable: Path, root: Path, guard: Path, project: Path, environment: dict):
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             port = reservation.getsockname()[1]
         self.executable = executable.resolve(strict=True)
+        bundled = self.executable.parent / "_internal" / "codex_plugin_scanner" / "_native" / "hol-guard-runtime"
+        self.runtime_digest = _digest(bundled)
+        self.runtime = guard.resolve() / "native-runtime" / self.runtime_digest / bundled.name
         self.output = (root / "frozen-daemon.stdout.log").open("x")
         self.errors = (root / "frozen-daemon.stderr.log").open("x")
         self.fallback_used = False
@@ -44,6 +53,13 @@ class FrozenDaemon:
         self.port = port
         self.ready = False
 
+    def _verify_image(self, *, starting: bool = False) -> None:
+        image = kernel_image(self.process.pid)
+        if starting and image == self.executable:
+            return
+        assert image == self.runtime
+        assert _digest(self.runtime) == self.runtime_digest
+
     def wait_ready(self) -> None:
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
@@ -55,7 +71,7 @@ class FrozenDaemon:
                 body = response.read(4097)
                 assert len(body) <= 4096
                 if response.status == 200:
-                    assert kernel_image(self.process.pid) == self.executable
+                    self._verify_image()
                     self.ready = True
                     return
             except (OSError, http.client.HTTPException):
@@ -68,13 +84,13 @@ class FrozenDaemon:
     def stop(self) -> int:
         try:
             if self.process.poll() is None:
-                assert kernel_image(self.process.pid) == self.executable
+                self._verify_image(starting=not self.ready)
                 self.process.send_signal(signal.SIGINT)
                 self.sent_interrupt = True
                 try:
                     self.process.wait(timeout=15)
                 except subprocess.TimeoutExpired:
-                    assert kernel_image(self.process.pid) == self.executable
+                    self._verify_image(starting=not self.ready)
                     self.fallback_used = True
                     self.process.kill()
                     self.process.wait(timeout=5)

@@ -166,6 +166,12 @@ Require every tool event alias, including `pre_tool_call`, to negotiate the same
 
 Closing the launcher or terminating the daemon immediately after a reply must give the Rust dispatcher a bounded opportunity to hand settled evidence to the resident. Verify this across restart without delaying the hook response or adding a test-only flush.
 
+For a foreground interrupt, verify the running image against the bundled runtime before signaling it. Require a clean exit without forced cleanup. Preserve ignored interrupts and the existing SIGTERM behavior.
+
+After an interrupted append, keep the next record readable even if the journal or preview ends mid-line. Replay both files into an empty store and check for one matching activity and preview. Test loss before the first durable write separately.
+
+Before forwarding a repair to an older resident, bind the complete inverse and write requests to the Rust plan. Reject extra fields, different file permissions and mismatched publication data.
+
 Keep a single merge candidate until all hook work is complete. Include fixes for hosted failures in the next verified batch. Record which installed build each result covers and repeat the package checks after the last source change.
 
 Include legacy launcher compatibility in that candidate. Rust must order exact-command checks before containment outages. If the projection deadline expires, only an already completed recording-only Watch response without a custom block may survive.

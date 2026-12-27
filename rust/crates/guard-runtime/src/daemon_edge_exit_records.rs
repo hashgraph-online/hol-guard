@@ -8,11 +8,9 @@
 //! SIGKILL and crashes cannot record anything; the next daemon reports those
 //! as `unclean_exit_detected`.
 //!
-//! SIGINT and SIGHUP are not watched. The daemon leaves its launcher's
-//! session, so no terminal sends them, and a launcher may start it with
-//! either ignored: blocking an ignored signal to wait for it would make the
-//! daemon stop on a signal it used to survive. A daemon they end still
-//! surfaces through the next daemon's `unclean_exit_detected`.
+//! An explicit SIGINT requests a graceful stop. Watch only signals with
+//! default dispositions so a launcher can still leave interrupts ignored.
+//! SIGHUP remains unwatched.
 
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -155,10 +153,9 @@ fn default_term_disposition() -> bool {
     guard_contained_process::termination_signal_is_default()
 }
 
-/// Records `exiting` with reason `signal_term` when SIGTERM arrives, then
-/// lets the signal end the process as it always did.
+/// Drain before a clean interrupt exit or before re-raising SIGTERM.
 ///
-/// If SIGTERM has its default disposition, it is blocked on the calling
+/// Each watched signal is blocked on the calling
 /// thread, which every thread spawned after it inherits, and one watcher
 /// waits for it. Call this before the daemon starts any thread. Child
 /// processes do not inherit the block: the standard library clears the
@@ -167,11 +164,19 @@ fn default_term_disposition() -> bool {
 pub(super) fn record_termination(home: PathBuf, reads: Arc<NativeReads>) {
     use nix::sys::signal::{raise, SigSet, Signal};
 
-    if !default_term_disposition() {
+    let term = default_term_disposition();
+    let interrupt = guard_contained_process::interrupt_signal_is_default()
+        && SigSet::thread_get_mask().is_ok_and(|mask| !mask.contains(Signal::SIGINT));
+    if !term && !interrupt {
         return;
     }
     let mut watched = SigSet::empty();
-    watched.add(Signal::SIGTERM);
+    if term {
+        watched.add(Signal::SIGTERM);
+    }
+    if interrupt {
+        watched.add(Signal::SIGINT);
+    }
     if watched.thread_block().is_err() {
         return;
     }
@@ -182,7 +187,14 @@ pub(super) fn record_termination(home: PathBuf, reads: Arc<NativeReads>) {
                 std::thread::sleep(std::time::Duration::from_millis(50));
                 continue;
             };
-            if default_term_disposition() {
+            if signal == Signal::SIGINT && guard_contained_process::interrupt_signal_is_default() {
+                reads.close_intake();
+                exiting(&home, "signal_int");
+                drain_settled(&reads);
+                crate::contained_denial_collector::stop();
+                std::process::exit(0);
+            }
+            if signal == Signal::SIGTERM && default_term_disposition() {
                 let deadline = drain_deadline();
                 reads.close_signal_intake();
                 exiting(&home, "signal_term");

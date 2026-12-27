@@ -51,6 +51,7 @@ pub(crate) fn repair_transport() -> Value {
         // the intermediate resident that prepared the inverse but did not
         // implement repair_apply. Never downgrade an unexpected marker.
         "publication": {
+            "legacy": super::publication_repair_publish::legacy_templates(),
             "receipt": ["manifest", "receipt", "config"],
             "publish": [
                 [null, "prepare"],

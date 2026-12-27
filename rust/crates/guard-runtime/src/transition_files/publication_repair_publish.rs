@@ -55,6 +55,24 @@ fn prepare(args: &Map<String, Value>, ask: &Ask, events: &mut Vec<Value>) -> Ste
     })
 }
 
+fn legacy_write(path: &std::path::Path, payload: &Value) -> Value {
+    json!({"path": path, "payload": payload, "mode": 0o600, "private": true})
+}
+
+// Bind both legacy calls to the same fields the native planner emits.
+// Only values named in the template can vary between publications.
+pub(super) fn legacy_templates() -> Value {
+    let args = Map::from_iter([
+        ("config".into(), json!("$config_path")),
+        ("publication".into(), json!("$publication")),
+    ]);
+    let receipt = json!({"manifest": "$manifest", "config": "$config", "receipt": "$receipt"});
+    json!({
+        "prepare": inverse_fields(&args, &json!({"payload": "$plan"}), &receipt),
+        "write": legacy_write(std::path::Path::new("$manifest_path"), &receipt["manifest"]),
+    })
+}
+
 fn inverse_fields(args: &Map<String, Value>, checked: &Value, receipt: &Value) -> Value {
     json!({
         "config": args["config"],
@@ -108,9 +126,7 @@ fn legacy_step(op: &str, args: &Map<String, Value>, ask: &Ask) -> Step<Value> {
                 return Err(Fault::Transition("generation_changed"));
             }
             let manifest = super::change_path(args["change"].as_object().ok_or(INVALID)?)?;
-            Ok(json!({"write": {
-                "path": manifest, "payload": receipt["manifest"], "mode": 0o600, "private": true
-            }}))
+            Ok(json!({"write": legacy_write(&manifest, &receipt["manifest"])}))
         }
         _ => Err(INVALID),
     }
