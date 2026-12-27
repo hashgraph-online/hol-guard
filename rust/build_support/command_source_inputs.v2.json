@@ -1682,6 +1682,7 @@
       "src/supply_chain_package_eval/manifest_versions.rs",
       "src/supply_chain_package_eval/orchestration.rs",
       "src/supply_chain_package_eval/package_copy.rs",
+      "src/supply_chain_package_eval/package_copy_uv.rs",
       "src/supply_chain_package_eval/package_lock.rs",
       "src/supply_chain_package_eval/package_outcomes.rs",
       "src/supply_chain_package_eval/package_resolution.rs",

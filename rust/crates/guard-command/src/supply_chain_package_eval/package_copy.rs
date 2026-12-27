@@ -1,9 +1,8 @@
-use super::uv_sync_install_set::normalize_python_name;
 use super::*;
-use crate::package_intent_common::{
-    collect_package_specs_with, python_target, UV_ADD_VALUE_OPTIONS, UV_PIP_INSTALL_VALUE_OPTIONS,
-};
-use crate::package_manager_command::strip_package_manager_global_options;
+
+#[path = "package_copy_uv.rs"]
+mod uv_copy;
+use uv_copy::uses_uv_pip_install;
 
 /// `_normalize_package_user_copy` (:1507-1524).
 // supply_chain_package_eval.py:1507-1524
@@ -101,56 +100,6 @@ pub(super) fn package_display_name(package: &Map<String, Value>) -> String {
     }
 }
 
-/// Whether `package` was installed by `uv pip install`, which changes an
-/// environment, rather than `uv add`, which changes a project. A request that
-/// chains commands joins them with ` ; `; the ones that name the package
-/// decide. When none does, it most likely came from a requirements file, so
-/// any `uv pip install` decides.
-pub(super) fn uses_uv_pip_install(package: &Map<String, Value>) -> bool {
-    let command = optional_string(package.get("redactedCommand")).unwrap_or_default();
-    let name = normalize_python_name(&optional_string(package.get("name")).unwrap_or_default());
-    // Split after tokenizing, so a quoted ` ; ` stays inside its argument.
-    let tokens = crate::command_launcher_floors::shlex_split(&command).unwrap_or_default();
-    let installs: Vec<(bool, Vec<String>)> = tokens
-        .split(|token| token == ";")
-        .filter_map(uv_install)
-        .collect();
-    let mut naming = installs
-        .iter()
-        .filter(|(_, names)| names.contains(&name))
-        .peekable();
-    if naming.peek().is_none() {
-        installs
-            .iter()
-            .any(|(into_environment, _)| *into_environment)
-    } else {
-        naming.all(|(into_environment, _)| *into_environment)
-    }
-}
-
-/// One `uv pip install` (`true`) or `uv add` (`false`) and the packages it
-/// names, read the way the package intent parser reads them.
-fn uv_install(tokens: &[String]) -> Option<(bool, Vec<String>)> {
-    let words = strip_package_manager_global_options(tokens);
-    let (into_environment, specs) = match words.get(1).map(String::as_str)? {
-        "add" => (
-            false,
-            collect_package_specs_with(&words[2..], UV_ADD_VALUE_OPTIONS),
-        ),
-        "pip" if words.get(2).is_some_and(|word| word == "install") => (
-            true,
-            collect_package_specs_with(&words[3..], UV_PIP_INSTALL_VALUE_OPTIONS),
-        ),
-        _ => return None,
-    };
-    let names = specs
-        .iter()
-        .filter_map(|spec| python_target(spec, false, None, Vec::new()).package_name)
-        .map(|name| normalize_python_name(&name))
-        .collect();
-    Some((into_environment, names))
-}
-
 /// `_package_install_target` (:4980-4986).
 // supply_chain_package_eval.py:4980-4986
 pub(super) fn package_install_target(package: &Map<String, Value>) -> String {
@@ -179,10 +128,14 @@ pub(super) fn fix_command(package: &Map<String, Value>) -> Option<String> {
     }
     if ecosystem == "pypi" {
         return Some(match package_manager.as_str() {
-            "uv" if uses_uv_pip_install(package) => {
-                format!("uv pip install {package_name}=={fix_version}")
+            "uv" => {
+                let subcommand = if uses_uv_pip_install(package)? {
+                    "pip install"
+                } else {
+                    "add"
+                };
+                format!("uv {subcommand} {package_name}=={fix_version}")
             }
-            "uv" => format!("uv add {package_name}=={fix_version}"),
             "poetry" => format!("poetry add {package_name}@{fix_version}"),
             "pipenv" => format!("pipenv install {package_name}=={fix_version}"),
             _ => format!("pip install {package_name}=={fix_version}"),

@@ -147,3 +147,45 @@ fn the_uv_fix_matches_requested_packages_not_other_words() {
         Some("uv add foo-bar==2.0")
     );
 }
+
+#[test]
+fn an_ambiguous_uv_verb_does_not_suggest_a_project_edit() {
+    let package = json!({"ecosystem": "pypi", "name": "example", "recommendedFixVersion": "2.0"});
+    for command in [
+        "uv --cache-dir add pip install example",
+        "uv --cache-dir add add example",
+        "uv --cache-dir pip pip install example",
+        "uv --cache-dir sync pip install example",
+        "uv --config-file add pip install example",
+        "uv --unknown pip install example",
+        "uv --cache-dir",
+        "uv --cache-dir --quiet pip install example",
+        "uv --cache-dir= pip install example",
+        "uv pip install 'example",
+        "uv sync",
+        "uv add example ; uv pip install example",
+        "uv add",
+        "uv pip install",
+        "uv add example --cache-dir",
+        "uv pip install example --config-setting",
+        "uv add --config-setting ';' example",
+        "uv pip install example --config-setting=",
+        "",
+    ] {
+        let request = json!({"packageManager": "uv", "redactedCommand": command});
+        assert_eq!(fix(request, package.clone()), None, "{command}");
+    }
+    for command in [
+        "uv --cache-dir run pip install example",
+        "uv --cache-dir=add pip install example",
+        "uv --config-file=sync pip install example",
+        "uv --quiet pip install example",
+    ] {
+        let request = json!({"packageManager": "uv", "redactedCommand": command});
+        assert_eq!(
+            fix(request, package.clone()).as_deref(),
+            Some("uv pip install example==2.0"),
+            "{command}"
+        );
+    }
+}
