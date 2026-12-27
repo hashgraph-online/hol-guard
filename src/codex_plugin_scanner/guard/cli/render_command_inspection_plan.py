@@ -25,13 +25,34 @@ from . import render_command_inspection as old
 
 SCHEMA = "guard.command-inspection-presentation.v1"
 _MAX_REPLY_TOKENS = 32
-_ROW = frozenset({
-    "result", "command", "action", "minimum", "extension", "rule", "risk_classes", "reason",
-    "policy", "recovery", "recovery_commands", "reach",
-})
-_PANEL = frozenset({
-    "summary", "command", "reason", "recovery", "recovery_commands", "alternatives", "reach", "trace",
-})
+_ROW = frozenset(
+    {
+        "result",
+        "command",
+        "action",
+        "minimum",
+        "extension",
+        "rule",
+        "risk_classes",
+        "reason",
+        "policy",
+        "recovery",
+        "recovery_commands",
+        "reach",
+    }
+)
+_PANEL = frozenset(
+    {
+        "summary",
+        "command",
+        "reason",
+        "recovery",
+        "recovery_commands",
+        "alternatives",
+        "reach",
+        "trace",
+    }
+)
 _REACH = frozenset({"unavailable", "classes", "unmodeled", "unmodeled_named", "none"})
 _PLAN_FIELDS = frozenset({"result_label", "action_label", "border", "summary", "plain", "panels", "reach"})
 
@@ -73,11 +94,13 @@ def slots(payload: dict[str, object]) -> InspectionSlots:
         for entry in old._coerce_dict_list(reach.get("classes"))
         if isinstance(entry.get("class"), str)
     ]
-    program_names = sorted({
-        str(program.get("program"))
-        for program in old._coerce_dict_list(reach.get("programs"))
-        if program.get("per_request") is True and isinstance(program.get("program"), str)
-    })
+    program_names = sorted(
+        {
+            str(program.get("program"))
+            for program in old._coerce_dict_list(reach.get("programs"))
+            if program.get("per_request") is True and isinstance(program.get("program"), str)
+        }
+    )
     trace = old._coerce_dict_list(payload.get("trace"))
     facts = {
         "status": "unavailable" if status == "native_unavailable" else "review" if status == "review" else "other",
@@ -91,15 +114,30 @@ def slots(payload: dict[str, object]) -> InspectionSlots:
         "recovery": isinstance(classification.get("recovery"), str) and bool(classification.get("recovery")),
         "recovery_commands": bool(recovery_commands),
         "alternatives": bool(alternatives),
-        "reach": ("absent" if "effect_reach" not in payload
-                  else "available" if reach.get("status") == "ok" else "unavailable"),
+        "reach": (
+            "absent" if "effect_reach" not in payload else "available" if reach.get("status") == "ok" else "unavailable"
+        ),
         "reach_classes": bool(reach_classes),
         "per_request": reach.get("per_request") is True,
         "program_names": bool(program_names),
         "explain": str(payload.get("mode") or "") == "explain",
     }
-    return InspectionSlots(payload, status, classification, extensions, rules, risk_classes, alternatives,
-                           readiness, native_reason, recovery_commands, reach_classes, program_names, trace, facts)
+    return InspectionSlots(
+        payload,
+        status,
+        classification,
+        extensions,
+        rules,
+        risk_classes,
+        alternatives,
+        readiness,
+        native_reason,
+        recovery_commands,
+        reach_classes,
+        program_names,
+        trace,
+        facts,
+    )
 
 
 def request(value: InspectionSlots, nonce: str) -> dict[str, object]:
@@ -109,9 +147,12 @@ def request(value: InspectionSlots, nonce: str) -> dict[str, object]:
 
 
 def _tokens(value: object, permitted: frozenset[str]) -> bool:
-    return (isinstance(value, list) and len(value) <= _MAX_REPLY_TOKENS
-            and all(isinstance(token, str) and token in permitted for token in value)
-            and len(value) == len(set(value)))
+    return (
+        isinstance(value, list)
+        and len(value) <= _MAX_REPLY_TOKENS
+        and all(isinstance(token, str) and token in permitted for token in value)
+        and len(value) == len(set(value))
+    )
 
 
 def _ordered_members(tokens: list[str], order: tuple[str, ...], members: set[str]) -> bool:
@@ -129,9 +170,11 @@ def _plan_schema(plan: dict[str, Any], f: dict[str, object]) -> bool:
     minimum = unavailable or f["minimum_block"]
     recovery_commands = unavailable and f["recovery_commands"]
     reach = f["reach"]
-    if ((plan["result_label"] == "unavailable") != unavailable
-            or plan["border"] != {"unavailable": "red", "review": "yellow", "other": "cyan"}[str(f["status"])]
-            or (plan["action_label"] == "explicit") != f["explicit_action"]):
+    if (
+        (plan["result_label"] == "unavailable") != unavailable
+        or plan["border"] != {"unavailable": "red", "review": "yellow", "other": "cyan"}[str(f["status"])]
+        or (plan["action_label"] == "explicit") != f["explicit_action"]
+    ):
         return False
     if not f["explicit_action"]:
         if (plan["action_label"] == "unavailable") != unavailable:
@@ -139,17 +182,29 @@ def _plan_schema(plan: dict[str, Any], f: dict[str, object]) -> bool:
         if not unavailable and (plan["action_label"] == "native_reason") != f["native_reason"]:
             return False
     summary_fields = {
-        "result": True, "action": True, "minimum": minimum, "extension": f["extension"],
-        "rule": f["rule"], "risk_classes": f["risk_classes"], "policy": True,
+        "result": True,
+        "action": True,
+        "minimum": minimum,
+        "extension": f["extension"],
+        "rule": f["rule"],
+        "risk_classes": f["risk_classes"],
+        "policy": True,
     }
     if not _ordered_members(
         plan["summary"], tuple(summary_fields), {key for key, present in summary_fields.items() if present}
     ):
         return False
     plain_fields = {
-        "result": True, "command": True, "action": True, "extension": f["extension"],
-        "minimum": minimum, "reason": True, "policy": True, "recovery": f["recovery"],
-        "recovery_commands": recovery_commands, "reach": reach != "absent",
+        "result": True,
+        "command": True,
+        "action": True,
+        "extension": f["extension"],
+        "minimum": minimum,
+        "reason": True,
+        "policy": True,
+        "recovery": f["recovery"],
+        "recovery_commands": recovery_commands,
+        "reach": reach != "absent",
     }
     plain = plan["plain"]
     # Legacy's historical insertion at index 4 is part of the ordered wire.
@@ -157,14 +212,20 @@ def _plan_schema(plan: dict[str, Any], f: dict[str, object]) -> bool:
     if ("rule" in plain) != f["rule"] or (f["rule"] and plain.index("rule") != 4):
         return False
     if not _ordered_members(
-        [token for token in plain if token != "rule"], tuple(plain_fields),
+        [token for token in plain if token != "rule"],
+        tuple(plain_fields),
         {key for key, present in plain_fields.items() if present},
     ):
         return False
     panel_fields = {
-        "summary": True, "command": True, "reason": f["rich_reason"], "recovery": f["recovery"],
-        "recovery_commands": recovery_commands, "alternatives": f["extension"] and f["alternatives"],
-        "reach": reach != "absent", "trace": f["explain"],
+        "summary": True,
+        "command": True,
+        "reason": f["rich_reason"],
+        "recovery": f["recovery"],
+        "recovery_commands": recovery_commands,
+        "alternatives": f["extension"] and f["alternatives"],
+        "reach": reach != "absent",
+        "trace": f["explain"],
     }
     if not _ordered_members(
         plan["panels"], tuple(panel_fields), {key for key, present in panel_fields.items() if present}
@@ -201,13 +262,15 @@ def accept_plan(value: InspectionSlots, nonce: str, reply: object) -> dict[str, 
     plan = reply["plan"]
     if not isinstance(plan, dict) or set(plan) != _PLAN_FIELDS:
         return None
-    if (plan["result_label"] not in ("status", "unavailable")
-            or plan["action_label"] not in ("explicit", "unavailable", "native_reason", "unmatched")
-            or plan["border"] not in ("red", "yellow", "cyan")
-            or not _tokens(plan["summary"], _ROW)
-            or not _tokens(plan["plain"], _ROW)
-            or not _tokens(plan["panels"], _PANEL)
-            or not _tokens(plan["reach"], _REACH)):
+    if (
+        plan["result_label"] not in ("status", "unavailable")
+        or plan["action_label"] not in ("explicit", "unavailable", "native_reason", "unmatched")
+        or plan["border"] not in ("red", "yellow", "cyan")
+        or not _tokens(plan["summary"], _ROW)
+        or not _tokens(plan["plain"], _ROW)
+        or not _tokens(plan["panels"], _PANEL)
+        or not _tokens(plan["reach"], _REACH)
+    ):
         return None
     return plan if _plan_schema(plan, value.facts) else None
 
@@ -315,9 +378,15 @@ def rich_text(console: Console, value: InspectionSlots, plan: dict[str, Any]) ->
             summary = Table.grid(padding=(0, 1))
             for token in plan["summary"]:
                 label, text = _row(value, plan, token)
-                style = (f"bold {border}" if token in ("result", "minimum")
-                         else "cyan" if token in ("extension", "rule")
-                         else "dim" if token == "policy" else "")
+                style = (
+                    f"bold {border}"
+                    if token in ("result", "minimum")
+                    else "cyan"
+                    if token in ("extension", "rule")
+                    else "dim"
+                    if token == "policy"
+                    else ""
+                )
                 summary.add_row(label, Text(text, style=style) if style else Text(text))
             old._print(console, Panel(summary, title="HOL Guard command inspection", border_style=border))
         elif panel == "command":
@@ -361,7 +430,10 @@ def rich_text(console: Console, value: InspectionSlots, plan: dict[str, Any]) ->
 
 
 def plain_text_or_legacy(
-    payload: dict[str, object], nonce: str, response: bytes | None, deadline: float | None = None,
+    payload: dict[str, object],
+    nonce: str,
+    response: bytes | None,
+    deadline: float | None = None,
 ) -> str:
     """Called only before selection or after a known-settled display-only reply."""
     if response is None or (deadline is not None and time.monotonic() >= deadline):
@@ -374,7 +446,10 @@ def plain_text_or_legacy(
 
 
 def rich_text_or_legacy(
-    console: Console, payload: dict[str, object], nonce: str, response: bytes | None,
+    console: Console,
+    payload: dict[str, object],
+    nonce: str,
+    response: bytes | None,
     deadline: float | None = None,
 ) -> None:
     """Uncertain runtime/launcher outcomes are handled by the caller, not here."""

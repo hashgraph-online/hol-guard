@@ -117,11 +117,27 @@ def test_installed_catalog_presentation_uses_the_selected_peer(
     assert _selected_identity(kind) == selected
 
 
+@pytest.mark.parametrize(
+    "synthetic_library",
+    [
+        pytest.param(True, id="selected-native-edge-synthetic-library"),
+        pytest.param(
+            False,
+            id="real-evaluator-unix",
+            marks=pytest.mark.skipif(
+                sys.platform == "win32",
+                reason="the production cold inspection fixture exceeds the existing 5s budget on Windows",
+            ),
+        ),
+    ],
+)
 def test_installed_inspection_display_uses_the_existing_selected_replies(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, synthetic_library: bool
 ) -> None:
     import io
+    from unittest.mock import Mock
 
+    from ci.guard_daemon_harness import GuardDaemonServer
     from ci.native_daemon_harness import NativeGuardDaemon
     from codex_plugin_scanner.guard import native_runtime
     from codex_plugin_scanner.guard.cli import command_inspection_client, render
@@ -132,7 +148,10 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
         DISPLAY_PLAN_FIELD,
         InspectionPresentation,
     )
-    from codex_plugin_scanner.guard.native_daemon_client import GuardSurfaceDaemonClient
+    from codex_plugin_scanner.guard.native_daemon_client import (
+        GuardSurfaceDaemonClient,
+        read_guard_health_details,
+    )
     from codex_plugin_scanner.guard.store import GuardStore
 
     kind = os.environ["HOL_GUARD_LIFECYCLE_SCENARIO_RUNTIME_KIND"]
@@ -195,22 +214,59 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
                 assert old.getvalue() == new.getvalue()
                 assert DISPLAY_PLAN_FIELD not in new.getvalue() and DISPLAY_OFFER_FIELD not in new.getvalue()
 
-    # Real selected daemon and installed native transport. The single offered
-    # request gets the actual inspection response, not a synthetic verdict.
-    with NativeGuardDaemon(store, home_dir=home) as daemon:
-        # Both current and pinned prior daemons announce before the
-        # background hook worker is built. Wait for their existing
-        # process-bound warm-up receipt before the one 5s inspection.
-        assert daemon.wait_for_hook_worker()
-        client = GuardSurfaceDaemonClient(daemon.base_url, daemon.auth_token)
+    # Both parameters use the actual installed selected Rust daemon and
+    # native transport. The existing HTTP test harness injects only the
+    # library's response, avoiding the cold evaluator's separate startup
+    # cost. Linux and macOS also run the unmodified production library end to end.
+    body = {"command": "echo synthetic-inspection", "cwd": str(workspace), "home_dir": str(home)}
+    inspector = None
+    if synthetic_library:
+        monkeypatch.setattr(
+            "codex_plugin_scanner.guard.extension_control_host.ExtensionControlHost._enroll_authority_by_default",
+            lambda _server: None,
+        )
+        daemon = GuardDaemonServer(store, home_dir=home)
+        fixture_body = {
+            "status": "review",
+            "minimum_action": "block",
+            "command": body["command"],
+            "classification": {"reason": "Synthetic review is required"},
+            "rules": [{"rule_id": "synthetic.rule"}],
+            "side_effects": "none",
+        }
+        inspector = Mock(return_value=fixture_body)
+    else:
+        daemon = NativeGuardDaemon(store, home_dir=home)
+
+    try:
+        if inspector is not None:
+            daemon._server.extension_control_api.inspect_command = inspector
+        daemon.start()
+        # Wait for the optional hook worker to settle, then verify the live
+        # daemon's own authenticated identity (not optional warm-up success).
+        daemon.wait_for_hook_worker()
+        url = f"http://127.0.0.1:{daemon.port}"
+        auth = daemon.auth_token
+        details = read_guard_health_details(url, auth, timeout=5.0)
+        assert details is not None and details["ok"] is True
+        pid = daemon.native_pid if synthetic_library else daemon.pid
+        assert details["pid"] == pid
+        assert Path(str(details["guard_home"])).resolve() == guard_home.resolve()
+
+        client = GuardSurfaceDaemonClient(url, auth)
         attachment = InspectionPresentation("test")
-        body = {"command": "echo synthetic-inspection", "cwd": str(workspace), "home_dir": str(home)}
         request = attachment.inspect_offer(body, 5.0)
         assert DISPLAY_OFFER_FIELD in request
         received = client.inspect_command(request)
+        if inspector is not None:
+            # Current edge strips the private offer before the same library
+            # call; the prior edge forwards the historical request unchanged.
+            inspector.assert_called_once_with(body if current else request)
         assert (DISPLAY_PLAN_FIELD in received) is current
         attachment.take(received)
         assert DISPLAY_PLAN_FIELD not in received and DISPLAY_OFFER_FIELD not in received
+        if inspector is not None:
+            assert received == fixture_body
         assert received["command"] == body["command"] and received["side_effects"] == "none"
         received["mode"] = "test"
         private = attachment.attachment()
@@ -221,6 +277,8 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
         else:
             assert private is None
         assert_render(received, attachment)
+    finally:
+        daemon.stop()
 
     # The existing reach helper is called once, using the already selected
     # executable. The prior stable runtime sees the unmodified legacy request.

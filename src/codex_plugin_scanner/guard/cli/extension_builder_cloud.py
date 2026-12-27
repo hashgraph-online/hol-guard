@@ -71,7 +71,9 @@ def generate_cloud_draft(args: argparse.Namespace) -> dict[str, object]:
 
 
 def native_pack_request(
-    request: dict[str, object] | str, *, code: str = "cloud_generate",
+    request: dict[str, object] | str,
+    *,
+    code: str = "cloud_generate",
     presentation: InspectionPresentation | None = None,
 ) -> dict[str, object]:
     """Send one request line to ``cloud-action pack``; a ``str`` is an already-encoded line."""
@@ -86,8 +88,11 @@ def native_pack_request(
 
     offered = False
     if isinstance(request, dict) and request.get("op") == "reach" and DISPLAY_OFFER_FIELD in request:
-        offered = (presentation is not None and status.capabilities is not None
-                   and DISPLAY_FEATURE in status.capabilities.features)
+        offered = (
+            presentation is not None
+            and status.capabilities is not None
+            and DISPLAY_FEATURE in status.capabilities.features
+        )
         if not offered:
             request = {key: value for key, value in request.items() if key != DISPLAY_OFFER_FIELD}
     line = request if isinstance(request, str) else json.dumps(request, separators=(",", ":"))

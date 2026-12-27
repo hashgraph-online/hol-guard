@@ -71,7 +71,10 @@ class InspectionPresentation:
         return self._attach(request, {"schema": _SCHEMA, "nonce": nonce, "mode": self.mode})
 
     def reach_offer(
-        self, request: dict[str, object], payload: dict[str, object], duration: float,
+        self,
+        request: dict[str, object],
+        payload: dict[str, object],
+        duration: float,
     ) -> dict[str, object]:
         # A new nonce for this already-required second operation, never carry
         # the inspection response over a reach call.
@@ -93,13 +96,17 @@ class InspectionPresentation:
         # or rendering sanitation sees it, even when it is malformed or stale.
         raw = strip_display_fields(response)
         self._response = None
-        if (self._nonce is not None and time.monotonic() < self._deadline
-                and type(raw) is str and raw.isascii() and len(raw) <= _MAX_PLAN):
+        if (
+            self._nonce is not None
+            and time.monotonic() < self._deadline
+            and type(raw) is str
+            and raw.isascii()
+            and len(raw) <= _MAX_PLAN
+        ):
             self._response = raw.encode("ascii")
 
     def attachment(self) -> tuple[str, bytes, float] | None:
-        if (self._nonce is not None and self._response is not None
-                and time.monotonic() < self._deadline):
+        if self._nonce is not None and self._response is not None and time.monotonic() < self._deadline:
             return self._nonce, self._response, self._deadline
         return None
 
@@ -111,9 +118,13 @@ def strip_display_fields(response: dict[str, object]) -> object:
 
 
 def display_output(
-    payload: dict[str, object], presentation: InspectionPresentation | None,
-) -> tuple[dict[str, object], Callable[[dict[str, object]], str] | None,
-           Callable[[Console, dict[str, object]], None] | None]:
+    payload: dict[str, object],
+    presentation: InspectionPresentation | None,
+) -> tuple[
+    dict[str, object],
+    Callable[[dict[str, object]], str] | None,
+    Callable[[Console, dict[str, object]], None] | None,
+]:
     """Keep optional renderer binding local, outside the generic output module."""
     if DISPLAY_PLAN_FIELD in payload or DISPLAY_OFFER_FIELD in payload:
         payload = dict(payload)
@@ -125,6 +136,9 @@ def display_output(
         except ImportError:
             pass
         else:
-            return (payload, lambda data: renderer.plain_text_or_legacy(data, *attachment),
-                    lambda console, data: renderer.rich_text_or_legacy(console, data, *attachment))
+            return (
+                payload,
+                lambda data: renderer.plain_text_or_legacy(data, *attachment),
+                lambda console, data: renderer.rich_text_or_legacy(console, data, *attachment),
+            )
     return payload, None, None

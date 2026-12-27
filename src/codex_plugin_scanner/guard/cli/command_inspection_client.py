@@ -137,13 +137,22 @@ def inspect_for_output(
     presentation = None if as_json else InspectionPresentation(mode)
     if presentation is None:
         payload = inspect_through_daemon(
-            command_text, guard_home=guard_home, workspace=workspace, home=home,
-            client_for=client_for, ensure_daemon=ensure_daemon,
+            command_text,
+            guard_home=guard_home,
+            workspace=workspace,
+            home=home,
+            client_for=client_for,
+            ensure_daemon=ensure_daemon,
         )
     else:
         payload = inspect_through_daemon(
-            command_text, guard_home=guard_home, workspace=workspace, home=home,
-            client_for=client_for, ensure_daemon=ensure_daemon, presentation=presentation,
+            command_text,
+            guard_home=guard_home,
+            workspace=workspace,
+            home=home,
+            client_for=client_for,
+            ensure_daemon=ensure_daemon,
+            presentation=presentation,
         )
     return payload, presentation
 
@@ -160,7 +169,9 @@ def complete_inspection_output(
             payload["effect_reach"] = effect_reach(command_text)
         else:
             payload["effect_reach"] = effect_reach(
-                command_text, presentation=presentation, inspection_payload=payload,
+                command_text,
+                presentation=presentation,
+                inspection_payload=payload,
             )
 
 
@@ -186,7 +197,8 @@ def effect_reach(
     try:
         reply = (
             native_pack_request(request, code="effect_reach", presentation=presentation)
-            if presentation is not None else native_pack_request(request, code="effect_reach")
+            if presentation is not None
+            else native_pack_request(request, code="effect_reach")
         )
     except (BuilderError, OSError):
         return {"status": "unavailable"}
