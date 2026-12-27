@@ -19,6 +19,11 @@ For a server using sessions, run the legacy check separately.
 plugin-scanner verify . --mcp-discovery "$MCP_ENDPOINT" 2025-11-25 --format json
 ```
 
+For an earlier session, replace the date with `2025-06-18` or `2025-03-26`.
+If the server replies with a different version, the check stops before
+sending the initialized notification or requesting lists. Only the
+November session version supports task listing.
+
 The selected check sends anonymous POST requests to one validated
 public address. It follows no redirects. It runs discovery and requests
 advertised lists, including modern skills or legacy task metadata when
@@ -35,4 +40,4 @@ only this discovery exchange. It gives no runtime credit or security
 score and does not verify the rest of the plugin.
 
 See the Streamable HTTP sections of the MCP specifications for
-2026-07-28 and 2025-11-25.
+2026-07-28, 2025-11-25, 2025-06-18 and 2025-03-26.

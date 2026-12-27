@@ -15,6 +15,7 @@ from .mcp_skill_integrity import SkillFile, has_skill_manifest, skill_cache_hint
 from .mcp_stdio_capabilities import (
     _DISCOVERY_FIELDS,
     MCP_PROTOCOL_VERSIONS,
+    SESSION_VERSIONS,
     _RoundedFraction,
     _valid_legacy_mcp_initialization,
     _valid_modern_mcp_discovery,
@@ -259,7 +260,7 @@ def _mcp_responses_by_id(messages: list[dict[str, object]]) -> dict[int, dict[st
 
 def _complete_list_result(response: dict[str, object], field: str, protocol: str) -> dict[str, object] | None:
     result = response.get("result")
-    default_type = "complete" if protocol == MCP_PROTOCOL_VERSIONS[1] else None
+    default_type = "complete" if protocol in SESSION_VERSIONS else None
     if not isinstance(result, dict) or "error" in response or result.get("resultType", default_type) != "complete":
         return None
     items = result.get(field)
@@ -414,7 +415,7 @@ class _McpDiscoveryPages:
             return b"", False
         replies = _mcp_responses_by_id(messages)
         self.early_replies.update(replies.keys() - self.sent_ids)
-        outgoing = self._legacy_ping_replies(messages) if self.protocol == MCP_PROTOCOL_VERSIONS[1] else []
+        outgoing = self._legacy_ping_replies(messages) if self.protocol in SESSION_VERSIONS else []
         if 1 not in replies:
             return "".join(outgoing).encode("utf-8"), False
         handshake = _lifecycle_result(replies)
@@ -423,12 +424,16 @@ class _McpDiscoveryPages:
                 return b"", True
         elif not _valid_legacy_mcp_initialization(handshake):
             return b"", True
+        else:
+            # Local servers may negotiate an earlier session on initialize.
+            assert handshake is not None
+            self.protocol = str(handshake["protocolVersion"])
         if len(self.sent_ids) == 1:
             self.list_start = len(messages)
             optional = None
-            if self.protocol == MCP_PROTOCOL_VERSIONS[1]:
+            if self.protocol in SESSION_VERSIONS:
                 outgoing.append(_mcp_frame({"jsonrpc": "2.0", "method": "notifications/initialized"}))
-                if advertises_task_listing(handshake):
+                if self.protocol == MCP_PROTOCOL_VERSIONS[1] and advertises_task_listing(handshake):
                     optional = "tasks"
             elif _advertises_skills(handshake):
                 optional = "skills"

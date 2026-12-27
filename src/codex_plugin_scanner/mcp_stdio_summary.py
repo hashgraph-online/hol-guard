@@ -2,7 +2,7 @@
 
 import json
 
-from .mcp_stdio_capabilities import MCP_PROTOCOL_VERSIONS
+from .mcp_stdio_capabilities import MCP_PROTOCOL_VERSIONS, SUPPORTED_VERSIONS
 
 
 def _mcp_trace_summary(
@@ -63,12 +63,12 @@ def _mcp_trace_summary(
                 ):
                     entry["taskExtensionAdvertised"] = True
             protocol = result.get("protocolVersion")
-            if isinstance(protocol, str) and protocol in MCP_PROTOCOL_VERSIONS:
+            if isinstance(protocol, str) and protocol in SUPPORTED_VERSIONS:
                 entry["protocolVersion"] = protocol
             supported_versions = result.get("supportedVersions")
             if isinstance(supported_versions, list):
                 entry["supportedVersions"] = [
-                    version for version in MCP_PROTOCOL_VERSIONS if version in supported_versions
+                    version for version in SUPPORTED_VERSIONS if version in supported_versions
                 ]
         summary.append(entry)
     return json.dumps(summary, sort_keys=True, separators=(",", ":"))

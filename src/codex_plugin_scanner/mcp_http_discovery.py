@@ -8,9 +8,9 @@ from pathlib import Path
 
 from .mcp_http_transport import DiscoveryStatusError, DiscoveryTransport
 from .mcp_remote_verification import RemoteURLValidator
+from .mcp_stdio_capabilities import SESSION_VERSIONS, SUPPORTED_VERSIONS
 from .mcp_stdio_protocol import (
     _MAX_DISCOVERY_OUTPUT_BYTES,
-    MCP_PROTOCOL_VERSIONS,
     _mcp_probe_input,
     _mcp_responses_by_id,
     _McpDiscoveryPages,
@@ -50,6 +50,8 @@ def _discover(client: DiscoveryTransport, version: str) -> set[str]:
             if request["id"] == 1:
                 result = reply["result"]
                 assert isinstance(result, dict)
+                if version in SESSION_VERSIONS and result.get("protocolVersion") != version:
+                    raise ValueError
                 caps = result.get("capabilities")
                 if not isinstance(caps, dict):
                     raise ValueError
@@ -91,7 +93,7 @@ def verify_selected_endpoint(
 
     remotes = payload.get("remotes") if isinstance(payload, dict) else None
     if (
-        version not in MCP_PROTOCOL_VERSIONS
+        version not in SUPPORTED_VERSIONS
         or not isinstance(remotes, list)
         or not any(isinstance(row, dict) and row.get("url") == url for row in remotes)
         or len(url) > 2048

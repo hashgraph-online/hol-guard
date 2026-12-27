@@ -15,6 +15,7 @@ from .mcp_skill_integrity import SkillSnapshot, agrees_with_catalog, skill_origi
 from .mcp_stdio_capabilities import (
     _DISCOVERY_FIELDS,
     MCP_PROTOCOL_VERSIONS,
+    SUPPORTED_VERSIONS,
     _valid_legacy_mcp_initialization,
     _valid_modern_mcp_discovery,
     valid_list_cache,
@@ -159,7 +160,8 @@ def probe_mcp_stdio_server(
         replies = _mcp_responses_by_id(messages)
         init_result = _lifecycle_result(replies)
         if _valid_legacy_mcp_initialization(init_result):
-            protocol_version = MCP_PROTOCOL_VERSIONS[1]
+            assert init_result is not None
+            protocol_version = str(init_result["protocolVersion"])
     capabilities = init_result.get("capabilities") if isinstance(init_result, dict) else None
     allowed_capabilities = {"tools", "resources", "prompts", "logging", "completions", "tasks", "extensions"}
     capability_names = (
@@ -318,7 +320,7 @@ def probe_mcp_stdio_server(
         stdout=summary,
         stderr=redacted_stderr,
         timed_out=result.timed_out,
-        protocol_version=protocol_version if protocol_version in MCP_PROTOCOL_VERSIONS else None,
+        protocol_version=protocol_version if protocol_version in SUPPORTED_VERSIONS else None,
         transport="stdio",
         # Skill listing is an extension result, not a base MCP capability.
         capabilities=tuple(sorted(successful_fields & allowed_capabilities)) if discovery_complete else (),
@@ -354,9 +356,9 @@ def probe_mcp_stdio_server(
         VerificationCase(
             "mcp",
             f"stdio protocol:{name}",
-            protocol_version in MCP_PROTOCOL_VERSIONS,
+            protocol_version in SUPPORTED_VERSIONS,
             f"MCP protocol {protocol_version} is supported"
-            if protocol_version in MCP_PROTOCOL_VERSIONS
+            if protocol_version in SUPPORTED_VERSIONS
             else "MCP server did not negotiate a supported protocol version",
             "modern-protocol"
             if protocol_version == MCP_PROTOCOL_VERSIONS[0]

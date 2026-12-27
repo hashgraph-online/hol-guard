@@ -133,7 +133,8 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         "--mcp-discovery",
         nargs=2,
         metavar=("URL", "VERSION"),
-        help="Authorize anonymous discovery POSTs to one exact .mcp.json HTTPS URL (2026-07-28 or 2025-11-25).",
+        help="Authorize anonymous discovery POSTs to one exact .mcp.json HTTPS URL "
+        "(2026-07-28, 2025-11-25, 2025-06-18 or 2025-03-26).",
     )
     verify_parser.add_argument(
         "--behavior",

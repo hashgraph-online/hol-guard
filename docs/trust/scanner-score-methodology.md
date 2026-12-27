@@ -30,7 +30,10 @@ Use JSON booleans for tool hints. Hints describe what the server claims and neve
 For MCP 2026-07-28 lists,
 return `ttlMs` and `cacheScope` on every page. Use `0` for an immediately stale result
 and `private` for user-specific data. Keep the same scope across pages. Legacy
-2025-11-25 servers can omit both fields. The scanner never reuses these responses across users.
+servers (2025-11-25, 2025-06-18 and 2025-03-26) can omit both fields.
+The scanner never reuses these responses across users. A local server can
+negotiate an earlier session in its initialize reply. The trace records
+the agreed version. March and June sessions skip task discovery.
 
 ### Task discovery and runtime credit
 
