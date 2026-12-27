@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import threading
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -37,6 +38,16 @@ _RECHECK_MAX_IDLE_SECONDS = 4.0
 # already hold it for longer. A pass takes over two seconds during a hook burst.
 _REREAD_BUDGET_SECONDS = 5.0
 _REREAD_PAUSES_SECONDS = (0.05, 0.25)
+
+
+def _same_resident_paths(left, right) -> bool:
+    """True when the resident file set is unchanged.
+
+    Matching paths with new mtimes are hook traffic, not a new resident.
+    A restart adds or removes a generation path and must withdraw Watch.
+    """
+
+    return {path for path, _mtime, _size in left} == {path for path, _mtime, _size in right}
 
 
 def _local_cli_revision_or_none(publisher: NativePolicySnapshotPublisher) -> int | None:
@@ -87,41 +98,57 @@ def _may_read_again(
         if isinstance(error, NativeGuardStoreUnavailable)
         else sqlite_error_is_busy_locked(error)
     )
-    if not unanswered or before is None or publisher._input_fingerprint is None:
+    current = publisher._input_fingerprint
+    if not unanswered or before is None or current is None:
         return False
-    with publisher._condition:
-        return publisher._acked and before[1] == publisher._input_fingerprint[1]
+    # Ordinary hook traffic touches the resident's files; only a different set
+    # of files is another resident.
+    return publisher._acked and _same_resident_paths(before[1], current[1])
 
 
 def _read_again(publisher: NativePolicySnapshotPublisher, before: tuple[Any, Any] | None) -> bool:
-    """Repeat the whole pass until it completes or the budget is spent."""
+    """Repeat the whole pass until it completes or the budget is spent.
+
+    The storage deadline does not cover compiling the policy, so a timer
+    withdraws it when the budget ends while a pass is still running.
+    """
 
     deadline = time.monotonic() + _REREAD_BUDGET_SECONDS
-    with sqlite_operation_deadline(deadline):
-        for pause in _REREAD_PAUSES_SECONDS:
-            if publisher._close_event.wait(pause) or time.monotonic() >= deadline:
-                return False
-            # The failed pass may have stored the new file fingerprint before
-            # it could compare the policy. A full recheck compares it anyway.
-            publisher._reconcile_due_monotonic = publisher._monotonic_clock()
-            try:
-                _reconcile(publisher)
-            except _UNREADABLE_INPUT_ERRORS as error:
-                if not _may_read_again(publisher, before, error):
+    expiry = threading.Timer(_REREAD_BUDGET_SECONDS, _treat_inputs_as_changed, (publisher,))
+    expiry.daemon = True
+    expiry.start()
+    try:
+        with sqlite_operation_deadline(deadline):
+            for pause in _REREAD_PAUSES_SECONDS:
+                if publisher._close_event.wait(pause) or not publisher._acked or time.monotonic() >= deadline:
                     return False
-            else:
-                return True
-    return False
+                # The failed pass may have stored the new file fingerprint
+                # before it could compare the policy. A full recheck compares
+                # it anyway.
+                publisher._reconcile_due_monotonic = publisher._monotonic_clock()
+                try:
+                    _reconcile(publisher)
+                except _UNREADABLE_INPUT_ERRORS as error:
+                    if not _may_read_again(publisher, before, error):
+                        return False
+                else:
+                    return time.monotonic() < deadline
+        return False
+    finally:
+        expiry.cancel()
 
 
 def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
     fingerprint = publisher._current_input_fingerprint()
-    if publisher._input_fingerprint is None:
+    # Registering a workspace clears the field from another thread, so the
+    # comparisons share one read of it. An error here would end this thread.
+    previous = publisher._input_fingerprint
+    if previous is None:
         publisher._input_fingerprint = fingerprint
-    elif fingerprint[1] != publisher._input_fingerprint[1]:
+    elif fingerprint[1] != previous[1]:
         publisher._accept_resident_fingerprint(fingerprint)
-    elif fingerprint[0] != publisher._input_fingerprint[0]:
-        previous_inputs = dict(publisher._input_fingerprint[0])
+    elif fingerprint[0] != previous[0]:
+        previous_inputs = dict(previous[0])
         current_inputs = dict(fingerprint[0])
         changed_paths = {
             path

@@ -392,7 +392,11 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
                 cast(str, effective_policy["mode"]),
                 self._source_control_fingerprint(self._compiled_command_extensions(), source),
             )
-        except NativePolicySnapshotError:
+        except NativePolicySnapshotError as error:
+            if isinstance(error.__cause__, sqlite3.Error):
+                # The store did not answer. The caller may ask it again before
+                # it withdraws the policy.
+                raise error.__cause__ from None
             # A missing composer cannot prove the database write left the
             # effective policy unchanged. Record unavailable and withdraw.
             current_fingerprint = ("unavailable", "", "")

@@ -11,6 +11,7 @@ import pytest
 from codex_plugin_scanner.guard import native_policy_snapshot_reconcile as reconcile
 from codex_plugin_scanner.guard.native_guard_store import NativeGuardStoreUnavailable
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
+from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.sqlite_tuning import sqlite_operation_deadline_monotonic
 
 from .native_policy_snapshot_test_fixtures import _DeterministicClock
@@ -134,7 +135,7 @@ def test_a_detected_change_is_not_kept_while_the_store_is_silent(publisher, monk
 
 def test_a_replaced_resident_is_not_kept_while_the_store_is_silent(publisher, monkeypatch) -> None:
     inputs, _resident = publisher._input_fingerprint
-    replaced = (inputs, (("runtime", (1, 2, 3)),))
+    replaced = (inputs, (("another-runtime", 1, 10),))
     monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: replaced)
 
     def accept_then_fail(fingerprint: object) -> None:
@@ -148,3 +149,98 @@ def test_a_replaced_resident_is_not_kept_while_the_store_is_silent(publisher, mo
 
     assert not publisher.is_ready()
     assert deadlines == []
+
+
+def test_an_unanswered_read_while_compiling_the_policy_is_repeated(publisher, monkeypatch) -> None:
+    compiles: list[None] = []
+
+    def compile_policy(**_kwargs: object) -> object:
+        compiles.append(None)
+        raise NativePolicySnapshotError("native_policy_snapshot_policy_unavailable") from _unanswered()
+
+    monkeypatch.setattr(publisher, "_compiled_effective_policy", compile_policy)
+
+    reconcile.reconcile_policy_inputs(publisher)
+
+    assert len(compiles) == 3
+    assert not publisher.is_ready()
+
+
+def test_hook_traffic_on_the_same_resident_does_not_prevent_the_repeated_read(publisher, monkeypatch) -> None:
+    before = (publisher._input_fingerprint[0], (("runtime", 1, 10),))
+    touched = (before[0], (("runtime", 2, 10),))
+    publisher._input_fingerprint = before
+    monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: touched)
+    deadlines = _answers(publisher, monkeypatch, _raises(_unanswered()), lambda: False)
+
+    reconcile.reconcile_policy_inputs(publisher)
+
+    assert publisher.is_ready()
+    assert len(deadlines) == 2
+
+
+def test_a_publish_requested_during_the_pause_skips_the_repeated_read(publisher, monkeypatch) -> None:
+    deadlines = _answers(publisher, monkeypatch, _raises(_unanswered()), lambda: False)
+
+    def change_policy(_pause: float) -> bool:
+        publisher.request_publish()
+        return False
+
+    monkeypatch.setattr(publisher._close_event, "wait", change_policy)
+
+    reconcile.reconcile_policy_inputs(publisher)
+
+    assert not publisher.is_ready()
+    assert len(deadlines) == 1
+
+
+def test_a_repeated_read_that_overruns_withdraws_the_policy_while_it_runs(publisher, monkeypatch) -> None:
+    monkeypatch.setattr(reconcile, "_REREAD_BUDGET_SECONDS", 0.2)
+    withdrawn_during_read: list[bool] = []
+
+    def slow_compile() -> bool:
+        with publisher._condition:
+            withdrawn_during_read.append(publisher._condition.wait_for(lambda: not publisher._acked, timeout=10.0))
+        return False
+
+    _answers(publisher, monkeypatch, _raises(_unanswered()), slow_compile)
+
+    reconcile.reconcile_policy_inputs(publisher)
+
+    assert withdrawn_during_read == [True]
+    assert not publisher.is_ready()
+
+
+class _ClearedByAnotherThread:
+    """The fingerprint field, cleared by a workspace registration after one read."""
+
+    def __init__(self, value: object) -> None:
+        self.value = value
+
+    def __get__(self, _instance: object, _owner: object = None) -> object:
+        value, self.value = self.value, None
+        return value
+
+    def __set__(self, _instance: object, value: object) -> None:
+        self.value = value
+
+
+@pytest.mark.parametrize("moved", ["inputs", "resident"])
+def test_a_fingerprint_cleared_mid_pass_does_not_end_the_publisher(publisher, monkeypatch, moved) -> None:
+    inputs = (("config", (1, 1, 1, 1)),)
+    resident = (("runtime", 1, 10),)
+    current = ((("config", (2, 1, 1, 1)),), resident) if moved == "inputs" else (inputs, (("runtime", 2, 10),))
+    accept = publisher._accept_resident_fingerprint
+    # A subclass keeps the property away from every other publisher.
+    field = _ClearedByAnotherThread((inputs, resident))
+    publisher.__dict__.pop("_input_fingerprint")
+    publisher.__class__ = type("_Raced", (type(publisher),), {"_input_fingerprint": field})
+    monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: current)
+    _answers(publisher, monkeypatch, lambda: False)
+
+    if moved == "resident":
+        accept(current)
+    else:
+        reconcile._reconcile(publisher)
+
+    assert field.value == current
