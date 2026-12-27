@@ -7,7 +7,7 @@ import json
 from typing import cast
 
 from .integrations.scanner_subprocess import ScannerProcessResult
-from .mcp_discovery_frames import _DiscoveryValueError, _parse_mcp_messages
+from .mcp_discovery_frames import _DiscoveryValueError, _parse_mcp_messages, _valid_legacy_ping_id
 from .mcp_skill_integrity import SkillFile, has_skill_manifest, skill_cache_hint
 from .mcp_stdio_capabilities import (
     _DISCOVERY_FIELDS,
@@ -30,7 +30,6 @@ _MAX_DISCOVERY_PAGES = 4
 _MAX_CURSOR_LENGTH = 1024
 _MAX_DISCOVERY_OUTPUT_BYTES = 256 * 1024
 _MAX_LEGACY_PING_REPLIES = 8
-_MAX_PING_ID_LENGTH = 128
 _MAX_SKILL_FILES = 8
 _MAX_SKILL_BYTES = 64 * 1024
 
@@ -291,10 +290,11 @@ class _McpDiscoveryPages:
             if message.get("method") != "ping":
                 continue
             identifier = message.get("id")
-            valid_id = (type(identifier) is int and abs(identifier) < 2**53) or (
-                isinstance(identifier, str) and len(identifier) <= _MAX_PING_ID_LENGTH
-            )
-            if valid_id and isinstance(identifier, (int, str)) and identifier not in self.legacy_ping_ids:
+            if (
+                _valid_legacy_ping_id(identifier)
+                and isinstance(identifier, (int, str))
+                and identifier not in self.legacy_ping_ids
+            ):
                 pending[identifier] = None
         selected = list(pending)[: _MAX_LEGACY_PING_REPLIES - len(self.legacy_ping_ids)]
         self.legacy_ping_ids.update(selected)

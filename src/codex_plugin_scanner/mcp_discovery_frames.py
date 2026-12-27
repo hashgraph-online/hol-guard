@@ -19,9 +19,28 @@ def _is_notification(message: dict[str, object]) -> bool:
     )
 
 
-def _valid_batch_member(message: dict[str, object]) -> bool:
+_MAX_PING_ID_LENGTH = 128
+
+
+def _valid_legacy_ping_id(identifier: object) -> bool:
+    return (type(identifier) is int and abs(identifier) < 2**53) or (
+        isinstance(identifier, str) and len(identifier) <= _MAX_PING_ID_LENGTH
+    )
+
+
+def _valid_batch_member(message: dict[str, object], *, session: bool) -> bool:
     if "method" in message:
-        return _is_notification(message)
+        if _is_notification(message):
+            return True
+        # The existing stdio session loop can answer a bounded ping. The
+        # selected HTTP exchange still declines interactive server requests.
+        return (
+            session
+            and message["method"] == "ping"
+            and _valid_legacy_ping_id(message.get("id"))
+            and not {"result", "error"}.intersection(message)
+            and isinstance(message.get("params", {}), dict)
+        )
     if type(message.get("id")) is not int or "params" in message:
         return False
     if "error" not in message:
@@ -136,7 +155,7 @@ def _parse_mcp_messages(
         for item in items:
             if not isinstance(item, dict) or item.get("jsonrpc") != "2.0":
                 raise _DiscoveryValueError("MCP stdio output contains an invalid JSON-RPC message")
-            if isinstance(value, list) and not _valid_batch_member(item):
+            if isinstance(value, list) and not _valid_batch_member(item, session=session):
                 raise _DiscoveryValueError("Invalid MCP discovery batch member")
             if session and "method" not in item and item.get("id") == 1:
                 result = item.get("result")
