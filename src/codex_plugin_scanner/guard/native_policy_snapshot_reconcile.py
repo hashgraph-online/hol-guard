@@ -6,7 +6,7 @@ import logging
 import sqlite3
 import threading
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .native_guard_store import NativeGuardStoreUnavailable
 from .native_policy_snapshot_constants import NativePolicySnapshotError
@@ -172,9 +172,16 @@ def _read_again(publisher: NativePolicySnapshotPublisher, before: tuple[Any, Any
         expiry.cancel()
 
 
+class _QueuedWatchRenewal(NamedTuple):
+    epoch: int
+    snapshot: dict[str, object]
+    generation: int
+    retry: tuple[str | None, int, float | None]
+
+
 def _queued_watch_renewal(
     publisher: NativePolicySnapshotPublisher,
-) -> tuple[int, dict[str, object], int] | None:
+) -> _QueuedWatchRenewal | None:
     """Capture pending work, not authority to keep an acknowledged policy."""
     with publisher._condition:
         snapshot = publisher._snapshot
@@ -190,13 +197,18 @@ def _queued_watch_renewal(
             or publisher._renewal_after_generation != generation
         ):
             return None
-        return publisher._epoch, snapshot, generation
+        return _QueuedWatchRenewal(
+            publisher._epoch,
+            snapshot,
+            generation,
+            (publisher._last_error, publisher._failure_count, publisher._retry_not_before_monotonic),
+        )
 
 
 def _withdraw_keeping_queued_renewal(
     publisher: NativePolicySnapshotPublisher,
-    queued: tuple[int, dict[str, object], int] | None,
-) -> None:
+    queued: _QueuedWatchRenewal | None,
+) -> bool:
     """A later unread input revokes the ACK, even after a good comparison.
 
     A still-queued renewal compiles all inputs itself. Keep its existing
@@ -204,24 +216,48 @@ def _withdraw_keeping_queued_renewal(
     This does not preserve Watch readiness or authorize an old snapshot.
     """
     if queued is None:
-        return
-    epoch, snapshot, generation = queued
-    with publisher._condition:
-        if (
-            publisher._closed
-            or not publisher._acked
-            or publisher._epoch != epoch
-            or publisher._snapshot is not snapshot
-            or snapshot.get("generation") != generation
-            or snapshot.get("mode") != "observe"
-            or publisher._renewal_after_generation != generation
-        ):
-            return
-        publisher._epoch += 1
+        return False
+    epoch, snapshot, generation, retry = queued
+    # The publisher's sole commit path holds this lock before _condition.
+    # Keep a new ACK from being committed while the old file is retired.
+    with publisher._direct_evidence_publish_lock:
+        with publisher._condition:
+            if (
+                publisher._closed
+                or not publisher._acked
+                or publisher._epoch != epoch
+                or publisher._snapshot is not snapshot
+                or snapshot.get("generation") != generation
+                or snapshot.get("mode") != "observe"
+                or publisher._renewal_after_generation != generation
+            ):
+                return False
+            publisher._epoch += 1
+            # One-way logical withdrawal: readers must see false before a
+            # native file delete can wait on _ACK_LOCK. The publishing lock
+            # excludes a concurrent true; the setter below still serializes
+            # retirement with every direct-lane write under _ACK_LOCK.
+            publisher._acked_value = False
+            publisher._renewal_due_monotonic = None
+            if (
+                retry[0] == "native_policy_snapshot_runtime_unavailable"
+                and retry[1] > 0
+                and retry[2] is not None
+                and retry == (publisher._last_error, publisher._failure_count, publisher._retry_not_before_monotonic)
+            ):
+                # This is an older failed renewal, not the result of the
+                # queued recovery. A bounded waiter can still see a new ACK.
+                publisher._last_error = None
+            publisher._condition.notify_all()
+        # The existing setter clears the target and owns its native unlink.
+        # Keep the existing explicit lane close as well (including any retry
+        # of an unconfirmed unlink), with no publisher condition held.
         publisher._acked = False
-        publisher._renewal_due_monotonic = None
-        publisher._condition.notify_all()
-    publisher._publish_event.set()
+        publisher._close_direct_lane_ack()
+        with publisher._condition:
+            publisher._policy_unread = False
+        publisher._publish_event.set()
+    return True
 
 
 def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
@@ -275,7 +311,9 @@ def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
             if not scope_entered:
                 # No policy comparison was possible when the scope could not open.
                 publisher._policy_unread = True
-                _withdraw_keeping_queued_renewal(publisher, compared_renewal)
+                if _withdraw_keeping_queued_renewal(publisher, compared_renewal):
+                    logger.debug("Native policy inputs could not be read; republishing", exc_info=True)
+                    return
             raise
         finally:
             _schedule_next_recheck(publisher, started)
