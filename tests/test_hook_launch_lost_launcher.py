@@ -13,7 +13,7 @@ import pytest
 
 from codex_plugin_scanner.guard import codex_hook_launch_runtime as launch
 from codex_plugin_scanner.guard import hook_launcher_transport as transport
-from codex_plugin_scanner.guard.hook_launch_trace import ANNOUNCE_VARIABLE, LaunchTrace
+from codex_plugin_scanner.guard.hook_launcher_transport import ANNOUNCE_VARIABLE, LaunchTrace
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the stand-in launcher is a POSIX script")
 
@@ -116,7 +116,7 @@ def test_an_answer_that_is_not_a_launch_line_is_left_unparsed(monkeypatch: pytes
     def refuse(_line: bytes) -> object:
         raise AssertionError("a partial or large line was parsed")
 
-    monkeypatch.setattr("codex_plugin_scanner.guard.hook_launch_trace.json.loads", refuse)
+    monkeypatch.setattr("codex_plugin_scanner.guard.hook_launcher_transport.json.loads", refuse)
     assert not trace.take_line(b'{"returncode": 0')
     assert not trace.take_line(b"x" * 600 + b"\n")
 

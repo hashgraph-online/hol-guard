@@ -10,20 +10,95 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from contextlib import suppress
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypedDict
 
-from .hook_launch_trace import ANNOUNCE_VARIABLE, LAUNCH_LINE_LIMIT, LaunchTrace
 from .launcher_input_pipe import open_pipe_writer, write_to_pipe
-from .native_hook_availability import offline_availability
+from .native_hook_availability import offline_availability, projected_route
 
 _TRANSPORT = offline_availability()["launcher"]
+_TRACE = _TRANSPORT["trace"]
+ANNOUNCE_VARIABLE: str = _TRACE["variable"]
+LAUNCH_LINE_LIMIT: int = _TRACE["line_limit"]
 LAUNCHER_ARGS: tuple[str, ...] = tuple(_TRANSPORT["argv"])
 # The launcher enforces the deadline itself and needs a moment to reap and
 # settle; past this the launcher is the thing that is stuck.
 ANSWER_GRACE_SECONDS: float = _TRANSPORT["answer_grace_ms"] / 1000
 _STOP_POLL_SECONDS: float = _TRANSPORT["poll_ms"] / 1000
 _CREATE_NO_WINDOW = 0x08000000
+
+
+@dataclass(eq=False, slots=True)
+class LaunchTrace:
+    """One launch as its client saw it; read again until its child is accounted for."""
+
+    windows_job: bool = False
+    launcher: tuple[int, int, int, int] | None = None
+    # An earlier runtime writes no launch lines, so its silence proves nothing.
+    announces: bool = False
+    process: subprocess.Popen[bytes] | None = field(default=None, repr=False)
+    # The launcher leads a session of its own, which its child joined.
+    leads_session: bool = False
+    output_ended: bool = False
+    starting: bool = False
+    child_pid: int | None = None
+    child_marker: str | None = None
+
+    def take_line(self, line: bytes) -> bool:
+        """Record ``line`` when it is a launch line; ``False`` for the answer itself."""
+        if len(line) >= LAUNCH_LINE_LIMIT or not line.endswith(b"\n"):
+            return False
+        value = decode_answer(line)
+        if value is None or value.get("launch") not in (_TRACE["starting"], _TRACE["started"]):
+            return False
+        self.starting = True
+        if value["launch"] == _TRACE["starting"]:
+            return True
+        pid, marker = value.get("pid"), value.get("marker")
+        if type(pid) is int and pid > 1:
+            self.child_pid = pid
+            self.child_marker = marker if isinstance(marker, str) else None
+        return True
+
+    def _route(self, key: str, *, survivors: bool = False) -> str | None:
+        process = self.process
+        return projected_route(
+            _TRACE[key],
+            {},
+            {
+                "$process": process is not None,
+                "$exited": process is not None and process.poll() is not None,
+                "$eof": self.output_ended,
+                "$starting": self.starting,
+                "$job": self.windows_job,
+                "$named": self.child_pid is not None,
+                "$announces": self.announces,
+                "$leader": self.leads_session,
+                "$survivors": survivors,
+            },
+        )
+
+    def child_ended(self) -> bool:
+        return self._route("settled") == "yes"
+
+    def lost_group(self) -> dict[str, object] | None:
+        if self._route("group") != "yes":
+            return None
+        return {"pid": self.child_pid, "marker": self.child_marker}
+
+    def lost_session(self) -> dict[str, object] | None:
+        if self._route("session") != "yes" or self.process is None:
+            return None
+        return {"id": self.process.pid, "group": self.child_pid}
+
+    def track_trace(self, survivors: bool) -> bool:
+        return self._route("track", survivors=survivors) == "trace"
+
+
+def held_job(kill: bool, breakaway: bool) -> bool:
+    facts = {"$windows": os.name == "nt", "$kill": kill, "$breakaway": breakaway}
+    return projected_route(_TRACE["job"], {}, facts) == "held"
 
 
 class PopenOptions(TypedDict, total=False):
@@ -40,10 +115,26 @@ def launcher_popen_options() -> PopenOptions:
     return {"start_new_session": True}
 
 
+def raw_stream(text: object) -> bytes:
+    """The exact bytes of a hex stream a ``raw_output`` launch carries."""
+    try:
+        return bytes.fromhex(text) if isinstance(text, str) else b""
+    except ValueError:
+        return b""
+
+
+def named_survivors(answer: Mapping[str, object] | None) -> list[int]:
+    named = answer.get("survivors") if answer is not None else None
+    maximum = offline_availability()["quarantine"]["pid_max"]
+    if isinstance(named, list) and all(type(pid) is int and 0 < pid <= maximum for pid in named):
+        return named
+    return []
+
+
 def decode_answer(payload: bytes) -> dict[str, object] | None:
     try:
         answer = json.loads(payload)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return answer if isinstance(answer, dict) else None
 

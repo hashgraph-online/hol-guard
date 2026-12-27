@@ -286,7 +286,7 @@
    "paths": [
     "src/codex_plugin_scanner/guard/cli/runtime_forward.py",
     "src/codex_plugin_scanner/guard/codex_hook_launch_runtime.py",
-    "src/codex_plugin_scanner/guard/hook_launch_trace.py",
+    "src/codex_plugin_scanner/guard/hook_launcher_transport.py",
     "src/codex_plugin_scanner/guard/codex_hook_windows_job.py"
    ],
    "current": "bounded stdin, daemon authentication, HTTP transport, and mechanical response projection",

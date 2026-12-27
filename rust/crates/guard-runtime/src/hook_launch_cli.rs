@@ -204,6 +204,7 @@ fn launcher_args() -> [&'static str; 2] {
 pub(crate) fn transport_plan() -> Value {
     json!({
         "argv": launcher_args(),
+        "trace": crate::hook_launch_groups::trace_plan(),
         "output_limit": 1_000_000,
         "short_op_ms": 10_000,
         "answer_grace_ms": 5_000,

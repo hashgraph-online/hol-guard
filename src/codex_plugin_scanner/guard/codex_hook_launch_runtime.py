@@ -23,8 +23,16 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypedDict
 
-from .hook_launch_trace import LaunchTrace, launcher_identity
-from .hook_launcher_transport import ANSWER_GRACE_SECONDS, LAUNCHER_ARGS, decode_answer, launcher_popen_options
+from .hook_launcher_transport import (
+    ANSWER_GRACE_SECONDS,
+    LAUNCHER_ARGS,
+    LaunchTrace,
+    decode_answer,
+    held_job,
+    launcher_popen_options,
+    named_survivors,
+    raw_stream,
+)
 from .hook_launcher_transport import exchange_launch as _exchange
 from .native_hook_availability import offline_availability, projected_route
 from .native_process_stop_scope import scoped_native_stop_event
@@ -101,6 +109,15 @@ class BoundedHookProcessResult:
 def hook_processes_contained(*, deadline_monotonic: float | None = None) -> bool:
     """Whether no launch left a survivor the native launcher could not settle."""
     return not _containment_failed(deadline=deadline_monotonic)
+
+
+def launcher_identity(launcher: str | os.PathLike[str]) -> tuple[int, int, int, int] | None:
+    """The exact file ``launcher`` names now, so an answer from it speaks for an earlier launch."""
+    try:
+        found = os.stat(launcher)
+    except OSError:
+        return None
+    return found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns
 
 
 def _containment_failed(*, deadline: float | None = None, launcher: str | os.PathLike[str] | None = None) -> bool:
@@ -184,7 +201,7 @@ def _track_lost_launch(trace: LaunchTrace, answer: Mapping[str, object] | None =
         return False
     # When the answer names nobody only the launch lines and the session tell, and
     # the last line, or the launcher's exit, may not have been read yet.
-    if trace.child_pid is not None or (trace.process is not None and not _named_survivors(answer)):
+    if trace.track_trace(bool(named_survivors(answer))):
         with _HOOK_PROCESS_SURVIVORS_LOCK:
             _LOST_LAUNCHES.append(trace)
     else:
@@ -196,17 +213,9 @@ def _note_lost_launch(trace: LaunchTrace) -> None:
     _ = _track_lost_launch(trace)
 
 
-def _named_survivors(answer: Mapping[str, object] | None) -> list[int]:
-    named = answer.get("survivors") if answer is not None else None
-    maximum = offline_availability()["quarantine"]["pid_max"]
-    if isinstance(named, list) and all(type(pid) is int and 0 < pid <= maximum for pid in named):
-        return named
-    return []
-
-
 def _track_survivors(answer: Mapping[str, object] | None) -> None:
     with _HOOK_PROCESS_SURVIVORS_LOCK:
-        _HOOK_PROCESS_SURVIVORS.update(_named_survivors(answer) or [_UNKNOWN_SURVIVOR])
+        _HOOK_PROCESS_SURVIVORS.update(named_survivors(answer) or [_UNKNOWN_SURVIVOR])
 
 
 def native_launcher_path(
@@ -331,14 +340,6 @@ def windows_system_executable_path(filename: str) -> str:
     return path
 
 
-def _raw_bytes(text: object) -> bytes:
-    """The exact bytes of a hex stream a ``raw_output`` launch carries."""
-    try:
-        return bytes.fromhex(text) if isinstance(text, str) else b""
-    except ValueError:
-        return b""
-
-
 def _result_from_answer(answer: Mapping[str, object] | None) -> tuple[BoundedHookProcessResult, str]:
     """Bind a launch answer to its Rust quarantine action, including for older launchers."""
     # An answer the launcher gave but this cannot read: nothing vouches for the child.
@@ -348,7 +349,7 @@ def _result_from_answer(answer: Mapping[str, object] | None) -> tuple[BoundedHoo
     returncode = answer.get("returncode")
     stdout = answer.get("stdout")
     stderr = answer.get("stderr")
-    raw = [_raw_bytes(answer.get(name)) for name in ("stdout_hex", "stderr_hex")]
+    raw = [raw_stream(answer.get(name)) for name in ("stdout_hex", "stderr_hex")]
     flags = [answer.get(name) for name in ("output_limit_exceeded", "timed_out", "containment_failed")]
     settled = answer.get("quarantine_settled")
     survivors = answer.get("survivors")
@@ -437,7 +438,7 @@ def run_isolated_hook_process(
         return BoundedHookProcessResult(None, "", False, False)
     trace = LaunchTrace(
         # A child allowed to leave the job outlives the launcher that owned it.
-        windows_job=os.name == "nt" and windows_kill_on_job_close and not allow_windows_breakaway,
+        windows_job=held_job(windows_kill_on_job_close, allow_windows_breakaway),
         launcher=launcher_identity(path),
     )
     exchange_options: _ExchangeOptions = {"bounded_input": True} if bounded_input else {}

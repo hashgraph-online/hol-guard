@@ -798,6 +798,19 @@
     "fallback": "pytest"
   },
   "launcher": {
+    "trace": {
+        "variable": "HOL_GUARD_HOOK_LAUNCH_ANNOUNCE", "line_limit": 512,
+        "starting": "starting", "started": "started",
+        "job": ["$windows", [true], ["$kill", [true],
+            ["$breakaway", [true], "detached", "held"], "detached"], "detached"],
+        "settled": ["$exited", [true], ["$eof", [true],
+            ["$starting", [true], ["$job", [true], ["$named", [true], "yes", "no"], "no"],
+                ["$announces", [true], "yes", "no"]], "no"], "no"],
+        "group": ["$exited", [true], ["$job", [true], "no", ["$named", [true], "yes", "no"]], "no"],
+        "session": ["$exited", [true], ["$eof", [true], ["$leader", [true], "yes", "no"], "no"], "no"],
+        "track": ["$named", [true], "trace", ["$process", [true],
+            ["$survivors", [true], "pids", "trace"], "pids"]]
+    },
     "argv": ["hook-launch", "--stdin"],
     "output_limit": 1000000,
     "short_op_ms": 10000,

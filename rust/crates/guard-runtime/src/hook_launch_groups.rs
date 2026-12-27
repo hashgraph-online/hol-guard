@@ -32,6 +32,77 @@ pub(crate) struct LostGroup {
 /// Set on the launcher alone to ask for the launch lines. It is not a request
 /// field because an earlier runtime refuses a request with one it does not know.
 pub(crate) const ANNOUNCE_VARIABLE: &str = "HOL_GUARD_HOOK_LAUNCH_ANNOUNCE";
+const STARTING: &str = "starting";
+const STARTED: &str = "started";
+
+/// The launcher may already be dead when the client needs these rules.
+/// Silence proves nothing until this exact executable confirms it announces.
+/// A named child dies with a Windows job only when it cannot break away.
+pub(crate) fn trace_plan() -> Value {
+    fn route(keys: &[&str], select: fn(&Value) -> &'static str) -> Value {
+        let fields: Vec<_> = keys.iter().map(|key| (*key, json!([true]))).collect();
+        crate::resident_hook_handoff::project_routes(&fields, &mut json!({}), select)
+    }
+
+    let job = route(&["$windows", "$kill", "$breakaway"], |facts| {
+        if facts["$windows"] == true && facts["$kill"] == true && facts["$breakaway"] != true {
+            "held"
+        } else {
+            "detached"
+        }
+    });
+    let settled = route(
+        &[
+            "$exited",
+            "$eof",
+            "$starting",
+            "$job",
+            "$named",
+            "$announces",
+        ],
+        |facts| {
+            if facts["$exited"] != true || facts["$eof"] != true {
+                return "no";
+            }
+            let ended = if facts["$starting"] == true {
+                facts["$job"] == true && facts["$named"] == true
+            } else {
+                facts["$announces"] == true
+            };
+            if ended {
+                "yes"
+            } else {
+                "no"
+            }
+        },
+    );
+    let group = route(&["$exited", "$job", "$named"], |facts| {
+        if facts["$exited"] == true && facts["$job"] != true && facts["$named"] == true {
+            "yes"
+        } else {
+            "no"
+        }
+    });
+    let session = route(&["$exited", "$eof", "$leader"], |facts| {
+        if facts["$exited"] == true && facts["$eof"] == true && facts["$leader"] == true {
+            "yes"
+        } else {
+            "no"
+        }
+    });
+    let track = route(&["$named", "$process", "$survivors"], |facts| {
+        if facts["$named"] == true || (facts["$process"] == true && facts["$survivors"] != true) {
+            "trace"
+        } else {
+            "pids"
+        }
+    });
+    json!({
+        "variable": ANNOUNCE_VARIABLE, "line_limit": 512,
+        "starting": STARTING, "started": STARTED,
+        "job": job, "settled": settled, "group": group, "session": session, "track": track,
+    })
+}
 
 pub(crate) fn announcing() -> bool {
     std::env::var_os(ANNOUNCE_VARIABLE).is_some_and(|value| value == "1")
@@ -45,7 +116,7 @@ fn announce(line: &Value) -> std::io::Result<()> {
 /// Written before the child exists. The child must not start when this fails:
 /// a client that never saw the line takes it as proof that nothing did.
 pub(crate) fn announce_starting() -> std::io::Result<()> {
-    announce(&json!({ "launch": "starting" }))
+    announce(&json!({ "launch": STARTING }))
 }
 
 /// Written as soon as the child exists. Without it the client still knows a
@@ -53,7 +124,7 @@ pub(crate) fn announce_starting() -> std::io::Result<()> {
 /// (`hook_launch_sessions`).
 pub(crate) fn announce_started(pid: u32) {
     let marker = crate::resident_process_identity::process_start_marker(pid).ok();
-    let _ = announce(&json!({ "launch": "started", "pid": pid, "marker": marker }));
+    let _ = announce(&json!({ "launch": STARTED, "pid": pid, "marker": marker }));
 }
 
 /// Stops the groups and the sessions of lost launches and returns the ids of
