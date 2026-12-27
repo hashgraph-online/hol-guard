@@ -84,7 +84,9 @@ export function CloudConnector({
   disabled,
   onChange,
   reviewThread,
+  inline,
 }: {
+  inline?: boolean;
   reviewThread?: string;
   onChange?: () => void;
   scope: ContextWorkspaceScope;
@@ -317,16 +319,23 @@ export function CloudConnector({
     );
   }
   return (
-    <div className="grid gap-3 rounded-xl border border-blue-200 bg-white p-4 text-sm">
-      <h4 className="font-semibold">{name} · Memory on this Mac</h4>
+    <div
+      className={inline
+        ? "grid gap-2 border-t border-slate-200 pt-3 text-sm"
+        : "grid gap-3 rounded-xl border border-blue-200 bg-white p-4 text-sm"}
+    >
+      {!inline && <h4 className="font-semibold">{name} · Memory on this Mac</h4>}
       {!open && (
         <>
           {personal && progress && (
             <p role="status">{chatStatus(progress, name)}</p>
           )}
-          <p>
-            Leave {name} open with an empty message box. Guard uses Mac Accessibility to send a code and read the reply for one task.
-          </p>
+          {!inline && (
+            <p>
+              Guard opens {name} if needed and uses Mac Accessibility to send a code and read the reply.
+              Your task stays here until you confirm the chat and press Send.
+            </p>
+          )}
           <ActionButton disabled={disabled || busy || open === undefined} onClick={() => start("personal")}>
             {pairTitle}
           </ActionButton>
@@ -354,7 +363,7 @@ export function CloudConnector({
         </div>
       )}
       {open && !pending && !paired && !link && personal && (
-        <p role="status">Waiting for {name} to reply with the code…</p>
+        <p role="status">{progress === "starting" ? "Opening " + name + "…" : "Waiting for " + name + " to reply with the code…"}</p>
       )}
       {open && !pending && !paired && !link && !personal && (
         <p role="status">Send the test message in {name}. If you lost the setup details, stop this connection and create a new one.</p>
@@ -392,11 +401,11 @@ export function CloudConnector({
       )}
       {open ? (
         <ActionButton type="button" variant="outline" disabled={disabled || busy} onClick={() => start("stop")}>
-          {busy ? "Working…" : title}
+          {busy ? "Working…" : inline ? "Disconnect " + name : title}
         </ActionButton>
       ) : (
         <details>
-          <summary className="cursor-pointer py-2">Advanced · Use a local connector</summary>
+          <summary className="cursor-pointer py-2">Advanced · Use a local connector{inline && " for " + name}</summary>
           <p>Only for a local client that can identify the conversation and wait for a task.</p>
           <ActionButton disabled={disabled || busy || open === undefined} onClick={() => start("open")}>
             {title}

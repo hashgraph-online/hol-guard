@@ -56,7 +56,8 @@ function CloudConnector({
   gate,
   disabled,
   onChange,
-  reviewThread
+  reviewThread,
+  inline
 }) {
   const [link, setLink] = reactExports.useState();
   const [busy, setBusy] = reactExports.useState(false);
@@ -292,80 +293,85 @@ function CloudConnector({
       confirm
     ] });
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-3 rounded-xl border border-blue-200 bg-white p-4 text-sm", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("h4", { className: "font-semibold", children: [
-      name,
-      " · Memory on this Mac"
-    ] }),
-    !open && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      personal && progress && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: chatStatus(progress, name) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        "Leave ",
-        name,
-        " open with an empty message box. Guard uses Mac Accessibility to send a code and read the reply for one task."
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: disabled || busy || open === void 0, onClick: () => start("personal"), children: pairTitle })
-    ] }),
-    retrying && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard couldn’t check the connection. Trying again…" }),
-    paired && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: waiting ? name + " is ready." : "Waiting for " + name + " to check in." }),
-    paired && !waiting && !personal && /* @__PURE__ */ jsxRuntimeExports.jsx(WakeInstructions, { app: scope.app }),
-    pending && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        "Check that the code in your private ",
-        name,
-        " chat ends in",
-        " ",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-mono", children: pending.slice(-8) }),
-        "."
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: personal ? "This chat receives your request, selected note and earlier answers. It can use its history and tools. You’ll review its reply before sharing." : "This connector can read the project’s shared notes and any selected files. Other bots with access to the connector may be able to use it." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { disabled: disabled || busy, onClick: () => start({ session: pending }), children: [
-        "Code matches · Connect ",
-        name
-      ] })
-    ] }),
-    open && !pending && !paired && !link && personal && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
-      "Waiting for ",
-      name,
-      " to reply with the code…"
-    ] }),
-    open && !pending && !paired && !link && !personal && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
-      "Send the test message in ",
-      name,
-      ". If you lost the setup details, stop this connection and create a new one."
-    ] }),
-    link && /* @__PURE__ */ jsxRuntimeExports.jsxs("ol", { className: "list-decimal space-y-3 pl-5", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
-        "Name the connector Guard. Use this address ",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all", children: link.url }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => void copy(link.url, "Address"), children: "Copy address" }) })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
-        "Add a header named ",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { children: "Authorization" }),
-        ". Paste the private value only into that header. Never put it in a chat.",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-          ActionButton,
-          {
-            variant: "outline",
-            onClick: () => void copy("Bearer " + link.token, "Private value"),
-            children: "Copy private value"
-          }
-        ) })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
-        "Save the connector. Send the test message in your private chat. Match the code below and send your first request in Guard within two minutes.",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(WakeInstructions, { app: scope.app }) })
-      ] })
-    ] }),
-    open ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "outline", disabled: disabled || busy, onClick: () => start("stop"), children: busy ? "Working…" : title }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-2", children: "Advanced · Use a local connector" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Only for a local client that can identify the conversation and wait for a task." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: disabled || busy || open === void 0, onClick: () => start("open"), children: title })
-    ] }),
-    message && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: message }),
-    confirm
-  ] });
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      className: inline ? "grid gap-2 border-t border-slate-200 pt-3 text-sm" : "grid gap-3 rounded-xl border border-blue-200 bg-white p-4 text-sm",
+      children: [
+        !inline && /* @__PURE__ */ jsxRuntimeExports.jsxs("h4", { className: "font-semibold", children: [
+          name,
+          " · Memory on this Mac"
+        ] }),
+        !open && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          personal && progress && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: chatStatus(progress, name) }),
+          !inline && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+            "Guard opens ",
+            name,
+            " if needed and uses Mac Accessibility to send a code and read the reply. Your task stays here until you confirm the chat and press Send."
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: disabled || busy || open === void 0, onClick: () => start("personal"), children: pairTitle })
+        ] }),
+        retrying && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard couldn’t check the connection. Trying again…" }),
+        paired && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: waiting ? name + " is ready." : "Waiting for " + name + " to check in." }),
+        paired && !waiting && !personal && /* @__PURE__ */ jsxRuntimeExports.jsx(WakeInstructions, { app: scope.app }),
+        pending && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+            "Check that the code in your private ",
+            name,
+            " chat ends in",
+            " ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-mono", children: pending.slice(-8) }),
+            "."
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: personal ? "This chat receives your request, selected note and earlier answers. It can use its history and tools. You’ll review its reply before sharing." : "This connector can read the project’s shared notes and any selected files. Other bots with access to the connector may be able to use it." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { disabled: disabled || busy, onClick: () => start({ session: pending }), children: [
+            "Code matches · Connect ",
+            name
+          ] })
+        ] }),
+        open && !pending && !paired && !link && personal && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: progress === "starting" ? "Opening " + name + "…" : "Waiting for " + name + " to reply with the code…" }),
+        open && !pending && !paired && !link && !personal && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+          "Send the test message in ",
+          name,
+          ". If you lost the setup details, stop this connection and create a new one."
+        ] }),
+        link && /* @__PURE__ */ jsxRuntimeExports.jsxs("ol", { className: "list-decimal space-y-3 pl-5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
+            "Name the connector Guard. Use this address ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all", children: link.url }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => void copy(link.url, "Address"), children: "Copy address" }) })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
+            "Add a header named ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { children: "Authorization" }),
+            ". Paste the private value only into that header. Never put it in a chat.",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+              ActionButton,
+              {
+                variant: "outline",
+                onClick: () => void copy("Bearer " + link.token, "Private value"),
+                children: "Copy private value"
+              }
+            ) })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
+            "Save the connector. Send the test message in your private chat. Match the code below and send your first request in Guard within two minutes.",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(WakeInstructions, { app: scope.app }) })
+          ] })
+        ] }),
+        open ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "outline", disabled: disabled || busy, onClick: () => start("stop"), children: busy ? "Working…" : inline ? "Disconnect " + name : title }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-2", children: [
+            "Advanced · Use a local connector",
+            inline && " for " + name
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Only for a local client that can identify the conversation and wait for a task." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: disabled || busy || open === void 0, onClick: () => start("open"), children: title })
+        ] }),
+        message && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: message }),
+        confirm
+      ]
+    }
+  );
 }
 function chatStatus(progress, name) {
   switch (progress) {

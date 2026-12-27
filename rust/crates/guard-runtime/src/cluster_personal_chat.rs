@@ -63,11 +63,46 @@ impl Chat<'_> {
         let text = String::from_utf8(output.stdout).map_err(|_| "access")?;
         let value = text.trim_end();
         match value {
+            "closedApp" if mode != "prepare" => Err("open"),
             "open" => Err("open"),
             "draft" => Err("draft"),
             "changed" => Err("changed"),
             "long" => Err("long"),
             _ => Ok(value.to_owned()),
+        }
+    }
+
+    // Only the explicit pairing action can open an app. Never reopen a chat
+    // mid-task or repeat a send while waiting for the chat to load.
+    fn prepare(&self) -> Outcome<()> {
+        let mut launched = false;
+        let start = Instant::now();
+        loop {
+            match self.interact("prepare", "", "").as_deref() {
+                Ok("ready") => return Ok(()),
+                Ok("closedApp") if !launched => {
+                    self.check()?;
+                    let opened = Command::new("/usr/bin/open")
+                        .args(["-g", &format!("/Applications/{}.app", self.name)])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status()
+                        .is_ok_and(|s| s.success());
+                    if !opened {
+                        return Err("open");
+                    }
+                    launched = true;
+                }
+                Ok("closedApp") | Err(&"open") if launched => {}
+                Err(&"changed") => {}
+                Err(reason) => return Err(*reason),
+                _ => return Err("open"),
+            }
+            if start.elapsed() >= Duration::from_secs(30) {
+                return Err("open");
+            }
+            std::thread::sleep(Duration::from_millis(500));
         }
     }
 
@@ -144,6 +179,8 @@ pub(super) fn run(
         name: verified_app(app)?,
         current,
     };
+    chat.prepare()?;
+    *link.progress.lock().map_err(|_| "closed")? = "pairing";
     let mut tool = |name: &str, args: Value| -> Outcome<Value> {
         chat.check()?;
         let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",

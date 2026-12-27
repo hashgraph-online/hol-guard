@@ -26,23 +26,21 @@ set grok to targetApp is "Grok Bot"
 with timeout of 10 seconds
 try
 tell application "System Events"
-    if not (exists application process targetApp) then return "open"
+    if not (exists application process targetApp) then return "closedApp"
     set proc to application process targetApp
     set originalPID to unix id of proc
     if POSIX path of (application file of proc as alias) is not "/Applications/" & targetApp & ".app" then return "open"
     if (count windows of proc) is 0 then
         if modeName is "read" then return "waiting"
-        if modeName is not "pair" then return "open"
-        -- A running app can sit on another desktop with no accessible window.
-        tell process "Dock" to perform action "AXPress" of UI element targetApp of list 1
-        repeat 12 times
-            delay 0.25
-            if (count windows of proc) is not 0 then exit repeat
-        end repeat
+        return "closedApp"
     end if
     if (count windows of proc) is not 1 or unix id of proc is not originalPID then return "open"
     if grok then
         if bundle identifier of proc is not "com.anysphere.sand" then return "open"
+        -- Electron can start with only the window exposed to System Events.
+        if modeName is "prepare" and (exists attribute "AXManualAccessibility" of proc) then
+            set value of attribute "AXManualAccessibility" of proc to true
+        end if
         set base to group 1 of UI element 1 of group 1 of group 1 of group 1 of group 1 of group 1 of group 1 of window 1 of proc
         repeat 4 times
             if (count groups of base) is not 1 then exit repeat
@@ -61,6 +59,7 @@ tell application "System Events"
         set threadUI to group 6 of group 4 of base
         if name of editor is not "Message" or name of threadUI is not "Chat thread" then return "open"
     end if
+    if modeName is "prepare" then return "ready"
     if modeName is not "pair" and not (modeName is "discard" and guardMarker is "") then
         if grok then
             set tailRow to group -2 of last group of group 1 of group 1 of group 1 of main

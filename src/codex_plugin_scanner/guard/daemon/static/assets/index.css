@@ -2749,6 +2749,10 @@
     }
   }
 
+  .border-blue-400 {
+    border-color: var(--color-blue-400);
+  }
+
   .border-blue-500\/20 {
     border-color: #3080ff33;
   }
