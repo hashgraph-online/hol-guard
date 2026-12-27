@@ -1,9 +1,9 @@
 //! A discussion is a single ordered round on existing, individually paired connections.
 //! Membership is fixed by the dashboard grant. No agent can choose recipients.
+use super::thread_reply::{valid, with_validated_reply};
 use super::*;
 use crate::agent_network_local::local_app_ids;
 use crate::context_assistance_agents::Input;
-use super::thread_reply::{valid, with_validated_reply};
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use std::time::Instant;
 
@@ -460,4 +460,3 @@ impl Engine {
         Ok(view)
     }
 }
-

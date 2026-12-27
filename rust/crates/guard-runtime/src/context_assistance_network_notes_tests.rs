@@ -165,10 +165,13 @@ fn stale_cluster_reply_cannot_admit_a_successor_attachment() {
     let grant = |app: &str, path: &Path| {
         let root = path.canonicalize().unwrap();
         std::fs::write(root.join("README.md"), "Synthetic reviewed project.").unwrap();
-        data(fixture.ask_input("workspace_grant", json!({
-            "action":"grant","workspace":root,"app":app,"sources":["README.md"],
-            "shared_notes":{"read":true,"propose":true}
-        })))
+        data(fixture.ask_input(
+            "workspace_grant",
+            json!({
+                "action":"grant","workspace":root,"app":app,"sources":["README.md"],
+                "shared_notes":{"read":true,"propose":true}
+            }),
+        ))
     };
     let recipient_scope = grant("claude-code", recipient.path());
     let source_scope = grant("cursor", source.path());
@@ -178,12 +181,13 @@ fn stale_cluster_reply_cannot_admit_a_successor_attachment() {
         [a["session_id"], recipient_scope["scope_id"]],
         [b["session_id"], source_scope["scope_id"]]
     ]);
-    let start = |attachment: Value| {
-        data(fixture.ask_input("workspace_grant", json!({
+    let start =
+        |attachment: Value| {
+            data(fixture.ask_input("workspace_grant", json!({
             "action":"start_cluster_thread","network_id":network,"device_ref":device,
             "participants":participants,"message":"Synthetic discussion","attachment":attachment
         })))["thread"]["thread_id"].as_str().unwrap().to_owned()
-    };
+        };
     let reply = |client: &Value, thread: &str, text: &str| {
         agent(
             &fixture,
@@ -193,17 +197,25 @@ fn stale_cluster_reply_cannot_admit_a_successor_attachment() {
         )
     };
     let notes = |scope: &Value| {
-        data(fixture.ask_input("workspace", json!({
-            "action":"cluster_notes","scope_id":scope["scope_id"]
-        })))
+        data(fixture.ask_input(
+            "workspace",
+            json!({
+                "action":"cluster_notes","scope_id":scope["scope_id"]
+            }),
+        ))
     };
-    let transcript = crate::encrypted_secret_store::EncryptedFileSecretStore::new(&fixture.home)
-        .path_for(&format!("cluster_round_v1_{:x}", Sha256::digest(network.as_bytes())));
+    let transcript =
+        crate::encrypted_secret_store::EncryptedFileSecretStore::new(&fixture.home).path_for(
+            &format!("cluster_round_v1_{:x}", Sha256::digest(network.as_bytes())),
+        );
     let cache_root = fixture.home.join("context-assistance");
     let proposals = || {
-        data(fixture.ask_input("workspace", json!({
-            "action":"proposals","scope_id":recipient_scope["scope_id"]
-        })))
+        data(fixture.ask_input(
+            "workspace",
+            json!({
+                "action":"proposals","scope_id":recipient_scope["scope_id"]
+            }),
+        ))
     };
 
     let old = start(Value::Null);
@@ -212,18 +224,24 @@ fn stale_cluster_reply_cannot_admit_a_successor_attachment() {
 
     let recipient_text = "Existing reviewed recipient note";
     assert_eq!(
-        data(fixture.ask_input("workspace_grant", json!({
-            "action":"save_cluster_brief","network_id":network,"device_ref":device,
-            "scope_id":recipient_scope["scope_id"],"text":recipient_text
-        })))["saved"],
+        data(fixture.ask_input(
+            "workspace_grant",
+            json!({
+                "action":"save_cluster_brief","network_id":network,"device_ref":device,
+                "scope_id":recipient_scope["scope_id"],"text":recipient_text
+            })
+        ))["saved"],
         true
     );
     let selected_text = "Synthetic approved attachment for the successor";
     assert_eq!(
-        data(fixture.ask_input("workspace_grant", json!({
-            "action":"save_cluster_brief","network_id":network,"device_ref":device,
-            "scope_id":source_scope["scope_id"],"text":selected_text
-        })))["saved"],
+        data(fixture.ask_input(
+            "workspace_grant",
+            json!({
+                "action":"save_cluster_brief","network_id":network,"device_ref":device,
+                "scope_id":source_scope["scope_id"],"text":selected_text
+            })
+        ))["saved"],
         true
     );
     let selected = notes(&source_scope);
@@ -242,13 +260,19 @@ fn stale_cluster_reply_cannot_admit_a_successor_attachment() {
     // admit the attachment before the stale reply is tested.
     let before_notes = notes(&recipient_scope);
     let existing_notes = before_notes["notes"].as_array().unwrap();
-    assert!(existing_notes.iter().any(|note| note["text"] == recipient_text));
+    assert!(existing_notes
+        .iter()
+        .any(|note| note["text"] == recipient_text));
     let before_proposals = proposals();
     let before_transcript = std::fs::read(&transcript).unwrap();
     let before_files = durable_files(&cache_root);
     assert!(before_files.keys().any(|p| p.ends_with("state.json")));
     assert!(before_files.keys().any(|p| p.ends_with("broker.sqlite3")));
-    for (stale, text) in [(old.as_str(), "stale"), ("other-round", "unmatched"), (new.as_str(), "")] {
+    for (stale, text) in [
+        (old.as_str(), "stale"),
+        ("other-round", "unmatched"),
+        (new.as_str(), ""),
+    ] {
         assert_eq!(
             reply(&a, stale, text)["code"],
             "native_context_assistance_context_request_invalid"
@@ -266,11 +290,17 @@ fn stale_cluster_reply_cannot_admit_a_successor_attachment() {
     assert_ne!(after_notes["revision"], before_notes["revision"]);
     let after_documents = after_notes["notes"].as_array().unwrap();
     assert_eq!(after_documents.len(), existing_notes.len() + 1);
-    assert!(existing_notes.iter().all(|note| after_documents.contains(note)));
+    assert!(existing_notes
+        .iter()
+        .all(|note| after_documents.contains(note)));
     let expected = format!("Shared by cursor\n{selected_text}");
     assert_eq!(
-        after_notes["notes"].as_array().unwrap().iter()
-            .filter(|note| note["text"] == expected).count(),
+        after_notes["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|note| note["text"] == expected)
+            .count(),
         1
     );
     let after_proposals = proposals();
@@ -282,13 +312,19 @@ fn stale_cluster_reply_cannot_admit_a_successor_attachment() {
         reply(&a, &new, "Conflicting duplicate")["code"],
         "native_context_assistance_context_scope_denied"
     );
-    assert_eq!(result(reply(&a, &new, "First new answer"))["replies"], valid["replies"]);
+    assert_eq!(
+        result(reply(&a, &new, "First new answer"))["replies"],
+        valid["replies"]
+    );
     assert_eq!(std::fs::read(&transcript).unwrap(), after_transcript);
     assert_eq!(durable_files(&cache_root), after_files);
     assert_eq!(notes(&recipient_scope), after_notes);
     assert_eq!(proposals(), after_proposals);
     assert_eq!(
-        result(reply(&b, &new, "Second new answer"))["replies"].as_array().unwrap().len(),
+        result(reply(&b, &new, "Second new answer"))["replies"]
+            .as_array()
+            .unwrap()
+            .len(),
         2
     );
     assert_eq!(fixture.ask("stop")["status"], "ok");

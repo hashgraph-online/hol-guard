@@ -65,8 +65,13 @@ fn stale_and_conflicting_replies_do_not_mutate_the_durable_attachment_store() {
         .join(key)
         .join("state.json");
     let mut store = EncryptedFileSecretStore::new(&home);
-    let record_key = format!("cluster_round_v1_{:x}", Sha256::digest(b"synthetic-network"));
-    store.set_secret(&record_key, "synthetic prior transcript").unwrap();
+    let record_key = format!(
+        "cluster_round_v1_{:x}",
+        Sha256::digest(b"synthetic-network")
+    );
+    store
+        .set_secret(&record_key, "synthetic prior transcript")
+        .unwrap();
     let record = store.path_for(&record_key);
     let snapshot = || {
         (
@@ -114,19 +119,12 @@ fn stale_and_conflicting_replies_do_not_mutate_the_durable_attachment_store() {
         }
         let replies = vec!["first answer".to_owned()];
         assert!(matches!(
-            with_validated_reply(
-                "new",
-                &replies,
-                0,
-                Some(("new", "changed")),
-                &mut admit,
-            ),
+            with_validated_reply("new", &replies, 0, Some(("new", "changed")), &mut admit,),
             Err(RuntimeError::ScopeDenied)
         ));
         assert_eq!(snapshot(), before);
 
-        with_validated_reply("new", &[], 0, Some(("new", "first answer")), &mut admit)
-            .unwrap();
+        with_validated_reply("new", &[], 0, Some(("new", "first answer")), &mut admit).unwrap();
         let committed = snapshot();
         assert_ne!(committed, before);
         with_validated_reply(
@@ -147,5 +145,7 @@ fn stale_and_conflicting_replies_do_not_mutate_the_durable_attachment_store() {
     assert!(documents.iter().any(|doc| doc.id == existing.id
         && doc.text == existing.text
         && doc.start_line == existing.start_line));
-    assert!(documents.iter().any(|doc| doc.text == "Synthetic reviewed attachment"));
+    assert!(documents
+        .iter()
+        .any(|doc| doc.text == "Synthetic reviewed attachment"));
 }
