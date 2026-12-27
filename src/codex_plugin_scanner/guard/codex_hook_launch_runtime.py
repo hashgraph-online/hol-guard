@@ -170,7 +170,7 @@ def _check_survivors(launcher: str | os.PathLike[str], deadline: float) -> bool:
     if sessions:
         operation["sessions"] = [row for _, row in sessions.values()]
     answer = native_launcher_call(operation, launcher=launcher, deadline=deadline)
-    if sessions and (answer is None or "stopped" not in answer):
+    if sessions and (answer is None or not {"stopped", "ended_sessions"}.intersection(answer)):
         # A runtime from before sessions refuses the whole request over them,
         # and can still settle the rest.
         sessions.clear()
