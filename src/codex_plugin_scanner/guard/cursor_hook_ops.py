@@ -104,8 +104,13 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
     try:
         # The loader sees the isolated environment. The bridge reads the
         # original variables as data when it stamps the hook.
-        environment = _isolated_environment_with(("HOL_GUARD_DESKTOP", "HOL_GUARD_DESKTOP_HOOK_PROXY"))
-        environment.update((CURSOR_LAUNCH["prefix"] + name, value) for name, value in os.environ.items())
+        prefix = CURSOR_LAUNCH["prefix"]
+        try:
+            environment = _isolated_environment_with(("HOL_GUARD_DESKTOP", "HOL_GUARD_DESKTOP_HOOK_PROXY"))
+            environment.update((prefix + name, value) for name, value in os.environ.items())
+        except KeyError:
+            # A variable disappeared during capture. Keep the event-specific reply.
+            return unavailable()
         environment[CURSOR_LAUNCH["cwd"]] = os.getcwd()
         remaining = deadline - time.monotonic()
         budget_ms = int((remaining - CURSOR_LAUNCH["grace_ms"] / 1000) * 1_000)

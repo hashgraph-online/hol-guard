@@ -37,6 +37,9 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Earlier checkpoints
 
+- [x] Hosted checks at `6bf99a5d15` finished with 310 passes and 42 skips. The installed Windows jobs passed all three hook checks on both runtime selections.
+- [x] At `2a224f48bf`, share the Rust activity field layout, receipt link and writer input names across both evidence paths. The release build, ownership checks and Python type checks passed. The installed package still needs verification.
+
 - [x] At `aa63d4253b`, verify the Rust reply contract on the installed macOS wheel. Reject discovery on a pre-tool reply, a rewrite without a sink, mismatched local rule flags and numeric flags. All 1,267 Guard modules matched the source archive. All 31 retired modules were absent. Nine installed checks, seven removal checks per runtime and the export checks passed.
 - [x] Check 64 harness spellings, queue bounds and expired handoffs with both runtime selections. Feed the installed client two real replies from a matching 3.62.0 installation. With the same request and receipt IDs, the client accepted the requested harness, refused the other harness and accepted the next live reply. Forcing the older binary into the new package still failed to publish a snapshot.
 - [x] Verify the previous hosted commit `5bc210e1e8`. All 310 passing checks and 42 skips apply to that commit alone.
