@@ -1135,6 +1135,11 @@
     ],
     "expired": ["$recording", [true], ["recording_only_response", [true], ["local_cli_rule_blocked", [true], "", "rendered"], ""], ""],
     "queue": {
+      "input": {
+        "fixed": {"request_id": null, "queue_group_id": null},
+        "copy": ["result", "native_receipt", "approval_center_url", "guard_home", "review_binding", "exact_token", "once_only_reason", "bound_bash"],
+        "requires": {"package_approval": ["exact_token", "once_only_reason", [[false, false], [true, false]]]}
+      },
       "channels": {"claude-code": "notice", "codex": "live_wait"},
       "default": "ordinary",
       "notice_reserve_ms": 1000,

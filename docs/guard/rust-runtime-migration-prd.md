@@ -84,6 +84,8 @@ Keep local checkpoints on one branch. Run hosted verification on the combined ca
 
 Both the worker and the pause path must use the Rust admission plan for relay eligibility. A borrowed review cannot authorize a launch. A claimed retry may carry its launch to final settlement. Limit the witness to tool identity and the call identifiers the store recognizes.
 
+The resident assigns each queued review its ID and connector group. Use the same Rust rule before sending a review to an older store and when building the current approval row. A reusable package key requires a nonblank exact token, no one-time restriction and a package identity for that harness. Verify both inclusion and omission in the stored envelope in the combined PR.
+
 Include the retirement ledger in the same PR. Verify that deleted implementations cannot return through imports, launchers, the wheel or the source distribution. Compare the previous resident's refusal protocol with current Rust delivery across every bridge harness, including prompt guidance, passive events, output channels and exit status.
 
 Verify oversized approval requests alongside action normalization in that PR. The sender must follow the native transport plan, dropping optional connector environment data before replacing only root output blobs that Rust redacts wholesale. Reject any request that still exceeds its wire budget. Preserve nested tool inputs even when their names match output fields.

@@ -288,6 +288,10 @@ pub(crate) fn delivery_plan() -> Value {
         "exact": exact_delivery(),
         "expired": expired,
         "queue": {
+            // The store owns row identity and connector grouping. A one-time
+            // review must never carry a reusable package key, even to a peer
+            // that predates the current store-side check.
+            "input": crate::hook_adapter_op::review_request::queue_input(),
             "channels": std::collections::BTreeMap::from(CHANNELS),
             "default": ORDINARY,
             "notice_reserve_ms": NOTICE_RESERVE_MS,
