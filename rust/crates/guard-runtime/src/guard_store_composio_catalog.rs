@@ -164,14 +164,14 @@ pub(crate) fn record_composio_discovery(
                 let stored =
                     previous_revision(connection, cli_id, identity_hash, action.tool_slug)?;
                 // Within a writer, compare acceptance order even if wall time
-                // ran backwards. Older journals lack an order, so keep the
-                // conservative timestamp check for incomparable observations.
+                // ran backwards. Across generations or legacy writes a retry
+                // cannot prove it is newer, even with a later wall timestamp.
                 if stored.as_ref().is_some_and(|stored| {
                     parse_utc(&stored.updated_at).is_none_or(|updated| match admission {
                         Some((writer, order)) if writer == stored.writer => {
                             order <= stored.sequence.as_str()
                         }
-                        _ => (!fresh && seen < updated) || (seen == updated && retrying),
+                        _ => retrying || (!fresh && seen < updated),
                     })
                 }) {
                     continue;

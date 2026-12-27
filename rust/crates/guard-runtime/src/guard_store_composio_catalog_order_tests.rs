@@ -72,6 +72,7 @@ fn older_and_equal_ambiguous_retries_do_not_replace_catalog_authority() {
         ("2026-09-27T13:01:00.123455+01:00", false),
         ("2026-09-27T13:01:00.123455+01:00", true),
         ("2026-09-27T07:01:00.123456-05:00", true),
+        ("2026-09-27T12:03:00Z", true),
     ] {
         let mut stale = dated_step(&fixture, stamp, "older", retrying);
         stale["wire_args"]
@@ -87,13 +88,17 @@ fn older_and_equal_ambiguous_retries_do_not_replace_catalog_authority() {
     }
 
     // A fresh/direct equal-time call is still a legitimate next observation.
-    let equal = dated_step(&fixture, seen, "fresh-equal", false);
+    let mut equal = dated_step(&fixture, seen, "fresh-equal", false);
+    equal["wire_args"]["discovery_id"] =
+        json!("d1.11111111111111111111111111111111.0000000000000001");
     assert_eq!(
         fixture.run(&equal)["payload"],
         json!({"authority_changed":true})
     );
     assert_eq!(catalog_row(&fixture, SLUG)["revision"], 3);
     let mut fresh_retry = dated_step(&fixture, "2026-09-27T12:01:00.123457Z", "newer-retry", true);
+    fresh_retry["wire_args"]["discovery_id"] =
+        json!("d1.11111111111111111111111111111111.0000000000000002");
     fresh_retry["wire_args"]
         .as_object_mut()
         .unwrap()
@@ -166,6 +171,49 @@ fn stale_subsets_keep_new_slugs_and_distinct_proposals_without_refreshing_old_on
         serde_json::from_str::<Value>(&rows[1].0).unwrap()["primary"],
         json!([NEW])
     );
+}
+
+#[test]
+fn prior_writer_cannot_replay_over_replacement_or_legacy_rows() {
+    const SLUG: &str = "SLACK_SEARCH_MESSAGES";
+    let fixture = Fixture::new("composio-discovery-restart");
+    let mut delayed = dated_step(&fixture, "2026-09-27T12:03:00Z", "old", false);
+    delayed["wire_args"]["discovery_id"] =
+        json!("d1.11111111111111111111111111111111.0000000000000009");
+    delayed["wire_args"]["barrier_closed"] = json!(false);
+    assert_eq!(
+        fixture.run(&delayed)["payload"],
+        json!({"need_barrier":true})
+    );
+    delayed["wire_args"]["retrying_discovery"] = json!(true);
+    delayed["wire_args"]["barrier_closed"] = json!(true);
+    let mut fresh = dated_step(&fixture, "2026-09-27T12:02:00Z", "replacement", false);
+    fresh["wire_args"]["discovery_id"] =
+        json!("d1.22222222222222222222222222222222.0000000000000001");
+    fresh["wire_args"]["retrying_discovery"] = json!(false);
+    fresh["wire_args"]["actions"][0]["input_schema"] =
+        json!({"type":"object","required":["fresh"]});
+    assert_eq!(
+        fixture.run(&fresh)["payload"],
+        json!({"authority_changed":true})
+    );
+    let row = catalog_row(&fixture, SLUG);
+    let digest = authority(&fixture);
+    assert_eq!(row["updated_at"], "2026-09-27T12:02:00Z");
+    for legacy in [false, true] {
+        if legacy {
+            Connection::open(fixture.home.join("guard.db"))
+                .unwrap()
+                .execute("delete from local_mcp_discovery_order", [])
+                .unwrap();
+        }
+        assert_eq!(
+            fixture.run(&delayed)["payload"],
+            json!({"authority_changed":false})
+        );
+        assert_eq!(catalog_row(&fixture, SLUG), row);
+        assert_eq!(authority(&fixture), digest);
+    }
 }
 
 #[test]

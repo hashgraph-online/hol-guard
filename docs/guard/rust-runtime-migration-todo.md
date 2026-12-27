@@ -45,7 +45,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 ### Combined build at `6964316fee`
 
 - [x] Verify the installed macOS arm64 build against both runtime selections. All 1,269 Guard modules matched and 30 retired modules were absent. Upgrade, session refresh, uninstall, repair and ordered evidence across two shutdowns passed.
-- [ ] Verify deferred discovery after a clock rollback. Replay a record with a later wall time and earlier admission after the fresh schema commits. Confirm the schema, provider authority and actual observation time survive the retry.
+- [x] At `997dbb3bf1`, verify the installed resident preserves schema, revision, provider authority and actual observation time after restart when replaying an earlier admission from the same writer.
+- [ ] Verify the replacement writer and legacy cases separately. An incomparable retry may add an unseen tool through the barrier. An existing tool must wait for a fresh observation when the order is unknown.
 
 ### Combined build at `120be076ae`
 
