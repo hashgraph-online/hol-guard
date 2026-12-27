@@ -183,6 +183,9 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       setAuthorized(new Map());
     };
   }, [hasProjects, connecting, projects]);
+  const ready = (team: string[]) => projects?.some(project => team.every(app =>
+    attached.has(app) && projects.some(scope => scope.workspace === project.workspace &&
+      scope.app === app && !scope.revoked && scope.network_context_admission && scope.sharing?.notes.propose)));
   return <section aria-label="Local agent projects" className="mb-4 space-y-3 rounded-2xl border border-blue-100 bg-blue-50 p-5 text-sm text-brand-dark">
     <div className="flex flex-wrap items-center justify-between gap-x-3">
       <h3 data-local-agent-title tabIndex={-1} className="text-lg font-semibold">Choose your agents</h3>
@@ -191,8 +194,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
     </div>
     {openConversation && projects && projects.filter(p => attached.has(p.app) && p.sharing?.notes.propose).length >= 2 &&
       <ActionButton onClick={() => openConversation()}>Back to conversation</ActionButton>}
-    {nativeSetup && projects && !projects.some(p=>starterApps.every(app=>attached.has(app) &&
-      projects.some(s=>s.workspace===p.workspace && s.app===app && !s.revoked && s.network_context_admission && s.sharing?.notes.propose))) && <div className="rounded-xl bg-white p-4 space-y-2">
+    {nativeSetup && projects && !ready(starterApps) && <div className="rounded-xl bg-white p-4 space-y-2">
       <h4 className="font-semibold">{starterNames}</h4>
       <p>Choose a project once. Each agent gets its own memory on this Mac. {localOnly
         ? "Guard will start both apps when you send."
@@ -211,19 +213,19 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
           onClick={()=>void add(missing)}>
           {pending ? "Adding…" : nextLabel}
         </ActionButton>}
-      {localPair && !localOnly && (
-        <ActionButton variant="outline" disabled={!roster || checking || !!pending || !!waiting.length}
-          onClick={() => {
-            setPreferLocal(true);
-            const remaining = localTeam.filter(app => !attached.has(app));
-            if (remaining.length) void add(remaining);
-          }}>
-          {attached.size ? "Use Oh My Pi and Codex" : "Add Oh My Pi and Codex instead"}
-        </ActionButton>
-      )}
-      {localOnly && <ActionButton variant="quiet" disabled={!!pending || !!waiting.length}
-        onClick={() => setPreferLocal(false)}>Use Grok Bot, Muse and Codex</ActionButton>}
     </div>}
+    {nativeSetup && projects && localPair && !localOnly && !ready(localTeam) && (
+      <ActionButton variant="outline" disabled={!roster || checking || !!pending || !!waiting.length}
+        onClick={() => {
+          setPreferLocal(true);
+          const remaining = localTeam.filter(app => !attached.has(app));
+          if (remaining.length) void add(remaining);
+        }}>
+        {attached.size ? "Use Oh My Pi and Codex" : "Add Oh My Pi and Codex instead"}
+      </ActionButton>
+    )}
+    {nativeSetup && projects && localOnly && !ready(cloudTeam) && <ActionButton variant="quiet" disabled={!!pending || !!waiting.length}
+      onClick={() => setPreferLocal(false)}>Use Grok Bot, Muse and Codex</ActionButton>}
     <p>Add an app even if it’s closed. You choose what to share next.</p>
     {failed ? <div role="status">
       Guard couldn’t load your apps. <ActionButton type="button" variant="outline" onClick={refresh}>Retry app list</ActionButton>
