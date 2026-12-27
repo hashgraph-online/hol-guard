@@ -6,6 +6,8 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 Deliver the remaining hook migration in one pull request. Keep the worker, CLI, control plane, evidence, compatibility changes and Python removals on one branch. Exercise the installed build locally before pushing the combined candidate. Batch review fixes on that same PR and repeat affected workflows on the new build.
 
+Keep all remaining changes in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Test related fixes together against one installed build before updating the branch. A passing intermediate build does not close the source inventory or qualify another platform.
+
 Completion requires an inventory of both source and installed artifacts. Follow entry points through delegated calls, including upgrades with older residents. No Python implementation may select a hook verdict, manage a hook lifecycle or own hook evidence. Record each platform result against the candidate that produced it.
 
 Rust must select the authority repair mode before any approval factor is read. A preview may capture a request, but only a digest-bound replay may apply that request. Keep inverse capture under the publication lock and recheck pending state before preparing either plan.
