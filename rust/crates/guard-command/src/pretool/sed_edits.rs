@@ -377,19 +377,6 @@ fn edits_safe(edit: &InPlaceEdit<'_>, context: super::PathContext<'_>) -> bool {
     })
 }
 
-/// Whether a directory entered with `cd` holds no hidden name between it and
-/// the root an in-place edit may write. The edit itself is then checked with
-/// that directory as its workspace, which no longer sees the names above it.
-pub(super) fn plain_edit_directory(entered: &str, context: super::PathContext<'_>) -> bool {
-    let canonical = |path: &str| std::fs::canonicalize(path).ok();
-    let (Some(entered), Some(workspace)) = (canonical(entered), context.cwd.and_then(canonical))
-    else {
-        return false;
-    };
-    roots::resolved_in_edit_root(&entered, &workspace)
-        .is_some_and(|(_, resolved)| plain_parts(resolved))
-}
-
 /// The backup `sed` writes next to a checked target: a new or ordinary
 /// workspace file under the same rules, never a link, hook or instruction file.
 fn backup_safe(value: &str, workspace: &Path, context: super::PathContext<'_>) -> bool {

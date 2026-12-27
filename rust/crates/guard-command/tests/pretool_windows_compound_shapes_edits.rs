@@ -2,9 +2,9 @@
 
 //! `sed -i 's/one/two/' src/a.ts` is the bounded edit an agent's own edit
 //! tool makes. The shells an agent runs on Windows bring GNU `sed`, so the
-//! spelling Linux already took is taken there, and on both a leading `cd`
-//! into a plain folder of the project leaves the edit what it was. macOS runs
-//! these in its workspace sandbox.
+//! spelling Linux already took is taken there. An edit after a `cd` into a
+//! folder keeps its review on both: nothing binds the folder that was checked
+//! to the one the edit runs in. macOS runs these in its workspace sandbox.
 
 use crate::windows_chains::*;
 use std::path::{Path, PathBuf};
@@ -47,22 +47,16 @@ fn silent(verdict: &(String, String)) -> bool {
 }
 
 #[test]
-fn an_in_place_edit_of_a_project_file_is_silent_with_and_without_a_cd() {
+fn an_in_place_edit_of_a_project_file_is_silent() {
     let (_fixture, home, work) = edited_project();
-    let root = spelled(&work);
     for command in [
-        "sed -i 's/one/two/' src/a.ts".to_owned(),
-        "sed -i -E 's/(one)+/two/g' src/a.ts && grep -n two src/a.ts".to_owned(),
-        "cd src && sed -i 's/one/two/' a.ts".to_owned(),
-        "cd src && sed -i.bak 's/one/two/' a.ts".to_owned(),
-        "cd src && sed -i 's/one/two/' a.ts && grep -n two a.ts".to_owned(),
-        "cd src && grep -n one a.ts && sed -i -e 's|one|two|g' a.ts && cat a.ts | head -3"
-            .to_owned(),
-        format!("cd \"{root}\" && sed -i 's/one/two/' src/a.ts"),
-        format!("cd \"{root}/src\" && sed -i 's/one/two/' a.ts"),
+        "sed -i 's/one/two/' src/a.ts",
+        "sed -i -E 's/(one)+/two/g' src/a.ts && grep -n two src/a.ts",
+        "sed -i.bak 's/one/two/' src/a.ts",
+        "sed -i -e 's|one|two|g' src/a.ts && cat src/a.ts | head -3",
     ] {
         for harness in HARNESSES {
-            let verdict = weighed_in_session(&home, &work, harness, &command);
+            let verdict = weighed_in_session(&home, &work, harness, command);
             assert!(silent(&verdict), "{harness}: {command}: {verdict:?}");
         }
     }
@@ -74,6 +68,13 @@ fn an_edit_that_leaves_the_project_or_does_more_is_not_silent() {
     let root = spelled(&work);
     let above = spelled(&home);
     for command in [
+        // The folder the edit runs in is not bound to the one checked.
+        "cd src && sed -i 's/one/two/' a.ts".to_owned(),
+        "cd src && sed -i.bak 's/one/two/' a.ts".to_owned(),
+        "cd src && sed -i 's/one/two/' a.ts && grep -n two a.ts".to_owned(),
+        "cd src && grep -n one a.ts && sed -i -e 's|one|two|g' a.ts && cat a.ts | head -3"
+            .to_owned(),
+        format!("cd \"{root}/src\" && sed -i 's/one/two/' a.ts"),
         // A folder whose name is hidden, or a file no edit may touch.
         "cd .github/workflows && sed -i 's/push/pull/' ci.yml".to_owned(),
         format!("cd \"{root}/.github/workflows\" && sed -i 's/push/pull/' ci.yml"),
