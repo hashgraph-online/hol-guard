@@ -89,7 +89,7 @@ fn launched(profile: &str, workspace: &Path, command: &[&str]) -> Launch {
 fn ran(launch: &Launch) -> (Option<i32>, String) {
     let unset = || std::cell::Cell::new(false);
     let started = Instant::now();
-    let output = capture(launch, false, &unset(), &unset()).unwrap();
+    let output = capture(launch, false, false, &unset(), &unset()).unwrap();
     eprintln!("contained run took {:?}", started.elapsed());
     let text = [output.stdout, output.stderr].concat();
     (

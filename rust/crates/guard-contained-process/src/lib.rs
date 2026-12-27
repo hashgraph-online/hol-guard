@@ -95,6 +95,9 @@ pub struct Isolation {
     pub completion_report: bool,
     pub resources: Option<ResourceLimits>,
     pub output_per_stream: bool,
+    /// The program's errors go to its output, as `2>&1` sends them.
+    #[cfg(windows)]
+    pub errors_to_output: bool,
     pub node_virtual_address_space: bool,
     #[cfg(unix)]
     pub inherited_files: Vec<File>,

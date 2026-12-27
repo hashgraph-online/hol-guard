@@ -133,6 +133,14 @@ impl CapturePipes {
     pub fn inheritable_window(&self) -> io::Result<InheritWindow> {
         InheritWindow::new([&self.child_stdin, &self.child_stdout, &self.child_stderr])
     }
+
+    /// Gives the child its output pipe for errors as well, as `2>&1` does, so
+    /// what it prints arrives in the order it was written. The error pipe has
+    /// no writer left and reads as closed.
+    pub fn share_output(&mut self) -> io::Result<()> {
+        self.child_stderr = self.child_stdout.try_clone()?;
+        Ok(())
+    }
 }
 
 pub fn capture_pipes() -> io::Result<CapturePipes> {

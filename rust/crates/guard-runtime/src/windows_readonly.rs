@@ -814,6 +814,7 @@ fn outside_environment_withheld(patterns: &[Regex]) -> impl Fn(&Path) -> bool + 
 fn capture(
     launch: &Launch,
     refuse_withheld: bool,
+    errors_to_output: bool,
     started: &std::cell::Cell<bool>,
     refused: &std::cell::Cell<bool>,
 ) -> Result<guard_contained_process::CapturedOutput, RestrictedPytestError> {
@@ -998,6 +999,7 @@ fn capture(
         git_metadata,
         winsock: winsock(&launch.executable),
         node_preload: preload.map(|text| guard_contained_process::NodePreload { text, refused }),
+        errors_to_output,
     };
     guard_contained_process::run_readonly_snapshot_noted(run, started).map_err(|failure| {
         error(
@@ -1010,7 +1012,7 @@ fn capture(
 fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
     let launch = parse(arguments)?;
     let unset = || std::cell::Cell::new(false);
-    let output = capture(&launch, false, &unset(), &unset())?;
+    let output = capture(&launch, false, false, &unset(), &unset())?;
     let _ = std::io::stdout().write_all(&output.stdout);
     let _ = std::io::stderr().write_all(&output.stderr);
     if output.output_limited {
