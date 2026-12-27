@@ -154,7 +154,7 @@ def probe_mcp_stdio_server(
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
                 return [launch_failure], None
             try:
-                messages = _mcp_probe_messages(result)
+                messages = _mcp_probe_messages(result, session=True)
             except (ValueError, RecursionError) as exc:
                 return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
         replies = _mcp_responses_by_id(messages)

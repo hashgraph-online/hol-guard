@@ -36,9 +36,10 @@ def _discover(client: DiscoveryTransport, version: str) -> set[str]:
             body = client.exchange(frame, _MAX_DISCOVERY_OUTPUT_BYTES - len(transcript) - 1)
             if method == "notifications/initialized":
                 continue
-            if not body.lstrip().startswith(b"{"):
+            march_response = version == "2025-03-26" and method.endswith("/list")
+            if not body.lstrip().startswith((b"{", b"[") if march_response else b"{"):
                 raise ValueError
-            (reply,) = _parse_mcp_messages(body)
+            (reply,) = _parse_mcp_messages(body, march_response=march_response)
             if (
                 type(reply.get("id")) is not int
                 or reply["id"] != request["id"]
@@ -66,7 +67,7 @@ def _discover(client: DiscoveryTransport, version: str) -> set[str]:
             advertised.add("tasks")
         if done or not outgoing:
             break
-    messages = _parse_mcp_messages(bytes(transcript))
+    messages = _parse_mcp_messages(bytes(transcript), session=version in SESSION_VERSIONS)
     replies = _mcp_responses_by_id(messages)
     complete = pages.completed_fields(replies, messages)
     if "tools" in complete:
