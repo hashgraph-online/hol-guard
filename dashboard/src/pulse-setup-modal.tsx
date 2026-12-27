@@ -113,6 +113,7 @@ const STEP_TEXT: Record<SetupStep, { label: string; title: string; description: 
 export function PulseSetupModal(props: {
   totpEnabled: boolean;
   onSettingsPayload: (payload: GuardPulseSettingsPayload) => void;
+  onRefreshRequired: () => void;
   onClose: () => void;
 }) {
   const [step, setStep] = useState<SetupStep>("confirm");
@@ -202,7 +203,10 @@ export function PulseSetupModal(props: {
               setStep("recovery");
             },
             props.onSettingsPayload,
-            () => setError("Pulse is on. Save your recovery code, then reload settings to see the updated state."),
+            () => {
+              setError("Pulse is on. Save your recovery code, then reload settings to see the updated state.");
+              props.onRefreshRequired();
+            },
           );
         },
       });

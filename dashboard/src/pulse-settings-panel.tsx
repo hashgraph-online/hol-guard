@@ -9,6 +9,7 @@ import { SettingsToggleRow } from "./settings/settings-row-primitives";
 export { PULSE_SITE_URL, pulseCooldownLabel } from "./pulse-setup-modal";
 
 type Step = "closed" | "setup" | "recover";
+export type PulseRefreshState = "on" | "off" | null;
 
 export const PULSE_SHOW_COMMAND_LABEL = "Show the command in the YID app";
 export const PULSE_SHOW_COMMAND_HINT =
@@ -26,8 +27,8 @@ type PulseSettingsPanelProps = {
   gateConfig: GuardApprovalGatePublicConfig | null;
   savedGateConfig: GuardApprovalGatePublicConfig | null;
   onSettingsPayload: (payload: GuardPulseSettingsPayload) => void;
-  refreshRequired: boolean;
-  onRefreshRequired: () => void;
+  refreshRequired: PulseRefreshState;
+  onRefreshRequired: (state: "on" | "off") => void;
   onSetupOpenChange?: (open: boolean) => void;
 };
 
@@ -63,7 +64,7 @@ export function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayl
   }, []);
 
   const finishDisable = useCallback((payload: GuardPulseSettingsPayload) => {
-    presentPulseDisabled(payload, reset, onSettingsPayload, onRefreshRequired);
+    presentPulseDisabled(payload, reset, onSettingsPayload, () => onRefreshRequired("off"));
   }, [onSettingsPayload, onRefreshRequired, reset]);
 
   const run = useCallback(async (action: () => Promise<void>) => {
@@ -138,6 +139,14 @@ export function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayl
     </label>
   );
 
+  const canManage = !refreshRequired && gateActive;
+  let statusLabel = "Not connected";
+  if (pulseEnabled) statusLabel = "Enabled";
+  if (refreshRequired) statusLabel = "Refresh required";
+  let warning = error;
+  if (refreshRequired === "on") warning = "Pulse is on. Reload this page to see the updated settings.";
+  if (refreshRequired === "off") warning = "Pulse is off. Reload this page to see the updated settings.";
+
   return (
     <div className="overflow-hidden rounded-xl border border-brand-blue/15 bg-white">
       <div className="flex items-center justify-between gap-2">
@@ -148,17 +157,18 @@ export function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayl
           </p>
         </div>
         <div className="px-4">
-          <Tag tone={pulseEnabled && !refreshRequired ? "green" : "slate"}>{refreshRequired ? "Refresh required" : pulseEnabled ? "Enabled" : "Not connected"}</Tag>
+          <Tag tone={pulseEnabled && !refreshRequired ? "green" : "slate"}>{statusLabel}</Tag>
         </div>
       </div>
       <div className="space-y-3 border-t border-slate-100 bg-slate-50/50 px-4 py-3">
-        {refreshRequired ? null : !gateActive ? (
+        {!refreshRequired && !gateActive ? (
           <p className="text-xs leading-5 text-slate-500">
             {wasConfigured
               ? "Turn on Ask for proof to manage Yanez Pulse."
               : "Set an approval password first, then connect Yanez Pulse to approve with a face scan."}
           </p>
-        ) : pulseEnabled && step === "closed" ? (
+        ) : null}
+        {canManage && pulseEnabled && step === "closed" ? (
           <>
             <p className="text-xs leading-5 text-slate-600">
               Cooldown:{" "}
@@ -202,7 +212,8 @@ export function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayl
               )}
             </div>
           </>
-        ) : !pulseEnabled ? (
+        ) : null}
+        {canManage && !pulseEnabled ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="max-w-xl space-y-1">
               <p className="text-sm font-medium text-brand-dark">Approve from your phone without typing a password or code.</p>
@@ -214,9 +225,14 @@ export function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayl
           </div>
         ) : null}
 
-        {/* Stays open after Pulse turns on, to show the recovery code. */}
-        {!refreshRequired && step === "setup" ? (
-          <PulseSetupModal totpEnabled={totpEnabled} onSettingsPayload={onSettingsPayload} onClose={reset} />
+        {/* Keep the one-time code mounted until saved, even when settings need refresh. */}
+        {step === "setup" ? (
+          <PulseSetupModal
+            totpEnabled={totpEnabled}
+            onSettingsPayload={onSettingsPayload}
+            onRefreshRequired={() => onRefreshRequired("on")}
+            onClose={reset}
+          />
         ) : null}
 
         {!refreshRequired && step === "recover" ? (
@@ -231,8 +247,8 @@ export function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayl
           </div>
         ) : null}
 
-        {refreshRequired || error ? (
-          <p role="alert" className="rounded-lg border border-brand-attention/20 bg-brand-attention/[0.06] px-3 py-2 text-sm text-brand-attention">{refreshRequired ? "Pulse is off. Reload this page to see the updated settings." : error}</p>
+        {warning ? (
+          <p role="alert" className="rounded-lg border border-brand-attention/20 bg-brand-attention/[0.06] px-3 py-2 text-sm text-brand-attention">{warning}</p>
         ) : null}
       </div>
     </div>

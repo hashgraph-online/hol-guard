@@ -1012,7 +1012,10 @@ function PulseSetupModal(props) {
               setStep("recovery");
             },
             props.onSettingsPayload,
-            () => setError("Pulse is on. Save your recovery code, then reload settings to see the updated state.")
+            () => {
+              setError("Pulse is on. Save your recovery code, then reload settings to see the updated state.");
+              props.onRefreshRequired();
+            }
           );
         }
       });
@@ -1262,7 +1265,7 @@ function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayload, re
     setError(null);
   }, []);
   const finishDisable = reactExports.useCallback((payload) => {
-    presentPulseDisabled(payload, reset, onSettingsPayload, onRefreshRequired);
+    presentPulseDisabled(payload, reset, onSettingsPayload, () => onRefreshRequired("off"));
   }, [onSettingsPayload, onRefreshRequired, reset]);
   const run = reactExports.useCallback(async (action) => {
     if (running.current || refreshRequired) return;
@@ -1328,16 +1331,24 @@ function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayload, re
       }
     )
   ] });
+  const canManage = !refreshRequired && gateActive;
+  let statusLabel = "Not connected";
+  if (pulseEnabled) statusLabel = "Enabled";
+  if (refreshRequired) statusLabel = "Refresh required";
+  let warning = error;
+  if (refreshRequired === "on") warning = "Pulse is on. Reload this page to see the updated settings.";
+  if (refreshRequired === "off") warning = "Pulse is off. Reload this page to see the updated settings.";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "overflow-hidden rounded-xl border border-brand-blue/15 bg-white", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Yanez Pulse" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-xl text-xs leading-5 text-slate-500", children: "Approve in the YID app with a face scan instead of a password or authenticator code." })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Tag, { tone: pulseEnabled && !refreshRequired ? "green" : "slate", children: refreshRequired ? "Refresh required" : pulseEnabled ? "Enabled" : "Not connected" }) })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Tag, { tone: pulseEnabled && !refreshRequired ? "green" : "slate", children: statusLabel }) })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3 border-t border-slate-100 bg-slate-50/50 px-4 py-3", children: [
-      refreshRequired ? null : !gateActive ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs leading-5 text-slate-500", children: wasConfigured ? "Turn on Ask for proof to manage Yanez Pulse." : "Set an approval password first, then connect Yanez Pulse to approve with a face scan." }) : pulseEnabled && step === "closed" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      !refreshRequired && !gateActive ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs leading-5 text-slate-500", children: wasConfigured ? "Turn on Ask for proof to manage Yanez Pulse." : "Set an approval password first, then connect Yanez Pulse to approve with a face scan." }) : null,
+      canManage && pulseEnabled && step === "closed" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs leading-5 text-slate-600", children: [
           "Cooldown:",
           " ",
@@ -1376,14 +1387,23 @@ function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayload, re
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: pending, onClick: handleDisable, children: waitingFor === "disable" ? "Waiting for the YID app…" : "Turn off Pulse" }),
           pending ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => cancelWait.current?.abort(), children: "Cancel" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setStep("recover"), children: "Lost the YID app?" })
         ] })
-      ] }) : !pulseEnabled ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3", children: [
+      ] }) : null,
+      canManage && !pulseEnabled ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-w-xl space-y-1", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-medium text-brand-dark", children: "Approve from your phone without typing a password or code." }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Setup opens a guided flow for password confirmation, then asks for an agent key from the YID app." })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setStep("setup"), children: "Set up Pulse" })
       ] }) : null,
-      !refreshRequired && step === "setup" ? /* @__PURE__ */ jsxRuntimeExports.jsx(PulseSetupModal, { totpEnabled, onSettingsPayload, onClose: reset }) : null,
+      step === "setup" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+        PulseSetupModal,
+        {
+          totpEnabled,
+          onSettingsPayload,
+          onRefreshRequired: () => onRefreshRequired("on"),
+          onClose: reset
+        }
+      ) : null,
       !refreshRequired && step === "recover" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs leading-5 text-slate-600", children: "Enter your approval password and the recovery code you saved when you set up Pulse." }),
         field("Approval password", password, setPassword),
@@ -1393,7 +1413,7 @@ function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayload, re
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: pending, onClick: reset, children: "Cancel" })
         ] })
       ] }) : null,
-      refreshRequired || error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "rounded-lg border border-brand-attention/20 bg-brand-attention/[0.06] px-3 py-2 text-sm text-brand-attention", children: refreshRequired ? "Pulse is off. Reload this page to see the updated settings." : error }) : null
+      warning ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "rounded-lg border border-brand-attention/20 bg-brand-attention/[0.06] px-3 py-2 text-sm text-brand-attention", children: warning }) : null
     ] })
   ] });
 }
@@ -6667,8 +6687,8 @@ function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeS
   const [pendingPosture, setPendingPosture] = reactExports.useState(null);
   const [activeTab, setActiveTab] = reactExports.useState(() => resolveInitialSettingsTab(window.location.search));
   const [pulseSetupOpen, setPulseSetupOpen] = reactExports.useState(false);
-  const [pulseRefreshRequired, setPulseRefreshRequired] = reactExports.useState(false);
-  const requirePulseRefresh = reactExports.useCallback(() => setPulseRefreshRequired(true), []);
+  const [pulseRefreshRequired, setPulseRefreshRequired] = reactExports.useState(null);
+  const requirePulseRefresh = reactExports.useCallback((state2) => setPulseRefreshRequired(state2), []);
   const [searchQuery, setSearchQuery] = reactExports.useState("");
   reactExports.useEffect(() => {
     if (!returnToExtensions || activeTab !== "approval" || state.kind !== "ready") return;

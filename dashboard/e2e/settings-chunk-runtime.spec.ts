@@ -297,8 +297,8 @@ test("Authenticator proof submits once with Enter and stays guarded while pendin
 
 // The resident has committed Pulse before returning either response shape.
 // Exercise the actual built Dashboard route; all requests are synthetic.
-for (const reduced of [true, false]) {
-  test(`Pulse confirmation keeps its one-time recovery code with ${reduced ? "reduced" : "full"} settings`, async ({ page }) => {
+for (const projection of ["reduced", "full", "malformed"] as const) {
+  test(`Pulse confirmation keeps its one-time recovery code with ${projection} settings`, async ({ page }) => {
     const runtimeErrors: string[] = [];
     page.on("pageerror", (error) => runtimeErrors.push(error.message));
     await mountSettingsFixture(page);
@@ -322,13 +322,11 @@ for (const reduced of [true, false]) {
     });
     await page.route("**/v1/approval-gate/pulse/confirm", async (route) => {
       actions.push("confirm");
-      await route.fulfill({ json: {
-        ...(reduced ? { approval_gate: gate } : {
-          ...gatedSettingsPayload,
-          settings: { ...gatedSettingsPayload.settings, approval_gate: gate },
-        }),
-        pulse_recovery_code: "synthetic-once",
-      } });
+      const committed = { ...gatedSettingsPayload, settings: { ...gatedSettingsPayload.settings, approval_gate: gate } };
+      let settingsReply: object = committed;
+      if (projection === "reduced") settingsReply = { approval_gate: gate };
+      if (projection === "malformed") settingsReply = { ...committed, settings: null };
+      await route.fulfill({ json: { ...settingsReply, pulse_recovery_code: "synthetic-once" } });
     });
 
     await page.goto(`/settings?${DAEMON}&section=approval`);
@@ -343,9 +341,30 @@ for (const reduced of [true, false]) {
     // The UI polls at its ordinary ten-second cadence.
     await expect(setup.getByText("synthetic-once", { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(setup.getByRole("button", { name: "Close Pulse setup" })).toBeHidden();
+    if (projection === "malformed") {
+      await expect(setup.getByText("Pulse is on. Save your recovery code, then reload settings to see the updated state.")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(setup.getByText("synthetic-once", { exact: true })).toBeVisible();
+    }
     await setup.getByRole("button", { name: "I saved it" }).click();
     await expect(setup).not.toBeVisible();
     await expect(page.getByText("synthetic-once", { exact: true })).toHaveCount(0);
+    if (projection === "malformed") {
+      const warning = page.getByText("Pulse is on. Reload this page to see the updated settings.");
+      await expect(warning).toBeVisible();
+      await page.getByTestId("settings-section-nav-notifications").click();
+      await expect(warning).toHaveCount(0);
+      await page.getByTestId("settings-section-nav-approval").click();
+      await expect(warning).toBeVisible();
+      await expect(page.getByText("Refresh required", { exact: true })).toBeVisible();
+      for (const name of ["Set up Pulse", "Turn off Pulse", "Lost the YID app?"]) {
+        await expect(page.getByRole("button", { name })).toHaveCount(0);
+      }
+      const committed = { ...gatedSettingsPayload, settings: { ...gatedSettingsPayload.settings, approval_gate: gate } };
+      await page.route("**/v1/settings", async (route) => route.fulfill({ json: committed }));
+      await page.reload();
+      await expect(warning).toHaveCount(0);
+    }
     await expect(page.getByRole("button", { name: "Turn off Pulse" })).toBeVisible();
     expect(actions).toEqual(["authorize", "enroll", "poll", "confirm"]);
     expect(runtimeErrors).toEqual([]);

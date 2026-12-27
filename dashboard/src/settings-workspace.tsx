@@ -72,7 +72,7 @@ export {
   TotpEnrollmentQrPanel,
 } from "./totp-enrollment-qr-panel";
 import { TotpEnrollmentQrPanel } from "./totp-enrollment-qr-panel";
-import { PulseSettingsPanel } from "./pulse-settings-panel";
+import { PulseSettingsPanel, type PulseRefreshState } from "./pulse-settings-panel";
 import {
   SettingsSaveProofModal,
   resolveSettingsSaveProofKind,
@@ -551,9 +551,9 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
   const [pendingPosture, setPendingPosture] = useState<ProtectionPosture | null>(null);
   const [activeTab, setActiveTab] = useState<LocalSettingsTabKey>(() => resolveInitialSettingsTab(window.location.search));
   const [pulseSetupOpen, setPulseSetupOpen] = useState(false);
-  // A committed disable must remain blocked even when the Approval tab unmounts.
-  const [pulseRefreshRequired, setPulseRefreshRequired] = useState(false);
-  const requirePulseRefresh = useCallback(() => setPulseRefreshRequired(true), []);
+  // A committed Pulse change must stay blocked even when the Approval tab unmounts.
+  const [pulseRefreshRequired, setPulseRefreshRequired] = useState<PulseRefreshState>(null);
+  const requirePulseRefresh = useCallback((state: "on" | "off") => setPulseRefreshRequired(state), []);
   const [searchQuery, setSearchQuery] = useState("");
   useEffect(() => {
     if (!returnToExtensions || activeTab !== "approval" || state.kind !== "ready") return;
