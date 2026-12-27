@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::{opens_to_write, PYTHON_CHANGES, PYTHON_WRITES};
+use super::{opens_to_write, spells_ascii_otherwise, PYTHON_CHANGES, PYTHON_WRITES};
 use crate::pretool::script_content::python_path_entries::prose::{
     other_encoding, plain_end, prefix_before,
 };
@@ -50,7 +50,11 @@ pub(super) fn imports_after_writing(source: &str) -> bool {
 /// wrote, copied, moved or linked to a module's name, or one whose text it
 /// hands to the interpreter.
 pub(in crate::pretool) fn runs_what_it_changed(source: &str) -> bool {
-    RUNS_TEXT.is_match(source)
+    // A line that ends in a backslash goes on in the next one, and a name in
+    // other letters may be one of those above to Python.
+    let joined = source.replace("\\\r\n", " ").replace("\\\n", " ");
+    RUNS_TEXT.is_match(&joined)
+        || spells_ascii_otherwise(source)
         || imports_after(source, |code| {
             may_write(code) || PYTHON_CHANGES.is_match(code)
         })

@@ -15,6 +15,7 @@ use crate::pretool::workspace_contained::{entry, mark_contained, REASON};
 use crate::pretool::{hook_neutering, literal_secrets, PathContext};
 use guard_contracts::PreToolResultV1;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 /// What a list with a note is held for when nothing else is wrong with it: a
@@ -54,7 +55,12 @@ pub(crate) fn rejudge(
     let Some(chain) = entry::windows::launch_chain(context, &command) else {
         return raw;
     };
-    if !adds_files_only(&chain) || text_keeps_review(&command, context) {
+    if !adds_files_only(&chain)
+        || text_keeps_review(&command, context)
+        || written_texts(&chain)
+            .iter()
+            .any(|text| holds_a_hidden_text(text))
+    {
         return raw;
     }
     let judge = |text: &str| {
@@ -145,9 +151,29 @@ fn text_keeps_review(command: &str, context: PathContext<'_>) -> bool {
         || text_names_system_file(command, context)
         || text_spells_destructive_git(command, context)
         || literal_secrets::holds_literal_secret(command)
-        // A note is read back into later sessions, as a file a tool writes is.
-        || plants_hidden_instruction_up_to(command, command.len())
+        || holds_a_hidden_text(command)
         || hook_neutering::neuters_git_hooks(command)
+}
+
+/// A note is read back into later sessions, as a file a tool writes is.
+fn holds_a_hidden_text(text: &str) -> bool {
+    plants_hidden_instruction_up_to(text, text.len())
+}
+
+/// What the list adds to each file, and to all of them in turn: a text split
+/// over several steps is whole in the file, or in a copy that is added to.
+pub(super) fn written_texts(chain: &Chain) -> Vec<String> {
+    let mut whole = String::new();
+    let mut files: BTreeMap<String, String> = BTreeMap::new();
+    for step in &chain.steps {
+        if let Action::Files(FileStep::Write { to, text, .. }) = &step.action {
+            whole.push_str(text);
+            // Names that differ only in case are one file on Windows.
+            let name = to.to_string_lossy().to_lowercase();
+            files.entry(name).or_default().push_str(text);
+        }
+    }
+    files.into_values().chain([whole]).collect()
 }
 
 fn starts_at_the_root(chain: &Chain, context: PathContext<'_>) -> bool {

@@ -196,6 +196,10 @@ fn a_program_that_could_run_the_note_is_not_read() {
         "import timeit\ntimeit.timeit(open('rows.csv').read(), number=1)",
         "from cProfile import run\nrun(open('rows.csv').read())",
         "import profile\nprofile.run(open('rows.csv').read())",
+        "from \\\nprofile import run\nrun(open('rows.csv').read())",
+        "import \\\nprofile\nprofile.run(open('rows.csv').read())",
+        "\u{ff45}xec(open('rows.csv').read())",
+        "import \u{ff50}rofile as p\np.run(open('rows.csv').read())",
         "import trace\ntrace.Trace().run(open('rows.csv').read())",
         "import pdb\npdb.run(open('rows.csv').read())",
         "import json, code\ncode.InteractiveInterpreter().runsource(open('rows.csv').read())",
@@ -210,6 +214,7 @@ fn a_program_that_could_run_the_note_is_not_read() {
         "import re\nprint(re.compile('x').findall(open('rows.csv').read()))",
         "import json\nopen('out.json', 'w').write(json.dumps({}))",
         "code = open('rows.csv').read()\nprint('profile', len(code))",
+        "total = 1 + \\\n    2\nprint('caf\u{e9}', total)",
     ] {
         assert!(after(program).is_some(), "{program}");
     }
