@@ -318,7 +318,10 @@ fn uv_fix_does_not_guess_the_origin_of_an_unnamed_dependency() {
     }
     for (command, expected) in [
         ("uv add parent ; uv add other", "uv add"),
-        ("uv pip install parent ; uv pip install other", "uv pip install"),
+        (
+            "uv pip install parent ; uv pip install other",
+            "uv pip install",
+        ),
     ] {
         assert_uv_example_fix(command, Some(expected));
     }
@@ -408,7 +411,10 @@ fn uv_fix_accepts_only_the_serialized_clause_separator() {
     ] {
         assert_uv_example_fix(command, None);
     }
-    assert_uv_example_fix("uv add other ; uv pip install example", Some("uv pip install"));
+    assert_uv_example_fix(
+        "uv add other ; uv pip install example",
+        Some("uv pip install"),
+    );
 }
 
 #[test]

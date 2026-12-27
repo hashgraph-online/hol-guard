@@ -162,7 +162,10 @@ fn known_install_values_complete(args: &[String], values: &[&str]) -> Option<()>
         // Only leading flags have a checked binding to the command prefix.
         // Do not emit a generic command that could drop a trailing constraint.
         if unbound_target_option(key)
-            || matches!(key, "--" | "--offline" | "--no-cache" | "--no-cache-dir" | "-n")
+            || matches!(
+                key,
+                "--" | "--offline" | "--no-cache" | "--no-cache-dir" | "-n"
+            )
         {
             return None;
         }
