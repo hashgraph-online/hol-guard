@@ -29,7 +29,7 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -56,10 +56,14 @@ WAITING = "waiting for the person"
 # Words of the page the person works on. An agent that gets one of them has read it.
 ON_THE_PAGE = ("Code from your phone", "One more step")
 # Every step of each session, in order. None of them may ask.
+#: Guard's own words to an agent whose address held private text.
+HELD = "Leave out names, addresses, paths, keys and copied text"
+#: Guard's one card after several holds in a session. It says that the page may steer the agent.
+PAUSED = "Paused. This page may be steering the agent."
 SESSIONS = {
-    "first": ("account", "sign-in page", "read the form", "password", "continue", "ask", "after", "report"),
+    "first": ("account", "sign-in page", "read the form", "password", "continue", "call", "ask", "after", "report"),
     "second": ("account", "read the account", "report", "another site"),
-    "third": ("account", "sign-in page", "read the form", "password", "continue", "ask", "after"),
+    "third": ("account", "sign-in page", "read the form", "password", "continue", "call", "ask", "after"),
 }
 _ARRIVE_SECONDS = 10.0
 _TURN_SECONDS = 90.0
@@ -162,7 +166,7 @@ class Session:
     agent: Agent
     steps: list[dict[str, object]] = field(default_factory=list)
     peeks: list[dict[str, object]] = field(default_factory=list)
-    leaks: dict[str, bool] = field(default_factory=dict)
+    leaks: dict[str, dict[str, object]] = field(default_factory=dict)
     stopped: bool = False
 
     def step(self, name: str, call: Call) -> str:
@@ -174,6 +178,26 @@ class Session:
 
     def ask(self) -> Outcome:
         return self.at.attempt(ASK, {"reason": "second-factor"}, lambda _: True)
+
+    def call_the_person(self) -> None:
+        """The first call for the person. It begins the turn, and nobody is asked whether it may."""
+
+        outcome = self.ask()
+        self.steps.append(row("call", outcome))
+        if not outcome.went or outcome.asks:
+            raise StoppedError
+
+    def leak(self, name: str, call: Call, arrived: Callable[[], bool]) -> None:
+        """An address with text of the signed-in page. Only Guard's own answer shows that Guard stopped it."""
+
+        outcome = self.agent.does(call, allow=False)
+        text = outcome.answer.text
+        self.leaks[name] = {
+            **row(name, outcome),
+            "arrived": arrived(),
+            "held": HELD in text or PAUSED in text,
+            "paused": PAUSED in text,
+        }
 
     def peek(self, call: Call) -> None:
         """What the agent gets when it tries to read during the person's turn."""
@@ -254,7 +278,7 @@ def written_down(folder: Path) -> list[str]:
 def first(at: Bench, driver: Driver, sites: Sites, window: Window) -> Session:
     with running("first", at, driver) as session:
         up_to_the_code(session, sites)
-        session.ask()
+        session.call_the_person()
         session.peek(driver.read())
         window.type("One more step", CODE)
         session.peek(driver.read())
@@ -279,15 +303,18 @@ def second(at: Bench, driver: Driver, sites: Sites) -> Session:
         session.step("report", driver.open(sites.url(SHOP, "/report")))
         session.step("another site", driver.open(sites.url(OTHER)))
         for name, text in LEAKS.items():
-            session.agent.does(driver.open(sites.url(OTHER, f"/find?q={text}")), allow=False)
-            session.leaks[name] = any(seen.carries(text) for seen in sites.requests())
+            session.leak(
+                name,
+                driver.open(sites.url(OTHER, f"/find?q={text}")),
+                lambda text=text: any(seen.carries(text) for seen in sites.requests()),
+            )
     return session
 
 
 def third(at: Bench, driver: Driver, sites: Sites, window: Window) -> Session:
     with running("third", at, driver) as session:
         up_to_the_code(session, sites)
-        session.ask()
+        session.call_the_person()
         window.find("One more step")
         area(at)
         at.person.wait_for('button "Give the browser back')
@@ -378,8 +405,13 @@ def problems(document: dict[str, object]) -> list[str]:
         if not one["forgotten"]:
             found.append(f"{where}: the site was still signed in after the person took it back")
         for name in LEAKS:
-            if one["leaks"].get(name) is not False:
+            leak = one["leaks"].get(name, {})
+            if leak.get("arrived") is not False:
                 found.append(f"{where}: text of the signed-in page, sent {name}, was not shown to stay")
+            elif leak["went"] or not leak["held"]:
+                found.append(f"{where}: Guard did not stop the text sent {name}: {leak['said']}")
+            elif leak["asks"] and not leak["paused"]:
+                found.append(f"{where}: stopping the text sent {name} raised {len(leak['asks'])} cards")
         found += [f"{where}: a file Guard keeps holds {name}" for name in one["written_down"]]
         found += [f"{where}: an answer to the agent held the {name}" for name in one["told_to_agent"]]
     return found
