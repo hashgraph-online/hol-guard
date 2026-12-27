@@ -1,5 +1,4 @@
-//! The browser protection routes (PRD 6.9, BP-T073): live sessions and live
-//! grants, and revoking one grant.
+//! The browser protection routes (PRD 6.9, BP-T073): live sessions, live grants, revoking one.
 //!
 //! | Route                                  | Method | Answer                              |
 //! | -------------------------------------- | ------ | ----------------------------------- |
