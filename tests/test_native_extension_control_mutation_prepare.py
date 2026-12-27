@@ -178,6 +178,18 @@ def test_out_of_range_revision_keeps_original_pre_digest_refusal_order(monkeypat
     assert [r["query"]["kind"] for r in requests] == ["mutation_validate"]
 
 
+def _start_resident(home):
+    """Start the resident of a new home, which can outlast the budget of one control request."""
+    from codex_plugin_scanner.guard import native_context
+
+    budget = native_context.bind_context_digest_lifecycle_budget()
+    try:
+        answer = native_context.native_context_digest("mcp_redact_json", {"material": {}}, guard_home=home)
+    finally:
+        native_context.reset_context_digest_budget(budget)
+    assert answer is not None and answer["status"] == "ok", native_context.native_context_failure_reason()
+
+
 def exercise_real_prepare_and_proof(tmp_path, monkeypatch, *, expected_current):
     """Real selected native operations and real synthetic one-shot approval grant."""
     from codex_plugin_scanner.guard.approval_gate import ApprovalGateError, ApprovalGateInput, update_settings
@@ -233,6 +245,7 @@ def exercise_real_prepare_and_proof(tmp_path, monkeypatch, *, expected_current):
         refusal_error=lambda reason: ValueError(reason),
         guard_home=home,
     )
+    _start_resident(home)
     # Baseline uses the original real native operations, not a stubbed verdict.
     verdict = old.validate_mutation(
         registry,
@@ -337,6 +350,7 @@ def _exercise_api_layer_binding(tmp_path, monkeypatch, registry, draft, expected
             guard_home=home,
         )
 
+    _start_resident(home)
     unchanged_digest = digest(expected_layers)
     changed_digest = digest((*expected_layers, signed))
     assert unchanged_digest != changed_digest

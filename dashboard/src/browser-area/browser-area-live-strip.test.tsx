@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { BrowserProtectionApiError } from "./browser-area-api";
 import { MAX_LIVE_ACTIONS, normalizeLiveSessions } from "./browser-area-live-api";
-import { browserKindLabel, LiveStripSection, type LiveStripState } from "./browser-area-live-strip";
+import { browserKindLabel, doneText, isKeeping, LiveStripSection, type LiveStripState } from "./browser-area-live-strip";
 
 const SHOP = "https://shop.example.test";
 const DOCS = "https://docs.example.test";
@@ -129,5 +129,10 @@ assert.match(offer, /Not now/);
 assert.match(offer, /Stay signed in on example-shop\.com\?/);
 assert.match(strip({ sessions: [offers[1]] }), /Keeping the sign-in/);
 assert.match(strip({ sessions: [offers[2]] }), /could not keep the sign-in/);
+// An answer to the offer never reads as a stopped session, and the list waits until Guard is done.
+assert.match(doneText({ action: "keep", session: "one" }, 0), /keeps the sign-in/);
+assert.match(doneText({ action: "no-keep", session: "one" }, 0), /does not keep the sign-in/);
+assert.match(doneText({ action: "stop", session: "one" }, 0), /session is stopped/);
+assert.deepEqual(offers.map((live) => isKeeping([live])), [false, true, false, false]);
 
 console.log("browser-area-live-strip tests passed");

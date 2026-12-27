@@ -11453,8 +11453,13 @@ function doneText(control, grantsLeft) {
   if (control.action === "continue") return "The session can use the browser again.";
   if (control.action === "pause") return "The session is paused. Guard refuses its browser steps until you continue it.";
   if (control.action === "give-back") return "The agent has its browser back.";
+  if (control.action === "keep") return "Guard keeps the sign-in. It is listed under Signed-in sites when that is done.";
+  if (control.action === "no-keep") return "Guard does not keep the sign-in.";
   const stopped = "all" in control ? "Every browser session is stopped." : "The session is stopped. It cannot use the browser again.";
   return grantsLeft === 0 ? stopped : `${stopped} Some of its grants could not be removed, but a stopped session cannot use them.`;
+}
+function isKeeping(sessions) {
+  return sessions.some((live) => live.offer?.state === "keeping");
 }
 function useLiveStrip(onChanged) {
   const [sessions, setSessions] = reactExports.useState(null);
@@ -11462,6 +11467,7 @@ function useLiveStrip(onChanged) {
   const [busy, setBusy] = reactExports.useState(false);
   const [message, setMessage] = reactExports.useState(null);
   const generation = reactExports.useRef(0);
+  const awaitsKeep = reactExports.useRef(false);
   const read = reactExports.useCallback(async () => {
     const started = generation.current;
     try {
@@ -11469,10 +11475,14 @@ function useLiveStrip(onChanged) {
       if (started !== generation.current) return;
       setSessions(next);
       setLoadError(null);
+      if (awaitsKeep.current && !isKeeping(next)) {
+        awaitsKeep.current = false;
+        onChanged();
+      }
     } catch (error) {
       if (started === generation.current) setLoadError(codeOf(error));
     }
-  }, []);
+  }, [onChanged]);
   reactExports.useEffect(() => {
     let live = true;
     let timer;
@@ -11494,7 +11504,8 @@ function useLiveStrip(onChanged) {
       controlLive(request2).then(
         ({ grantsLeft }) => {
           setMessage({ text: doneText(request2, grantsLeft), tone: "done" });
-          onChanged();
+          if (request2.action === "keep") awaitsKeep.current = true;
+          else onChanged();
         },
         (error) => setMessage({ text: browserErrorMessage(codeOf(error)), tone: "error" })
       ).finally(() => {

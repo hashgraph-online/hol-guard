@@ -115,7 +115,7 @@ jobs:
         run: bash scripts/ci/browser_fill_machine.sh "$RUNNER_TEMP/shop"
       - name: Install a desktop for the person's turn
         if: ${{ matrix.check == 'browser_live_turn' }}
-        run: sudo apt-get install --yes --no-install-recommends xvfb xdotool
+        run: sudo apt-get install --yes --no-install-recommends xvfb xdotool openbox
       - name: ${{ matrix.name || 'Person''s turn' }}
         env:
           CHECK: ${{ matrix.check }}
@@ -133,6 +133,9 @@ jobs:
             export DISPLAY=:97
             Xvfb "$DISPLAY" -screen 0 1280x900x24 -nolisten tcp > "$RUNNER_TEMP/xvfb.log" 2>&1 &
             timeout 20 bash -c 'until xdotool getdisplaygeometry > /dev/null 2>&1; do sleep 0.2; done'
+            # A window manager, as on a real desktop. Without one no window has the keyboard for sure.
+            openbox > "$RUNNER_TEMP/openbox.log" 2>&1 &
+            timeout 20 bash -c 'until xdotool get_num_desktops > /dev/null 2>&1; do sleep 0.2; done'
           fi
           outcome=0
           python3 "scripts/$CHECK.py" --python "$RUNNER_TEMP/src/.venv/bin/python" \

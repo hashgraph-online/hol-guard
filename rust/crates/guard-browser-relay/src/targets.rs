@@ -33,6 +33,8 @@ enum Heading {
 
 #[derive(Debug, Default)]
 struct Target {
+    /// It can never show a page.
+    pageless: bool,
     /// The main frame's origin, `None` while unknown or opaque.
     origin: Option<String>,
     navigating: bool,
@@ -99,7 +101,9 @@ impl Tracker {
     /// page.
     pub(crate) fn page_sessions(&self) -> Vec<Option<String>> {
         let own = self.own_target.as_ref().map(|_| None);
-        let mut sessions: Vec<_> = self.sessions.keys().cloned().map(Some).collect();
+        let pageless = |id| self.targets.get(id).is_some_and(|target| target.pageless);
+        let shown = self.sessions.iter().filter(|(_, id)| !pageless(*id));
+        let mut sessions: Vec<_> = shown.map(|(key, _)| Some(key.clone())).collect();
         sessions.sort();
         own.into_iter().chain(sessions).collect()
     }
@@ -362,6 +366,7 @@ impl Tracker {
             return;
         }
         let target = self.targets.entry(target_id.to_owned()).or_default();
+        target.pageless = text(info, "type").is_some_and(crate::turn::is_pageless);
         let reported = text(info, "url").and_then(origin);
         if target.main_frame.is_none() {
             // Before the first committed navigation the target's own URL is all there is.

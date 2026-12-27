@@ -66,12 +66,19 @@ function codeOf(error: unknown): string {
   return error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed";
 }
 
-function doneText(control: BrowserLiveControl, grantsLeft: number): string {
+export function doneText(control: BrowserLiveControl, grantsLeft: number): string {
   if (control.action === "continue") return "The session can use the browser again.";
   if (control.action === "pause") return "The session is paused. Guard refuses its browser steps until you continue it.";
   if (control.action === "give-back") return "The agent has its browser back.";
+  if (control.action === "keep") return "Guard keeps the sign-in. It is listed under Signed-in sites when that is done.";
+  if (control.action === "no-keep") return "Guard does not keep the sign-in.";
   const stopped = "all" in control ? "Every browser session is stopped." : "The session is stopped. It cannot use the browser again.";
   return grantsLeft === 0 ? stopped : `${stopped} Some of its grants could not be removed, but a stopped session cannot use them.`;
+}
+
+/** Whether Guard still stores a sign-in the person wants to keep. */
+export function isKeeping(sessions: BrowserLiveSession[]): boolean {
+  return sessions.some((live) => live.offer?.state === "keeping");
 }
 
 export type LiveStripState = {
@@ -91,6 +98,8 @@ export function useLiveStrip(onChanged: () => void): LiveStripState {
   const [message, setMessage] = useState<LiveStripState["message"]>(null);
   // A read that began before a change was made would bring the old state back.
   const generation = useRef(0);
+  // Guard stores a sign-in after its answer, so the list of signed-in sites is read again then.
+  const awaitsKeep = useRef(false);
 
   const read = useCallback(async (): Promise<void> => {
     const started = generation.current;
@@ -99,10 +108,14 @@ export function useLiveStrip(onChanged: () => void): LiveStripState {
       if (started !== generation.current) return;
       setSessions(next);
       setLoadError(null);
+      if (awaitsKeep.current && !isKeeping(next)) {
+        awaitsKeep.current = false;
+        onChanged();
+      }
     } catch (error: unknown) {
       if (started === generation.current) setLoadError(codeOf(error));
     }
-  }, []);
+  }, [onChanged]);
 
   useEffect(() => {
     let live = true;
@@ -127,7 +140,8 @@ export function useLiveStrip(onChanged: () => void): LiveStripState {
         .then(
           ({ grantsLeft }) => {
             setMessage({ text: doneText(request, grantsLeft), tone: "done" });
-            onChanged();
+            if (request.action === "keep") awaitsKeep.current = true;
+            else onChanged();
           },
           (error: unknown) => setMessage({ text: browserErrorMessage(codeOf(error)), tone: "error" }),
         )

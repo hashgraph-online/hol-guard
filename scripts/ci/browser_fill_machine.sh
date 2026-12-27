@@ -46,7 +46,12 @@ openssl x509 -in "$folder/authority.crt" -outform DER | base64 -w0 \
 sudo chmod 0644 /etc/opt/chrome/policies/managed/browser-live-fill.json
 
 # A message bus of our own. The runner's bus may start a second keychain service, and that one is locked.
-runtime=$(mktemp -d "${TMPDIR:-/tmp}/fill-bus.XXXXXX")
+# It stands at the system's place for this user's bus, because Guard's background service looks nowhere else.
+runtime=/run/user/$(id -u)
+sudo mkdir -p "$runtime"
+sudo chown "$(id -u):$(id -g)" "$runtime"
+chmod 0700 "$runtime"
+rm -f "$runtime/bus"
 export XDG_RUNTIME_DIR=$runtime DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus
 dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork --nopidfile
 # A fresh keyring for this runner, opened with a throwaway word.
