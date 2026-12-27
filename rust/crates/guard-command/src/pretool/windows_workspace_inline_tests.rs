@@ -18,6 +18,7 @@ fn fixture() -> Fixture {
         ".git/config",
         "README.md",
         "test_one.py",
+        "src/one.py",
         "src/test_one.py",
         "src/data.json",
         "test_calc.py",
