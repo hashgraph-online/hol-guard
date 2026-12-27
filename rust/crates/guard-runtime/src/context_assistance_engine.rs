@@ -63,6 +63,9 @@ mod network_work;
 #[cfg(feature = "agent_network_mls")]
 #[path = "context_assistance_engine_thread.rs"]
 mod thread;
+#[cfg(any(feature = "agent_network_mls", test))]
+#[path = "context_assistance_thread_reply.rs"]
+mod thread_reply;
 
 struct Scope {
     root: SourceRoot,

@@ -3,6 +3,7 @@
 use super::*;
 use crate::agent_network_local::local_app_ids;
 use crate::context_assistance_agents::Input;
+use super::thread_reply::{valid, with_validated_reply};
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use std::time::Instant;
 
@@ -125,10 +126,6 @@ fn previous(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError
     let mut thread = record["thread"].take();
     thread["ended"] = json!(true);
     Ok(thread)
-}
-
-fn valid(text: &str) -> bool {
-    !text.trim().is_empty() && text.len() <= 4096 && !text.contains('\0')
 }
 
 #[path = "context_assistance_thread_notes.rs"]
@@ -404,28 +401,36 @@ impl Engine {
         {
             return Err(RuntimeError::ScopeDenied);
         }
-        // Only the exact note previewed in the dashboard grant can be saved.
-        // Neither the prompt nor replies are admitted as approved memory.
-        if let Some(note) = t
-            .attachment
-            .as_mut()
-            .filter(|n| !n.saved.contains(&t.apps[pos]))
-        {
-            let copy = format!("Shared by {}\n{}", note.source, note.text);
-            save_note(
-                scope,
-                runtime,
-                session,
-                Some(self.agents.expires(session)?),
-                &format!("cluster:{}", t.id),
-                &copy,
-            )?;
-            note.saved.insert(t.apps[pos].clone());
-        }
-        if let Input::ReplyClusterThread { arguments, .. } = input {
-            if arguments.thread_id != t.id || !valid(&arguments.text) || pos > t.replies.len() {
-                return Err(RuntimeError::RequestInvalid);
+        // A delayed reply must name this exact round before it can admit the
+        // selected note. The attachment operation cannot run on rejection.
+        let reply = match &input {
+            Input::ReplyClusterThread { arguments, .. } => {
+                Some((arguments.thread_id.as_str(), arguments.text.as_str()))
             }
+            _ => None,
+        };
+        with_validated_reply(&t.id, &t.replies, pos, reply, || {
+            // Only the exact note previewed in the dashboard grant can be saved.
+            // Neither the prompt nor replies are admitted as approved memory.
+            if let Some(note) = t
+                .attachment
+                .as_mut()
+                .filter(|n| !n.saved.contains(&t.apps[pos]))
+            {
+                let copy = format!("Shared by {}\n{}", note.source, note.text);
+                save_note(
+                    scope,
+                    runtime,
+                    session,
+                    Some(self.agents.expires(session)?),
+                    &format!("cluster:{}", t.id),
+                    &copy,
+                )?;
+                note.saved.insert(t.apps[pos].clone());
+            }
+            Ok(())
+        })?;
+        if let Input::ReplyClusterThread { arguments, .. } = input {
             if pos == t.replies.len() {
                 let requested = t.requested;
                 t.requested = false;
@@ -436,8 +441,6 @@ impl Engine {
                     return Err(error);
                 }
                 t.wake(&self.home);
-            } else if t.replies[pos] != arguments.text {
-                return Err(RuntimeError::ScopeDenied);
             }
         }
         if pos == t.replies.len() {
@@ -457,3 +460,4 @@ impl Engine {
         Ok(view)
     }
 }
+
