@@ -429,9 +429,11 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
             "test_installed_mcp_retirement",
             "test_installed_fleet_inventory_projection",
             "test_installed_policy_projection",
+            "test_installed_policy_snapshot_hook_observations",
             "test_installed_policy_claim_binding",
             "test_installed_policy_trust_bundle_pages",
             "test_installed_consumer_history",
+            "test_installed_extension_control_prepare",
         }
     )
     for step, kind in zip(relays, ("current", "previous"), strict=True):

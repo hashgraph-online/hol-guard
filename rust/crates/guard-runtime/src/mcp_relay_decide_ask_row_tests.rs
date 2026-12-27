@@ -255,7 +255,7 @@ fn the_silent_row_files_its_intent_like_a_prompted_row() {
         "/guard",
         &arguments,
         "opencode",
-        (None, None),
+        (None, None, None),
     );
     let queue = Queue {
         harness: "opencode",

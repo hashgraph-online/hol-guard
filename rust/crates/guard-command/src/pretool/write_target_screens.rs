@@ -318,7 +318,8 @@ fn registered_workflow(path: &Path, workspace: &Path) -> bool {
     let Some((common, admin)) = linked_worktree_dirs(root) else {
         return false;
     };
-    common.parent().and_then(Path::parent) == Some(workspace)
+    let workspace = crate::runtime_read_paths::strip_verbatim_prefix(workspace.to_path_buf());
+    common.parent().and_then(Path::parent) == Some(workspace.as_path())
         && bounded_git_metadata(&admin.join("HEAD")).is_some()
         && bounded_git_metadata(&common.join("HEAD")).is_some()
 }

@@ -54,11 +54,12 @@ struct SecurityCapabilities {
 
 mod app_container;
 pub use app_container::AppContainer;
-mod desktop;
+pub mod box_layer;
 mod publish;
 pub(crate) mod publish_changes;
 pub(crate) mod readonly;
 mod restricted;
+pub(crate) mod withheld_left;
 use restricted::{create_process, restricted_token};
 
 /// Builds and releases the activation context of a DLL's embedded manifest
@@ -171,7 +172,22 @@ pub(crate) fn capture(
     cap: usize,
     deadline: Instant,
     cancel: &AtomicBool,
+    isolation: Isolation,
+) -> io::Result<CapturedOutput> {
+    let started = std::cell::Cell::new(false);
+    capture_noted(command, input, cap, deadline, cancel, isolation, &started)
+}
+
+/// [`capture`], which also sets `started` once the program may have run. An
+/// error with it unset is one the launch itself ended with.
+pub(crate) fn capture_noted(
+    command: PinnedCommand,
+    input: &[u8],
+    cap: usize,
+    deadline: Instant,
+    cancel: &AtomicBool,
     mut isolation: Isolation,
+    started: &std::cell::Cell<bool>,
 ) -> io::Result<CapturedOutput> {
     if isolation.resources.is_some() {
         return Err(io::Error::new(
@@ -188,7 +204,7 @@ pub(crate) fn capture(
         ));
     }
     command.verify_bindings()?;
-    let result = capture_native(&command, &isolation, input, cap, deadline, cancel);
+    let result = capture_native(&command, &isolation, input, cap, deadline, cancel, started);
     let cleanup = isolation
         .app_container
         .as_mut()
@@ -216,6 +232,7 @@ fn capture_native(
     cap: usize,
     deadline: Instant,
     cancel: &AtomicBool,
+    started: &std::cell::Cell<bool>,
 ) -> io::Result<CapturedOutput> {
     let container = isolation.app_container.as_ref();
     let job_limits = isolation.job_limits;
@@ -279,9 +296,15 @@ fn capture_native(
         ));
     }
     let mut env = environment_block(&command.environment)?;
-    // Held until the child exits; see `desktop` for why a container needs it.
+    // Held until the child exits; see `PrivateDesktop` for why a container
+    // needs it.
     let mut desktop = container
-        .map(|container| desktop::PrivateDesktop::create(container.sid, container.run_sid))
+        .map(|container| {
+            guard_runtime_windows_process::PrivateDesktop::create(
+                &app_container::sid_string(container.sid)?,
+                &app_container::sid_string(container.run_sid)?,
+            )
+        })
         .transpose()?;
     let mut startup: STARTUPINFOEXW = unsafe { zeroed() };
     startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
@@ -291,7 +314,7 @@ fn capture_native(
     startup.StartupInfo.hStdError = handles[2];
     startup.lpAttributeList = attributes.storage.as_mut_ptr().cast();
     if let Some(desktop) = desktop.as_mut() {
-        startup.StartupInfo.lpDesktop = desktop.path.as_mut_ptr();
+        startup.StartupInfo.lpDesktop = desktop.startup_name();
     }
     let mut process: PROCESS_INFORMATION = unsafe { zeroed() };
     if Instant::now() >= deadline || cancel.load(std::sync::atomic::Ordering::Acquire) {
@@ -332,6 +355,7 @@ fn capture_native(
     }
     let process_handle = unsafe { OwnedHandle::from_raw_handle(process.hProcess) };
     let thread_handle = unsafe { OwnedHandle::from_raw_handle(process.hThread) };
+    // An error here comes before the program runs its first instruction.
     let guard = guard_runtime_windows_process::attach_suspended_process(
         process_handle,
         thread_handle,
@@ -339,6 +363,7 @@ fn capture_native(
         deadline,
         cancel,
     )?;
+    started.set(true);
     guard_runtime_windows_process::capture_owned_child(
         guard, pipes, input, cap, per_stream, deadline, cancel,
     )

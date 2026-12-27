@@ -54,6 +54,12 @@ impl ResidentRelayAuthority {
         self
     }
 
+    /// This authority decides only the page loads of a browser Guard started.
+    pub(crate) fn deciding_page_loads(mut self) -> Self {
+        self.page_loads = true;
+        self
+    }
+
     /// The protocol relay runs in this process: allowed calls cover the driver's commands
     /// (`browser_relay_cover.rs`, `browser_relay_call_cover.rs`).
     pub(crate) fn covering(mut self, coverage: Coverage) -> Self {

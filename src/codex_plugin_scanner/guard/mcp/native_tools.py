@@ -13,6 +13,7 @@ process and a person to pair it again.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import queue
 import subprocess
@@ -24,6 +25,7 @@ from typing import IO, Any
 FEATURE = "native-context-cli-v1"
 _COMMAND = "context-mcp"
 _TIMEOUT_SECONDS = 30.0
+_WATCH_SECONDS = 1.0
 _CLOSE_SECONDS = 2.0
 _RETRY_SECONDS = 30.0
 _PAIRING_OPS = frozenset({"tools", "call"})
@@ -86,8 +88,11 @@ class NativeToolSession:
             process.wait(timeout=_CLOSE_SECONDS)
         except (OSError, subprocess.SubprocessError):
             pass
+        if process.stdin is not None:
+            with contextlib.suppress(OSError):
+                process.stdin.close()
 
-    def _send(self, message: dict[str, object]) -> dict[str, Any] | None:
+    def _send(self, message: dict[str, object], *, timeout: float = _TIMEOUT_SECONDS) -> dict[str, Any] | None:
         with self._lock:
             if not self._start():
                 return None
@@ -98,7 +103,7 @@ class NativeToolSession:
             try:
                 process.stdin.write(json.dumps(message).encode("utf-8") + b"\n")
                 process.stdin.flush()
-                line = self._replies.get(timeout=_TIMEOUT_SECONDS)
+                line = self._replies.get(timeout=timeout)
                 answer = json.loads(line) if line is not None else None
             except (OSError, ValueError, queue.Empty):
                 answer = None
@@ -126,6 +131,27 @@ class NativeToolSession:
         answer = self._send({"op": "tools"})
         tools = answer.get("tools") if answer is not None else None
         return [tool for tool in tools if isinstance(tool, dict)] if isinstance(tools, list) else []
+
+    def watch_tool_names(self) -> tuple[bool, frozenset[str] | None]:
+        """Return whether to keep watching and the latest names, if available."""
+        if not self._lock.acquire(blocking=False):
+            return True, None
+        try:
+            if self._process is None:
+                return False, frozenset()
+            if self._process.poll() is not None:
+                self._stop()
+                return False, frozenset()
+            answer = self._send({"op": "watch_tools"}, timeout=_WATCH_SECONDS)
+        finally:
+            self._lock.release()
+        if answer is None:
+            return False, frozenset()
+        names = answer.get("tool_names")
+        retry = answer.get("retry") is True
+        if not isinstance(names, list):
+            return retry, None
+        return retry or bool(names), frozenset(name for name in names if isinstance(name, str))
 
     def call(self, name: str, arguments: dict[str, object]) -> str:
         """The tool's text result, passed through as the runtime wrote it."""

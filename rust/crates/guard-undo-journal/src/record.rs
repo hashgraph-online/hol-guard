@@ -112,6 +112,7 @@ pub fn components(path: &[u8]) -> Option<Vec<&[u8]>> {
     safe.then_some(parts)
 }
 
+#[cfg(unix)]
 pub(crate) fn is_digest(name: &str) -> bool {
     name.len() == 32
         && name

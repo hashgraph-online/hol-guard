@@ -79,7 +79,7 @@ pub(super) fn safe_headless_browser_capture(
 }
 
 /// Whether the file name ends in one of `extensions`, in any letter case.
-fn named_like(path: &str, extensions: &[&str]) -> bool {
+pub(super) fn named_like(path: &str, extensions: &[&str]) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
     extensions
         .iter()
@@ -89,7 +89,7 @@ fn named_like(path: &str, extensions: &[&str]) -> bool {
 /// The workspace, a linked worktree, or a private temporary directory. The
 /// browser does not expand a leading `~`, so such a path names a different
 /// file from the one the write check would read and is refused.
-fn output_target(path: &str, context: super::PathContext<'_>) -> bool {
+pub(super) fn output_target(path: &str, context: super::PathContext<'_>) -> bool {
     !path.starts_with('~')
         && (super::safe_writes::bounded_file_write_target(path, context.home_dir, context.cwd)
             || (private_parent(path)

@@ -6,9 +6,9 @@
 //! gives no usable answer in time, denies the call. Under Watch it never
 //! denies. Every other event is answered here, as before.
 //!
-//! On macOS and Linux the installed `PreToolUse` command also runs this
-//! process under `claude_hook_fail_closed`, which stops the call when this
-//! process is itself killed or missing. On Windows such a call goes through.
+//! The installed `PreToolUse` command also runs this process under
+//! `claude_hook_fail_closed`, which stops the call when this process is itself
+//! killed or missing.
 
 use std::io;
 use std::path::Path;
@@ -111,10 +111,7 @@ fn answer(
 
 /// Whether the hook can stop a tool call and has more to do than refuse.
 fn supervised(config_text: &str, (body, oversized): &(String, bool)) -> bool {
-    !cfg!(windows)
-        && !oversized
-        && event_name(body).name == DEFAULT_EVENT
-        && parse_config(config_text).is_some()
+    !oversized && event_name(body).name == DEFAULT_EVENT && parse_config(config_text).is_some()
 }
 
 /// The answer for a bridge that gave none: a denial, or no objection when the

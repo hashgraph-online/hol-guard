@@ -235,3 +235,19 @@ def test_real_lcov_merges_line_function_and_branch_counters_losslessly(downloads
         "BRF:1",
         "BRH:1",
     } <= lines
+
+
+def _report(path: Path, size: int) -> Path:
+    path.write_text("SF:src/lib.rs\nDA:1,1\n", encoding="utf-8")
+    with path.open("r+b") as stream:
+        stream.truncate(size)
+    return path
+
+
+def test_a_merged_report_of_the_whole_source_is_accepted(tmp_path):
+    reports.validate_report(_report(tmp_path / "whole.info", 80 * 1024 * 1024))
+
+
+def test_a_report_without_a_sane_size_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="bounded regular report"):
+        reports.validate_report(_report(tmp_path / "huge.info", reports.MAX_REPORT_BYTES))

@@ -29,7 +29,7 @@ fn fake_node(directory: &Path) -> PathBuf {
 
 fn fake_image(directory: &Path, name: &str) -> PathBuf {
     let node = directory.join(name);
-    fs::write(&node, b"MZ fixture").unwrap();
+    fs::write(&node, b"MZ fixture --experimental-test-isolation").unwrap();
     fs::OpenOptions::new()
         .write(true)
         .open(&node)
@@ -211,7 +211,7 @@ fn tsx_test_runs_import_the_installed_loader_instead_of_the_launcher() {
         &["tsx", "--test", "a.test.ts"][..],
         &[
             "node",
-            "node_modules/tsx/dist/cli.mjs",
+            "./node_modules/tsx/dist/cli.mjs",
             "--test",
             "a.test.ts",
         ][..],
@@ -476,10 +476,19 @@ fn node_test_keeps_review_for_other_shapes() {
         &["node", "--require", "./x.js", "--test"],
         &["npx", "node", "--test"],
         &["node", "--test", "&&", "rm", "x"],
+        &["node", "--test", "--test-isolation=process"],
+        &["node", "--test", "C:/elsewhere/a.test.js"],
     ] {
         let response = node_plan_for(&workspace, &app, directory.path(), command);
         assert!(response.get("value").is_none(), "{command:?} {response}");
     }
+    // A Node from before the one-process option keeps its review as well.
+    let old = tempfile::tempdir().unwrap();
+    let mut image = b"MZ fixture".to_vec();
+    image.resize(MINIMUM_RUNTIME_BYTES as usize, 0);
+    fs::write(fake_node(old.path()), image).unwrap();
+    let response = node_plan_for(&workspace, &app, old.path(), &["node", "--test"]);
+    assert!(response.get("value").is_none(), "{response}");
 }
 
 #[test]
@@ -525,8 +534,7 @@ test("sum", () => {
         "--".to_owned(),
     ];
     arguments.extend(command);
-    // Node's runner starts a child Node for each test file; it has to run
-    // inside the same container and pass.
+    // The sink runs the test files in the one contained Node process.
     assert_eq!(crate::windows_readonly::main(&arguments), 0);
     assert!(!app.join("node-test-report.txt").exists());
 }

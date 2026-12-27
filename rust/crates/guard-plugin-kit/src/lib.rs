@@ -175,7 +175,16 @@ fn handle(request: Request) -> Result<Value, String> {
         Request::Conformance { root, spec, strict } => {
             let root = resolve_root(&root)?;
             match spec.as_str() {
-                agent_plugins::SPEC => Ok(agent_plugins::check(&root, strict)),
+                agent_plugins::SPEC => Ok(agent_plugins::check(
+                    &root,
+                    strict,
+                    agent_plugins::SpecVersion::V1_0,
+                )),
+                agent_plugins::SPEC_1_1 => Ok(agent_plugins::check(
+                    &root,
+                    strict,
+                    agent_plugins::SpecVersion::V1_1,
+                )),
                 _ => Err("plugin_kit_spec_unsupported".to_owned()),
             }
         }

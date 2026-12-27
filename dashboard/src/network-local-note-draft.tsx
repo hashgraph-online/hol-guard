@@ -15,13 +15,14 @@ export function LocalClusterNoteDraft({ text, discard }: { text: string; discard
   }
 
   return <div className="space-y-2">
-    <p className="text-sm">No recipient is ready to receive this note in the Cluster. To send it here, finish the messaging steps in Shared context.</p>
-    <p className="text-sm">You can also copy the note into a chat you choose. This draft stays open until you leave the screen.</p>
+    <p className="text-sm">Nothing sent. Finish setting up messaging in Shared context to send this note in the Cluster.</p>
+    <textarea ref={noteField} aria-label="Unsent note" className="w-full rounded-lg border p-3" rows={4} value={text} readOnly />
+    <p className="text-sm">Read the note before you paste it into a chat. Your agent could follow instructions in it, like editing files it can access.</p>
     <div className="flex flex-wrap gap-2">
       <ActionButton variant="outline" onClick={copyNote}>Copy note</ActionButton>
       <ActionButton variant="quiet" onClick={discard}>Discard draft</ActionButton>
     </div>
     <p role="status" className="text-sm empty:sr-only">{status}</p>
-    <textarea ref={noteField} aria-label="Unsent note" className="w-full rounded-lg border p-3" rows={4} value={text} readOnly />
+    <p className="text-sm">Leaving this screen closes the draft.</p>
   </div>;
 }

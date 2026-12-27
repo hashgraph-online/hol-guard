@@ -21,9 +21,13 @@ pub const SECRET: &str = "synthetic-outbox-lent-value";
 pub const LITERAL: &str = "SYNTHETIC_LITERAL_SECRET_VALUE";
 
 pub fn git_in(dir: &Path, home: &Path, args: &[&str]) -> Output {
-    Command::new("git")
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+    let mut git = Command::new("git");
+    git.env_clear();
+    // Windows opens no socket in a process that cannot name this folder.
+    if let Some(folder) = std::env::var_os("SystemRoot") {
+        git.env("SystemRoot", folder);
+    }
+    git.env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", home)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -36,6 +40,34 @@ pub fn git_in(dir: &Path, home: &Path, args: &[&str]) -> Output {
         .stdin(Stdio::null())
         .output()
         .unwrap()
+}
+
+/// `path` resolved, without the `\\?\` Windows puts before it: git takes that
+/// for a server name.
+pub fn resolved(path: &Path) -> PathBuf {
+    let path = path.canonicalize().unwrap();
+    let text = path.to_str().unwrap();
+    match text.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}").into(),
+        None => text.strip_prefix(r"\\?\").unwrap_or(text).into(),
+    }
+}
+
+/// Git for Windows checks a certificate with Windows, which wants a revocation
+/// list these tests' own authority does not publish. Git reads both settings
+/// below only once its TLS backend is named, and naming it drops the
+/// authority file unless asked to keep it.
+pub fn windows_tls() -> Vec<String> {
+    let settings: &[&str] = if cfg!(windows) {
+        &[
+            "http.sslBackend=schannel",
+            "http.schannelUseSSLCAInfo=true",
+            "http.schannelCheckRevoke=false",
+        ]
+    } else {
+        &[]
+    };
+    settings.iter().map(|value| (*value).to_owned()).collect()
 }
 
 pub fn ok(output: &Output) -> String {
@@ -80,7 +112,7 @@ impl Fixture {
         policy: impl FnOnce(&str) -> Arc<guard_contracts::EffectPolicySet>,
     ) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = resolved(dir.path());
         let home = root.join("home");
         std::fs::create_dir_all(&home).unwrap();
         let bare = root.join("remote.git");
@@ -116,7 +148,7 @@ impl Fixture {
         let ca = root.join("box-ca.pem");
         std::fs::write(&ca, rig.box_authority.certificate_pem()).unwrap();
         let proxy = session.proxy_url("127.0.0.1", rig.broker.port());
-        let box_config = vec![
+        let mut box_config = vec![
             format!("http.proxy={}", proxy.as_str()),
             format!("http.sslCAInfo={}", ca.display()),
             format!(
@@ -125,6 +157,7 @@ impl Fixture {
                 bare.display()
             ),
         ];
+        box_config.extend(windows_tls());
         Fixture {
             rig,
             session,

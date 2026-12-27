@@ -54,7 +54,7 @@ fn a_failure_the_caller_met_is_reported_with_the_live_hooks() {
     });
     let state = state(&request);
     assert_eq!(state["integrity_status"], "missing");
-    assert_eq!(state["foreign_hook_group_count"], 4);
+    assert_eq!(state["foreign_hook_group_count"], 5);
     assert_eq!(state["foreign_hook_entries_present"], true);
     assert_eq!(state["event_matches"]["PreToolUse"], false);
 }
@@ -402,7 +402,7 @@ fn a_removed_hook_group_reports_which_events_still_match() {
     assert_eq!(state["integrity_status"], "tampered");
     assert_eq!(state["event_matches"]["PreToolUse"], true);
     assert_eq!(state["event_matches"]["PostToolUse"], false);
-    assert_eq!(state["foreign_hook_group_count"], 3);
+    assert_eq!(state["foreign_hook_group_count"], 4);
 }
 
 #[test]

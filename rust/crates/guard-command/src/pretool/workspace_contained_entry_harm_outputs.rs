@@ -4,7 +4,7 @@
 use super::super::super::started::names::{cut_short, edited_in_place};
 use super::paths::unquoted;
 use super::programs::git_command;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The operands `name` would delete or replace. Whether each exists is for
 /// the caller to see, so a new target costs nothing.
@@ -82,6 +82,22 @@ pub(super) fn lost(name: &str, arguments: &[&str], folders: &[PathBuf]) -> Optio
                 "archive" | "diff" | "diff-files" | "diff-index" | "diff-tree" | "log"
                 | "range-diff" | "reflog" | "show" | "stash" | "whatchanged" => {
                     lost = values(rest, "-o", "--output");
+                    // A history read prints only into a file that is not there
+                    // yet. An ignored one may hold the only copy of its text.
+                    let there = |file: &&str| {
+                        folders
+                            .iter()
+                            .any(|folder| folder.join(unquoted(file)).symlink_metadata().is_ok())
+                    };
+                    let led = |file: &&str| {
+                        folders
+                            .iter()
+                            .any(|folder| led_elsewhere(folder, unquoted(file)))
+                    };
+                    let prints = matches!(verb, "diff" | "log" | "show");
+                    if prints && lost.iter().any(|file| there(file) || led(file)) {
+                        return None;
+                    }
                 }
                 "bundle" if rest.first() == Some(&"create") => {
                     lost.extend(rest.iter().skip(1).find(|word| !word.starts_with('-')));
@@ -108,6 +124,21 @@ pub(super) fn lost(name: &str, arguments: &[&str], folders: &[PathBuf]) -> Optio
     Some(lost.into_iter().map(str::to_owned).collect())
 }
 
+/// Whether a folder on the way from `folder` to `file` is a link, or the file
+/// lands among Git's own records. The name does not show where that writes.
+fn led_elsewhere(folder: &Path, file: &str) -> bool {
+    let target = folder.join(file);
+    let mut above = target.ancestors().skip(1);
+    above
+        .by_ref()
+        .take_while(|at| *at != folder && at.starts_with(folder))
+        .any(Path::is_symlink)
+        || target
+            .parent()
+            .and_then(|parent| parent.canonicalize().ok())
+            .is_some_and(|parent| parent.iter().any(|part| part.eq_ignore_ascii_case(".git")))
+}
+
 /// The files `rsync` would write over. A folder's contents merged into one
 /// that holds files cannot be listed.
 fn copied(operands: &[&str], folders: &[PathBuf]) -> Option<Vec<String>> {
@@ -131,19 +162,34 @@ fn copied(operands: &[&str], folders: &[PathBuf]) -> Option<Vec<String>> {
 }
 
 /// The files the `w` and `W` commands or the `w` flag of a `sed` script write.
+/// The name runs to the end of the line, so a `}` or `;` and spaces at its end
+/// are part of it. The shorter readings count as well. A pattern can hold text
+/// that looks like a write, so each later one on the line is read too.
 fn written_by_sed<'a>(arguments: &[&'a str]) -> Vec<&'a str> {
     static WRITE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
-            r#"(?:^['"]?|[;{}\n]\s*|[0-9$!]|[/|#,@:][0-9gpIiMm]*)[wW]\s+(?P<file>[^'";}\n]+)"#,
+            r#"(?:^['"]?|[;{}\n]\s*|[0-9$!]|[/|#,@:%~][0-9gpIiMm]*)[wW]\s+(?P<file>[^'"\n]+)"#,
         )
         .expect("static pattern")
     });
-    arguments
-        .iter()
-        .flat_map(|word| WRITE.captures_iter(word))
-        .filter_map(|found| found.name("file"))
-        .map(|file| file.as_str().trim())
-        .collect()
+    let mut names = Vec::new();
+    for word in arguments {
+        let mut from = 0;
+        while let Some(file) = WRITE
+            .captures_at(word, from)
+            .and_then(|found| found.name("file"))
+        {
+            let whole = file.as_str();
+            let short = whole.split([';', '}']).next().unwrap_or(whole);
+            for name in [short.trim(), whole.trim(), whole] {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            from = file.start();
+        }
+    }
+    names
 }
 
 /// The files `script` records into: its first operand, `typescript` without

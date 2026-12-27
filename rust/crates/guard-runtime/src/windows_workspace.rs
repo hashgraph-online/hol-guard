@@ -13,7 +13,7 @@ use crate::windows_node_build::{
 };
 use crate::windows_readonly::{canonical, first_on_path, workspace_and_cwd, BACKEND};
 use guard_command::pretool::windows_workspace::{
-    is_scratch_target, split_with_hosts, Action, Link, Program, Run, Stderr,
+    admitted, is_scratch_target, Action, Link, Program, Run, Stderr,
 };
 use guard_command::restricted_command::RestrictedPytestError;
 use serde_json::{json, Value};
@@ -269,12 +269,16 @@ fn stderr(stderr: Stderr) -> &'static str {
     }
 }
 
-fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
+pub(crate) fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     let invalid = || error(INVALID, "Protected runs require a local command list.");
     let command = text(input, "text").ok_or_else(invalid)?;
     let workspace = text(input, "workspace").ok_or_else(invalid)?;
-    let chain =
-        split_with_hosts(command, Path::new(workspace), text(input, "home")).ok_or_else(invalid)?;
+    // Only a list the hook let into the workspace sandbox has the wider
+    // reading; `windows_box::required` keeps it from running anywhere else.
+    let (home, boxed) = (text(input, "home"), input["boxed"] == true);
+    let chain = admitted(command, Path::new(workspace), home, boxed)
+        .ok_or_else(invalid)?
+        .chain;
     let search_path = text(input, "search_path").unwrap_or_default();
     // Only a list with a Node or shim step needs Node on the path; a Bun or
     // Python list runs on a machine without it.
@@ -324,11 +328,15 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                 "stderr": stderr(host.stderr),
                 "output": host.output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
             }),
-            Action::Print { text } => json!({
-                "link": link(step.link),
-                "kind": "print",
-                "text": text,
-            }),
+            Action::Print { text } => {
+                json!({"link": link(step.link), "kind": "print", "text": text})
+            }
+            Action::PrintStatus { parts } => {
+                json!({"link": link(step.link), "kind": "status", "parts": parts})
+            }
+            Action::Files(files) => {
+                json!({"link": link(step.link), "kind": "files", "step": files})
+            }
             Action::Fail { text, status } => json!({
                 "link": link(step.link),
                 "kind": "fail",
@@ -394,7 +402,11 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
 
 /// Resident `prepare_workspace_contained` on Windows.
 pub(crate) fn prepare(input: &Value) -> Value {
-    match plan(input) {
+    let planned = plan(input).and_then(|mut plan| {
+        crate::windows_box::mark(input, &mut plan);
+        crate::windows_box::without_guard_files(input, plan)
+    });
+    match crate::windows_box::required(input, planned) {
         Ok(plan) => json!({ "value": plan }),
         Err(error) => json!({ "reason_code": error.reason_code, "message": error.message }),
     }

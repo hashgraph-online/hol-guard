@@ -70,6 +70,14 @@ pub(super) fn acts_on_a_remote_service(segment: &crate::CommandSegmentV1) -> boo
             .map(|word| super::super::super::executable_basename(word))
     };
     words().any(|name| REMOTE_SERVICE_PROGRAMS.contains(&name))
+        // A browser control channel must keep its review even when launched
+        // through a wrapper or a platform-specific browser executable.
+        || segment.arguments.iter().any(|argument| {
+            matches!(
+                argument.split('=').next().unwrap_or_default(),
+                "--remote-debugging-port" | "--remote-debugging-pipe" | "--start-debugger-server"
+            )
+        })
         || REMOTE_SUBCOMMANDS.iter().any(|(programs, subcommands)| {
             let Some(program) = words().find(|name| programs.contains(name)) else {
                 return false;

@@ -111,7 +111,7 @@ def _validate_pytest_args(shard_file: Path, args: Sequence[str], nodes: Sequence
     while index < len(args):
         arg = args[index]
         index += 1
-        if arg == "@" + str(shard_file) or arg in {"--cov", "--cov-branch"}:
+        if arg == "@" + str(shard_file) or arg in {"--cov", "--cov-branch", "--no-loadscope-reorder"}:
             continue
         option, separator, value = arg.partition("=")
         if option not in values and option != "--deselect":

@@ -132,11 +132,15 @@ fn temporary_files_keep_link_sink_and_destination_boundaries() {
         format!("ln -s {home}/.ssh/id_rsa {scratch}/k.txt; cat {scratch}/k.txt"),
         format!("head -3 src/a.ts > {scratch}/p.ts; cd src && cp {scratch}/p.ts b.ts"),
         format!("git status > {scratch}/s.txt; cat {scratch}/s.txt"),
-        // A workspace-to-workspace copy still needs a single segment.
-        "cp src/a.ts src/e.ts && echo done".to_owned(),
+        // A copy between workspace files beside a step that does more than
+        // print.
+        "cp src/a.ts src/e.ts && rm -rf src".to_owned(),
+        "cp src/a.ts src/e.ts && sh src/e.ts".to_owned(),
     ] {
         assert!(!permitted(&fixture, &command), "{command}");
     }
+    let printed = "cp src/a.ts src/e.ts && echo done";
+    assert!(permitted(&fixture, printed), "{printed}");
 }
 
 /// A read of an absolute path under a parent that is not there prints the

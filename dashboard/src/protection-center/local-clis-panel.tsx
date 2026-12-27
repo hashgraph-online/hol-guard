@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HiMiniArrowLeft, HiMiniPlus } from "react-icons/hi2";
 
+import { guidanceForButton } from "../discovery-failure";
 import {
   applyLocalCliMutation,
   LocalCliApiError,
@@ -154,7 +155,8 @@ export function LocalCliDetail(props: {
       await refreshMcpInventory(props.item.cli_id, controller.signal);
       if (!controller.signal.aborted) await props.onRefresh();
     } catch (caught) {
-      if (!controller.signal.aborted) setCatalogError(caught instanceof Error ? caught.message : "Guard could not refresh this connector. Try again.");
+      if (!controller.signal.aborted) setCatalogError(caught instanceof Error
+        ? guidanceForButton(caught.message, "Refresh inventory") : "Guard could not refresh this connector. Try again.");
     } finally {
       setCatalogBusy(false);
       if (catalogController.current === controller) catalogController.current = null;

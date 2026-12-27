@@ -34,7 +34,13 @@ impl Drop for GuardHome {
 
 /// A Guard home whose daemon state file records `port`, or none when `port` is `None`.
 pub(crate) fn guard_home(name: &str, port: Option<u16>) -> GuardHome {
-    let root = std::env::temp_dir().join(format!("guard-origin-{name}-{}", std::process::id()));
+    // Tests run in parallel, and two of them may use the same name.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!(
+        "guard-origin-{name}-{}-{unique}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     if let Some(port) = port {

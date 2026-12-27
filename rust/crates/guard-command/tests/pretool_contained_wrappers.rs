@@ -15,6 +15,11 @@ pub(crate) fn fixture() -> std::path::PathBuf {
     std::fs::canonicalize(root).unwrap()
 }
 
+/// The marker of a Python project, which a contained `pytest` needs.
+pub(crate) fn python_project(root: &std::path::Path) {
+    std::fs::write(root.join("project/web/pytest.ini"), "[pytest]\n").unwrap();
+}
+
 /// The script bodies the narrow node sinks run, and their local entrypoints.
 pub(crate) fn package(directory: &std::path::Path) {
     let scripts =
@@ -46,6 +51,7 @@ pub(crate) fn classify(
 #[test]
 fn verified_cd_and_bounded_output_filters_reach_containment() {
     let root = fixture();
+    python_project(&root);
     let project = root.join("project");
     let project = project.to_str().unwrap();
     for harness in ["omp", "zcode"] {

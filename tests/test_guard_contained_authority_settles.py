@@ -111,6 +111,26 @@ def test_a_quick_miss_is_still_asked_again_after_a_slow_one_elsewhere(monkeypatc
     assert len(asked) == 2
 
 
+@pytest.mark.parametrize(("took", "asks"), [(2.5 + 3.0, 2), (8.0, 1)])
+def test_the_lanes_longer_turn_does_not_cost_the_retry(monkeypatch: pytest.MonkeyPatch, took: float, asks: int) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard.runtime import contained_authority
+
+    now = [0.0]
+    answers = [{**UNAVAILABLE, "reason_code": "native_pre_tool_unavailable"}, ALLOW]
+    asked: list[dict[str, object]] = []
+
+    def authorize(payload: dict[str, object]) -> object:
+        asked.append(payload)
+        now[0] += took
+        return answers[len(asked) - 1]
+
+    monkeypatch.setattr(contained_authority, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=lambda _s: None))
+    settled_authority(authorize, {"tool_input": {}})
+    assert len(asked) == asks
+
+
 def _not_a_pytest(*_args: object, **_kwargs: object) -> object:
     """The planner's own refusal, independent of this host's sandbox support."""
     raise RestrictedPytestError(PYTEST_INVALID_COMMAND_REASON_CODE, "Restricted pytest accepts only pytest.")

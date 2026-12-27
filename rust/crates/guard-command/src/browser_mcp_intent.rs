@@ -345,7 +345,7 @@ fn arguments(value: &BrowserMcpArgumentsV1) -> Result<Arguments<'_>, &'static st
     }
 }
 
-fn tool_operation(artifact: &BrowserMcpArtifactV1) -> &str {
+pub(crate) fn tool_operation(artifact: &BrowserMcpArtifactV1) -> &str {
     if let Some(command) = artifact
         .command
         .as_deref()

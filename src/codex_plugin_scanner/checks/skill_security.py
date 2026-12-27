@@ -273,9 +273,13 @@ def _normalize_skill_instruction_content(content: str) -> str:
 
 
 def _local_skill_instruction_findings(plugin_dir: Path, skills_dir: Path) -> tuple[tuple[Finding, ...], bool]:
+    return review_skill_files(plugin_dir, iter_safe_matching_files(plugin_dir, skills_dir, "**/SKILL.md"))
+
+
+def review_skill_files(plugin_dir: Path, skill_files: tuple[Path, ...]) -> tuple[tuple[Finding, ...], bool]:
     findings: list[Finding] = []
     completed = True
-    for skill_path in iter_safe_matching_files(plugin_dir, skills_dir, "**/SKILL.md"):
+    for skill_path in skill_files:
         try:
             content = read_text_file_within_root(plugin_dir, skill_path)
         except (OSError, UnicodeError):

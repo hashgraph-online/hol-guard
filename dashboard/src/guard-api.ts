@@ -101,6 +101,7 @@ import { normalizeApprovalExtensionCoverage } from "./approval-extension-coverag
 import { normalizeApprovalExtensionRecommendation } from "./approval-extension-recommendation";
 import { normalizeRuntimeUpgradeAdvice } from "./runtime-upgrade-advice";
 import { observeDashboardBuild } from "./dashboard-build";
+import { withDeadline } from "./use-automatic-retry";
 import {
   decisionRefusedSession,
   decisionSessionCandidates,
@@ -244,6 +245,30 @@ async function readJson<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
     throw new Error(await requestErrorMessage(response, `Request failed with ${response.status}`));
   }
   return (await response.json()) as T;
+}
+
+/** Longer than a busy Guard needs for these reads, so only one that hangs runs into it. */
+export const STATE_READ_LIMIT_MS = 20_000;
+
+/**
+ * A read that ends even when Guard takes the request and never answers. The
+ * dashboard polls one read at a time, so a hung one would stop it for good.
+ */
+export async function readJsonInTime<T>(
+  input: RequestInfo,
+  init: Pick<RequestInit, "signal"> = {},
+  limitMs = STATE_READ_LIMIT_MS,
+): Promise<T> {
+  const request = new AbortController();
+  const cancel = () => request.abort();
+  if (init.signal?.aborted) cancel();
+  init.signal?.addEventListener("abort", cancel);
+  try {
+    return await withDeadline(readJson<T>(input, { signal: request.signal }), limitMs);
+  } finally {
+    init.signal?.removeEventListener("abort", cancel);
+    request.abort();
+  }
 }
 
 export class GuardOperationTimeoutError extends Error {
@@ -1320,7 +1345,7 @@ export async function fetchBrowserProtectionApi(input: string, init?: RequestIni
     }
     return fetchWithGuardAuth(input, init);
   }
-  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
+  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|holds(?:\/wrong)?|secrets(?:\/remove)?|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);
@@ -1688,6 +1713,8 @@ export function parseDecisionV2(raw: unknown): GuardDecisionV2 | null {
 type LegacyPackageActionMetadata = Readonly<{
   recognized: boolean;
   action: GuardAction | null;
+  /** Set for a start the package launcher held itself, which names no agent tool. */
+  start?: { targets: string[]; command: string };
 }>;
 
 /** Recognize the historical package-receipt metadata shape without treating it as a typed action envelope. */
@@ -1706,7 +1733,13 @@ function parseLegacyPackageActionMetadata(raw: unknown): LegacyPackageActionMeta
     return { recognized: false, action: null };
   }
   const action = raw["policy_action"];
-  return { recognized: true, action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null };
+  return {
+    recognized: true,
+    action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null,
+    ...(raw["tool_name"] == null
+      ? { start: { targets: raw["package_targets"], command: raw["redacted_command"] } }
+      : {}),
+  };
 }
 
 /**
@@ -1895,6 +1928,7 @@ export function normalizeApprovalRequest(item: RawGuardApprovalRequest): GuardAp
     scope_restrictions: hasScopeContract ? scopeRestrictions ?? [] : undefined,
     task_capability_eligibility: hasScopeContract ? taskCapabilityEligibility : undefined,
     action_envelope_json: hasDecisionContractError ? null : actionEnvelope,
+    package_start: hasDecisionContractError ? null : legacyActionMetadata.start ?? null,
     decision_v2_json: hasDecisionContractError ? null : decisionV2,
     ...(extensionRecommendation !== null && !hasDecisionContractError
       ? { extension_recommendation: extensionRecommendation }
@@ -2334,7 +2368,7 @@ export async function fetchInboxState(input: { activeRequestId?: string } = {}):
     return { snapshot, items: snapshot.items };
   }
   const [snapshotPayload, items] = await Promise.all([
-    readJson<RuntimeSnapshotPayload>(
+    readJsonInTime<RuntimeSnapshotPayload>(
       queuePath("/v1/runtime", runtimeSnapshotSearchParams({ ...input, includeItems: false, includeReceipts: false })),
     ),
     fetchAllPendingRequests(),
@@ -2360,12 +2394,13 @@ export async function fetchApprovalPage(input: GuardApprovalPageFilters = {}): P
       status: input.status ?? "pending"
     };
   }
-  const payload = await readJson<ApprovalRequestListPayload>(queuePath("/v1/requests", queueSearchParams(input)));
+  const payload = await readJsonInTime<ApprovalRequestListPayload>(queuePath("/v1/requests", queueSearchParams(input)));
   return normalizeApprovalPage(payload, input.status ?? "pending");
 }
 
 export async function fetchRuntimeSnapshot(
   input: { includeItems?: boolean; includeReceipts?: boolean } = {},
+  init: Pick<RequestInit, "signal"> = {},
 ): Promise<GuardRuntimeSnapshot> {
   if (isGuardDemoMode()) {
     return buildDemoRuntimeSnapshot();
@@ -2373,7 +2408,7 @@ export async function fetchRuntimeSnapshot(
   const params = runtimeSnapshotSearchParams(input);
   const query = params.toString();
   const path = query.length > 0 ? `/v1/runtime?${query}` : "/v1/runtime";
-  const snapshot = await readJson<RuntimeSnapshotPayload>(path);
+  const snapshot = await readJsonInTime<RuntimeSnapshotPayload>(path, init);
   return normalizeRuntimeSnapshot(snapshot);
 }
 
@@ -2622,6 +2657,7 @@ export type AgentNetworkLocalStatus = {
     network_id: string;
     device_enrollment_ref?: string;
     local_app_setup?: boolean;
+    can_start_codex?: boolean;
     display_name: string;
     can_invite: boolean;
     membership_removed?: boolean;
@@ -3428,11 +3464,14 @@ function buildReceiptAnalyticsFromSample(receipts: GuardReceipt[]): GuardReceipt
   };
 }
 
+/** Shared by every page that shows it, so it ends by itself instead of with one of those pages. */
+const ANALYTICS_READ_LIMIT_MS = 30_000;
+
 export async function fetchReceiptAnalytics(): Promise<GuardReceiptAnalytics> {
   if (isGuardDemoMode()) {
     return buildReceiptAnalyticsFromSample(getDemoReceipts());
   }
-  const payload = await readJson<unknown>("/v1/receipts/analytics?activity_days=90&trend_days=7&top_limit=8");
+  const payload = await readJsonInTime<unknown>("/v1/receipts/analytics?activity_days=90&trend_days=7&top_limit=8", {}, ANALYTICS_READ_LIMIT_MS);
   const normalized = normalizeReceiptAnalytics(payload);
   if (!normalized) {
     throw new Error("Invalid receipt analytics payload");

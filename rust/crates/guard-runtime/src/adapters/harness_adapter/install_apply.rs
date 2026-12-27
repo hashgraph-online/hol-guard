@@ -179,6 +179,12 @@ pub(super) fn apply(spec: &Spec, ctx: &Ctx, fields: &Map<String, Value>) -> Step
         .ok_or(Failure::Invalid)?
         .to_owned();
     let published = publish(files, false, fields)?;
+    let settled = published.get("error").is_none_or(Value::is_null);
+    let manifest = if spec.harness == "claude-code" && settled {
+        super::claude_mcp::with_notes(manifest, super::claude_mcp::route(ctx))?
+    } else {
+        manifest
+    };
     Ok(json!({ "manifest": manifest, "publish": published }))
 }
 

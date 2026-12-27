@@ -17,7 +17,8 @@ fn owned(items: &[&str]) -> Vec<String> {
 #[test]
 fn files_git_found_are_read_after_the_walk_stops() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
+    // The reader takes no path through a link, and a Mac's temporary folder is one.
+    let root = &dir.path().canonicalize().unwrap();
     write(root, "deep/a/b/limits.py", "MERGE_LIMIT = 3\n");
     write(root, "other.py", "value = 1\n");
     let (terms, exact) = (owned(&["limit"]), owned(&["MERGE_LIMIT"]));
@@ -58,7 +59,8 @@ fn files_git_found_are_read_after_the_walk_stops() {
 #[test]
 fn files_git_found_pass_the_walks_own_checks() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
+    // The reader takes no path through a link, and a Mac's temporary folder is one.
+    let root = &dir.path().canonicalize().unwrap();
     let text = "LIMIT = 3\n";
     let deep = "a/b/c/d/e/f/g/h/i/j/k/limit.py";
     for relative in [
@@ -122,7 +124,8 @@ fn files_git_found_pass_the_walks_own_checks() {
 #[test]
 fn files_already_read_leave_room_for_the_rest() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
+    // The reader takes no path through a link, and a Mac's temporary folder is one.
+    let root = &dir.path().canonicalize().unwrap();
     write(root, "a/limit.py", "LIMIT = 3\n");
     write(root, "b/limit.py", "LIMIT = 4\n");
     let mut first = vec!["a/limit.py".to_owned(); 20];

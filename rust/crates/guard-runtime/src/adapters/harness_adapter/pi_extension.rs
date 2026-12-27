@@ -262,8 +262,10 @@ fn render_request(
 }
 
 fn add_native_live_recovery(ctx: &Ctx, request: &mut Value, python: &str, root: &str) -> Step<()> {
-    let Some(base_prefix) = ctx.caller["windows_base_prefix"]
-        .as_str()
+    let Some(base_prefix) = ctx
+        .caller
+        .get("windows_base_prefix")
+        .and_then(Value::as_str)
         .map(Path::new)
         .filter(|path| path.is_absolute())
     else {

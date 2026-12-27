@@ -27,6 +27,11 @@ runs:
         save-cache: ${{ inputs.save-cache }}
         # Coverage workers reuse the producer's prebuilt wheels instead of downloading them again.
         prune-cache: false
+    - name: Wait out a failed uv download
+      if: steps.setup-uv-primary.outcome == 'failure'
+      shell: bash
+      # The file host answers 503 for longer than an immediate retry lasts.
+      run: sleep $((20 + RANDOM % 20))
     - name: Retry uv setup after transient download failure
       if: steps.setup-uv-primary.outcome == 'failure'
       uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39

@@ -166,7 +166,7 @@ fn scan(
     stop: Option<Instant>,
     borrowed: bool,
 ) -> Option<(bool, bool)> {
-    let expired = || stop.is_some_and(|stop| Instant::now() >= stop);
+    let expired = || super::search_scope_late::out_of_time(stop);
     if expired() {
         return None;
     }

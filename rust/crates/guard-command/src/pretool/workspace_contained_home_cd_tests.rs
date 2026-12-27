@@ -143,3 +143,31 @@ fn whole_workspace_runs_plan_the_projected_home_directory() {
         assert!(crate::pretool::generic::contained_target(&command, context).is_none());
     }
 }
+
+/// A redirect or a here-document keeps the parser from splitting the command,
+/// and the sandbox's own home is not the one `~` stands for.
+#[cfg(unix)]
+#[test]
+fn a_save_after_a_home_spelled_cd_names_the_whole_folder() {
+    let (_root, home, main, tree) = fixture();
+    let context = PathContext::for_session(home.to_str(), main.to_str(), None);
+    let tree = tree.display();
+    for rest in [
+        "&& cat > note.md <<'E'\n~/projects && $HOME\nE",
+        "&& python3 - <<'E'\nprint('~')\nE",
+    ] {
+        assert_eq!(
+            super::sink_target(&format!("cd ~/projects/app-report {rest}"), context),
+            Some(format!("cd {tree} {rest}")),
+            "{rest}"
+        );
+        for spelled in [
+            "'~/projects/app-report'",
+            "~/projects/missing",
+            "~other/app",
+        ] {
+            let command = format!("cd {spelled} {rest}");
+            assert_eq!(super::sink_target(&command, context), None, "{command}");
+        }
+    }
+}

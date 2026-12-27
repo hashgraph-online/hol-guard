@@ -29,7 +29,7 @@ fn a_root_glob_that_matches_nothing_reads_nothing() {
         .prefix("guard-rg-unmatched")
         .tempdir()
         .unwrap();
-    let home = std::fs::canonicalize(root.path()).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(root.path()).unwrap();
     let repo = home.join("work/app");
     std::fs::create_dir_all(repo.join("src")).unwrap();
     std::fs::create_dir_all(home.join(".ssh")).unwrap();
@@ -42,7 +42,7 @@ fn a_root_glob_that_matches_nothing_reads_nothing() {
         gem_config_absent: true,
         ..Default::default()
     };
-    let r = repo.display();
+    let r = crate::test_shell_paths::shell_word(&repo);
     for (command, allowed) in [
         ("rg -ln run lib.rs".to_owned(), true),
         // No `handlers_*.rs` here: the search prints an error and exits,

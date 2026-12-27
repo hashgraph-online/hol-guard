@@ -83,3 +83,56 @@ fn a_setting_the_user_chose_is_not_the_shipped_one() {
     assert_eq!(blocked.minimum_action, "block");
     assert_ne!(blocked.reason_code, BROWSER);
 }
+
+/// BPN-T041a: a session answer covers handing a task to the tool's own agent, unless that agent
+/// works in a browser that is not on this machine.
+#[test]
+fn a_task_for_the_tools_own_agent_is_the_browser_review_it_raised() {
+    let ask = |tool: &str, input: Value| decide(SHIPPED, "codex", tool, input, |_, _| {});
+    let agent = ask(
+        "mcp__browser-use__retry_with_browser_use_agent",
+        json!({"task": "Sort the items by name"}),
+    );
+    assert_eq!(agent.minimum_action, "require-reapproval");
+    assert_eq!(agent.reason_code, BROWSER);
+    let remote = ask(
+        "mcp__browserbase__browserbase_stagehand_agent",
+        json!({"instruction": "Sort the items by name"}),
+    );
+    assert_eq!(remote.minimum_action, "require-reapproval");
+    assert_ne!(remote.reason_code, BROWSER);
+}
+
+/// BPN-T077: the relay decides a call that types a saved secret, so the hook has to file it as the
+/// browser review it hands over. A password typed as text keeps the generic reapproval.
+#[test]
+fn typing_a_saved_secret_is_the_browser_review_the_relay_answers() {
+    let ask = |setting: &str, text: &str| {
+        let input = json!({"element": "Password", "target": "e4", "text": text});
+        decide(
+            setting,
+            "codex",
+            "mcp__playwright__browser_type",
+            input,
+            |_, _| {},
+        )
+    };
+    let fill = ask(SHIPPED, "{{guard:live-shop}}");
+    assert_eq!(fill.minimum_action, "require-reapproval");
+    assert_eq!(fill.decision, "deny");
+    assert_eq!(fill.reason_code, BROWSER);
+    let typed = ask(SHIPPED, "synthetic-words");
+    assert_eq!(typed.minimum_action, "require-reapproval");
+    assert_ne!(typed.reason_code, BROWSER);
+    // A block the user chose still blocks the fill.
+    assert_eq!(ask("block", "{{guard:live-shop}}").minimum_action, "block");
+    // The placeholder outside a typed field types nothing, so it hands nothing over.
+    let script = decide(
+        SHIPPED,
+        "codex",
+        "mcp__playwright__browser_evaluate",
+        json!({"function": "() => '{{guard:live-shop}}'"}),
+        |_, _| {},
+    );
+    assert_ne!(script.reason_code, BROWSER);
+}

@@ -95,7 +95,8 @@ JUDGE_FUNCTIONS = (
 # `transport.reconcile_rounds` or `decision_coverage.case_coverage` cannot change a verdict
 # unseen. Imports are read from the source, so a new import joins the pin without a list edit.
 # ``command_outputs`` and ``native_tools`` are roots because each hands part of a verdict on to
-# checks in files of its own.
+# checks in files of its own, and ``browser_judge`` because it takes its verdicts on browser cases from
+# modules only it imports.
 JUDGE_ROOTS = (
     "evidence",
     "harness_judge",
@@ -105,6 +106,7 @@ JUDGE_ROOTS = (
     "decision_coverage",
     "command_outputs",
     "native_tools",
+    "browser_judge",
 )
 # Imported by a judge but not part of how a verdict is reached: the catalog, the baseline itself,
 # event export, input redaction and interruption wording.

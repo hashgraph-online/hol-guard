@@ -1192,7 +1192,7 @@ fn method_override_header_re() -> &'static Regex {
 fn safe_accept_header_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)\Aaccept\s*:\s*application/vnd\.github(?:\+[a-z0-9.+-]+|\.[a-z0-9.+-]+)\z")
+        Regex::new(r"(?i)\Aaccept\s*:\s*(?:application/(?:vnd\.github[+.][a-z0-9.+-]+|json|sarif\+json)|text/plain)\z")
             .unwrap()
     })
 }

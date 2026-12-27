@@ -117,9 +117,13 @@ for Playwright MCP or Chrome DevTools MCP, it also binds a protocol relay and po
 
 - **Scope.** The pinned version, the exact arguments and an `npx` command. Any other launch keeps its own browser,
   because Guard has not tested which options it needs.
-- **Guard starts the browser.** Chrome runs from its installer's fixed path, with a new profile folder and a debugging
-  port of its own. It starts when the driver first connects and stops, with its profile removed, when that connection
+- **Guard starts the browser.** Chrome runs from its installer's fixed path, with a new profile folder. It starts when the driver first connects and stops, with its profile removed, when that connection
   ends.
+- **No debugging port.** Since BPN-T054b that Chrome opens none. Guard talks to it over the debugging pipe it holds, so
+  a program that skips the relay finds nothing to connect to. The page gate and the driver share the one pipe: each
+  gets its own browser session, and a command that names a session of the other is refused. On Windows Guard makes the
+  pipe and names its two handles with `--remote-debugging-io-pipes`; Chrome inherits only those and its standard
+  handles. A browser the person started keeps its own port.
 - **Decisions.** The relay shares the MCP relay's process, so it knows which tool call is in flight. A command is
   forwarded when it is connection setup, or when it stays inside what that call was allowed to do. Anything else goes
   to the same resident decision as before.

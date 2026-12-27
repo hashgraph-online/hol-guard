@@ -18,12 +18,23 @@ fn write(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
 }
 
+/// The file Cline runs for `event` on this platform.
+fn slot(event: &str) -> String {
+    if cfg!(windows) {
+        format!("{event}.ps1")
+    } else {
+        event.to_owned()
+    }
+}
+
 fn hook_root(home: &Home) -> PathBuf {
-    home.home().join("Documents/Cline/Hooks")
+    home.home()
+        .join(crate::test_paths::native("Documents/Cline/Hooks"))
 }
 
 fn managed(home: &Home) -> PathBuf {
-    home.guard().join("managed/cline")
+    home.guard()
+        .join(crate::test_paths::native("managed/cline"))
 }
 
 /// The caller stamp whose native runtime is an empty file: it advertises every
@@ -107,14 +118,17 @@ fn frozen_hook_repair_is_a_runtime_error_the_install_can_report() {
 #[test]
 fn hook_install_never_overwrites_a_user_hook() {
     let home = Home::new();
-    write(&hook_root(&home).join("PreToolUse"), "#!/bin/sh\nexit 0\n");
+    write(
+        &hook_root(&home).join(slot("PreToolUse")),
+        "#!/bin/sh\nexit 0\n",
+    );
     let answer = install_hooks(&home);
     assert!(answer["runtime_error"]
         .as_str()
         .unwrap()
         .contains("user-owned PreToolUse hook"));
     assert_eq!(
-        fs::read_to_string(hook_root(&home).join("PreToolUse")).unwrap(),
+        fs::read_to_string(hook_root(&home).join(slot("PreToolUse"))).unwrap(),
         "#!/bin/sh\nexit 0\n"
     );
 }
@@ -125,7 +139,7 @@ fn hook_install_replaces_legacy_workers_and_runs_the_canary() {
     let workers = managed(&home).join("hook-workers");
     write(&workers.join("PreToolUse.py"), MARKER);
     write(&workers.join("PostToolUse.py"), "print('user file')\n");
-    write(&hook_root(&home).join("PreToolUse"), MARKER);
+    write(&hook_root(&home).join(slot("PreToolUse")), MARKER);
     let answer = install_hooks(&home);
     assert!(!workers.join("PreToolUse.py").exists());
     assert!(workers.join("PostToolUse.py").exists());
@@ -162,7 +176,7 @@ fn a_failed_canary_removes_the_hooks_it_judged() {
         .as_str()
         .unwrap()
         .contains("bounded canary"));
-    assert!(!hook_root(&home).join("PreToolUse").exists());
+    assert!(!hook_root(&home).join(slot("PreToolUse")).exists());
 }
 
 #[test]
@@ -208,22 +222,27 @@ fn a_passing_canary_confirms_hooks_and_finish_records_the_transport() {
     let removed = home.ask("cline", "uninstall", json!({"surface": "hooks"}));
     assert_eq!(removed["manifest"]["native_hooks"]["complete"], true);
     assert_eq!(removed["remove_shim"], false);
-    assert!(!hook_root(&home).join("PreToolUse").exists());
+    assert!(!hook_root(&home).join(slot("PreToolUse")).exists());
 }
 
 #[test]
 fn a_user_hook_in_a_later_slot_leaves_no_launcher_behind() {
     let home = Home::new();
-    write(&hook_root(&home).join("PostToolUse"), "#!/bin/sh\nexit 0\n");
+    write(
+        &hook_root(&home).join(slot("PostToolUse")),
+        "#!/bin/sh\nexit 0\n",
+    );
     let answer = install_hooks(&home);
     assert!(answer["runtime_error"].is_string());
-    assert!(!hook_root(&home).join("PreToolUse").exists());
+    assert!(!hook_root(&home).join(slot("PreToolUse")).exists());
 }
 
 #[test]
 fn a_user_package_manifest_blocks_the_plugin_install() {
     let home = Home::new();
-    let package = home.home().join(".cline/plugins/hol-guard/package.json");
+    let package = home.home().join(crate::test_paths::native(
+        ".cline/plugins/hol-guard/package.json",
+    ));
     write(&package, "{\"name\": \"mine\"}\n");
     let answer = home.ask(
         "cline",
@@ -254,7 +273,9 @@ fn a_manifest_that_stops_loading_the_plugin_fails_integrity() {
         probe["probe"]["plugin"]["integrity_ok"].clone()
     };
     assert_eq!(integrity(&home), true);
-    let package = home.home().join(".cline/plugins/hol-guard/package.json");
+    let package = home.home().join(crate::test_paths::native(
+        ".cline/plugins/hol-guard/package.json",
+    ));
     write(
         &package,
         "{\"name\": \"hol-guard-cline-plugin\", \"cline\": {\"plugins\": []}}\n",
@@ -290,9 +311,9 @@ fn a_state_path_outside_the_slots_is_never_run_or_removed() {
 #[test]
 fn mcp_proxies_keep_remote_servers_and_restore_the_exact_text() {
     let home = Home::new();
-    let settings = home
-        .home()
-        .join(".cline/data/settings/cline_mcp_settings.json");
+    let settings = home.home().join(crate::test_paths::native(
+        ".cline/data/settings/cline_mcp_settings.json",
+    ));
     let original = "{\n  \"mcpServers\": {\n    \"local\": {\"command\": \"node\", \"args\": [\"server.js\"]},\n    \"remote\": {\"url\": \"https://example.invalid/mcp\"}\n  }\n}\n";
     write(&settings, original);
     let applied = home.ask("cline", "mcp_install", json!({}));
@@ -319,9 +340,9 @@ fn mcp_proxies_keep_remote_servers_and_restore_the_exact_text() {
 #[test]
 fn two_spellings_of_one_settings_file_plan_it_once() {
     let home = Home::new();
-    let settings = home
-        .home()
-        .join(".cline/data/settings/cline_mcp_settings.json");
+    let settings = home.home().join(crate::test_paths::native(
+        ".cline/data/settings/cline_mcp_settings.json",
+    ));
     write(
         &settings,
         r#"{"mcpServers": {"local": {"command": "node", "args": []}}}"#,
@@ -464,6 +485,8 @@ fn a_transport_install_attests_the_guard_cli_itself() {
     );
     assert!(!home
         .home()
-        .join(".cline/plugins/hol-guard/package.json")
+        .join(crate::test_paths::native(
+            ".cline/plugins/hol-guard/package.json"
+        ))
         .exists());
 }

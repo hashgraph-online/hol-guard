@@ -8,6 +8,7 @@ runtime status, the Guard Cloud copy and URLs and the next steps.
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypeGuard
@@ -45,6 +46,8 @@ _PRODUCT_COPY_UNAVAILABLE = (
     "Guard could not load its status copy from the native runtime. Run `hol-guard doctor` to repair it."
 )
 _HARNESS_COPY_FIELDS = ("next_action", "install_command", "run_command", "review_command", "receipts_command")
+# Where Claude Code and Codex keep their settings when it is not the default folder.
+_BROWSER_SETTINGS_VARIABLES = ("CLAUDE_CONFIG_DIR", "CODEX_HOME")
 _URL_FIELDS = ("dashboard_url", "inbox_url", "fleet_url", "connect_url")
 
 
@@ -134,6 +137,7 @@ def _build_guard_product_payload(
         "recommended_harness": harnesses[recommended]["harness"] if isinstance(recommended, int) else None,
         "harnesses": harnesses,
         "connector_setup": connector_setup_status(store, approval_center_url),
+        "browser_protection": browser_protection(context),
         "cloud_state": cloud_facts["cloud_state"],
         "cloud_state_label": copy["cloud_state_label"],
         "cloud_state_detail": copy["cloud_state_detail"],
@@ -144,6 +148,27 @@ def _build_guard_product_payload(
     if include_steps:
         payload["next_steps"] = copy["next_steps"]
     return payload
+
+
+def browser_protection(context: HarnessContext) -> dict[str, Any] | None:
+    """What the native runtime says about each AI tool's browser; None when it cannot be asked."""
+    from ..native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
+
+    try:
+        reply = native_runner_authority(
+            "browser_route_status",
+            {
+                "home": str(context.home_dir),
+                "guard_home": str(context.guard_home),
+                "cwd": os.getcwd(),
+                "environ": {name: os.environ[name] for name in _BROWSER_SETTINGS_VARIABLES if name in os.environ},
+            },
+            guard_home=context.guard_home,
+        )
+    except NativeRunnerAuthorityError as error:
+        _LOGGER.debug("browser protection status unavailable: %s", error)
+        return None
+    return reply if isinstance(reply, dict) and isinstance(reply.get("headline"), str) else None
 
 
 def _product_copy(

@@ -4,7 +4,7 @@ use super::*;
 use crate::browser_card::{headline, verb_phrase};
 
 /// Every verb. The match below fails to build when a verb is added, so the lint covers it.
-fn all_verbs() -> Vec<BrowserVerbV1> {
+pub(super) fn all_verbs() -> Vec<BrowserVerbV1> {
     use BrowserVerbV1::*;
     let verbs = vec![
         Navigate,

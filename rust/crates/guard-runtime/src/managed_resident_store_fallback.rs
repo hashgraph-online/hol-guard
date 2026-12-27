@@ -21,7 +21,8 @@
 use std::time::Instant;
 
 use guard_contracts::{
-    GuardStoreRequestV1, RunnerAuthorityRequestV1, RUNNER_AUTHORITY_RESULT_SCHEMA,
+    GuardStoreRequestV1, GuardStoreResultV1, RunnerAuthorityRequestV1,
+    RUNNER_AUTHORITY_RESULT_SCHEMA,
 };
 use serde_json::Value;
 
@@ -69,6 +70,14 @@ fn answer_unknown_read(payload: &[u8], response: &Value, deadline: Instant) -> O
     // The caller's digest covers the request as sent; the local busy wait
     // only gets the time that discovery and the resident exchange left.
     let request_sha256 = crate::guard_store_op::request_digest(&request).ok()?;
+    // The new local CLI projection requires an exact refusal of its request.
+    // Do not grant a second execution on stale or malformed foreign replies.
+    // Older snapshot methods retain their established compatibility contract.
+    if request.method == crate::guard_store_sync_state::fleet_posture_state::CLI_STATUS_METHOD
+        && !bound_cloud_cli_refusal(response, &request, &request_sha256)
+    {
+        return None;
+    }
     let is_prepare_v3 = request.method == crate::guard_store_fleet_prepared_v3::PREPARE;
     if is_prepare_v3
         && (response["request_id"] != request.request_id
@@ -99,6 +108,23 @@ fn answer_unknown_read(payload: &[u8], response: &Value, deadline: Instant) -> O
         return None;
     }
     Some(encoded)
+}
+
+fn bound_cloud_cli_refusal(
+    response: &Value,
+    request: &GuardStoreRequestV1,
+    request_sha256: &str,
+) -> bool {
+    let Ok(refusal) = serde_json::from_value::<GuardStoreResultV1>(response.clone()) else {
+        return false;
+    };
+    refusal.schema == STORE_RESULT_SCHEMA
+        && refusal.request_id == request.request_id
+        && refusal.request_sha256 == request_sha256
+        && refusal.status == "error"
+        && refusal.code == INVALID_CODE
+        && refusal.payload == Some(serde_json::json!({"message": METHOD_UNKNOWN}))
+        && refusal.outbox_generation.is_none()
 }
 
 fn reports_unknown_method(response: &Value) -> bool {

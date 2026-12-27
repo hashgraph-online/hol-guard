@@ -3,8 +3,9 @@
 //! Windows hands a harness the resolved image, so the same build arrives as
 //! `node.exe` where Linux sees `node`. The receipt a command gets must not
 //! depend on that spelling: the direct build sink parses the program name the
-//! same way, and a package script keeps the review prompt either way.
+//! same way, and a package script is held to its body either way.
 
+use crate::plain_paths;
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use guard_contracts::PreToolResultV1;
 use serde_json::json;
@@ -19,7 +20,7 @@ fn project() -> (PathBuf, PathBuf) {
     let nonce = crate::unique_nanos::unique_nanos();
     let root = std::env::temp_dir().join(format!("guard-win-build-{}-{nonce}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = plain_paths::canonicalize(&root).unwrap();
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
     let project = root.join("app");
@@ -80,14 +81,24 @@ fn a_resolved_node_image_takes_the_same_route_as_the_bare_name() {
 
 #[test]
 fn a_resolved_package_manager_image_still_runs_a_package_script() {
-    // The direct build sink does not run package scripts. `npm.exe run build`
-    // is the same script `npm run build` is, so it keeps the review prompt
-    // rather than taking the direct build receipt.
+    // The build sink reads the manifest and runs a script that is the direct
+    // build, whichever spelling named the manager.
     let (project, home) = project();
     for harness in HARNESSES {
         let bare = weighed(&project, &home, harness, "npm run build");
-        assert_ne!(bare.2, NODE_BUILD, "{harness}");
+        assert_eq!(bare.2, NODE_BUILD, "{harness}");
+        let resolved = weighed(&project, &home, harness, "npm.exe run build");
+        assert_eq!(resolved, bare, "{harness}");
+    }
+    // A script that does anything else never takes the build receipt.
+    std::fs::write(
+        project.join("package.json"),
+        json!({"name": "app", "scripts": {"build": "vite build && node publish.js"}}).to_string(),
+    )
+    .unwrap();
+    for harness in HARNESSES {
         for spelling in [
+            "npm run build",
             "npm.exe run build",
             "pnpm.exe run build",
             "bun.exe run build",

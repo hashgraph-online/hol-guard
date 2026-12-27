@@ -20,6 +20,10 @@ from pathlib import Path
 from typing import cast
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+# Run directly, this folder leads the import path and its `ci` package hides the repository's own
+# `ci`, which holds the daemon harness. Every module here is imported as `scripts.…` instead.
+if __name__ == "__main__":
+    sys.path[:] = [entry for entry in sys.path if Path(entry or ".").resolve() != _REPO_ROOT / "scripts"]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.append(str(_REPO_ROOT))
 

@@ -114,6 +114,24 @@ assert.deepEqual(escalated.calls, ["protection", "full", "protection"]);
 const refused = run({ protection: [left], full: new Error("full repair refused") });
 await assert.rejects(refused.done, left, "a full repair that cannot run never hides the first result");
 
+await assert.rejects(repairUntilSettled({
+  mayRunFullRepair: true,
+  stepLimitMs: 5,
+  repairProtection: async () => { throw left; },
+  runFullRepair: () => new Promise(() => undefined),
+}), left, "a full repair that never answers still ends, so the page offers its next step");
+let fullRepairsStarted = 0;
+await assert.rejects(repairUntilSettled({
+  mayRunFullRepair: true,
+  stepLimitMs: 5,
+  repairProtection: () => new Promise(() => undefined),
+  runFullRepair: async () => {
+    fullRepairsStarted += 1;
+    return healthyReport;
+  },
+}), /did not answer in time/);
+assert.equal(fullRepairsStarted, 0, "a quick repair that may still be running never overlaps with a full one");
+
 const gated = run({ protection: [left], mayRunFullRepair: false });
 await assert.rejects(gated.done, left);
 assert.deepEqual(gated.calls, ["protection"], "the full repair never runs around an approval gate");
@@ -158,6 +176,6 @@ assert.equal(fast(), true);
 assert.equal(slow(), false, "a slow request never replaces a newer answer");
 assert.equal(order.begin()(), true);
 
-assert.deepEqual([0, 1, 2, 3, 4, 5, 99].map(retryDelaySeconds), [2, 4, 8, 15, 30, 30, 30]);
+assert.deepEqual([0, 1, 2, 3, 4, 5, 99].map(retryDelaySeconds), [2, 4, 8, 10, 10, 10, 10]);
 
 console.log("automatic-protection-repair.test.ts: all assertions passed");

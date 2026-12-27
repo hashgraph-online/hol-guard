@@ -203,6 +203,9 @@ pub fn ensure_provider_integration_schema(connection: &Connection) -> ProviderSt
             .and_then(|()| {
                 crate::provider_integration_noise::ensure_provider_noise_schema(connection)
             })
+            .and_then(|()| {
+                crate::provider_integration_compared::ensure_provider_compared_schema(connection)
+            })
     })
 }
 
@@ -666,6 +669,10 @@ pub fn forget_provider(connection: &Connection, provider_id: &str) -> ProviderSt
     in_savepoint(connection, WRITE_SAVEPOINT, || {
         crate::provider_integration_queue::forget_queued_lookups(connection, Some(provider_id))?;
         crate::provider_integration_noise::forget_provider_effects(connection, Some(provider_id))?;
+        crate::provider_integration_compared::forget_compared_answers(
+            connection,
+            Some(provider_id),
+        )?;
         connection.execute(
             "delete from provider_signals where provider_id = ?1",
             [provider_id],

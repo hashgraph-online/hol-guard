@@ -1,7 +1,9 @@
 //! Replays `harness_hook_settings_vectors.json`, recorded from the original
 //! Muse and Devin adapters, through the native kind. Each `hooks` object is
 //! rebuilt from the request's own values and the recorded bridge command, the
-//! way the Python shim rebuilds it.
+//! way the Python shim rebuilds it. Muse's permission and prompt limits were
+//! raised by hand after the recording: the recorded 30 seconds could end before
+//! Guard's own answer.
 
 use serde_json::{json, Map, Value};
 

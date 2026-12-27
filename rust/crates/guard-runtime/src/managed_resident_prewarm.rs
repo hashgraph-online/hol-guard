@@ -38,6 +38,7 @@
 //! `restarted_session`: the agent no longer holds the code CIGAR showed it,
 //! so the resident forgets what it sent that session, policy binding or not.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -69,11 +70,11 @@ const WARM_WAIT: Duration = Duration::from_secs(30);
 /// How often the prewarm asks again while the resident is waiting.
 const WARM_RETRY: Duration = Duration::from_millis(500);
 
-pub(super) fn run(state_base: &Path, restarted: Option<&str>) -> Result<(), String> {
+pub(super) fn run(state_base: &Path, named: Option<(&str, &str)>) -> Result<(), String> {
     run_with_hold(
         state_base,
         PREWARM_HOLD,
-        warm_payload(state_base, restarted).as_deref(),
+        warm_payload(state_base, named).as_deref(),
     )
 }
 
@@ -97,7 +98,7 @@ pub(super) fn run_with_hold(
     }
     if live {
         if let Some(payload) = warm {
-            warm_until_answered(WARM_WAIT, WARM_RETRY, || {
+            warm_until_answered(WARM_WAIT, WARM_RETRY, payload, |payload| {
                 super::lease::client_request(state_base, payload, WARM_REQUEST_TIMEOUT)
             });
         }
@@ -112,7 +113,7 @@ pub(super) fn run_with_hold(
         &client_lease,
     )?;
     if let Some(payload) = warm {
-        warm_until_answered(WARM_WAIT, WARM_RETRY, || {
+        warm_until_answered(WARM_WAIT, WARM_RETRY, payload, |payload| {
             super::client_request_with_lease(
                 state_base,
                 payload,
@@ -130,15 +131,19 @@ pub(super) fn run_with_hold(
 
 /// Send the CIGAR warm until the resident stops answering `waiting` or
 /// `window` runs out. Any other answer, including an error, ends it: only a
-/// missing policy binding is worth waiting for.
+/// missing policy binding is worth waiting for. Only the first request says that a session has just
+/// started: by the next one its agent may have read something, and a resident that came up in between
+/// would not know.
 fn warm_until_answered(
     window: Duration,
     retry: Duration,
-    mut send: impl FnMut() -> Result<Vec<u8>, String>,
+    payload: &[u8],
+    mut send: impl FnMut(&[u8]) -> Result<Vec<u8>, String>,
 ) {
     let deadline = Instant::now() + window;
+    let mut payload = Cow::Borrowed(payload);
     loop {
-        let waiting = send().ok().is_some_and(|answer| {
+        let waiting = send(&payload).ok().is_some_and(|answer| {
             serde_json::from_slice::<serde_json::Value>(&answer)
                 .is_ok_and(|answer| answer["payload"]["warm"] == "waiting")
         });
@@ -146,16 +151,31 @@ fn warm_until_answered(
         if !waiting || left.is_zero() {
             return;
         }
+        payload = without_start(&payload).into();
         thread::sleep(left.min(retry));
     }
 }
 
+/// The warm request `payload` without the session it says has just started.
+fn without_start(payload: &[u8]) -> Vec<u8> {
+    let Ok(mut frame) = serde_json::from_slice::<serde_json::Value>(payload) else {
+        return payload.to_vec();
+    };
+    if let Some(input) = frame
+        .pointer_mut("/request/query/input")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        input.remove("started_session");
+    }
+    serde_json::to_vec(&frame).unwrap_or_else(|_| payload.to_vec())
+}
+
 /// The CIGAR warm request for the Guard home holding `state_base`, or `None`
 /// when that home is not an absolute path the resident could match.
-fn warm_payload(state_base: &Path, restarted: Option<&str>) -> Option<Vec<u8>> {
+fn warm_payload(state_base: &Path, named: Option<(&str, &str)>) -> Option<Vec<u8>> {
     let guard_home = state_base.parent().filter(|home| home.is_absolute())?;
-    let input = match restarted {
-        Some(session) => json!({"restarted_session": session}),
+    let input = match named {
+        Some((key, session)) => json!({ key: session }),
         None => json!({}),
     };
     let frame = json!({

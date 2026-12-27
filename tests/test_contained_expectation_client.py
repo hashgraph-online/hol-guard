@@ -9,7 +9,7 @@ import pytest
 from codex_plugin_scanner.guard import native_restricted_pytest as transport
 from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt, receipt_route, workspace_evidence
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
-from tests.restricted_native_clients import chain_reason, contained_expectation_reply, stub_receipt_routes
+from tests.restricted_native_clients import CLAUDE_ALLOW, chain_reason, contained_expectation_reply, stub_receipt_routes
 
 
 def _answer(monkeypatch: pytest.MonkeyPatch, reply: object) -> list[tuple[str, dict[str, object]]]:
@@ -40,6 +40,19 @@ def test_the_resident_sees_only_receipt_fields(monkeypatch: pytest.MonkeyPatch) 
             },
         )
     ]
+
+
+def test_only_a_helper_question_forwards_the_verdict_inside_the_hook_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = _answer(monkeypatch, {"outcome": "accept"})
+    response = {
+        "policy_action": "warn",
+        "reason_code": "native_policy_warning",
+        "hookSpecificOutput": {"permissionDecision": "allow", "permissionDecisionReason": "private"},
+    }
+    receipt = {"policy_action": "warn", "reason_code": "native_policy_warning"}
+    for role, expected in (("capability", {**receipt, "permission_decision": "allow"}), ("planned", receipt)):
+        check_receipt("node_test", None, ["node", "--test"], response, role=role)
+        assert asked.pop()[1]["check"] == {"role": role, "receipt": expected}
 
 
 @pytest.mark.parametrize(
@@ -165,3 +178,9 @@ def test_workspace_chain_fixture_matches_native(monkeypatch: pytest.MonkeyPatch)
             assert workspace_evidence("host", warning) == "reject"
             assert workspace_evidence("host", {"decision": "allow"}) == "reject"
             assert workspace_evidence("windows_reader", warning) == "allow"
+            for role in ("host", "windows_reader"):
+                assert workspace_evidence(role, CLAUDE_ALLOW) == "allow"
+                assert workspace_evidence(role, {**CLAUDE_ALLOW, "decision": "deny"}) == "reject"
+                assert workspace_evidence(role, {**CLAUDE_ALLOW, "observe_mode": True}) == "reject"
+                assert workspace_evidence(role, {**CLAUDE_ALLOW, "policy_action": "review"}) == "reject"
+                assert workspace_evidence(role, {**CLAUDE_ALLOW, "hookSpecificOutput": {}}) == "reject"

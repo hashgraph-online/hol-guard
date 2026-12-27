@@ -36,7 +36,7 @@ pub fn ensure_provider_quiet_schema(connection: &Connection) -> ProviderStoreRes
     Ok(connection.execute_batch(SCHEMA)?)
 }
 
-fn table_exists(connection: &Connection, table: &str) -> ProviderStoreResult<bool> {
+pub(crate) fn table_exists(connection: &Connection, table: &str) -> ProviderStoreResult<bool> {
     Ok(connection
         .query_row(
             "select 1 from sqlite_master where type = 'table' and name = ?1",

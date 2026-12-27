@@ -21,5 +21,7 @@ jobs:
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+      - name: Compare the built-in browsers' recorded tools with their profiles
+        run: python3 -m scripts.browser_recorded_tools
       - name: Compare each driver's tools with its profile
         run: python3 -m scripts.browser_tool_drift --fail-on-drift --no-draft

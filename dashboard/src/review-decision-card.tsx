@@ -25,6 +25,7 @@ import { buildEvidenceItems, buildTopAlertItems } from "./review-evidence";
 import { explainMcpCall } from "./mcp-call/explain-mcp-call";
 import { simpleMcpChoiceApplies } from "./mcp-call/mcp-decision-choice";
 import { browserAlwaysAllowLabel } from "./mcp-call/browser-card";
+import { useLaunchPin } from "./browser-connect/use-launch-pin";
 import { ReviewDecisionControls } from "./review-decision-controls";
 import { decisionButtonLabels, resolvedActionCopy } from "./review-decision-labels";
 import { buildWhatWouldHappen, PrimaryActionCard } from "./review-states";
@@ -91,6 +92,7 @@ export function ReviewDecisionCard(props: {
   const grant = useTemporaryMcpGrant(item, decisionSubjectKey, grantSuppressed);
   // The site grant is filed only when the card names it; otherwise Always saves the exact call.
   const siteAlwaysFields = item && browserAlwaysAllowLabel(item) !== null ? grant.alwaysFields : null;
+  const launchPin = useLaunchPin(item, { allowScope, rememberExactAction, onResolve: props.onResolve });
   const siteDeny = useBrowserSiteDeny(item, decisionSubjectKey, blockScope === "artifact" && !watchOnlyObservation);
 
   useEffect(() => {
@@ -140,7 +142,7 @@ export function ReviewDecisionCard(props: {
   } = useReviewDecisionResolve({
     item,
     approvalGate: props.approvalGate,
-    onResolve: props.onResolve,
+    onResolve: launchPin.onResolve,
     resolutionBlockReason,
     allowScope,
     blockScope,
@@ -220,7 +222,7 @@ export function ReviewDecisionCard(props: {
     allowLabel: scopeAllowButtonLabel,
     blockLabel: scopeBlockButtonLabel,
   } = decisionButtonLabels({ item, allowScope, blockScope, rememberExactAction, watchOnlyObservation, simpleMcp });
-  const resolvedAllowButtonLabel = grant.allowLabel ?? scopeAllowButtonLabel;
+  const resolvedAllowButtonLabel = launchPin.allowLabel ?? grant.allowLabel ?? scopeAllowButtonLabel;
   const resolvedBlockButtonLabel = siteDeny.blockLabel ?? scopeBlockButtonLabel;
   return (
     <div className="min-w-0 space-y-5">
@@ -251,9 +253,7 @@ export function ReviewDecisionCard(props: {
             <h2 className={`${nativeDisplayOnly ? "" : "mt-2 "}text-lg font-semibold text-brand-dark`}>{plainTitle}</h2>
             {/* An MCP headline already names the app that asked. */}
             {mcpCall === null && (
-              <p className="mt-1 text-sm text-muted-foreground">
-                From {harnessName}
-              </p>
+              <p className="mt-1 text-sm text-muted-foreground">From {harnessName}</p>
             )}
           </div>
           <Badge tone={item.native_business_review_display_only || watchOnlyObservation ? "info" : actionPresentation.tone}>
@@ -358,7 +358,7 @@ export function ReviewDecisionCard(props: {
 
         {resolutionBlockReason === null && resolved === null && (
           <ReviewDecisionControls
-            simpleMcp={simpleMcp} alwaysAllowLabel={browserAlwaysAllowLabel(item)}
+            simpleMcp={simpleMcp} alwaysAllowLabel={browserAlwaysAllowLabel(item)} pin={launchPin.choice}
             commonScopeOptions={commonScopeOptions}
             broaderScopeOptions={broaderScopeOptions}
             advancedScopeOptions={advancedScopeOptions}

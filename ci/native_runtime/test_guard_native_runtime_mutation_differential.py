@@ -12,10 +12,12 @@ import pytest
 
 from ci.native_runtime.native_policy_test_support import native_policy_snapshot
 from ci.native_runtime.post_tool_review import (
+    STRICTER_NATIVE_REASONS,
     HookReviewRequest,
     HookReviewResponse,
     parity_signature,
     review_post_tool_native,
+    withheld_output_action,
 )
 from codex_plugin_scanner.guard.native_resident_client import close_native_residents
 
@@ -126,15 +128,17 @@ def _request(
 def _assert_native_security_floor(
     native_response: HookReviewResponse,
     expected: dict[str, object],
+    harness: str,
 ) -> None:
     """Native policy floors may be stricter, but never weaker than the recorded oracle."""
 
     if expected["decision"] == "deny":
         assert native_response.decision == "deny"
-        assert native_response.model_output_action == "block"
+        assert native_response.model_output_action == withheld_output_action(harness)
         return
     if native_response.decision == "deny":
-        assert native_response.model_output_action == "block"
+        assert native_response.reason_code in STRICTER_NATIVE_REASONS
+        assert native_response.model_output_action == withheld_output_action(harness)
         return
     assert native_response.decision == "allow"
     native_signature = parity_signature(native_response)
@@ -169,7 +173,7 @@ def test_mutated_inline_corpus_keeps_python_rust_security_parity(tmp_path: Path,
                     )
                     assert native_response is not None, (seed, case_index)
                     try:
-                        _assert_native_security_floor(native_response, expected)
+                        _assert_native_security_floor(native_response, expected, request.harness)
                     except AssertionError:
                         raise AssertionError((seed, case_index, request.payload, native_response, expected)) from None
         finally:

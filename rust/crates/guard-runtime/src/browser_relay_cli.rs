@@ -25,9 +25,16 @@ use crate::mcp_relay_resident::{ProcessFacts, ResidentRelayAuthority};
 /// The word after `browser` that names this command.
 pub(crate) const WORD: &str = "relay";
 
-/// The harnesses whose relay lane may decide relayed commands.
-pub(crate) const HARNESSES: [&str; 6] =
-    ["cline", "codex", "copilot", "cursor", "hermes", "opencode"];
+/// Every agent whose MCP proxy is the relay, and which the protocol relay may name.
+pub(crate) const HARNESSES: [&str; 7] = [
+    "claude-code",
+    "cline",
+    "codex",
+    "copilot",
+    "cursor",
+    "hermes",
+    "opencode",
+];
 
 pub(crate) const USAGE: &str = "usage: hol-guard browser relay --harness HARNESS --upstream URL \
 [--listen-port PORT] [--workspace FOLDER] --experimental";
@@ -40,7 +47,8 @@ decided by Guard. The relay prints one loopback endpoint; give it to the driver 
 browser's own. A held command answers the driver with an error and waits in the Guard inbox.
 
 options:
-  --harness HARNESS    The agent the driver works for: cline, codex, copilot, cursor, hermes or opencode
+  --harness HARNESS    The agent the driver works for: claude-code, cline, codex, copilot,
+                       cursor, hermes or opencode
   --upstream URL       The browser's debugging endpoint, http://HOST:PORT or its browser socket URL
   --listen-port PORT   The loopback port to listen on (default: any free port)
   --workspace FOLDER   The workspace the agent works in (default: the current folder)
@@ -139,6 +147,13 @@ pub(crate) fn parse(argv: &[String]) -> Result<Parsed, String> {
     }))
 }
 
+/// The relay server's arguments. They name the harness only.
+pub(crate) fn relay_words(harness: &str) -> Vec<String> {
+    ["browser", WORD, "--harness", harness]
+        .map(str::to_owned)
+        .to_vec()
+}
+
 /// The relay server's identity. Its arguments name the harness and never the upstream, so the
 /// server keeps one identity, and its approvals, whichever browser it relays to.
 pub(crate) fn relay_args(options: &Options, command: String) -> RelayArgs {
@@ -163,9 +178,7 @@ pub(crate) fn relay_args(options: &Options, command: String) -> RelayArgs {
         }
         .to_owned(),
         command,
-        args: ["browser", WORD, "--harness", options.harness]
-            .map(str::to_owned)
-            .to_vec(),
+        args: relay_words(options.harness),
         server_env_keys: Vec::new(),
     }
 }
@@ -210,7 +223,7 @@ pub(crate) fn connection_decider(
         decider = decider.page_loads(PageLoads::new(
             package,
             Box::new(listed_tools),
-            Box::new(move || ready_authority(&driver.args, &driver.launch)),
+            Box::new(move || ready_authority(&driver.args, &driver.launch).deciding_page_loads()),
         ));
     }
     Box::new(decider)

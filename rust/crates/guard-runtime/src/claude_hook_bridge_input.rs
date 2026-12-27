@@ -1,4 +1,4 @@
-//! Reading one Claude Code hook's input within the bridge's size limit.
+//! Reading one Claude Code or Qoder hook's input within the bridge's size limit.
 //!
 //! Claude Code's `Edit` and `Write` results carry the whole pre-edit file as
 //! `tool_response.originalFile`. The host never shows that file to the model,
@@ -16,7 +16,7 @@ use serde_json::Value;
 
 pub(crate) const MAX_HOOK_INPUT_BYTES: usize = 1_000_000;
 /// The most the bridge reads while looking for an unshown file to drop.
-const MAX_RAW_HOOK_INPUT_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const MAX_RAW_HOOK_INPUT_BYTES: usize = 32 * 1024 * 1024;
 const FILE_MUTATION_TOOLS: [&str; 2] = ["Edit", "Write"];
 const UNSHOWN_KEYS: [&str; 2] = ["originalFile", "original_file"];
 
@@ -41,6 +41,19 @@ pub(crate) fn read_hook_input(input: &mut impl Read, allow_unshown_drop: bool) -
         }
     }
     (String::from_utf8_lossy(body).into_owned(), true)
+}
+
+/// `raw` without the unshown file of an edit result, when that alone put it
+/// over the limit; any other input is returned as it came.
+pub(crate) fn fitted_edit(raw: Vec<u8>) -> Vec<u8> {
+    if raw.len() <= MAX_HOOK_INPUT_BYTES || raw.len() > MAX_RAW_HOOK_INPUT_BYTES {
+        return raw;
+    }
+    let body = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&raw);
+    match without_unshown_file(body) {
+        Some(text) if text.len() <= MAX_HOOK_INPUT_BYTES => text.into_bytes(),
+        _ => raw,
+    }
 }
 
 /// The hook input without the pre-edit file of a PostToolUse `Edit` or

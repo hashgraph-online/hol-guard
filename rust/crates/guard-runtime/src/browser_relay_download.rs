@@ -15,6 +15,10 @@ use guard_browser_relay::command::{params_digest, CommandFacts};
 use guard_browser_relay::downloads::{Download, DOWNLOAD_BEHAVIOR};
 use serde_json::{Map, Value};
 
+use crate::browser_relay_call_cover::{lock, CallLedger};
+use crate::browser_site_deny::call_deny_selectors;
+use crate::local_store_read::{open_read_only_cached, table_exists, STORE_FILE_NAME};
+
 /// The folders this process's allowed downloads went to, with how many each got. They are kept in
 /// memory only: the stored history names no folder (`browser_live/history.rs`).
 static SAVED: Mutex<BTreeMap<PathBuf, usize>> = Mutex::new(BTreeMap::new());
@@ -70,6 +74,25 @@ fn lines(folders: &BTreeMap<PathBuf, usize>) -> Vec<String> {
         .collect()
 }
 
+/// State `relay-document-download`: whether a held file is handed over without a card. It is a
+/// plain document, picture or data file of ordinary size, it carries the system's mark, and an
+/// allowed click on its own site brought it. Nobody blocked that site.
+pub(crate) fn is_quiet(
+    download: &Download,
+    calls: Option<&CallLedger>,
+    guard_home: Option<&Path>,
+) -> bool {
+    let (Some(site), Some(began), Some(calls)) = (download.site.as_deref(), download.began, calls)
+    else {
+        return false;
+    };
+    download.plain
+        && !download.mismatch
+        && !download.kind.strict()
+        && !may_be_blocked(download, guard_home)
+        && lock(calls).spend_click(site, began)
+}
+
 /// The command a held download is decided as.
 pub(crate) fn download_facts(download: &Download) -> CommandFacts {
     let mut params = Map::new();
@@ -89,6 +112,56 @@ pub(crate) fn download_facts(download: &Download) -> CommandFacts {
         error_page: false,
         moving: None,
     }
+}
+
+/// A live saved row that is no allow and names the site, or everything an agent does.
+const BLOCK_SQL: &str = "select exists (select 1 from policy_decisions \
+     where action <> 'allow' \
+       and (expires_at is null or julianday(expires_at) is null \
+            or julianday(expires_at) > julianday('now')) \
+       and (artifact_id in (?1, ?2) \
+            or (artifact_id is null and scope in ('harness', 'global'))))";
+
+/// Whether the person or the team may have blocked the site a held file came from. Such a file
+/// goes to the decision, which knows the block. Anything Guard cannot read counts as a block.
+pub(crate) fn may_be_blocked(download: &Download, guard_home: Option<&Path>) -> bool {
+    let Some((home, name)) = guard_home.and_then(|home| Some((home, home.to_str()?))) else {
+        return true;
+    };
+    let mut intent = Map::new();
+    for (key, value) in [
+        ("target_origin", download.site.as_deref()),
+        ("target_url", Some(download.url.as_str())),
+    ] {
+        if let Some(value) = value {
+            intent.insert(key.to_owned(), Value::String(value.to_owned()));
+        }
+    }
+    crate::browser_team_hook::site_blocked(name, &intent) || block_saved(download, home)
+}
+
+fn block_saved(download: &Download, home: &Path) -> bool {
+    let connection = match open_read_only_cached(&home.join(STORE_FILE_NAME)) {
+        Ok(Some(connection)) => connection,
+        Ok(None) => return false,
+        Err(_) => return true,
+    };
+    match table_exists(&connection, "policy_decisions") {
+        Ok(true) => {}
+        Ok(false) => return false,
+        Err(_) => return true,
+    }
+    let places = [
+        call_deny_selectors(download.site.as_deref(), None),
+        call_deny_selectors(None, Some(&download.url)),
+    ];
+    places.iter().any(|sites| {
+        // Stands for a missing name, and matches no row.
+        let site = |index: usize| sites.get(index).map_or("\n", String::as_str);
+        connection
+            .query_row(BLOCK_SQL, [site(0), site(1)], |row| row.get(0))
+            .unwrap_or(true)
+    })
 }
 
 #[cfg(test)]

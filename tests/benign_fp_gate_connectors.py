@@ -159,6 +159,22 @@ def connector_setup_failure(rows: list[dict[str, object]], result: dict[str, obj
     return None
 
 
+def setup_lookup_ran_late(rows: list[dict[str, object]], result: dict[str, object]) -> bool:
+    """True when Guard held and queued the call, but its connector lookup answered nothing.
+
+    The lookup is advisory. It has a quarter of a second at most, and a call that has no time left
+    for it queues an ordinary review instead (``guard_store_native_review_queue.rs``). On a loaded
+    runner that leaves the protection in place and only loses the setup wording. A replay gate runs
+    such a case once more; the second answer must be the full setup outcome.
+    """
+    return (
+        result.get("policy_action") == "block"
+        and len(rows) == 1
+        and rows[0]["reason_code"] == SETUP_ROW_REASON
+        and CONNECTOR_GROUP_ID.fullmatch(str(rows[0]["queue_group_id"])) is None
+    )
+
+
 def assert_connector_setup(
     rows: list[dict[str, object]],
     result: dict[str, object],

@@ -96,6 +96,7 @@ pub(crate) fn maintain(connection: &Connection, args: &Args) -> StoreResult<Valu
     )?;
     let aged_approvals_deleted = delete_aged_resolved_approvals_batch(connection, &limits)?;
     crate::browser_ask_expiry::forget_deleted_asks(connection)?;
+    crate::browser_holds_routes::forget_deleted_reports(connection)?;
     let pages_reclaimed = reclaim_free_pages(connection, batch)?;
     let completed = receipts_archived < batch
         && native_complete

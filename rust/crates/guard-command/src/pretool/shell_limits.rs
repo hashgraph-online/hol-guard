@@ -110,7 +110,8 @@ fn safe_file_mask(arguments: &[String]) -> bool {
     }
 }
 
-fn private_mask(mask: &str) -> bool {
+/// Whether an octal mask keeps the group and others from writing new files.
+pub(crate) fn private_mask(mask: &str) -> bool {
     !mask.is_empty()
         && mask.len() <= 4
         && mask.bytes().all(|byte| matches!(byte, b'0'..=b'7'))
