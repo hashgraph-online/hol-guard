@@ -188,9 +188,13 @@ impl Drop for JournalLock {
     }
 }
 
-/// `_open_journal(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY)`.
+/// Inspect the tail and append through the same private file handle.
 fn open_journal_append(path: &Path) -> Result<File, io::Error> {
-    let file = private_options().append(true).create(true).open(path)?;
+    let file = private_options()
+        .read(true)
+        .append(true)
+        .create(true)
+        .open(path)?;
     require_private_regular_file(&file)?;
     Ok(file)
 }

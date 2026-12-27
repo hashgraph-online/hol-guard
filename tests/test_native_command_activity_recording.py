@@ -1,6 +1,7 @@
 """Native decisions reach activity storage without retrospective policy evaluation."""
 
 import hashlib
+import json
 import sqlite3
 import time
 from pathlib import Path
@@ -103,6 +104,61 @@ def test_receipt_retry_after_journal_refusal_reaches_storage_once(native_hook_fo
     finally:
         writer.stop(timeout_seconds=5)
     assert stored() == 1
+
+
+def test_post_crash_append_isolates_partial_lines(native_hook_force: Path, tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard", prime_policy_integrity=False, allow_system_keyring=False)
+    writer = _writer(store)
+    journal = store.guard_home / "runtime-hook-evidence.jsonl"
+    preview = store.guard_home / "runtime-hook-evidence.preview.jsonl"
+    payload = {"tool_call_id": "call_test_0123456789abcdef", "tool_input": {"command": "echo example"}}
+    torn = b'{"record_id":"unfinished'
+    try:
+        assert writer.start()
+        for path in (journal, preview):
+            path.touch(mode=0o600)
+            path.write_bytes(torn)
+        # Keep the batch on disk until both files can be read as a restarting writer would.
+        with sqlite3.connect(store.path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            assert writer.submit_hook_edge_evidence(
+                receipt=None,
+                receipt_recorded=False,
+                activity={
+                    "harness": "codex",
+                    "payload": payload,
+                    "response": {"policy_action": "warn"},
+                    "settled": True,
+                },
+                activity_recorded=False,
+            )
+            deadline = time.monotonic() + 5
+            while not preview.read_bytes().endswith(b"\n") and time.monotonic() < deadline:
+                time.sleep(0.01)
+            activity_snapshot = journal.read_bytes()
+            preview_snapshot = preview.read_bytes()
+    finally:
+        assert writer.stop(timeout_seconds=5)
+    activity_lines = activity_snapshot.splitlines()
+    preview_lines = preview_snapshot.splitlines()
+    assert activity_lines[0] == preview_lines[0] == torn
+    assert len(activity_lines) == len(preview_lines) == 2
+    assert json.loads(activity_lines[1])["record_id"] == json.loads(preview_lines[1])["record_id"]
+    assert b"echo example" not in activity_lines[1]
+    recovered = GuardStore(tmp_path / "restarted", prime_policy_integrity=False, allow_system_keyring=False)
+    for name, snapshot in ((journal.name, activity_snapshot), (preview.name, preview_snapshot)):
+        destination = recovered.guard_home / name
+        destination.touch(mode=0o600)
+        destination.write_bytes(snapshot)
+    restarted = _writer(recovered)
+    try:
+        assert restarted.start()
+    finally:
+        assert restarted.stop(timeout_seconds=5)
+    for home in (store, recovered):
+        with sqlite3.connect(home.path) as db:
+            rows = db.execute("SELECT invocation_preview FROM command_activity_invocation").fetchall()
+        assert rows == [("echo example",)]
 
 
 def test_post_tool_journal_recovery_at_shutdown(native_hook_force: Path, tmp_path: Path) -> None:

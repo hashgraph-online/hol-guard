@@ -1,6 +1,21 @@
 //! One private lock and durable append per bounded evidence batch.
 
 use super::*;
+use std::io::{Seek, SeekFrom};
+
+// A crash can leave either file without its final newline. Preserve that
+// line for validation, but never let it consume the next complete record.
+fn append_lines(file: &mut File, original: u64, lines: &[u8]) -> io::Result<()> {
+    if original != 0 {
+        file.seek(SeekFrom::End(-1))?;
+        let mut tail = [0];
+        file.read_exact(&mut tail)?;
+        if tail != [b'\n'] {
+            file.write_all(b"\n")?;
+        }
+    }
+    file.write_all(lines)
+}
 
 impl NativeEvidenceJournal {
     pub(super) fn append_records(
@@ -45,9 +60,9 @@ impl NativeEvidenceJournal {
             Some((file, original))
         };
         let appended = (|| {
-            file.write_all(&body)?;
-            if let Some((preview_file, _)) = sidecar.as_mut() {
-                preview_file.write_all(&previews)?;
+            append_lines(&mut file, original_size, &body)?;
+            if let Some((preview_file, original)) = sidecar.as_mut() {
+                append_lines(preview_file, *original, &previews)?;
                 preview_file.sync_all()?;
             }
             sync_journal(&file)
