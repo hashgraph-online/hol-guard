@@ -253,13 +253,16 @@ impl Engine {
         runtime: &mut VerifiedRuntime,
         id: &str,
     ) -> Result<(), RuntimeError> {
+        // Invalidate access even when a project cannot release its view.
+        let revoked = self.agents.revoke(id);
+        let mut cleanup = Ok(());
         for scope in self.scopes.values_mut() {
             if !scope.revoked {
-                scope.graph.remove_view(runtime, id)?;
+                cleanup = cleanup.and(scope.graph.remove_view(runtime, id));
             }
             scope.agent_contexts.remove(id);
         }
-        self.agents.revoke(id)
+        cleanup.and(revoked)
     }
     fn shared_agent_context(
         &mut self,
