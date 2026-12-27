@@ -42,6 +42,7 @@ pub(crate) fn authority_plan() -> Value {
         (code.to_owned(), Value::String(message))
     }).collect();
     json!({
+        "runner_rechecks": guard_command::contained_expectation::runner_rechecks(),
         "capability_contexts": guard_command::contained_expectation::capability_contexts(),
         "receipt_only": RECEIPT_ONLY_FIELD,
         "sink_timeout_ms": 8000,

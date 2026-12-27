@@ -754,6 +754,14 @@
     "destination": [["keep", "keep"], ["keep", "restrict"]]
   },
   "contained_authority": {
+    "runner_rechecks": {
+      "inline_eval": {"argv": "route", "scope": "caller", "receipt": "carry"},
+      "node_tool": {"argv": "planned", "scope": "caller", "receipt": "anchor"},
+      "node_test": {"argv": "route", "scope": "caller", "receipt": "live"},
+      "vitest": {"argv": "planned", "scope": "capabilities", "receipt": "live"},
+      "git": null,
+      "pytest": null
+    },
     "capability_contexts": {
       "inline_eval": {
         "node-eval-readonly-v1": ["workspace", "cwd"],
@@ -999,6 +1007,7 @@
   },
   "schema": "hol-guard.hook-offline-availability.v1",
   "event_fields": ["event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName"],
+  "worker_route_feature": "hook-worker-route-v1",
   "worker_routes": {
     "hook_review": {"call": "review", "claim": true},
     "review_without_claim": {"call": "review", "claim": false, "continuation": true},

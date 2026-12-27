@@ -318,6 +318,21 @@ fn transforms_sources(reason: &str) -> bool {
     )
 }
 
+/// Recheck the executable behind a runner before entering its sandbox.
+/// Only inline evaluation can carry the issued receipt through a plain reply.
+/// A wrapped tool may retry from the session directory with anchored operands.
+/// Git and pytest already checked the exact command in the first receipt.
+pub fn runner_rechecks() -> Value {
+    json!({
+        "inline_eval": {"argv": "route", "scope": "caller", "receipt": "carry"},
+        "node_tool": {"argv": "planned", "scope": "caller", "receipt": "anchor"},
+        "node_test": {"argv": "route", "scope": "caller", "receipt": "live"},
+        "vitest": {"argv": "planned", "scope": "capabilities", "receipt": "live"},
+        "git": null,
+        "pytest": null
+    })
+}
+
 /// A transform must also satisfy the policy in the planner's resolved directory.
 /// Always retain the original workspace even when the command selects a subdirectory.
 pub fn capability_contexts() -> Value {

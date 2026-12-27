@@ -302,6 +302,7 @@ pub(super) fn project() -> Result<Value, String> {
         "resident_transport": resident_transport(),
         "adapter_transport": crate::hook_adapter_op::transport(),
         "posture": crate::hook_render_posture::transport(),
+        "worker_route_feature": crate::hook_worker_route::FEATURE,
         "worker_routes": crate::hook_worker_route::delivery_plan(),
         "workspace_steps": crate::hook_workspace_convergence::publisher_steps(),
         "launcher": crate::hook_launch_cli::transport_plan(),

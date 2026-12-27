@@ -15,6 +15,7 @@ import pytest
 import codex_plugin_scanner
 from codex_plugin_scanner.guard import native_policy_snapshot_business_bridge as business
 from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane_hook_state as hook_state
+from codex_plugin_scanner.guard.native_hook_availability import native_worker_event_route
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     DIRECT_LANE_OBSERVATIONS_FEATURE,
     direct_lane_binding,
@@ -59,6 +60,8 @@ def test_installed_hook_observations_match_real_current_and_previous_push(tmp_pa
     wheel = Path(os.environ["HOL_GUARD_MCP_INSTALLED_WHEEL"]).resolve()
     with ZipFile(wheel) as archive:
         for filename in (
+            "guard/native_hook_availability.py",
+            "guard/contracts/hook-offline-availability.v1.json",
             "guard/native_policy_snapshot_direct_lane.py",
             "guard/native_policy_snapshot_direct_lane_hook_state.py",
             "guard/native_policy_snapshot_publication.py",
@@ -83,6 +86,22 @@ def test_installed_hook_observations_match_real_current_and_previous_push(tmp_pa
         prior, _ = _manifest_for_bundled_identity(status.identity, expected_package_version="3.62.0")
         assert prior is not None and prior.source_sha == _PREVIOUS_SOURCE
         assert hook_state.DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE not in features
+
+    # The prior runtime understands availability but returns only event facts.
+    # Recover the route from the installed helper without changing the resident.
+    route_home = tmp_path / "route-guard"
+    GuardStore(route_home, prime_policy_integrity=False, allow_system_keyring=False)
+    try:
+        assert native_worker_event_route(
+            {"hook_event_name": "PreToolUse", "tool_name": "bash"},
+            harness="omp",
+            event_name=None,
+            guard_home=route_home,
+            deadline=time.monotonic() + 15,
+        ) == ("PreToolUse", "hook_review", None)
+        assert native_runtime_status().identity == status.identity
+    finally:
+        close_native_residents()
 
     selected_runtime = business._selected_runtime
     helper_calls = []

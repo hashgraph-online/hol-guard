@@ -34,6 +34,8 @@ Use one Rust definition of the evidence methods accepted by the daemon and its c
 
 Rust must specify the directories that require authorization for each contained capability. Preserve workspace and working directory restrictions. For Vitest and Node builds, also check the resolved project directory. A denial in any required directory stops execution.
 
+Ship runner reauthorization and worker routing together. Rust selects the executable spelling, working directories and receipt handling for each runner. If a resident recognizes events but cannot select a worker route, ask the verified bundled runtime for the route without replacing the resident. A missing route must still stop execution.
+
 When a resident cannot answer, report a degraded writer and omit private recovery signals. If a receipt was committed before the resident stopped, the replacement must link the activity to that receipt without accepting or deduplicating a second copy.
 
 Use the same candidate to test the Windows bootstrap and resident evidence writer. A verified bootstrap must be able to start its job holder before probing runtime capabilities. Require the native acknowledgement within the startup budget and keep the private pipe open for the owning process. Rust defines each writer route, size check and missing-feature failure for the upgrade path.

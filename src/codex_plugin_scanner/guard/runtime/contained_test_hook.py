@@ -417,13 +417,38 @@ def run_authorized_contained_test(
             if check(response, "capability") != "accept":
                 raise _reject(response)
 
-    # No shell and no unsandboxed retry: the required profile is the actual sink.
+    # Run the checks selected by the Rust planner before dispatching any sink.
+    recheck = AUTHORITY["runner_rechecks"][kind]
+    runner = inline_plan or node_tool_plan or vitest_plan or node_test_plan
+    if recheck is not None:
+        if runner is None:
+            raise _reject()
+        argv = runner.command
+        planned = planned_route_argv(argv) if recheck["argv"] == "route" else argv
+        underlying = {**payload, "tool_input": {**tool_input, "command": shlex.join(planned)}}
+        directories: tuple[Path | None, ...] = (
+            capability_directories() if recheck["scope"] == "capabilities" else (None,)
+        )
+        for directory in directories:
+            request = underlying if directory is None else {**underlying, "cwd": str(directory)}
+            response = settled_authority(authorize, request)
+            if recheck["receipt"] == "carry":
+                response = carried_receipt(response, issued)
+            outcome = check(response)
+            if outcome == "retry_wrapped" and recheck["receipt"] == "anchor" and wrapped is not None:
+                issued_input = wrapped.get("tool_input")
+                if isinstance(issued_input, dict) and node_tool_plan is not None:
+                    anchored_command = shlex.join(anchored_argv(argv, Path(node_tool_plan.cwd)))
+                    response = settled_authority(
+                        authorize, {**wrapped, "tool_input": {**issued_input, "command": anchored_command}}
+                    )
+                    outcome = check(response)
+            if outcome != "accept":
+                raise _reject(response)
+    elif runner is not None:
+        raise _reject()
+
     if inline_plan is not None:
-        routed = shlex.join(planned_route_argv(inline_plan.command))
-        underlying = {**payload, "tool_input": {**tool_input, "command": routed}}
-        underlying_receipt = carried_receipt(settled_authority(authorize, underlying), issued)
-        if check(underlying_receipt) != "accept":
-            raise _reject(underlying_receipt)
         return run_restricted_inline_eval(
             inline_plan,
             timeout_seconds=timeout_seconds,
@@ -431,23 +456,6 @@ def run_authorized_contained_test(
             merge_stderr=merge_stderr,
         )
     if node_tool_plan is not None:
-        planned = shlex.join(node_tool_plan.command)
-        underlying = {**payload, "tool_input": {**tool_input, "command": planned}}
-        underlying_receipt = settled_authority(authorize, underlying)
-        outcome = check(underlying_receipt)
-        if wrapped is not None and outcome == "retry_wrapped":
-            # Asked from the session folder, so each relative operand is
-            # spelled from the folder the run starts in: the answer then
-            # reads the same entry and configuration the run uses.
-            issued_input = wrapped.get("tool_input")
-            if isinstance(issued_input, dict):
-                anchored = shlex.join(anchored_argv(node_tool_plan.command, Path(node_tool_plan.cwd)))
-                underlying_receipt = settled_authority(
-                    authorize, {**wrapped, "tool_input": {**issued_input, "command": anchored}}
-                )
-                outcome = check(underlying_receipt)
-        if outcome != "accept":
-            raise _reject(underlying_receipt)
         return restricted_node_tool.run_restricted_node_tool(
             node_tool_plan,
             timeout_seconds=timeout_seconds,
@@ -457,14 +465,6 @@ def run_authorized_contained_test(
     if git_plan is not None:
         return restricted_git.run_restricted_git(git_plan, timeout_seconds=timeout_seconds, merge_stderr=merge_stderr)
     if vitest_plan is not None:
-        # Check the resolved Node/script action too: wrapper consent must not
-        # override an extension deny for the underlying executable.
-        underlying = {**payload, "tool_input": {**tool_input, "command": shlex.join(vitest_plan.command)}}
-        # Selecting another directory cannot shed the original project's denies.
-        for directory in capability_directories():
-            directory_receipt = settled_authority(authorize, {**underlying, "cwd": str(directory)})
-            if check(directory_receipt) != "accept":
-                raise _reject(directory_receipt)
         return restricted_vitest.run_restricted_vitest(
             command,
             workspace=workspace,
@@ -475,11 +475,6 @@ def run_authorized_contained_test(
             merge_stderr=merge_stderr,
         )
     if node_test_plan is not None:
-        routed = shlex.join(planned_route_argv(node_test_plan.command))
-        underlying = {**payload, "tool_input": {**tool_input, "command": routed}}
-        underlying_receipt = settled_authority(authorize, underlying)
-        if check(underlying_receipt) != "accept":
-            raise _reject(underlying_receipt)
         return restricted_node_test.run_restricted_node_test(
             command,
             workspace=workspace,

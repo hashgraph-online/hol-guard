@@ -95,10 +95,14 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
             cached = _RUNTIME_AVAILABILITY_CACHE.get(cache_key)
         if cached is not None:
             return dict(cached)
+    # Event-only binaries accept the request but omit the worker route.
+    # Require the route capability so the verified helper can supply it.
+    route_features = (offline_availability()["worker_route_feature"],) if _WORKER_ROUTE_REQUEST in request else ()
     answer = runtime_answer(
         _CLI_AVAILABILITY_FEATURE,
         _CLI_AVAILABILITY_COMMAND,
         request,
+        extra_features=route_features,
         output_limit=64 * 1024,
         timeout_seconds=1.0,
         deadline=deadline,
