@@ -7,7 +7,7 @@
 | 3.x     | Yes       |
 | < 3.0   | No        |
 
-Security fixes ship in the latest 3.x release. Run `hol-guard update` or upgrade from PyPI to stay current.
+Security fixes ship in the latest 3.x release. Run `hol-guard update` for HOL Guard, or `pipx upgrade plugin-scanner` for a separate pipx scanner installation. For other installations, upgrade the corresponding `hol-guard` or `plugin-scanner` package from PyPI.
 
 ## Reporting a Vulnerability
 
