@@ -292,6 +292,35 @@ fn whole_tree(path: &Path, allowed: &dyn Fn(&Path) -> bool) -> bool {
     true
 }
 
+/// The file `> operand` names in a folder that is not there yet, read as a
+/// path a file step makes. [`saves_without_folder`] asks for that step.
+pub(super) fn save_in_new_folder(operand: &str, current: &Path, root: &Path) -> Option<PathBuf> {
+    inside(operand, current, root).filter(|file| file.parent().is_some_and(absent))
+}
+
+/// Whether a run saves into a folder that is not there and that no earlier
+/// `mkdir` of the list makes. The shell would not start that program at all.
+pub(super) fn saves_without_folder(chain: &Chain) -> bool {
+    let mut made: Vec<&Path> = Vec::new();
+    chain.steps.iter().any(|step| match &step.action {
+        Action::Files(FileStep::Mkdir { paths, .. }) => {
+            made.extend(paths.iter().map(PathBuf::as_path));
+            false
+        }
+        Action::Run(run) if !run.scratch_log => run
+            .redirect
+            .as_deref()
+            .and_then(Path::parent)
+            .is_some_and(|folder| absent(folder) && !made.contains(&folder)),
+        _ => false,
+    })
+}
+
+fn absent(folder: &Path) -> bool {
+    std::fs::symlink_metadata(folder)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// Whether a run starts a script an earlier file step wrote. The hook judged
 /// the file that was there, so such a list keeps its review.
 pub(super) fn starts_what_it_wrote(chain: &Chain) -> bool {

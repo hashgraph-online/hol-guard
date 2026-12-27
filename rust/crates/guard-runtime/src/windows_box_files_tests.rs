@@ -1,6 +1,6 @@
 //! File steps and the status an `echo` prints, run whole in the
 //! copy. The twins leave every live file as it was.
-use super::tests::Bench;
+use super::tests::{Act, Bench};
 use super::*;
 
 /// The words the sink would start for a list the hook let in.
@@ -79,6 +79,26 @@ fn an_echo_prints_the_status_of_the_step_before() {
         "mkdir src; echo \"rc=$?\"; cp missing.txt a.txt; echo \"rc=$? $?\"",
     );
     assert_eq!((stdout.as_str(), status), ("rc=0\nrc=1 1\n", 0));
+}
+
+/// The output of a program is one more change of the copy: later steps read
+/// it, it replaces what the file held, and it lands with an undo record.
+#[test]
+fn a_saved_output_is_read_by_later_steps_and_lands_once() {
+    let bench = Bench::new(true);
+    bench.put("run.log", "older and longer than the new text");
+    let acts = [Act::Print("first line"), Act::Print("last"), Act::Exit(3)];
+    let Some(tool) = bench.program("tool", &acts) else {
+        return;
+    };
+    for file in ["run.log", "out/run.log"] {
+        let text = format!("mkdir -p out && {tool} > {file} 2>&1; echo \"rc $?\"; tail -1 {file}");
+        let (stdout, stderr, status) = run_wide(&bench, &text);
+        assert_eq!((stderr.as_str(), status), ("", 0), "{file}");
+        assert_eq!(stdout, "rc 3\nlast\n", "{file}");
+        assert_eq!(bench.has(file).as_deref(), Some("first line\nlast\n"));
+    }
+    assert_eq!(bench.records().len(), 2);
 }
 
 /// A withheld name, Git's data or a place outside keeps the list out of the
