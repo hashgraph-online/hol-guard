@@ -66,18 +66,17 @@ fn inverse_fields(args: &Map<String, Value>, checked: &Value, receipt: &Value) -
     })
 }
 
-/// An older resident has already consumed the claim. Rebuild only the
-/// arguments for its existing prepare operation. This process never owns
-/// the grant and must neither write the inverse nor claim a publication.
-pub(crate) fn plan_repair_inverse(args: &Map<String, Value>) -> Result<Value, String> {
+/// The earlier resident owns the claim and journal. Return arguments for
+/// one step only, authenticating the generation again before the write.
+pub(crate) fn plan_legacy_repair(op: &str, args: &Map<String, Value>) -> Result<Value, String> {
     let ask = Ask::parse(args).map_err(str::to_owned)?;
-    Ok(match legacy_inverse(args, &ask) {
-        Ok(fields) => json!({"prepare": fields}),
+    Ok(match legacy_step(op, args, &ask) {
+        Ok(answer) => answer,
         Err(fault) => json!({"artifact_error": fault.to_json()}),
     })
 }
 
-fn legacy_inverse(args: &Map<String, Value>, ask: &Ask) -> Step<Value> {
+fn legacy_step(op: &str, args: &Map<String, Value>, ask: &Ask) -> Step<Value> {
     let (checked, receipt) = publication_repair_plan::checked_before(
         args,
         ask,
@@ -95,7 +94,26 @@ fn legacy_inverse(args: &Map<String, Value>, ask: &Ask) -> Step<Value> {
     }
     ask.budget.forward()?;
     ask.budget.hook()?;
-    Ok(inverse_fields(args, &checked, &receipt))
+    match op {
+        "plan_repair_inverse" => Ok(json!({"prepare": inverse_fields(args, &checked, &receipt)})),
+        "plan_repair_write" => {
+            let pending = args
+                .get("pending")
+                .and_then(Value::as_object)
+                .ok_or(INVALID)?;
+            if ["manifest", "config", "receipt"]
+                .iter()
+                .any(|key| pending.get(*key) != Some(&receipt[*key]))
+            {
+                return Err(Fault::Transition("generation_changed"));
+            }
+            let manifest = super::change_path(args["change"].as_object().ok_or(INVALID)?)?;
+            Ok(json!({"write": {
+                "path": manifest, "payload": receipt["manifest"], "mode": 0o600, "private": true
+            }}))
+        }
+        _ => Err(INVALID),
+    }
 }
 
 fn apply(args: &Map<String, Value>, ask: &Ask, events: &mut Vec<Value>) -> Step<Value> {

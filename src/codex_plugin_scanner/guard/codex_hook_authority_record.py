@@ -21,6 +21,7 @@ _REVIEW_REQUEST_CREATE = "codex-hook-review-request-create-v1"
 _REVIEW_INVERSE_REBUILD = "codex-hook-inverse-request-rebuild-v1"
 _REPAIR_VERIFICATION_BIND = "codex-hook-repair-verification-bind-v1"
 _REPAIR_INVERSE_PLAN = "codex-hook-repair-inverse-plan-v1"
+_REPAIR_WRITE_PLAN = "codex-hook-repair-write-plan-v1"
 _SCHEMA = "codex-hook-authority-record.v1"
 _TIMEOUT_SECONDS = 10.0
 # Records stay under 24 MiB of ASCII; the answer carries one as a JSON string.
@@ -194,6 +195,15 @@ def plan_repair_inverse(arguments: Callable[[], dict[str, object]], deadline: fl
     )
 
 
+def plan_repair_write(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
+    """Reauthenticate an earlier resident's pending manifest before its private write."""
+    return _review_request_call(
+        _REPAIR_WRITE_PLAN,
+        lambda: {"op": "plan_repair_write", "payload": arguments()},
+        deadline,
+    )
+
+
 def bind_repair_verification(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
     """Bind a repair verifier in the launcher that advertised the operation."""
     return _review_request_call(
@@ -209,6 +219,7 @@ __all__ = [
     "bind_repair_verification",
     "create_review_request_file",
     "plan_repair_inverse",
+    "plan_repair_write",
     "prepare_recovery",
     "read_review_request_file",
     "rebuild_reviewed_inverse",

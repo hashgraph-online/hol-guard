@@ -10,7 +10,6 @@ by status APIs.
 
 from __future__ import annotations
 
-import base64
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -98,20 +97,6 @@ def hook_key_refusal(reason: str) -> CodexHookIntegrityError:
 
 def manifest_refusal(reason: str) -> CodexHookIntegrityError:
     return _refusal("manifest", reason)
-
-
-def atomic_write_bytes(path: Path, payload: bytes, *, mode: int, private: bool) -> None:
-    """The resident owns publication and records the file identity in its journal."""
-    from .native_transition_files import publication
-
-    publication(
-        "write",
-        path.parent,
-        path=os.path.abspath(path.expanduser()),
-        payload=base64.b64encode(payload).decode("ascii"),
-        mode=mode,
-        private=private,
-    )
 
 
 __all__ = [

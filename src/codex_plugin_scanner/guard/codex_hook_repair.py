@@ -16,11 +16,11 @@ from typing import TYPE_CHECKING
 from .approval_gate import ApprovalGateGrant, validate_grant
 from .cli.commands_lifecycle_gate import LifecycleGateRequirement, lifecycle_authority_home
 from .codex_hook_file_integrity import hook_validation_deadline
-from .codex_hook_integrity import atomic_write_bytes
 from .codex_hook_manifest import CODEX_AUTHORITY_REPAIR_ACTION, PreparedCodexHookRepair
 from .codex_hook_recovery import (
     AuthenticatedHookAuthorityReceipt,
     _commit_verified_hook_repair_publication,
+    _encode,
     assert_owned_hook_repair_publication,
     decode_hook_authority_receipt,
     hook_publication_pending,
@@ -288,13 +288,23 @@ def _inverse_failed_publication(authorization: CodexHookRepairAuthorization, fir
 def _publish_repair_manifest(pending: PendingCodexHookRepair, *, native_apply: bool) -> None:
     authorization = pending.authorization
     plan = authorization.plan
-    if not native_apply:
-        atomic_write_bytes(plan.manifest_change.path, pending.manifest_bytes, mode=0o600, private=True)
-        return
     with (
         inverse_recovery_budget(authorization.deadline_monotonic),
         hook_validation_deadline(authorization.deadline_monotonic),
     ):
+        if not native_apply:
+            fields = _legacy_step(authorization, pending.publication_monotonic, pending)
+            # Never let a mismatched helper reply redirect the resident's generic write.
+            if (
+                fields.keys() != {"path", "payload", "mode", "private"}
+                or fields["path"] != str(plan.manifest_change.path)
+                or fields["payload"] != _encode(pending.manifest_bytes)
+                or fields["private"] is not True
+            ):
+                raise TransitionError("native_transition_invalid")
+            pending.compare("before")
+            publication_record("write", plan.manifest_change.path.parent, **fields)
+            return
         publication_record(
             "repair_apply",
             plan.guard_home,
@@ -307,33 +317,49 @@ def _publish_repair_manifest(pending: PendingCodexHookRepair, *, native_apply: b
         )
 
 
-def _prepare_legacy_inverse(
-    authorization: CodexHookRepairAuthorization, publication: float
-) -> AuthenticatedHookAuthorityReceipt:
-    from .codex_hook_authority_record import AuthorityRecordRefusedError, plan_repair_inverse
+def _legacy_step(
+    authorization: CodexHookRepairAuthorization, publication: float, pending: PendingCodexHookRepair | None = None
+) -> dict[str, object]:
+    from .codex_hook_authority_record import AuthorityRecordRefusedError, plan_repair_inverse, plan_repair_write
     from .native_transition_files import _exception, transition_context
 
     plan = authorization.plan
 
     def arguments() -> dict[str, object]:
-        return {
+        fields: dict[str, object] = {
             **transition_context(),
             "home": os.path.abspath(plan.guard_home),
             **plan._fields(),
             "subject": authorization.approved_subject,
             "publication": publication,
         }
+        if pending is not None:
+            fields["pending"] = {
+                "manifest": _encode(pending.manifest_bytes),
+                "config": _encode(pending.config_bytes),
+                "receipt": _encode(pending.receipt_bytes),
+            }
+        return fields
 
+    operation, request = ("prepare", plan_repair_inverse) if pending is None else ("write", plan_repair_write)
     try:
-        answer = plan_repair_inverse(arguments, authorization.deadline_monotonic)
+        answer = request(arguments, authorization.deadline_monotonic)
     except AuthorityRecordRefusedError as exc:
         raise TransitionError("native_transition_invalid") from exc
     if answer is not None and "artifact_error" in answer:
         raise _exception(answer["artifact_error"])
-    fields = answer.get("prepare") if answer else None
+    fields = answer.get(operation) if answer else None
     if not isinstance(fields, dict):
         require_deadline(authorization.deadline_monotonic)
         raise TransitionError("native_transition_invalid")
+    return fields
+
+
+def _prepare_legacy_inverse(
+    authorization: CodexHookRepairAuthorization, publication: float
+) -> AuthenticatedHookAuthorityReceipt:
+    plan = authorization.plan
+    fields = _legacy_step(authorization, publication)
     receipt = decode_hook_authority_receipt(
         {
             "manifest": fields.get("after_manifest"),

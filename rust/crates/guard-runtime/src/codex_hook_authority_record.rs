@@ -220,9 +220,9 @@ fn answer(request: &Request) -> Result<Value, String> {
             let arguments = request.payload.as_ref().ok_or_else(invalid)?;
             crate::transition_files::prepare_recovery(op, arguments)?
         }
-        "plan_repair_inverse" => {
+        op @ ("plan_repair_inverse" | "plan_repair_write") => {
             let arguments = request.payload.as_ref().ok_or_else(invalid)?;
-            crate::transition_files::plan_repair_inverse(arguments)?
+            crate::transition_files::plan_legacy_repair(op, arguments)?
         }
         "receipt_manifest" => receipt_manifest(request)?,
         "manifest_build" => match secret(request)? {

@@ -26,7 +26,6 @@ from codex_plugin_scanner.guard.codex_hook_file_integrity import (
 )
 from codex_plugin_scanner.guard.codex_hook_integrity import (
     HOOK_MANIFEST_MAC_ALGORITHM,
-    atomic_write_bytes,
     hook_key_refusal,
     manifest_refusal,
 )
@@ -59,6 +58,18 @@ def load_authenticated_hook_manifest_path(guard_home: Path, path: Path) -> dict[
         raise manifest_refusal(exc.reason) from exc
     check_hook_validation_deadline()
     return manifest
+
+
+def atomic_write_bytes(path: Path, payload: bytes, *, mode: int, private: bool) -> None:
+    """Seed a fixture file through the native publisher."""
+    publication(
+        "write",
+        path.parent,
+        path=os.path.abspath(path.expanduser()),
+        payload=base64.b64encode(payload).decode("ascii"),
+        mode=mode,
+        private=private,
+    )
 
 
 def atomic_write_text(path: Path, text: str, *, mode: int = _PRIVATE_FILE_MODE) -> None:
