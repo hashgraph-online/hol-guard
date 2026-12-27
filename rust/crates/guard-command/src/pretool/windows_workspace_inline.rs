@@ -5,6 +5,7 @@
 //! the hook judges the source as it judges a heredoc's.
 
 use super::heredoc::starts_with_find;
+use super::package::answers_no_project;
 use super::{one_copy_runs, Action, Chain, Link, Program};
 use crate::command_tokens::windows_backslash_escapes;
 use crate::pretool::sink_peel::Token;
@@ -26,7 +27,8 @@ pub(super) fn any(chain: &Chain) -> bool {
 /// Whether such a program is the only one the list starts beside plain
 /// readers. It may write a file another program would load, create a name a
 /// pattern or a `find` of the list would then reach, or move the folder a
-/// later `cd` enters, and no reading of the list as it stands now shows that.
+/// later `cd` enters, or the project a package command names. No reading of
+/// the list as it stands now shows that.
 ///
 /// A command that is nothing but the program keeps the route it had, and so
 /// does one with a backslash the shell drops and this reader keeps.
@@ -60,12 +62,19 @@ pub(super) fn stands_alone(
             .iter()
             .any(|step| matches!(step.action, Action::Host(_)))
         && !commands.iter().any(|(_, tokens)| starts_with_find(tokens))
-        && !enters_later(chain)
+        && !planned_from_files_after(chain)
         && one_copy_runs(chain)
 }
 
-/// Whether the list enters a folder after the typed program ran.
-fn enters_later(chain: &Chain) -> bool {
+/// Whether `action` was planned from the files as they are before the list
+/// runs, so that a program earlier in the list could make it another one: a
+/// `cd`, a failure read from a missing file, or a filter no project matched.
+pub(super) fn planned_from_files(action: &Action) -> bool {
+    matches!(action, Action::Enter { .. } | Action::Fail { .. }) || answers_no_project(action)
+}
+
+/// Whether such a step comes after the typed program.
+fn planned_from_files_after(chain: &Chain) -> bool {
     chain
         .steps
         .iter()
@@ -73,7 +82,7 @@ fn enters_later(chain: &Chain) -> bool {
             !matches!(&step.action, Action::Run(run)
                 if matches!(run.program, Program::Python { .. }))
         })
-        .any(|step| matches!(step.action, Action::Enter { .. }))
+        .any(|step| planned_from_files(&step.action))
 }
 
 /// Whether `command` has a backslash outside quotes that the words keep as a

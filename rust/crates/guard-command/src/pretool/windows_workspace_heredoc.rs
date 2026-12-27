@@ -133,7 +133,7 @@ pub(super) fn python_then_list(
         || listed
             .steps
             .iter()
-            .any(|step| matches!(step.action, Action::Enter { .. }))
+            .any(|step| inline::planned_from_files(&step.action))
     {
         return None;
     }
@@ -374,7 +374,7 @@ pub(super) fn among_steps(
     // another one once the program has run.
     if steps[before..]
         .iter()
-        .any(|step| matches!(step.action, Action::Enter { .. } | Action::Fail { .. }))
+        .any(|step| inline::planned_from_files(&step.action))
         || parts.after.as_deref().is_some_and(names_a_find)
     {
         return None;
