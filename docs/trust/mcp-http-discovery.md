@@ -1,5 +1,9 @@
 # Check one MCP endpoint over HTTPS
 
+With HOL Guard installed, use `hol-guard scanner` in place of `plugin-scanner`.
+Run `hol-guard scanner verify --help` to see the supported dates.
+The separate `hol-guard scan` command keeps its existing options.
+
 A server may accept POST requests while declining GET with HTTP 405.
 In that case `plugin-scanner verify . --online` reports `discovery-skipped`
 and emits no discovery evidence. A successful GET checks reachability only.

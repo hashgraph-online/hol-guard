@@ -37,7 +37,9 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         parser = FriendlyArgumentParser(
             prog=program_name,
             description="Protect local harnesses before tools run.",
-            epilog=build_cli_epilog(program_name, include_guard=False),
+            epilog=build_cli_epilog(
+                f"{program_name} scanner" if program_mode == "hol-guard" else program_name, include_guard=False
+            ),
             formatter_class=argparse.RawDescriptionHelpFormatter,
         )
         parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
