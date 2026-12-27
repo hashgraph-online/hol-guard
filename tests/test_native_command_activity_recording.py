@@ -105,7 +105,15 @@ def test_receipt_retry_after_journal_refusal_reaches_storage_once(native_hook_fo
     assert stored() == 1
 
 
-def test_post_tool_survives_temporary_journal_refusal(native_hook_force: Path, tmp_path: Path) -> None:
+def test_post_tool_journal_recovery_at_shutdown(native_hook_force: Path, tmp_path: Path) -> None:
+    _check_post_tool_drain(tmp_path, recover=True)
+
+
+def test_post_tool_journal_refusal_at_shutdown(native_hook_force: Path, tmp_path: Path) -> None:
+    _check_post_tool_drain(tmp_path, recover=False)
+
+
+def _check_post_tool_drain(tmp_path: Path, *, recover: bool) -> None:
     store = GuardStore(tmp_path / "guard", prime_policy_integrity=False, allow_system_keyring=False)
     writer = _writer(store)
     journal = store.guard_home / "runtime-hook-evidence.jsonl"
@@ -137,13 +145,14 @@ def test_post_tool_survives_temporary_journal_refusal(native_hook_force: Path, t
             time.sleep(0.02)
         assert writer.stats()["failures"] >= 2
         assert writer.stats()["dropped"] == 0
-        journal.rmdir()
+        if recover:
+            journal.rmdir()
     finally:
-        assert writer.stop(timeout_seconds=5)
+        drained = writer.stop(timeout_seconds=5 if recover else 0.5)
+    assert drained is recover
     with sqlite3.connect(store.path) as db:
         rows = db.execute("SELECT policy_action, execution_status FROM command_activity").fetchall()
-    assert rows == [("warn", "confirmed_success")]
-    assert writer.stats()["dropped"] == 0
+    assert rows == [("warn", "confirmed_success" if recover else "allowed_unconfirmed")]
 
 
 def test_native_receipt_link_records_the_edge_receipt() -> None:

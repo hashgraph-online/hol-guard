@@ -25,6 +25,7 @@ impl EvidenceState {
         let now = Instant::now();
         if self.stopping && self.drain_deadline.is_none_or(|deadline| now >= deadline) {
             self.skipped = true;
+            self.append_lost = true;
             return false;
         }
         let id = record.record_id();

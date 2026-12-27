@@ -1001,6 +1001,8 @@ struct EvidenceState {
     records: VecDeque<EvidenceRecord>,
     appending: usize,
     appending_bytes: usize,
+    /// A retryable record reached the drain deadline without a journal copy.
+    append_lost: bool,
     /// `_queued_bytes`.
     queued_bytes: usize,
     /// `_durable` — journal-appended awaiting store persistence.
@@ -1224,7 +1226,8 @@ impl RuntimeHookEvidenceWriter {
         }
     }
 
-    /// `stop` (:313-322) — bounded drain deadline then thread join.
+    /// A successful join alone cannot certify a drain if an activity
+    /// never reached the journal. An exited worker no longer owns the file.
     pub fn stop(&self, timeout_seconds: f64) -> bool {
         let deadline = Instant::now() + Duration::from_secs_f64(timeout_seconds.max(0.0));
         {
@@ -1244,7 +1247,7 @@ impl RuntimeHookEvidenceWriter {
         if !state.durable.is_empty() {
             state.degraded = true;
         }
-        exited
+        exited && !state.append_lost
     }
 
     /// Whether the worker has left its loop. A writer whose worker is gone
