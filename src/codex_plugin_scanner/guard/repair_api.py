@@ -31,15 +31,16 @@ from .approval_gate import (
 )
 from .harness_context import HarnessContext
 from .hook_removal import removal_post_state, remove_all_guard_hooks
-from .hook_removal_sweep import removal_control
+from .hook_removal_sweep import _OFFLINE, removal_control
 from .repair_engine import run_repair
 
 if TYPE_CHECKING:
     from .store import GuardStore
 
-REMOVE_CONFIRMATION = "remove-guard-hooks"
+_REMOVAL_GATE = _OFFLINE["cli"]["gate"]
+REMOVE_CONFIRMATION: str = _REMOVAL_GATE["confirmation"]
 REPAIR_ACTION = "doctor.repair"
-REMOVE_ACTION = "hooks.remove"
+REMOVE_ACTION: str = _REMOVAL_GATE["action"]
 
 
 class RemovalConfirmationError(ValueError):
@@ -49,7 +50,8 @@ class RemovalConfirmationError(ValueError):
 def _authority_home(guard_home: Path, action: str) -> Path:
     from .cli.commands_lifecycle_gate import LifecycleGateRequirement, lifecycle_authority_home
 
-    return lifecycle_authority_home(guard_home, requirement=LifecycleGateRequirement(action, "all"))
+    subject = _REMOVAL_GATE["subject"] if action == REMOVE_ACTION else "all"
+    return lifecycle_authority_home(guard_home, requirement=LifecycleGateRequirement(action, subject))
 
 
 def _gate_input(payload: Mapping[str, object]) -> ApprovalGateInput:
@@ -58,31 +60,36 @@ def _gate_input(payload: Mapping[str, object]) -> ApprovalGateInput:
     return replace(gate_input, use_cooldown=False)
 
 
-def _require_proof(guard_home: Path, payload: Mapping[str, object], *, action: str, required: bool) -> bool:
+def _require_proof(guard_home: Path, payload: Mapping[str, object], *, action: str) -> bool:
     """Verify step-up proof for ``action``; return whether a gate was enforced."""
 
+    required = action == REMOVE_ACTION
     authority_home = _authority_home(guard_home, action)
     gate = public_config(authority_home)
     if not gate.enabled:
         if required:
             raise ApprovalGateError(
                 "approval_gate_configuration_required",
-                "Removing every Guard hook from the dashboard needs the local approval gate. Enable it in "
-                "Settings > Approval gate, or run `hol-guard hooks remove --all` in a terminal.",
+                _REMOVAL_GATE["gate_required"],
                 status=423,
             )
         return False
     gate_input = _gate_input(payload)
     if gate.totp_enabled and not (gate_input.totp_code or "").strip():
         raise ApprovalGateError("approval_gate_totp_required", "TOTP code is required.")
-    require_high_risk(
+    if required:
+        gate_input = replace(gate_input, require_fresh_totp=True)
+    grant = require_high_risk(
         authority_home,
         purpose="protection_lifecycle",
         approval_gate_input=gate_input,
         action=action,
-        scope="local-protection",
-        subject="all",
+        scope=_REMOVAL_GATE["scope"] if required else "local-protection",
+        subject=_REMOVAL_GATE["subject"] if required else "all",
     )
+    if required and grant is None:
+        # Earlier residents return no grant if the gate was disabled in flight.
+        raise ApprovalGateError("approval_gate_configuration_required", _REMOVAL_GATE["gate_required"], status=423)
     return True
 
 
@@ -106,7 +113,7 @@ def repair_request(
     dry_run = payload.get("dry_run") is True
     guard_home = store.guard_home
     if not dry_run:
-        _require_proof(guard_home, payload, action=REPAIR_ACTION, required=False)
+        _require_proof(guard_home, payload, action=REPAIR_ACTION)
     return run_repair(
         guard_home=guard_home,
         context=_context(guard_home, home_dir, workspace_dir),
@@ -147,7 +154,7 @@ def removal_request(
         raise RemovalConfirmationError(REMOVE_CONFIRMATION)
     if dry_run or decision != {"action": "require_proof"}:
         raise ApprovalGateError("hook_removal_unavailable", "Guard could not verify the removal request.", status=503)
-    _require_proof(guard_home, payload, action=REMOVE_ACTION, required=True)
+    _require_proof(guard_home, payload, action=REMOVE_ACTION)
     report = remove_all_guard_hooks(context=context, store=store, dry_run=False)
     report["post_state"] = removal_post_state(context, store)
     return report

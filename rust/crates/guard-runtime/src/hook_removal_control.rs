@@ -5,6 +5,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-control-v1";
+pub(crate) const ACTION: &str = "hooks.remove";
+const CONFIRMATION: &str = "remove-guard-hooks";
+pub(crate) const GATE_REQUIRED: &str = "Removing every Guard hook requires the local approval gate. Enable it in Settings > Approval gate, or run `hol-guard hooks remove --all` in a terminal.";
 
 #[derive(Deserialize)]
 #[serde(tag = "surface", rename_all = "snake_case", deny_unknown_fields)]
@@ -36,7 +39,9 @@ fn shutdown_requested(dry_run: bool, stop: bool) -> bool {
 pub(crate) fn cli_contract() -> Value {
     json!({
         "gate": {
-            "action": "hooks.remove",
+            "action": ACTION,
+            "confirmation": CONFIRMATION,
+            "gate_required": GATE_REQUIRED,
             "subject": "all",
             "scope": "local-protection",
             "proof": ["terminal", "validate_grant"]
@@ -77,7 +82,7 @@ pub(super) fn answer(request: &Request) -> Result<Value, String> {
             // Confirmation only admits a request to the fresh proof challenge.
             let action = if *dry_run {
                 "preview"
-            } else if confirm.as_deref() == Some("remove-guard-hooks") {
+            } else if confirm.as_deref() == Some(CONFIRMATION) {
                 "require_proof"
             } else {
                 "confirmation_required"

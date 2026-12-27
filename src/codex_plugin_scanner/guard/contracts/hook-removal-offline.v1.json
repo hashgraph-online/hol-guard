@@ -3,6 +3,8 @@
   "cli": {
     "gate": {
       "action": "hooks.remove",
+      "confirmation": "remove-guard-hooks",
+      "gate_required": "Removing every Guard hook requires the local approval gate. Enable it in Settings > Approval gate, or run `hol-guard hooks remove --all` in a terminal.",
       "subject": "all",
       "scope": "local-protection",
       "proof": ["terminal", "validate_grant"]

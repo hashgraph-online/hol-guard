@@ -10,6 +10,42 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_hook_removal import GUARD_COMMAND, USER_COMMAND, _claude_settings, _context
 
 
+def test_dashboard_removal_requires_a_new_authenticator_code(tmp_path: Path) -> None:
+    from datetime import datetime, timezone
+    from time import time
+
+    from codex_plugin_scanner.guard import repair_api
+    from codex_plugin_scanner.guard.approval_gate import ApprovalGateError
+    from tests.guard_totp_support import totp_code_at_counter
+    from tests.test_guard_approval_gate import _enable_gate, _enable_totp
+
+    context = _context(tmp_path)
+    store = GuardStore(context.guard_home)
+    settings = context.home_dir / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps(_claude_settings()))
+    original = settings.read_bytes()
+    _enable_gate(store)
+    previous = int(time()) // 30 - 1
+    secret = _enable_totp(store, now=datetime.fromtimestamp(previous * 30 + 29, timezone.utc).isoformat())
+
+    def remove(counter: int) -> dict[str, object]:
+        code = totp_code_at_counter(secret=secret, counter=counter)
+        return repair_api.removal_request(
+            store,
+            {"confirm": repair_api.REMOVE_CONFIRMATION, "approval_totp_code": code},
+            home_dir=context.home_dir,
+            workspace_dir=context.workspace_dir,
+        )
+
+    with pytest.raises(ApprovalGateError) as error:
+        remove(previous)
+    assert error.value.code == "approval_gate_totp_invalid"
+    assert settings.read_bytes() == original
+    assert remove(int(time()) // 30)["status"] == "removed"
+    assert GUARD_COMMAND not in settings.read_text() and USER_COMMAND in settings.read_text()
+
+
 def test_removal_rechecks_the_exact_grant_before_touching_settings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

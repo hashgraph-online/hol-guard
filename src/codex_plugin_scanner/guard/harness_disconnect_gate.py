@@ -23,7 +23,6 @@ _FRESH_AUTHENTICATOR_ACTIONS = frozenset(
         "uninstall",
         "disconnect",
         "apps.disconnect",
-        "hooks.remove",
     }
 )
 
@@ -31,6 +30,10 @@ _FRESH_AUTHENTICATOR_ACTIONS = frozenset(
 def disconnect_requires_fresh_authenticator(action: str) -> bool:
     """True when removing app protection must collect a new authenticator code."""
 
+    if action.startswith("hooks."):
+        from .hook_removal_sweep import _OFFLINE
+
+        return bool(action == _OFFLINE["cli"]["gate"]["action"])
     return action in _FRESH_AUTHENTICATOR_ACTIONS
 
 
