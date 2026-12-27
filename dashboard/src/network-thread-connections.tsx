@@ -45,7 +45,8 @@ export function useWaitingBots(
               status.session_id !== sessions.get(p.scope_id)
             )
               return "disconnected";
-            return status.waiting ? "ready" : "idle";
+            if (status.waiting) return "ready";
+            return status.personal ? "starting" : "idle";
           } catch {
             return "unknown";
           }
@@ -63,7 +64,7 @@ export function useWaitingBots(
   }, [network, device, key]);
   const states = checkResult?.key === key ? checkResult.states : [];
   return {
-    checking: bots.length > 0 && !states.length,
+    checking: (bots.length > 0 && !states.length) || states.includes("starting"),
     missing: bots.filter((_, i) => states[i] === "idle"),
     disconnected: bots.filter((_, i) => states[i] === "disconnected"),
     retrying: bots.filter((_, i) => states[i] === "unknown"),

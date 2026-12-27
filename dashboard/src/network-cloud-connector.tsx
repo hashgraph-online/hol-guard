@@ -34,7 +34,13 @@ export async function connectorStatus(
   });
   const result = await response.json();
   if (!response.ok || !["open", "closed"].includes(result.state)) throw new Error();
-  return result as { state: "open" | "closed"; session_id?: string; waiting?: boolean };
+  return result as {
+    state: "open" | "closed";
+    session_id?: string;
+    waiting?: boolean;
+    personal?: boolean;
+    progress?: string;
+  };
 }
 
 export function WakeInstructions({ app }: { app: string }) {
@@ -87,7 +93,9 @@ export function CloudConnector({
 }) {
   const [link, setLink] = useState<Connection>();
   const [busy, setBusy] = useState(false);
-  const [proof, setProof] = useState<"open" | "stop" | { session: string }>();
+  const [proof, setProof] = useState<"open" | "personal" | "stop" | { session: string }>();
+  const [personal, setPersonal] = useState(false);
+  const [progress, setProgress] = useState("");
   const [open, setOpen] = useState<boolean>();
   const [pending, setPending] = useState<string>();
   const [paired, setPaired] = useState(false);
@@ -95,8 +103,8 @@ export function CloudConnector({
   const [retrying, setRetrying] = useState(false);
   const [message, setMessage] = useState("");
   const title = open ? "Stop connection" : "Create private connection";
-  const actionTitle = typeof proof === "object" ? "Connect " + name : title;
-  const grok = scope.app === "grok-bot";
+  const pairTitle = "Send a code to " + name;
+  const actionTitle = typeof proof === "object" ? "Connect " + name : proof === "personal" ? pairTitle : title;
   useEffect(() => {
     if (busy || proof) return;
     const controller = new AbortController();
@@ -112,10 +120,12 @@ export function CloudConnector({
           : undefined;
         if (controller.signal.aborted) return;
         setRetrying(false);
+        setPersonal(result.personal === true);
+        setProgress(result.progress ?? "");
         setWaiting(result.waiting === true);
         setOpen(result.state === "open");
-        setPending(session?.phase === "pending" ? session.session_id : undefined);
-        setPaired(session?.phase === "authorized" && session.scope_id === scope.scope_id);
+        setPending(result.state === "open" && session?.phase === "pending" ? session.session_id : undefined);
+        setPaired(result.state === "open" && session?.phase === "authorized" && session.scope_id === scope.scope_id);
         if (result.state === "closed" || result.session_id) setLink(undefined);
         if (result.state === "closed") return;
         timer = window.setTimeout(check, 2000);
@@ -161,7 +171,8 @@ export function CloudConnector({
                 device_ref: device,
                 app: scope.app,
                 scope_id: scope.scope_id,
-                action: action === "stop" ? "close_connector" : "open_connector",
+                action: action === "stop" ? "close_connector" :
+                  action === "personal" ? "open_personal_chat" : "open_connector",
                 approval_password: credentials?.currentPassword,
                 approval_totp_code: credentials?.totpCode,
               }),
@@ -179,8 +190,13 @@ export function CloudConnector({
         setPending(undefined);
         setPaired(false);
         setLink(undefined);
-        setMessage("Stopped. Remove the old connector from " + name + ".");
+        setMessage(personal ? "Disconnected." : "Stopped. Remove the old connector from " + name + ".");
         onChange?.();
+      } else if (action === "personal" && result.state === "pairing") {
+        setLink(undefined);
+        setPersonal(true);
+        setProgress("starting");
+        setOpen(true);
       } else if (
         action === "open" &&
         result.state === "waiting" &&
@@ -188,6 +204,7 @@ export function CloudConnector({
         /^[a-f0-9]{64}$/.test(result.token)
       ) {
         setLink({ url: result.url, token: result.token });
+        setPersonal(false);
         setOpen(true);
       } else throw new Error();
     } catch {
@@ -208,43 +225,44 @@ export function CloudConnector({
   return (
     <div className="grid gap-3 rounded-xl border border-blue-200 bg-white p-4 text-sm">
       <h4 className="font-semibold">{name} · Memory on this Mac</h4>
-      {!paired && !pending && (
-        <p>
-          {grok
-            ? "In Grok Bot, choose Connect apps → Add a custom connector → This computer."
-            : "Check Muse → Settings → Connectors. This connection requires access to this Mac. If Muse only offers a web server, this option won’t work."}
-        </p>
+      {!open && (
+        <>
+          {personal && progress && (
+            <p role="status">{chatStatus(progress, name)}</p>
+          )}
+          <p>
+            Open your personal chat in {name} and leave the message box empty. Guard will use Mac
+            Accessibility to send a code and read the reply. Keep the chat open for one task.
+          </p>
+          <ActionButton disabled={disabled || busy || open === undefined} onClick={() => start("personal")}>
+            {pairTitle}
+          </ActionButton>
+        </>
       )}
       {retrying && <p role="status">Guard couldn’t check the connection. Trying again…</p>}
       {paired && (
         <p role="status">
-          Project access granted.{" "}
-          {waiting ? name + " is waiting for a task." : "Waiting for " + name + " to check in."}
+          {waiting ? name + " is ready." : "Waiting for " + name + " to check in."}
         </p>
       )}
-      {paired && !waiting && <WakeInstructions app={scope.app} />}
+      {paired && !waiting && !personal && <WakeInstructions app={scope.app} />}
       {pending && (
         <div className="space-y-2">
           <p>
             Check that the code in your private {name} chat ends in{" "}
             <strong className="font-mono">{pending.slice(-8)}</strong>.
           </p>
-          <p>
-            This connector can read the project’s shared notes and any selected files. Other bots with access
-            to the connector may be able to use it.
-          </p>
+          <p>{personal
+            ? "When you send, this chat receives the request, selected note and earlier answers. Guard shares its reply with the group."
+            : "This connector can read the project’s shared notes and any selected files. Other bots with access to the connector may be able to use it."}</p>
           <ActionButton disabled={disabled || busy} onClick={() => start({ session: pending })}>
             Code matches · Connect {name}
           </ActionButton>
         </div>
       )}
       {open && !pending && !paired && !link && (
-        <p>Waiting for {name}. If the connection expired, stop it and create a new one.</p>
+        <p role="status">Waiting for {name} to reply with the code…</p>
       )}
-      <p>
-        Keep that chat open during the test. Guard can answer an app that’s waiting here. It can’t start a
-        sleeping bot. The connection lasts up to an hour and ends sooner if you replace it.
-      </p>
       {link && (
         <ol className="list-decimal space-y-3 pl-5">
           <li>
@@ -276,16 +294,19 @@ export function CloudConnector({
           </li>
         </ol>
       )}
-      <div>
-        <ActionButton
-          type="button"
-          variant={open ? "outline" : undefined}
-          disabled={disabled || busy || open === undefined}
-          onClick={() => start(open ? "stop" : "open")}
-        >
+      {open ? (
+        <ActionButton type="button" variant="outline" disabled={disabled || busy} onClick={() => start("stop")}>
           {busy ? "Working…" : title}
         </ActionButton>
-      </div>
+      ) : (
+        <details>
+          <summary className="cursor-pointer py-2">Advanced · Use a local connector</summary>
+          <p>Only for a local client that can identify the conversation and wait for a task.</p>
+          <ActionButton disabled={disabled || busy || open === undefined} onClick={() => start("open")}>
+            {title}
+          </ActionButton>
+        </details>
+      )}
       {message && <p role="status">{message}</p>}
       {proof && (
         <SettingsSaveProofModal
@@ -303,4 +324,16 @@ export function CloudConnector({
       )}
     </div>
   );
+}
+
+function chatStatus(progress: string, name: string) {
+  switch (progress) {
+    case "answered": return name + " replied. Pair again for another task.";
+    case "draft": return "You have an unsent message. Finish it in " + name + " first.";
+    case "open": return "Open one window of the signed " + name + " app from Applications.";
+    case "access": return "Check Accessibility and Automation in Mac System Settings → Privacy & Security.";
+    case "changed": return "The chat changed. Check the message box before trying again.";
+    case "long": return "The answer was too long to share. Try a shorter request.";
+    default: return "No reply confirmed. Check the chat before trying again.";
+  }
 }

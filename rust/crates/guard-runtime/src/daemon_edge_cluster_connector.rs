@@ -10,11 +10,16 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[path = "cluster_personal_chat.rs"]
+mod personal;
+
 struct Link {
     key: String,
     stop: std::sync::atomic::AtomicBool,
     session: Mutex<Option<String>>,
     waiting: std::sync::atomic::AtomicBool,
+    personal: bool,
+    progress: Mutex<&'static str>,
 }
 static LINKS: Mutex<Vec<Arc<Link>>> = Mutex::new(Vec::new());
 
@@ -32,7 +37,7 @@ pub(super) fn setup(
         || scope.len() > 128
         || !matches!(
             action,
-            "open_connector" | "close_connector" | "connector_status"
+            "open_connector" | "open_personal_chat" | "close_connector" | "connector_status"
         )
     {
         return None;
@@ -43,13 +48,19 @@ pub(super) fn setup(
         let links = LINKS.lock().ok()?;
         let Some(link) = links
             .iter()
-            .find(|l| l.key == key && Arc::strong_count(l) > 1)
+            .find(|l| l.key == key && (l.personal || Arc::strong_count(l) > 1))
         else {
             return Some((200, json!({"state":"closed"})));
         };
+        let state = if Arc::strong_count(link) > 1 {
+            "open"
+        } else {
+            "closed"
+        };
         return Some((
             200,
-            json!({"state":"open","session_id":*link.session.lock().ok()?,
+            json!({"state":state,"session_id":*link.session.lock().ok()?,
+                "personal":link.personal,"progress":*link.progress.lock().ok()?,
                 "waiting":link.waiting.load(std::sync::atomic::Ordering::Acquire)}),
         ));
     }
@@ -71,16 +82,24 @@ pub(super) fn setup(
     if links.len() >= 8 {
         return None;
     }
-    let listener = TcpListener::bind("127.0.0.1:0").ok()?;
-    listener.set_nonblocking(true).ok()?;
-    let host = listener.local_addr().ok()?.to_string();
-    let token = hex::encode(crate::encrypted_secret_store::random_bytes(32));
-    let result = json!({"state":"waiting","url":format!("http://{host}/mcp"),"token":token});
+    let personal = action == "open_personal_chat";
+    let (endpoint, result) = if personal {
+        (None, json!({"state":"pairing"}))
+    } else {
+        let listener = TcpListener::bind("127.0.0.1:0").ok()?;
+        listener.set_nonblocking(true).ok()?;
+        let host = listener.local_addr().ok()?.to_string();
+        let token = hex::encode(crate::encrypted_secret_store::random_bytes(32));
+        let result = json!({"state":"waiting","url":format!("http://{host}/mcp"),"token":token});
+        (Some((listener, host, token)), result)
+    };
     let link = Arc::new(Link {
         key,
         stop: false.into(),
         session: Mutex::new(None),
         waiting: std::sync::atomic::AtomicBool::new(false),
+        personal,
+        progress: Mutex::new("starting"),
     });
     let worker = link.clone();
     let (network, device, app, scope, home) = (
@@ -110,7 +129,7 @@ pub(super) fn setup(
                 let beginning = message["action"] == "begin";
                 let result =
                     crate::context_assistance_client::agent(&home, message, held.as_ref())?;
-                if beginning {
+                if beginning && !personal {
                     if let Ok(mut session) = worker.session.lock() {
                         *session = result["session_id"].as_str().map(str::to_owned);
                     }
@@ -118,6 +137,18 @@ pub(super) fn setup(
                 Ok(result)
             };
             let mut session = context_mcp::Session::default();
+            let Some((listener, host, token)) = endpoint else {
+                let outcome =
+                    personal::run(&app, &scope, &mut session, &mut ask, &current, &worker);
+                worker
+                    .waiting
+                    .store(false, std::sync::atomic::Ordering::Release);
+                if let Ok(mut progress) = worker.progress.lock() {
+                    *progress = outcome.err().unwrap_or("answered");
+                }
+                session.close(&mut ask);
+                return;
+            };
             let mut conversation = None;
             let auth = format!("Bearer {token}");
             while active() {

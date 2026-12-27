@@ -1,6 +1,6 @@
 import { r as reactExports, l as listContextWorkspaces, x as listContextAgentSessions, G as fetchSettings, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, S as SettingsSaveProofModal } from "../guard-dashboard.js";
-import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-CO82sSGK.js";
-import { p as projectSessions, l as localName } from "./network-workspace-DcVLFN9v.js";
+import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-DvJkqiG6.js";
+import { p as projectSessions, l as localName } from "./network-workspace-BglC4lVQ.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CESzA_6P.js";
@@ -27,7 +27,8 @@ function useWaitingBots(network, device, selected, sessions) {
             const status = await connectorStatus(network, device, p, signal);
             if (status.state !== "open" || !status.session_id || live.get(p.scope_id) !== status.session_id || status.session_id !== sessions.get(p.scope_id))
               return "disconnected";
-            return status.waiting ? "ready" : "idle";
+            if (status.waiting) return "ready";
+            return status.personal ? "starting" : "idle";
           } catch {
             return "unknown";
           }
@@ -45,7 +46,7 @@ function useWaitingBots(network, device, selected, sessions) {
   }, [network, device, key]);
   const states = checkResult?.key === key ? checkResult.states : [];
   return {
-    checking: bots.length > 0 && !states.length,
+    checking: bots.length > 0 && !states.length || states.includes("starting"),
     missing: bots.filter((_, i) => states[i] === "idle"),
     disconnected: bots.filter((_, i) => states[i] === "disconnected"),
     retrying: bots.filter((_, i) => states[i] === "unknown")
