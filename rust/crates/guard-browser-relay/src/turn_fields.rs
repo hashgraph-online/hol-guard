@@ -5,6 +5,10 @@
 //! the turn there is no note, so there it empties the fields somebody typed in. A field for a code or
 //! a password is emptied whatever the note says. Both run in a world of Guard's own in every frame,
 //! which the page can neither see nor change, and reach the parts a page closed to its own code.
+//!
+//! An editable part of a page may be a box for a code, or a document of the person's. One named as
+//! a code or a password is emptied. Any other that may hold what the person typed is not touched:
+//! the page is left for an empty one.
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -25,8 +29,12 @@ const FIELDS: &str = r#"(noting, begun, within, ...closed) => {
   const before = noting ? undefined : globalThis.holGuardFields;
   const fields = new WeakMap();
   const untyped = ['checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'file', 'range', 'color'];
+  const secret = /one-time|otp|passw/i;
+  const named = (node) => ['id', 'name', 'autocomplete', 'aria-label', 'placeholder', 'data-placeholder']
+    .some((name) => secret.test(node.getAttribute(name) ?? ''));
+  let left = false;
   const touched = (node, root) => {
-    if (/one-time|otp|passw/i.test(`${node.type} ${node.autocomplete} ${node.name} ${node.id}`)) return true;
+    if (secret.test(`${node.type} ${node.autocomplete} ${node.name} ${node.id}`)) return true;
     if (before && before.has(node)) return before.get(node) !== node.value;
     if (node.type === 'hidden') return false;
     try {
@@ -40,6 +48,18 @@ const FIELDS: &str = r#"(noting, begun, within, ...closed) => {
     for (const node of root.querySelectorAll('*')) {
       if (node.shadowRoot) roots.push(node.shadowRoot);
       const typed = node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement;
+      if (!typed && node.isContentEditable && !node.parentElement?.isContentEditable) {
+        const text = node.textContent;
+        if (noting) {
+          fields.set(node, text);
+        } else if (text.trim() && named(node)) {
+          node.textContent = '';
+          node.dispatchEvent(new Event('input', { bubbles: true }));
+        } else if (text.trim() && before?.get(node) !== text) {
+          left = true;
+        }
+        continue;
+      }
       if (!typed || untyped.includes(node.type)) continue;
       if (noting) {
         fields.set(node, node.value);
@@ -51,7 +71,7 @@ const FIELDS: &str = r#"(noting, begun, within, ...closed) => {
   }
   if (noting) globalThis.holGuardFields = fields;
   else delete globalThis.holGuardFields;
-  return 'done';
+  return left ? 'left' : 'done';
 }"#;
 
 impl Link {
@@ -92,7 +112,10 @@ impl Link {
         !frames.is_empty()
             && frames.iter().all(|frame| {
                 self.in_frame(page, frame, arguments, until)
-                    .is_some_and(|answer| answer["result"]["value"].is_string())
+                    .is_some_and(|answer| {
+                        let said = answer["result"]["value"].as_str();
+                        said.is_some_and(|said| said != "left")
+                    })
             })
     }
 

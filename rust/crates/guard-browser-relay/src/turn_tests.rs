@@ -29,6 +29,8 @@ struct Page {
     mute: Arc<AtomicBool>,
     /// Nor can it be left.
     stuck: Arc<AtomicBool>,
+    /// It holds a text that may be the person's own document.
+    draft: Arc<AtomicBool>,
 }
 
 impl Page {
@@ -88,6 +90,9 @@ impl Page {
                 }
                 "Runtime.evaluate" if command["params"]["expression"] == "document" => {
                     json!({"result": {"objectId": "document"}})
+                }
+                "Runtime.callFunctionOn" if self.draft.load(Ordering::SeqCst) => {
+                    json!({"result": {"value": "left"}})
                 }
                 _ => json!({"result": {"value": "page text"}}),
             };
@@ -294,6 +299,18 @@ fn a_page_that_cannot_be_emptied_is_left_for_an_empty_one() {
     let next = json!({"expression": "text"});
     let read = bench.driver.ask(2, "Runtime.evaluate", next);
     assert_eq!(read["result"]["result"]["value"], "page text", "{read}");
+}
+
+/// Guard does not wipe a text that may be the person's document, and the agent does not see it.
+#[test]
+fn a_page_with_a_text_of_the_persons_is_left_for_an_empty_one() {
+    let mut bench = bench();
+    let ready = json!({"expression": "text"});
+    bench.driver.ask(1, "Runtime.evaluate", ready);
+    bench.page.draft.store(true, Ordering::SeqCst);
+    assert!(bench.turn.begin());
+    bench.turn.end();
+    assert!(bench.page.was_sent("Page.navigate"));
 }
 
 /// A page with more frames than there is time for ends the turn like one that does not answer.
