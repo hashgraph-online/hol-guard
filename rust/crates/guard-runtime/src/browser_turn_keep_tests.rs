@@ -325,3 +325,71 @@ fn a_yes_to_the_turn_before_keeps_nothing_of_the_next_one() {
     assert!(!room.desk.keep(before, room.home.path(), SITE));
     assert!(!kept::is_kept(room.home.path(), SITE));
 }
+
+/// A sign-out in the first seconds after a kept sign-in was put back must not bring it back.
+#[test]
+fn a_sign_out_soon_after_the_sign_in_was_put_back_forgets_it() {
+    let room = Room::new();
+    let home = room.home.path();
+    let cookies = vec![cookie("sid", "first", ".example-shop.com")];
+    let now = crate::browser_live::now_unix();
+    assert_eq!(
+        kept::keep(&room.vault, home, SITE, &cookies, true, now),
+        Ok(true)
+    );
+    let look = Duration::from_millis(100);
+    let vault = Box::new(room.vault.clone());
+    let desk = Arc::new(Desk::new(room.stand.clone(), look, vault));
+    room.stand.show(vec![Some(plain(HERE))]);
+    *room.stand.cookies.lock().unwrap() = cookies;
+    assert_eq!(desk.sign_in_for(home, &load(HERE, "tabs-1")).len(), 1);
+    // Far less than the time between two ordinary looks.
+    std::thread::sleep(Duration::from_millis(1000));
+    room.stand.cookies.lock().unwrap().clear();
+    until("no kept site", || !kept::is_kept(home, SITE));
+}
+
+#[test]
+fn a_sign_in_that_was_seen_stays_seen_in_the_next_set_of_tabs() {
+    let room = signed_in();
+    let (home, seen) = (room.home.path(), Some("seen".to_owned()));
+    let desk = next_day(&room);
+    desk.keeper.memory().following = true;
+    desk.follow(home, SITE.to_owned(), seen.clone());
+    desk.follow(home, SITE.to_owned(), None);
+    assert_eq!(desk.keeper.memory().followed[SITE], seen);
+}
+
+#[test]
+fn a_tab_that_closes_during_the_look_is_no_sign_out() {
+    let room = signed_in();
+    until("an offer", || offered(&room).is_some());
+    assert!(say(&room, true));
+    until("a kept site", || kept::is_kept(room.home.path(), SITE));
+    {
+        let mut cookies = room.stand.cookies.lock().unwrap();
+        *room.stand.then.lock().unwrap() = Some(vec![Some(plain("https://www.example.org"))]);
+        cookies.clear();
+    }
+    until("a look", || room.stand.then.lock().unwrap().is_none());
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(kept::is_kept(room.home.path(), SITE));
+}
+
+#[test]
+fn a_yes_in_the_last_second_counts() {
+    let room = signed_in();
+    let desk = next_day(&room);
+    let session = room.session();
+    let store = crate::browser_live::open(room.home.path()).unwrap();
+    let now = crate::browser_live::now_unix();
+    for (yes, counts) in [(true, Some(true)), (false, Some(false))] {
+        let id = format!("offer-{yes}");
+        let owner = ("another-session", session.harness.as_str());
+        offer::make(&store.connection, owner, (&id, SITE), now + 60).unwrap();
+        let names = BTreeSet::from(["another-session".to_owned()]);
+        assert!(!yes || offer::answer(&store.connection, &names, &id, true, now).unwrap());
+        // Its time is over by the time the answer is read.
+        assert_eq!(desk.answer_to(&session, &id, desk.turns(), now), counts);
+    }
+}

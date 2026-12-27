@@ -123,6 +123,8 @@ mod targets_shown_tests;
 #[cfg(test)]
 mod targets_tests;
 #[cfg(test)]
+mod turn_change_tests;
+#[cfg(test)]
 mod turn_replay_tests;
 #[cfg(test)]
 mod turn_tests;

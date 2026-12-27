@@ -102,6 +102,8 @@ pub(crate) struct Value {
     /// A machine's name for something, such as a run number or a record id. An address may carry
     /// one for its own site; an email address or a home folder is never the site's own.
     pub(crate) identifier: bool,
+    /// The address as written, if it is one of an email.
+    pub(crate) email: Option<String>,
 }
 
 /// The values in `text`.
@@ -115,11 +117,12 @@ pub(crate) fn values(text: &str) -> Vec<Value> {
             home_folder(chunk, &mut found);
             for part in chunk.split(['/', '\\', '?', '&', '=', '#']) {
                 let part = part.trim_matches(|character: char| !character.is_alphanumeric());
-                let email = is_email(part);
-                if email || is_identifier(part) {
+                let email = email(part);
+                if email.is_some() || is_identifier(part) {
                     found.push(Value {
                         text: compact(part),
-                        identifier: !email,
+                        identifier: email.is_none(),
+                        email,
                     });
                 }
             }
@@ -133,6 +136,11 @@ fn compact(text: &str) -> String {
         .filter(|character| character.is_alphanumeric())
         .flat_map(char::to_lowercase)
         .collect()
+}
+
+/// `part` as an email address, if it is one.
+pub(crate) fn email(part: &str) -> Option<String> {
+    is_email(part).then(|| part.to_lowercase())
 }
 
 pub(crate) fn is_email(part: &str) -> bool {
@@ -231,6 +239,7 @@ fn spaced_numbers(line: &str, found: &mut Vec<Value>) {
                 found.push(Value {
                     text: digits,
                     identifier: true,
+                    email: None,
                 });
             }
         }
@@ -250,6 +259,7 @@ fn home_folder(chunk: &str, found: &mut Vec<Value>) {
                 found.push(Value {
                     text: compact(&format!("{root}{name}{first}")),
                     identifier: false,
+                    email: None,
                 });
             }
         }

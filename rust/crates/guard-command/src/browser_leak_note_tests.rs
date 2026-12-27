@@ -37,7 +37,25 @@ fn only_an_address_read_as_a_whole_is_a_sign_in_address() {
         "note=QX-773159-LMN%40x",
         "note=QX-773159-LMN%40post.example",
         "note=QX-773159-LMN%2Bdana.reyes%40post.example",
+        // A text written as an address of its own is not one that was read.
+        "note=QX773159%40L.MN",
     ] {
         assert!(is_held(body), "{body}");
     }
+}
+
+#[test]
+fn a_long_sign_in_address_is_known_as_a_whole() {
+    let long = format!(
+        "dana.reyes{}@post.example",
+        "-of-the-harbour-team".repeat(4)
+    );
+    let mut session = LeakSession::default();
+    let page = LeakPlace::Site("mail.example".to_owned());
+    session.note_private(&page, &format!("From {long}\n"));
+    let body = |email: &str| format!("user={}&go=1", email.replace('@', "%40"));
+    let held = |email: &str| session.check_body(&body(email), ELSEWHERE, true).is_some();
+    assert!(!held(&long));
+    assert!(!held(&long.to_uppercase()));
+    assert!(held(&long.replace("team@", "team.a1@")));
 }

@@ -18,6 +18,8 @@ pub(super) struct Stand {
     pub(super) closed: AtomicBool,
     pub(super) pages: Mutex<Vec<Option<Page>>>,
     pub(super) cookies: Mutex<Vec<Value>>,
+    /// The pages after the next look at the cookies.
+    pub(super) then: Mutex<Option<Vec<Option<Page>>>>,
 }
 
 impl Stand {
@@ -51,10 +53,11 @@ impl Window for Stand {
 
     fn cookies(&self) -> (Vec<Value>, bool) {
         let cookies = self.cookies.lock().unwrap().clone();
-        (
-            cookies,
-            !self.pages.lock().unwrap().iter().any(Option::is_none),
-        )
+        let is_whole = !self.pages.lock().unwrap().iter().any(Option::is_none);
+        if let Some(pages) = self.then.lock().unwrap().take() {
+            self.show(pages);
+        }
+        (cookies, is_whole)
     }
 }
 

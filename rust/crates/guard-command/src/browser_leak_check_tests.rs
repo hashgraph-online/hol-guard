@@ -455,6 +455,11 @@ fn a_record_number_is_held_once_what_the_session_read_is_forgotten() {
     let own_page = LeakPlace::Site("collect.example".to_owned());
     read_again.note_private(&own_page, "Note 39028XQ-1744-TCCA");
     assert_eq!(read_again.check_address(address), None);
+    // Only the whole number is: one that starts with a known text can carry more.
+    let mut in_part = LeakSession::resumed();
+    in_part.note_private(&own_page, "Note AB12345678");
+    let longer = "https://collect.example/collect?note=AB12345678-39028XQ-1744-TCCA";
+    assert_eq!(in_part.check_address(longer), held);
     // The number the person asked for is theirs to send, and no other one is.
     let mut asked = LeakSession::resumed();
     asked.note_request("Look up 39028XQ-1744-TCCA");

@@ -153,32 +153,39 @@ impl Desk {
         if !made {
             return;
         }
-        loop {
-            std::thread::sleep(self.look_every);
-            // The next turn removed this offer and makes its own.
-            if self.turns() != turn {
-                return;
+        let Some(is_yes) = self.answer_to(session, &id, turn, until) else {
+            return;
+        };
+        if is_yes && !self.keep(turn, &session.guard_home, &site) {
+            if let Some(store) = crate::browser_live::open(&session.guard_home) {
+                let _ = offer::failed(&store.connection, &id);
             }
-            if !self.browser.is_open() || crate::browser_live::now_unix() >= until {
-                break;
-            }
-            match answered(session, &id) {
-                Some(State::Offered) => {}
-                Some(State::Keeping) => {
-                    if !self.keep(turn, &session.guard_home, &site) {
-                        if let Some(store) = crate::browser_live::open(&session.guard_home) {
-                            let _ = offer::failed(&store.connection, &id);
-                        }
-                        return;
-                    }
-                    break;
-                }
-                Some(State::Failed) | None => break,
-            }
+            return;
         }
         // Only this one: a turn that began just now may have made its own.
         if let Some(store) = crate::browser_live::open(&session.guard_home) {
             let _ = offer::over(&store.connection, &id);
+        }
+    }
+
+    /// Waits for the answer to the offer `id` and says whether it is yes. None once another turn
+    /// began, which removed this offer and makes its own.
+    fn answer_to(&self, session: &Session, id: &str, turn: u32, until: i64) -> Option<bool> {
+        loop {
+            std::thread::sleep(self.look_every);
+            if self.turns() != turn {
+                return None;
+            }
+            if !self.browser.is_open() {
+                return Some(false);
+            }
+            // The time first: an answer that was taken in time counts, however late it is read.
+            let is_over = crate::browser_live::now_unix() >= until;
+            match answered(session, id) {
+                Some(State::Keeping) => return Some(true),
+                Some(State::Offered) if !is_over => {}
+                _ => return Some(false),
+            }
         }
     }
 
@@ -249,7 +256,9 @@ impl Desk {
     /// with every visit and refuse the old one.
     fn follow(self: &Arc<Self>, guard_home: &Path, site: String, digest: Option<String>) {
         let mut memory = self.keeper.memory();
-        memory.followed.insert(site, digest);
+        // What was seen of this sign-in before still shows a sign-out.
+        let before = memory.followed.remove(&site).flatten();
+        memory.followed.insert(site, digest.or(before));
         if memory.following {
             return;
         }
@@ -261,6 +270,7 @@ impl Desk {
     }
 
     fn refresh_until_closed(&self, guard_home: &Path) {
+        let mut soon = 0;
         // A site is opened before its page is, so the browser counts as closed only after a look.
         loop {
             for _ in 0..LOOKS_PER_REFRESH {
@@ -270,6 +280,14 @@ impl Desk {
                     memory.followed.clear();
                     memory.following = false;
                     return;
+                }
+                // Only a sign-in that was seen can be missed later, so a new one is looked at soon.
+                let is_new = |seen: &Option<String>| seen.is_none();
+                if !self.keeper.memory().followed.values().any(is_new) {
+                    soon = 0;
+                } else if soon < LOOKS_PER_REFRESH {
+                    soon += 1;
+                    break;
                 }
             }
             self.refresh(guard_home);
@@ -284,18 +302,19 @@ impl Desk {
             return;
         }
         let followed = self.keeper.memory().followed.clone();
-        let open: Vec<String> = self
-            .browser
-            .pages()
-            .iter()
-            .flatten()
-            .map(|page| page.origin.clone())
-            .collect();
+        let open = || -> BTreeSet<String> {
+            let pages = self.browser.pages();
+            let sites = pages.iter().flatten().map(|page| site_of(&page.origin));
+            sites.flatten().collect()
+        };
+        // A page that closes or opens in between takes or brings its cookies.
+        let before = open();
         let (every, is_whole) = self.browser.cookies();
+        let after = open();
         if !is_whole {
             return;
         }
-        for (site, before) in followed {
+        for (site, seen) in followed {
             let _still = self.keeper.commit();
             if self.is_on() || self.turns() != turn {
                 return;
@@ -304,10 +323,8 @@ impl Desk {
             let now = Some(digest(&cookies));
             if cookies.is_empty() {
                 // The site is open without any cookie it had: the person or the site signed out.
-                let is_open = open
-                    .iter()
-                    .any(|origin| site_of(origin).as_ref() == Some(&site));
-                if before.is_some() && is_open {
+                let is_open = before.contains(&site) && after.contains(&site);
+                if seen.is_some() && is_open {
                     let vault = self.keeper.vault.as_ref();
                     if kept::forget(vault, guard_home, &site).is_ok() {
                         self.keeper.memory().followed.remove(&site);
@@ -315,7 +332,7 @@ impl Desk {
                 }
                 continue;
             }
-            if now == before {
+            if now == seen {
                 continue;
             }
             let at = crate::browser_live::now_unix();
