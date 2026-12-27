@@ -71,13 +71,15 @@ impl Bench {
     }
 }
 
-const READS: [&str; 6] = [
+const READS: [&str; 7] = [
     "git status --short; python3 reads.py",
     "git status --short && python3 reads.py",
     "python3 reads.py; git status --short",
     "git log --oneline -3; git status --short; python3 reads.py",
     "git status --short; python3 reads.py 2>&1",
     "git status --short; python3 -I reads.py",
+    // The host runs `printf` too, and it is judged on its own as Git is.
+    "git status --short; printf ready; python3 reads.py",
 ];
 
 #[test]
@@ -105,6 +107,7 @@ fn another_script_or_step_is_not_started_read_only() {
         "python3 reads.py",
         "git status --short; python3 writes.py",
         "git status --short; python3 reads.py; echo done",
+        "git status --short; cat reads.py; python3 reads.py",
         "git status --short; python3 reads.py; python3 writes.py",
         "git status --short; python3 reads.py | tail -5",
     ] {
@@ -120,6 +123,8 @@ fn a_git_step_or_script_that_asks_alone_still_asks() {
         "git push; python3 reads.py",
         "git status --short; git push --force; python3 reads.py",
         "git clean -fdx; python3 reads.py",
+        "git status --short; cat ~/.ssh/id_rsa; python3 reads.py",
+        "cat ~/.ssh/id_rsa; python3 reads.py",
         "git status --short; python3 key.py",
         "git status --short; python3 missing.py",
         "git status --short; python3 ../reads.py",

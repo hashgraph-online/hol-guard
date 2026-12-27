@@ -1,13 +1,14 @@
-//! A list of Git steps around one workspace Python script that only reads.
+//! A list of host steps around one workspace Python script that only reads.
 //!
 //! On its own such a script runs in the read-only sandbox, which keeps none of
-//! its writes. Git steps beside it are no reason to give it more, so the
+//! its writes. A Git command or a `printf` beside it runs on the host only once
+//! it is allowed on its own, and is no reason to give the script more, so the
 //! planner starts it there too. The hook and the planner both ask here: what
 //! the hook let in is what the planner starts.
 use super::super::script_content::{read_only::read_only, Language};
 use super::{Action, Chain, Program, Run};
 
-/// The one script of `chain` when every other step is a Git step and nothing
+/// The one script of `chain` when every other step is a host step and nothing
 /// takes the script's output, or `None`. The script is read again on each
 /// call; one that no longer only reads is not returned.
 pub fn read_only_script(chain: &Chain) -> Option<&Run> {
