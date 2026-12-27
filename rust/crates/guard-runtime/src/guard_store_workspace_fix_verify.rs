@@ -134,7 +134,7 @@ pub(super) fn verify(connection: &Connection, args: &Args) -> StoreResult<Value>
             bounded = false;
             return Ok(false);
         }
-        if !work.add(&row) {
+        if !work.add(&run, &row) {
             bounded = false;
             return Ok(false);
         }

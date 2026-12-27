@@ -78,7 +78,7 @@ impl Budget {
         self.pairs <= MAX_PAIR_CHECKS && self.work <= MAX_COMPARE_WORK
     }
 
-    pub(super) fn add(&mut self, proposal: &Map<String, Value>) -> bool {
+    pub(super) fn add(&mut self, run: &Map<String, Value>, proposal: &Map<String, Value>) -> bool {
         // SQLite's admitted proposal fields are text. Do not estimate the
         // work of deep equality for an unexpected non-text stored value.
         if ![
@@ -91,6 +91,11 @@ impl Budget {
         .all(|key| proposal.get(*key).is_some_and(Value::is_string))
         {
             return false;
+        }
+        // The verdict does not inspect findings for these rows. Keep their
+        // text validation above and the caller's row, decode and frame bounds.
+        if !crate::workspace_fix_verify::needs_issue_comparison(run, proposal) {
+            return self.fits();
         }
         let mut advisory = IdWork::default();
         advisory.include(proposal.get("advisory_ids"));
