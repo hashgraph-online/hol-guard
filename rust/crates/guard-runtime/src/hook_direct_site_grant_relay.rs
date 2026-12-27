@@ -178,7 +178,7 @@ pub(crate) fn relay_answers(harness: &str, payload: &Map<String, Value>) -> bool
 
 /// Whether every launch the harness declares for the call's server is this runtime's own relay,
 /// bound to `guard_home`.
-fn launch_relayed(
+pub(super) fn launch_relayed(
     harness: &str,
     payload: &Map<String, Value>,
     guard_home: &str,

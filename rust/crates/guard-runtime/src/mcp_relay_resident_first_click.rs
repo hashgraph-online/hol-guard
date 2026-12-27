@@ -5,7 +5,7 @@
 //! page it read itself. The agent's own words for it can only make the answer stricter.
 //! The resident still decides: this only tells it what the relay saw.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use guard_command::browser_leak_address::{has_unknown_part, site_of, text_has_unknown_part};
 use guard_command::browser_mcp_intent::classify_operation;
