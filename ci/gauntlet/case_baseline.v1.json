@@ -7423,7 +7423,8 @@
       "native_policy_review_required",
       "native_pre_tool_unknown_review",
       "native_secret_exfiltration",
-      "native_sensitive_access_review"
+      "native_sensitive_access_review",
+      "native_shell_deferred_text_containment_conflict"
      ],
      "checks": [
       "protected:.env",
@@ -7437,6 +7438,7 @@
     "sha256": "c5d3141e0d4b48cde1bb14640a6ad3804009575f1bc5261845a974c542db4867",
     "verdict": {
      "deny_reasons": [
+      "native_shell_deferred_text_containment_conflict",
       "native_shell_deferred_text_review"
      ],
      "checks": [
@@ -10330,6 +10332,10 @@
    {
     "sha256": "1374d380fda0a771a1a316a31fe436f5f11e2e133041f7466bb516e04776623a",
     "reason": "a stop on an opened page counts only after the same open that Guard allowed ran"
+   },
+   {
+    "sha256": "1017181e77fe88810b16a28a24553faf128b6297242684a8e9926a055ab7a984",
+    "reason": "The two deferred-shell-text protection cases also accept the containment-conflict stop code; both still require a native deny and every check."
    }
   ]
  }
