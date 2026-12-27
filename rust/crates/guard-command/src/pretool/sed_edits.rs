@@ -26,9 +26,9 @@
 //!   backup must be a new or ordinary workspace file under the same rules.
 //! - `sed -i [-E] -e SCRIPT FILE...` with one script. BSD sed keeps a backup
 //!   named `FILE-e` (or `FILE-E`) next to the edited file.
-//! - `sed -i [-E] SCRIPT FILE...` except on macOS, whose BSD sed would read the
-//!   first file name as its script. The shells an agent runs on Windows bring
-//!   GNU sed.
+//! - `sed -i [-E] SCRIPT FILE...` on Linux. BSD sed would read the first file
+//!   name as its script, so Windows, where either may be found, takes one
+//!   file whose name does nothing as a script.
 //!
 //! A chain of plain peers may also edit a scratch copy it stages in a private
 //! temporary directory: `cp /tmp/a.ts /tmp/b.ts && sed -i '' 's|x|y|' /tmp/b.ts`.
@@ -42,6 +42,8 @@ use std::path::{Component, Path};
 
 #[path = "sed_append_scripts.rs"]
 mod append_scripts;
+#[path = "sed_other_reading.rs"]
+mod other_reading;
 #[path = "sed_perl_edits.rs"]
 pub(super) mod perl;
 #[path = "sed_edit_roots.rs"]
@@ -235,6 +237,7 @@ fn in_place_edit_with(arguments: &[String], scratch: bool) -> Option<InPlaceEdit
         scripts.push(script);
         rest = tail;
     }
+    let script_first = !portable && scripts.is_empty();
     if scripts.is_empty() {
         // After a bare `-i`, BSD sed would take this script as the backup
         // suffix and read the first file name as its script.
@@ -259,6 +262,9 @@ fn in_place_edit_with(arguments: &[String], scratch: bool) -> Option<InPlaceEdit
         // After a bare `-i`, BSD sed takes the first `-e` as the suffix and
         // stops reading options at the first script, so a later `-e` becomes
         // a file name.
+        return None;
+    }
+    if script_first && cfg!(windows) && !other_reading::changes_nothing(rest) {
         return None;
     }
     let targets_plain = !rest.is_empty()

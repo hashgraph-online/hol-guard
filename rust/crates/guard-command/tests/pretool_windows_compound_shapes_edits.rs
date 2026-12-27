@@ -1,8 +1,8 @@
 #![cfg(not(target_os = "macos"))]
 
 //! `sed -i 's/one/two/' src/a.ts` is the bounded edit an agent's own edit
-//! tool makes. The shells an agent runs on Windows bring GNU `sed`, so the
-//! spelling Linux already took is taken there. An edit after a `cd` into a
+//! tool makes. The spelling Linux already took is taken on Windows for one file
+//! whose name means nothing to another `sed`. An edit after a `cd` into a
 //! folder keeps its review on both: nothing binds the folder that was checked
 //! to the one the edit runs in. macOS runs these in its workspace sandbox.
 
@@ -114,6 +114,38 @@ fn an_edit_that_leaves_the_project_or_does_more_is_not_silent() {
         for harness in HARNESSES {
             let verdict = weighed_in_session(&home, &work, harness, &command);
             assert!(!silent(&verdict), "{harness}: {command}: {verdict:?}");
+        }
+    }
+}
+
+/// Another `sed` found first on the path may read the file name as a script.
+/// One that would open a file, or edit the next one, keeps its review.
+#[cfg(windows)]
+#[test]
+fn an_edit_another_sed_would_read_as_a_script_is_not_silent() {
+    let (_fixture, home, work) = edited_project();
+    write(&work.join("web/notes.txt"), "one\n");
+    write(&work.join("s/a/b/w/notes.txt"), "one\n");
+    write(&work.join("src/b.ts"), "one\n");
+    for (command, plain) in [
+        (
+            "sed -i 's/one/two/' web/notes.txt",
+            "sed -i 's/one/two/' ./web/notes.txt",
+        ),
+        (
+            "sed -i 's/one/two/' s/a/b/w/notes.txt",
+            "sed -i.bak 's/one/two/' s/a/b/w/notes.txt",
+        ),
+        (
+            "sed -i 's/one/two/' src/a.ts src/b.ts",
+            "sed -i.bak 's/one/two/' src/a.ts src/b.ts",
+        ),
+    ] {
+        for harness in HARNESSES {
+            let verdict = weighed_in_session(&home, &work, harness, command);
+            assert!(!silent(&verdict), "{harness}: {command}: {verdict:?}");
+            let verdict = weighed_in_session(&home, &work, harness, plain);
+            assert!(silent(&verdict), "{harness}: {plain}: {verdict:?}");
         }
     }
 }
