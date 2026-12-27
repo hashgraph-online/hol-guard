@@ -86,9 +86,10 @@ impl Engine {
                             "app":self.scopes[&scope_id].app,"identity_binding":"human_paired_mcp_process", "harness_route_qualification":"not_established",
                             "tools":self.session_tools(&self.scopes[&scope_id],&id),"sharing":self.scopes[&scope_id].graph.metadata()});
                             #[cfg(feature = "agent_network_mls")]
-                            let status = if self.turn_due(&id) {
+                            let status = if let Some(thread_id) = self.turn_due(&id) {
                                 let mut status = status;
                                 status["cluster_turn"] = json!(true);
+                                status["cluster_thread_id"] = json!(thread_id);
                                 status
                             } else {
                                 status

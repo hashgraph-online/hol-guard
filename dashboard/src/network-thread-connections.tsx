@@ -39,7 +39,7 @@ export function useWaitingBots(
         bots.map(async (p) => {
           if (!live || !rows) return "unknown";
           try {
-            const { review: _privateReview, ...status } = await connectorStatus(network, device, p, signal);
+            const status = await connectorStatus(network, device, p, signal);
             const session = rows.find((s) => s.session_id === status.session_id &&
               s.expires_in_seconds * 1000 > Date.now() - started);
             chats.set(p.scope_id, { status, session, observedAt });
@@ -51,7 +51,7 @@ export function useWaitingBots(
             )
               return "disconnected";
             if (status.waiting) return "ready";
-            return status.personal ? "starting" : "idle";
+            return "idle";
           } catch {
             return "unknown";
           }
@@ -77,7 +77,7 @@ export function useWaitingBots(
   const states = checkResult?.key === key ? checkResult.states : [];
   return {
     snapshots: checkResult?.key === key ? checkResult.chats : undefined,
-    checking: (bots.length > 0 && !states.length) || states.includes("starting"),
+    checking: (bots.length > 0 && !states.length),
     missing: bots.filter((_, i) => states[i] === "idle"),
     disconnected: bots.filter((_, i) => states[i] === "disconnected"),
     next: checkResult?.key === key && checkResult.next !== undefined ? bots[checkResult.next] : undefined,

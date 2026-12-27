@@ -62,7 +62,7 @@ impl Turn {
                         None,
                     )
                 };
-                if let Ok(view) = ask("read_cluster_thread", json!({})) {
+                if let Ok(view) = ask("read_cluster_thread", json!({"thread_id":id})) {
                     if view["your_turn"] == true && view["thread_id"] == id {
                         if let Some(text) = self.answer(&view, &stopped) {
                             if ask("reply_cluster_thread", json!({"thread_id":id,"text":text}))
