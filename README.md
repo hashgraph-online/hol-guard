@@ -25,7 +25,7 @@ Run it locally without an account. Use the CLI and local dashboard to manage pro
 #### Platinum sponsors
 
 <p align="center">
-<a href="https://www.godaddy.com/"><img src="https://raw.githubusercontent.com/hashgraph-online/hol-guard/6d144296a3731812ffbd9ba210abaf00b6e2de39/assets/godaddy-sponsor-platinum.svg" alt="GoDaddy" width="240" height="96" /></a>
+<a href="https://ansinfo.ai/"><img src="https://raw.githubusercontent.com/hashgraph-online/hol-guard/8554728615fcd1a3f6a4ffb50af679634e5cea17/assets/ans-sponsor-platinum.svg" alt="ANS" width="240" height="96" /></a>&nbsp;&nbsp;&nbsp;<a href="https://www.godaddy.com/"><img src="https://raw.githubusercontent.com/hashgraph-online/hol-guard/6d144296a3731812ffbd9ba210abaf00b6e2de39/assets/godaddy-sponsor-platinum.svg" alt="GoDaddy" width="240" height="96" /></a>
 </p>
 
 #### Gold sponsors
