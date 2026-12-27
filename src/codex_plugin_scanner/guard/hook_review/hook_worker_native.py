@@ -385,7 +385,8 @@ class HookWorkerNativeMixin:
                     return finish(command_block)
             if steps[-1] != "rendered":
                 return unavailable(_EDGE_REWRITE_UNAVAILABLE)
-            return finish(_edge_harness_response(edge), activity_recorded=recorded)
+            rendered = _edge_harness_response(edge)
+            return finish(rendered, activity_recorded=recorded)
         return (_edge_harness_response(edge), True)
 
     def _record_native_decision_receipt(self: _HookWorkerNativeHost, receipt: object) -> Mapping[str, object] | None:
