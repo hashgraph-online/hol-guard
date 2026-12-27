@@ -1722,6 +1722,7 @@
       "src/windows_path_spelling.rs",
       "src/windows_script_ops.rs",
       "src/workspace_inventory.rs",
+      "src/workspace_launch.rs",
       "src/workspace_roots.rs"
     ]
   }
