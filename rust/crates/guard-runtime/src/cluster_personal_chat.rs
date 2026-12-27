@@ -165,7 +165,7 @@ impl Chat<'_> {
         let staged = loop {
             let result = self.run_script(stage, marker, draft, deadline);
             match result.as_deref() {
-                // The dedicated Main Bot control can be pressed once, only before pairing.
+                // Select the personal chat once, only before pairing.
                 Ok("selected") if stage == "pair" => stage = "selected",
                 Ok("loading") if mode == "pair" => {}
                 _ => break result,

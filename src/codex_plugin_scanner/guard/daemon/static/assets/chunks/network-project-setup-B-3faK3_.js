@@ -1,7 +1,7 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, G as fetchSettings, l as listContextWorkspaces, a5 as controlContextAssistance, cf as manageContextWorkspace, ce as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-DzBZ2D3Y.js";
-import { s as setupClusterTeam } from "./network-workspace-ScktNQcb.js";
-import { C as CloudConnector } from "./network-cloud-connector-BvTOGJe5.js";
+import { c as canEnableNotes, s as setupClusterTeam } from "./network-workspace-CI7mlDNN.js";
+import { C as CloudConnector } from "./network-cloud-connector-Dml5c8_7.js";
 import "./index-CESzA_6P.js";
 import "./workspace-model-BB4u2Iu2.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
@@ -135,7 +135,7 @@ function ClusterAppSetup({ app, name, network, device, gate, disabled, children 
   ] });
 }
 const NO_PROJECT_FILES = [];
-function ProjectConnection({ scope, name, settings, checking, reload, draft, removed, network, device, approved, onApproved, nativeSetup }) {
+function ProjectConnection({ scope, name, settings, checking, reload, draft, removed, network, device, approved, onApproved, nativeSetup, onConnecting }) {
   const [gate, setGate] = reactExports.useState();
   const [error, setError] = reactExports.useState("");
   const [resume, setResume] = reactExports.useState(false);
@@ -221,7 +221,7 @@ function ProjectConnection({ scope, name, settings, checking, reload, draft, rem
       " ",
       scope.sources.length ? "Selected files are included." : "No project files selected."
     ] }),
-    nativeSetup && ["grok-bot", "muse-cloud"].includes(scope.app) ? /* @__PURE__ */ jsxRuntimeExports.jsx(CloudConnector, { scope, name, network, device, gate, disabled: checking }, scope.scope_id) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+    nativeSetup && ["grok-bot", "muse-cloud"].includes(scope.app) ? /* @__PURE__ */ jsxRuntimeExports.jsx(CloudConnector, { onConnecting, scope, name, network, device, gate, disabled: checking }, scope.scope_id) : /* @__PURE__ */ jsxRuntimeExports.jsx(
       ContextAgentsPanel,
       {
         target: name,
@@ -247,13 +247,11 @@ function ProjectConnection({ scope, name, settings, checking, reload, draft, rem
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: checking, onClick: () => setEnding("review"), children: "Change or end project access" })
   ] });
 }
-function canEnableNotes(status, settings) {
-  return !status.job && !status.restriction && !status.diagnostic && status.verification_permitted && status.capabilities?.shared_agents && status.capabilities.private_persistence && (!status.preferences.runtime_id || status.preferences.runtime_id === "builtin") && !settings.managed_locked_settings?.some((k) => k === "context_assistance" || k.startsWith("context_assistance."));
-}
-function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder, previousFolder, additional, team }) {
+function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder: suggestion, previousFolder, additional, onExpand, team }) {
   const sending = app === "dashboard";
   const [recent, setRecent] = reactExports.useState(() => sending ? [] : readRecentProjects());
-  const [expanded, setExpanded] = reactExports.useState(false);
+  const [expanded, setExpanded] = reactExports.useState();
+  const suggestedFolder = expanded ?? suggestion;
   const shortcut = !team && !additional && !existing && !previousFolder && !suggestedFolder ? recent.find((item) => item.app === app && !item.files.length)?.workspace : void 0;
   const [remember, setRemember] = reactExports.useState(false);
   const request = reactExports.useRef(null);
@@ -435,7 +433,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         const result = await setupClusterTeam(team, path, step === "unknown", proof, signal);
         if (signal.aborted) return;
         if (typeof result === "string") setStep(result);
-        else ready(result);
+        else ready(result[0], result);
         return;
       }
       if (step === "revoked") {
@@ -557,7 +555,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t confirm project access. Check the project list before trying again." }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: refreshing, onClick: () => void save(), children: "Refresh projects" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: cancel, children: "Cancel project setup" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: settings, children: "Open CIGAR settings" })
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: settings, children: "Open CIGAR settings in a new tab" })
   ] });
   if (step === "review" || step === "proof" || step === "approving" || step === "saving") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 py-2", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-semibold", dir: "auto", children: path }),
@@ -656,13 +654,14 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       }
     )
   ] });
-  if (additional && !expanded) return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+  if (additional && expanded === void 0) return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     ActionButton,
     {
       variant: "quiet",
       disabled: refreshing,
       onClick: () => {
-        setExpanded(true);
+        setExpanded(suggestedFolder ?? "");
+        onExpand?.();
         if (!suggestedFolder) void start();
       },
       children: [
@@ -688,7 +687,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     existing && !help && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Project notes are off. You may need to approve this folder again after restarting them." }),
     help && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: help }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: settings, children: "Open CIGAR settings" })
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: settings, children: "Open CIGAR settings in a new tab" })
     ] }),
     previousFolder && !help ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-2 space-y-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
@@ -726,7 +725,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         children: team ? "Choose one folder for all three" : setupLabel
       }
     ),
-    additional && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: step !== "idle", onClick: () => setExpanded(false), children: "Cancel" }),
+    additional && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: step !== "idle", onClick: () => setExpanded(void 0), children: "Cancel" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       FolderPickerDialog,
       {

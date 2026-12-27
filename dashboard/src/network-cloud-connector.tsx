@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { fetchWithGuardAuth, withLocalProtectionDeadline } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
@@ -90,12 +90,16 @@ export function CloudConnector({
   gate,
   disabled,
   onChange,
+  onConnecting,
   reviewThread,
   inline: snapshot,
+  skip,
 }: {
   inline?: ChatSnapshot | null;
+  skip?: () => void;
   reviewThread?: string;
   onChange?: () => void;
+  onConnecting?: (active: boolean) => void;
   scope: ContextWorkspaceScope;
   name: string;
   network: string;
@@ -120,6 +124,13 @@ export function CloudConnector({
   const [waiting, setWaiting] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [message, setMessage] = useState("");
+  // A pending chat or a one-time connector token belongs to this panel.
+  const connecting = busy || !!proof || !!link || (open === true && !paired);
+  useLayoutEffect(() => {
+    if (!connecting || !onConnecting) return;
+    onConnecting(true);
+    return () => onConnecting(false);
+  }, [connecting, onConnecting]);
   const title = open ? "Stop connection" : "Create private connection";
   const disconnectTitle = inline ? "Disconnect " + name : title;
   const pairTitle = "Send a code to " + name;
@@ -362,6 +373,11 @@ export function CloudConnector({
           <ActionButton disabled={disabled || busy || open === undefined || snapshot === null} onClick={() => start("personal")}>
             {pairTitle}
           </ActionButton>
+          {skip && open === false && snapshot?.status.state === "closed" && (
+            <ActionButton variant="quiet" disabled={disabled || busy || !!proof} onClick={skip}>
+              Continue without {name}
+            </ActionButton>
+          )}
         </>
       )}
       {retrying && <p role="status">Guard couldn’t check the connection. Trying again…</p>}

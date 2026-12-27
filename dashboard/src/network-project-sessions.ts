@@ -1,9 +1,18 @@
+import type { ContextAssistanceStatus } from "./context-assistance/types";
+import type { GuardSettings } from "./guard-types";
 import {
   listContextWorkspaces,
   requestContextWorkspace,
   type ContextProof,
   type ContextAgentSession,
 } from "./context-assistance/workspaces-api";
+
+export function canEnableNotes(status: ContextAssistanceStatus, settings: GuardSettings) {
+  return !status.job && !status.restriction && !status.diagnostic && status.verification_permitted
+    && status.capabilities?.shared_agents && status.capabilities.private_persistence
+    && (!status.preferences.runtime_id || status.preferences.runtime_id === "builtin")
+    && !settings.managed_locked_settings?.some(k => k === "context_assistance" || k.startsWith("context_assistance."));
+}
 
 export async function setupClusterTeam(
   team: { network: string; device: string; apps: string[] },
@@ -40,7 +49,7 @@ export async function setupClusterTeam(
         s.sharing?.notes.propose,
     ),
   );
-  return confirmed[0] && confirmed.every(Boolean) ? confirmed[0] : "unknown";
+  return confirmed[0] && confirmed.every((scope) => scope !== undefined) ? confirmed : "unknown";
 }
 
 export function projectSessions(sessions: ContextAgentSession[], started: number) {

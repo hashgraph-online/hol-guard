@@ -56,8 +56,10 @@ function CloudConnector({
   gate,
   disabled,
   onChange,
+  onConnecting,
   reviewThread,
-  inline: snapshot
+  inline: snapshot,
+  skip
 }) {
   const inline = snapshot !== void 0;
   const [link, setLink] = reactExports.useState();
@@ -76,6 +78,12 @@ function CloudConnector({
   const [waiting, setWaiting] = reactExports.useState(false);
   const [retrying, setRetrying] = reactExports.useState(false);
   const [message, setMessage] = reactExports.useState("");
+  const connecting = busy || !!proof || !!link || open === true && !paired;
+  reactExports.useLayoutEffect(() => {
+    if (!connecting || !onConnecting) return;
+    onConnecting(true);
+    return () => onConnecting(false);
+  }, [connecting, onConnecting]);
   const title = open ? "Stop connection" : "Create private connection";
   const disconnectTitle = inline ? "Disconnect " + name : title;
   const pairTitle = "Send a code to " + name;
@@ -324,7 +332,11 @@ function CloudConnector({
             name,
             " if needed and uses Mac Accessibility to send a code and read the reply. Your task stays here until you confirm the chat and press Send."
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: disabled || busy || open === void 0 || snapshot === null, onClick: () => start("personal"), children: pairTitle })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: disabled || busy || open === void 0 || snapshot === null, onClick: () => start("personal"), children: pairTitle }),
+          skip && open === false && snapshot?.status.state === "closed" && /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "quiet", disabled: disabled || busy || !!proof, onClick: skip, children: [
+            "Continue without ",
+            name
+          ] })
         ] }),
         retrying && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard couldn’t check the connection. Trying again…" }),
         snapshot === null ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
