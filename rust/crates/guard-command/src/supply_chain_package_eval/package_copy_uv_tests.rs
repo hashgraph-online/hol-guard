@@ -161,10 +161,7 @@ fn only_finite_named_positionals_follow_the_option_separator() {
         ("uv add -- example", "uv add"),
         ("uv add -- example>=1 other", "uv add"),
         ("uv pip install -- other ; uv add example", "uv add"),
-        (
-            "uv add other ; uv pip install -- example",
-            "uv pip install",
-        ),
+        ("uv add other ; uv pip install -- example", "uv pip install"),
         (
             "uv.exe --quiet pip install -- example==1.0",
             "uv pip install",
