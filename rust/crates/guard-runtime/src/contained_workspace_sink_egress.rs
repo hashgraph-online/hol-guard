@@ -41,8 +41,10 @@ use crate::local_store_read::STORE_FILE_NAME;
 /// How long the sink waits for the session. The first session of a resident
 /// starts the broker and may create its authority.
 const SESSION_BUDGET_MS: u64 = 1500;
-/// How long the sink waits in all when the resident has to be started first.
-const COLD_SESSION_BUDGET_MS: u64 = 5000;
+/// How long the sink waits in all when the resident has to be started first:
+/// as long as a resident may take to start. A shorter wait gave a command on a
+/// busy computer no network.
+const COLD_SESSION_BUDGET_MS: u64 = 9000;
 const SOURCE: &str = "contained-workspace-sink";
 /// The box's trust bundle and the authority alone, inside the box's private
 /// temporary directory.

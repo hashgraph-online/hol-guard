@@ -105,6 +105,12 @@ def cases() -> list[desktop.DesktopProjectionInputs]:
     return outputs
 
 
+def _within_budget(now: float, deadline: float) -> bool:
+    # Compare absolute timestamps: subtraction at an identical monotonic tick
+    # can round a 150 ms budget just above its own value.
+    return now < deadline <= now + native._BUDGET
+
+
 def _malformed_replies(answer: str) -> list[dict[str, object]]:
     malformed: list[dict[str, object]] = []
     for kind in ("index", "missing-row", "extra-field", "wrong-type", "selection"):
@@ -181,7 +187,7 @@ def _check_installed_projection() -> None:
             assert launcher == identity.path
             trace["stage"] = "operation"
             assert operation.keys() == {"op", "payload"} and operation["op"] == "desktop_bootstrap_projection"
-            assert 0 < deadline - time.monotonic() <= native._BUDGET
+            assert _within_budget(time.monotonic(), deadline)
             trace["stage"] = "wire"
             wire = operation["payload"]
             assert isinstance(wire, str)

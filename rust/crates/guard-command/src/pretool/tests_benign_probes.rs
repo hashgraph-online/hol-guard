@@ -311,14 +311,23 @@ fn a_stderr_merge_does_not_invent_an_ls_target() {
 
 #[test]
 fn a_trailing_stderr_merge_keeps_the_read_only_proof() {
+    for command in ["ls 2>&1", "ls -la 2>&1 | head -5", "node --version 2>&1"] {
+        assert!(allowed(command), "{command}");
+    }
+    // Outside this checkout, whose own environment may hold a `hol-guard` that
+    // is not the installed one.
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path().canonicalize().unwrap();
     for command in [
-        "ls 2>&1",
-        "ls -la 2>&1 | head -5",
         "hol-guard status 2>&1 | head -50",
         "hol-guard --version 2>&1",
-        "node --version 2>&1",
     ] {
-        assert!(allowed(command), "{command}");
+        let decision =
+            evaluate_pre_tool_with_context(&request(command), folder.to_str(), folder.to_str());
+        assert!(
+            decision.is_ok_and(|decision| decision.minimum_action == "allow"),
+            "{command}"
+        );
     }
     for command in [
         "hol-guard doctor --repair 2>&1",

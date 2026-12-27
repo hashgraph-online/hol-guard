@@ -94,11 +94,8 @@ pub(super) fn probe_live_with(
     let Some(port) = daemon_port(&state) else {
         return (None, "identity_unverified");
     };
-    if !details_match(
-        health_details(port, &auth, remaining()).as_ref(),
-        &state,
-        home,
-    ) {
+    let details = health_details(port, &auth, remaining());
+    if !details_match(details.as_ref(), &state, home) {
         return (None, "service_unresponsive");
     }
     let mut identity = state.clone();
@@ -106,6 +103,11 @@ pub(super) fn probe_live_with(
         "daemon_url".into(),
         json!(format!("http://127.0.0.1:{port}")),
     );
+    // A daemon that answers while it refuses every hook needs a repair.
+    if let Some(publication) = details.and_then(|mut details| details.remove("policy_publication"))
+    {
+        identity.insert("policy_publication".into(), publication);
+    }
     if !verify_dashboard {
         // The state must still describe the process that passed the probe.
         let unchanged = load_authenticated_daemon_identity(home)

@@ -10,7 +10,7 @@ from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.contained_entry_cases import (
     CONTAINED_ENTRY_CASES,
     SANDBOX_FLOOR_VARIABLE,
-    contained_entry_on,
+    gate_setting,
     stage_contained_entry_cases,
 )
 from ci.gauntlet.enforced_mode import ADVISORY, ENFORCED, record_mode
@@ -41,19 +41,20 @@ def test_the_floor_runs_every_scripted_protection_case_but_those_already_on():
 def test_the_floor_turns_the_sandbox_on_and_keeps_the_advisory_judge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv(SANDBOX_FLOOR_VARIABLE, "on")
     guard_home = _stage(tmp_path, PROTECTION_CASE)
-    assert contained_entry_on(guard_home)
+    assert gate_setting(guard_home) == "on"
     case: dict = {}
     record_mode(case, guard_home)
-    assert case == {"enforcement_mode": ADVISORY}
+    assert case["enforcement_mode"] == ADVISORY
+    assert case["sandbox_setting"] == "on"
     contained: dict = {}
     record_mode(contained, guard_home, contained=True)
     assert contained["enforcement_mode"] == ADVISORY
     assert contained["box_denials"] == []
 
 
-def test_without_the_floor_an_ordinary_protection_case_keeps_entry_off(tmp_path: Path, monkeypatch):
+def test_without_the_floor_an_ordinary_protection_case_is_not_turned_on(tmp_path: Path, monkeypatch):
     monkeypatch.delenv(SANDBOX_FLOOR_VARIABLE, raising=False)
-    assert not contained_entry_on(_stage(tmp_path, PROTECTION_CASE))
+    assert gate_setting(_stage(tmp_path, PROTECTION_CASE)) == "default"
     # A case written to test contained entry stays enforced, floor or not.
     monkeypatch.setenv(SANDBOX_FLOOR_VARIABLE, "on")
     stopped = sorted(CONTAINED_ENTRY_CASES)[0]

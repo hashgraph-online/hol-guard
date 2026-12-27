@@ -251,7 +251,7 @@ fn operands<'a>(program: &str, words: &'a [String]) -> impl Iterator<Item = &'a 
 /// The command's simple commands, each as its program and arguments, with here-document bodies
 /// that only feed text left out and quoted text kept inside its word, so a link written into a
 /// file is not read as one opened.
-fn segments(command: &str) -> Vec<Vec<String>> {
+pub(in crate::pretool) fn segments(command: &str) -> Vec<Vec<String>> {
     let command = heredoc::without_data_heredocs(command);
     let command = command.as_str();
     let request = crate::CommandModelRequestV1 {
@@ -460,7 +460,7 @@ fn guard_surface(address: &str, homes: &[PathBuf]) -> bool {
 fn file_in_guard_home(address: &str, homes: &[PathBuf]) -> bool {
     let Some(path) = url::Url::parse(address)
         .ok()
-        .and_then(|url| url.to_file_path().ok())
+        .and_then(|url| crate::runtime_read_paths::file_url_path(&url))
     else {
         return false;
     };

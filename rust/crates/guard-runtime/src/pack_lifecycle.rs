@@ -152,6 +152,9 @@ pub(super) fn evaluate(input: &Value) -> Result<Value, String> {
     if input["kind"] == "installed-asset" {
         return installed_asset::fetch(input);
     }
+    if input["kind"] == "installed-assets" {
+        return installed_asset::fetch_all(input);
+    }
     if input["kind"] == "object" {
         return crate::delivery_object::evaluate(input);
     }

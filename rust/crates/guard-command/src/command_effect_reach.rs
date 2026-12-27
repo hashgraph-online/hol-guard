@@ -20,8 +20,11 @@ use serde_json::{json, Value};
 use crate::shell_execution_context_support::{ordered_segments, split_shell_tokens};
 
 #[path = "command_effect_reach_programs.rs"]
-mod programs;
-use programs::{option_value, runs_other_programs};
+pub(crate) mod programs;
+use programs::{
+    option_value, runs_other_programs, CLOUD_CLIS, DATABASE_CLIS, LOCAL_PROGRAMS, PACKAGE_MANAGERS,
+    WEB_CLIS,
+};
 
 /// Commands with more segments than this are reported as `per_request`.
 const MAX_SEGMENTS: usize = 64;
@@ -37,73 +40,6 @@ pub enum Reach {
     /// A program Guard has no model for: any class the broker assigns.
     PerRequest,
 }
-
-/// Programs whose effects stay in the box.
-const LOCAL_PROGRAMS: &[&str] = &[
-    "awk",
-    "basename",
-    "cat",
-    "cd",
-    "chmod",
-    "cmp",
-    "comm",
-    "cp",
-    "cut",
-    "date",
-    "diff",
-    "dirname",
-    "du",
-    "echo",
-    "env",
-    "expr",
-    "false",
-    "file",
-    "find",
-    "grep",
-    "gunzip",
-    "gzip",
-    "head",
-    "jq",
-    "less",
-    "ln",
-    "ls",
-    "md5sum",
-    "mkdir",
-    "mktemp",
-    "mv",
-    "nl",
-    "od",
-    "paste",
-    "printf",
-    "pwd",
-    "readlink",
-    "realpath",
-    "rg",
-    "rm",
-    "rmdir",
-    "sed",
-    "seq",
-    "sha256sum",
-    "shasum",
-    "sort",
-    "stat",
-    "tail",
-    "tar",
-    "tee",
-    "test",
-    "touch",
-    "tr",
-    "tree",
-    "true",
-    "uniq",
-    "unzip",
-    "wc",
-    "which",
-    "xxd",
-    "yq",
-    "zip",
-    "[",
-];
 
 /// Wrappers that run the next word as the program, with the options each
 /// takes without a value and the ones that take the next word as theirs.
@@ -162,15 +98,9 @@ const WEB: &[&str] = &["web.read", "code-host.api", "unknown"];
 const CLOUD: &[&str] = &["cloud", "unknown"];
 const DATABASE: &[&str] = &["database", "unknown"];
 
-const PACKAGE_MANAGERS: &[&str] = &[
-    "bun", "cargo", "composer", "gem", "go", "npm", "pip", "pip3", "pnpm", "poetry", "uv", "yarn",
-];
 const PUBLISH_VERBS: &[&str] = &["publish", "push", "upload"];
 /// Manager subcommands that run project code, which may send anything.
 const RUN_VERBS: &[&str] = &["exec", "run", "run-script", "start", "test", "x"];
-const CLOUD_CLIS: &[&str] = &["aws", "az", "gcloud", "gsutil", "kubectl", "terraform"];
-const DATABASE_CLIS: &[&str] = &["mongosh", "mysql", "psql", "redis-cli"];
-const WEB_CLIS: &[&str] = &["curl", "http", "https", "wget", "xh"];
 
 /// What the program in one segment (its words, wrappers included) can reach.
 pub fn segment_reach(words: &[String]) -> Reach {

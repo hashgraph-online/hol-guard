@@ -11,7 +11,7 @@ export class ContextAssistanceApiError extends Error {
   }
 }
 
-function waitForStatusRetry(signal: AbortSignal): Promise<void> {
+export function waitForStatusRetry(signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(signal.reason); return; }
     const timer = setTimeout(() => {

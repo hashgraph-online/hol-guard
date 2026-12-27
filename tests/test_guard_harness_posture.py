@@ -13,6 +13,7 @@ import pytest
 
 import codex_plugin_scanner.guard.config as config_module
 import codex_plugin_scanner.guard.native_policy_snapshot_harness_postures as posture_sidecar
+from codex_plugin_scanner.guard.codex_hook_launch_runtime import BoundedHookProcessResult
 from codex_plugin_scanner.guard.config import (
     GuardConfig,
     load_guard_config,
@@ -60,9 +61,9 @@ def test_native_posture_commit_requires_the_persisted_override_receipt(tmp_path,
         assert timeout_seconds > 0
         assert bounded_input_deadline > timeout_seconds
         assert output_limit == 16 * 1024
-        return response
+        return BoundedHookProcessResult(0, response, False, False)
 
-    monkeypatch.setattr(posture_sidecar, "_run_native_process", native_process)
+    monkeypatch.setattr(posture_sidecar, "_run_native_process_result", native_process)
     options = dict(
         generation=11,
         policy_digest="b" * 64,
@@ -74,6 +75,67 @@ def test_native_posture_commit_requires_the_persisted_override_receipt(tmp_path,
     response = '{"harness_postures":{}}'
     with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_posture_commit_failed"):
         posture_sidecar.commit_native_harness_postures(runtime, tmp_path, **options)
+
+
+@pytest.mark.parametrize(
+    ("stderr", "timed_out", "cause", "busy"),
+    [
+        ("native_policy_snapshot_posture_ack_changed\n", False, "native_policy_snapshot_posture_ack_changed", False),
+        ("native_policy_snapshot_posture_commit_busy\n", False, "native_policy_snapshot_posture_commit_busy", True),
+        ("could not open /synthetic/path\n", False, "no_code", False),
+        ("", True, "timed_out", False),
+    ],
+)
+def test_a_refused_posture_commit_logs_the_runtime_cause(tmp_path, monkeypatch, stderr, timed_out, cause, busy):
+    recorded = []
+    monkeypatch.setattr(
+        posture_sidecar,
+        "_run_native_process_result",
+        lambda *_args, **_kwargs: BoundedHookProcessResult(1, "", False, timed_out, stderr=stderr),
+    )
+    monkeypatch.setattr(posture_sidecar, "record_reason", lambda event, detail: recorded.append((event, detail)))
+    with pytest.raises(NativePolicySnapshotError, match=r"^native_policy_snapshot_posture_commit_failed$") as refusal:
+        posture_sidecar.commit_native_harness_postures(
+            tmp_path / "runtime",
+            tmp_path,
+            generation=11,
+            policy_digest="b" * 64,
+            postures={},
+            watch_ends=(None, {}),
+            resident_confirmation={},
+        )
+    assert recorded == [("native_policy_posture_commit_failed", f"cause={cause}")]
+    assert isinstance(refusal.value, posture_sidecar.PostureCommitBusyError) is busy
+
+
+@pytest.mark.parametrize(
+    ("never_started", "code"),
+    [
+        # A helper whose launcher was lost may have written the record.
+        (False, "native_policy_snapshot_posture_commit_failed"),
+        (True, "native_policy_snapshot_helper_refused"),
+    ],
+)
+def test_a_commit_that_never_ran_is_told_apart_from_a_refused_one(tmp_path, monkeypatch, never_started, code):
+    monkeypatch.setattr(
+        posture_sidecar,
+        "_run_native_process_result",
+        lambda *_args, **_kwargs: BoundedHookProcessResult(
+            None, "", False, False, containment_failed=True, never_started=never_started
+        ),
+    )
+    with pytest.raises(NativePolicySnapshotError, match=f"^{code}$") as refusal:
+        posture_sidecar.commit_native_harness_postures(
+            tmp_path / "runtime",
+            tmp_path,
+            generation=11,
+            policy_digest="b" * 64,
+            postures={},
+            watch_ends=(None, {}),
+            resident_confirmation={},
+        )
+    # A commit that never ran must not force a later policy generation.
+    assert isinstance(refusal.value, posture_sidecar.PostureCommitBusyError) is never_started
 
 
 def test_earlier_runtime_uses_bundled_posture_retirement_plan(tmp_path, monkeypatch):

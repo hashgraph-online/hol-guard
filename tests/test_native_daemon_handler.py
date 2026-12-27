@@ -15,6 +15,7 @@ import pytest
 
 from codex_plugin_scanner.guard import native_daemon_handler as handler_transport
 from codex_plugin_scanner.guard.native_daemon_handler import NativeDaemonHandlerError
+from tests import native_daemon_handler_scenarios as scenarios
 
 pytestmark = pytest.mark.native_route_unpinned
 
@@ -37,9 +38,9 @@ def _ask(vector: dict[str, object], guard_home: Path) -> handler_transport.Handl
     if kind in ("policy_upsert", "policy_clear", "requests_clear", "bulk_allow"):
         return handler_transport.native_body_handler(kind, raw, guard_home=guard_home)
     if kind == "requests_list":
-        return handler_transport.native_requests_list(raw["query"], guard_home=guard_home)
+        return scenarios.native_requests_list(raw["query"], guard_home=guard_home)
     if kind == "events_cursor":
-        return handler_transport.native_events_cursor(raw["query"], guard_home=guard_home)
+        return scenarios.native_events_cursor(raw["query"], guard_home=guard_home)
     return handler_transport.native_harness_action(raw["action"], raw["payload"], guard_home=guard_home)
 
 
@@ -72,13 +73,40 @@ def test_decisions_match_recorded_vectors(native_approval_reuse_runtime: Path) -
     assert mismatches == []
 
 
+def test_transport_sends_recorded_queries(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    class CapturedError(Exception):
+        pass
+
+    def capture(query: dict[str, object], *_args: object, **_kwargs: object) -> None:
+        raise CapturedError(query)
+
+    monkeypatch.setattr(handler_transport, "_decide", capture)
+    for vector in _VECTORS:
+        with pytest.raises(CapturedError) as captured:
+            _ask(vector, tmp_path)
+        assert captured.value.args[0] == vector["query"], vector["name"]
+
+
+def test_retired_scenarios_are_not_shipped() -> None:
+    for name in (
+        "native_requests_list",
+        "native_events_cursor",
+        "native_headless_action_error",
+        "native_headless_cursor_surface_error",
+        "native_headless_action_state",
+        "native_detection_app_statuses",
+    ):
+        assert not hasattr(handler_transport, name)
+        assert name not in handler_transport.__all__
+
+
 def test_unusable_replies_raise_instead_of_deciding(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     def refuse(*_args: object, **_kwargs: object) -> None:
         raise NativeDaemonHandlerError("native_daemon_handler_unavailable")
 
     monkeypatch.setattr(handler_transport, "_decide", refuse)
     with pytest.raises(NativeDaemonHandlerError):
-        handler_transport.native_requests_list("limit=5", guard_home=tmp_path)
+        scenarios.native_requests_list("limit=5", guard_home=tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -108,7 +136,7 @@ def test_bound_replies_with_unusable_fields_raise(
 
     monkeypatch.setattr(handler_transport, "_decide", answer)
     with pytest.raises(NativeDaemonHandlerError):
-        handler_transport.native_events_cursor("cursor=1", guard_home=tmp_path)
+        scenarios.native_events_cursor("cursor=1", guard_home=tmp_path)
 
 
 def test_a_body_near_the_daemon_limit_reaches_the_resident(native_approval_reuse_runtime: Path) -> None:

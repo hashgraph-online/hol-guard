@@ -61,6 +61,11 @@ pub(crate) fn evaluate(
             })
             .unwrap_or(crate::hook_worker_route::DEFAULT)
     });
+    // A sink asks for its receipt just before it starts a contained run.
+    let starts_run = request
+        .payload
+        .as_object()
+        .is_some_and(crate::hook_payload_facts_op::receipt_only);
     // A deferred hook is evaluated again by the daemon, so the loop counts this
     // attempt made are put back for the daemon to count the call once.
     let attempt = crate::edge_session_cascade::DirectAttempt::begin();
@@ -77,6 +82,9 @@ pub(crate) fn evaluate(
     match &outcome {
         Ok(_) => attempt.answered(),
         Err(_) => attempt.deferred(),
+    }
+    if starts_run {
+        crate::contained_denial_collector::await_listening();
     }
     let body = match outcome {
         Ok(edge) => json!({

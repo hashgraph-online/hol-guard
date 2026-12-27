@@ -36,6 +36,7 @@ from .cli.connect_flow import (
     connect_retry_required_from_state,
     resolve_guard_cloud_state,
 )
+from .cloud_plan import cloud_plan_credits, cloud_plan_name
 from .config import load_guard_config, maybe_auto_revert_watch
 from .consumer.projection import wire_artifact
 from .continuation_runtime import continuation_offer_facts
@@ -1509,6 +1510,10 @@ def _build_runtime_cloud_context(
             "cloud_user_profile": cloud_user_profile,
             "workspace_id": cloud_workspace_id,
             "plan_id": cloud_plan_id,
+            "plan_name": cloud_plan_name(cloud_user_profile, cloud_plan_id),
+            "plan_credits": None
+            if oauth_repair_required or connect_retry_required or status_rows.account_details_stale
+            else cloud_plan_credits(cloud_user_profile),
             **guard_urls,
         },
         **guard_urls,

@@ -84,8 +84,14 @@ fn expiry_and_clear_forget_text_and_history_ids_without_reusing_the_old_selector
     let mut history = History::default();
     record(&mut history, 1, 40);
     let id = history.entries.front().unwrap().entry.history_id.clone();
-    history.entries.front_mut().unwrap().at = Instant::now() - Duration::from_secs(3600);
-    history.expire(1);
+    // A machine that started within the hour has no instant that far back.
+    match Instant::now().checked_sub(Duration::from_secs(3600)) {
+        Some(at) => {
+            history.entries.front_mut().unwrap().at = at;
+            history.expire(1);
+        }
+        None => history.expire(0),
+    }
     assert!(history.get(&id).is_none());
     assert_eq!(history.bytes, 0);
     record(&mut history, 2, 20);

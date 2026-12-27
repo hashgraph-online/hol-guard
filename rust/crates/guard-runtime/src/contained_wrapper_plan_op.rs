@@ -75,6 +75,7 @@ fn encode(plan: &ContainedWrapperPlan) -> Value {
             .anchored_sibling_root
             .as_ref()
             .map(|root| root.to_string_lossy()),
+        "nested_project": plan.nested_project.as_ref().map(|root| root.to_string_lossy()),
         "project_root": plan.project_root.as_ref().map(|root| root.to_string_lossy()),
         "worktree_add": plan.worktree_add.as_ref().map(|chain| json!({
             "add": chain.add,

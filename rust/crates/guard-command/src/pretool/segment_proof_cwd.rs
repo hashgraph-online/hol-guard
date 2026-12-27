@@ -125,7 +125,7 @@ fn cwd_list_context(
             .skip(pair[0].span.end)
             .take(length)
             .collect();
-        let separator = separator.trim();
+        let separator = super::super::safe_reads::joiner(&separator);
         let allowed = if index == 0 {
             separator == "&&" || (sequence_after_cd && separator == ";")
         } else if index + 1 + reported >= model.segments.len() {
@@ -349,6 +349,9 @@ fn separator_operator(model: &CanonicalCommandV1, index: usize) -> Option<String
         .take(length)
         .collect();
     let mut operator = String::new();
+    if gap.contains(&'\n') && gap.iter().all(|value| value.is_whitespace()) {
+        operator.push(';');
+    }
     for (position, character) in gap.iter().enumerate() {
         match character {
             value if value.is_whitespace() => {}
@@ -521,7 +524,7 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
 /// its executable is one of the effectful names below, or its own proof is
 /// one of the few that authorize an effect for a program whose other shapes
 /// only read.
-fn cwd_effectful_segment(segment: &crate::CommandSegmentV1) -> bool {
+pub(super) fn cwd_effectful_segment(segment: &crate::CommandSegmentV1) -> bool {
     if cwd_effectful_executable(segment.executable.as_deref()) {
         return true;
     }
@@ -556,6 +559,7 @@ fn cwd_effectful_executable(executable: Option<&str>) -> bool {
                 | "mktemp"
                 | "mkdir"
                 | "touch"
+                | "chmod"
                 | "mv"
                 | "ln"
                 | "rm"

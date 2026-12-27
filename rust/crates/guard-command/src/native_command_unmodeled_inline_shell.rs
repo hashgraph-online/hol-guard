@@ -8,7 +8,9 @@ use super::compound::inline_sources::{
 };
 use super::compound::{listed_script, split_unquoted};
 use super::{pieces, prefix, CompiledNativeCommandControls};
+use crate::command_effect_reach::programs::known_by_name;
 use crate::pretool::PathContext;
+use crate::shell_secret_read_support::{OTHER_READERS, SEARCH_READERS};
 use crate::CanonicalCommandV1;
 
 /// Runs nothing and prints nothing, so it can stand where a launch stood.
@@ -35,6 +37,23 @@ struct SplitLaunches {
 }
 
 impl CompiledNativeCommandControls {
+    /// Whether Guard reads a call of `name` as the program it knows: one with
+    /// a known reach, one that runs what it is given, or one a rule names.
+    fn judged_by_name(&self, name: &str) -> bool {
+        let known = [
+            INERT,
+            CHANGES_THE_SHELL,
+            OTHER_READERS,
+            SEARCH_READERS,
+            super::INTERPRETERS,
+            super::substitution::LAUNCHERS,
+            crate::package_intent_common::MCP_PACKAGE_LAUNCHERS,
+        ];
+        known.iter().any(|names| names.contains(&name))
+            || known_by_name(name)
+            || self.owned_program(&std::iter::once(name.to_owned()).collect())
+    }
+
     /// What the command observes when each literal `bash -c` script is judged
     /// as the command it is, and the text around it with `true` in its place.
     ///
@@ -62,6 +81,15 @@ impl CompiledNativeCommandControls {
             return None;
         }
         let split = split_launches(&command.normalized_text)?;
+        // Text that gives a command Guard knows a body of its own, or keeps a
+        // protected path in a variable, does not say plainly what it runs.
+        if std::iter::once(&split.outer)
+            .chain(&split.scripts)
+            .any(|text| redefines(text, |name| self.judged_by_name(name)))
+            || opens_a_protected_path_by_variable(&split)
+        {
+            return None;
+        }
         let listed = commands(&split.outer)?;
         // The scripts run where the list moved to, the text around them is
         // read from where the list starts.
@@ -128,15 +156,22 @@ fn runs_after_a_failed_cd(outer: &str, listed: &[&str]) -> Option<bool> {
         .filter(|command| command.split_whitespace().next() == Some("cd"));
     let first = entries.next()?;
     let end = first.as_ptr() as usize - outer.as_ptr() as usize + first.len();
-    let rest = outer.get(end..)?.trim_start_matches([' ', '\t']);
+    let continues = goes_on_after_a_failure(outer.get(end..)?);
+    (!continues || entries.next().is_none()).then_some(continues)
+}
+
+/// Whether a step in `rest`, what follows a step that failed, can still run.
+pub(crate) fn goes_on_after_a_failure(rest: &str) -> bool {
+    let rest = rest.trim_start_matches([' ', '\t']);
     let leaves = rest
         .strip_prefix("||")
         .map(str::trim_start)
         .and_then(|rest| rest.strip_prefix("exit"))
+        // `exit42` is a program of that name.
+        .filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t', '\n', ';', '&']))
         .map(|rest| rest.trim_start_matches(|c: char| c == ' ' || c.is_ascii_digit()))
         .is_some_and(|rest| rest.starts_with([';', '\n']) || rest.starts_with("&&"));
-    let continues = !leaves && rest.replace("&&", "").contains([';', '\n', '|', '&']);
-    (!continues || entries.next().is_none()).then_some(continues)
+    !leaves && rest.replace("&&", "").contains([';', '\n', '|', '&'])
 }
 
 /// The launches in `text` that name a plain shell and spell their script as
@@ -250,6 +285,172 @@ fn changes_a_later_shell(command: &str) -> bool {
         || listed_script::chooses_a_program(command)
         || program == "export" && !words[1..].iter().all(|word| sets_a_variable(word))
         || changes_directory(command) && program != "cd"
+}
+
+/// Whether the text defines `name() { ... }` or `function name { ... }` for a
+/// name `trusted` holds for, or in a spelling that does not show the name.
+fn redefines(text: &str, trusted: impl Fn(&str) -> bool) -> bool {
+    let Some(words) = split_unquoted(text, |c| c.is_whitespace() || ";&|(){}".contains(c)) else {
+        return true;
+    };
+    let mut starts = true;
+    let mut names = false;
+    for word in words.into_iter().filter(|word| !word.is_empty()) {
+        if names && (!shown(word) || trusted(word)) {
+            return true;
+        }
+        let before =
+            text[..word.as_ptr() as usize - text.as_ptr() as usize].trim_end_matches([' ', '\t']);
+        starts = before.is_empty()
+            || before.ends_with([';', '&', '|', '(', ')', '{', '}', '\n'])
+            || starts && super::SHELL_PREFIXES.contains(&last_word(before));
+        names = starts && word == "function";
+    }
+    let Some(pieces) = split_unquoted(text, |character| character == '(') else {
+        return true;
+    };
+    pieces.windows(2).any(|pair| {
+        if !pair[1].trim_start().starts_with(')') {
+            return false;
+        }
+        let before = pair[0].trim_end();
+        let name = last_word(before);
+        // `files=()` empties a list.
+        !name.ends_with('=') && (!shown(name) || trusted(name))
+    })
+}
+
+fn last_word(text: &str) -> &str {
+    text.rsplit(|c: char| c.is_whitespace() || ";&|{}".contains(c))
+        .next()
+        .unwrap_or_default()
+}
+
+/// Whether a function's name is spelled out.
+fn shown(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_-.:".contains(c))
+}
+
+/// How many spellings of one word are read. A word with more is not read.
+const MAX_SPELLINGS: usize = 256;
+
+/// Whether `text` starts a shell on literal text and keeps a protected path in
+/// a variable, so that the reader here declines it.
+pub(crate) fn launch_text_hides_a_protected_path(text: &str) -> bool {
+    text.contains('$')
+        && split_launches(text).is_some_and(|split| opens_a_protected_path_by_variable(&split))
+}
+
+/// Whether a word names a credential, a Git hook or Guard's own settings once
+/// the variables the text assigns stand in it. `F=~/.netrc; cat $F` hides from
+/// the reader of each part what the other part holds.
+fn opens_a_protected_path_by_variable(split: &SplitLaunches) -> bool {
+    let ends = |c: char| c.is_whitespace() || ";&|()<>".contains(c);
+    let mut words = Vec::new();
+    let mut unread = false;
+    for text in std::iter::once(&split.outer).chain(&split.scripts) {
+        let Some(pieces) = split_unquoted(text, ends) else {
+            return true;
+        };
+        for piece in pieces {
+            match shell_word(piece) {
+                Some(word) => words.push(word),
+                None => unread = true,
+            }
+        }
+    }
+    let assigned: Vec<(&str, &str)> = words
+        .iter()
+        .filter(|(word, _)| sets_a_variable(word))
+        .filter_map(|(word, _)| word.split_once('='))
+        .collect();
+    if unread && !assigned.is_empty() {
+        return true;
+    }
+    words
+        .iter()
+        .filter(|(word, expands)| *expands && word.contains('$'))
+        .any(|(word, _)| {
+            // Each spelling keeps the assignments it already used, so a value
+            // built from its own name ends.
+            let mut spellings = vec![(word.clone(), Vec::new())];
+            let mut next = 0;
+            while let Some((word, used)) = spellings.get(next).cloned() {
+                next += 1;
+                for (index, (name, value)) in assigned.iter().enumerate() {
+                    if used.contains(&index) {
+                        continue;
+                    }
+                    let Some(spelled) = with_variable(&word, name, value) else {
+                        continue;
+                    };
+                    if protected(&spelled) || spellings.len() >= MAX_SPELLINGS {
+                        return true;
+                    }
+                    let mut used = used.clone();
+                    used.push(index);
+                    spellings.push((spelled, used));
+                }
+            }
+            false
+        })
+}
+
+/// `word` with the first `$name` or `${name...}` in it replaced.
+fn with_variable(word: &str, name: &str, value: &str) -> Option<String> {
+    word.match_indices('$').find_map(|(at, _)| {
+        let rest = &word[at + 1..];
+        let (body, braced) = match rest.strip_prefix('{') {
+            Some(body) => (body, true),
+            None => (rest, false),
+        };
+        let after = body.strip_prefix(name)?;
+        if after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+            return None;
+        }
+        let after = if braced {
+            after.split_once('}')?.1
+        } else {
+            after
+        };
+        Some(format!("{}{value}{after}", &word[..at]))
+    })
+}
+
+/// Whether `written` names a protected path more often than `text` does:
+/// `D=~/.hol-guard; cat > $D/x <<'E'` with `$D` written out. The same path in
+/// a comment or another argument of `text` accounts for itself only.
+pub(crate) fn writes_out_a_protected_path(text: &str, written: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| c.is_whitespace() || ";&|()<>{}`'\"".contains(c))
+            .map(str::to_owned)
+            .collect()
+    };
+    let mut before = std::collections::HashMap::<String, usize>::new();
+    for word in words(text) {
+        *before.entry(word).or_default() += 1;
+    }
+    words(written)
+        .iter()
+        .any(|word| match before.get_mut(word) {
+            Some(left) if *left > 0 => {
+                *left -= 1;
+                false
+            }
+            _ => protected(word),
+        })
+}
+
+fn protected(word: &str) -> bool {
+    word.split_whitespace().any(|part| {
+        let part = part.split_once('=').map_or(part, |(_, value)| value);
+        part.split('/').any(|name| name == ".hol-guard")
+            || part.contains(".git/hooks")
+            || crate::pretool::names_sensitive_path(part)
+    })
 }
 
 #[cfg(test)]

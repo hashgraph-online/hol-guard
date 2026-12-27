@@ -32,3 +32,22 @@ fn a_bracket_in_a_finished_substitution_is_no_subscript_around_an_option() {
         assert!(!names_an_option(command), "{command}");
     }
 }
+
+#[test]
+fn only_an_unquoted_parenthesis_is_the_shells_own() {
+    for word in [
+        "'(.a)'",
+        "\"(.a)\"",
+        "a\\(b",
+        "'.a | \"(\"'",
+        "x'('",
+        "plain",
+    ] {
+        assert!(!super::bare_paren(word), "{word}");
+    }
+    for word in [
+        "f()", "a=(1", "$((1", "'a'(b)", "\"a\"(", "$'\\'(x'", "'(a", "\"(a",
+    ] {
+        assert!(super::bare_paren(word), "{word}");
+    }
+}

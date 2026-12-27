@@ -236,3 +236,153 @@ fn binding_that_omits_a_required_bundle_source_refuses_the_claim() {
         assert_refused_and_untouched(&bundle, Some(&partial));
     }
 }
+
+#[test]
+fn native_bundle_source_snapshot_matches_original_binding_and_refuses_moved_row() {
+    let case = case(BUNDLE_POLICY);
+    let snapshot = crate::claim_reuse_binding::snapshot_bundle_binding(&case.connection).unwrap();
+    assert_eq!(snapshot, serde_json::to_value(&case.binding).unwrap());
+    assert!(crate::resident_op_features::RESIDENT_OP_FEATURES
+        .contains(&crate::claim_reuse_binding::POLICY_CLAIM_BINDING_FEATURE));
+    assert!(matches!(
+        crate::guard_store_op_kind::method_kind("policy_claim_bundle_binding"),
+        Some(crate::guard_store_op_kind::Kind::Snapshot)
+    ));
+    let captured: ClaimEvidenceBindingV1 = serde_json::from_value(snapshot).unwrap();
+    put_state(
+        &case.connection,
+        "policy_bundle_acceptance_checkpoint",
+        "{ \"changed\": true }",
+    );
+    assert!(!claim(&case, Some(&captured)));
+    assert_ne!(
+        crate::claim_reuse_binding::snapshot_bundle_binding(&case.connection).unwrap(),
+        serde_json::to_value(captured).unwrap()
+    );
+}
+
+#[test]
+fn native_bundle_source_snapshot_preserves_optional_and_python_workspace_rules() {
+    let case = case(BUNDLE_POLICY);
+    case.connection
+        .execute("delete from sync_state", [])
+        .unwrap();
+    case.connection
+        .execute("delete from guard_devices", [])
+        .unwrap();
+    let binding = crate::claim_reuse_binding::snapshot_bundle_binding(&case.connection).unwrap();
+    assert!(binding.get("cloud_workspace_id").is_none() && binding.get("device").is_none());
+    for key in BUNDLE_STATE_KEYS {
+        assert_eq!(binding["sync_state_sha256"][key], Value::Null);
+    }
+    for raw in [
+        r#"{"workspace_id":"\u001c\u001f "}"#,
+        r#"{"workspace_id":null}"#,
+        "[]",
+    ] {
+        put_state(&case.connection, "oauth_local_credentials", raw);
+        assert!(
+            crate::claim_reuse_binding::snapshot_bundle_binding(&case.connection)
+                .unwrap()
+                .get("cloud_workspace_id")
+                .is_none()
+        );
+    }
+    put_state(
+        &case.connection,
+        "oauth_local_credentials",
+        r#"{"workspace_id":"  workspace-1  "}"#,
+    );
+    assert_eq!(
+        crate::claim_reuse_binding::snapshot_bundle_binding(&case.connection).unwrap()
+            ["cloud_workspace_id"],
+        "  workspace-1  "
+    );
+    put_state(&case.connection, "oauth_local_credentials", "not-json");
+    assert!(crate::claim_reuse_binding::snapshot_bundle_binding(&case.connection).is_err());
+}
+
+#[test]
+fn native_claim_snapshot_bounds_direct_sources_and_exact_metadata_output() {
+    use crate::claim_reuse_binding::snapshot_bundle_binding;
+    use crate::guard_store_db::StoreError;
+    assert_eq!(
+        guard_contracts::CLAIM_APPROVAL_REUSE_MAX_BYTES,
+        guard_contracts::POLICY_DECISION_LOOKUP_MAX_BYTES
+    );
+    assert_eq!(
+        guard_contracts::CLAIM_APPROVAL_REUSE_MAX_BYTES,
+        guard_contracts::NATIVE_BASH_LAUNCH_MAX_REQUEST_BYTES
+    );
+
+    let connection = Connection::open_in_memory().unwrap();
+    connection.execute_batch(
+        "create table sync_state(state_key text primary key, payload_json text not null);
+         create table guard_devices(device_key text primary key, installation_id text not null, device_label text not null);
+         insert into guard_devices values ('local-device', 'installation', 'label');",
+    ).unwrap();
+    // Exactly 3 MiB of compact JSON characters, as the ASCII-escaped writer
+    // would store it. Preserve the full digest and no raw contents.
+    let count = 3 * 1024 * 1024 - "{\"rules\":\"\"}".len();
+    let raw = format!("{{\"rules\":\"{}\"}}", "\\ud83d\\ude00".repeat(count));
+    let digest = digest_bytes(raw.as_bytes());
+    put_state(&connection, "policy_bundle", &raw);
+    drop(raw);
+    put_state(
+        &connection,
+        "oauth_local_credentials",
+        r#"{"workspace_id":"workspace","refresh_token":"synthetic-not-for-binding"}"#,
+    );
+    let snapshot = snapshot_bundle_binding(&connection).unwrap();
+    assert_eq!(snapshot["sync_state_sha256"]["policy_bundle"], digest);
+    assert_eq!(snapshot["cloud_workspace_id"], "workspace");
+    assert!(!snapshot.to_string().contains("synthetic-not-for-binding"));
+
+    let refused = |result| {
+        matches!(
+            result,
+            Err(StoreError::Invalid(
+                "native_guard_store_policy_claim_binding_limit"
+            ))
+        )
+    };
+    connection.execute(
+        "update sync_state set payload_json=cast(zeroblob(?) as text) where state_key='policy_bundle'",
+        [48 * 1024 * 1024 + 1],
+    ).unwrap();
+    assert!(refused(snapshot_bundle_binding(&connection)));
+    // Two individually admissible rows plus one byte exceed the aggregate
+    // source budget; no raw row is selected into Rust on this direct call.
+    connection.execute(
+        "update sync_state set payload_json=cast(zeroblob(?) as text) where state_key='policy_bundle'",
+        [48 * 1024 * 1024],
+    ).unwrap();
+    connection
+        .execute(
+            "insert into sync_state values ('policy_bundle_keyring', cast(zeroblob(?) as text))",
+            [48 * 1024 * 1024],
+        )
+        .unwrap();
+    assert!(refused(snapshot_bundle_binding(&connection)));
+    connection
+        .execute(
+            "delete from sync_state where state_key='policy_bundle_keyring'",
+            [],
+        )
+        .unwrap();
+    put_state(&connection, "policy_bundle", "{}");
+    connection
+        .execute(
+            "update guard_devices set device_label=cast(zeroblob(?) as text)",
+            [guard_contracts::CLAIM_APPROVAL_REUSE_MAX_BYTES as i64 + 1],
+        )
+        .unwrap();
+    assert!(refused(snapshot_bundle_binding(&connection)));
+    connection
+        .execute("update guard_devices set device_label='label'", [])
+        .unwrap();
+    // Raw text fits but escaped JSON alone exceeds the existing claim wire.
+    let raw = serde_json::json!({"workspace_id": "\0".repeat(100_000)}).to_string();
+    put_state(&connection, "oauth_local_credentials", &raw);
+    assert!(refused(snapshot_bundle_binding(&connection)));
+}

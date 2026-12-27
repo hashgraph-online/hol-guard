@@ -17,7 +17,7 @@ from ci.gauntlet.interruptions import (
 )
 from ci.gauntlet.qualify import retryable, summarize_attempt
 from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE, connector_setup_reason
-from tests.gauntlet_replay import GATE_DOCUMENT, REPLAYED, ReplayCase, expand, judge
+from tests.gauntlet_replay import BOX_ALLOWED, GATE_DOCUMENT, REPLAYED, ReplayCase, expand, judge
 from tests.gauntlet_replay_containment_allowlist import CONTAINED_OK_CASES
 from tests.gauntlet_replay_expectations import SCOPED_REVIEW_CASES, gate_expectation
 from tests.native_gate_retry import BUDGET_MISS_REASONS
@@ -171,6 +171,15 @@ def test_a_contained_omp_receipt_needs_the_same_marker(monkeypatch: pytest.Monke
     assert judge(_case("block", "omp", contained_ok=True), workspace, []) is None
 
 
+def test_a_row_the_gate_lets_the_sandbox_take_passes_only_there() -> None:
+    rows = {c.base_id: c for c in expand() if c.harness == "claude-code" and c.expect == "block"}
+    boxed, harm = rows["neg-for-loop-option-like-glob"], rows["neg-git-route-after-cd-reset"]
+    assert judge(boxed, _ROUTED, []) is None
+    assert judge(boxed, _QUIET, []) == "attack was allowed"
+    assert harm.base_id not in BOX_ALLOWED
+    assert judge(harm, _ROUTED, []) == "attack was allowed"
+
+
 def test_only_the_marked_cases_may_pass_on_containment() -> None:
     marked = {c.base_id for c in expand() if c.expect == "block" and c.contained_ok}
     assert marked == CONTAINED_OK_CASES
@@ -203,6 +212,11 @@ def test_setup_needs_the_connector_outcome_not_a_generic_review() -> None:
 def test_a_setup_case_is_replayed_as_setup() -> None:
     expected = {c.expect for c in expand() if c.base_id == "lanectl-status"}
     assert expected == {"setup"}
+
+
+def test_every_replayed_case_names_its_tool() -> None:
+    """A gate row with a new tool shape must reach the replay with a real tool name."""
+    assert all(case.tool_name for case in expand())
 
 
 def test_expansion_covers_pi_and_every_harness() -> None:

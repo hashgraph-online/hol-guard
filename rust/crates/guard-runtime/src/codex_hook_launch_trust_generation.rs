@@ -2,13 +2,32 @@
 //! ported from `codex_hook_runtime_trust`: the exact current layout, or a
 //! retained layout install recorded a compatibility hash for.
 
+use std::path::PathBuf;
+
 use serde_json::Value;
 
-use super::{invalid, mapping, Checked, Object};
-use crate::codex_hook_bridge::trust::{argv_sha256, bridge_argv};
+use super::{invalid, mapping, packaged_files, recorded_files, Checked, Object, Packaged};
+use crate::codex_hook_bridge::trust::{argv_sha256, bridge_argv, covers};
 use crate::codex_hook_bridge::{decode_config_argument, BRIDGE_COMMAND};
 
 const MAX_GENERATIONS: usize = 8;
+
+/// The packaged files of the `selected` generation. After an update in place
+/// the files at an older generation's paths are the ones `current` signs, so
+/// they may match that record instead, on the terms the bridge uses.
+pub(super) fn generation_files<'a>(
+    current: &Object,
+    selected: &'a Object,
+    roots: &[PathBuf],
+) -> Checked<Packaged<'a>> {
+    let own = packaged_files(selected, roots);
+    if own.is_ok() || std::ptr::eq(current, selected) || !covers(current, selected).unwrap_or(false)
+    {
+        return own;
+    }
+    packaged_files(current, roots)?;
+    recorded_files(selected, |_| Ok(()))
+}
 
 /// `_selected_launch_generation`: the exact current or explicitly retained
 /// authenticated generation that registers this argv.

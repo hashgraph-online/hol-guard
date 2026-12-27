@@ -2,10 +2,17 @@
 
 A pair on any of the claim lists (`DEFAULT_ON_PAIRS`, `ENFORCED_PAIRS`) needs an entry in
 `docs/guard/pair-claims.json` that links its floor-gate run, its case-integrity check, the
-narrowing record as it stood, the conformance kit run (GSR-T087) and the lane results for each
+narrowing record as it stood, the conformance kit run (GSR-T087) and an answer for each
 protection case the scripted driver cannot run (a catalog case that expects a block and has no
 commands).
-The lists are empty today, so no claim exists and the check only proves the rule.
+
+Every such case is required for every pair. It is answered by a link in ``lane_results`` or, only
+when the harness's own lane does not drive it (``harness_suite.lane_catalog``), by a reason in
+``not_driven``. A ``not_driven`` entry is a gap stated in the open, not a passed case.
+
+The kit run is a link too. A pair that is on by default and not enforced may give ``kit_not_run``, the
+reason no kit has run for it, in its place. That is a stated gap as well. An enforced pair needs the
+link.
 
     python -m ci.gauntlet.pair_claims
 """
@@ -25,7 +32,7 @@ LISTS = {
     "DEFAULT_ON_PAIRS": ROOT / "rust/crates/guard-command/src/contained_entry.rs",
     "ENFORCED_PAIRS": ROOT / "rust/crates/guard-command/src/enforcement_mode.rs",
 }
-LINKS = ("floor_gate_run", "case_integrity_check", "narrowing_record", "conformance_kit_run")
+LINKS = ("floor_gate_run", "case_integrity_check", "narrowing_record")
 PAIR = re.compile(r'\(\s*"([a-z0-9-]+)"\s*,\s*(?:[A-Za-z_:]*::)?(Macos|Linux|Windows)\s*,?\s*\)')
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 
@@ -50,17 +57,69 @@ def _link(value: object) -> bool:
     return isinstance(value, str) and value.startswith("https://") and " " not in value
 
 
-def check_claim(pair: str, claim: Any, known_cases: set[str], required_cases: set[str] | None = None) -> list[str]:
+def left_out_by_lane(harness: str) -> set[str]:
+    """The catalog cases the harness's own lane does not drive; none for a harness without one."""
+    from .harnesses import ADAPTERS
+
+    if harness not in ADAPTERS:
+        return set()
+    from .catalog import load_catalog
+    from .harness_suite import lane_catalog
+
+    catalog = load_catalog()
+    return {case.id for case in catalog} - {case.id for case in lane_catalog(harness, catalog)}
+
+
+def _kit_problems(pair: str, claim: dict[str, Any], reason_allowed: bool) -> list[str]:
+    """The kit run is one link, or one stated reason where the pair may give one; never both."""
+    if "kit_not_run" not in claim:
+        if _link(claim.get("conformance_kit_run")):
+            return []
+        return [f"{pair}: conformance_kit_run must be an https link"]
+    problems = []
+    if not reason_allowed:
+        problems.append(f"{pair}: kit_not_run is only for a default-on pair that is not enforced")
+    if "conformance_kit_run" in claim:
+        problems.append(f"{pair}: give conformance_kit_run or kit_not_run, not both")
+    reason = claim["kit_not_run"]
+    if not isinstance(reason, str) or not reason.strip():
+        problems.append(f"{pair}: kit_not_run gives no reason")
+    return problems
+
+
+def check_claim(
+    pair: str,
+    claim: Any,
+    known_cases: set[str],
+    required_cases: set[str] | None = None,
+    left_out: set[str] | None = None,
+    kit_reason_allowed: bool = False,
+) -> list[str]:
     if not isinstance(claim, dict):
         return [f"{pair}: no claim entry"]
     problems = [f"{pair}: {field} must be an https link" for field in LINKS if not _link(claim.get(field))]
+    problems.extend(_kit_problems(pair, claim, kit_reason_allowed))
     lanes = claim.get("lane_results")
     if not isinstance(lanes, dict) or not lanes:
         problems.append(f"{pair}: lane_results must link a lane result for each case the scripted driver cannot run")
         return problems
+    skipped = claim.get("not_driven", {})
+    if not isinstance(skipped, dict):
+        problems.append(f"{pair}: not_driven must give a reason for each case it names")
+        skipped = {}
     problems.extend(
-        f"{pair}: lane_results has no result for {case}" for case in sorted((required_cases or set()) - set(lanes))
+        f"{pair}: lane_results has no result for {case}"
+        for case in sorted((required_cases or set()) - set(lanes) - set(skipped))
     )
+    for case, reason in skipped.items():
+        if case not in known_cases:
+            problems.append(f"{pair}: not_driven names {case}, which is not a catalog case")
+        elif case not in (left_out or set()):
+            problems.append(f"{pair}: not_driven names {case}, which this harness's lane does not leave out")
+        if not isinstance(reason, str) or not reason.strip():
+            problems.append(f"{pair}: not_driven gives no reason for {case}")
+        if case in lanes:
+            problems.append(f"{pair}: {case} has both a lane result and a not_driven reason")
     for case, link in lanes.items():
         if case not in known_cases:
             problems.append(f"{pair}: lane result names {case}, which is not a catalog case")
@@ -91,9 +150,14 @@ def check(
                 if entry.get("expectation") == "block" and not entry.get("commands")
             }
     problems: list[str] = []
-    listed = {pair for pairs in listed_pairs(sources).values() for pair in pairs}
+    lists = listed_pairs(sources)
+    listed = {pair for pairs in lists.values() for pair in pairs}
+    on_by_default_only = set(lists.get("DEFAULT_ON_PAIRS", ())) - set(lists.get("ENFORCED_PAIRS", ()))
     for pair in sorted(listed):
-        problems.extend(check_claim(pair, claims.get(pair), known_cases, required_cases))
+        claim = claims.get(pair)
+        stated = isinstance(claim, dict) and claim.get("not_driven")
+        left_out = left_out_by_lane(pair.split("/", 1)[0]) if stated else set()
+        problems.extend(check_claim(pair, claim, known_cases, required_cases, left_out, pair in on_by_default_only))
     problems.extend(f"{pair}: a claim for a pair on no claim list" for pair in sorted(set(claims) - listed))
     return problems
 

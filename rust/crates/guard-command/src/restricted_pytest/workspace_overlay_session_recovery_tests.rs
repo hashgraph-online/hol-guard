@@ -279,6 +279,11 @@ fn a_host_removal_below_a_directory_the_envelope_replaces_is_a_conflict() {
     assert!(!record.contains_key(Path::new("d/a.txt")));
     // The host removes a file no sync recorded; the envelope then replaces
     // the directory with one that makes that name again.
+    //
+    // The file system's clock moves in steps of a few milliseconds. A removal
+    // in the same step as the sync's own write leaves the listing time as it
+    // was, so the removal waits for the next one.
+    std::thread::sleep(std::time::Duration::from_millis(20));
     fs::remove_file(l.workspace.join("d/a.txt")).unwrap();
     fs::rename(l.upper.join("d"), l.upper.with_file_name("old-d")).unwrap();
     opaque(&l.upper.join("d"));

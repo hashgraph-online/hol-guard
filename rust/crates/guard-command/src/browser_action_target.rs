@@ -113,6 +113,13 @@ fn split_http_url(url: &str) -> Option<HttpUrl> {
     })
 }
 
+/// `text` when it holds no web address, else the address with no user name, query value or
+/// fragment. An address that is too long keeps its site only.
+pub(crate) fn without_address_values(text: &str) -> Option<String> {
+    let target = browser_target(text, &[]);
+    target.url_redacted.or(target.origin)
+}
+
 fn redacted_query(query: &str) -> String {
     query
         .split('&')

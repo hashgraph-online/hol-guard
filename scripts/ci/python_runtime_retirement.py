@@ -108,7 +108,8 @@ def _spells_module(text: str, module: str) -> bool:
     dotted name, or a `.` and a submodule follow it.
     """
 
-    return re.search(rf"(?<![\w.]){re.escape(module)}(?![\w])", text) is not None
+    # Nearly every string fails the plain search, which is far cheaper than the pattern.
+    return module in text and re.search(rf"(?<![\w.]){re.escape(module)}(?![\w])", text) is not None
 
 
 def _literal_string(node: ast.AST) -> str | None:
@@ -195,6 +196,7 @@ def _source_violations(text: str, name: str, modules: set[str], symbols: set[str
         parts = parts[:-1]
     failures: list[str] = []
     named: set[tuple[int, str]] = set()
+    ordered_modules = sorted(modules)
     dynamic_aliases = {"import_module", "__import__"}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module in {"importlib", "builtins"}:
@@ -231,7 +233,7 @@ def _source_violations(text: str, name: str, modules: set[str], symbols: set[str
             # as plainly as a single literal does. A test may name a retired
             # module to prove it is gone, so only shipped source counts.
             for text in _string_texts(node):
-                for module in sorted(modules):
+                for module in ordered_modules:
                     if _spells_module(text, module) and (node.lineno, module) not in named:
                         named.add((node.lineno, module))
                         failures.append(f"{name}:{node.lineno}: names retired module {module} in a string")

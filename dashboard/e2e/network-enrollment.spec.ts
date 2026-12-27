@@ -131,11 +131,15 @@ test("missing alpha access or unavailable service preserves the draft without an
   await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");
   const quote = panel.getByRole("button", { name: "Get registration quote" });
-  for (const error of ["alpha_capability_unavailable", "alpha_capability_invalid", "broker_network_unavailable", "broker_unavailable"]) {
-    await page.route("**/broker/quote", route => route.fulfill({ status: 503, json: { error } }), { times: 1 });
+  for (const [error, status, notice] of [
+    ["alpha_capability_unavailable", 409, "isn’t available for this version of Guard"],
+    ["alpha_capability_invalid", 503, "couldn’t verify online Clusters access"],
+    ["broker_network_unavailable", 503, "Clusters service is unavailable"],
+    ["broker_unavailable", 503, "Clusters service is unavailable"],
+  ] as const) {
+    await page.route("**/broker/quote", route => route.fulfill({ status, json: { error } }), { times: 1 });
     await quote.click();
-    await expect(panel.getByRole("alert")).toContainText(error.startsWith("broker_")
-      ? "Clusters service is unavailable" : "renew access for this build");
+    await expect(panel.getByRole("alert")).toContainText(notice);
     await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
     await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
     expect(calls).toEqual([]);
@@ -254,11 +258,20 @@ test("previous API-key references stay local and oversized quotes cannot be acce
   } }));
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
-  await panel.getByText("Earlier registration saved on this device").click();
-  await expect(panel.getByText("Registration ID " + runtimeId)).toBeVisible();
-  await expect(panel).not.toContainText("Private old name");
-  await panel.getByRole("button", { name: "Check earlier registration" }).click();
-  await expect(panel.getByText("Earlier registration is pending.")).toBeVisible();
+  const earlierReceipt = page.locator("details").filter({ has: page.getByText("Earlier registration saved on this device", { exact: true }) });
+  await expect(earlierReceipt).toHaveCount(1);
+  const reference = earlierReceipt.getByText("Registration ID " + runtimeId, { exact: true });
+  await expect(reference).toHaveCount(1);
+  await expect(reference).toBeHidden();
+  await expect(page.getByText("Registration ID " + runtimeId, { exact: true }).filter({ visible: true })).toHaveCount(0);
+  await earlierReceipt.getByText("Earlier registration saved on this device", { exact: true }).click();
+  await expect(reference).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("Private old name");
+  expect(await page.locator("input, textarea, select").evaluateAll((controls) =>
+    controls.map((control) => (control as HTMLInputElement).value)
+  )).not.toContain("Private old name");
+  await earlierReceipt.getByRole("button", { name: "Check earlier registration" }).click();
+  await expect(earlierReceipt.getByText("Earlier registration is pending.")).toBeVisible();
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
   await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");

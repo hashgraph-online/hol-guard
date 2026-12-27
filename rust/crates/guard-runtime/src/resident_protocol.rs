@@ -133,8 +133,8 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         crate::workspace_fix::FEATURE.into(),
         crate::workspace_mcp_config::FEATURE.into(),
         guard_plugin_telemetry::UPDATES_FEATURE.into(),
-        crate::local_cli_discover::FEATURE.into(),
     ];
+    features.extend(crate::local_cli_discover::FEATURES.map(str::to_owned));
     features.extend(
         crate::resident_op_features::RESIDENT_OP_FEATURES
             .iter()
@@ -159,8 +159,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         #[cfg(unix)]
         features.push(crate::binding_capture_op::BINDING_CAPTURE_FEATURE.into());
     }
-    // Unpacking extracts with the pinned macOS `ditto`, so only a macOS
-    // runtime offers it.
+    // Unpacking runs the macOS `ditto`, so only a macOS runtime offers it.
     #[cfg(target_os = "macos")]
     features.push("native-desktop-core-onedir-v1".into());
     features.extend(crate::mcp_relay::RELAY_FEATURES.map(str::to_owned));
@@ -211,6 +210,7 @@ pub(crate) enum ResidentOperationV1 {
     McpRelayCommit(crate::mcp_relay_pending::McpRelayCommitRequestV1),
     McpRelayReady(crate::mcp_relay_ready::McpRelayReadyRequestV1),
     McpRelayClaim(crate::mcp_relay_claims::McpRelayClaimRequestV1),
+    BrowserLeak(crate::browser_leak::relay::Request),
     McpRelayServerReport(crate::mcp_relay_servers::McpRelayServerReportRequestV1),
     ApprovalChallenge(ApprovalChallengeRequestV3),
     ApprovalValidate(ApprovalValidateRequestV3),

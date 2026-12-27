@@ -349,7 +349,7 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
                     cwd,
                     home_dir,
                 )
-                && browser::lift_unless_stale(&mut result, home_dir)
+                && browser::lift_unless_held(&mut result, payload, cwd, home_dir)
             {
                 operator_allowed_mcp_tool = true;
                 if facts.publisher.is_none()
@@ -391,6 +391,8 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
     )?;
     let effective = join_action(&result.minimum_action, &policy_floor)?;
     let policy_raised = action_rank(&effective) > action_rank(&result.minimum_action);
+    let browser_reapproval =
+        browser::shipped_reapproval(snapshot, payload, &harness, &result, &facts, &effective)?;
     let mut output = result;
 
     if snapshot.mode == "observe" {
@@ -404,17 +406,18 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
             && intrinsic_rank <= action_rank("warn").unwrap_or(1)
             && output.decision == "allow";
         if policy_only_warning {
-            // Only a warn floor over a proven allow is the silent policy
-            // warning. A stronger floor, or one over an intrinsic warning,
+            // Only a warn floor over a proven allow is silent. Any other raise
             // keeps a rendered code so the harness still sees it.
-            output.reason_code = if output.minimum_action == "allow" && effective == "warn" {
-                "native_policy_warning"
-            } else {
-                "native_policy_observed_floor"
+            if !browser::keeps_reason(&output, &effective) {
+                output.reason_code = if output.minimum_action == "allow" && effective == "warn" {
+                    "native_policy_warning"
+                } else {
+                    "native_policy_observed_floor"
+                }
+                .to_owned();
+                output.reason =
+                    "HOL Guard observed a stricter installed native policy floor.".to_owned();
             }
-            .to_owned();
-            output.reason =
-                "HOL Guard observed a stricter installed native policy floor.".to_owned();
             output.policy_action = "warn".to_owned();
             output.minimum_action = "warn".to_owned();
             output.decision = "allow".to_owned();
@@ -435,7 +438,7 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         return Ok(output);
     }
 
-    if policy_raised {
+    if policy_raised && !browser::keeps_reason(&output, &effective) {
         let (reason_code, reason) = policy_override_reason(
             &effective,
             Some(floor_cause),
@@ -451,6 +454,9 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         );
         output.reason_code = reason_code.to_owned();
         output.reason = reason;
+        if browser_reapproval {
+            output.reason_code = browser::BROWSER_REAPPROVAL_REASON.to_owned();
+        }
     }
     output.policy_action = effective.clone();
     output.minimum_action = effective.clone();
@@ -471,10 +477,10 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
 mod alternative;
 #[path = "policy_enforcement_browser.rs"]
 mod browser;
+pub(crate) use browser::{ships_with_product, BROWSER_REAPPROVAL_REASON};
 #[path = "policy_enforcement_browser_launch.rs"]
 mod browser_launch;
-pub(crate) use browser_launch::every_entry as every_server_entry;
-pub(crate) use browser_launch::{relayed_launch, Relayed};
+pub(crate) use browser_launch::{every_entry as every_server_entry, relayed_launch, Relayed};
 #[path = "policy_enforcement_omp_eval.rs"]
 mod eval_output;
 #[path = "policy_enforcement_post.rs"]
@@ -482,7 +488,8 @@ mod post;
 #[path = "policy_enforcement_prompt.rs"]
 mod prompt;
 pub(crate) use browser::{
-    extension_evidence_clear, hook_launch_args, hook_launch_env_names, hook_launch_relayed,
+    extension_evidence_clear, hook_launch_args, hook_launch_env_names, hook_launch_pinned,
+    hook_launch_relayed, own_executable,
 };
 #[cfg(test)]
 pub(crate) use post::apply_post_tool_policy;

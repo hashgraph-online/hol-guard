@@ -43,10 +43,17 @@ mod failure_record;
 pub(crate) use failure_record::run;
 #[path = "contained_workspace_sink_filters.rs"]
 mod filters;
+#[path = "contained_workspace_sink_folder_refusal.rs"]
+mod folder_refusal;
+#[cfg(not(target_os = "linux"))]
+#[path = "contained_workspace_sink_git_watch.rs"]
+mod git_watch;
 #[path = "contained_workspace_sink_grant.rs"]
 mod grant;
 #[path = "contained_workspace_sink_journal.rs"]
 mod journal;
+#[path = "contained_workspace_sink_launcher.rs"]
+pub(super) mod launcher;
 #[path = "contained_workspace_sink_native_reply.rs"]
 mod native_reply;
 #[path = "contained_node_build_sink.rs"]
@@ -90,6 +97,8 @@ mod vitest;
 mod worktree;
 #[path = "contained_workspace_sink_wrapper.rs"]
 mod wrapper;
+#[path = "contained_workspace_sink_written.rs"]
+mod written;
 
 use paths::{expand_user, py_normal, search_path, wire_path};
 use plan_check::{plan_paths, sibling_root, validated_plan};
@@ -105,6 +114,7 @@ pub(crate) use filters::matched;
 pub(crate) use filters::matched_with_limits;
 #[cfg(unix)]
 pub(crate) use filters::matched_within;
+use guard_command::contained_box_view::{lends_again, open_lending};
 use guard_command::contained_expectation::{same_chain, workspace_chain};
 use guard_command::contained_stage_clock::{self as clock, Stage};
 pub(crate) use plan_check::entered_sibling;
@@ -114,6 +124,9 @@ pub(crate) use readonly::readonly_route;
 pub(crate) use readonly::readonly_shape;
 #[cfg(test)]
 pub(crate) use split::PUBLISH_REASON;
+
+#[cfg(target_os = "macos")]
+pub(crate) use runner::{close_for_launcher, open_for_launcher};
 
 pub(crate) const SINK_COMMAND: &str = "contained-workspace-sink";
 pub(crate) const LAUNCH_COMMAND: &str = "contained-workspace-launch";
@@ -127,6 +140,7 @@ const SANDBOX_UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
 const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
 const PLAN_MISMATCH: &str = "The workspace sandbox plan does not match the authorized command.";
 const INVALID_PLAN: &str = "Invalid workspace sandbox plan.";
+const READS_CHANGED: &str = "A file the sandbox was to read changed before it started.";
 const PLAN_FIELDS: [&str; 20] = [
     "profile_version",
     "backend",
@@ -379,7 +393,21 @@ impl Authority<'_> {
 
 use guard_command::contained_expectation::workspace_receipt as receipt_matches;
 
+/// Run the command in the box rooted at `workspace`, noting a folder the
+/// launch could not search so the next hook reviews it.
 fn run_workspace_contained(
+    payload: &Map<String, Value>,
+    workspace: &Path,
+    authority: &Authority<'_>,
+    first_receipt: &Map<String, Value>,
+    signals: &process::Signals,
+) -> Outcome<i32> {
+    run_in_box(payload, workspace, authority, first_receipt, signals).map_err(|failure| {
+        folder_refusal::remember(failure, &authority.arguments.guard_home, workspace)
+    })
+}
+
+fn run_in_box(
     payload: &Map<String, Value>,
     workspace: &Path,
     authority: &Authority<'_>,
@@ -394,6 +422,9 @@ fn run_workspace_contained(
     let chain = workspace_chain(first_receipt);
     if chain == Some("worktree") {
         return worktree::run(payload, workspace, authority, first_receipt, signals);
+    }
+    if chain == Some("written") {
+        return written::run(payload, workspace, authority, first_receipt, signals);
     }
     // The session workspace, or the sibling repository the call is anchored
     // in; authority is still asked from the session workspace.
@@ -446,7 +477,14 @@ fn run_workspace_contained(
         }
         None => None,
     };
-    let plan = clock::time(Stage::Profile, || {
+    // Planning and the plan's check see what the hook's check saw.
+    let view_payload = Value::Object(payload.clone());
+    let harness = authority.arguments.harness.as_str();
+    let guard = Some(authority.arguments.guard_home.as_path());
+    let session = crate::contained_prompt_grants::session_of(harness, &view_payload);
+    let (folder, user) = (Path::new(&root), Some(Path::new(&home)));
+    let _view = open_lending(command, guard, harness, session, folder, user);
+    let mut plan = clock::time(Stage::Profile, || {
         let plan = native("prepare_workspace_contained", input)?;
         validated_plan(
             plan,
@@ -457,6 +495,10 @@ fn run_workspace_contained(
             Some(&home),
         )
     })?;
+    // Taken before the second receipt judges the loan again, as the plan's own
+    // pins are taken before its grants are.
+    let lent = guard_command::contained_box_view::lent();
+    plan.pinned_reads.extend(plan_check::pin_lent(&lent));
     // A second receipt taken after planning must still bind the same evidence.
     let second = authority
         .authorize_as(Stage::SinkReceipt, payload)
@@ -469,6 +511,9 @@ fn run_workspace_contained(
         return Err(Failure::invalid(
             "The command evidence changed before launch.",
         ));
+    }
+    if !lends_again(command, guard, harness, session, folder, user) {
+        return Err(Failure::invalid(READS_CHANGED));
     }
     if !publish {
         clock::time(grants, || {
@@ -484,6 +529,12 @@ fn run_workspace_contained(
             authority.arguments,
             authorized,
         );
+        let lent = lent
+            .iter()
+            .filter_map(|path| path.to_str().map(str::to_owned));
+        // What the person named in a prompt comes first. `open_lending` lends
+        // nothing that would not fit behind it.
+        let session_reads = session_reads.into_iter().chain(lent).collect();
         let session_reads = roots::read_roots(&granted_roots, session_reads);
         (granted_roots, session_reads)
     });
@@ -507,6 +558,11 @@ fn run_workspace_contained(
         )
     })?;
     signals.clean_up(private.path.clone());
+    plan_check::link_home_reads(
+        &private.path.join("home"),
+        &authority.arguments.home,
+        &plan.pinned_reads,
+    );
     grant::link_state(&private.path, expected.as_ref(), &plan.capabilities)?;
     let egress = egress::open(authority.arguments, payload, &root);
     let session = payload
@@ -535,6 +591,7 @@ fn run_workspace_contained(
         journal: &journal,
         upstream_refused: std::cell::Cell::new(None),
         config_refused: std::cell::Cell::new(None),
+        git_unchecked: std::cell::Cell::new(false),
     };
     // Declared after the box's values, so on every exit it drops first and
     // the teardown interval covers their drops, early returns included.
@@ -542,14 +599,17 @@ fn run_workspace_contained(
     self_check::gate(&mut launch, authority.arguments, session, &root)?;
     if let Some(prefix) = &plan.prefix {
         // `prefix && git init && rest`: a failed prefix ends the command.
-        let exit_code = launch.contained(&["/bin/sh".into(), "-c".into(), prefix.clone()])?;
+        let exit_code = launch.contained(&plan_check::shell_argv(prefix)?)?;
         if exit_code != 0 {
             return Ok(exit_code);
+        }
+        if launch.git_unchecked.get() {
+            return Err(unchecked_git());
         }
     }
     if let Some(arguments) = &plan.bootstrap {
         bootstrap_init(arguments, workspace, &private)?;
-        if plan.argv[2].is_empty() {
+        if plan.argv.last().is_none_or(String::is_empty) {
             return Ok(0);
         }
     }
@@ -557,6 +617,19 @@ fn run_workspace_contained(
     let ran = launch.contained(&plan.argv);
     signals.want_terminal(false);
     let mut exit_code = ran?;
+    if launch.git_unchecked.get() {
+        // Everything below may start Git outside the box.
+        return match &plan.suffix {
+            Some(_) if exit_code == 0 => Err(unchecked_git()),
+            _ => Ok(exit_code),
+        };
+    }
+    if exit_code == 0 {
+        if let Some(note) = guard_command::skipped_hook_notice(command, workspace) {
+            let _ =
+                std::io::Write::write_all(&mut std::io::stderr(), format!("{note}\n").as_bytes());
+        }
+    }
     if let Some(held) = launch.upstream_refused.get() {
         upstream::record_refused(command, workspace, &private.path, &signals.output, held);
     }
@@ -598,6 +671,14 @@ fn native(operation: &str, mut input: Value) -> Outcome<Value> {
         Ok(reply) => envelope(reply),
         Err(code) => Err(unavailable(code)),
     }
+}
+
+/// The checks of a chain ran, but Git's data after them is not known.
+fn unchecked_git() -> Failure {
+    Failure::new(
+        SANDBOX_UNAVAILABLE,
+        "The first part of this command ran. The Git steps after it did not run, because HOL Guard could not finish checking Git's data first.",
+    )
 }
 
 fn native_budget() -> crate::request_context_op::Budget {

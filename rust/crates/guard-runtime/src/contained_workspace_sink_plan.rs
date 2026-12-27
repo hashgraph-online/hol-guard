@@ -25,6 +25,17 @@ pub(super) struct Plan {
     pub(super) exec_roots: Value,
     pub(super) read_only_roots: Value,
     pub(super) write_denials: Value,
+    /// Each outside file in `read_only_roots`, as it was when the plan was
+    /// checked.
+    pub(super) pinned_reads: Vec<Pinned>,
+    /// The temporary folder the command moves into, or null.
+    pub(super) scratch_root: Value,
+}
+
+/// The argv that runs `text` with the shell the plan's own command has.
+pub(super) fn shell_argv(text: &str) -> Outcome<Vec<String>> {
+    guard_command::restricted_pytest::workspace_shell_argv(text)
+        .ok_or_else(|| Failure::invalid(PLAN_MISMATCH))
 }
 
 /// With `publish`, the plan runs only the checks before the Git steps it
@@ -40,6 +51,8 @@ pub(super) fn validated_plan(
     let Value::Object(mut plan) = plan else {
         return Err(Failure::invalid(INVALID_PLAN));
     };
+    // Present only for a command that moves into a temporary folder.
+    let scratch_root = plan.remove("scratch_root");
     let mut keys: Vec<&str> = plan.keys().map(String::as_str).collect();
     keys.sort_unstable();
     let mut expected = PLAN_FIELDS;
@@ -71,10 +84,8 @@ pub(super) fn validated_plan(
             .ok_or_else(mismatch)?,
         _ => return Err(mismatch()),
     };
-    if argv.len() != 3 || argv[0] != "/bin/sh" || argv[1] != "-c" {
-        return Err(mismatch());
-    }
-    let script = argv[2].as_str();
+    let script =
+        guard_command::restricted_pytest::workspace_shell_script(&argv).ok_or_else(mismatch)?;
     let bootstrap = match plan.remove("bootstrap_git") {
         Some(Value::Null) | None => None,
         Some(value) => Some(value),
@@ -90,6 +101,10 @@ pub(super) fn validated_plan(
         }
         _ => return Err(mismatch()),
     };
+    // Taken before the grants are derived again below, so what the screens
+    // read there is no older than what is pinned here.
+    let mut pinned_reads = pin(&plan["read_only_roots"]);
+    pinned_reads.extend(pin(&json!([scratch_root])));
     let script_bound = if bootstrap.is_none() {
         script == command
     } else {
@@ -105,6 +120,7 @@ pub(super) fn validated_plan(
             .is_none_or(|text| py_normal(text) != workspace)
         || plan["allowed_executables"] != json!([])
         || !read_grants_match(&scripts, command, workspace, home)
+        || !scratch_matches(scratch_root.as_ref(), command, workspace, home)
         || !(plan["linked_git"].is_null() || linked_git(&plan["linked_git"]))
     {
         return Err(mismatch());
@@ -123,9 +139,110 @@ pub(super) fn validated_plan(
         linked_git: plan["linked_git"].clone(),
         exec_roots: plan["exec_roots"].clone(),
         read_only_roots: plan["read_only_roots"].clone(),
+        pinned_reads,
+        scratch_root: scratch_root.unwrap_or(Value::Null),
         write_denials: plan["write_denials"].clone(),
         argv,
     })
+}
+
+/// One granted path: what stood there when the plan was checked.
+pub(super) struct Pinned {
+    path: PathBuf,
+    identity: Option<[u64; 4]>,
+}
+
+/// Device, inode, file type and, for a file, its link count, never through a
+/// link. A file swapped, replaced by a link or given a second name changes one
+/// of them. Writes into the same file do not: a live log stays readable, and
+/// whoever can rewrite it can already read what it is given to read.
+fn identity(path: &Path) -> Option<[u64; 4]> {
+    crate::contained_pin_check::identity(path)
+}
+
+fn pin(roots: &Value) -> Vec<Pinned> {
+    roots
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|root| Pinned {
+            path: PathBuf::from(root),
+            identity: identity(Path::new(root)),
+        })
+        .collect()
+}
+
+/// Pins for the paths a run is lent, which the box reads like the granted ones.
+/// The loan is of the path the command names, so one that now goes through a
+/// link has nothing to compare and refuses the launch.
+pub(super) fn pin_lent(lent: &[PathBuf]) -> Vec<Pinned> {
+    lent.iter()
+        .map(|path| Pinned {
+            path: path.clone(),
+            identity: identity(path)
+                .filter(|_| path.canonicalize().is_ok_and(|opened| opened == *path)),
+        })
+        .collect()
+}
+
+/// The pins the box compares with what it mounted. A path with nothing to
+/// compare, or with a name the command line cannot carry, refuses the launch.
+#[cfg(target_os = "linux")]
+pub(super) fn pins_for_box(pinned: &[Pinned]) -> Outcome<Value> {
+    pinned
+        .iter()
+        .map(|read| {
+            let path = read.path.to_str();
+            let path = path.ok_or_else(|| Failure::invalid(INVALID_PLAN))?;
+            let identity = read.identity;
+            let identity = identity.ok_or_else(|| Failure::invalid(super::READS_CHANGED))?;
+            Ok(json!({"path": path, "identity": identity}))
+        })
+        .collect::<Outcome<Vec<_>>>()
+        .map(Value::Array)
+}
+
+/// A pin for a name the plan's text cannot carry.
+#[cfg(all(test, target_os = "linux"))]
+pub(super) fn pin_path_for_test(path: &Path) -> Vec<Pinned> {
+    vec![Pinned {
+        path: path.to_path_buf(),
+        identity: identity(path),
+    }]
+}
+
+#[cfg(test)]
+pub(super) fn pin_for_test(path: &Path) -> Vec<Pinned> {
+    pin(&serde_json::json!([path]))
+}
+
+/// Whether every granted path is still the one the plan was checked with. A
+/// path that was not there to check has nothing to compare, so it is never
+/// unchanged: the profile grants the name, and a file could appear under it.
+pub(super) fn reads_unchanged(pinned: &[Pinned]) -> bool {
+    pinned
+        .iter()
+        .all(|read| read.identity.is_some() && identity(&read.path) == read.identity)
+}
+
+/// Links each granted file under the account home into the private home at
+/// the same relative path, so `~/name` and `$HOME/name` open it in the box.
+/// Called before anything runs there, so no run has placed a link on the way.
+/// A link that cannot be made only leaves the command unable to find the file.
+pub(super) fn link_home_reads(private_home: &Path, home: &Path, pinned: &[Pinned]) {
+    for read in pinned.iter().filter(|read| read.path.is_file()) {
+        let Ok(relative) = read.path.strip_prefix(home) else {
+            continue;
+        };
+        let link = private_home.join(relative);
+        let Some(parent) = link.parent() else {
+            continue;
+        };
+        if std::fs::create_dir_all(parent).is_ok() {
+            let _ = std::os::unix::fs::symlink(&read.path, &link);
+        }
+    }
 }
 
 /// The plan grants read access to exactly the scripts outside the workspace
@@ -138,6 +255,23 @@ fn read_grants_match(granted: &Value, command: &str, workspace: &str, home: Opti
             home.map(Path::new),
         )
         .is_some_and(|expected| *granted == json!(expected))
+}
+
+/// A plan's temporary folder is the one the authorized command moves into.
+fn scratch_matches(
+    named: Option<&Value>,
+    command: &str,
+    workspace: &str,
+    home: Option<&str>,
+) -> bool {
+    named.is_none_or(|named| {
+        guard_command::restricted_pytest::workspace_scratch_root(
+            command,
+            Path::new(workspace),
+            home.map(Path::new),
+        )
+        .is_some_and(|expected| *named == json!(expected))
+    })
 }
 
 /// A linked worktree's shared `.git` and admin entry, as the plan names them.
@@ -175,14 +309,8 @@ pub(super) fn sibling_root(
     home: &Path,
 ) -> Option<PathBuf> {
     let command = payload.get("tool_input")?.get("command")?.as_str()?;
-    let home = home.to_str()?;
-    let plan =
-        guard_command::pretool::contained_wrapper_plan(command, workspace, None, Some(home), None);
-    let root = match plan.anchored_sibling_root {
-        Some(root) => root,
-        None => entered_sibling_root(&plan.plan?.directory, workspace, home)?,
-    };
-    root.is_dir().then_some(root)
+    let at = Path::new(workspace);
+    guard_command::contained_box_fit::whole_text_folder(command, at, home).filter(|root| root != at)
 }
 
 /// The sibling repository a call's leading `cd` enters below its root, which
@@ -193,31 +321,13 @@ pub(crate) fn entered_sibling(command: &str, workspace: &str, home: &str) -> Opt
     if plan.anchored_sibling_root.is_some() {
         return None;
     }
-    entered_sibling_root(&plan.plan?.directory, workspace, home)
-}
-
-/// The sibling repository a peeled `cd` enters, when the directory lies
-/// below that repository's root. A `cd` to the root itself is authorized
-/// again for the command after it, which only Guard's sink does, so it has
-/// none here, as does a directory inside the workspace or in no repository.
-fn entered_sibling_root(directory: &Path, workspace: &str, home: &str) -> Option<PathBuf> {
-    let directory = std::fs::canonicalize(directory).ok()?;
-    if directory.starts_with(std::fs::canonicalize(workspace).ok()?) {
-        return None;
-    }
-    let query = directory.to_str()?;
-    let root = guard_command::pretool::contained_wrapper_plan(
-        "",
-        workspace,
-        None,
-        Some(home),
-        Some(query),
-    )
-    .project_root?;
-    let root = std::fs::canonicalize(root).ok()?;
-    (root != directory && directory.starts_with(&root)).then_some(root)
+    guard_command::contained_box_fit::entered_sibling(&plan, workspace, home)
 }
 
 #[cfg(test)]
 #[path = "contained_workspace_sink_sibling_tests.rs"]
 mod sibling_tests;
+
+#[cfg(test)]
+#[path = "contained_workspace_sink_pin_tests.rs"]
+mod pin_tests;

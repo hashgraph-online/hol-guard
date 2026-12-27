@@ -13,6 +13,10 @@
 //! box can no longer delete objects, so they warn or fail there. A pack's
 //! `.keep`, `.promisor` and `.mtimes` files are not sealed: a fetch adds and
 //! removes a `.keep` while it takes in a pack.
+//!
+//! The seal also keeps the repository's own `post-merge` hook from starting.
+//! A fast-forward, merge or pull runs it and Git ignores its status, so it
+//! gates nothing; the merge succeeds without it.
 use std::path::Path;
 
 use super::{alternatives, ci, regex_rule};
@@ -41,5 +45,9 @@ pub(super) fn rules(git: &Path) -> Result<Vec<String>, RestrictedPytestError> {
     for dir in [&git, &objects, &pack, &fanout] {
         rules.push(regex_rule("file-write-unlink", &format!("^{dir}$")));
     }
+    rules.push(regex_rule(
+        "process-exec*",
+        &format!("^{git}/(.*/)?{}/{}$", ci("hooks")?, ci("post-merge")?),
+    ));
     Ok(rules)
 }

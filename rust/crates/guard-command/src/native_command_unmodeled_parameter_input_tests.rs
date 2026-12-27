@@ -93,8 +93,14 @@ fn only_an_input_redirect_from_a_bound_parameter_is_removed() {
         r#"while read id; do gh pr view $id; done < $FILE"#,
         r#"for f in a; do wc -l < "$g"; done"#,
         r#"for f in a; do wc -l < "$f$g"; done"#,
-        r#"for f in a; do wc -l < "$f/x"; done"#,
-        r#"for f in a; do wc -l < $f.bak; done"#,
+        r#"for f in a; do wc -l < "$f/$g"; done"#,
+        r#"for f in a; do wc -l < "/dev/tcp/$f/80"; done"#,
+        r#"for f in a; do wc -l < ${f%.ts}.md; done"#,
+        r#"for f in a; do wc -l < src/$f*; done"#,
+        r#"for f in a; do wc -l < src/$f$(id); done"#,
+        r#"for f in a; do wc -l < ~/$f; done"#,
+        r#"for f in a; do wc -l < "src/$f; done"#,
+        r#"for f in a; do wc -l < src/a.ts; done"#,
         r#"for f in a; do wc -l < '$f'; done"#,
         r#"for f in a; do wc -l < "$f; done"#,
         r#"for f in a; do wc -l < "${f"; done"#,
@@ -229,5 +235,52 @@ fn a_pipeline_part_or_background_binding_ends_with_its_part() {
         ),
     ] {
         assert_eq!(unread(text).as_deref(), Some(kept), "{text}");
+    }
+}
+
+#[test]
+fn a_target_built_from_a_bound_name_is_the_same_read() {
+    for (command, left) in [
+        (
+            "for f in a; do wc -l < src/$f; done",
+            "for f in a; do wc -l ; done",
+        ),
+        (
+            r#"for f in a; do wc -l < "src/$f"; done"#,
+            "for f in a; do wc -l ; done",
+        ),
+        (
+            r#"for f in a; do wc -l < src/"$f"; done"#,
+            "for f in a; do wc -l ; done",
+        ),
+        (
+            "for f in a; do wc -l < $f.bak; done",
+            "for f in a; do wc -l ; done",
+        ),
+        (r#"d=src f=a; wc -l < "$d/${f}.ts""#, "d=src f=a; wc -l "),
+    ] {
+        assert_eq!(unread(command).as_deref(), Some(left), "{command}");
+    }
+}
+
+#[test]
+fn a_target_built_from_a_looked_up_name_reaches_review() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "for f in $(ls src); do wc -l < src/$f; done",
+        r#"f=$(ls src | head -1); wc -l < "src/$f""#,
+        "while read -r f; do wc -l < src/$f; done < list.txt",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_eq!(action, "review", "{command}: {code}");
+    }
+    // The file is the program these run.
+    for command in [
+        "for f in $(ls src); do bash < src/$f; done",
+        "f=$(ls src | head -1); python3 - < src/$f",
+        "for f in $(ls src); do sh < src/$f; done",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_eq!(action, "block", "{command}: {code}");
     }
 }

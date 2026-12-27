@@ -8,6 +8,9 @@ use rusqlite::Connection;
 #[cfg(unix)]
 #[path = "hook_direct_site_grant_relay_fill_tests.rs"]
 mod fill;
+#[cfg(unix)]
+#[path = "hook_direct_site_grant_relay_paired_tests.rs"]
+mod paired;
 
 const HARNESS: &str = "codex";
 

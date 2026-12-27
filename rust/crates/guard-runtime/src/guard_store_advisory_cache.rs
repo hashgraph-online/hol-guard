@@ -124,7 +124,7 @@ pub(crate) fn list(connection: &Connection, args: &Args) -> StoreResult<Value> {
 
 // The CLI only allocates one page and one look-ahead row on the Rust side.
 // SQLite may still scan/sort the unindexed cache to produce that ordered page.
-fn cli_raw_page(connection: &Connection, args: &Args) -> StoreResult<Value> {
+pub(crate) fn cli_raw_page(connection: &Connection, args: &Args) -> StoreResult<Value> {
     let (sql, params) = page_query(args)?;
     let mut page = Vec::new();
     let mut used = 0;

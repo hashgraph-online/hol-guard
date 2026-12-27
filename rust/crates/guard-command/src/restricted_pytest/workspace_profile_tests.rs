@@ -15,6 +15,29 @@ fn git_regex(workspace: &str) -> Regex {
 }
 
 #[test]
+fn a_nested_repositorys_withheld_hooks_cannot_start_in_any_folder() {
+    let pattern = workspace_profile::withheld_hook_pattern(Path::new("/w/proj")).unwrap();
+    let re = Regex::new(&pattern).unwrap();
+    for denied in [
+        "/w/proj/vendor/lib/.githooks/post-merge",
+        "/w/proj/.git/modules/lib/hooks/Post-Merge",
+        "/w/proj/.git/hooks/post-checkout",
+    ] {
+        assert!(re.is_match(denied), "{denied}");
+    }
+    for quiet in [
+        "/w/proj/vendor/lib/.githooks/pre-commit",
+        "/w/proj/.git/hooks/commit-msg",
+        "/w/proj/.git/hooks/prepare-commit-msg",
+        "/w/proj/.git/hooks/pre-push",
+        "/w/proj/vendor/lib/.githooks/post-merge.sample",
+        "/w/other/.githooks/post-merge",
+    ] {
+        assert!(!re.is_match(quiet), "{quiet}");
+    }
+}
+
+#[test]
 fn git_execution_config_is_denied_at_any_depth_and_case() {
     let re = git_regex("/w/proj");
     for denied in [
@@ -154,7 +177,8 @@ fn composed_profile_orders_denials_last_and_covers_credentials() {
         &lines[..3],
         ["(version 1)", "(deny default)", "(deny file-link)"]
     );
-    assert!(!profile.contains("network"));
+    let network: Vec<&&str> = lines.iter().filter(|l| l.contains("network")).collect();
+    assert_eq!(network, [&super::super::workspace_grant::TCP_BIND_ONLY]);
     let credential = lines
         .iter()
         .rposition(|line| line.starts_with("(deny file-read* file-write* (regex"))

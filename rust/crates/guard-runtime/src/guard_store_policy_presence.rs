@@ -14,13 +14,16 @@ use crate::guard_store_db::{query_one, text, StoreError, StoreResult};
 pub(crate) fn handles(method: &str) -> bool {
     matches!(
         method,
-        "policy_row_presence" | "extension_control_authority_head"
+        "policy_row_presence" | "extension_control_authority_head" | "policy_claim_bundle_binding"
     )
 }
 
 pub(crate) fn dispatch(connection: &Connection, method: &str) -> StoreResult<Value> {
     match method {
         "policy_row_presence" => presence(connection),
+        "policy_claim_bundle_binding" => {
+            crate::claim_reuse_binding::snapshot_bundle_binding(connection)
+        }
         "extension_control_authority_head" => authority_head(connection),
         _ => Err(StoreError::Invalid("native_guard_store_method_unknown")),
     }

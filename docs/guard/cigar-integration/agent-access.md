@@ -4,13 +4,50 @@ Context assistance is optional and off by default. It runs on CIGAR's built-in e
 
 ## Connect an app
 
-1. In CIGAR, enable **Context for AI apps**, allow project file access and start the verified runtime. Open **Projects & AI apps** and add a project. Select only the files you want to share.
+1. In CIGAR, enable **Context for AI apps** and start the verified runtime. Open **Projects & AI apps** and add a project. Leave files private unless you want to share specific files.
 2. In the app’s MCP settings, add a local stdio server. Set the command to `hol-guard` and the arguments to `mcp serve --stdio`. If you use a separate Guard installation, include `--guard-home` and its path.
 3. Ask the app to call `get_context_status`. Leave that session open. In **Connect another app**, choose **Check for apps**. A configured server can still be inactive, for example when the app does not trust the current project. Check the app’s server status if no code appears.
 4. Match the code, choose the app and project, and expand the file count to review the paths. Check the shared note permissions and any saved access before choosing **Connect**. If you see an unexpected request, choose **Turn down**.
 5. Call `get_context_status` again in the same session to refresh discovery. A paired connection can use `get_guard_context` and `explain_guard_context` for its granted sources. Choose **Disconnect** to stop access.
 
 Pairing authenticates the MCP process holding the private credential. You choose the app label. Guard cannot verify which app launched the process. A terminal tool and a desktop app need independent connections, even if they share a provider account. Native status reports `identity_binding: human_paired_mcp_process` and `harness_route_qualification: not_established`.
+
+## Connect from a Cluster in the alpha
+
+With Clusters enabled, open your Cluster and choose **Add an agent**. You can save an app while it is closed. **Saved on this device** means Guard remembers the app. It still needs your permission to read a project.
+
+1. Choose **Set up a project**. If Guard offers **Turn on project notes**, review the device settings first. This starts built-in CIGAR, allows paired sessions of the same app to share context and saves evidence locally. It leaves your file settings unchanged. Choose a folder and decide separately whether the app can read approved notes or suggest changes.
+2. For an existing project, choose **Connect**. On a Mac, use **Check setup** when offered. Review the file and command before adding Guard across projects. If you use custom settings, follow the manual instructions and check for an existing `hol-guard` entry before adding one. After setup, restart the app. Choose **Copy message**, paste it into a new conversation and keep that conversation open.
+3. Paste the full code from that conversation into Guard. Review the project, files and permissions under the matching code. If they match, choose **Code matches** to connect. If no code matches, leave the requests unapproved.
+4. Choose **Copy follow-up** and send it in the same conversation to refresh the tools. To end access, open **Manage access** for the project and choose **Disconnect** beside that session. This leaves the app configuration in place. Choose **Connect another conversation** to pair again.
+
+When Guard restarts, open **Manage** for the saved app. If you chose to save the folder path in this browser and see the folder under recent projects, choose **Review access**. Otherwise choose the folder again. Approve the permissions and pair the new conversation with a fresh code. **Remove from recent projects** forgets the shortcut.
+
+To stop the app from starting Guard in future projects, check setup again and choose **Review removal** if available. This changes the app settings across projects on this Mac. Disconnect existing conversations separately. For a manual setup, follow **Undo this setup** and remove only the server you added. Restart the app.
+
+If you allowed suggestions, expand **Try a note** and paste **Copy note request** into the same conversation. This asks the app to read matching project context and propose a greeting. Choose **Review suggestions** under the connection. Open the suggestion to check the text before accepting or rejecting it. If it hasn’t arrived, choose **Refresh proposals**.
+
+Approval saves the note locally. After approving a new suggestion here, choose **Draft a Cluster message** to bring just that note into Shared context. Guard checks that the approved version is still available. Choose a verified recipient and a sending project, review the text and approve the send separately. The message comes from your device or the work name you select. No app gets permission to send.
+
+If there’s no verified recipient, the draft stays on this screen only. Set up messaging before starting a new exchange.
+
+### If you joined manually and can’t send notes
+
+Open the same Cluster on both devices and choose **Set up messaging** under **Shared context**. If prompted, connect this device with Guard Cloud. Review any registration cost before agreeing. Choose **Continue to contact cards** after connecting.
+
+Exchange the two private contact cards within ten minutes. Each card contains a messaging address. Use **Check cards** on both devices, then compare every group of characters in person or on a trusted call. Stop if they differ.
+
+Choose **Codes match · Approve** on each device. Exchange the approvals privately, then choose **Connect this device** on both screens. Check both recipient lists. If either card expires or the membership changes, cancel and exchange new cards. This setup preserves existing connections and doesn’t send a note or grant access to a project.
+
+### If a connection code doesn’t appear
+
+- In Muse Code, check the project and server permissions. An untrusted project can withhold Guard even when `muse mcp list --user` lists it. Only open a project you trust.
+- In Grok CLI, run `grok mcp doctor hol-guard` to check that Guard starts. Run `grok mcp list-tools hol-guard` to look for `get_context_status`. A successful handshake alone doesn’t grant access.
+- If your app is missing, choose **Show all apps**. Connect the app that will use the project and check its code in that app.
+- In Oh My Pi, run `/mcp list` before adding Guard. Paste the setup command inside Oh My Pi. Run `/mcp test hol-guard` and look for `get_context_status`. If Guard connects but that tool is missing, turn on project notes and restart Oh My Pi. The tool list alone does not grant access.
+- In Gemini CLI, check `gemini mcp list`. A saved entry marked **Disconnected** cannot provide a code. Check the server settings and project permissions before retrying.
+
+Each app uses a separate project entry, even for the same folder. Sending from Guard needs its own entry. For two apps and a sender you can choose three slots when turning on project notes, or adjust **Active workspaces** under **Custom limits** in CIGAR. Increasing the limit can use more memory. It doesn’t grant another app access.
 
 ## Authority and privacy
 
@@ -19,6 +56,12 @@ The host generates a public connection code and a separate random 256-bit privat
 Only an existing proof-protected operator grant can bind a pending connection to an app/workspace scope. Reads and access-reduction routes cannot authorize. The native backend derives the scope from that authenticated session on every call; there are no caller-selected app, workspace, source, scope or runtime fields in context tools. Nested tool arguments are validated in Rust, including when FastMCP would otherwise convert or discard extra function arguments.
 
 Each connection can explain only snapshots it prepared. A replacement connection cannot reuse the preceding connection's retained snapshots, even if the owner later gives it the same app scope. Current source, workspace policy, effective feature flags, runtime generation, lease and snapshot checks still apply. Context is supporting data and gives no command approval or execution confirmation. Logical scopes are not OS isolation between hostile processes running as the same user.
+
+## Review a note from an app in Clusters
+
+In the alpha, enable Clusters under Settings → Experimental. In the Cluster, open **Manage** for the app, open its project access, and choose **Review suggestions**. Open the suggestion to inspect it. Approving it adds it to that app’s project. Each app has its own notes even when two apps use the same folder.
+
+Choose **Draft a Cluster message** to open the approved note in Guard’s message editor. You can edit the message before sending to a verified recipient. Without a recipient, Guard shows the unsent note and lets you discard it. On the receiving device, open **Shared context** to preview the note and start a reply.
 
 ## Limits and recovery
 

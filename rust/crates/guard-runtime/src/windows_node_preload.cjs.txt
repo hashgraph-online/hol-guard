@@ -1,0 +1,51 @@
+'use strict';
+// Runs before a Node.js program in the Windows workspace sandbox.
+//
+// Node reads what another program prints through a named pipe. The sandbox
+// lets no program make one, and Node asks for the pipe again without end, so
+// the run would wait out its deadline. This ends the program at once and
+// marks a file that tells Guard to drop the run.
+const childProcess = require('child_process');
+const { constants, writeFileSync } = require('fs');
+const { syncBuiltinESMExports } = require('module');
+
+const PIPES = new Set(['pipe', 'overlapped', 'ipc']);
+const kill = process.kill.bind(process);
+const { pid } = process;
+const wait = Atomics.wait.bind(Atomics, new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+
+// Node pipes the first three streams unless it is told otherwise, and reads a
+// negative number as a pipe.
+function pipes(stdio) {
+  const kinds = Array.isArray(stdio) ? [...stdio] : [stdio, stdio, stdio];
+  while (kinds.length < 3) kinds.push(undefined);
+  return kinds.some((kind, at) => PIPES.has(kind ?? (at < 3 ? 'pipe' : 'ignore')) || kind < 0);
+}
+
+function refuse() {
+  try {
+    // The file is there already, and may only be added to.
+    writeFileSync("{hol-guard-refusal}", 'x', { flag: constants.O_WRONLY | constants.O_APPEND });
+  } catch {
+    // Unmarked, Guard would keep the changes, so let the time run out.
+    wait();
+  }
+  kill(pid, 'SIGKILL');
+  wait();
+}
+
+const { spawn } = childProcess.ChildProcess.prototype;
+childProcess.ChildProcess.prototype.spawn = function (options) {
+  if (pipes(options?.stdio)) refuse();
+  return Reflect.apply(spawn, this, arguments);
+};
+
+for (const name of ['spawnSync', 'execFileSync', 'execSync']) {
+  const original = childProcess[name];
+  childProcess[name] = function (...given) {
+    const options = given.slice(1).find((word) => word && typeof word === 'object' && !Array.isArray(word));
+    if (pipes(options?.stdio)) refuse();
+    return Reflect.apply(original, this, given);
+  };
+}
+syncBuiltinESMExports();

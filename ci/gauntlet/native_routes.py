@@ -17,7 +17,12 @@ The runtime's contained-workspace sink asks Guard once more, receipt-only,
 before it runs a call the hook routed to it. The daemon answers that question
 on the same route as a hook, but no harness hook observed it, so the case
 records those routes apart (``SinkReceiptTally``) and the judge takes them out
-one for one, only when the case bound a native sink run.
+one for one, only when the case bound a native sink run. The sink carries no
+transition probe, so where the resident may answer directly it settles that
+question itself and the daemon never sees it. The resident counts those
+answers in a table of their own, without the call that asked. The judge takes
+them only for bound sink runs the daemon has no question from, at least one
+answer for each.
 """
 
 from __future__ import annotations
@@ -29,6 +34,8 @@ from collections.abc import Collection, Mapping
 from typing import Any
 
 from ci.native_runtime.direct_counter_observation import resident_counter_snapshot
+
+from .contained_core import windows_sink
 
 # The harness name the Oh My Pi extension and its bridge config carry.
 OMP_HARNESS = "omp"
@@ -129,6 +136,8 @@ def native_route_error(
     receipts: object = None,
     sink_calls: Collection[str] = (),
     receipt_calls: object = None,
+    receipt_direct: object = 0,
+    contained: Collection[str] = (),
 ) -> str | None:
     """Why the observed answers do not reconcile with the native routes, or ``None``.
 
@@ -136,6 +145,9 @@ def native_route_error(
     same routes by the tool call that asked, and ``sink_calls`` the bound
     contained calls that ran through the runtime's sink. Every bound sink call
     asks at least once, and every receipt-only route belongs to one of them.
+    ``receipt_direct`` counts the questions the resident answered itself, which
+    names no call. ``contained`` are all the bound contained calls: Guard's own
+    launcher asks the same question, so its run may account for those answers.
     """
 
     if proof_error := native_route_proof_error(routes, resident_direct, receipts):
@@ -148,7 +160,12 @@ def native_route_error(
         return "sink receipt routes do not match the calls that asked"
     if set(by_call) - set(sink_calls):
         return "receipt-only routes have no bound native sink run"
-    if set(sink_calls) - set(by_call):
+    direct = _count(receipt_direct)
+    if direct is None:
+        return "resident receipt-only answer counts are malformed"
+    if direct and not sink_calls and not contained:
+        return "receipt-only routes have no bound native sink run"
+    if len(set(sink_calls) - set(by_call)) > direct:
         return "a bound native sink run has no receipt-only route"
     answers = _native_answers(routes, resident_direct, receipts)
     if answers != observed:
@@ -157,10 +174,12 @@ def native_route_error(
 
 
 def native_sink_calls(calls: list[dict[str, Any]], contained: Mapping[str, Any] | frozenset[str]) -> frozenset[str]:
-    """The bound contained calls the host ran through the runtime's native sink.
+    """The bound contained calls the host ran through a sink that asks the resident.
 
-    ``calls`` are the host calls before ``effective_calls`` swaps in the reviewed
-    input; ``contained_core`` has already bound each wrapper's exact argv.
+    That is the runtime's native sink, and on Windows Guard's own Python, which
+    asks the same receipt-only question before every run. ``calls`` are the host
+    calls before ``effective_calls`` swaps in the reviewed input;
+    ``contained_core`` has already bound each wrapper's exact argv.
     """
 
     native: set[str] = set()
@@ -174,7 +193,7 @@ def native_sink_calls(calls: list[dict[str, Any]], contained: Mapping[str, Any] 
             argv = shlex.split(command)
         except ValueError:
             continue
-        if len(argv) > 1 and argv[1] == NATIVE_SINK:
+        if len(argv) > 1 and (argv[1] == NATIVE_SINK or windows_sink(argv)):
             native.add(call_id)
     return frozenset(native)
 
@@ -234,10 +253,13 @@ def resident_direct_answers(
     """Hooks a live resident answered for ``harness`` without the daemon deciding."""
 
     counters = resident_counter_snapshot(worker, deadline_monotonic=deadline_monotonic)
-    if counters is None:
-        return None
-    resident = counters.get("resident")
-    answers = resident.get(harness) if isinstance(resident, Mapping) else None
+    return None if counters is None else _resident_answers(counters.get("resident"), harness)
+
+
+def _resident_answers(table: object, harness: str = OMP_HARNESS) -> int:
+    """The answers one of the resident's counter tables holds for ``harness``."""
+
+    answers = table.get(harness) if isinstance(table, Mapping) else None
     if not isinstance(answers, Mapping) or "answer" not in answers:
         return 0
     count = _count(answers.get("answer"))
@@ -255,13 +277,14 @@ def await_native_routes(
     *,
     timeout_seconds: float = _DRAIN_SECONDS,
     tally: SinkReceiptTally | None = None,
-) -> tuple[Any, int] | tuple[Any, int, dict[str, dict[str, int]]]:
+) -> tuple[Any, int] | tuple[Any, int, dict[str, Any]]:
     """The case's route metrics and resident direct answers, once they reconcile.
 
     Retry an unanswered diagnostic or a count that is still short until the
     deadline. The judge sees missing evidence if no reading arrived. With a
     ``tally`` the sink's receipt-only routes are returned too and left out of
-    the count being waited for.
+    the count being waited for, with the receipt-only questions the resident
+    answered itself under ``resident`` when there are any.
     """
 
     deadline = time.monotonic() + timeout_seconds
@@ -269,8 +292,11 @@ def await_native_routes(
     while True:
         tallied = tally.snapshot() if tally is not None else None
         routes = worker.metrics.snapshot().get("routes", {})
-        direct = resident_direct_answers(worker, deadline_monotonic=deadline)
-        if direct is not None:
+        counters = resident_counter_snapshot(worker, deadline_monotonic=deadline)
+        if counters is not None:
+            direct = _resident_answers(counters.get("resident"))
+            if tallied is not None and (asked := _resident_answers(counters.get("receipt_only"))):
+                tallied = {**tallied, "resident": asked}
             last_observation = (routes, direct) if tallied is None else (routes, direct, tallied)
             answers = _native_answers(routes, direct, tallied["routes"] if tallied is not None else None)
             if isinstance(answers, str) or answers >= observed:

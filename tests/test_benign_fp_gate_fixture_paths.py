@@ -29,6 +29,7 @@ import tempfile
 from pathlib import Path
 
 from tests.benign_fp_gate_fixture import build_fixture
+from tests.benign_fp_gate_layout import account_home
 from tests.benign_fp_gate_paths import (
     PROBES_FOR_ABSENCE,
     ROOT_TOKENS,
@@ -107,6 +108,10 @@ def test_every_benign_case_finds_the_paths_it_reads() -> None:
                     continue
                 resolved = reference.replace(token, tokens[token]).rstrip("/")
                 path = Path(resolved)
+                if token == "${ACCOUNT_RELATIVE}":
+                    # Written after ``~/`` or ``$HOME/``, so it starts at the account home.
+                    path = account_home() / path
+                    resolved = str(path)
                 if path.exists() or path.is_symlink():
                     # Brackets are a path of their own in a dynamic route
                     # directory such as ``app/items/[slug]``, so the literal

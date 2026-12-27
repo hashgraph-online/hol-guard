@@ -14,15 +14,25 @@ fn repeated(unit: &str) -> String {
     unit.repeat(LINE_BYTES / unit.len() + 1)
 }
 
-fn scan_within_budget(line: &str) -> crate::ScanResult {
+fn timed_scan(line: &str) -> (crate::ScanResult, Duration) {
     let started = Instant::now();
     let result = scan_text(line, false, true, MAX_SCAN_BYTES, None);
-    let elapsed = started.elapsed();
-    assert!(
-        elapsed < Duration::from_secs(5),
-        "{} byte line took {elapsed:?}",
-        line.len()
-    );
+    (result, started.elapsed())
+}
+
+fn scan_within_budget(line: &str) -> crate::ScanResult {
+    let (result, elapsed) = timed_scan(line);
+    if elapsed >= Duration::from_secs(5) {
+        // A slow machine takes long over a linear scan too. A quarter of the
+        // line then takes a quarter of the time, where rereading the line
+        // around every match would take a sixteenth.
+        let (_, quarter) = timed_scan(&line[..line.len() / 4]);
+        assert!(
+            elapsed < quarter * 8,
+            "{} byte line took {elapsed:?}, a quarter of it {quarter:?}",
+            line.len()
+        );
+    }
     result
 }
 

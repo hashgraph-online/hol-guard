@@ -29,6 +29,21 @@ runs:
     - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
       with:
         python-version: ${{ inputs.python-version }}
+    - name: Link the runtime that a Linux machine compiled
+      # Ordinary pull requests upload its parts, unless main already built it.
+      shell: bash
+      run: |
+        runtime="$RUNNER_TEMP/hol-guard-native-runtime"
+        if [ -f "$runtime/hol-guard-runtime" ]; then exit 0; fi
+        for program in hol-guard-runtime download-mark-tests folder-read-tests; do
+          zstd -d -q --rm "$runtime/$program.bundle.zst"
+          python scripts/ci/darwin_cross.py link --bundle "$runtime/$program.bundle" --output "$runtime/$program"
+          rm "$runtime/$program.bundle"
+        done
+        "$runtime/download-mark-tests" download_mark | tee "$RUNNER_TEMP/download-mark.log"
+        grep -q 'a_copy_keeps_the_quarantine_mark ... ok' "$RUNNER_TEMP/download-mark.log"
+        "$runtime/folder-read-tests" | tee "$RUNNER_TEMP/folder-read.log"
+        grep -q 'a_batch_says_what_reading_each_entry_says ... ok' "$RUNNER_TEMP/folder-read.log"
     - name: Set up uv
       id: setup-uv-primary
       continue-on-error: true
@@ -38,6 +53,10 @@ runs:
         enable-cache: true
         cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
         save-cache: false
+    - name: Wait out a failed uv download
+      if: steps.setup-uv-primary.outcome == 'failure'
+      shell: bash
+      run: sleep $((20 + RANDOM % 20))
     - name: Retry uv setup after transient download failure
       if: steps.setup-uv-primary.outcome == 'failure'
       uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
@@ -64,6 +83,17 @@ runs:
         tests/test_gemini_skill_directory_identity.py tests/test_antigravity_adapter.py tests/test_guard_aibom_detection.py
         tests/test_guard_aibom_content_upload_batches.py tests/test_guard_aibom_skill_directory_identity.py --tb=short
       shell: bash
+    - name: Install the search tool the gate cases run
+      # The runner image has no ripgrep, and a search is boxed only where its
+      # program is installed: without it every search case is reviewed.
+      if: inputs.suite == 'gates'
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      run: |
+        command -v rg >/dev/null || brew install ripgrep
+        rg --version | head -n 1
+      shell: bash
     - name: Benign false-positive and Gauntlet replay gates on macOS
       # Linux CI decides stale pending markers; this run catches cases that
       # are reviewed only on macOS, where the sandbox and paths differ.
@@ -77,15 +107,21 @@ runs:
         # The box corpus runs the gate's contained allows in Seatbelt and on
         # the host and fails on a box-induced failure.
         gates=(tests/test_guard_benign_false_positive_gate.py
+               tests/test_guard_benign_gate_entry_on.py
                tests/test_guard_gauntlet_replay_gate.py
                tests/test_guard_command_corpus_benign_allow.py
                tests/test_guard_benign_box_corpus.py)
-        uv run --no-sync pytest --collect-only -q "${gates[@]}" | grep '::' > gate-nodes.txt
+        # Keep the whole listing: a collection error is printed on stdout.
+        uv run --no-sync pytest --collect-only -q "${gates[@]}" > gate-collect.log || { cat gate-collect.log; exit 1; }
+        grep '::' gate-collect.log > gate-nodes.txt
         # Same split as the Linux gates: every shard sorts the same node list
         # and keeps every SHARD_COUNT-th node, so shards are disjoint and cover
         # the whole gate.
         sort gate-nodes.txt | awk -v n="$SHARD_COUNT" -v i="$SHARD_INDEX" '(NR - 1) % n == i' > gate-shard.txt
+        rows=$(grep -c 'test_guard_benign_gate_entry_on.py::' gate-nodes.txt)
+        echo "entry-on pass: $rows rows across all shards"
+        test "$rows" -gt 1000
         test -s gate-shard.txt
         echo "shard $SHARD_INDEX runs $(wc -l < gate-shard.txt) of $(wc -l < gate-nodes.txt) gate cases"
-        uv run --no-sync pytest -q --tb=short --durations=10 -n 3 --dist load --max-worker-restart 0 "@gate-shard.txt"
+        uv run --no-sync pytest -q --tb=short --durations=10 -n 2 --dist load --max-worker-restart 0 "@gate-shard.txt"
       shell: bash

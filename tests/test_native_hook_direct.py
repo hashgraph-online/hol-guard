@@ -146,6 +146,46 @@ def test_native_hook_direct_gates_deadline_field_on_resident_capability(monkeypa
 
 
 @pytest.mark.parametrize(
+    ("left", "options", "sent"),
+    [
+        (None, {}, 0.75),
+        (8.0, {}, 0.75),
+        (None, {"answer_seconds": 2.5}, 2.5),
+        (8.0, {"answer_seconds": 2.5}, 2.5),
+        # The caller's own deadline still wins.
+        (1.0, {"answer_seconds": 2.5}, 1.0),
+    ],
+)
+def test_native_hook_direct_gives_the_resident_the_callers_share(
+    monkeypatch, tmp_path: Path, left: float | None, options: dict[str, float], sent: float
+) -> None:
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(direct.time, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(
+        direct,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(
+            identity=SimpleNamespace(sha256="a" * 64),
+            capabilities=SimpleNamespace(features={"hook-direct-v1"}),
+        ),
+    )
+    monkeypatch.setattr(direct, "_resident_request", lambda **kwargs: calls.append(kwargs))
+    direct.native_hook_direct(
+        harness="codex",
+        guard_home=tmp_path,
+        payload={"hook_event_name": "PreToolUse"},
+        workspace=None,
+        home_dir=None,
+        deadline=None if left is None else 100.0 + left,
+        **options,
+    )
+    request = calls[0]["request"]
+    assert isinstance(request, dict)
+    assert calls[0]["timeout_seconds"] == pytest.approx(sent)
+    assert request["deadline_budget_ms"] == int(sent * 1000)
+
+
+@pytest.mark.parametrize(
     ("features", "via_daemon", "sent"),
     [
         ({"hook-direct-v1", "hook-direct-via-daemon-v1"}, True, True),

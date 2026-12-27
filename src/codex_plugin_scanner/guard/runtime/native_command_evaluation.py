@@ -14,7 +14,9 @@ from pathlib import Path
 from ..native_command_effect import NativeCommandEffectMalformedError
 from ..native_command_model import _canonical_command_from_native
 from ..native_pretool import review_pre_tool_native
+from ..runtime_health.reason_codes import raised_at, record_reason
 from .command_evaluation import CompositeCommandEvaluation, evaluate_command
+from .command_extensions import CommandSafetyExtensionRegistry
 from .command_model import CanonicalCommand
 from .extension_control_runtime import ExtensionControlRuntimeSnapshot
 from .github_workflow_authorization import GitHubWorkflowAuthorization
@@ -75,6 +77,7 @@ def native_command_review(
     if snapshot is None or (
         snapshot.authority_failure is not None and not (admit_unenrolled and snapshot.awaiting_enrollment)
     ):
+        record_reason("native_review_empty", "code=native_review_controls_unavailable")
         return None
     native = review_pre_tool_native(
         command,
@@ -91,9 +94,11 @@ def native_command_review(
         return None
     model = native.get("command_model")
     if not isinstance(model, dict):
+        record_reason("native_review_empty", "code=native_review_command_model_missing")
         return None
     canonical = _canonical_command_from_native(command, model)
     if canonical is None:
+        record_reason("native_review_empty", "code=native_review_command_model_rejected")
         return None
     return NativeCommandReview(command, canonical, native, snapshot, guard_home, cwd, home_dir)
 
@@ -104,8 +109,12 @@ def resolve_native_command_review(
     compatibility_action_class: str | None = None,
     compatibility_reason: str | None = None,
     workflow_authorization: GitHubWorkflowAuthorization | None = None,
+    registry: CommandSafetyExtensionRegistry | None = None,
 ) -> NativeCommandEvaluation | None:
-    """Resolve a native review against host policy, or None without a usable result."""
+    """Resolve a native review against host policy, or None without a usable result.
+
+    ``registry`` is the catalog the resident has active, see ``evaluate_command``.
+    """
     try:
         result = evaluate_command(
             review.command,
@@ -118,8 +127,10 @@ def resolve_native_command_review(
             extension_control_snapshot=review.snapshot,
             native_extension_evidence=review.native,
             guard_home=review.guard_home,
+            registry=registry,
         )
-    except (NativeCommandExtensionEvidenceError, NativeCommandEffectMalformedError):
+    except (NativeCommandExtensionEvidenceError, NativeCommandEffectMalformedError) as error:
+        record_reason("native_review_empty", f"code=native_review_evidence_rejected at={raised_at(error)}")
         return None
     # Native classification and host policy resolution are distinct stages:
     # an authenticated permission/workflow proof can authorize a review-class
@@ -127,6 +138,7 @@ def resolve_native_command_review(
     # such a proof relax a native hard block. Actual execution still requires
     # the authoritative native pre-execution decision and receipt.
     if review.native.get("minimum_action") == "block" and result.minimum_action != "block":
+        record_reason("native_review_empty", "code=native_review_block_floor_mismatch")
         return None
     return NativeCommandEvaluation(result, review.native, review.snapshot)
 
@@ -141,6 +153,7 @@ def review_command_native(
     compatibility_action_class: str | None = None,
     compatibility_reason: str | None = None,
     workflow_authorization: GitHubWorkflowAuthorization | None = None,
+    registry: CommandSafetyExtensionRegistry | None = None,
     execution_environment: Mapping[str, object] | None = None,
     timeout_seconds: float = 0.5,
     record_health: bool = True,
@@ -167,6 +180,7 @@ def review_command_native(
         compatibility_action_class=compatibility_action_class,
         compatibility_reason=compatibility_reason,
         workflow_authorization=workflow_authorization,
+        registry=registry,
     )
 
 
@@ -180,6 +194,7 @@ def evaluate_command_native(
     compatibility_action_class: str | None = None,
     compatibility_reason: str | None = None,
     workflow_authorization: GitHubWorkflowAuthorization | None = None,
+    registry: CommandSafetyExtensionRegistry | None = None,
     execution_environment: Mapping[str, object] | None = None,
 ) -> CompositeCommandEvaluation | None:
     reviewed = review_command_native(
@@ -192,5 +207,6 @@ def evaluate_command_native(
         compatibility_reason=compatibility_reason,
         workflow_authorization=workflow_authorization,
         execution_environment=execution_environment,
+        registry=registry,
     )
     return reviewed.evaluation if reviewed is not None else None

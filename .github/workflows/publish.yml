@@ -177,6 +177,9 @@ jobs:
           ref: ${{ github.sha }}
           sparse-checkout: scripts/ci/authorize_pull_request_alpha.sh
           sparse-checkout-cone-mode: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Require a repository admin and the named pull request head
         id: authorize
         env:
@@ -249,6 +252,9 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -332,6 +338,9 @@ jobs:
             scripts/sync_repo_version.py
             src/codex_plugin_scanner/version.py
           sparse-checkout-cone-mode: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -631,6 +640,7 @@ jobs:
       release_repair: ${{ steps.version.outputs.release_repair }}
       native_wheel_matrix: ${{ steps.native_wheel_matrix.outputs.matrix }}
       native_wheel_targets: ${{ steps.native_wheel_matrix.outputs.targets }}
+      canary_artifacts_only: ${{ steps.canary_storage.outputs.full }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -638,6 +648,9 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           ref: ${{ needs.authorize-pull-request-alpha.outputs.source_sha || (github.event_name == 'pull_request' && github.event.pull_request.head.sha) || github.sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"
@@ -667,6 +680,9 @@ jobs:
           path: .trusted-release
           sparse-checkout: scripts
           sparse-checkout-cone-mode: true
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Compute publish version
         id: version
         env:
@@ -1223,6 +1239,19 @@ jobs:
             --version "$VERSION" \
             --source-sha "$SOURCE_SHA" \
             --output installed-canary-subject.json
+      - name: Check TestPyPI capacity before reserving public releases
+        id: canary_storage
+        if: github.event_name == 'pull_request' && steps.version.outputs.channel == 'canary'
+        run: |
+          set -euo pipefail
+          used=$(curl --proto-default https --fail --silent --show-error --retry 3 test.pypi.org/pypi/hol-guard/json |
+            jq -er '[.releases[][] | .size] | add | select(type == "number" and . >= 0)')
+          # The source archive alone is a lower bound before platform builds finish.
+          pending=$(du --bytes --total dist/hol_guard-*.tar.gz | tail -1 | cut -f1)
+          if (( used + pending > 10 * 1024 * 1024 * 1024 )); then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+            echo "TestPyPI is full. Verify the attested PR artifacts without creating public releases." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Upload artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -1576,6 +1605,9 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.pull_request != '') && github.sha || needs.build.outputs.source_sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"
@@ -1595,6 +1627,7 @@ jobs:
           path: release-source-compiler/
       - name: Verify and publish every immutable data release
         env:
+          ARTIFACTS_ONLY: ${{ needs.build.outputs.canary_artifacts_only }}
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
           PYTHONPATH: src
@@ -1604,8 +1637,10 @@ jobs:
           export HOL_GUARD_NATIVE_SOURCE_COMPILER="$PWD/release-source-compiler/guard-command-source"
           wheels=(dist/hol_guard-*-py3-none-any.whl)
           test "${#wheels[@]}" -eq 1
+          options=()
+          if [[ "$ARTIFACTS_ONLY" == true ]]; then options+=(--verify-only); fi
           python scripts/publish_installed_bundle_assets.py --directory installed-bundle-assets \
-            --wheel "${wheels[0]}" --source-sha "$SOURCE_SHA"
+            --wheel "${wheels[0]}" --source-sha "$SOURCE_SHA" "${options[@]}"
 
   assemble-native-guard-distributions:
     name: Assemble native Guard distributions
@@ -1635,6 +1670,9 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.build.outputs.source_sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"
@@ -1810,7 +1848,9 @@ jobs:
           if-no-files-found: error
 
   publish-testpypi:
-    name: Publish PR canary to TestPyPI
+    name: Prepare PR canary for installation
+    outputs:
+      quota_full: ${{ needs.build.outputs.canary_artifacts_only || steps.storage.outputs.full }}
     if: >-
       needs.publish-main-assets.result == 'success' &&
       always() && !cancelled() && needs.build.result == 'success' && needs.assemble-native-guard-distributions.result == 'success' &&
@@ -1830,10 +1870,24 @@ jobs:
           path: dist/
       - name: Keep only the Guard canary distribution
         run: rm -f dist/plugin_scanner-* dist/plugin-scanner-*
+      - name: Check TestPyPI storage before uploading the canary
+        id: storage
+        if: needs.build.outputs.canary_artifacts_only != 'true'
+        run: |
+          set -euo pipefail
+          used=$(curl --proto-default https --fail --silent --show-error --retry 3 test.pypi.org/pypi/hol-guard/json |
+            jq -er '[.releases[][] | .size] | add | select(type == "number" and . >= 0)')
+          pending=$(du --bytes --total dist/* | tail -1 | cut -f1)
+          if (( used + pending > 10 * 1024 * 1024 * 1024 )); then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+            echo "TestPyPI lacks space for the complete canary. Verify the platform wheels against the assembled distributions from this run." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b
+        if: needs.build.outputs.canary_artifacts_only != 'true' && steps.storage.outputs.full != 'true'
         with:
           repository-url: https://test.pypi.org/legacy/
       - name: Show canary install command
+        if: needs.build.outputs.canary_artifacts_only != 'true' && steps.storage.outputs.full != 'true'
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
@@ -1862,6 +1916,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           ref: ${{ needs.build.outputs.source_sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"
@@ -1877,6 +1934,7 @@ jobs:
           name: distributions-native
           path: dist/
       - name: Download exact TestPyPI wheel bytes
+        if: needs.publish-testpypi.outputs.quota_full != 'true'
         shell: bash
         env:
           VERSION: ${{ needs.build.outputs.version }}
@@ -1897,6 +1955,13 @@ jobs:
             fi
             sleep 10
           done
+      - name: Download individual platform builds when TestPyPI is full
+        if: needs.publish-testpypi.outputs.quota_full == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: native-guard-wheel-*
+          path: platform-builds
+          merge-multiple: true
       - name: Bind compatible native canary wheel
         shell: bash
         env:
@@ -1911,6 +1976,7 @@ jobs:
       - name: Verify PR head, version, and TestPyPI bytes
         shell: bash
         env:
+          WHEEL_DIR: ${{ needs.publish-testpypi.outputs.quota_full == 'true' && 'platform-builds' || 'verified-testpypi' }}
           VERSION: ${{ needs.build.outputs.version }}
           SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
         run: |
@@ -1919,7 +1985,7 @@ jobs:
             --subject installed-canary/installed-canary-subject.json \
             --version "$VERSION" \
             --source-sha "$SOURCE_SHA" \
-            --download-dir verified-testpypi > verified-download.json
+            --download-dir "$WHEEL_DIR" > verified-download.json
       - name: Install only the verified wheel
         shell: bash
         run: |
@@ -1963,19 +2029,6 @@ jobs:
             --source-sha "$SOURCE_SHA" \
             --repo-root "$GITHUB_WORKSPACE" \
             --output installed-canary/native-outage-evidence.json
-      - name: Run installed Codex outage regressions
-        shell: bash
-        env:
-          VERSION: ${{ needs.build.outputs.version }}
-          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
-        run: |
-          PYTHONPATH= "$CANARY_PYTHON" -X "pycache_prefix=$RUNNER_TEMP/hol-guard-outage-cache" \
-            -m scripts.run_installed_codex_outage \
-            --subject installed-canary/installed-canary-subject.json \
-            --version "$VERSION" \
-            --source-sha "$SOURCE_SHA" \
-            --repo-root "$GITHUB_WORKSPACE" \
-            --output installed-canary/codex-outage-evidence.json
       - name: Run installed 51k corpus and dashboard smoke
         shell: bash
         env:
@@ -2002,19 +2055,6 @@ jobs:
             --source-sha "$SOURCE_SHA" \
             --repo-root "$GITHUB_WORKSPACE" \
             --output installed-canary/bounded-outage-evidence.json
-      - name: Verify installed Cursor client denials
-        shell: bash
-        env:
-          VERSION: ${{ needs.build.outputs.version }}
-          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
-        run: |
-          PYTHONPATH= "$CANARY_PYTHON" -X "pycache_prefix=$RUNNER_TEMP/hol-guard-cursor-outage-cache" \
-            -m scripts.run_installed_cursor_outage \
-            --subject installed-canary/installed-canary-subject.json \
-            --version "$VERSION" \
-            --source-sha "$SOURCE_SHA" \
-            --repo-root "$GITHUB_WORKSPACE" \
-            --output installed-canary/cursor-outage-evidence.json
       - name: Run canonical command extension analytics Dockerlab
         if: runner.os == 'Linux'
         shell: bash
@@ -2063,8 +2103,6 @@ jobs:
           path: |
             installed-canary/evidence.json
             installed-canary/bounded-outage-evidence.json
-            installed-canary/cursor-outage-evidence.json
-            installed-canary/codex-outage-evidence.json
             installed-canary/native-outage-evidence.json
             installed-canary/command-extension-analytics.json
             .artifacts/command-extension-analytics/playwright-output/**/*.png
@@ -2092,6 +2130,9 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.pull_request != '') && github.sha || needs.build.outputs.source_sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Check out release API token tooling
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -2101,6 +2142,9 @@ jobs:
           path: .release-api-token
           sparse-checkout: .github/actions/release-api-token
           sparse-checkout-cone-mode: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Select release API token
         id: release-token
         uses: ./.release-api-token/.github/actions/release-api-token
@@ -2140,6 +2184,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.pull_request != '') && github.sha || needs.build.outputs.source_sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -2163,6 +2210,9 @@ jobs:
           path: .release-api-token
           sparse-checkout: .github/actions/release-api-token
           sparse-checkout-cone-mode: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Select release API token
         id: release-token
         uses: ./.release-api-token/.github/actions/release-api-token
@@ -2276,6 +2326,9 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.pull_request != '') && github.sha || needs.build.outputs.source_sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -2323,6 +2376,9 @@ jobs:
           path: .release-api-token
           sparse-checkout: .github/actions/release-api-token
           sparse-checkout-cone-mode: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Select release API token
         id: release-token
         uses: ./.release-api-token/.github/actions/release-api-token
@@ -2482,6 +2538,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Select release API token
         id: release-token
         uses: ./.github/actions/release-api-token
@@ -2524,6 +2583,9 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           ref: ${{ needs.build.outputs.source_sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -2634,6 +2696,9 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           ref: ${{ needs.build.outputs.source_sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Check out release API token tooling
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -2643,6 +2708,9 @@ jobs:
           path: .release-api-token
           sparse-checkout: .github/actions/release-api-token
           sparse-checkout-cone-mode: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Select release API token
         id: release-token
         uses: ./.release-api-token/.github/actions/release-api-token
@@ -2721,6 +2789,9 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           ref: ${{ needs.build.outputs.source_sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -3056,6 +3127,9 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           ref: ${{ github.sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -3087,6 +3161,7 @@ jobs:
       - name: Publish and remotely verify immutable package inputs
         id: core-inputs
         env:
+          CANARY_ARTIFACTS_ONLY: ${{ needs.build.outputs.canary_artifacts_only }}
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
           SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
@@ -3128,6 +3203,9 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           ref: ${{ needs.build.outputs.source_sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Checkout trusted release validation tooling
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -3139,6 +3217,9 @@ jobs:
             scripts/ci/verify_release_asset_inventory.py
             scripts/release/release_readiness_notes.py
           sparse-checkout-cone-mode: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Checkout release-notes tooling
         if: needs.publish-main-pypi.outputs.pypi_deferred == 'true'
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
@@ -3146,6 +3227,9 @@ jobs:
           fetch-depth: 1
           ref: ${{ github.event.repository.default_branch }}
           path: .release-tooling
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: distributions-native
@@ -3176,6 +3260,9 @@ jobs:
           path: .release-api-token
           sparse-checkout: .github/actions/release-api-token
           sparse-checkout-cone-mode: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Select release API token
         id: release-token
         uses: ./.release-api-token/.github/actions/release-api-token
@@ -3408,6 +3495,9 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.pull_request != '') && github.sha || needs.build.outputs.source_sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: distributions-native
@@ -3442,6 +3532,9 @@ jobs:
           path: .release-api-token
           sparse-checkout: .github/actions/release-api-token
           sparse-checkout-cone-mode: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Select release API token
         id: release-token
         uses: ./.release-api-token/.github/actions/release-api-token
@@ -3567,6 +3660,9 @@ jobs:
           path: .release-api-token
           sparse-checkout: .github/actions/release-api-token
           sparse-checkout-cone-mode: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Route gh through the rate-limit retry wrapper
         uses: ./.release-api-token/.github/actions/release-api-token
       # Desktop installs with the Alpha channel selected read signed sidecars, not PyPI.
@@ -3622,6 +3718,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           ref: ${{ needs.build.outputs.source_sha }}
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"

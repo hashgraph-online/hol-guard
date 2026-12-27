@@ -12,8 +12,56 @@ use std::borrow::Cow;
 /// Commands that open no file and run no program named by their operands.
 const REPORTERS: &[&str] = &["echo", "printf", "exit", "[", "test"];
 
+/// Every name a workspace run exports with a value the sandbox chose. The list
+/// stands here, not beside the code that sets them, because that code is built
+/// only where a sandbox exists; a test there holds the two together.
+const SET_BY_THE_SANDBOX: &[&str] = &[
+    "BUN_INSTALL_CACHE_DIR",
+    "CARGO_HOME",
+    "CARGO_NET_OFFLINE",
+    "COREPACK_DEFAULT_TO_LATEST",
+    "COREPACK_ENABLE_AUTO_PIN",
+    "COREPACK_ENABLE_DOWNLOAD_PROMPT",
+    "COREPACK_ENABLE_NETWORK",
+    "COREPACK_HOME",
+    "DENO_DIR",
+    "GOCACHE",
+    "GOMODCACHE",
+    "GOPATH",
+    "GOPROXY",
+    "GOTOOLCHAIN",
+    "GRADLE_USER_HOME",
+    "HOME",
+    "MAVEN_ARGS",
+    "MAVEN_OPTS",
+    "MAVEN_USER_HOME",
+    "PATH",
+    "PIP_CACHE_DIR",
+    "PWD",
+    "PYTHONNOUSERSITE",
+    "PYTHONPYCACHEPREFIX",
+    "RUFF_CACHE_DIR",
+    "RUSTUP_HOME",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "UV_CACHE_DIR",
+    "XDG_CACHE_HOME",
+    "YARN_CACHE_FOLDER",
+    "npm_config_cache",
+    "npm_config_store_dir",
+];
+
+/// Whether a workspace run exports `name` with a value the sandbox chose. The
+/// shell passes a new value of an exported name to every later command, so a
+/// step that sets one of these replaces that choice for the rest of the run.
+pub(crate) fn set_by_the_sandbox(name: &str) -> bool {
+    SET_BY_THE_SANDBOX.contains(&name)
+}
+
 /// The variable `segment` sets when it does nothing but keep the last exit
-/// status.
+/// status. A name the sandbox sets itself is refused: the number would replace
+/// the sandbox's own value for every later command.
 pub(super) fn kept(segment: &CommandSegmentV1) -> Option<&str> {
     let text = segment.text.trim();
     (segment.executable.is_none()
@@ -22,6 +70,87 @@ pub(super) fn kept(segment: &CommandSegmentV1) -> Option<&str> {
         && crate::pretool::generic::chain_literals::shell_variable::saves_exit_status(text))
     .then(|| text.split_once('='))?
     .map(|(name, _)| name)
+    .filter(|name| !set_by_the_sandbox(name))
+}
+
+/// Whether `segment` starts no program and leaves every other command as it
+/// was: it keeps the last exit status, or it gives ordinary names literal
+/// values and nothing else in the command names them, as in
+/// `F=src/check.py; python3 src/check.py` once a use of `$F` is written out.
+/// A name something still expands, sets or unsets is refused, so a step whose
+/// words the shape cannot read never passes for one it can. So is a value
+/// written as an option: in `x=-f; awk $x report.awk` it decides what the
+/// program does with the words after it, and that keeps its question. A name
+/// the sandbox sets itself is refused as well, since the new value would
+/// replace the sandbox's own for every later command.
+pub(super) fn only_binds(model: &CanonicalCommandV1, segment: &CommandSegmentV1) -> bool {
+    let text = segment.text.trim();
+    kept(segment).is_some()
+        || (segment.executable.is_none()
+            && binds_as_written(text)
+            && crate::command_compatibility::sets_ordinary_variables(segment)
+            && !segment.tokens.iter().any(|word| {
+                word.split_once('=')
+                    .is_some_and(|(_, v)| v.starts_with('-'))
+            })
+            && {
+                // Were another spelling of the text removed, the assignment
+                // itself would stay and count as a mention.
+                let rest = model.normalized_text.replacen(text, " ", 1);
+                segment.environment_names.iter().all(|name| {
+                    !set_by_the_sandbox(name)
+                        && !crate::pretool::generic::chain_literals::unused::mentions(&rest, name)
+                })
+            })
+}
+
+/// Whether the shell reads every word of `text` as `NAME=value` and nothing
+/// around them. The parsed words have lost their quotes, but the shell looks
+/// for the name before it removes any: `'A=1'` and `"A"=1` start a program of
+/// that name. An operator outside quotes, such as the redirect in `A=1 >f`,
+/// does more than bind a name.
+fn binds_as_written(text: &str) -> bool {
+    let mut rest = text.chars().peekable();
+    loop {
+        while rest.next_if(|c| matches!(c, ' ' | '\t')).is_some() {}
+        if rest.peek().is_none() {
+            return true;
+        }
+        let mut name = String::new();
+        while let Some(c) = rest.next_if(|c| *c == '_' || c.is_ascii_alphanumeric()) {
+            name.push(c);
+        }
+        if name.is_empty()
+            || name.starts_with(|c: char| c.is_ascii_digit())
+            || rest.next() != Some('=')
+        {
+            return false;
+        }
+        let mut before = '=';
+        while let Some(c) = rest.next_if(|c| !matches!(c, ' ' | '\t')) {
+            let closed = match c {
+                '\\' => rest.next().is_some(),
+                // `$'…'` takes escapes, `'…'` none, and `"…"` its own.
+                '\'' if before != '$' => rest.any(|c| c == '\''),
+                '\'' | '"' => loop {
+                    match rest.next() {
+                        None => break false,
+                        Some('\\') => {
+                            rest.next();
+                        }
+                        Some(end) if end == c => break true,
+                        Some(_) => {}
+                    }
+                },
+                '<' | '>' | '|' | '&' | ';' | '(' | ')' | '\n' => false,
+                _ => true,
+            };
+            if !closed {
+                return false;
+            }
+            before = c;
+        }
+    }
 }
 
 /// The segment at `index`, with each variable an earlier one keeps a status

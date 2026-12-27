@@ -20,7 +20,7 @@ use super::super::web_fetch::read_tool_urls;
 use crate::browser_guard_origin::{current_guard_home, is_guard_origin};
 
 #[path = "generic_shell_self.rs"]
-mod shell_self;
+pub(in crate::pretool) mod shell_self;
 
 pub(super) const REASON_CODE: &str = "native_guard_control_surface";
 const REASON: &str = "HOL Guard refused a tool call that reaches Guard's own approval center or \

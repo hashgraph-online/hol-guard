@@ -89,6 +89,16 @@ pub(super) fn credential_masks(
     root: &Path,
     unreadable: Unreadable,
 ) -> Option<Vec<(PathBuf, bool)>> {
+    credential_masks_listing(root, unreadable, &mut Vec::new())
+}
+
+/// [`credential_masks`], also naming every directory below `root` that holds
+/// its own `.git`: a submodule or a nested repository, with its own hooks.
+pub(super) fn credential_masks_listing(
+    root: &Path,
+    unreadable: Unreadable,
+    repositories: &mut Vec<PathBuf>,
+) -> Option<Vec<(PathBuf, bool)>> {
     let credentials: Vec<Regex> = patterns()
         .iter()
         .map(|pattern| Regex::new(pattern).ok())
@@ -131,6 +141,9 @@ pub(super) fn credential_masks(
                 }
                 return None;
             };
+            if directory != root && path.file_name().is_some_and(|name| name == ".git") {
+                repositories.push(directory.clone());
+            }
             let text = path.to_string_lossy();
             if credentials.iter().any(|pattern| pattern.is_match(&text)) {
                 if file_type.is_dir() || file_type.is_file() {

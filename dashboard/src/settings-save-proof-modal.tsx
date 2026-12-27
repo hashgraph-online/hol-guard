@@ -27,6 +27,7 @@ type SettingsSaveProofModalProps = {
   confirmLabel: string;
   error: string | null;
   pending: boolean;
+  submissionBlocked?: boolean;
   onCancel: () => void;
   onConfirm: (credentials: SettingsSaveProofCredentials) => void;
 };
@@ -267,7 +268,7 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
   const handleConfirm = useCallback((event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (
-      props.pending
+      props.pending || props.submissionBlocked
       || isSettingsSaveProofSubmitDisabled(
         props.mode,
         { currentPassword, newPassword, confirmPassword, totpCode },
@@ -409,7 +410,7 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
           >
             Go back
           </button>
-          <ActionButton type="submit" disabled={props.pending || confirmDisabled}>
+          <ActionButton type="submit" disabled={props.pending || props.submissionBlocked || confirmDisabled}>
             {props.pending ? "Working…" : props.confirmLabel}
           </ActionButton>
         </div>

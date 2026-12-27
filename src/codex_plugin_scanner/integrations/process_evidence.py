@@ -6,9 +6,10 @@ import ast
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from ..models import Finding, Severity
+from ..models import Finding, FindingReviewGap, Severity
 from ..path_support import read_text_file_within_root
 from .mcp_stdio import has_source_encoding
+from .process_git_utility import annotate_git_review_gap, git_review_lines, git_utility_scope
 from .process_package import standalone_script
 
 PROCESS_RULES = {
@@ -23,6 +24,8 @@ LIMIT = 128 * 1024
 class ProcessEvidence:
     lines: set[int] = field(default_factory=set)
     masked: str = ""
+    export_line: int | None = None
+    git_review_gaps: dict[int, FindingReviewGap] = field(default_factory=dict)
 
 
 def _git_arguments(args: ast.expr) -> bool:
@@ -144,6 +147,7 @@ def _inherited_env(
     filters: set[ast.DictComp],
     edits: dict[ast.expr, str],
 ) -> bool:
+    # Keep explicitly supplied environments subject to the existing bounded-dictionary check.
     if not isinstance(value, ast.Dict) or len(value.keys) != 2 or value.keys[0] is not None:
         return False
     base, locale = value.values
@@ -268,12 +272,6 @@ def _python(content: str, root: Path | None, path: Path | None) -> ProcessEviden
         return ProcessEvidence()
     tree = ast.parse(content)
     nodes = list(ast.walk(tree))
-    if not any(
-        isinstance(n, ast.Import) and any(a.name == "subprocess" and not a.asname for a in n.names) for n in tree.body
-    ):
-        return ProcessEvidence()
-    if _shadowed("subprocess", nodes) or _shadowed("os", nodes):
-        return ProcessEvidence()
     calls = [
         n
         for n in nodes
@@ -285,20 +283,27 @@ def _python(content: str, root: Path | None, path: Path | None) -> ProcessEviden
     ]
     if not calls or len(calls) > 32 or not all(_git_process(n, nodes) for n in calls):
         return ProcessEvidence()
-    if any(isinstance(c.args[0], ast.BinOp) for c in calls) and (
-        root is None or path is None or not standalone_script(root, path, content)
-    ):
-        return ProcessEvidence()
-    checked = {n.value for n in nodes if isinstance(n, ast.Attribute) and n.attr in {"PIPE", "DEVNULL"}}
-    checked.update(c.func.value for c in calls if isinstance(c.func, ast.Attribute))
-    if any(isinstance(n, ast.Name) and n.id == "subprocess" and n not in checked for n in nodes):
-        return ProcessEvidence()
     if sum(isinstance(n, ast.DictComp | ast.Call) for n in nodes) > 512:
         return ProcessEvidence()
     # Avoid attributing a second expression on the same line to a checked call.
     lines = {c.lineno for c in calls}
     if any(isinstance(n, ast.Call) and n not in calls and n.lineno in lines for n in nodes):
         return ProcessEvidence()
+    review_lines = git_review_lines(calls, nodes)
+    checked = {n.value for n in nodes if isinstance(n, ast.Attribute) and n.attr in {"PIPE", "DEVNULL"}}
+    checked.update(c.func.value for c in calls if isinstance(c.func, ast.Attribute))
+    if (
+        not any(
+            isinstance(n, ast.Import) and any(a.name == "subprocess" and not a.asname for a in n.names)
+            for n in tree.body
+        )
+        or _shadowed("subprocess", nodes)
+        or _shadowed("os", nodes)
+        or any(isinstance(n, ast.Name) and n.id == "subprocess" and n not in checked for n in nodes)
+    ):
+        return ProcessEvidence(git_review_gaps=dict.fromkeys(review_lines, FindingReviewGap.GIT_BINDINGS))
+    forwarded = {c.lineno for c in calls if isinstance(c.args[0], ast.BinOp)}
+    callers_unverified = forwarded and (root is None or path is None or not standalone_script(root, path, content))
     edits: dict[ast.expr, str] = {c.func: "subprocess.call" for c in calls}
     allowed = {"PATH", "HOME", "XDG_CONFIG_HOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"}
     filters: set[ast.DictComp] = set()
@@ -334,13 +339,22 @@ def _python(content: str, root: Path | None, path: Path | None) -> ProcessEviden
             if ast.unparse(n) == expected:
                 filters.add(n)
 
-    if not _proved_process_scope(tree, nodes, calls, filters, edits):
-        from .process_git_utility import git_utility_scope
-
-        if not git_utility_scope(tree, nodes, calls, filters, edits):
-            return ProcessEvidence()
-    if any(k.arg == "env" and not _inherited_env(c, k.value, nodes, filters, edits) for c in calls for k in c.keywords):
-        return ProcessEvidence()
+    if not callers_unverified and not (
+        _proved_process_scope(tree, nodes, calls, filters, edits)
+        or git_utility_scope(tree, nodes, calls, filters, edits)
+    ):
+        return ProcessEvidence(git_review_gaps=dict.fromkeys(review_lines, FindingReviewGap.GIT_BINDINGS))
+    unresolved_env = {
+        c.lineno
+        for c in calls
+        for k in c.keywords
+        if k.arg == "env" and not _inherited_env(c, k.value, nodes, filters, edits)
+    }
+    gaps = dict.fromkeys(unresolved_env, FindingReviewGap.GIT_ENVIRONMENT)
+    if callers_unverified:
+        gaps.update(dict.fromkeys(forwarded, FindingReviewGap.GIT_CALLERS))
+    if gaps:
+        return ProcessEvidence(git_review_gaps={line: gaps[line] for line in review_lines.intersection(gaps)})
     return ProcessEvidence(lines, mask_python_spans(content, edits).removeprefix("#!/usr/bin/env python3\n"))
 
 
@@ -434,7 +448,7 @@ def _dictionary_lookups(content: str) -> set[int]:
 
 
 def review_processes(root: Path, findings: list[Finding]) -> list[Finding]:
-    cache: dict[tuple[str, str], set[int]] = {}
+    cache: dict[tuple[str, str], ProcessEvidence] = {}
     output = []
     for item in findings:
         path = item.file_path
@@ -451,14 +465,20 @@ def review_processes(root: Path, findings: list[Finding]) -> list[Finding]:
             if key not in cache and len(cache) < 32:
                 try:
                     content = read_text_file_within_root(root, root / path, max_bytes=LIMIT)
-                    cache[key] = (
-                        _dictionary_lookups(content)
-                        if lookup
-                        else process_evidence(content, Path(path).suffix, root=root, path=root / path).lines
-                    )
+                    if lookup:
+                        cache[key] = ProcessEvidence(lines=_dictionary_lookups(content))
+                    else:
+                        cache[key] = process_evidence(content, Path(path).suffix, root=root, path=root / path)
                 except (OSError, ValueError):
-                    cache[key] = set()
-            if item.line_number in cache.get(key, set()) and lookup:
+                    cache[key] = ProcessEvidence()
+            evidence = cache.get(key)
+            if evidence is None:
+                output.append(item)
+                continue
+            gap = evidence.git_review_gaps.get(item.line_number)
+            if gap is not None:
+                item = annotate_git_review_gap(item, gap)
+            elif item.line_number in evidence.lines and lookup:
                 item = replace(
                     item,
                     severity=Severity.INFO,
@@ -466,7 +486,7 @@ def review_processes(root: Path, findings: list[Finding]) -> list[Finding]:
                     description="This requests.get call reads a local dictionary. It does not make an HTTP request.",
                     remediation="Review any subsequent use of the retrieved value separately.",
                 )
-            elif item.line_number in cache.get(key, set()):
+            elif item.line_number in evidence.lines:
                 item = replace(
                     item,
                     severity=Severity.MEDIUM,

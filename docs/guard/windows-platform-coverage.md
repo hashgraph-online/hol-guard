@@ -82,6 +82,31 @@ which fall back to review rather than failing inside the container:
 Both are planner refusals with a stated reason, not silent allows, and both
 leave the run on the route it had before the profile existed.
 
+### Which Python a contained run starts
+
+A Python installed for all users starts where it is, because an AppContainer
+can read the Program Files folders. A Python installed for one user sits in the
+user profile, which the container never reads, so Guard copies it beside the
+snapshot and starts the copy. The live installation is not granted to the run.
+
+Only a complete installation is copied: `python.exe` beside the interpreter
+library it starts and over its standard library. With any other Python a pytest
+run keeps its review, and a script or an inline program Guard sends to the
+sandbox is refused before it starts. That covers:
+
+- a store alias, a version manager's shim, a conda environment, or a program
+  without its libraries;
+- an installation with a `._pth` file, which decides what it imports;
+- an installation inside the workspace, or one that holds the workspace or the
+  home folder;
+- an installation in another account's profile.
+
+The copy leaves out `tkinter`, `idlelib`, `turtledemo`, `ensurepip` and the test
+folders. It also leaves out the installation's own `site-packages` when that
+folder holds more than 2,000 entries or 64 MiB. A run that then fails prints a
+line that says so. Packages in a virtual environment are not limited this way.
+The copy takes time at the start of each run, longer for a larger installation.
+
 ## What would close the gap
 
 A Windows equivalent of the *workspace* sandbox: an AppContainer or a Job
@@ -91,9 +116,9 @@ profile expresses. Each profile that arrives instead — `pytest-readonly-v2` is
 one — closes a named shape rather than the general case, which is why the list
 above shrinks one entry at a time.
 
-[ADR 0031](adr/0031-windows-workspace-write-box.md) designs that box: a plain AppContainer
-running the harness's shell against a private layer of each root, with the broker as its only
-network route. Windows stays advisory until its conformance run passes.
+[ADR 0031](adr/0031-windows-workspace-write-box.md) designs that box: Guard reads
+the command into steps and starts each program in an AppContainer, against a private layer of each
+root, with the broker as the only network route. No shell starts in it. Windows stays advisory until its conformance run passes.
 
 Containment is the largest platform difference but not the only one. Every
 other `#[cfg(not(unix))]` arm in the Rust tree is listed, with a verdict and a

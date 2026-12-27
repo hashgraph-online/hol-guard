@@ -11,6 +11,7 @@ export function NetworkAgentRecord({ agent, change, cluster }: {
 }) {
   const [fingerprint, setFingerprint] = useState("");
   const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const paused = agent.state === "paused";
   const review = paused || agent.state === "pending_pairing";
   let label: string = agent.state;
@@ -31,10 +32,24 @@ export function NetworkAgentRecord({ agent, change, cluster }: {
       setBusy(false);
     }
   }
-  if (agent.state === "local") return <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-    <span className="break-all">{localName(agent.provider, harnessDisplayName(agent.provider))} · This device · <bdi>{cluster ?? agent.network_id}</bdi></span>
-    <ActionButton aria-label={`Remove from Cluster · ${localName(agent.provider, harnessDisplayName(agent.provider))} · ${cluster ?? agent.network_id}`} variant="quiet" disabled={busy} onClick={() => void update("revoke")}>Remove from Cluster</ActionButton>
-  </div>;
+  if (agent.state === "local") {
+    const name = localName(agent.provider, harnessDisplayName(agent.provider));
+    const destination = cluster ?? agent.network_id;
+    return <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <span className="break-all">{name} · This device · <bdi>{destination}</bdi></span>
+      {removing ? <fieldset disabled={busy} className="w-full min-w-0 space-y-2 rounded-xl border p-3">
+        <legend className="break-all font-semibold">Remove {name} from <bdi>{destination}</bdi>?</legend>
+        <p>Unread notes shared with or by {name} here will expire. Notes already read can’t be recalled.</p>
+        <p>Connected chats keep their project access. You can end it separately in CIGAR.</p>
+        <div className="flex flex-wrap gap-2">
+          <ActionButton autoFocus variant="outline" onClick={() => setRemoving(false)}>Cancel</ActionButton>
+          <ActionButton variant="quiet" disabled={busy} href="/cigar?section=access">Review project access</ActionButton>
+          <ActionButton onClick={() => void update("revoke")}>{busy ? "Removing…" : "Remove " + name}</ActionButton>
+        </div>
+      </fieldset> : <ActionButton aria-label={`Remove from Cluster · ${name} · ${destination}`}
+        variant="quiet" onClick={() => setRemoving(true)}>Remove from Cluster</ActionButton>}
+    </div>;
+  }
   return <fieldset disabled={busy} className="min-w-0 space-y-3 rounded-xl border border-slate-200 p-4 text-sm">
     <legend className="px-1 font-semibold break-all"><bdi>{agent.display_name}</bdi> · <bdi>{agent.provider}</bdi></legend>
     <p className="break-all">{agent.network_id} · {agent.agent_id} · Key {agent.fingerprint_prefix}…</p>

@@ -166,7 +166,7 @@ pub(super) fn settled(
     response
 }
 
-/// Run `script` with `/bin/sh` on the host, in `cwd`, in its own session:
+/// Run `script` with the box's shell on the host, in `cwd`, in its own session:
 /// without the variables that name another Git repository, with `search_path` as `PATH`, and with
 /// the sink's own output. Its exit code.
 fn run_host(
@@ -179,7 +179,7 @@ fn run_host(
 ) -> Outcome<i32> {
     let _ = std::io::stdout().flush();
     let _ = std::io::stderr().flush();
-    let launcher = std::env::current_exe().map_err(|error| host_not_started(label, &error))?;
+    let launcher = super::launcher::path().map_err(|error| host_not_started(label, &error))?;
     let mut command = Command::new(launcher);
     command.args([LAUNCH_COMMAND, process::HOST_STEP]);
     run_launched(
@@ -203,13 +203,23 @@ fn run_launched(
     signals: &process::Signals,
     timeout_seconds: u64,
 ) -> Outcome<i32> {
+    let shell = guard_command::restricted_pytest::workspace_shell_argv(script)
+        .ok_or_else(|| host_not_started(label, &std::io::ErrorKind::NotFound.into()))?;
     launcher
-        .args(["/bin/sh", "-c", script])
+        .args(shell)
         .env("PATH", search_path)
         .current_dir(cwd)
         .stdin(Stdio::null());
     for name in GIT_LOCATION {
         launcher.env_remove(name);
+    }
+    for (name, _) in std::env::vars_os() {
+        if name
+            .to_str()
+            .is_some_and(guard_command::restricted_pytest::changes_the_shell)
+        {
+            launcher.env_remove(name);
+        }
     }
     let (status, timed_out) = process::run_tracked(&mut launcher, signals, timeout_seconds, false)
         .map_err(|error| host_not_started(label, &error))?;

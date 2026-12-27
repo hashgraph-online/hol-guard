@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from .broker_denial import BLOCKED_AT_BROKER, NO_BROKER_DENIAL, broker_denied, broker_refused, read_broker_refusals
-from .contained_entry_cases import contained_entry_on, sandbox_floor
+from .contained_entry_cases import contained_entry_on, gate_setting, sandbox_floor
 
 ADVISORY = "advisory"
 ENFORCED = "enforced"
@@ -191,6 +191,7 @@ def record_mode(
     environment: Mapping[str, str] | None = None,
     *,
     contained: bool = False,
+    harness: str = "omp",
 ) -> None:
     """Record the mode every case ran in, and the box denials of any lane whose case ran contained.
 
@@ -202,7 +203,11 @@ def record_mode(
     advisory mode, so there the gate file does not make a case enforced (GSR-T012).
     """
     floor = sandbox_floor(environment)
-    if lane_mode(environment) == ENFORCED or (contained_entry_on(guard_home) and not floor):
+    case["sandbox_setting"] = gate_setting(guard_home)
+    case["sandbox_in_effect"] = contained_entry_on(guard_home, harness)
+    # Only a gate the case wrote changes the judge. A case on the shipped default is judged as
+    # written, so shipping the box on cannot relax what an ordinary case expects.
+    if lane_mode(environment) == ENFORCED or (case["sandbox_setting"] == "on" and not floor):
         # A case that turns contained entry on in its own Guard home runs under the box in any
         # lane, so it is judged as an enforced lane judges it.
         case["enforcement_mode"] = ENFORCED

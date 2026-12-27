@@ -84,3 +84,6 @@ def test_codex_posix_envelope_is_read_as_its_script() -> None:
     assert command_script("/bin/zsh -lc 'kill -0 4821'") == "kill -0 4821"
     assert command_script("/bin/bash -lc \"grep -rn 'retry after \\\\d{2' src\"") == "grep -rn 'retry after \\d{2' src"
     assert command_script("kill -0 4821") == "kill -0 4821"
+    # Codex leaves a one-word script unquoted in the same envelope.
+    assert command_script("/bin/zsh -lc lscpu") == "lscpu"
+    assert command_script("/bin/zsh -lc lscpu extra") == "/bin/zsh -lc lscpu extra"

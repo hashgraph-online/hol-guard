@@ -24,9 +24,9 @@ use crate::policy_store::policy_snapshot_materialize::{
 };
 use guard_contracts::NativeCommandControlBindingV1;
 use guard_policy_snapshot::{
-    canonical_json_bytes, direct_lane_path_valid, DirectLaneBindingV1, WorkspaceReadinessLease,
-    POLICY_SNAPSHOT_ACK_REQUIRES_NEW_GENERATION, POLICY_SNAPSHOT_MAX_BYTES,
-    POLICY_SNAPSHOT_PUSH_SCHEMA,
+    canonical_json_bytes, direct_lane_path_valid, normalize_direct_lane_hook_observations,
+    DirectLaneBindingV1, WorkspaceReadinessLease, POLICY_SNAPSHOT_ACK_REQUIRES_NEW_GENERATION,
+    POLICY_SNAPSHOT_MAX_BYTES, POLICY_SNAPSHOT_PUSH_SCHEMA,
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -61,6 +61,8 @@ pub(crate) const RESIDENT_OBSERVATION_FEATURE: &str =
     "native-policy-snapshot-resident-observation-v1";
 pub(crate) const DIRECT_LANE_OBSERVATIONS_FEATURE: &str =
     "native-policy-snapshot-direct-lane-observations-v1";
+pub(crate) const DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE: &str =
+    "native-policy-snapshot-direct-lane-hook-observations-v1";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -76,6 +78,9 @@ struct Settings {
     direct_lane: Option<Value>,
     #[serde(default)]
     normalize_direct_lane: bool,
+    /// Present only for raw optional hook facts; the value is the Windows
+    /// host interpreter's lexical single-root convention.
+    normalize_direct_hook_state: Option<bool>,
     posture_authority: Option<PostureAuthority>,
     #[serde(default)]
     bind_packaged_program: bool,
@@ -121,6 +126,7 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
         serde_json::from_slice(&settings_line).map_err(|_| ERROR.to_owned())?;
     if settings.schema != SCHEMA
         || settings.version != 1
+        || (settings.normalize_direct_hook_state.is_some() && !settings.normalize_direct_lane)
         || !(1..=MAX_PUSH_BUDGET_MS).contains(&settings.publish_timeout_ms)
         || !(1..=MAX_PUSH_BUDGET_MS).contains(&settings.startup_timeout_ms)
     {
@@ -181,7 +187,12 @@ fn publish(
     output: &mut impl Write,
 ) -> Result<Publication, String> {
     let direct_lane = if settings.normalize_direct_lane {
-        settings.direct_lane.clone().and_then(normalize_direct_lane)
+        settings.direct_lane.clone().and_then(|mut lane| {
+            if let Some(single_root_absolute) = settings.normalize_direct_hook_state {
+                normalize_direct_lane_hook_observations(&mut lane, single_root_absolute)?;
+            }
+            normalize_direct_lane(lane)
+        })
     } else {
         settings.direct_lane.clone()
     };

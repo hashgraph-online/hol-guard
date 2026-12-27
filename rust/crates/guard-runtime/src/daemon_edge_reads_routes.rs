@@ -87,8 +87,15 @@ pub(super) fn respond(
             .ok()
             .flatten()
             .unwrap_or_default();
-        let (status, body) =
-            crate::agent_network_local::membership_updates(config.guard_home(), &network_id);
+        let devices = query_value(request.query, "devices").ok().flatten();
+        if devices.is_some() && (!local_dashboard || devices.as_deref() != Some("1")) {
+            return Some((404, json!({"error":"not_found"}), caller.cors_origin, true));
+        }
+        let (status, body) = crate::agent_network_local::membership_updates(
+            config.guard_home(),
+            &network_id,
+            devices.is_some(),
+        );
         return Some((status, body, caller.cors_origin, true));
     }
     if request.path == "/v1/agent-network/capability" {

@@ -10,7 +10,7 @@
 //! such file, the review becomes a contained run.
 
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::CanonicalCommandV1;
@@ -31,6 +31,42 @@ pub(super) fn keyword_only(
     context: PathContext<'_>,
     payload: &Value,
 ) -> bool {
+    raised_by_text(result, model, context, payload)
+        && model.is_some_and(|model| !reaches_credentials(&model.normalized_text))
+}
+
+/// Whether `result` is such a review and `command` is proven to open no
+/// credential, which leaves no walk of the workspace to make. `workspace` is
+/// asked for only then, since finding it reads the disk.
+pub(super) fn only_mentions(
+    result: &PreToolResultV1,
+    model: Option<&CanonicalCommandV1>,
+    context: PathContext<'_>,
+    payload: &Value,
+    command: &str,
+    workspace: impl FnOnce() -> Option<PathBuf>,
+) -> bool {
+    raised_by_text(result, model, context, payload)
+        && workspace().is_some_and(|workspace| {
+            super::credential_words::only_mentions(command, context, &workspace)
+        })
+}
+
+/// Whether `text` spells a credential location, an environment read or a
+/// pattern that selects credential files.
+pub(super) fn reaches_credentials(text: &str) -> bool {
+    super::super::sensitive_location_text(text)
+        || reads_environment(text)
+        || names_withheld_path(text)
+        || names_credential_glob(text)
+}
+
+fn raised_by_text(
+    result: &PreToolResultV1,
+    model: Option<&CanonicalCommandV1>,
+    context: PathContext<'_>,
+    payload: &Value,
+) -> bool {
     if result.reason_code != REASON
         || result.minimum_action != "review"
         || !result.action.sensitive_target
@@ -41,12 +77,7 @@ pub(super) fn keyword_only(
     let Some(model) = model else {
         return false;
     };
-    let text = model.normalized_text.as_str();
     super::super::generic::sensitive_only_from_command_text(payload)
-        && !super::super::sensitive_location_text(text)
-        && !reads_environment(text)
-        && !names_withheld_path(text)
-        && !names_credential_glob(text)
         && !super::super::secret_aliases::names_secret_alias(model, context)
         && !super::super::glob_words::names_hidden_glob(model, context)
 }
@@ -75,7 +106,7 @@ fn reads_environment(text: &str) -> bool {
 /// A command that names a credential path the sandbox withholds, such as
 /// `cat .env.production`, keeps its review: inside the sandbox it would only
 /// fail, so the user is asked rather than the agent left to retry.
-fn names_withheld_path(text: &str) -> bool {
+pub(super) fn names_withheld_path(text: &str) -> bool {
     let withheld: Vec<regex::Regex> = crate::credential_patterns::patterns()
         .iter()
         .filter_map(|pattern| regex::Regex::new(pattern).ok())
@@ -101,8 +132,10 @@ fn names_credential_glob(text: &str) -> bool {
 }
 
 /// [`keyword_only`] for the review of a program fed on standard input, read
-/// as sent: the input route runs it in the sandbox only when the workspace
-/// walk also finds no credential-named file the sandbox would leave readable.
+/// as sent: the input route runs it in the sandbox only when the program is
+/// proven to open no credential, or the workspace walk also finds no
+/// credential-named file the sandbox would leave readable. `walk_covers` says
+/// whether that walk sees every folder the program may start in.
 /// Windows has no such walk, so its review stays.
 pub(crate) fn reviewed_read(
     raw: &PreToolResultV1,
@@ -110,6 +143,7 @@ pub(crate) fn reviewed_read(
     context: PathContext<'_>,
     payload: &Value,
     workspace: &Path,
+    walk_covers: bool,
 ) -> bool {
     if cfg!(windows) {
         return false;
@@ -122,8 +156,11 @@ pub(crate) fn reviewed_read(
     }) else {
         return false;
     };
-    keyword_only(raw, Some(&model), context, payload)
-        && workspace_holds_no_readable_credential_file(workspace)
+    only_mentions(raw, Some(&model), context, payload, command, || {
+        Some(workspace.to_path_buf())
+    }) || (walk_covers
+        && keyword_only(raw, Some(&model), context, payload)
+        && workspace_holds_no_readable_credential_file(workspace))
 }
 
 const MAX_ENTRIES: usize = 50_000;
@@ -161,7 +198,10 @@ pub(super) fn workspace_holds_no_readable_credential_file(workspace: &Path) -> b
                 return false;
             };
             entries += 1;
-            if entries > MAX_ENTRIES || started.elapsed() > WALK_BUDGET {
+            if entries > MAX_ENTRIES
+                || started.elapsed() > WALK_BUDGET
+                || super::entry::budget::spent()
+            {
                 return false;
             }
             let path = entry.path();
@@ -230,13 +270,13 @@ fn inner_link(path: &Path, root: &Path, withheld: &[regex::Regex]) -> bool {
 /// A second name for a file can carry a withheld file's bytes under a name
 /// the sandbox does not withhold, such as a hard link to `.env`.
 #[cfg(unix)]
-fn hard_linked(path: &Path) -> bool {
+pub(super) fn hard_linked(path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     std::fs::symlink_metadata(path).map_or(true, |metadata| metadata.nlink() != 1)
 }
 
 #[cfg(not(unix))]
-fn hard_linked(_path: &Path) -> bool {
+pub(super) fn hard_linked(_path: &Path) -> bool {
     true
 }
 

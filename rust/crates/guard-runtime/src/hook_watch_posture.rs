@@ -145,11 +145,15 @@ pub(crate) fn harness_in_watch(guard_home: &Path, harness: &str) -> bool {
     let Some(sidecar) = read_sidecar(guard_home, &state_base) else {
         return false;
     };
-    let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+    let Some(now_us) = now_us() else {
         return false;
     };
-    let now_us = u64::try_from(now.as_micros()).unwrap_or(u64::MAX);
     watch_for(&snapshot, &sidecar, harness, &key, now_us)
+}
+
+fn now_us() -> Option<u64> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+    Some(u64::try_from(now.as_micros()).unwrap_or(u64::MAX))
 }
 
 fn read_sidecar(guard_home: &Path, state_base: &Path) -> Option<Sidecar> {
@@ -261,6 +265,8 @@ pub(crate) fn commit_posture_command(input: &[u8]) -> Result<Value, String> {
         return Err("native_policy_snapshot_posture_requires_new_generation".to_owned());
     }
     let bytes = serde_json::to_vec(&sidecar).map_err(|_| invalid())?;
+    // Only now can the posture change: a refused commit leaves it as it was.
+    crate::codex_hook_fail_closed::retire_watch(&state_base)?;
     persist_private_bytes(
         &state_base.join(SIDECAR_FILE_NAME),
         &bytes,
@@ -268,7 +274,34 @@ pub(crate) fn commit_posture_command(input: &[u8]) -> Result<Value, String> {
         "harness_postures",
         &request.guard_home,
     )?;
-    current_snapshot()?;
+    let snapshot = current_snapshot()?;
+    let now_us = now_us().ok_or_else(invalid)?;
+    let mut published = Ok(());
+    let mut watched = false;
+    for (harness, file) in crate::codex_hook_fail_closed::WATCH_FILES {
+        if published.is_err() || !watch_for(&snapshot, &sidecar, harness, &key[..], now_us) {
+            continue;
+        }
+        let ends = match sidecar.harness_postures.get(harness) {
+            Some(_) => sidecar.harness_watch_ends_at_us.get(harness).copied(),
+            None => sidecar.watch_ends_at_us,
+        };
+        watched = true;
+        published = crate::codex_hook_fail_closed::publish_watch_file(
+            &state_base,
+            file,
+            &request.guard_home,
+            ends,
+        );
+    }
+    // A newer snapshot removes the files; these must not outlive it.
+    if watched {
+        if let Err(error) = current_snapshot() {
+            crate::codex_hook_fail_closed::retire_watch(&state_base)?;
+            return Err(error);
+        }
+    }
+    published?;
     Ok(serde_json::json!({"harness_postures": sidecar.harness_postures}))
 }
 

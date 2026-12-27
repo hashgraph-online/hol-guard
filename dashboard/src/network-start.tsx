@@ -1,18 +1,20 @@
-import { HiMiniLockClosed } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
 import type { AgentNetworkLocalStatus } from "./guard-api";
 import { isDeviceRef, networkLabels } from "./network-choice-labels";
+
+export function agentDestinations(status?: AgentNetworkLocalStatus | null) {
+  if (!status?.enabled || status.recovery_required || status.enrollment_auth !== "cloud_dpop_v1") return [];
+  return (status.local_networks ?? []).filter(n =>
+    !n.mls_epoch_update_required && isDeviceRef(n.device_enrollment_ref));
+}
 
 export function AgentDestinations({ status, open }: {
   status?: AgentNetworkLocalStatus | null;
   open: (path: string) => void;
 }) {
-  if (!status?.enabled || status.recovery_required || status.enrollment_auth !== "cloud_dpop_v1") return null;
-  const networks = status.local_networks ?? [];
-  const label = networkLabels(networks);
-  const destinations = networks.filter(n =>
-    !n.mls_epoch_update_required && isDeviceRef(n.device_enrollment_ref));
+  const destinations = agentDestinations(status);
   if (!destinations.length) return null;
+  const label = networkLabels(status?.local_networks ?? []);
   return <div className="mt-4 flex flex-wrap gap-2">
     {destinations.map(n => <ActionButton key={n.network_id} type="button"
       onClick={() => open(`/clusters/${encodeURIComponent(n.network_id)}`)}
@@ -25,18 +27,32 @@ export function AgentDestinations({ status, open }: {
 // Let the new label reach the accessibility tree before moving focus.
 export function focusNetworkName(node: HTMLElement | null) {
   if (!node) return;
+  return focusAfterRender(node, document.body);
+}
+
+export function focusAfterRender(node: HTMLElement, previous: Element | null, done?: () => void) {
+  // An Add button can receive focus and then disable itself during the save,
+  // leaving focus back on the body before the timer fires.
+  let moved = false;
+  const onFocus = () => { moved = true; };
+  document.addEventListener("focusin", onFocus, { once: true });
   const timer = window.setTimeout(() => {
-    if (node.isConnected && document.activeElement === document.body) node.focus();
+    document.removeEventListener("focusin", onFocus);
+    if (!moved && node.isConnected && document.activeElement === previous) node.focus();
+    done?.();
   }, 120);
-  return () => window.clearTimeout(timer);
+  return () => {
+    window.clearTimeout(timer);
+    document.removeEventListener("focusin", onFocus);
+  };
 }
 export function focusSetupError(node: HTMLParagraphElement | null) {
   if (node && document.activeElement === document.body) node.focus();
 }
 
 export function NetworkStart({ navigate }: { navigate: (path: string) => void }) {
-  return <section className="grid items-center gap-4 py-3 sm:py-8 lg:grid-cols-2 lg:gap-8 lg:py-16" aria-labelledby="network-start">
-    <div className="mx-auto w-full max-w-[25rem] lg:order-last" aria-hidden="true">
+  return <section className="grid items-center gap-4 py-3 sm:py-8 lg:grid-cols-2 lg:gap-8 lg:py-10" aria-labelledby="network-start">
+    <div className="order-last mx-auto w-full max-w-[25rem]" aria-hidden="true">
       <svg viewBox="0 0 400 210" className="w-full text-brand-blue" fill="none" strokeLinejoin="round" strokeLinecap="round">
         <defs>
           <pattern id="network-dots" width="16" height="16" patternUnits="userSpaceOnUse">
@@ -72,9 +88,8 @@ export function NetworkStart({ navigate }: { navigate: (path: string) => void })
       </svg>
     </div>
     <div>
-      <p className="flex items-center gap-1.5 text-sm font-semibold text-brand-dark"><HiMiniLockClosed aria-hidden="true" /> This device · Clusters alpha</p>
-      <h1 id="network-start" className="mt-3 max-w-[17ch] text-balance text-3xl font-semibold tracking-tight text-brand-dark sm:text-4xl xl:text-5xl">Who do you want to work with?</h1>
-      <p className="mt-3 max-w-md text-base leading-relaxed text-slate-700">Start a private space for your agents and teammates, or join one with an invite. You choose what to share.</p>
+      <h1 id="network-start" className="max-w-[17ch] text-balance text-2xl font-semibold tracking-tight text-brand-dark sm:text-4xl xl:text-5xl">Work together in Clusters</h1>
+      <p className="mt-3 max-w-md text-base leading-relaxed text-slate-700">Create a private space for your agents and teammates, or join with an invite.</p>
       <div className="mt-5 flex flex-wrap items-center gap-2">
         <ActionButton className="bg-blue-700! hover:bg-blue-800!" onClick={() => navigate("/clusters/new")}>Create a Cluster</ActionButton>
         <ActionButton variant="quiet" onClick={() => navigate("/clusters/join")}>Join a Cluster</ActionButton>

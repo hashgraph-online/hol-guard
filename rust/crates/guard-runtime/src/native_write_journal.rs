@@ -251,7 +251,12 @@ fn kept(
     }
     let _pin = journal.pin()?;
     let mut writer = journal.begin(session, workspace, Origin::Run)?;
-    keep_named(&mut writer, named, Budget::default())?;
+    // The hook waits on this copy, so it gets less time than a contained run.
+    let budget = Budget {
+        time: std::time::Duration::from_secs(3),
+        ..Budget::default()
+    };
+    keep_named(&mut writer, named, budget)?;
     Ok(writer.commit()?.is_some())
 }
 

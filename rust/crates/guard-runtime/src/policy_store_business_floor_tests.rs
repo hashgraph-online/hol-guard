@@ -280,3 +280,15 @@ fn expired_combined_legacy_body_and_recovered_floor_are_both_durable() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_new_snapshot_removes_the_codex_watch_file() {
+    let root = test_root("codex-watch-file");
+    let key = install_test_key(&root, 73);
+    let store = PolicySnapshotStore::new(&root, &"a".repeat(64)).unwrap();
+    let watch = root.join(crate::codex_hook_fail_closed::WATCH_FILE);
+    fs::write(&watch, "watch 0\n").unwrap();
+    push(&store, signed_snapshot(1, &key, &root)).unwrap();
+    assert!(!watch.exists());
+    fs::remove_dir_all(root).unwrap();
+}

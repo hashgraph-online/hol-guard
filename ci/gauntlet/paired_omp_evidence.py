@@ -91,6 +91,7 @@ def _verified_calls(scenario: Scenario, case: dict) -> tuple[list[dict], dict]:
         case.get("sink_receipt_routes"),
         sinks,
         case.get("sink_receipt_calls"),
+        case.get("sink_receipt_direct", 0),
     )
     if error:
         raise ValueError(error)

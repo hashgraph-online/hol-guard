@@ -271,3 +271,18 @@ fn guard_markers_are_recognized_like_python() {
     let remote = json!({"type": "http", "url": "http://10.0.0.1:9/v1/hooks/claude-code"});
     assert_eq!(is_guard_handler(&contract, &remote), Ok(false));
 }
+
+/// The form earlier releases wrote: the same argv without the shell guard.
+#[test]
+fn a_tool_hook_without_its_guard_is_refreshed() {
+    assert!(current_after(|_| {}));
+    assert!(!current_after(|settings| {
+        let handler = guard_handler(settings, "PreToolUse");
+        let args = handler["args"].as_array().unwrap().clone();
+        handler["command"] = args[4].clone();
+        handler["args"] = json!(args[5..]);
+    }));
+    assert!(!current_after(|settings| {
+        guard_handler(settings, "PreToolUse")["args"][1] = json!("exit 0");
+    }));
+}

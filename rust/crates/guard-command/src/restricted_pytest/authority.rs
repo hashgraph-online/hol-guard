@@ -131,6 +131,12 @@ fn evaluate_inner(operation: &str, input: &Input) -> Result<Value, RestrictedPyt
         "symlink_runtime_roots" => json!(symlink_runtime_roots(&input.path)),
         "dedupe_parent_paths" => json!(dedupe_parent_paths(&input.roots)),
         "ancestor_paths" => json!(ancestor_paths(&input.roots)),
+        "workspace_shell" => json!(super::workspace_shell().ok_or_else(|| {
+            RestrictedPytestError::new(
+                PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
+                "No trusted shell is available for this step; execution was not started.",
+            )
+        })?),
         "prepare" => prepare(input)?,
         _ => {
             return Err(RestrictedPytestError::new(

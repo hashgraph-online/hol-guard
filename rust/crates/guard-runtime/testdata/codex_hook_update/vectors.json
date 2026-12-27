@@ -1,0 +1,552 @@
+{
+  "about": "Files a Codex session opened before an update in place recorded, and what is at their paths after it. Both checkers of an older registration read this list.",
+  "older": {
+    "3.61.0": [
+      [
+        "bridge",
+        "_native/hol-guard-runtime"
+      ],
+      [
+        "hook_probe",
+        "guard/runtime_transition_hook_probe.py"
+      ],
+      [
+        "native_receipt",
+        "guard/native_decision_receipt.py"
+      ],
+      [
+        "fallback_entrypoint",
+        "cli.py"
+      ],
+      [
+        "daemon_entrypoint",
+        "guard/cli/daemon_serve.py"
+      ],
+      [
+        "daemon_manager",
+        "guard/native_daemon_manage.py"
+      ],
+      [
+        "launch_runtime",
+        "guard/codex_hook_launch_runtime.py"
+      ],
+      [
+        "runtime_trust",
+        "guard/codex_hook_runtime_trust.py"
+      ],
+      [
+        "windows_job",
+        "guard/codex_hook_windows_job.py"
+      ]
+    ],
+    "3.62.0": [
+      [
+        "bridge",
+        "_native/hol-guard-runtime"
+      ],
+      [
+        "hook_probe",
+        "guard/runtime_transition_hook_probe.py"
+      ],
+      [
+        "native_receipt",
+        "guard/native_decision_receipt.py"
+      ],
+      [
+        "fallback_entrypoint",
+        "cli.py"
+      ],
+      [
+        "daemon_entrypoint",
+        "guard/cli/daemon_serve.py"
+      ],
+      [
+        "daemon_manager",
+        "guard/native_daemon_manage.py"
+      ],
+      [
+        "launch_runtime",
+        "guard/codex_hook_launch_runtime.py"
+      ],
+      [
+        "runtime_trust",
+        "guard/codex_hook_runtime_trust.py"
+      ],
+      [
+        "windows_job",
+        "guard/codex_hook_windows_job.py"
+      ]
+    ]
+  },
+  "current": [
+    [
+      "bridge",
+      "_native/hol-guard-runtime"
+    ],
+    [
+      "native_receipt",
+      "_native/hol-guard-runtime"
+    ],
+    [
+      "fallback_entrypoint",
+      "cli.py"
+    ],
+    [
+      "daemon_entrypoint",
+      "guard/cli/daemon_serve.py"
+    ],
+    [
+      "daemon_manager",
+      "guard/native_daemon_manage.py"
+    ],
+    [
+      "launch_runtime",
+      "guard/codex_hook_launch_runtime.py"
+    ],
+    [
+      "runtime_trust",
+      "guard/codex_hook_runtime_trust.py"
+    ],
+    [
+      "windows_job",
+      "guard/codex_hook_windows_job.py"
+    ]
+  ],
+  "cases": [
+    {
+      "name": "a 3.61.0 session after the update removed both files",
+      "older": "3.61.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent"
+      },
+      "accepted": true
+    },
+    {
+      "name": "a 3.62.0 session after the update removed both files",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent"
+      },
+      "accepted": true
+    },
+    {
+      "name": "probe path holds: older_file",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "older_file",
+        "guard/native_decision_receipt.py": "absent"
+      },
+      "accepted": false
+    },
+    {
+      "name": "probe path holds: other_file",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "other_file",
+        "guard/native_decision_receipt.py": "absent"
+      },
+      "accepted": false
+    },
+    {
+      "name": "probe path holds: directory",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "directory",
+        "guard/native_decision_receipt.py": "absent"
+      },
+      "accepted": false
+    },
+    {
+      "name": "probe path holds: dangling_link",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "dangling_link",
+        "guard/native_decision_receipt.py": "absent"
+      },
+      "accepted": false
+    },
+    {
+      "name": "probe path holds: link_to_file",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "link_to_file",
+        "guard/native_decision_receipt.py": "absent"
+      },
+      "accepted": false
+    },
+    {
+      "name": "receipt path holds: older_file",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "older_file"
+      },
+      "accepted": false
+    },
+    {
+      "name": "receipt path holds: other_file",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "other_file"
+      },
+      "accepted": false
+    },
+    {
+      "name": "receipt path holds: directory",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "directory"
+      },
+      "accepted": false
+    },
+    {
+      "name": "receipt path holds: dangling_link",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "dangling_link"
+      },
+      "accepted": false
+    },
+    {
+      "name": "receipt path holds: link_to_file",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "link_to_file"
+      },
+      "accepted": false
+    },
+    {
+      "name": "a removed file under a folder that cannot be read",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "sealed/probe.py": "unreadable_parent"
+      },
+      "accepted": false,
+      "older_path": {
+        "hook_probe": "sealed/probe.py"
+      }
+    },
+    {
+      "name": "a removed file under a path that is not a folder",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "cli.py/probe.py": "absent"
+      },
+      "accepted": false,
+      "older_path": {
+        "hook_probe": "cli.py/probe.py"
+      }
+    },
+    {
+      "name": "bridge is missing",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "_native/hol-guard-runtime": "absent"
+      },
+      "accepted": false
+    },
+    {
+      "name": "bridge has one changed byte",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "_native/hol-guard-runtime": "changed_byte"
+      },
+      "accepted": false
+    },
+    {
+      "name": "bridge is still the older file",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "_native/hol-guard-runtime": "older_file"
+      },
+      "accepted": false
+    },
+    {
+      "name": "bridge was recorded at a path that is gone",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "moved/file": "absent"
+      },
+      "accepted": false,
+      "older_path": {
+        "bridge": "moved/file"
+      }
+    },
+    {
+      "name": "fallback_entrypoint is missing",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "cli.py": "absent"
+      },
+      "accepted": false
+    },
+    {
+      "name": "fallback_entrypoint has one changed byte",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "cli.py": "changed_byte"
+      },
+      "accepted": false
+    },
+    {
+      "name": "fallback_entrypoint is still the older file",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "cli.py": "older_file"
+      },
+      "accepted": false
+    },
+    {
+      "name": "fallback_entrypoint was recorded at a path that is gone",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "moved/file": "absent"
+      },
+      "accepted": false,
+      "older_path": {
+        "fallback_entrypoint": "moved/file"
+      }
+    },
+    {
+      "name": "daemon_entrypoint is missing",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/cli/daemon_serve.py": "absent"
+      },
+      "accepted": false
+    },
+    {
+      "name": "daemon_entrypoint has one changed byte",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/cli/daemon_serve.py": "changed_byte"
+      },
+      "accepted": false
+    },
+    {
+      "name": "daemon_entrypoint is still the older file",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/cli/daemon_serve.py": "older_file"
+      },
+      "accepted": false
+    },
+    {
+      "name": "daemon_entrypoint was recorded at a path that is gone",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "moved/file": "absent"
+      },
+      "accepted": false,
+      "older_path": {
+        "daemon_entrypoint": "moved/file"
+      }
+    },
+    {
+      "name": "daemon_manager is missing",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/native_daemon_manage.py": "absent"
+      },
+      "accepted": false
+    },
+    {
+      "name": "daemon_manager has one changed byte",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/native_daemon_manage.py": "changed_byte"
+      },
+      "accepted": false
+    },
+    {
+      "name": "daemon_manager is still the older file",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/native_daemon_manage.py": "older_file"
+      },
+      "accepted": false
+    },
+    {
+      "name": "daemon_manager was recorded at a path that is gone",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "moved/file": "absent"
+      },
+      "accepted": false,
+      "older_path": {
+        "daemon_manager": "moved/file"
+      }
+    },
+    {
+      "name": "launch_runtime is missing",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/codex_hook_launch_runtime.py": "absent"
+      },
+      "accepted": false
+    },
+    {
+      "name": "launch_runtime has one changed byte",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/codex_hook_launch_runtime.py": "changed_byte"
+      },
+      "accepted": false
+    },
+    {
+      "name": "launch_runtime is still the older file",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/codex_hook_launch_runtime.py": "older_file"
+      },
+      "accepted": false
+    },
+    {
+      "name": "launch_runtime was recorded at a path that is gone",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "moved/file": "absent"
+      },
+      "accepted": false,
+      "older_path": {
+        "launch_runtime": "moved/file"
+      }
+    },
+    {
+      "name": "runtime_trust is missing",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/codex_hook_runtime_trust.py": "absent"
+      },
+      "accepted": false
+    },
+    {
+      "name": "runtime_trust has one changed byte",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/codex_hook_runtime_trust.py": "changed_byte"
+      },
+      "accepted": false
+    },
+    {
+      "name": "runtime_trust is still the older file",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/codex_hook_runtime_trust.py": "older_file"
+      },
+      "accepted": false
+    },
+    {
+      "name": "runtime_trust was recorded at a path that is gone",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "moved/file": "absent"
+      },
+      "accepted": false,
+      "older_path": {
+        "runtime_trust": "moved/file"
+      }
+    },
+    {
+      "name": "windows_job is missing",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/codex_hook_windows_job.py": "absent"
+      },
+      "accepted": false
+    },
+    {
+      "name": "windows_job has one changed byte",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/codex_hook_windows_job.py": "changed_byte"
+      },
+      "accepted": false
+    },
+    {
+      "name": "windows_job is still the older file",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "guard/codex_hook_windows_job.py": "older_file"
+      },
+      "accepted": false
+    },
+    {
+      "name": "windows_job was recorded at a path that is gone",
+      "older": "3.62.0",
+      "after": {
+        "guard/runtime_transition_hook_probe.py": "absent",
+        "guard/native_decision_receipt.py": "absent",
+        "moved/file": "absent"
+      },
+      "accepted": false,
+      "older_path": {
+        "windows_job": "moved/file"
+      }
+    }
+  ]
+}

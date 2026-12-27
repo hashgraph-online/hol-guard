@@ -133,20 +133,7 @@ fn drop_retry_label(identity: &mut serde_json::Map<String, Value>, harness: &str
     }
 }
 
-/// The root payload keys that carry a harness's own session identity.
-///
-/// Cursor never sends `session_id`: its hook payload spells the session
-/// `conversation_id`, the field `hook_authority_state_op` already keys Cursor
-/// pending and allow state by, and stamps every attempt with a fresh
-/// `generation_id`. Reading only `session_id` left the Cursor retry guard
-/// unreachable, so a Cursor retry kept its moving `generation_id` and could
-/// never reach the approval the user had just given.
-pub(crate) fn session_identity_keys(harness: &str) -> &'static [&'static str] {
-    match harness {
-        "cursor" => &["session_id", "conversation_id", "conversationId"],
-        _ => &["session_id"],
-    }
-}
+pub(crate) use guard_command::contained_box_view::session_identity_keys;
 
 /// The root payload keys a harness's retry replaces for the same action.
 fn transport_call_id_keys(harness: &str) -> &'static [&'static str] {

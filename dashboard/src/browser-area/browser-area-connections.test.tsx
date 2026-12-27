@@ -79,6 +79,23 @@ try {
     assert.deepEqual(page.connections, []);
     assert.equal(page.connectionsError, response.error);
   }
+  for (const response of [
+    { status: 200, body: "null", error: "browser_answer_invalid" },
+    { status: 200, body: '{"sessions":[],"older_sessions":0}', error: null },
+    { status: 404, body: null, error: null },
+    { status: 503, body: '{"code":"browser_request_failed"}', error: "browser_request_failed" },
+  ]) {
+    globalThis.fetch = async (input) => String(input).endsWith("/v1/browser/history")
+      ? new Response(response.body, { status: response.status })
+      : Response.json({ sessions: [], grants: [], sites: [], drivers: [], prompt_counts: [], asks: [], connections: [] });
+    const page = await fetchBrowserArea();
+    assert.equal(page.historyError, response.error);
+    assert.equal(page.history === null, response.status !== 200 || response.error !== null);
+  }
+  globalThis.fetch = async (input) => String(input).endsWith("/v1/browser/drivers/unlisted")
+    ? Response.json({ tools: [{ driver: "browser.example-driver", tool: "hover_card", asks: 3 }], sampled: 3, partial: false })
+    : Response.json({ sessions: [], grants: [], sites: [], drivers: [], prompt_counts: [], asks: [], connections: [] });
+  assert.equal((await fetchBrowserArea()).unlistedTools.length, 1, "unlisted tools must reach the page");
 } finally {
   globalThis.fetch = originalFetch;
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);

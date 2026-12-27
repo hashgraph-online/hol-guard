@@ -165,6 +165,15 @@ def sibling_project_root(directory: Path, *, home: Path | None) -> Path | None:
     return _root(answer, "project_root")
 
 
+def nested_project_root(command: str, *, workspace: Path, home: Path | None) -> Path | None:
+    """The project inside the workspace that `command` enters, when native authority roots its run there.
+
+    An unreachable runtime raises: the receipt was given for that project, so
+    the run may not fall back to the session folder.
+    """
+    return _root(_answer(command, workspace=workspace, cwd=None, home=home), "nested_project")
+
+
 def anchored_sibling_root(command: str, *, workspace: Path, cwd: Path, home: Path | None) -> Path | None:
     """The sibling repository an absolute script or tool names, as native authority anchors it.
 
@@ -296,3 +305,14 @@ def bounded_output(output: OutputFilter | None) -> Iterator[None]:
             # host step's bytes that are not UTF-8 arrive escaped and go back
             # out as themselves.
             _write_through(destination, text, destination.encoding or "utf-8")
+
+
+def runs_from_workspace(tool_input: Mapping[str, object], workspace: Path) -> bool:
+    """Whether the call starts in the workspace: no `cwd` argument, or that root."""
+    directory = tool_input.get("cwd")
+    if directory is None:
+        return True
+    try:
+        return Path(str(directory)).resolve(strict=True) == workspace.resolve(strict=True)
+    except OSError:
+        return False

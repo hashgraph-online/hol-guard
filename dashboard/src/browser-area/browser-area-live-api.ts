@@ -1,5 +1,6 @@
 import { fetchBrowserProtectionApi } from "../guard-api";
 import { BrowserProtectionApiError } from "./browser-area-api";
+import { isRecord, text, type Json } from "./browser-area-fields";
 
 export type BrowserLiveState = "running" | "paused" | "stopped";
 
@@ -24,18 +25,8 @@ export type BrowserLiveSession = {
   asks: BrowserLiveStep[];
 };
 
-type Json = Record<string, unknown>;
-
 /** The most steps the strip shows, the same number Guard keeps. */
 export const MAX_LIVE_ACTIONS = 20;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function text(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
 
 function texts(value: unknown): string[] {
   return Array.isArray(value) ? value.flatMap((entry) => text(entry) ?? []) : [];

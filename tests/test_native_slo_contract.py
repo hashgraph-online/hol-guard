@@ -434,10 +434,10 @@ def test_worker_stabilization_requires_an_idle_scheduler_and_caps_warmup() -> No
             SimpleNamespace(daemon=SimpleNamespace(hook_capacity=scheduler.stats)),
         )
 
-    assert _stabilize_ready_hook_workers(session_with({"active_limit": 4, "active": 0})) == 4
-    assert _stabilize_ready_hook_workers(session_with({"active_limit": 64, "active": 0})) == 16
+    assert _stabilize_ready_hook_workers(session_with({"limit": 4, "active": 0})) == 4
+    assert _stabilize_ready_hook_workers(session_with({"limit": 64, "active": 0})) == 16
     with pytest.raises(RuntimeError, match="not idle"):
-        _stabilize_ready_hook_workers(session_with({"active_limit": 4, "active": 1}))
+        _stabilize_ready_hook_workers(session_with({"limit": 4, "active": 1}))
 
 
 def test_installed_adapter_corpus_covers_all_declared_routes_and_sizes(

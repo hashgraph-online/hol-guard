@@ -4,8 +4,7 @@ use serde_json::{json, Map, Value};
 
 use super::args::{parse, Action, Command, Parsed, SettingsChange, DEFAULT_CAPABILITY};
 use super::{
-    execute, failure, render, Daemon, Failure, Prompt, Reply, PROVIDER_CALL_TIMEOUT_MS,
-    READ_TIMEOUT_MS,
+    execute, failure, Daemon, Failure, Prompt, Reply, PROVIDER_CALL_TIMEOUT_MS, READ_TIMEOUT_MS,
 };
 
 const PROVIDER: &str = "provider.exampleshield";
@@ -478,23 +477,5 @@ fn a_test_lookup_trims_the_origin_and_waits_on_the_provider() {
         .starts_with("provider.exampleshield answered danger for browser.origin-reputation (reasons: phishing).\n"));
 }
 
-#[test]
-fn status_shows_settings_and_the_week_of_noise() {
-    let answer = json!({
-        "summary": {"id": PROVIDER, "state": "connected", "verified": false, "capabilities": []},
-        "shares": ["origin"], "last_verified_at_ms": 1_764_892_800_000_i64,
-        "settings": [{"capability": "browser.download", "effect": "observe", "require_fresh_check": true}],
-        "noise": {"reviews": 4, "allowed_through": 1, "blocks": 2, "would_have_reviewed": 3,
-                  "quieted_reason_codes": {"zeta": 1, "alpha": 2}},
-    });
-    let text = render::detail(answer.as_object().expect("object"));
-    assert_eq!(
-        text,
-        "provider.exampleshield  connected  unverified  no capabilities\n  \
-         Shares: origin\n  Opt-in facts shared: none\n  \
-         browser.download: observe, fresh check required\n  \
-         Key last verified: 2025-12-05 00:00:00 UTC\n  \
-         Last 7 days: 4 reviews (1 allowed through), 2 blocks, 3 held back by observe\n  \
-         Quieted to findings: alpha (2), zeta (1)\n"
-    );
-}
+#[path = "integrations_providers_cli_status_tests.rs"]
+mod status_text;

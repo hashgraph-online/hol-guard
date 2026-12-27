@@ -2,7 +2,7 @@ use super::{
     copies_into_git_folder, git_reads, names_git_metadata, names_home_startup_file, only_reads,
     search_args::rg_widens_reach, search_roots,
 };
-use crate::contained_entry::{write, Gate};
+use crate::contained_entry::write;
 use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
 use guard_contracts::PreToolResultV1;
 use std::path::{Path, PathBuf};
@@ -24,10 +24,12 @@ fn guard_home(name: &str, harnesses: &[&str]) -> PathBuf {
     ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    if !harnesses.is_empty() {
-        let gate = Gate::new(harnesses.iter().map(|name| (*name).to_owned()).collect()).unwrap();
-        write(&root, &gate).unwrap();
-    }
+    // Off is the user's recorded choice: a missing file is the default.
+    write(
+        &root,
+        &crate::contained_entry_tests_support::only(harnesses),
+    )
+    .unwrap();
     root
 }
 
@@ -104,8 +106,8 @@ fn a_harmless_neighbor_still_runs_contained() {
     let ws = workspace("protected-neighbor", true);
     let on = guard_home("neighbor-on", &["omp"]);
     for command in [
-        "cp out.json ../mirror.git/drop/",
-        "cp notes/plan.md ../shared-drop/plan.md",
+        "rg --no-ignore kept; cp out.json mirror.git/drop/",
+        "rg --no-ignore kept; cp notes/plan.md shared-drop/plan.md",
         "rg --no-ignore -n retry-window-marker client generated",
     ] {
         let after = decide(command, &ws, &on);

@@ -69,7 +69,15 @@ for (const count of [0, 1, 8, 100]) {
       await swarm.getByText(/Pairing details for/).click();
       await expect(swarm.getByText(id, { exact: true })).toBeVisible();
       await expect(swarm.getByText("Key prefix")).toBeVisible();
-      await view.press("ArrowUp");
+      await search.fill("no results");
+      await expect(swarm.getByText(/Pairing details for/)).toHaveCount(0);
+      await expect(swarm.getByText("Key prefix")).toHaveCount(0);
+      await search.clear();
+      await expect(agent).toHaveCount(0);
+      await expect(selected).toBeVisible();
+      await expect(swarm.getByText("Key prefix")).toBeHidden();
+      // Type to select: arrow keys open the menu on macOS instead of changing the value.
+      await view.press("m");
       await expect(view).toBeFocused();
       await expect(agent).toHaveValue(id);
       expect(reads).toBe(1);

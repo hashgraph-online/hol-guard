@@ -5,9 +5,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..models import Finding, Severity, severity_from_value
+from ..models import Finding, FindingReviewGap, Severity, severity_from_value
 from ..rules.analyzer_guidance import ANALYZER_GUIDANCE
 from .cisco_skill_scanner import CiscoIntegrationStatus
+
+ADDITIONAL_MATCH = (
+    "This line writes JSON to a new local file. The credential rule still matched after excluding this write. "
+    "The scanner could not trace a credential to a destination."
+)
+
+LOCAL_EXPORT = (
+    "This line writes JSON to a new local file. Check the input data and who can read the export. "
+    "The write alone does not show a credential read."
+)
 
 CREDENTIAL_LINE = (
     "This line alone triggered the credential rule. Filename checks and serialization can also match. "
@@ -149,16 +159,17 @@ def _summary_from_payload(payload: object) -> CiscoMcpScanSummary:
         if not isinstance(rule, str) or not rule.startswith("CISCO-MCP-") or rule not in ANALYZER_GUIDANCE:
             rule = "CISCO-MCP-SCANNER"
         description = ANALYZER_GUIDANCE[rule].summary
+        unresolved_export = False
         if rule in PROCESS_REVIEW and severity.lower() == "medium" and item.get("description") == PROCESS_REVIEW[rule]:
             description = PROCESS_REVIEW[rule]
-        if (
-            rule == "CISCO-MCP-CREDENTIAL-HARVESTING"
-            and severity.lower() == "high"
-            and type(line_number) is int
-            and line_number > 0
-            and item.get("description") == CREDENTIAL_LINE
-        ):
-            description = CREDENTIAL_LINE
+        if rule == "CISCO-MCP-CREDENTIAL-HARVESTING" and type(line_number) is int and line_number > 0:
+            if severity.lower() == "high" and item.get("description") == CREDENTIAL_LINE:
+                description = CREDENTIAL_LINE
+            if severity.lower() == "high" and item.get("description") == ADDITIONAL_MATCH:
+                description = ADDITIONAL_MATCH
+                unresolved_export = isinstance(item.get("file_path"), str) and bool(item["file_path"])
+            if severity.lower() == "medium" and item.get("description") == LOCAL_EXPORT:
+                description = LOCAL_EXPORT
         findings.append(
             Finding(
                 rule_id=rule,
@@ -166,7 +177,13 @@ def _summary_from_payload(payload: object) -> CiscoMcpScanSummary:
                 category="security",
                 title="Cisco MCP Scanner finding",
                 description=description,
-                remediation=ANALYZER_GUIDANCE[rule].remediation,
+                remediation=(
+                    "Check which values reach the JSON file and who can read it. "
+                    "Trace any sensitive values passed to child processes or sent over the network."
+                    if unresolved_export
+                    else ANALYZER_GUIDANCE[rule].remediation
+                ),
+                review_gap=FindingReviewGap.CREDENTIAL_DESTINATION if unresolved_export else None,
                 file_path=str(item["file_path"]) if item.get("file_path") is not None else None,
                 line_number=line_number if type(line_number) is int and line_number > 0 else None,
                 source="cisco-mcp-scanner",

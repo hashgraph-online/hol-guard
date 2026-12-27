@@ -207,3 +207,17 @@ fn a_rebuilt_broker_session_leaves_the_changes_where_a_selection_finds_them() {
     let both = summary(home.path(), Some("harness-1"));
     assert_eq!(both["sessions"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn the_summary_counts_the_logs_that_went_missing() {
+    let home = tempfile::tempdir().unwrap();
+    let audit = FileAudit::open(home.path()).unwrap();
+    audit.record(&pinned("s1", 5));
+    assert!(summary(home.path(), None).get("logs_lost").is_none());
+    std::fs::remove_file(audit.path()).unwrap();
+    audit.record(&pinned("s1", 6));
+    let report = summary(home.path(), None);
+    assert_eq!(report["logs_lost"], 1);
+    assert_eq!(report["sessions"][0]["sent"], 6);
+    assert_eq!(export(home.path())[0]["phase"], LOG_MISSING);
+}

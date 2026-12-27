@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parents[1] / "scripts"
-if str(SCRIPT_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPT_DIR))
+_IMPORT_PATH = list(sys.path)
+sys.path.insert(0, str(SCRIPT_DIR))
 
 API_SCRIPT_PATH = SCRIPT_DIR / "require_repo_star_api.py"
 API_SPEC = importlib.util.spec_from_file_location("require_repo_star_api", API_SCRIPT_PATH)
@@ -23,6 +23,8 @@ assert SPEC and SPEC.loader
 MODULE = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = MODULE
 SPEC.loader.exec_module(MODULE)
+# `scripts/ci` would otherwise hide the root `ci` package from later test files.
+sys.path[:] = _IMPORT_PATH
 
 
 def pull_payload(

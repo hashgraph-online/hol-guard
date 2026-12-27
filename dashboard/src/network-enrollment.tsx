@@ -1,15 +1,16 @@
 import { Suspense, useEffect, useId, useRef, useState } from "react";
+import { actionLabel, secondaryLabel, credits, enrollmentError, EnrollmentSignIn } from "./network-enrollment-copy";
 import { lazyWorkspace } from "./lazy-workspace";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
-import { LocalAgentProjects, type LocalSelection } from "./network-context-panel";
+import { LocalAgentProjects, type LocalSelection } from "./network-local-agent-projects";
 import { NetworkAppChecks, type AppChecks } from "./network-app-checks";
-import { field, label, managedAgents, useAgentPicker } from "./network-agent-picker";
+import { field, label, managedAgents, useManagedRoster, useAgentPicker } from "./network-agent-picker";
 import type { AgentNetworkLocalStatus } from "./guard-api";
 import { NetworkAccessError, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
 import { useNameSelection, useRegistrationName } from "./network-registration-name";
 import { isDeviceRef, networkLabels } from "./network-choice-labels";
-import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentQuote } from "./network-enrollment-api";
+import { checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentQuote } from "./network-enrollment-api";
 import { EarlierReceipt, loadConfirmation, receiptSlot, runtimeIdPattern, saveConfirmation, switchReceipt, validEnrollmentName, type SavedConfirmation } from "./network-enrollment-receipts";
 
 // The panel can unmount while an enrollment request is still in flight.
@@ -17,32 +18,24 @@ let enrollmentVersion = 0;
 
 const LocalTask = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-workspace").then(m => ({ default: m.LocalTask })),
   () => <p role="alert">The task form couldn’t load. Finish your edits before reloading Guard. <ActionButton onClick={() => window.location.reload()}>Reload Guard</ActionButton></p>);
-type EnrollmentProps = { selection?: LocalSelection; scope?: string; initialAgent?: string; suggestion?: string; onNavigate?: (path: string) => void; checks?: AppChecks; provisioned?: boolean };
+type EnrollmentProps = { inactive?: boolean; selection?: LocalSelection; scope?: string; initialAgent?: string; suggestion?: string; onNavigate?: (path: string) => void; checks?: AppChecks; provisioned?: boolean; continueLabel?: string; continueMessaging?: () => void; signInFirst?: "required" | "offer" };
 export function NetworkEnrollmentPanel({ status, ...props }: EnrollmentProps & { status?: AgentNetworkLocalStatus }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;
-  return <Enrollment key={props.scope} {...props} provisioned={status.enrollment_provisioned} networks={status.local_networks ?? []} />;
+  return <Enrollment key={props.scope} {...props} provisioned={status.enrollment_available} networks={status.local_networks ?? []} />;
 }
 
-function Enrollment({ selection, networks, initialAgent, scope, suggestion, provisioned, onNavigate, checks }: EnrollmentProps & { networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
+function Enrollment({ inactive, selection, networks, initialAgent, scope, suggestion, provisioned, onNavigate, checks, continueLabel, continueMessaging, signInFirst }: EnrollmentProps & { networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
   const id = useId();
+  const [cloudOpen, setCloudOpen] = useState(false);
   useEffect(() => {
-    if (initialAgent !== undefined) document.getElementById(id)?.focus();
-  }, [id, initialAgent]);
-  const [local, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>> | null>();
-  const sessions = local?.sessions;
-  const rosterVersion = useRef(0);
-  async function refreshRoster(signal?: AbortSignal) {
-    const lookup = ++rosterVersion.current;
-    setAgents(undefined);
-    const list = await managedAgents(signal).catch(() => null);
-    if (!signal?.aborted && lookup === rosterVersion.current) setAgents(list);
-    return list;
-  }
+    if (continueLabel || cloudOpen || initialAgent !== undefined) document.getElementById(id)?.focus();
+  }, [id, initialAgent, cloudOpen, continueLabel]);
+  const { local, sessions, refreshRoster, rosterVersion, setAgents } = useManagedRoster();
   const [requireChoice, setRequireChoice] = useState(false);
   const [starting, setStarting] = useState(false);
   const [agent, setAgent] = useState(initialAgent ?? "");
   const [network, setNetwork] = useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
-  const { name, setName, picker: workName, loading, profileScope, clearLookup, recheckWorkName } = useRegistrationName(initialAgent ? "" : suggestion);
+  const { name, setName, suggestedName, picker: workName, loading, profileScope, clearLookup, recheckWorkName } = useRegistrationName(initialAgent ? "" : suggestion);
   const [quote, setQuote] = useState<AgentNetworkEnrollmentQuote>();
   const [saved, setSaved] = useState<SavedConfirmation>();
   const previewEpoch = useRef(0);
@@ -61,11 +54,15 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   const needsPairCheck = () => pairing.current === "recheck";
   const [checking, setChecking] = useState(true);
   const [needsConsent, setNeedsConsent] = useState(false);
+  // Keep the sign-in step mounted until Clusters consent completes, even if the
+  // basic Cloud profile appears while the OAuth window is still open.
+  const [signInPending, setSignInPending] = useState(signInFirst);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
   const [locked, setLocked] = useState(false);
   const [replacement, setReplacement] = useState<string>();
   const [parked, setParked] = useState(false);
+  const showSignIn = signInPending && !saved && !locked && !connected;
   const fee = quote?.registration_fee_credits;
   const invalidName = !!name.trim() && !validEnrollmentName(name.trim());
   const destination = networks.find(n => n.network_id === network);
@@ -75,27 +72,24 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   const agents = device ? [device, ...sessions ?? []] : sessions ?? [];
   const selected = agents.find(a => a.ref === (agent || device?.ref));
   const networkLabel = networkLabels(networks);
+  const localPicker = selection && isDeviceRef(ref);
+  const preferExisting = isDeviceRef(ref) && !!(scope || continueMessaging);
+  const showCloud = !localPicker || cloudOpen || initialAgent !== undefined || saved || locked || connected;
   const { picker, owned, setOwned, choice } = useAgentPicker(
-    !!agents.length && !checking && !saved && !locked && !connected && !needsConsent, refresh, setName, setError, failure);
+    !inactive && !!showCloud && provisioned !== false &&
+      !!agents.length && !checking && !saved && !locked && !connected && !needsConsent && !showSignIn,
+    preferExisting, suggestedName, refresh, setName, setError, reason => {
+      if (reason instanceof NetworkConsentRequired) setSignInPending("required");
+      else failure(reason);
+    });
   const validTarget = !!destination && !!selected && (owned === undefined || !!choice);
   const link = owned !== undefined && selected ? {
     link_existing_uaid: owned.trim(), display_name: name.trim(), declared_provider: selected.provider,
   } : undefined;
 
   function failure(reason: unknown, uncertain = false) {
-    if (reason instanceof NetworkConsentRequired) {
-      setNeedsConsent(true);
-      setError("Choose Clusters when you connect Guard Cloud. You’ll confirm any fee separately.");
-    } else if (reason instanceof NetworkAccessError) {
-      setError(reason.message);
-    } else if (reason instanceof NetworkSelectionChanged) {
-      setError("Check your Cloud workspace and the selected agent. Guard could not verify this registration.");
-    } else if (reason instanceof AgentNetworkEnrollmentConflictError) {
-      setError("Broker rejected this confirmation. Check the saved registration before starting over.");
-    } else {
-      setError(uncertain ? "Guard could not confirm the outcome. Retry this saved registration to check it safely."
-        : "Guard could not complete this request. Try again.");
-    }
+    if (reason instanceof NetworkConsentRequired) setNeedsConsent(true);
+    setError(enrollmentError(reason, uncertain));
   }
 
   useEffect(() => {
@@ -145,7 +139,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
       if (provisioned === false) return;
       const list = await roster;
       if (current() && !device && !networks.some(n => n.device_enrollment_ref && !destination)) {
-        if (!list) return setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
+        if (!list) return setError("Guard couldn’t load your connected apps. Choose Refresh agents to try again.");
         if (!requireChoice && list.sessions.length === 1) setAgent(previous => previous || list.sessions[0].ref);
       }
     }
@@ -170,6 +164,8 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   useEffect(() => {
     if (connected) return;
     const recheck = () => {
+      // Returning from the sign-in window must not cancel its consent check.
+      if (showSignIn) return;
       // A session can stop while the owner is in another app. Preserve drafts
       // and never reset an in-flight confirmation or a recovery warning.
       if (!saved && (submitting.current || checking || locked || needsConsent)) return;
@@ -186,7 +182,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     };
     window.addEventListener("focus", recheck);
     return () => window.removeEventListener("focus", recheck);
-  }, [saved, connected, checking, locked, needsConsent, rememberSelection]);
+  }, [saved, connected, checking, locked, needsConsent, rememberSelection, showSignIn]);
   function reload() {
     clearLookup();
     setChecking(true);
@@ -194,13 +190,17 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     setNeedsConsent(false);
     setRefresh(value => value + 1);
   }
+  function finishSignInStep() {
+    setSignInPending(undefined);
+    reload();
+  }
   async function findReplacement(version: number) {
     rosterVersion.current++;
     const list = await managedAgents().catch(() => undefined);
     if (version !== enrollmentVersion) return;
     setAgents(list);
     setReplacement("");
-    if (!list) setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
+    if (!list) setError("Guard couldn’t load your connected apps. Choose Refresh agents to try again.");
     else if (!list.sessions.length) setError(list.guidance + " Refresh agents when a session is running to connect without paying again.");
     else setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
   }
@@ -294,7 +294,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
         }
         setSaved(receipt);
         setQuote(undefined);
-        setOwned(undefined);
+        setOwned(preferExisting ? "" : undefined);
         pairing.current = "linking";
         const result = await linkNetworkIdentity(receipt.intent_id, link);
         if (version !== enrollmentVersion) return;
@@ -376,32 +376,30 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   }
   const registered = runtime?.registration === "registered";
   const failed = runtime?.registration === "failed";
-  function actionLabel() {
-    if (busy) return "Working…";
-    if (registered && replacement !== undefined) return agents.length ? "Connect replacement agent" : "Refresh agents";
-    if (registered) return "Connect agent";
-    if (saved?.runtime_id) return "Check registration";
-    if (saved?.quote_id === null) return "Check link status";
-    if (saved) return "Retry saved registration";
-    if (link) return quote ? "Link and connect for free" : "Review existing identity";
-    if (fee != null) return `Register for ${fee} ${fee === 1 ? "credit" : "credits"}`;
-    return "Get registration quote";
-  }
   function primaryAction() {
+    if (connected && continueMessaging) return <ActionButton type="button" onClick={continueMessaging}>{continueLabel ?? "Continue to contact cards"}</ActionButton>;
     if (needsConsent) return <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={reload} />;
     if (connected || failed) return <ActionButton key="reset" type="button" onClick={() => {
       if (!remember()) return setError("Could not clear the receipt. Check storage permissions for this tab.");
-      setName(""); setAgent(""); setNetwork(scope ?? ""); setOwned(undefined); reload();
+      setName(""); setAgent(""); setNetwork(scope ?? ""); setOwned(preferExisting ? "" : undefined); reload();
     }}>
       {failed ? "Clear saved confirmation" : "Register another agent"}</ActionButton>;
     if (locked) return null;
-    return <ActionButton key="submit" type="submit" disabled={busy || loading || (replacement === "" && agents.length > 0) || (!saved && (!validTarget || !validEnrollmentName(name.trim())))}>{actionLabel()}</ActionButton>;
+    return <ActionButton key="submit" type="submit" disabled={busy || loading || (replacement === "" && agents.length > 0) || (!saved && (!validTarget || !validEnrollmentName(name.trim())))}>{actionLabel({ busy, registered, replacement, hasAgents: !!agents.length, saved, link: !!link, preview: !!quote, fee })}</ActionButton>;
   }
-  function secondaryLabel() {
-    if (quote) return "Edit details";
-    if (saved || locked) return "Check saved registration";
-    return "Refresh agents";
-  }
+  const backToApps = localPicker && cloudOpen && initialAgent === undefined ? () => {
+    setCloudOpen(false);
+    setError("");
+    setNeedsConsent(false);
+    setSignInPending(undefined);
+    document.querySelector<HTMLElement>("[data-local-agent-title]")?.focus();
+  } : undefined;
+  const earlierReceipt = parked && !checking && !saved && !quote && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => {
+    if (!switchReceipt()) return setError("Could not restore this receipt.");
+    fallback.current = undefined;
+    setName(""); setAgent(""); setNetwork(scope ?? ""); setOwned(preferExisting ? "" : undefined);
+    reload();
+  }}>Check earlier receipt</ActionButton>;
   return <>
     {starting && onNavigate && <Suspense fallback={<p role="status">Opening local task…</p>}>
       <LocalTask onNavigate={onNavigate} close={() => setStarting(false)} started={ref => {
@@ -412,13 +410,20 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
         document.getElementById(id)?.focus();
       }} />
     </Suspense>}
-    {selection && isDeviceRef(ref) && <LocalAgentProjects {...selection} key={network + ":" + ref} network={network} device={ref} detected={local?.localApps} />}
-    <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
-    <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">{provisioned === false ? "Guard Cloud" : "Add an agent to a Cluster"}</h3>
+    {localPicker && <LocalAgentProjects {...selection} key={network + ":" + ref} network={network} device={ref}
+      nativeSetup={destination?.local_app_setup === true} detected={local?.localApps} />}
     <EarlierReceipt />
-    {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
+    {!showCloud && earlierReceipt}
+    {!showCloud && provisioned !== false && <ActionButton variant="quiet" onClick={() => setCloudOpen(true)}>
+      Register or link a cloud identity
+    </ActionButton>}
+    {!showCloud && error && <p role="alert">{error}</p>}
+    {showCloud && <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
+    <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">{continueMessaging ? "Connect this device for messaging" : localPicker ? "Cloud registration" : provisioned === false ? "Guard Cloud" : "Add an agent to a Cluster"}</h3>
+    {earlierReceipt}
+    {checking ? <p role="status">Checking this device…</p> : showSignIn ? <EnrollmentSignIn finish={finishSignInStep} offer={signInFirst === "offer"} back={backToApps} /> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (provisioned !== false && validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
-      {provisioned === false && !saved && !connected && <p role="status">Cloud registration isn’t active on this build. You can still use local projects and review shared notes.</p>}
+      {provisioned === false && !saved && !connected && <p>Cloud registration isn’t active on this build. You can still use local projects and review shared notes.</p>}
       {provisioned !== false && (sessions || device || networks.some(n => n.device_enrollment_ref)) && !saved && !locked && !connected && <>
         {requireChoice && !agent && <p role="status">The task started but isn’t ready to connect. Refresh agents and choose the right session.</p>}
         {device && destination ? <div className="space-y-1 rounded-lg bg-slate-50 p-3">
@@ -450,18 +455,17 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
         {quote && selected && destination && <div role="status" className="space-y-1 break-words rounded-lg bg-slate-50 p-3">
           <p className="break-all">{selected === device ? "Connecting" : "Local session:"} <bdi>{selected.label}</bdi></p>
           <p><strong>{link ? "" : "Bill "}Guard Cloud account …{quote.billing.account_suffix}</strong> · Workspace …{quote.billing.workspace_suffix}</p>
-          <p>{fee} {fee === 1 ? "credit" : "credits"} · {link ? "Preview" : "Quote"} expires <time dateTime={quote.expires_at}>{new Date(quote.expires_at).toLocaleString()}</time></p>
-          <p>{link ? "Broker will verify ownership of the selected agent and receive" : "Broker will publish"} “{name.trim()}” with provider “{selected.provider}”. Task text, local paths and run history stay on this device.</p>
-          {choice && <details><summary>Registration details</summary>{choice.uaid}</details>}
-          {link && <p>Guard will connect {selected === device ? "this device" : "this session"} to the relay using your existing identity. No credits will be spent.</p>}
+          <p>{link ? "Free · Preview" : `${credits(fee ?? 0)} · Quote`} expires <time dateTime={quote.expires_at}>{new Date(quote.expires_at).toLocaleString()}</time></p>
+          <p>{link ? "Guard will verify ownership and connect" : "Broker will publish"} “<bdi>{name.trim()}</bdi>”{link ? " for messaging. No credits will be spent." : ` with provider “${selected.provider}”.`} Task text, local paths and run history stay on this device.</p>
+          {choice && <details><summary>Registration details</summary>Broker receives the name and provider “{selected.provider}” for <bdi>{choice.uaid}</bdi>.</details>}
           <p>Joining {networkLabel(destination)} requires a separate confirmation. The agent’s provider may see messages you send to that agent.</p>
         </div>}
       </>}
       {saved && !connected && <p><strong>{saved.display_name}</strong> · {saved.accepted_fee_credits} credits</p>}
       {saved?.runtime_id && !registered && <label className={label}>Registration ID<input className={field} readOnly value={saved.runtime_id} /></label>}
       {runtime?.registration === "pending" && <p role="status">{runtime.awaiting_credits ? "Add credits to your Broker account. Registration will resume when the balance covers the quote." : "Registration is pending."}</p>}
-      {(registered || connected) && <div role="status"><p>{connected ? "Agent connected. It can use the relay when it joins a Cluster." : "Agent registered. Connect it to Guard to use the relay."}</p>
-        {runtime?.uaid && <p className="break-all select-all font-mono">{runtime.uaid}</p>}</div>}
+      {(registered || connected) && <div role="status"><p>{connected ? "Connected. You can now set up messaging in your Cluster." : "Registration saved. Connect to Guard to finish."}</p>
+        {runtime?.uaid && <details><summary>Messaging address</summary><p className="break-all select-all font-mono">{runtime.uaid}</p></details>}</div>}
       {replacement !== undefined && agents.length > 0 && !connected && <label className={label}>Replacement agent
         <select className={field} disabled={busy} value={replacement} onChange={e => setReplacement(e.target.value)}>
           <option value="">Choose a managed agent</option>
@@ -472,29 +476,23 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
         <ActionButton type="button" variant="quiet" onClick={() => {
           if (!switchReceipt()) return setError("Could not set aside this receipt.");
           fallback.current = undefined;
-          setName(""); setAgent(""); setNetwork(scope ?? ""); setOwned(undefined); reload();
+          setName(""); setAgent(""); setNetwork(scope ?? ""); setOwned(preferExisting ? "" : undefined); reload();
         }}>Set aside receipt</ActionButton></div>}
-      {parked && !saved && !quote && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => {
-        if (!switchReceipt()) return setError("Could not restore this receipt.");
-        fallback.current = undefined;
-        setName(""); setAgent(""); setNetwork(scope ?? ""); setOwned(undefined);
-        reload();
-      }}>Check earlier receipt</ActionButton>}
       {error && <p role="alert" className="text-amber-900">{error}</p>}
       {saved && !connected && !locked && replacement === undefined && local === null && <div>
-        <p role="status">Guard couldn’t check Swarm sessions. Your registration is still saved.</p>
+        <p role="status">Guard couldn’t load your connected apps. Your registration is still saved.</p>
         <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => void refreshRoster()}>Refresh agents</ActionButton>
       </div>}
       <div className="flex flex-wrap gap-3">
         {((provisioned !== false && agents.length > 0) || saved || needsConsent || connected || failed) && primaryAction()}
-        {needsConsent && !locked && <ActionButton type="button" variant="quiet" onClick={reload}>
-          Back to agent selection
+        {needsConsent && !locked && (!link || backToApps) && <ActionButton type="button" variant="quiet" onClick={link ? backToApps : reload}>
+          {link ? "Back to local apps" : "Back to agent selection"}
         </ActionButton>}
         {(provisioned !== false || saved || locked) && !connected && !needsConsent && !failed && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => quote ? setQuote(undefined) : reload()}>
-          {secondaryLabel()}</ActionButton>}
+          {secondaryLabel(!!quote, !!saved || locked)}</ActionButton>}
       </div>
     </form>}
-    </section>
+    </section>}
     {checks && <NetworkAppChecks {...checks} sessions={sessions} />}
   </>;
 }

@@ -58,7 +58,13 @@ fn an_inert_unquoted_heredoc_earns_the_quoted_verdict() {
             matches!(expected.0.as_str(), "allow" | "sandbox-required"),
             "{quoted}: {expected:?}"
         );
-        assert_eq!(outcome(&root, unquoted), expected, "{unquoted}");
+        let bare = outcome(&root, unquoted);
+        // The Windows sandbox reads fewer heredocs, so the unquoted one may
+        // keep its review there. It never earns more than the quoted one.
+        assert!(
+            bare == expected || (cfg!(windows) && bare.0 == "review"),
+            "{unquoted}: {bare:?}, quoted {expected:?}"
+        );
     }
 }
 

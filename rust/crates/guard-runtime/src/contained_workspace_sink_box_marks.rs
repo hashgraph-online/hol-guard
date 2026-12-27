@@ -144,6 +144,33 @@ fn remove_stale(directory: &Path) {
     }
 }
 
+/// Marks for a launcher outside this runtime, which closes them itself. `Err`
+/// when they cannot be made.
+#[cfg(target_os = "macos")]
+pub(crate) fn open_for_launcher(guard_home: &Path) -> Result<(PathBuf, PathBuf), ()> {
+    let mut marks = Marks::create(guard_home).ok_or(())?;
+    Ok((
+        std::mem::take(&mut marks.marker),
+        std::mem::take(&mut marks.sentinel),
+    ))
+}
+
+/// End what that launcher's box still holds and remove its marks, when they
+/// are marks of this Guard home.
+#[cfg(target_os = "macos")]
+pub(crate) fn close_for_launcher(guard_home: &Path, marker: &Path, sentinel: &Path) {
+    let directory = std::fs::canonicalize(guard_home.join(DIRECTORY)).ok();
+    let own = |mark: &Path| directory.is_some() && mark.parent() == directory.as_deref();
+    if !own(marker) || !own(sentinel) {
+        return;
+    }
+    if let Some(check) = guard_seatbelt::BoxMarks::new(marker, sentinel) {
+        check.end_all();
+    }
+    let _ = std::fs::remove_file(marker);
+    let _ = std::fs::remove_file(sentinel);
+}
+
 /// No other host names the processes a profile holds: its run's own
 /// process group is all that ends with it.
 #[cfg(not(target_os = "macos"))]

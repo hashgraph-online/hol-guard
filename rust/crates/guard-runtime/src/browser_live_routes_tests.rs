@@ -12,7 +12,8 @@ fn store() -> Connection {
     store
         .execute_batch(
             "create table policy_decisions (decision_id integer primary key, harness text,
-               scope text, artifact_id text, action text, source text, expires_at text)",
+               scope text, artifact_id text, action text, source text, expires_at text,
+               updated_at text)",
         )
         .expect("policy table");
     for session in ["s", "t"] {

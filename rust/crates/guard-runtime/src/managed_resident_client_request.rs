@@ -104,14 +104,17 @@ fn swarm_lookup(envelope: &serde_json::Value) -> bool {
         )
 }
 
+fn context_tool_watch(envelope: &serde_json::Value) -> bool {
+    envelope["operation"] == "context_agent"
+        && envelope["request"]["query"]["input"]["action"] == "watch"
+}
+
 /// Diagnostics and publication handoffs need the existing resident. Config
 /// and policy commands can fall back to their one-shot equivalents.
-fn requires_live_resident(payload: &[u8]) -> bool {
-    crate::strict_json_value(payload).is_ok_and(|envelope| {
-        envelope["operation"] == "resident_health"
-            || needs_same_live_runtime(&envelope)
-            || swarm_lookup(&envelope)
-    })
+fn requires_live_resident(envelope: &serde_json::Value) -> bool {
+    envelope["operation"] == "resident_health"
+        || needs_same_live_runtime(envelope)
+        || swarm_lookup(envelope)
 }
 
 fn retain_live_failure(
@@ -316,10 +319,17 @@ fn client_request_with_deadline_inner(
     if let Some(response) = observe(Phase::ClientDiscovery, &mut ask_owner)? {
         return Ok(response);
     }
-    if requires_live_resident(payload) {
-        // Nothing is serving, which is the answer. Stop before the startup
-        // lock, the restart budget and the spawn below them.
-        return Err("native_resident_not_serving".to_owned());
+    if let Ok(envelope) = crate::strict_json_value(payload) {
+        if context_tool_watch(&envelope) {
+            // A metadata poll cannot start a resident. Keep an uncertain
+            // delivery distinct from absence so it can retry silently.
+            return Err(last_failure
+                .take()
+                .unwrap_or_else(|| "native_resident_not_serving".to_owned()));
+        }
+        if requires_live_resident(&envelope) {
+            return Err("native_resident_not_serving".to_owned());
+        }
     }
     if Instant::now() >= overall_deadline {
         return Err("native_client_deadline_exceeded".to_owned());

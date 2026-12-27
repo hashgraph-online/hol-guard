@@ -1,4 +1,5 @@
 use super::*;
+use crate::hook_evidence_writer_op::contained_failure::run::ContainedRun;
 
 const RUN: &str = "0123456789abcdef0123456789abcdef";
 const HOME: &str = "/Users/example";
@@ -242,4 +243,78 @@ fn only_network_denials_are_tallied_by_client() {
     assert_eq!(tally.count, 3);
     assert_eq!(tally.network_by_client.get("curl"), Some(&2));
     assert_eq!(tally.network_by_client.len(), 1);
+}
+
+fn sink_started(started_ms: u64) -> ContainedRun {
+    ContainedRun::started(
+        RUN.to_owned(),
+        "2026-01-01T00:00:00+00:00".to_owned(),
+        "claude-code",
+        "workspace",
+        started_ms,
+    )
+}
+
+/// The stream can begin to listen after the sink starts and before the run is
+/// authorized. No sandboxed command runs in between, so the run is captured.
+#[test]
+fn a_run_authorized_after_the_stream_listens_is_captured() {
+    let state = State {
+        listening_since: Some(50),
+        ..State::default()
+    };
+    let mut run = sink_started(10);
+    assert_eq!(
+        capture_in(&state, RUN, run.started_ms).source,
+        CAPTURE_UNAVAILABLE
+    );
+    run.authorize(60);
+    assert_eq!((run.started_ms, run.saved_ms), (60, 60));
+    assert_eq!(
+        capture_in(&state, RUN, run.started_ms).source,
+        CAPTURE_MACOS
+    );
+    // Authorized before the stream listened: still never a lost zero.
+    let mut early = sink_started(10);
+    early.authorize(49);
+    assert_eq!(
+        capture_in(&state, RUN, early.started_ms).source,
+        CAPTURE_UNAVAILABLE
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_run_waits_for_a_starting_stream_and_only_within_the_bound() {
+    let starting = || {
+        std::sync::Arc::new(Mutex::new(State {
+            starting: true,
+            ..State::default()
+        }))
+    };
+    let state = starting();
+    let stream = std::sync::Arc::clone(&state);
+    let listener = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        let mut held = stream.lock().unwrap();
+        held.starting = false;
+        held.listening_since = Some(now_ms());
+    });
+    await_listening_in(&state, Duration::from_secs(30));
+    assert!(state.lock().unwrap().listening_since.is_some());
+    listener.join().unwrap();
+
+    // A stream that never listens costs the bound once, not once per run.
+    let state = starting();
+    await_listening_in(&state, Duration::from_millis(20));
+    assert!(state.lock().unwrap().waited_out);
+    let again = Instant::now();
+    await_listening_in(&state, Duration::from_secs(30));
+    assert!(again.elapsed() < Duration::from_secs(10));
+
+    // A stream that is not starting is not waited for.
+    let stopped = Mutex::new(State::default());
+    let asked = Instant::now();
+    await_listening_in(&stopped, Duration::from_secs(30));
+    assert!(asked.elapsed() < Duration::from_secs(10));
 }

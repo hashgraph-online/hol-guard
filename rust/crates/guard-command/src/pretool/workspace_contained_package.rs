@@ -311,13 +311,16 @@ pub(super) fn local_package_work(
     installed_runners: bool,
     workspace: &Path,
 ) -> bool {
+    if model.segments.is_empty() {
+        return false;
+    }
     let mut directory = Some(workspace.to_owned());
     model.segments.iter().all(|segment| {
         if installed_runners && super::runner::runner_arguments(segment).is_some() {
             return true;
         }
         let Some(executable) = segment.executable.as_deref() else {
-            return false;
+            return super::status::only_binds(model, segment);
         };
         let name = super::super::executable_basename(executable).to_ascii_lowercase();
         // Which project a manager works on is the directory the chain stands

@@ -451,6 +451,10 @@ def _run_cisco_mcp_scan_in_process(
         )
     if coverage.skipped:
         message += " Some MCP inputs were skipped."
+    if coverage.development_files:
+        message += (
+            f" {coverage.development_files} test, CI or unpublished file(s) that the server does not use were left out."
+        )
     return _build_summary(
         status=CiscoIntegrationStatus.ENABLED,
         skipped_inputs=coverage.skipped,

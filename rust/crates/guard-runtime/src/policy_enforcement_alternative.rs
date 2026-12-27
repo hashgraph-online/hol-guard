@@ -1,4 +1,4 @@
-//! What an agent can do instead of an action Guard stopped.
+//! Proven alternatives and factual context for an action Guard stopped.
 //!
 //! Only the text changes here. The verdict, its reason code and what an
 //! approval would cover are settled before this runs, and whatever the agent
@@ -17,18 +17,14 @@ An install of the committed lockfile with scripts turned off is not held by it: 
 manager whose lockfile the project commits (`bun.lock`, `package-lock.json` or `pnpm-lock.yaml`), \
 then run tests or builds as separate commands.";
 
-/// Codex renames a file inside the patch that edits it. Neither text it got
-/// back said so: one named the persistence setting, the other a script it had
-/// not run. It gave up, or reported the change as made.
-pub(super) const RENAME_APART: &str =
-    "This patch also renames a file (`*** Move to:`), and Guard does not \
-let that through without a review. No part of the patch was applied. Rename the file with `mv` as \
-its own command, then send the edits as a patch at the new path, without `*** Move to:`.";
-const UNMATCHED_RENAME: &str =
-    "HOL Guard could not match this patch to the installed extension controls, so it stays blocked.";
+/// A marker is not proof why a patch was stopped. Do not replace an
+/// evaluator's explanation or suggest splitting an unproven action.
+pub(super) const RENAME_MARKER_NOTICE: &str =
+    "This patch input also contains a rename marker (`*** Move to:`). \
+This alone does not establish why the request was stopped; the original reason still applies.";
 
-/// Adds what to do instead to the text of a stopped action, when Guard knows
-/// it. `raised_by` is the policy setting that stopped it, if one did.
+/// Adds a proven alternative or factual context to a stopped action's text.
+/// `raised_by` is the policy setting that stopped it, if one did.
 pub(super) fn name_alternative(
     output: &mut PreToolResultV1,
     raised_by: Option<FloorCause>,
@@ -43,18 +39,24 @@ pub(super) fn name_alternative(
             append(output, NO_SCRIPT_INSTALL);
         }
         Some(FloorCause::Risk("persistence"))
-            if output.decision == "deny" && renames_in_a_patch(payload) =>
+            if output.decision == "deny"
+                && matches!(
+                    output.minimum_action.as_str(),
+                    "review" | "require-reapproval"
+                )
+                && rename_marker_in_patch(payload) =>
         {
-            append(output, RENAME_APART);
+            append(output, RENAME_MARKER_NOTICE);
         }
-        None if output.decision == "deny" && renames_in_a_patch(payload) => {
-            match output.reason_code.as_str() {
-                "native_command_extension_evaluation_failed" => {
-                    output.reason = UNMATCHED_RENAME.to_owned();
-                    append(output, RENAME_APART);
-                }
-                "native_command_review_required" => append(output, RENAME_APART),
-                _ => {}
+        None => {
+            // Extension evaluation failure can mean no verdict was reached.
+            // Preserve its exact recovery explanation, including on a hard block.
+            if output.decision == "deny"
+                && output.minimum_action == "review"
+                && output.reason_code == "native_command_review_required"
+                && rename_marker_in_patch(payload)
+            {
+                append(output, RENAME_MARKER_NOTICE);
             }
         }
         _ => {}
@@ -66,9 +68,9 @@ fn append(output: &mut PreToolResultV1, text: &str) {
     output.reason.push_str(text);
 }
 
-/// Whether the call is a Codex patch with a rename line in it. Text after the
-/// patch ends is not part of it.
-fn renames_in_a_patch(payload: &Value) -> bool {
+/// Whether a Codex patch input contains a rename marker. This is a text
+/// observation only, not proof of valid patch syntax or of any policy cause.
+fn rename_marker_in_patch(payload: &Value) -> bool {
     let named = |key: &str| payload.get(key).and_then(Value::as_str);
     if !named("tool_name").is_some_and(|name| name.trim().eq_ignore_ascii_case("apply_patch")) {
         return false;
@@ -78,9 +80,12 @@ fn renames_in_a_patch(payload: &Value) -> bool {
         .filter_map(|key| payload.pointer(&format!("/tool_input/{key}")))
         .filter_map(Value::as_str)
         .any(|patch| {
-            patch.trim_start().starts_with("*** Begin Patch")
-                && (patch.lines())
-                    .take_while(|line| line.trim_end() != "*** End Patch")
+            let mut lines = patch.lines().skip_while(|line| line.trim().is_empty());
+            lines
+                .next()
+                .is_some_and(|line| line.trim() == "*** Begin Patch")
+                && lines
+                    .take_while(|line| line.trim() != "*** End Patch")
                     .any(|line| line.starts_with("*** Move to:"))
         })
 }

@@ -19,6 +19,7 @@ use crate::claude_hook_bridge_http::remaining;
 use crate::codex_hook_bridge_direct::{direct_answer_reporting, CODEX};
 use crate::codex_hook_bridge_direct_resident::DirectMiss;
 use crate::codex_hook_bridge_transport::{authenticated_codex_hook_response, HookFailure};
+use crate::codex_hook_response::STARTING_REASON;
 use crate::hook_bridge_daemon_start::{await_daemon, start_daemon, Attempt, TRANSPORT_FAILURE};
 
 const OVERLOAD: &str = "overload";
@@ -65,16 +66,20 @@ pub(super) fn daemon_route(
     let first = match direct {
         // A resident answer never touched the daemon, so its start-failure
         // marker stays as it was.
-        Ok(text) => match settle(prepared, &text) {
+        Ok(text) => match settle(config, prepared, &text) {
             Route::Restart => TRANSPORT_FAILURE,
-            route => return Some(route),
+            route if !still_starting(&route) => return Some(route),
+            route => return Some(once_started(config, prepared, deadline, cap, miss, route)),
         },
         Err(reported) => {
             miss = reported;
             match ask_daemon(config, prepared, deadline, cap, miss) {
-                Ok(text) => match settle(prepared, &text) {
+                Ok(text) => match settle(config, prepared, &text) {
                     Route::Restart => TRANSPORT_FAILURE,
-                    route => return Some(answered(config, route)),
+                    route => {
+                        let route = once_started(config, prepared, deadline, cap, miss, route);
+                        return Some(answered(config, route));
+                    }
                 },
                 Err(failure) => failure.error.failure_kind(),
             }
@@ -89,10 +94,10 @@ pub(super) fn daemon_route(
 /// `route_response` for one daemon answer. An answer that says the daemon
 /// could not decide is replaced only for a recovery command; a restart
 /// request and every verdict are left as they are.
-fn settle(prepared: &Prepared, text: &str) -> Route {
+fn settle(config: &BridgeConfig, prepared: &Prepared, text: &str) -> Route {
     match route_response(text, &prepared.event_name) {
         Route::Restart => Route::Restart,
-        route => recovery::bootstrap_for_answer(prepared, text).unwrap_or(route),
+        route => recovery::bootstrap_for_answer(config, prepared, text).unwrap_or(route),
     }
 }
 
@@ -128,8 +133,48 @@ fn restarted_route(
             Err(_) => Attempt::Settled(None),
         }
     })??;
-    match settle(prepared, &text) {
+    match settle(config, prepared, &text) {
         Route::Restart => None,
-        route => Some(answered(config, route)),
+        route => {
+            let route = once_started(config, prepared, deadline, cap, miss, route);
+            Some(answered(config, route))
+        }
     }
+}
+
+/// Whether the daemon refused only because it is still starting.
+fn still_starting(route: &Route) -> bool {
+    match route {
+        Route::Respond(text) => text.contains(STARTING_REASON),
+        Route::Observed(_, route) => still_starting(route),
+        _ => false,
+    }
+}
+
+/// `route`, or the answer a daemon that was still starting gives within the
+/// start window. A refusal for starting reviewed nothing, so asking again is
+/// safe; when the window ends the refusal stands and says to retry.
+fn once_started(
+    config: &BridgeConfig,
+    prepared: &Prepared,
+    deadline: Instant,
+    cap: Duration,
+    miss: DirectMiss,
+    route: Route,
+) -> Route {
+    if !still_starting(&route) {
+        return route;
+    }
+    let ready = await_daemon(deadline, || {
+        match ask_daemon(config, prepared, deadline, cap, miss) {
+            Ok(text) => match settle(config, prepared, &text) {
+                Route::Restart => Attempt::NotUp,
+                next if still_starting(&next) => Attempt::NotUp,
+                next => Attempt::Settled(Some(next)),
+            },
+            Err(failure) if failure.not_up => Attempt::NotUp,
+            Err(_) => Attempt::Settled(None),
+        }
+    });
+    ready.flatten().unwrap_or(route)
 }

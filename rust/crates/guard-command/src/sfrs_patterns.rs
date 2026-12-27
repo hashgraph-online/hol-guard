@@ -74,6 +74,19 @@ pub(crate) const FIND_PATH_VALUE_PREDICATES: &[&str] = &[
     "-regex",
     "-wholename",
 ];
+/// Git's global options that take no value.
+pub(crate) const GIT_GLOBAL_FLAG_OPTIONS: [&str; 10] = [
+    "--bare",
+    "--literal-pathspecs",
+    "--no-advice",
+    "--no-lazy-fetch",
+    "--no-optional-locks",
+    "--no-pager",
+    "--no-replace-objects",
+    "--paginate",
+    "-P",
+    "-p",
+];
 pub(crate) const GIT_GLOBAL_OPTIONS_WITH_VALUE: &[&str] = &[
     "--config-env",
     "--exec-path",

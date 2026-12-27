@@ -195,7 +195,7 @@ pub(super) fn run(
     signals: &process::Signals,
 ) -> Outcome<i32> {
     if HOST_BACKEND.is_none() {
-        return Err(Failure::unauthorized());
+        return Err(Failure::unauthorized_at("readonly_no_backend"));
     }
     let command = payload
         .get("tool_input")
@@ -203,9 +203,9 @@ pub(super) fn run(
         .and_then(Value::as_str)
         .ok_or_else(|| Failure::invalid("Invalid restricted execution request."))?;
     let (carried, (mut argv, seconds, mut kind)) =
-        program(command).ok_or_else(Failure::unauthorized)?;
+        program(command).ok_or_else(|| Failure::unauthorized_at("readonly_command_unread"))?;
     if kind != Kind::of(route) {
-        return Err(Failure::unauthorized());
+        return Err(Failure::unauthorized_at("readonly_kind_differs"));
     }
     // Settings in front of the program: like a wrapper, the call as issued
     // draws the receipt, then the command behind them is asked and run as the
@@ -242,7 +242,7 @@ pub(super) fn run(
             "prepare_node_tool",
             Some(if package { NODE_TOOL_PROFILE } else { route.1 }),
         ),
-        Kind::Package => return Err(Failure::unauthorized()),
+        Kind::Package => return Err(Failure::unauthorized_at("readonly_package_unresolved")),
     };
     let mut plan = clock::time(Stage::Profile, || {
         prepare(operation, &argv, workspace, home)
@@ -271,7 +271,7 @@ pub(super) fn run(
             return super::vitest::run(payload, workspace, authority, plan, timeout, signals)
         }
         Kind::Eval if (reason_for(&plan, &argv), plan.profile_version.as_str()) != route => {
-            return Err(Failure::unauthorized());
+            return Err(Failure::unauthorized_at("readonly_eval_route"));
         }
         _ => {}
     }
@@ -371,9 +371,9 @@ pub(super) fn authorize_route(
 ) -> Outcome<Map<String, Value>> {
     let receipt = authority
         .authorize_as(stage, asked)
-        .ok_or_else(Failure::unauthorized)?;
+        .ok_or_else(|| Failure::unauthorized_at("readonly_receipt_missing"))?;
     if readonly_route(&receipt) != Some(route) {
-        return Err(Failure::unauthorized());
+        return Err(Failure::unauthorized_at("readonly_route_differs"));
     }
     Ok(receipt)
 }

@@ -8,6 +8,10 @@ use super::{CONTROL_WORDS, MAX_BODY_BYTES};
 mod binding;
 #[path = "for_loop_unroll_capture.rs"]
 pub(super) mod capture;
+#[path = "for_loop_unroll_literal.rs"]
+mod literal;
+#[path = "for_loop_unroll_subscript.rs"]
+mod subscript;
 #[path = "for_loop_unroll_substitution.rs"]
 mod substitution;
 
@@ -30,7 +34,18 @@ pub(crate) fn body_items<'a>(
     name: &str,
     terminators: &[&'static str],
 ) -> Option<CommandList<'a>> {
-    body_items_at(text, name, terminators, 0, Mode::Substitute)
+    body_items_at(text, name, terminators, 0, &[], Mode::Substitute)
+}
+
+/// [`body_items`] for a loop in a list that already kept a command's output in
+/// each of `kept`, which the body may read as it reads one it kept itself.
+pub(super) fn body_items_after<'a>(
+    text: &'a str,
+    name: &str,
+    terminators: &[&'static str],
+    kept: &[String],
+) -> Option<CommandList<'a>> {
+    body_items_at(text, name, terminators, 0, kept, Mode::Substitute)
 }
 
 /// How a reader treats the references and substitutions in a list.
@@ -42,6 +57,8 @@ enum Mode {
     Rewrite,
     /// A list that binds no name keeps each plain `$( … )` as written.
     KeepSubstitutions,
+    /// [`Mode::KeepSubstitutions`], and a `{ list; }` group may assign a name.
+    KeepAssignments,
 }
 
 /// [`body_items`] for a list that binds no name and keeps a plain `$( … )`
@@ -52,7 +69,17 @@ pub(crate) fn body_items_keeping_substitutions<'a>(
     text: &'a str,
     terminators: &[&'static str],
 ) -> Option<CommandList<'a>> {
-    body_items_at(text, "", terminators, 0, Mode::KeepSubstitutions)
+    body_items_at(text, "", terminators, 0, &[], Mode::KeepSubstitutions)
+}
+
+/// [`body_items_keeping_substitutions`] for a caller that reads every step of
+/// a `{ list; }` group itself, the names it assigns included, as a watch does
+/// in `[ "$s" != "$p" ] && { echo "$s"; p=$s; }`.
+pub(crate) fn body_items_keeping_assignments<'a>(
+    text: &'a str,
+    terminators: &[&'static str],
+) -> Option<CommandList<'a>> {
+    body_items_at(text, "", terminators, 0, &[], Mode::KeepAssignments)
 }
 
 /// [`body_items`] for a caller that writes the marker back as a `$NAME`
@@ -66,7 +93,7 @@ pub(crate) fn body_items_rewriting_references<'a>(
     name: &str,
     terminators: &[&'static str],
 ) -> Option<CommandList<'a>> {
-    body_items_at(text, name, terminators, 0, Mode::Rewrite)
+    body_items_at(text, name, terminators, 0, &[], Mode::Rewrite)
 }
 
 /// How deep a subshell group may nest inside a command list. A group holds a
@@ -82,6 +109,7 @@ fn body_items_at<'a>(
     name: &str,
     terminators: &[&'static str],
     depth: usize,
+    kept: &[String],
     mode: Mode,
 ) -> Option<CommandList<'a>> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
@@ -98,7 +126,9 @@ fn body_items_at<'a>(
     // follows them.
     let mut open_loops = 0usize;
     // Names an earlier item keeps a command's output in; see [`capture`].
-    let mut captured: Vec<String> = Vec::new();
+    let mut captured: Vec<String> = kept.to_vec();
+    // Names an earlier item gave a plain value; see [`literal`].
+    let mut values = literal::Values::reading(depth == 0 && mode == Mode::Substitute, name);
     let mut i = 0;
     if chars.last().map_or(0, |(index, _)| *index) > MAX_BODY_BYTES {
         return None;
@@ -153,15 +183,12 @@ fn body_items_at<'a>(
                     return None;
                 }
                 if trimmed.is_empty() {
-                    // Blank separators (after `do`, doubled newlines) are fine;
-                    // an empty slot around && or || is not.
-                    if separator != "; " {
+                    // Blank separators (after `do`, doubled newlines) are fine,
+                    // and the line after one that ends in && or || continues it.
+                    // Any other empty slot around those two is not.
+                    let joined = items.last().is_some_and(|last| last.1 != "; ");
+                    if separator != "; " || (joined && c != '\n') {
                         return None;
-                    }
-                    if let Some(last) = items.last() {
-                        if last.1 != "; " {
-                            return None;
-                        }
                     }
                 } else {
                     if terminators.contains(&"done")
@@ -170,6 +197,8 @@ fn body_items_at<'a>(
                     {
                         open_loops += 1;
                     }
+                    let joined = items.last().is_some_and(|last| last.1 != "; ");
+                    values.follow(&trimmed, joined, &captured)?;
                     items.push((trimmed, separator));
                 }
                 item.clear();
@@ -180,13 +209,14 @@ fn body_items_at<'a>(
                 if separator == "; " {
                     let after = &text[chars.get(i).map_or(text.len(), |(b, _)| *b)..];
                     let lead = after.trim_start_matches([' ', '\t', '\n', ';']);
-                    if open_loops > 0 && starts_with_keyword(lead, "done") {
+                    let ended = items.last().is_some_and(|last| last.1 == "; ");
+                    if open_loops > 0 && ended && starts_with_keyword(lead, "done") {
                         open_loops -= 1;
                     } else if let Some(&closer) = terminators
                         .iter()
                         .find(|keyword| starts_with_keyword(lead, keyword))
                     {
-                        if items.last().is_none_or(|last| last.1 != "; ") {
+                        if !ended {
                             return None;
                         }
                         return Some((items, closer, &lead[closer.len()..]));
@@ -215,11 +245,12 @@ fn body_items_at<'a>(
                 && rest[1..].starts_with([' ', '\t', '\n']) =>
             {
                 let (inner, _, after) =
-                    body_items_at(&text[byte + 1..], name, &["}"], depth + 1, mode)?;
+                    body_items_at(&text[byte + 1..], name, &["}"], depth + 1, kept, mode)?;
                 if inner.is_empty()
-                    || !inner
-                        .iter()
-                        .all(|(list_item, _)| stages_are_plain(list_item))
+                    || !inner.iter().all(|(list_item, _)| {
+                        stages_are_plain(list_item)
+                            || (mode == Mode::KeepAssignments && !list_item.contains('|'))
+                    })
                 {
                     return None;
                 }
@@ -248,7 +279,7 @@ fn body_items_at<'a>(
             // a command list, so it keeps its review.
             '(' if command_position && depth < MAX_GROUP_DEPTH && !rest.starts_with("((") => {
                 let (inner, _, after) =
-                    body_items_at(&text[byte + 1..], name, &[")"], depth + 1, mode)?;
+                    body_items_at(&text[byte + 1..], name, &[")"], depth + 1, kept, mode)?;
                 if inner.is_empty()
                     || !inner
                         .iter()
@@ -343,6 +374,7 @@ fn body_items_at<'a>(
                                 other => other,
                             };
                             let kept = capture::readable(&item, &captured);
+                            let kept = (kept, &values, true);
                             item.push_str(&reference(&chars, &mut i, name, position, mode, kept)?);
                         }
                         other => item.push(other),
@@ -363,6 +395,7 @@ fn body_items_at<'a>(
                     &mut captured,
                 )? {
                     let kept = capture::readable(&item, &captured);
+                    let kept = (kept, &values, false);
                     item.push_str(&reference(&chars, &mut i, name, position, mode, kept)?);
                 }
                 at_word_start = false;
@@ -407,17 +440,23 @@ pub(crate) fn rebinds(item: &str, name: &str) -> bool {
     let found = (
         binding::holds_a_binding_word(item),
         binding::rewritten(item),
+        subscript::reads_an_element(item),
     );
     may_rebind(item, name, found) || may_rebind(&unquoted(item), name, found)
 }
 
 /// A bare `NAME` only binds where something in the same item can bind a name:
 /// the word is an assignment, a builtin that takes a name is there, or the
-/// item opens an arithmetic command, which assigns without an `=` sign. A
-/// name the item merely talks about, as in `echo "pkg: $pkg"`, binds nothing.
-fn may_rebind(text: &str, name: &str, (binding_word, rewritten): (bool, bool)) -> bool {
+/// item opens an arithmetic command, which assigns without an `=` sign. An
+/// array subscript is arithmetic too, so `test -v a[n=6]` sets `n`. A name the item merely talks about, as in `echo "pkg: $pkg"`, binds nothing.
+fn may_rebind(
+    text: &str,
+    name: &str,
+    (binding_word, rewritten, element): (bool, bool, bool),
+) -> bool {
     let assigns = || binding::assigns(text, name, rewritten);
     names_a_target(text, name) && (assigns() || binding_word || text.contains("(("))
+        || element && (subscript::sets(text, name) || subscript::sets(text, "IFS"))
 }
 
 /// The word the shell builds once it removes the quoting, which is the text
@@ -537,7 +576,7 @@ fn reference(
     name: &str,
     position: Position,
     mode: Mode,
-    captured: &[String],
+    (captured, values, quoted): (&[String], &literal::Values, bool),
 ) -> Option<String> {
     match position {
         Position::Argument => {}
@@ -573,7 +612,9 @@ fn reference(
     }
     if braced {
         if chars.get(*i)?.1 != '}' {
-            return None;
+            return (position == Position::Argument && ident != name)
+                .then(|| capture::read_part(chars, i, &ident, captured))
+                .flatten();
         }
         *i += 1;
     }
@@ -587,7 +628,15 @@ fn reference(
             format!("${ident}")
         });
     }
+    if !braced && subscript::reads_past_the_name(chars, *i) {
+        return None;
+    }
     if ident != name {
+        // Inside double quotes a `>` is text, so nothing after the read counts.
+        let rest = if quoted { &[] } else { &chars[*i..] };
+        if let Some(value) = values.read(&ident, rest.iter().map(|(_, c)| *c)) {
+            return Some(value.to_owned());
+        }
         return capture::read(&ident, braced, position == Position::Argument, captured);
     }
     // Once the braces come off, `${name}` glued to a word character spells a
@@ -620,7 +669,9 @@ fn plain_substitution(
     name: &str,
     mode: Mode,
 ) -> Option<String> {
-    if mode == Mode::Rewrite || (name.is_empty() && mode != Mode::KeepSubstitutions) {
+    if mode == Mode::Rewrite
+        || (name.is_empty() && !matches!(mode, Mode::KeepSubstitutions | Mode::KeepAssignments))
+    {
         return None;
     }
     substitution::plain_substitution(chars, i, name)
@@ -959,7 +1010,7 @@ pub(crate) fn reads_the_variable(item: &str) -> bool {
 }
 
 pub(crate) fn substitute(item: &str, word: &str) -> Option<String> {
-    if !(stages_are_plain(item) || capture::standalone(item)) {
+    if !(stages_are_plain(item) || capture::standalone(item) || literal::standalone(item)) {
         return None;
     }
     if word.contains('\'') {

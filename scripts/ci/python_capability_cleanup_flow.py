@@ -11,7 +11,7 @@ from scripts.ci.python_capability_cleanup_static import (
     _assignment_targets,
     _function_parameters,
     _FunctionIdentity,
-    _merge_sequence_values,
+    _merge_equal,
     _merge_static_bindings,
     _resolve_static_sequence,
     _resolve_static_strings,
@@ -26,7 +26,12 @@ if TYPE_CHECKING:
 
 
 class _ScopeBindingFlow(ast.NodeVisitor):
-    """Record lexical values and aliases at each callsite in one scope."""
+    """Record lexical values and aliases at each callsite in one scope.
+
+    A name without a proven value is left out of the maps. Readers use ``get``,
+    so a missing name and an unproven one mean the same thing, and the many
+    copies taken at branches and calls stay small.
+    """
 
     def __init__(
         self,
@@ -65,12 +70,12 @@ class _ScopeBindingFlow(ast.NodeVisitor):
 
     def _forget_names(self, names: tuple[str, ...]) -> None:
         for name in names:
-            self.bindings[name] = None
-            self.sequences[name] = None
+            self.bindings.pop(name, None)
+            self.sequences.pop(name, None)
             self.import_aliases.discard(name)
             self.importlib_aliases.discard(name)
-            self.function_bindings[name] = None
-            self.module_bindings[name] = None
+            self.function_bindings.pop(name, None)
+            self.module_bindings.pop(name, None)
 
     def _state(
         self,
@@ -148,20 +153,11 @@ class _ScopeBindingFlow(ast.NodeVisitor):
         ],
     ) -> None:
         self.bindings = _merge_static_bindings(left[0], right[0])
-        self.sequences = {
-            name: _merge_sequence_values(left[1].get(name), right[1].get(name))
-            for name in left[1].keys() | right[1].keys()
-        }
+        self.sequences = _merge_equal(left[1], right[1])
         self.import_aliases = self._merge_aliases(left[2], right[2])
         self.importlib_aliases = self._merge_aliases(left[3], right[3])
-        self.function_bindings = {
-            name: left[4].get(name) if left[4].get(name) == right[4].get(name) else None
-            for name in left[4].keys() | right[4].keys()
-        }
-        self.module_bindings = {
-            name: left[5].get(name) if left[5].get(name) == right[5].get(name) else None
-            for name in left[5].keys() | right[5].keys()
-        }
+        self.function_bindings = _merge_equal(left[4], right[4])
+        self.module_bindings = _merge_equal(left[5], right[5])
 
     def visit_Call(self, node: ast.Call) -> None:
         self._snapshot_call(node)
@@ -345,20 +341,11 @@ class _ScopeBindingFlow(ast.NodeVisitor):
         for exit_state in exits[1:]:
             merged = (
                 _merge_static_bindings(merged[0], exit_state[0]),
-                {
-                    name: _merge_sequence_values(merged[1].get(name), exit_state[1].get(name))
-                    for name in merged[1].keys() | exit_state[1].keys()
-                },
+                _merge_equal(merged[1], exit_state[1]),
                 merged[2] & exit_state[2],
                 merged[3] & exit_state[3],
-                {
-                    name: merged[4].get(name) if merged[4].get(name) == exit_state[4].get(name) else None
-                    for name in merged[4].keys() | exit_state[4].keys()
-                },
-                {
-                    name: merged[5].get(name) if merged[5].get(name) == exit_state[5].get(name) else None
-                    for name in merged[5].keys() | exit_state[5].keys()
-                },
+                _merge_equal(merged[4], exit_state[4]),
+                _merge_equal(merged[5], exit_state[5]),
             )
         self._merge_states(merged, self._branch(node.finalbody, merged) if node.finalbody else merged)
 

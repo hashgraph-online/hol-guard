@@ -246,11 +246,18 @@ fn changes(changes: &Value) -> String {
 
 fn render(report: &Value) -> String {
     if let Some(sessions) = report.get("sessions").and_then(Value::as_array) {
+        let lost = report.get("logs_lost").and_then(Value::as_u64).unwrap_or(0);
+        let mut text = if lost > 0 {
+            format!("The effect log was removed, replaced or cut {lost} time(s); earlier records are missing.\n")
+        } else {
+            String::new()
+        };
         if sessions.is_empty() {
-            return "No sandboxed session has reached outside the sandbox or changed a file.\n"
-                .to_owned();
+            text.push_str(
+                "No sandboxed session has reached outside the sandbox or changed a file.\n",
+            );
+            return text;
         }
-        let mut text = String::new();
         for session in sessions {
             let id = session.get("session").and_then(Value::as_str).unwrap_or("");
             let journal = session.get("journal").and_then(Value::as_str);

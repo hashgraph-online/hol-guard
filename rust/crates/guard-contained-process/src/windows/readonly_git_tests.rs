@@ -8,8 +8,15 @@ use std::time::Duration;
 // Dedicated native Git CI must not count missing prerequisites as passing tests.
 // Local developers can still run the suite without the optional installed tools.
 fn skip_unavailable(reason: &str) {
+    report_unavailable(
+        reason,
+        std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_some(),
+    );
+}
+
+fn report_unavailable(reason: &str, required: bool) {
     assert!(
-        std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_none(),
+        !required,
         "required native Git regression could not execute: {reason}"
     );
     eprintln!("skipped: {reason}");
@@ -17,13 +24,14 @@ fn skip_unavailable(reason: &str) {
 
 #[test]
 fn missing_prerequisite_fails_in_strict_mode() {
-    // CI independently requires this environment setting. Local runs without
-    // the optional fixture exercise the original non-strict path.
-    let required = std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_some();
-    let result = std::panic::catch_unwind(|| {
-        skip_unavailable("synthetic unavailable prerequisite");
+    let required = std::panic::catch_unwind(|| {
+        report_unavailable("synthetic unavailable prerequisite", true);
     });
-    assert_eq!(result.is_err(), required);
+    let optional = std::panic::catch_unwind(|| {
+        report_unavailable("synthetic unavailable prerequisite", false);
+    });
+    assert!(required.is_err());
+    assert!(optional.is_ok());
 }
 
 /// `HEAD`, the index, refs, objects and `info` only, as the runtime admits.
@@ -130,7 +138,7 @@ fn run(
             max_entries: 1000,
             max_bytes: 16 * 1024 * 1024,
             output_cap: 64 * 1024,
-            deadline: Instant::now() + Duration::from_secs(120),
+            time_limit: Duration::from_secs(120),
             cancel: &cancel,
             job_limits: guard_runtime_windows_process::ResourceLimits {
                 active_processes: Some(16),
@@ -139,14 +147,37 @@ fn run(
             build: None,
             stage_executable: false,
             staged_environment: None,
+            python: None,
             git_metadata,
             winsock: false,
+            node_preload: None,
         })
         .unwrap(),
     )
 }
 
-const STATUS: &str = "import subprocess, sys; r = subprocess.run(['git', 'status', '--short'], capture_output=True, text=True); sys.stdout.write(r.stdout); sys.stderr.write(r.stderr); sys.exit(r.returncode)";
+// Preserve the original Git status decision and subprocess input. On the
+// known synthetic fixture failure, report a bounded child-stdio diagnostic;
+// neither alternate launch can change the original exit or expected output.
+const STATUS: &str = r#"import os, subprocess, sys
+r = subprocess.run(['git', 'status', '--short'], capture_output=True, text=True)
+if r.returncode and '/dev/null' in r.stderr and 'Permission denied' in r.stderr:
+    try:
+        os.fstat(0)
+        print('fixture-stdin:valid', file=sys.stderr)
+    except OSError:
+        print('fixture-stdin:invalid', file=sys.stderr)
+    for label, kwargs in [('inherited', {}), ('empty-pipe', {'input': ''})]:
+        try:
+            probe = subprocess.run(['git', 'status', '--short'], capture_output=True, text=True, timeout=5, **kwargs)
+            denied = '/dev/null' in probe.stderr and 'Permission denied' in probe.stderr
+            print(f'fixture-git-{label}:exit={probe.returncode};devnull-denied={denied}', file=sys.stderr)
+        except (OSError, subprocess.TimeoutExpired):
+            print(f'fixture-git-{label}:unavailable', file=sys.stderr)
+sys.stdout.write(r.stdout)
+sys.stderr.write(r.stderr)
+sys.exit(r.returncode)
+"#;
 
 #[test]
 fn python_fixture_starts_in_readonly_containment() {
@@ -317,7 +348,10 @@ fn fixture_drive_spelling(canonical: PathBuf) -> PathBuf {
 fn fixture_path_spelling_preserves_non_drive_prefixes() {
     for (source, expected) in [
         (r"\\?\C:\linked", r"C:\linked"),
-        (r"\\?\UNC\server\share\linked", r"\\?\UNC\server\share\linked"),
+        (
+            r"\\?\UNC\server\share\linked",
+            r"\\?\UNC\server\share\linked",
+        ),
         (r"\\?\Volume{fixture}\linked", r"\\?\Volume{fixture}\linked"),
         (r"C:\linked", r"C:\linked"),
     ] {

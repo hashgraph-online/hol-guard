@@ -69,6 +69,23 @@ fn a_host_that_says_anything_else_is_not_ready() {
     assert!(receiver.try_recv().is_err());
 }
 
+#[test]
+fn a_restart_request_ends_the_wait_before_the_next_host_start() {
+    use std::time::Duration;
+    let home = tempfile::tempdir().unwrap();
+    let wait = Duration::from_secs(300);
+    let mut slept = Duration::ZERO;
+    let restarted = wait_or_restart(wait, Instant::now(), &mut |step| {
+        slept += step;
+        if slept >= Duration::from_secs(1) {
+            restart_publishers(home.path(), "test");
+        }
+    });
+    assert!(restarted);
+    assert_eq!(slept, Duration::from_secs(1));
+    assert_eq!(journaled(home.path()), ["publishers_restarted"]);
+}
+
 /// A resident that died since the last call must not cost the next hook its
 /// answer: the call starts the replacement and is served by it.
 #[test]

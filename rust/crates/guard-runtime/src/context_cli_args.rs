@@ -68,12 +68,13 @@ fn help() -> String {
 
 fn lean_help() -> String {
     "usage: hol-guard context lean [-h] [--limit LIMIT] [{on,off,status}]\n\n\
-     Sets Codex's model_auto_compact_token_limit, 60,000 unless you pick a size. Every request \
-     sends the whole chat again, so a long chat costs less when Codex sums up older turns \
-     sooner. After a summary Codex knows those turns only from the summary. Short chats do not \
+     Sets Codex's model_auto_compact_token_limit. Unless you pick a size, Guard takes 60,000, or \
+     more when your own recent chats already hold a lot at the start or right after a summary. \
+     Every request sends the whole chat again, so a long chat costs less when Codex sums up \
+     older turns sooner. After a summary Codex knows those turns only from the summary. Short chats do not \
      change. Guard never turns this on by itself.\n\n\
      options:\n  --limit LIMIT  with on: sum up once a session passes this many tokens \
-     (10,000 to 10,000,000, default 60,000)\n"
+     (10,000 to 10,000,000)\n"
         .to_owned()
 }
 

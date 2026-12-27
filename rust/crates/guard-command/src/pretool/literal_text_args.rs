@@ -307,7 +307,7 @@ fn literal_positions(arguments: &[String]) -> Vec<usize> {
 /// Printed paths can become input to a later invocation even when the current
 /// pipeline only prints or writes data. Ordinary credential-related prose is
 /// still eligible for the literal-text exemption.
-fn names_sensitive_path(word: &str) -> bool {
+pub(crate) fn names_sensitive_path(word: &str) -> bool {
     super::sensitive_location_text(word)
         || word.split_whitespace().any(|part| {
             part.trim_end_matches('.').contains(['/', '\\', '.'])

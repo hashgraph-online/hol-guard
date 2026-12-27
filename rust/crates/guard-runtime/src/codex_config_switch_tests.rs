@@ -31,6 +31,8 @@ fn lean_mode_writes_the_size_under_the_install_lock_and_takes_it_back() {
     assert!(config_text(&homes).contains("model = \"x\""));
     let off = change(Switch::Lean, &homes, "disable", None).unwrap();
     assert_eq!(off["state"], "off", "{off}");
+    // The page offers this size again without asking for the state.
+    assert_eq!(off["suggested_limit"], 60_000, "{off}");
     assert!(!config_text(&homes).contains("model_auto_compact_token_limit"));
     // The lock was given back: a second change does not wait for it.
     change(Switch::Lean, &homes, "enable", Some(&json!(50_000))).unwrap();
@@ -134,6 +136,51 @@ fn lean_on_without_a_size_takes_the_tested_one() {
     }
 }
 
+/// Chats that go on with much text after a summary need a bigger size, or
+/// Codex would sum up again after a few requests.
+#[test]
+fn lean_on_without_a_size_leaves_room_above_the_users_own_chats() {
+    let root = TempDir::new().unwrap();
+    let homes = homes(&root);
+    let sessions = homes.home_dir.join(".codex/sessions/2026/12/01");
+    fs::create_dir_all(&sessions).unwrap();
+    let request = |tokens: u64| {
+        let usage = json!({"input_tokens": tokens, "output_tokens": 5});
+        json!({"type": "token_usage_record", "payload": {"usage": usage}})
+    };
+    let chat = [
+        request(20_000),
+        request(150_000),
+        json!({"type": "compacted", "payload": {}}),
+        request(84_120),
+        request(90_000),
+    ];
+    let lines: Vec<String> = chat.iter().map(|line| format!("{line}\n")).collect();
+    fs::write(sessions.join("rollout-one.jsonl"), lines.concat()).unwrap();
+    let ask = |action: &str| {
+        let args = json!({
+            "switch": "lean", "action": action, "text": true,
+            "home_dir": homes.home_dir.to_string_lossy(),
+        });
+        dispatch(&args, &homes.guard_home.to_string_lossy()).unwrap()
+    };
+    let off = ask("status");
+    assert_eq!(off["state"]["suggested_limit"], 130_000, "{off}");
+    let text = off["text"].as_str().unwrap();
+    assert!(text.contains("To sum up at 130,000 tokens"), "{text}");
+    let on = ask("enable");
+    assert_eq!(on["state"]["limit"], 130_000, "{on}");
+    let text = on["text"].as_str().unwrap();
+    assert!(text.contains("passes 130,000 tokens"), "{text}");
+    assert!(text.contains("up to 84,120 tokens"), "{text}");
+    assert!(config_text(&homes).contains("model_auto_compact_token_limit = 130000"));
+    let off = ask("disable");
+    assert_eq!(off["state"]["suggested_limit"], 130_000, "{off}");
+    let text = off["text"].as_str().unwrap();
+    assert!(text.contains("To sum up at 130,000 tokens"), "{text}");
+    assert!(!config_text(&homes).contains("model_auto_compact_token_limit"));
+}
+
 #[test]
 fn lean_on_without_a_size_leaves_a_users_own_limit() {
     let root = TempDir::new().unwrap();
@@ -151,7 +198,7 @@ fn lean_on_without_a_size_leaves_a_users_own_limit() {
 
 #[test]
 fn a_small_size_says_the_bill_may_not_drop() {
-    let text = |limit: u64| render_lean(&json!({"state": "on", "limit": limit}));
+    let text = |limit: u64| render_lean(&json!({"state": "on", "limit": limit}), None);
     assert!(text(30_000).contains("the bill may not drop"));
     assert!(!text(45_000).contains("the bill may not drop"));
     for limit in [30_000, 45_000, 60_000] {
@@ -165,10 +212,10 @@ fn a_small_size_says_the_bill_may_not_drop() {
 fn a_users_own_limit_is_named_and_left_alone() {
     let state = json!({"state": "yours", "limit": 64000});
     assert_eq!(
-        render_lean(&state),
+        render_lean(&state, None),
         "Your Codex config already sets model_auto_compact_token_limit = 64000. Guard left it as it is.\n"
     );
-    assert!(render_lean(&json!({"state": "off"})).starts_with("Off. Codex sums up"));
+    assert!(render_lean(&json!({"state": "off"}), None).starts_with("Off. Codex sums up"));
     assert_eq!(
         render_lean_failure(BUSY),
         "Guard could not change the Codex config (codex_config_busy). Nothing was changed."

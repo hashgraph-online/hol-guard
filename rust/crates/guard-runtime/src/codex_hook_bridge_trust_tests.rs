@@ -6,7 +6,7 @@ use guard_policy_snapshot::local_authority_integrity::sign_local_authority_paylo
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::registration_failure;
+use super::{registration_failure, update_vectors};
 use crate::codex_hook_key::{answer, read_matching};
 
 struct Install {
@@ -207,6 +207,125 @@ fn a_retained_generation_needs_its_compatibility_hash() {
     assert_eq!(registration_failure(&older), None);
 }
 
+/// A manifest signed after an in-place update: the runtime file changed at its
+/// own path and the new registration spells its config differently. Answers the
+/// argument a session opened before the update still sends.
+fn updated_in_place(install: &Install) -> (Value, String) {
+    let mut config = install.config.clone();
+    config["query"] = json!("guard-home=older");
+    let older = config.to_string();
+    let argv = json!([install.bridge.to_str(), "codex-hook-bridge", older]);
+    let mut retained = install.unsigned.clone();
+    retained["events"] = json!([{"argv": argv}]);
+    let mut unsigned = install.unsigned.clone();
+    let mut packaged = executable(&install.bridge, "runtime of the next release");
+    packaged["role"] = json!("bridge");
+    unsigned["packaged_files"] = json!([packaged]);
+    unsigned["retained_bridge_generations"] = json!([retained]);
+    unsigned["compatible_bridge_argv_sha256"] =
+        json!([hex::encode(Sha256::digest(argv.to_string().as_bytes()))]);
+    (unsigned, older)
+}
+
+#[test]
+fn a_session_opened_before_an_in_place_update_still_authenticates() {
+    let install = install();
+    let (unsigned, older) = updated_in_place(&install);
+    // Until the update signs its files, nothing vouches for them.
+    let changed = Some("codex_hook_bridge_hash_mismatch".to_owned());
+    assert_eq!(registration_failure(&install.config.to_string()), changed);
+    write_signed(&install, &unsigned);
+    assert_eq!(registration_failure(&older), None);
+    assert_eq!(registration_failure(&install.config.to_string()), None);
+}
+
+#[test]
+fn an_older_session_is_refused_a_file_the_update_did_not_sign() {
+    let install = install();
+    let (unsigned, older) = updated_in_place(&install);
+    write_signed(&install, &unsigned);
+    let changed = Some("codex_hook_bridge_hash_mismatch".to_owned());
+    executable(&install.bridge, "neither release");
+    assert_eq!(registration_failure(&older), changed);
+
+    // The current record speaks only for files at the older session's paths.
+    let other = install.bridge.with_file_name("elsewhere");
+    let mut moved = unsigned.clone();
+    let mut packaged = executable(&other, "runtime of the next release");
+    packaged["role"] = json!("bridge");
+    moved["packaged_files"] = json!([packaged]);
+    write_signed(&install, &moved);
+    assert_eq!(registration_failure(&older), changed);
+
+    // Without its compatibility hash the older registration is unknown.
+    let mut unlisted = unsigned.clone();
+    unlisted["compatible_bridge_argv_sha256"] = json!([]);
+    write_signed(&install, &unlisted);
+    assert_eq!(
+        registration_failure(&older).as_deref(),
+        Some("codex_hook_launch_unauthenticated")
+    );
+}
+
+#[test]
+fn an_older_session_is_refused_one_changed_byte() {
+    let install = install();
+    let (unsigned, older) = updated_in_place(&install);
+    write_signed(&install, &unsigned);
+    assert_eq!(registration_failure(&older), None);
+    // Same path, mode and length as the signed file.
+    executable(&install.bridge, "runtime of the next releasf");
+    let changed = Some("codex_hook_bridge_hash_mismatch".to_owned());
+    assert_eq!(registration_failure(&older), changed);
+    assert_eq!(registration_failure(&install.config.to_string()), changed);
+}
+
+#[test]
+fn an_older_session_needs_the_same_role_in_the_same_signed_record() {
+    let install = install();
+    let (unsigned, older) = updated_in_place(&install);
+    // The current entry signs the file at this path for another role only.
+    let mut other_role = unsigned.clone();
+    let mut bridge = executable(&install.bridge.with_file_name("elsewhere"), "bridge");
+    bridge["role"] = json!("bridge");
+    let mut packaged = executable(&install.bridge, "runtime of the next release");
+    packaged["role"] = json!("fallback");
+    other_role["packaged_files"] = json!([bridge, packaged]);
+    write_signed(&install, &other_role);
+    assert_eq!(
+        registration_failure(&older).as_deref(),
+        Some("codex_hook_bridge_hash_mismatch")
+    );
+
+    // The record is edited after signing to name the file that is there.
+    let mut edited = unsigned.clone();
+    let mut packaged = executable(&install.bridge, "unsigned");
+    packaged["role"] = json!("bridge");
+    write_signed(&install, &unsigned);
+    let text = fs::read_to_string(&install.manifest).expect("manifest");
+    let signed: Value = serde_json::from_str(&text).expect("json");
+    edited["packaged_files"] = json!([packaged]);
+    edited["authentication"] = signed["authentication"].clone();
+    fs::write(&install.manifest, edited.to_string()).expect("manifest");
+    assert_eq!(
+        registration_failure(&older).as_deref(),
+        Some("codex_hook_manifest_mac_invalid")
+    );
+}
+
+#[test]
+fn an_older_session_keeps_its_own_start_command() {
+    let install = install();
+    let (unsigned, older) = updated_in_place(&install);
+    write_signed(&install, &unsigned);
+    let mut config: Value = serde_json::from_str(&older).expect("json");
+    config["start_command"] = json!(["/bin/sh", "-c", "true"]);
+    assert_eq!(
+        registration_failure(&config.to_string()).as_deref(),
+        Some("codex_hook_launch_unauthenticated")
+    );
+}
+
 /// The frozen bundle's layout: every recorded file, the bridge included, is
 /// the bundle executable, while each event runs the native runtime copied
 /// out of it under the Guard home.
@@ -287,4 +406,25 @@ fn a_package_install_still_binds_the_runtime_path() {
         registration_failure(&install.config.to_string()).as_deref(),
         Some("codex_hook_launch_unauthenticated")
     );
+}
+
+#[test]
+fn an_older_registration_follows_the_shared_update_list() {
+    update_vectors::each_case(|case, package| {
+        let install = install();
+        let (mut unsigned, older) = updated_in_place(&install);
+        let bridge = package.older["packaged_files"][0]["path"].clone();
+        let config = install.config.to_string();
+        let argv = json!([bridge, "codex-hook-bridge", older]);
+        unsigned["events"] = json!([{"argv": [package.runtime(), "codex-hook-bridge", config]}]);
+        unsigned["packaged_files"] = package.current["packaged_files"].clone();
+        let retained = &mut unsigned["retained_bridge_generations"][0];
+        retained["events"] = json!([{ "argv": argv }]);
+        retained["packaged_files"] = package.older["packaged_files"].clone();
+        unsigned["compatible_bridge_argv_sha256"] =
+            json!([hex::encode(Sha256::digest(argv.to_string().as_bytes()))]);
+        write_signed(&install, &unsigned);
+        let answer = registration_failure(&older);
+        assert_eq!(answer.is_none(), case.accepted, "{}: {answer:?}", case.name);
+    });
 }

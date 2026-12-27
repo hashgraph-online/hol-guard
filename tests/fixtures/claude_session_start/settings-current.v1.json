@@ -115,8 +115,13 @@
             },
             {
               "type": "command",
-              "command": "/opt/hol guard/bin/hol-guard-runtime",
+              "command": "/bin/sh",
               "args": [
+                "-c",
+                "d=\"${1%/*}/native-runtime\"; shift; f=\"$d/claude-code-watch-v1\"; t=5; [ \"${CLAUDECODE:-}\" = 1 ] || case \"${CURSOR_VERSION:-}${CURSOR_PROJECT_DIR:-}${CURSOR_TRACE_ID:-}${CURSOR_SESSION_ID:-}${CURSOR_TRANSCRIPT_PATH:-}\" in *[[:graph:]]*) f=\"$d/cursor-watch-v1\"; t=1;; esac; p=\"${f%/*}/policy-snapshot-v3.json\"; w() { [ -f \"$p\" ] && read -r m d 2>/dev/null <\"$f\" && [ \"$m\" = watch ] || return 1; [ \"$p\" -nt \"$f\" ] && return 1; [ \"$d\" = 0 ] && return 0; [ \"$(command -p date +%s)\" -lt \"$d\" ] 2>/dev/null; }; n=0; while [ \"$n\" -lt \"$t\" ]; do [ -x \"$1\" ] && break; w && break; command -p sleep 1; n=$((n+1)); done; export HOL_GUARD_HOOK_GUARDED=1; { o=$(\"$@\"); s=$?; } 2>/dev/null; [ \"$s\" -eq 0 ] && case \"$o\" in \"{\"*\"}\") printf \"%s\\n\" \"$o\"; exit 0;; esac; command -p cat >/dev/null 2>&1; w && exit 0; command -p sleep 1; w && exit 0; printf \"%s\\n\" \"HOL Guard could not run its check for this action, so the action was stopped. Retry once. If it keeps happening, run: hol-guard install claude-code. If HOL Guard was removed from this computer, open settings.json in the .claude folder of your home folder, delete the hook entries that contain HOL_GUARD_CLAUDE, then start a new session.\" >&2; exit 2",
+                "hol-guard-hook",
+                "/home/雪 user/.hol-guard/daemon-state.json",
+                "/opt/hol guard/bin/hol-guard-runtime",
                 "claude-hook-bridge",
                 "HOL_GUARD_CLAUDE_DAEMON_HOOK",
                 "{\"state_path\":\"/home/雪 user/.hol-guard/daemon-state.json\",\"fallback_daemon_url\":\"http://127.0.0.1:43123\",\"fallback_command\":[\"/opt/hol guard/bin/python3\",\"-c\",\"print('guard hook')\",\"guard\",\"hook\",\"--guard-home=/home/雪 user/.hol-guard\"],\"query\":\"guard-home=%2Fhome%2F%E9%9B%AA+user%2F.hol-guard&workspace=%2Fwork+%22quoted%22\",\"recovery_command\":[\"/opt/hol guard/bin/python3\",\"-I\",\"-c\",\"start('\\\\\\\\x')\",\"/home/雪 user/.hol-guard\"]}"

@@ -197,7 +197,8 @@ export function NavigationDrawer(
               <CloudUserMenu
                 userProfile={props.cloudUserProfile}
                 workspaceId={props.workspaceId}
-                planId={props.planId}
+                planName={props.planName}
+                planCredits={props.planCredits}
                 collapsed={false}
               />
             </section>

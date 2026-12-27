@@ -40,6 +40,20 @@ def test_compatibility_workers_select_the_frozen_test_group(job: str) -> None:
     assert "uv run --no-sync pytest" in commands
 
 
+def test_windows_source_dating_runs_without_waiting_for_a_build() -> None:
+    """These checks build nothing, and the job that waits for a build must not repeat them."""
+    jobs = expand_ci_job_actions(yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text()))["jobs"]
+    job = jobs["windows-source-dating"]
+    commands = "\n".join(step.get("run", "") for step in job["steps"])
+    assert job["needs"] == "plan"
+    assert job["runs-on"] == "windows-latest"
+    assert "--noconftest" in commands
+    assert "uv sync --frozen --no-dev --group ci-test" in commands
+    for name in ("test_ci_source_ids", "test_ci_source_identity_windows", "test_ci_source_workers"):
+        assert f"tests/{name}.py" in commands
+        assert not any(name in step.get("run", "") for step in jobs["cross-platform"]["steps"])
+
+
 def test_reporting_and_optional_workers_preserve_their_dependency_boundaries() -> None:
     """Verify reporting and optional workers preserve their dependency boundaries."""
     jobs = expand_ci_job_actions(yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text()))["jobs"]

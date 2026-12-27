@@ -28,13 +28,14 @@ impl Fixture {
         let root = root.canonicalize().unwrap();
         std::fs::write(root.join("data/report.csv"), "a,b\n").unwrap();
         let guard_home = root.join("guard");
-        if entry {
-            write(
-                &guard_home,
-                &Gate::new(["claude-code".to_owned()].into()).unwrap(),
-            )
-            .unwrap();
-        }
+        // Off is a recorded choice: a missing file is the platform default.
+        let chosen = std::collections::BTreeSet::from(["claude-code".to_owned()]);
+        let gate = if entry {
+            Gate::new(chosen)
+        } else {
+            Gate::with_declined(Default::default(), chosen)
+        };
+        write(&guard_home, &gate.unwrap()).unwrap();
         Self {
             workspace: root.join("work/app"),
             data: root.join("data"),

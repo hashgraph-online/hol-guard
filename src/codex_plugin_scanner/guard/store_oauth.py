@@ -259,6 +259,11 @@ class StoreOAuthConnectMixin:
             return None
         return self._build_oauth_local_credentials_result(metadata=metadata, secret_payload=secret_payload)
 
+    def get_cloud_account_metadata(self) -> dict[str, object] | None:
+        """Return the connected account's saved plan and profile without reading its secret."""
+        payload = self.get_sync_payload(self._oauth_local_credentials_state_key)
+        return self._oauth_local_credentials_metadata(payload) if isinstance(payload, dict) else None
+
     def get_recoverable_oauth_local_credentials(self) -> dict[str, object] | None:
         payload = self.get_sync_payload(self._oauth_local_credentials_state_key)
         if not isinstance(payload, dict):

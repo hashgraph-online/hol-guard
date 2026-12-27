@@ -1,11 +1,18 @@
 //! The directory walk the hard-link search reads the workspace with, and what
 //! it does when another process changes the tree under it.
 
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use super::{Bounds, LINKED_PROTECTED_REASON_CODE, LINK_CHECK_BUDGET_REASON_CODE};
+use listing::{Kind, Lister};
+
+use super::{Bounds, FileId, LINKED_PROTECTED_REASON_CODE, LINK_CHECK_BUDGET_REASON_CODE};
 use crate::restricted_command::RestrictedPytestError;
+
+#[path = "workspace_profile_links_listing.rs"]
+mod listing;
 
 /// What reading one entry's metadata found.
 pub(super) enum Stat {
@@ -24,6 +31,10 @@ pub(super) struct Entry<'a> {
     /// Inside a package tree or a `.git` folder's `objects`, where a store
     /// links files on purpose.
     pub(super) package: bool,
+    /// The identity of a regular file whose folder listing said that it has
+    /// no other name. Such a file need not be read to learn that. `None` says
+    /// nothing, and only macOS listings ever say more.
+    pub(super) single: Option<FileId>,
     /// The entry's own metadata, read only when asked for.
     pub(super) metadata: &'a dyn Fn() -> Stat,
 }
@@ -53,10 +64,11 @@ pub(super) fn walk(
     let started = Instant::now();
     let mut seen = 0usize;
     let mut stable = true;
+    let mut lister = Lister::default();
     let mut pending = vec![(root.to_path_buf(), String::new(), false)];
     while let Some((directory, relative, package)) = pending.pop() {
-        let entries = match std::fs::read_dir(&directory) {
-            Ok(entries) => entries,
+        match lister.open(&directory) {
+            Ok(()) => {}
             // Removed after its parent was listed. The root itself must be
             // there: it was resolved before the search began.
             // One the box withholds by name refuses, like a file so named.
@@ -68,8 +80,8 @@ pub(super) fn walk(
                 continue;
             }
             Err(_) => return Err(unfound()),
-        };
-        for entry in entries {
+        }
+        while let Some(entry) = lister.next_entry() {
             seen += 1;
             if seen > bounds.entries || started.elapsed() > bounds.time {
                 return Err(budget());
@@ -85,13 +97,13 @@ pub(super) fn walk(
             };
             // Matched as text; a name that is not text keeps every character
             // it can, and a protected suffix such as `/.env` stays intact.
-            let name = entry.file_name().to_string_lossy().into_owned();
+            let name = entry.name().to_string_lossy().into_owned();
             let path = if relative.is_empty() {
                 name.clone()
             } else {
                 format!("{relative}/{name}")
             };
-            let kind = match entry.file_type() {
+            let kind = match entry.kind() {
                 Ok(kind) => kind,
                 // Removed after it was listed, as what is not known: a
                 // directory renamed away must be looked for again.
@@ -106,14 +118,17 @@ pub(super) fn walk(
             };
             #[cfg(test)]
             super::race::seen(root, &path);
-            if kind.is_dir() {
+            if kind == Kind::Folder {
                 let store = name == "node_modules"
                     || (name == "objects" && (relative == ".git" || relative.ends_with("/.git")));
                 pending.push((entry.path(), path, package || store));
                 continue;
             }
-            if kind.is_file() || kind.is_symlink() {
+            if kind == Kind::File || kind == Kind::Link {
                 let full = entry.path();
+                let single = lister.single(&entry);
+                #[cfg(test)]
+                let single = single.filter(|_| !super::race::each_read());
                 let metadata = || match entry.metadata() {
                     Ok(metadata) if metadata.is_file() => Stat::File(metadata),
                     Err(error) if gone(&error) => Stat::Gone,
@@ -123,8 +138,9 @@ pub(super) fn walk(
                     &full,
                     &path,
                     Entry {
-                        link: kind.is_symlink(),
+                        link: kind == Kind::Link,
                         package,
+                        single,
                         metadata: &metadata,
                     },
                 );
@@ -153,4 +169,62 @@ pub(super) fn budget() -> RestrictedPytestError {
         "HOL Guard did not run this command in its workspace sandbox: the workspace is too large \
          to check its protected files for hard links.",
     )
+}
+
+/// The nested repository a `HEAD` or a `.git` pointer marks. On a disk that
+/// ignores case Git takes either name in any case.
+pub(super) fn nested_repository(path: &Path, relative: &str) -> Option<PathBuf> {
+    let named = |suffix: &str| {
+        relative
+            .len()
+            .checked_sub(suffix.len())
+            .and_then(|start| relative.get(start..))
+            .is_some_and(|end| end.eq_ignore_ascii_case(suffix))
+    };
+    let repository = if named("/.git/HEAD") {
+        path.parent()?.parent()?
+    } else if named("/.git") {
+        path.parent()?
+    } else {
+        return None;
+    };
+    let exact = relative.ends_with("/.git/HEAD") || relative.ends_with("/.git");
+    (exact || repository.join(".git").exists()).then(|| repository.to_path_buf())
+}
+
+/// Every name under `roots` of the files `wanted` picks. The names of a file
+/// outside the roots cannot be checked against its link count, so a walk that
+/// lost sight of a directory, or met a file it could not identify, is not
+/// used: it is repeated once from the start, and then refuses.
+pub(super) fn every_name(
+    roots: &[PathBuf],
+    bounds: Bounds,
+    wanted: impl Fn(&FileId) -> bool,
+) -> Result<BTreeMap<FileId, BTreeSet<PathBuf>>, RestrictedPytestError> {
+    for _ in 0..2 {
+        let mut names: BTreeMap<FileId, BTreeSet<PathBuf>> = BTreeMap::new();
+        let (mut stable, mut identified) = (true, true);
+        for root in roots {
+            stable &= walk(root, bounds, &|_, _| false, |path, _, entry| {
+                // A file with one name that no one looks for needs no reading.
+                if entry.link || entry.single.is_some_and(|id| !wanted(&id)) {
+                    return;
+                }
+                match (entry.metadata)() {
+                    Stat::File(metadata) => {
+                        let id = (metadata.dev(), metadata.ino());
+                        if wanted(&id) {
+                            names.entry(id).or_default().insert(path.to_path_buf());
+                        }
+                    }
+                    Stat::Gone => {}
+                    Stat::Unreadable => identified = false,
+                }
+            })?;
+        }
+        if stable && identified {
+            return Ok(names);
+        }
+    }
+    Err(unfound())
 }

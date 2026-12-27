@@ -7,6 +7,9 @@ use serde_json::{json, Map, Value};
 
 use super::{after, dispatch, shim, Home};
 
+#[cfg(unix)]
+#[path = "tests_claude_guarded.rs"]
+mod guarded;
 #[path = "tests_claude_render.rs"]
 mod render;
 #[path = "tests_claude_round_trip.rs"]
@@ -107,8 +110,21 @@ fn installed_as(home: &Home, bridge: Option<&str>, frozen: bool) -> Value {
     serde_json::from_str(&after(&answer["files"][0])).unwrap()
 }
 
+/// A handler as Guard would write it without the shell guard. One that is not
+/// exactly guarded is returned as it is.
+fn unguarded(handler: &Value) -> Value {
+    let mut argv = vec![handler["command"].as_str().unwrap().to_owned()];
+    let args = handler["args"].as_array().unwrap();
+    argv.extend(args.iter().map(|arg| arg.as_str().unwrap().to_owned()));
+    let bare = crate::claude_hook_fail_closed::unguarded(&argv);
+    let mut handler = handler.clone();
+    handler["command"] = json!(bare[0]);
+    handler["args"] = json!(bare[1..]);
+    handler
+}
+
 fn pre_tool_config(payload: &Value) -> Value {
-    let args = &payload["hooks"]["PreToolUse"][0]["hooks"][0]["args"];
+    let args = &unguarded(&payload["hooks"]["PreToolUse"][0]["hooks"][0])["args"];
     serde_json::from_str(args[2].as_str().unwrap()).unwrap()
 }
 
@@ -150,7 +166,7 @@ fn install_writes_session_start_and_every_runtime_group() {
         "Stop",
         "SessionEnd",
     ] {
-        let handler = &hooks[event][0]["hooks"][0];
+        let handler = &unguarded(&hooks[event][0]["hooks"][0]);
         assert_eq!(handler["args"][0], "claude-hook-bridge", "{event}");
         assert_eq!(
             handler["args"][1], "HOL_GUARD_CLAUDE_DAEMON_HOOK",
@@ -159,7 +175,7 @@ fn install_writes_session_start_and_every_runtime_group() {
     }
     assert!(hooks["Stop"][0].get("matcher").is_none());
     let config: Value = serde_json::from_str(
-        hooks["PreToolUse"][0]["hooks"][0]["args"][2]
+        unguarded(&hooks["PreToolUse"][0]["hooks"][0])["args"][2]
             .as_str()
             .unwrap(),
     )
@@ -196,7 +212,7 @@ fn install_keeps_user_entries_and_replaces_stale_guard_ones() {
     assert_eq!(payload["theme"], "dark");
     let pre = payload["hooks"]["PreToolUse"].as_array().unwrap();
     assert_eq!(pre[0]["hooks"], json!([user]));
-    assert_eq!(pre[1]["hooks"][0]["command"], RUNTIME);
+    assert_eq!(unguarded(&pre[1]["hooks"][0])["command"], RUNTIME);
     assert!(payload["hooks"].get("PermissionDenied").is_none());
 }
 

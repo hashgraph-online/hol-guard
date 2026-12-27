@@ -60,6 +60,11 @@ const MAX_LINE_BYTES: u64 = 64 * 1024;
 /// How long after a failed or ended stream another is tried.
 #[cfg(target_os = "macos")]
 const RESTART_AFTER: Duration = Duration::from_secs(60);
+/// The longest a run waits for the stream to listen before it starts.
+#[cfg(target_os = "macos")]
+const LISTEN_WAIT: Duration = Duration::from_secs(1);
+#[cfg(target_os = "macos")]
+const LISTEN_POLL: Duration = Duration::from_millis(5);
 #[cfg(target_os = "macos")]
 pub(crate) const PREDICATE: &str = "sender == \"Sandbox\" AND eventMessage CONTAINS \"guard-run:\"";
 /// Written for every process at start-up; never a sign of a blocked action.
@@ -101,6 +106,9 @@ struct State {
     starting: bool,
     #[cfg(target_os = "macos")]
     last_attempt: Option<Instant>,
+    /// Whether a run already waited the whole bound for this attempt.
+    #[cfg(target_os = "macos")]
+    waited_out: bool,
     runs: HashMap<String, Denials>,
     order: VecDeque<String>,
 }
@@ -332,6 +340,7 @@ pub(crate) fn ensure_started() {
             }
             held.starting = true;
             held.last_attempt = Some(Instant::now());
+            held.waited_out = false;
         }
         let spawned = std::thread::Builder::new()
             .name("guard-denial-collector".to_owned())
@@ -339,6 +348,39 @@ pub(crate) fn ensure_started() {
         if spawned.is_err() {
             state().lock().unwrap_or_else(|e| e.into_inner()).starting = false;
         }
+    }
+}
+
+/// Start the stream and wait, up to [`LISTEN_WAIT`], until it listens.
+///
+/// The resident calls this before it answers a sink that is about to start a
+/// run, so the run's denials are seen. The first drain can come later than
+/// the first run, and that run could then only report `unavailable`. A stream
+/// that is not starting is not waited for, and one that used up the bound
+/// once is not waited for again. A no-op off macOS.
+pub(crate) fn await_listening() {
+    #[cfg(target_os = "macos")]
+    {
+        ensure_started();
+        await_listening_in(state(), LISTEN_WAIT);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn await_listening_in(state: &Mutex<State>, bound: Duration) {
+    let deadline = Instant::now() + bound;
+    loop {
+        {
+            let mut held = state.lock().unwrap_or_else(|e| e.into_inner());
+            if held.listening_since.is_some() || !held.starting || held.waited_out {
+                return;
+            }
+            if Instant::now() >= deadline {
+                held.waited_out = true;
+                return;
+            }
+        }
+        std::thread::sleep(LISTEN_POLL);
     }
 }
 

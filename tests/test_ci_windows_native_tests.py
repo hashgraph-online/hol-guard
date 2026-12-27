@@ -79,15 +79,36 @@ def test_every_original_windows_selection_still_runs() -> None:
                     "occupied_backup_root_skips_and_acknowledged_finish_retires_only_receipt_data",
                 ),
             ),
-            (runtime, ("browser_relay", "mcp_relay_started_browser", "mcp_relay_browser")),
+            (
+                runtime,
+                (
+                    "browser_relay",
+                    "mcp_relay_started_browser",
+                    "mcp_relay_browser",
+                    "secret_store_platform",
+                    "browser_secret",
+                ),
+            ),
+            (runtime, ("windows_box", "--nocapture")),
+            (runtime, ("windows_readonly::python", "--nocapture")),
+            (runtime, ("claude_hook_fail_closed", "--nocapture")),
             (runtime, ("windows_readonly::git::tests",)),
         ],
         "command": [
             (integration, ("pretool_windows_compound_shapes", "--nocapture")),
             (integration, ("pretool_python_heredoc_workspace_path", "--nocapture")),
+            (integration, ("browser_launch_gate_rows", "portable_command_source_fixtures")),
+            (integration, ("pretool_windows_container_probe", "--nocapture")),
+            (integration, ("pretool_windows_user_python_base", "--nocapture")),
+            (integration, ("pretool_windows_contained_entry", "--nocapture")),
+            (integration, ("box_layer_paths", "--nocapture")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("restricted_output_launch", "--nocapture")),
-            (("-p", "guard-browser-relay", "--lib"), ()),
+            (("-p", "guard-runtime-windows-process", "--lib"), ("private_desktop", "--nocapture")),
+            (("-p", "guard-runtime-windows-process", "--lib"), ("created_directory",)),
+            (("-p", "guard-undo-journal", "--lib"), ("write_ahead", "--nocapture")),
+            (("-p", "guard-contained-process", "--lib"), ("box_layer", "withheld_left", "time_limit", "--nocapture")),
             (("-p", "guard-contained-process", "--lib"), ("windows::readonly::git_tests",)),
+            (("-p", "guard-browser-relay", "--lib"), ()),
         ],
     }
 
@@ -154,6 +175,7 @@ def test_only_trusted_main_runs_save_executables_and_they_are_optimized() -> Non
         "env.CARGO_PROFILE_RELEASE_LTO",
         "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS",
         "'scripts/ci/windows_native_tests.py'",
+        "'scripts/ci/windows_native_test_suites.py'",
         "'scripts/ci/rust_test_archive_inputs.py'",
         "'scripts/ci/native_cache_environment.py'",
         f"'.github/actions/{ACTION}/action.yml'",
@@ -164,12 +186,13 @@ def test_only_trusted_main_runs_save_executables_and_they_are_optimized() -> Non
         "&& github.ref == 'refs/heads/main'"
     )
     assert save["with"]["key"] == "${{ steps.executables.outputs.cache-primary-key }}"
+    # A pull request build is unoptimized, and never reaches the cache.
     build = _step("Build the Windows native tests")
-    assert "--config" not in build["run"]
+    assert "if ($env:HOL_GUARD_CI_FAST_NATIVE -eq 'true')" in build["run"]
     assert "RUSTC_WRAPPER" not in build["env"]
     route = _step("Route Windows native builds and tests through the compiler cache")
     ready = _step("Check Windows native compiler cache readiness")
-    assert route["if"] == ready["if"] == MISS
+    assert route["if"] == ready["if"] == f"{MISS} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
     assert "'READ_WRITE' || 'READ_ONLY'" in route["env"]["SCCACHE_MODE"]
     assert '"SCCACHE_IDLE_TIMEOUT=0" >> $env:GITHUB_ENV' in route["run"]
     assert 'echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"' in ready["run"]
@@ -178,10 +201,10 @@ def test_only_trusted_main_runs_save_executables_and_they_are_optimized() -> Non
 def test_build_uses_the_locked_release_profile() -> None:
     for targets in native.SUITES.values():
         for target in targets:
-            command = native.cargo_command(target)
-            assert command[:2] == ["cargo", "test"]
+            command = native.cargo_command(target, ["opt.toml"])
+            assert command[:4] == ["cargo", "test", "--config", "opt.toml"]
             assert {"--locked", "--release", "--no-run", *target.build} <= set(command)
-            assert "--config" not in command
+            assert "--config" not in native.cargo_command(target, [])
 
 
 def test_built_executable_needs_exactly_one_test_binary(tmp_path: Path) -> None:

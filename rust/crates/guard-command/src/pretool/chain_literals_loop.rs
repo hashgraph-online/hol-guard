@@ -9,7 +9,9 @@
 //! A keyword runs nothing. A loop body runs again, and a branch may not run,
 //! so a binding stays exact only while nothing inside the construct assigns:
 //! a variable assigned before the loop holds the same literal on every pass
-//! and in every branch. An item inside a loop or a conditional that assigns
+//! and in every branch. `rc=$?` alone may stand inside: it is a status on
+//! every pass, and [`Constructs::forgotten`] drops the name where the branch
+//! or loop that set it ends. Any other item inside a loop or a conditional that assigns
 //! anything, as a whole item or as a prefix setting, refuses the pass, and so
 //! does a construct the text does not close, a closing keyword that is not an
 //! item of its own (a `done` followed only by `2>/dev/null`, `>/dev/null`
@@ -28,7 +30,7 @@
 //! words and nothing else, so [`passes`] hands the caller the bindings of each
 //! pass and a quoted `"$f"` no longer hides the rest of the chain.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::Binding;
 
@@ -64,13 +66,53 @@ const READERS: &[&str] = &[
 #[derive(Default)]
 pub(super) struct Constructs {
     depth: usize,
+    /// Names that hold a status saved inside a construct, with its depth.
+    statuses: Vec<(usize, String)>,
+    /// The depth outside the branch the last item left with `elif` or `else`,
+    /// read before a construct the same item opens: `else if true` leaves the
+    /// first branch and then goes one deeper.
+    branch_left: Option<usize>,
+    /// Names the text sets to anything but a status.
+    rebound: HashSet<String>,
 }
 
 impl Constructs {
+    /// The constructs of `list`, told which names it sets to something other
+    /// than a status: `f=a.log; for t in x y; do cat $f; f=$?; done` reads
+    /// another file on its second pass.
+    pub(super) fn over(
+        chars: &[char],
+        list: &[(Vec<super::lex::Stage>, super::lex::Token)],
+    ) -> Self {
+        let mut rebound = HashSet::new();
+        for (stages, _) in list {
+            for stage in stages {
+                let words = super::spelled(chars, stage);
+                if let [keyword, name, ..] = words.as_slice() {
+                    if keyword == "for" {
+                        rebound.insert(name.clone());
+                    }
+                }
+                if only_prints(&words, false) || (stages.len() == 1 && saves_statuses(&words)) {
+                    continue;
+                }
+                rebound.extend(words.iter().filter_map(|word| {
+                    let (name, _) = word.split_once('=')?;
+                    super::identifier(name).then(|| name.to_owned())
+                }));
+            }
+        }
+        Self {
+            rebound,
+            ..Self::default()
+        }
+    }
+
     /// Reads one list item's leading keywords. `words` are the texts of the
     /// first stage's words and `assigns` says whether any word of the item
     /// assigns. `None` refuses the pass.
     pub(super) fn item(&mut self, words: &[String], piped: bool, assigns: bool) -> Option<Keyed> {
+        self.branch_left = None;
         if opens_a_loop(words) {
             // A nested header changes its name on each outer pass, after the
             // outer body's uses were written in.
@@ -106,21 +148,88 @@ impl Constructs {
                 if self.depth == 0 {
                     return None;
                 }
+                if matches!(word, "elif" | "else") {
+                    let outside = self.depth - 1;
+                    self.branch_left =
+                        Some(self.branch_left.map_or(outside, |left| left.min(outside)));
+                }
             } else if word != "!" {
                 break;
             }
             skip += 1;
         }
-        if skip == words.len() || (self.depth > 0 && assigns) {
+        let saves = !piped
+            && saves_statuses(words)
+            && !words[skip..].iter().any(|word| {
+                word.split_once('=')
+                    .is_some_and(|(name, _)| self.rebound.contains(name))
+            });
+        if skip == words.len() || (self.depth > 0 && assigns && !saves) {
             return None;
         }
         Some(Keyed::Command { skip })
+    }
+
+    /// Notes the names a list item inside a construct saves a status under.
+    pub(super) fn saved(&mut self, names: &[String]) {
+        if self.depth > 0 {
+            let depth = self.depth;
+            self.statuses
+                .extend(names.iter().map(|name| (depth, name.clone())));
+        }
+    }
+
+    /// The names saved in a branch or loop this item has left. What they hold
+    /// after it depends on whether it ran.
+    pub(super) fn forgotten(&mut self) -> Vec<String> {
+        let kept = self
+            .branch_left
+            .map_or(self.depth, |left| left.min(self.depth));
+        let (left, held) = std::mem::take(&mut self.statuses)
+            .into_iter()
+            .partition(|(depth, _)| *depth > kept);
+        self.statuses = held;
+        left.into_iter()
+            .map(|(_, name): (usize, String)| name)
+            .collect()
     }
 
     /// Whether every construct the text opened was closed.
     pub(super) fn closed(&self) -> bool {
         self.depth == 0
     }
+}
+
+/// Whether every word after an item's keywords is `NAME=$?` for a name the
+/// chain may bind.
+fn saves_statuses(words: &[String]) -> bool {
+    let mut settings = words.iter().skip_while(|word| is_keyword(word)).peekable();
+    settings.peek().is_some()
+        && settings.all(|word| {
+            word.split_once('=').is_some_and(|(name, value)| {
+                super::exit_status::bindable(name, super::exit_status::EXIT_STATUS)
+                    && super::exit_status::saved(&value.chars().collect::<Vec<char>>())
+            })
+        })
+}
+
+/// Whether an item only prints its words, so `echo rc=$?` and
+/// `printf rc=%s "$?"` set nothing.
+pub(super) fn only_prints(words: &[String], piped: bool) -> bool {
+    let mut said = words.iter().skip_while(|word| is_keyword(word));
+    !piped
+        && match said.next().map(String::as_str) {
+            Some("echo") => true,
+            Some("printf") => said.next().is_some_and(|format| {
+                super::exit_status::plain_format(format)
+                    && super::exit_status::sets_nothing(format, said)
+            }),
+            _ => false,
+        }
+}
+
+fn is_keyword(word: &str) -> bool {
+    OPENERS.contains(&word) || CONTINUERS.contains(&word) || word == "!"
 }
 
 /// Whether a step after the seal, inside a loop body still open, leaves every
@@ -282,7 +391,8 @@ pub(super) fn settings_hold(command: &str) -> bool {
     let (mut rooted, mut reads_only) = (false, true);
     for (stages, _) in &list {
         let words: Vec<String> = stages[0].iter().map(text).collect();
-        let assigns = stages.iter().flatten().any(|word| setting(&text(word)));
+        let assigns = stages.iter().flatten().any(|word| setting(&text(word)))
+            && !only_prints(&words, stages.len() > 1);
         let skip = match constructs.item(&words, stages.len() > 1, assigns) {
             Some(Keyed::Command { skip }) => skip,
             Some(Keyed::Close | Keyed::Header { .. }) => continue,
@@ -297,6 +407,9 @@ pub(super) fn settings_hold(command: &str) -> bool {
             let standalone = leading == stage.len();
             if !standalone && leading > 0 {
                 return false;
+            }
+            if standalone && saves_statuses(&stage) {
+                continue;
             }
             for word in &stage[..leading] {
                 match setting_start(word) {
@@ -378,3 +491,7 @@ fn setting_start(word: &str) -> Option<Start> {
 #[cfg(test)]
 #[path = "chain_literals_loop_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "chain_literals_loop_status_tests.rs"]
+mod status_tests;

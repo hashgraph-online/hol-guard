@@ -3,8 +3,8 @@
 The required Windows jobs run a fixed list of Rust tests. Compiling the two
 large test crates takes most of their time, so a run whose Rust inputs match a
 main build reuses that build's test executables. The tests themselves always
-run: `run` starts every selection below and fails when one runs no test or a
-required named native Git regression is missing.
+run: `run` starts every selection in `windows_native_test_suites.py` and fails
+when one runs no test or a required named native Git regression is missing.
 """
 
 from __future__ import annotations
@@ -16,128 +16,27 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
-from typing import NamedTuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.ci.compiler_state import remove_state
+from scripts.ci.fast_native_runtime import RELEASE, build_environment, build_from_state
+from scripts.ci.windows_native_test_suites import GIT_REQUIRED_NAMES, SUITES, Target
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "manifest.json"
 RAN = re.compile(r"^test result: ok\. (\d+) passed;", re.MULTILINE)
 
 
-class Target(NamedTuple):
-    """One test executable, and the arguments of each time it runs."""
-
-    name: str
-    build: tuple[str, ...]
-    runs: tuple[tuple[str, ...], ...]
-
-
-SUITES: dict[str, tuple[Target, ...]] = {
-    "runtime": (
-        Target(
-            "hol-guard-runtime",
-            ("-p", "hol-guard-runtime", "--lib"),
-            (
-                # Hook-workspace ownership boundaries.
-                ("directory_trust::hook_workspace_windows_tests", "--nocapture"),
-                # Encrypted secret initialization and reads.
-                (
-                    "--exact",
-                    "encrypted_secret_store::tests::parallel_secret_initialization_uses_the_same_key",
-                    "encrypted_secret_store::tests::legacy_keystream_fallback",
-                    "encrypted_secret_store::entries::windows_tests::"
-                    "windows_authenticated_vault_read_does_not_create_or_repair_state",
-                ),
-                (
-                    "--exact",
-                    "agent_network_local::journal::tests::inherited_journal_is_protected_without_replacing_ciphertext",
-                    "agent_network_local::journal::tests::journal_repair_refuses_multiple_links",
-                ),
-                # Workspace publication readiness.
-                ("windows_workspace_readiness", "--nocapture"),
-                (
-                    "--exact",
-                    "policy_snapshot_publish::tests::changed_posture_retires_the_sidecar_generation_before_push",
-                ),
-                # Hook posture sidecar upgrade.
-                (
-                    "--exact",
-                    "hook_watch_posture::tests::commits_postures_only_for_the_persisted_ack",
-                    "hook_watch_posture::tests::reads_the_signed_postures_from_an_inherited_windows_sidecar",
-                    "hook_watch_posture::tests::vault::binds_the_acked_snapshot_to_the_current_vault_key",
-                    "hook_watch_posture::tests::resident_confirmation::"
-                    "refuses_to_persist_postures_after_resident_replacement",
-                ),
-                # Hook removal progress recovery.
-                (
-                    "--exact",
-                    "hook_removal_sweep::progress::receipt::tests::"
-                    "occupied_backup_root_skips_and_acknowledged_finish_retires_only_receipt_data",
-                ),
-                # Browser protocol relay.
-                ("browser_relay", "mcp_relay_started_browser", "mcp_relay_browser"),
-                # Native Git projection with required prerequisites.
-                ("windows_readonly::git::tests",),
-            ),
-        ),
-    ),
-    "command": (
-        Target(
-            "guard-command-integration",
-            ("-p", "guard-command", "--test", "integration"),
-            (
-                # Compound command routing.
-                ("pretool_windows_compound_shapes", "--nocapture"),
-                # Heredoc workspace spelling.
-                ("pretool_python_heredoc_workspace_path", "--nocapture"),
-            ),
-        ),
-        # Restricted test launch budget and pipe merge.
-        Target(
-            "guard-runtime-windows-process",
-            ("-p", "guard-runtime-windows-process", "--lib"),
-            (("restricted_output_launch", "--nocapture"),),
-        ),
-        Target("guard-browser-relay", ("-p", "guard-browser-relay", "--lib"), ((),)),
-        # The command suite includes the core crate input partition.
-        Target(
-            "guard-contained-process",
-            ("-p", "guard-contained-process", "--lib"),
-            (("windows::readonly::git_tests",),),
-        ),
-    ),
-}
-
-
-# These selections must prove every named case, not merely run a nonempty set.
-# The fixture-dependent skip sites read this per-selection environment.
-GIT_REQUIRED_NAMES = {
-    ("hol-guard-runtime", ("windows_readonly::git::tests",)): (
-        "windows_readonly::git::tests::missing_prerequisite_fails_in_strict_mode",
-        "windows_readonly::git::tests::only_repository_state_is_kept",
-        "windows_readonly::git::tests::the_written_configuration_holds_only_read_settings",
-        "windows_readonly::git::tests::only_code_that_names_git_copies_the_repository",
-        "windows_readonly::git::tests::the_copied_history_names_files_but_holds_none_of_their_contents",
-        "windows_readonly::git::tests::a_repository_with_no_commit_gets_no_history",
-    ),
-    ("guard-contained-process", ("windows::readonly::git_tests",)): (
-        "windows::readonly::git_tests::missing_prerequisite_fails_in_strict_mode",
-        "windows::readonly::git_tests::fixture_path_spelling_preserves_non_drive_prefixes",
-        "windows::readonly::git_tests::python_fixture_starts_in_readonly_containment",
-        "windows::readonly::git_tests::git_status_in_a_contained_run_reads_the_copied_repository",
-        "windows::readonly::git_tests::git_without_the_copied_repository_reports_no_repository",
-        "windows::readonly::git_tests::a_repository_over_the_budget_is_left_out",
-        "windows::readonly::git_tests::git_status_in_a_linked_worktree_reads_that_worktree",
-        "windows::readonly::git_tests::a_git_file_naming_a_worktree_that_does_not_name_it_back_is_not_followed",
-    ),
-}
-
-
-def cargo_command(target: Target) -> list[str]:
+def cargo_command(target: Target, configs: list[str]) -> list[str]:
     """Return the locked release build of one test executable."""
+    overrides = [part for config in configs for part in ("--config", config)]
     return [
         "cargo",
         "test",
+        *overrides,
         "--manifest-path",
         "rust/Cargo.toml",
         "--locked",
@@ -166,14 +65,28 @@ def built_executable(messages: str) -> tuple[Path, Path]:
     return found[0]
 
 
-def build(suite: str, directory: Path) -> None:
+def compile_target(command: list[str], incremental: bool) -> str:
+    """Compile one test executable and return cargo's messages."""
+    if incremental:
+        with tempfile.TemporaryFile("w+", encoding="utf-8") as messages:
+            outcome = build_from_state(command, ROOT, build_environment(os.environ), messages)
+            if outcome.code == 0:
+                messages.seek(0)
+                return messages.read()
+        if outcome.rejected:
+            raise subprocess.CalledProcessError(outcome.code, command)
+        print("::warning::The incremental build failed; building again without saved state.", flush=True)
+        remove_state(ROOT / RELEASE)
+    return subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, encoding="utf-8", check=True).stdout
+
+
+def build(suite: str, directory: Path, configs: list[str], incremental: bool = False) -> None:
     """Compile a suite and copy its executables with a manifest of where each runs."""
     directory.mkdir(parents=True, exist_ok=True)
     manifest = {}
     for target in SUITES[suite]:
-        command = cargo_command(target)
-        completed = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, encoding="utf-8", check=True)
-        executable, package = built_executable(completed.stdout)
+        command = cargo_command(target, configs)
+        executable, package = built_executable(compile_target(command, incremental))
         kept = f"{target.name}{executable.suffix}"
         shutil.copy2(executable, directory / kept)
         manifest[target.name] = {
@@ -234,9 +147,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("action", choices=("build", "run"))
     parser.add_argument("--suite", choices=tuple(SUITES), required=True)
     parser.add_argument("--directory", type=Path, required=True)
+    parser.add_argument("--config", action="append", default=[], help="Extra cargo config file for the build")
+    parser.add_argument("--incremental", action="store_true", help="Build from, and leave behind, compiler state")
     arguments = parser.parse_args(argv)
     if arguments.action == "build":
-        build(arguments.suite, arguments.directory)
+        build(arguments.suite, arguments.directory, arguments.config, arguments.incremental)
         return 0
     return 1 if run(arguments.suite, arguments.directory) else 0
 

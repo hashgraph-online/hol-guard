@@ -29,11 +29,11 @@ from codex_plugin_scanner.guard.runtime import wrapper_run as wrapper_run
 from codex_plugin_scanner.guard.runtime import wrapper_run_finish
 from codex_plugin_scanner.guard.runtime.approval_context import (
     approval_context_token_is_well_formed,
-    build_approval_context_token,
     build_runtime_launch_identity,
 )
 from codex_plugin_scanner.guard.store import GuardStore
 from tests import codex_hook_publication_helpers as publication_helpers
+from tests.approval_context_scenarios import build_approval_context_token
 from tests.launch_stub_support import use_launch, use_native_launch
 
 pytestmark = pytest.mark.usefixtures("native_prompt_runtime")

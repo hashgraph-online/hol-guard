@@ -4,7 +4,7 @@
 use super::substitution;
 
 /// One plain `export` of literal settings, each one a setting an environment
-/// prefix may carry into a review ([`crate::pretool::shown_setting`]), or
+/// prefix may carry into a review (`shown_setting`), or
 /// a `NODE_OPTIONS` that only sizes the engine or changes what it prints.
 ///
 /// The export puts each value in the environment of every program the rest of
@@ -18,11 +18,14 @@ use super::substitution;
 /// `LD_PRELOAD`, `CC`, `NODE_OPTIONS=--require=...`). A standalone scratch
 /// name is not enough here: it is only safe because nothing exports it.
 ///
-/// A value that expands anything or keeps a substitution's output (one such
-/// assignment alone is `declares_substituted_output`'s question), a search
-/// path such as `PYTHONPATH=src` that a later `cd` would move, an option
-/// such as `export -f`, a bare name and a builtin spelled with quotes keep
-/// that refusal.
+/// A value may start at `$PWD`, and `PYTHONPATH`, `NODE_PATH` or `JAVA_HOME`
+/// may name folders below it, as `PYTHONPATH=$PWD/src` does
+/// (see [`crate::pretool::shown_exported_setting`]). A value that expands
+/// anything else or keeps a substitution's output (one such assignment alone
+/// is `declares_substituted_output`'s question), a search path such as
+/// `PYTHONPATH=src` that a later `cd` would move, an option such as
+/// `export -f`, a bare name and a builtin spelled with quotes keep that
+/// refusal.
 pub(super) fn exports_literal_settings(piece: &str) -> bool {
     let mut words = piece
         .split_whitespace()
@@ -34,9 +37,13 @@ pub(super) fn exports_literal_settings(piece: &str) -> bool {
     settings.peek().is_some()
         && settings.all(|word| {
             word.split_once('=').is_some_and(|(name, value)| {
-                !value.contains(['$', '`', '~', '\\'])
+                let value = value
+                    .strip_prefix('"')
+                    .and_then(|inner| inner.strip_suffix('"'))
+                    .unwrap_or(value);
+                !value.contains(['`', '~', '\\'])
                     && !value.contains(substitution::OUTPUT)
-                    && (crate::pretool::shown_setting(name, value)
+                    && (crate::pretool::shown_exported_setting(name, value)
                         || (name == "NODE_OPTIONS" && guard_contracts::node_options_inert(value)))
             })
         })

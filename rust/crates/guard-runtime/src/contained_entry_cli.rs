@@ -2,8 +2,7 @@
 //!
 //! With contained entry on, a local command Guard cannot prove safe runs in
 //! the workspace sandbox as issued instead of asking the person. It is on by
-//! default only for a harness whose pair with this platform passed
-//! conformance. The gate lives in the Guard home
+//! default only for the pairs on `DEFAULT_ON_PAIRS`. The gate lives in the Guard home
 //! (`guard_command::contained_entry`), where the hook and the sink both read
 //! it. This module only edits that file.
 //! `hol-guard sandbox mode` is handed to `sandbox_mode_cli`, and `sandbox on`,
@@ -14,6 +13,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use guard_command::contained_entry::{self, HARNESSES};
+use guard_command::harness_identity::canonical_harness_id;
 use serde_json::json;
 
 pub(crate) const COMMAND: &str = "sandbox";
@@ -274,20 +274,50 @@ fn error_code(error: &std::io::Error) -> &'static str {
     }
 }
 
+/// Create the Guard home, private to its owner, when nothing is there.
+pub(crate) fn ensure_guard_home(home: &Path) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(home).is_ok() {
+        return Ok(());
+    }
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(home)
+}
+
+/// Every spelling of each named harness. A hook may report itself as `omp` or
+/// as `oh-my-pi`, so a choice for one name has to hold for the other: turning
+/// only one off would leave the same agent on under its second name.
+pub(crate) fn every_spelling<'a>(names: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
+    let mut spelled = BTreeSet::new();
+    for name in names {
+        spelled.insert(name.to_owned());
+        if let Some(harness) = canonical_harness_id(name) {
+            spelled.extend(
+                HARNESSES
+                    .iter()
+                    .filter(|other| canonical_harness_id(other) == Some(harness))
+                    .map(|other| (*other).to_owned()),
+            );
+        }
+    }
+    spelled
+}
+
 /// Apply the action and return the harnesses contained entry is on for.
 /// `status` only reads: the gate is replaced by rename, so a read needs no
-/// lock. A Guard home that is not there has no gate, so `off` has nothing to
-/// change there. `on` clears a harness's earlier decline; `off` records one,
+/// lock. `off` creates a Guard home that is not there, to record the choice. `on` clears a harness's earlier decline; `off` records one,
 /// so a harness the user turned off stays off when its pair later qualifies.
 fn apply(options: &Options, home: &Path) -> std::io::Result<BTreeSet<String>> {
     match options.action {
         Some(Action::Status) | None => return Ok(contained_entry::enabled_harnesses(home)),
-        Some(Action::Off)
-            if std::fs::symlink_metadata(home)
-                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
-        {
-            return Ok(BTreeSet::new());
-        }
+        // A turn-off is a choice a later default must not undo, so it is
+        // recorded even before anything else made the Guard home.
+        Some(Action::Off) => ensure_guard_home(home)?,
         _ => {}
     }
     let named: BTreeSet<String> = if options.harnesses.is_empty() {
@@ -296,7 +326,7 @@ fn apply(options: &Options, home: &Path) -> std::io::Result<BTreeSet<String>> {
             .map(|harness| (*harness).to_owned())
             .collect()
     } else {
-        options.harnesses.clone()
+        every_spelling(options.harnesses.iter().map(String::as_str))
     };
     contained_entry::update(home, |current| {
         let mut next = current.clone();

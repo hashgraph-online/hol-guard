@@ -8,6 +8,7 @@ backs the exact call.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from contextlib import suppress
@@ -52,6 +53,19 @@ def _run_guard_pytest_contained_command(
 # admitted. The bound stays under the native runtime's nine-second ceiling.
 CONTAINED_SINK_AUTHORITY_SECONDS = 8.0
 
+# On Windows only one process at a time holds the acknowledgement the resident
+# answers under. A sink that found it missing used to publish one of its own at
+# once, which withdrew the daemon's and sent every other sandboxed command and
+# its result check down the same path. The daemon restores its own within a few
+# seconds, so the sink asks again for that long first.
+_WINDOWS_LANE_WAIT_SECONDS = 6.0
+
+
+def _lane_wait_seconds(guard_home: Path) -> float:
+    """How long to wait for a running daemon to reopen the direct lane."""
+    daemon_started = os.name == "nt" and (guard_home / "daemon-state.json").is_file()
+    return _WINDOWS_LANE_WAIT_SECONDS if daemon_started else 0.0
+
 
 def _run_guard_execute_contained_test_command(
     args: argparse.Namespace,
@@ -66,6 +80,7 @@ def _run_guard_execute_contained_test_command(
     from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
     from ..native_payload_facts import current_hook_execution_environment
     from ..native_resident_client import native_resident_client_failure_code, native_resident_client_first_failure
+    from ..runtime.contained_authority import CONTAINED_DIRECT_ANSWER_SECONDS
     from ..runtime.contained_test_hook import read_contained_test_request, run_authorized_contained_test
     from ..runtime.restricted_pytest import RestrictedPytestError
     from ..runtime.restricted_workspace_grant_lookup import grant_store
@@ -111,6 +126,8 @@ def _run_guard_execute_contained_test_command(
                 store=store,
                 deadline=deadline,
                 trace=diagnosis,
+                lane_wait_seconds=_lane_wait_seconds(guard_home),
+                direct_answer_seconds=CONTAINED_DIRECT_ANSWER_SECONDS,
             )
         # Codes and a time only: what a failure record carries to say why the
         # resident did not answer.
@@ -136,7 +153,7 @@ def _run_guard_execute_contained_test_command(
         if superseded is not None:
             raise RestrictedPytestError(OUT_OF_SYNC_REASON, superseded.message())
         # The workspace sandbox asks this store for the grant it is widened by.
-        with grant_store(store):
+        with grant_store(store, harness=str(getattr(args, "harness", "omp"))):
             return run_authorized_contained_test(
                 payload,
                 workspace=workspace,

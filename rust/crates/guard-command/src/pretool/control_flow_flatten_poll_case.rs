@@ -12,25 +12,25 @@ use super::super::{arm_list, closing, keyword, plain_pattern, starts_a_command, 
 
 /// Stands in for the lifted `case` in the body text. `flatten` refuses control
 /// characters, so no command the agent wrote can spell it.
-pub(super) const MARKER: &str = "\u{2}";
+pub(in super::super) const MARKER: &str = "\u{2}";
 
 /// The `case` a poll body ends on.
-pub(super) struct CaseExit {
-    pub(super) word: String,
-    pub(super) arms: Vec<Arm>,
+pub(in super::super) struct CaseExit {
+    pub(in super::super) word: String,
+    pub(in super::super) arms: Vec<Arm>,
 }
 
-pub(super) struct Arm {
+pub(in super::super) struct Arm {
     /// Whether the arm's pattern is `*`, which takes every word.
-    pub(super) catch_all: bool,
-    pub(super) items: Vec<(String, &'static str)>,
+    pub(in super::super) catch_all: bool,
+    pub(in super::super) items: Vec<(String, &'static str)>,
 }
 
 /// `body` with its first `case` in command position replaced by [`MARKER`],
 /// and that `case` read, or `None` when the body holds no `case` this reading
 /// follows. Without one the body is read as it stands, and a `;;` there keeps
 /// its review.
-pub(super) fn lift(body: &str) -> Option<(String, CaseExit)> {
+pub(in super::super) fn lift(body: &str) -> Option<(String, CaseExit)> {
     let start = case_start(body)?;
     let (word, mut rest) = subject(keyword(&body[start..], "case")?)?;
     if starts_a_command(word) {

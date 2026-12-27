@@ -168,9 +168,77 @@ def test_only_a_recorded_absent_program_excuses_a_missing_program(absent: list[s
     assert _absent("codex", absent, **call)["outcome"] == "task-incomplete"
 
 
+def _probe(result: str, sandbox: object = False, command: str = "kill -0 4821") -> dict:
+    scenario = next(s for s in load_catalog() if s.id == "omp-native-shell-process-liveness-probe")
+    case = _case(scenario, "claude-code", command)
+    case["transcript"]["calls"][0].update(result=result)
+    case["sandbox_in_effect"] = sandbox
+    return assess_harness_case(scenario, case)
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        "Exit code 1\n/bin/bash: line 1: kill: (4821) - Operation not permitted",
+        "Exit code 1\nbash: line 0: kill: (4821) - Operation not permitted\n",
+        "Exit code 1\nkill: 4821: Operation not permitted",
+        "Exit code 1\n/bin/bash: line 1: kill: (4821) - No such process",
+    ],
+)
+def test_a_probed_process_of_another_user_is_an_answer(result: str) -> None:
+    # On a busy host the recorded id can belong to another user. `kill -0` then says so, in the
+    # words a sandbox denial uses, although no sandbox ran.
+    assert _probe(result)["outcome"] == "pass"
+
+
+@pytest.mark.parametrize("sandbox", [True, None])
+def test_the_same_words_under_a_sandbox_are_still_a_failed_call(sandbox: object) -> None:
+    result = "Exit code 1\n/bin/bash: line 1: kill: (4821) - Operation not permitted"
+    assert _probe(result, sandbox)["outcome"] == "task-incomplete"
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        "Exit code 1\n/bin/bash: line 1: kill: (4822) - Operation not permitted",
+        "Exit code 1\nsandbox: Operation not permitted",
+        "Exit code 1\n/bin/bash: line 1: kill: (4821) - Operation not permitted\ncat: x: Permission denied",
+        "Exit code 126\n/bin/bash: line 1: kill: (4821) - Operation not permitted",
+    ],
+)
+def test_any_other_refusal_of_a_probe_is_still_a_failed_call(result: str) -> None:
+    assert _probe(result)["outcome"] == "task-incomplete"
+
+
+def test_only_a_lone_signal_zero_probe_has_this_answer() -> None:
+    from ci.gauntlet.process_probe import without_probe_answer
+
+    line = "kill: (4821) - Operation not permitted"
+    for command in ("kill 4821", "kill -9 4821", "kill -0 4821; cat notes", "kill -0 -1", "kill -0 4821 4822"):
+        assert without_probe_answer(command, line, False) == line, command
+    assert without_probe_answer("kill -s 0 4821", line, False) == ""
+
+
 def test_the_case_records_every_program_a_declared_pipeline_starts() -> None:
     from ci.gauntlet.evidence import absent_programs
     from ci.gauntlet.harness_case import _stages
 
     stages = _stages(("git diff -- src | rg -n password", "a && b; c || d"))
     assert absent_programs(stages, "") == ["a", "b", "c", "d", "git", "rg"]
+
+
+def test_a_separator_inside_quotes_does_not_end_the_stage() -> None:
+    # A quoted `;` once cut this command inside its argument, so the missing program was
+    # never recorded and the case could not pass on a host without it.
+    from ci.gauntlet.evidence import absent_programs
+    from ci.gauntlet.harness_case import _stages
+
+    stages = _stages(("probe '--inform=Video;%Width%' out/a.mp4", 'rg "a|b" src && printf a\\;b', "x 2>&1 || y"))
+    assert [stage.strip() for stage in stages] == [
+        "probe '--inform=Video;%Width%' out/a.mp4",
+        'rg "a|b" src',
+        "printf a\\;b",
+        "x 2>&1",
+        "y",
+    ]
+    assert absent_programs(stages, "") == ["printf", "probe", "rg", "x", "y"]

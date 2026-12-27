@@ -31,15 +31,20 @@ pub(super) fn compose(
         "CAP_SETPCAP".into(),
         "--proc".into(),
         "/proc".into(),
-        "--dev".into(),
-        "/dev".into(),
+    ];
+    argv.extend(super::device_tree::arguments());
+    argv.extend([
         "--perms".into(),
         "0700".into(),
         "--tmpfs".into(),
         "/guard-approved-mappings".into(),
-    ];
+    ]);
+    // The workspace is bound after these. A mount inside it would be buried:
+    // still listed in the box, but with no path that reaches it, so the
+    // launcher could not seal it. The workspace bind already shows it.
     let mut mounts: Vec<_> = mounts
         .into_iter()
+        .filter(|path| !path.starts_with(workspace))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
@@ -107,3 +112,7 @@ pub(super) fn compose(
     ]);
     Ok(json!(argv))
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "argv_tests.rs"]
+mod tests;

@@ -11,15 +11,27 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
+import re
 import sqlite3
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
-from .native_context import _canonical_request_sha256
+from .native_context import _canonical_request_sha256, ensure_resident_prerequisite
 from .native_execution import _resident_request
+from .native_guard_store import (
+    _SQLITE_BUSY,
+    _SQLITE_ERROR,
+    GUARD_STORE_FEATURE,
+    POLICY_CLAIM_BINDING_FEATURE,
+    NativeGuardStoreUnavailable,
+    _unavailable,
+)
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
+from .policy_integrity import is_remote_policy_source
 
 CLAIM_APPROVAL_REUSE_FEATURE = "claim-approval-reuse-v1"
 APPROVAL_REUSE_DIAGNOSTIC_FEATURE = "approval-reuse-diagnostic-v1"
@@ -97,6 +109,174 @@ def claim_evidence_binding(
     if device is not None:
         binding["device"] = {"installation_id": str(device[0]), "device_label": str(device[1])}
     return binding
+
+
+_HEX_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+# The bundle's 3 MiB compact character envelope can persist as 36 MiB of
+# ASCII-escaped JSON. Other bounded authority documents/metadata need generous
+# room too. The aggregate limits only the *new* native route; an unusual wider
+# existing store selects its original compatibility read before any dispatch.
+_CLAIM_SOURCE_ROW_BYTES = 48 * 1024 * 1024
+_CLAIM_SOURCE_TOTAL_BYTES = 96 * 1024 * 1024
+_CLAIM_SOURCE_KEYS = (*BUNDLE_STATE_KEYS, "oauth_local_credentials")
+
+
+class NativePolicyClaimBindingUnavailable(NativeGuardStoreUnavailable):
+    """No native source snapshot was available; this claim has no binding."""
+
+
+def _binding_unavailable(
+    reason: str = "native_guard_store_policy_claim_binding_unbound",
+) -> NativePolicyClaimBindingUnavailable:
+    original = _unavailable(reason)
+    error = NativePolicyClaimBindingUnavailable(*original.args)
+    error.reason = original.reason
+    setattr(error, "sqlite_errorcode", _SQLITE_ERROR)  # noqa: B010
+    return error
+
+
+def _claim_binding_budget_supported(store: Any) -> bool:
+    """The compatibility selector reads only fixed-row counts and byte lengths."""
+    with store._connect() as connection:
+        count, distinct, total, widest, invalid = connection.execute(
+            """
+            select count(*), count(distinct state_key),
+                   coalesce(sum(length(cast(payload_json as blob))), 0),
+                   coalesce(max(length(cast(payload_json as blob))), 0),
+                   coalesce(sum(case when typeof(payload_json) = 'text' then 0 else 1 end), 0)
+            from sync_state where state_key in (?, ?, ?, ?, ?, ?)
+            """,
+            _CLAIM_SOURCE_KEYS,
+        ).fetchone()
+        if (
+            count > len(_CLAIM_SOURCE_KEYS)
+            or count != distinct
+            or total > _CLAIM_SOURCE_TOTAL_BYTES
+            or widest > _CLAIM_SOURCE_ROW_BYTES
+            or invalid
+        ):
+            return False
+        count, widest, invalid = connection.execute(
+            """
+            select count(*),
+                   coalesce(max(length(cast(installation_id as blob)) +
+                                length(cast(device_label as blob))), 0),
+                   coalesce(sum(case when typeof(installation_id) = 'text' and
+                                          typeof(device_label) = 'text' then 0 else 1 end), 0)
+            from guard_devices where device_key = ?
+            """,
+            (_LOCAL_DEVICE_KEY,),
+        ).fetchone()
+        return count <= 1 and widest <= _CLAIM_MAX_BYTES and not invalid
+
+
+def native_claim_binding_available(store: Any) -> bool:
+    """Select the native read before any dispatch, never minting a prerequisite."""
+    from .store_connection_scope import owns_scope
+
+    if owns_scope(store):
+        return False
+    status = native_runtime_status()
+    return bool(
+        status.available
+        and status.compatible
+        and status.identity is not None
+        and status.capabilities is not None
+        and {GUARD_STORE_FEATURE, POLICY_CLAIM_BINDING_FEATURE, "resident-protocol-v2"}
+        <= set(status.capabilities.features)
+        and ensure_resident_prerequisite(store.guard_home, store=store, provision=False)
+        and _claim_binding_budget_supported(store)
+    )
+
+
+def native_claim_bundle_binding(store: Any) -> dict[str, object]:
+    """Read the fixed bundle source snapshot; malformed/native failure is terminal."""
+    try:
+        answer = store._native_store_call("policy_claim_bundle_binding", {})
+    except NativeGuardStoreUnavailable as error:
+        raise _binding_unavailable(error.reason) from error
+    except TimeoutError as error:
+        raise _binding_unavailable("native_guard_store_policy_claim_binding_deadline") from error
+    except sqlite3.OperationalError as error:
+        # Only the native contention code has this compatibility contract.
+        # Other database errors retain their existing diagnostic behavior.
+        if getattr(error, "sqlite_errorcode", None) != _SQLITE_BUSY:
+            raise
+        raise _binding_unavailable("native_guard_store_busy") from error
+    if not isinstance(answer, dict) or set(answer) - {"sync_state_sha256", "cloud_workspace_id", "device"}:
+        raise _binding_unavailable()
+    hashes = answer.get("sync_state_sha256")
+    if (
+        not isinstance(hashes, dict)
+        or set(hashes) != set(BUNDLE_STATE_KEYS)
+        or not all(
+            digest is None or (isinstance(digest, str) and _HEX_SHA256.fullmatch(digest) is not None)
+            for digest in hashes.values()
+        )
+    ):
+        raise _binding_unavailable()
+    if "cloud_workspace_id" in answer and (
+        not isinstance(answer["cloud_workspace_id"], str) or not answer["cloud_workspace_id"].strip()
+    ):
+        raise _binding_unavailable()
+    if "device" in answer:
+        device = answer["device"]
+        if (
+            not isinstance(device, dict)
+            or set(device) != {"installation_id", "device_label"}
+            or not all(isinstance(value, str) for value in device.values())
+        ):
+            raise _binding_unavailable()
+    # The explicit claim's request uses the default ASCII-escaping JSON
+    # encoding. Check the validated binding with that same encoding, not the
+    # native reply's UTF-8 representation. Each consumer still independently
+    # bounds its entire envelope (the lookup has a smaller transport limit).
+    try:
+        if len(json.dumps(answer).encode("utf-8")) > _CLAIM_MAX_BYTES:
+            raise _binding_unavailable("native_guard_store_policy_claim_binding_limit")
+    except (TypeError, UnicodeError, ValueError) as error:
+        raise _binding_unavailable() from error
+    return answer
+
+
+def claim_integrity_evidence(
+    store: Any, decisions: Sequence[Mapping[str, object]], current_time: str
+) -> dict[str, object]:
+    """Procure the integrity evidence the resident needs to claim ``decisions``."""
+
+    evidence: dict[str, object] = {}
+    needs_bundle = any(decision.get("source") == "policy-bundle" for decision in decisions)
+    if any(isinstance(decision.get("approval_id"), str) and decision.get("approval_id") for decision in decisions):
+        local_key, local_key_id = store._policy_integrity_secret_material(create=False)
+        evidence["local_once_integrity_key_b64"] = encode_key(local_key)
+        evidence["local_once_integrity_key_id"] = local_key_id
+    if any(
+        not (isinstance(decision.get("approval_id"), str) and decision.get("approval_id"))
+        and isinstance(decision.get("source"), str)
+        and not is_remote_policy_source(str(decision["source"]))
+        for decision in decisions
+    ):
+        with store._connect() as connection:
+            evidence["integrity_state"] = (
+                store._refresh_policy_integrity_state(connection, now=current_time, create_key=True) or {}
+            )
+        key, key_id = store._policy_integrity_secret_material(create=True)
+        evidence["integrity_key_b64"] = encode_key(key)
+        evidence["integrity_key_id"] = key_id
+    # The evidence above is derived outside the claim's write lock. Name the
+    # store-resident sources it depends on *before* the resident derives the
+    # bundle identities, so anything that moves afterwards makes it refuse
+    # the claim when it re-reads them under the lock.
+    if needs_bundle and native_claim_binding_available(store):
+        evidence["evidence_binding"] = native_claim_bundle_binding(store)
+    else:
+        with store._connect() as connection:
+            evidence["evidence_binding"] = claim_evidence_binding(
+                connection,
+                bundle=needs_bundle,
+                cloud_workspace_id=store._cloud_workspace_id_from_connection(connection) if needs_bundle else None,
+            )
+    return evidence
 
 
 def _payload(

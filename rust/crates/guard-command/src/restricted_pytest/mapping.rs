@@ -4,7 +4,6 @@ use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{Metadata, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
@@ -143,7 +142,7 @@ impl Inspector<'_> {
         use std::io::{Seek, SeekFrom};
         file.seek(SeekFrom::Start(0))
             .map_err(|_| "Invalid executable mapping file.")?;
-        let mut hasher = Sha256::new();
+        let mut hasher = ring::digest::Context::new(&ring::digest::SHA256);
         let mut buffer = vec![0u8; 1024 * 1024];
         let mut count = 0u64;
         loop {
@@ -166,7 +165,8 @@ impl Inspector<'_> {
         if identity(&before) != identity(&after) {
             return Err("Executable mapping changed during inspection.");
         }
-        let record = json!({"path":path,"identity":identity(&before),"sha256":format!("{:x}",hasher.finalize())});
+        let record =
+            json!({"path":path,"identity":identity(&before),"sha256":hex::encode(hasher.finish())});
         self.cache
             .insert(path.to_path_buf(), (record.clone(), dependencies.clone()));
         Ok((record, dependencies))

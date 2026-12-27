@@ -48,6 +48,8 @@ mod posttool;
 #[path = "context_assistance_prompt_pretool.rs"]
 mod pretool;
 pub(crate) use pretool::{handoff_event, uses_handoff as uses_pretool_handoff};
+#[path = "context_assistance_prompt_recap.rs"]
+mod recap;
 #[path = "context_assistance_prompt_response.rs"]
 mod response;
 use response::{add_context, allowed, context_len, kimi_message, open_slot, takes_context};
@@ -291,6 +293,7 @@ fn harness_response_inner(
         }
         let staged = handoff.then(pretool::staging_response);
         let slot = !handoff && envelope.recording_only && open_slot(&mut response);
+        let lost = recap::lost(&response, envelope, harness, store, started);
         let before = context_len(staged.as_ref().unwrap_or(&response));
         let session = prompt_session(envelope, harness, store);
         let seen_before = session.as_ref().map(seen::earlier).unwrap_or_default();
@@ -327,6 +330,7 @@ fn harness_response_inner(
             return Some(response);
         }
         run_pipeline(&mut response, &mut shown);
+        recap::hand_back(&mut response, lost.as_ref(), harness, store);
         let added = context_len(&response).saturating_sub(before);
         savings::noted(
             store.guard_home(),
@@ -510,7 +514,7 @@ fn attach(
         .flatten()
         .filter(|_| context_on());
     if let Some(changed) = &changed {
-        add_context(response, &changed.text);
+        changed.attach(response, shown);
     }
     let chores_by = Instant::now() + left() / 3;
     if chores::added(response, &root, prompt, &context_on, chores_by) && changed.is_none() {

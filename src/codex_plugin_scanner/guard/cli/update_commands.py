@@ -135,7 +135,7 @@ from .windows_arm64_python import (
     x64_python_route_message,
 )
 
-_TRUSTED_UPDATE_FAILURE_MESSAGES = {
+_KNOWN_UPDATE_FAILURE_MESSAGES = {
     "update_native_resident_lock_failed": (
         "HOL Guard could not establish its native resident update barrier. "
         "The current installation remains active; retry the update when it is idle."
@@ -450,7 +450,7 @@ def run_guard_update(
                         payload["status"] = "failed"
                         payload["changed"] = True
                         payload["reason_code"] = error.reason_code
-                        payload["message"] = _TRUSTED_UPDATE_FAILURE_MESSAGES.get(
+                        payload["message"] = _KNOWN_UPDATE_FAILURE_MESSAGES.get(
                             error.reason_code,
                             "HOL Guard could not safely establish its native resident update barrier.",
                         )
@@ -466,7 +466,7 @@ def run_guard_update(
             "status": "failed",
             "changed": False,
             "reason_code": reason_code,
-            "message": _TRUSTED_UPDATE_FAILURE_MESSAGES.get(
+            "message": _KNOWN_UPDATE_FAILURE_MESSAGES.get(
                 reason_code,
                 "HOL Guard could not safely establish its native resident update barrier.",
             ),
@@ -631,12 +631,12 @@ def _run_guard_update_unlocked(
             ca_bundle_path=network_policy.ca_bundle_path,
         )
     except UpdateSubprocessError as error:
-        return _trusted_update_failure(payload, error)
-    payload["trusted_update"] = _trusted_update_public_payload(update_context)
+        return _known_update_failure(payload, error)
+    payload["trusted_update"] = _known_update_public_payload(update_context)
     try:
         installed_distribution = update_context.query_distribution()
     except UpdateSubprocessError as error:
-        return _trusted_update_failure(payload, error)
+        return _known_update_failure(payload, error)
     current_version = installed_distribution.version
     direct_url = installed_distribution.direct_url
     local_source_install = _local_source_install_payload(direct_url)
@@ -835,7 +835,7 @@ def _run_guard_update_unlocked(
                 neutral_cwd=update_context.neutral_cwd,
             )
         except UpdateArtifactError as error:
-            return _trusted_update_failure(payload, UpdateSubprocessError(error.reason_code))
+            return _known_update_failure(payload, UpdateSubprocessError(error.reason_code))
         finally:
             if native_wheel_download is not None:
                 native_wheel_download.cleanup()
@@ -843,7 +843,7 @@ def _run_guard_update_unlocked(
             trusted_wheel.sha256 != native_wheel_download.sha256
             or Version(trusted_wheel.version) != Version(native_wheel_download.version)
         ):
-            return _trusted_update_failure(
+            return _known_update_failure(
                 payload,
                 UpdateSubprocessError("update_artifact_identity_changed"),
                 trusted_wheel=trusted_wheel,
@@ -897,7 +897,7 @@ def _run_guard_update_unlocked(
     try:
         execution_command = update_context.build_installer_command(execution_display_command)
     except UpdateSubprocessError as error:
-        return _trusted_update_failure(payload, error, trusted_wheel=trusted_wheel)
+        return _known_update_failure(payload, error, trusted_wheel=trusted_wheel)
     if force_pypi_reinstall:
         payload["recovery_reinstall"] = True
     payload.update(
@@ -1026,9 +1026,7 @@ def _run_guard_update_unlocked(
             trusted_wheel.revalidate()
             install_native_payload(trusted_wheel.staged_path)
         except UpdateArtifactError as error:
-            return _trusted_update_failure(
-                payload, UpdateSubprocessError(error.reason_code), trusted_wheel=trusted_wheel
-            )
+            return _known_update_failure(payload, UpdateSubprocessError(error.reason_code), trusted_wheel=trusted_wheel)
         except NativeWheelError as error:
             trusted_wheel.cleanup()
             native_wheel_failure_payload(payload, error, version=current_version, installer=installer)
@@ -1069,7 +1067,7 @@ def _run_guard_update_unlocked(
                 native_resident_retirement_attempted = True
                 if not _retire_native_resident_before_update(resolved_guard_home):
                     return finish_update(
-                        _trusted_update_failure(
+                        _known_update_failure(
                             payload,
                             UpdateSubprocessError("update_native_resident_retirement_failed"),
                             trusted_wheel=trusted_wheel,
@@ -1079,7 +1077,7 @@ def _run_guard_update_unlocked(
             result = update_context.run(active_command)
         except UpdateArtifactError as error:
             return finish_update(
-                _trusted_update_failure(
+                _known_update_failure(
                     payload,
                     UpdateSubprocessError(error.reason_code),
                     trusted_wheel=trusted_wheel,
@@ -1088,7 +1086,7 @@ def _run_guard_update_unlocked(
             )
         except UpdateSubprocessError as error:
             return finish_update(
-                _trusted_update_failure(
+                _known_update_failure(
                     payload,
                     error,
                     trusted_wheel=trusted_wheel,
@@ -1101,7 +1099,7 @@ def _run_guard_update_unlocked(
         payload["return_code"] = result.returncode
         if result.output_limited:
             return finish_update(
-                _trusted_update_failure(
+                _known_update_failure(
                     payload,
                     UpdateSubprocessError("update_installer_output_limit"),
                     trusted_wheel=trusted_wheel,
@@ -1113,7 +1111,7 @@ def _run_guard_update_unlocked(
             payload["resulting_version"] = _current_version_from_subprocess(update_context)
         except UpdateSubprocessError as error:
             return finish_update(
-                _trusted_update_failure(
+                _known_update_failure(
                     payload,
                     error,
                     trusted_wheel=trusted_wheel,
@@ -1146,7 +1144,7 @@ def _run_guard_update_unlocked(
                 try:
                     active_command = update_context.build_python_pip_command(pip_execution_display_command)
                 except UpdateSubprocessError as error:
-                    return _trusted_update_failure(payload, error, trusted_wheel=trusted_wheel)
+                    return _known_update_failure(payload, error, trusted_wheel=trusted_wheel)
                 attempted_pipx_recovery = True
                 active_display_command = pip_display_command
                 payload["installer_recovery"] = "trusted_python_pip"
@@ -1198,7 +1196,7 @@ def _run_guard_update_unlocked(
             try:
                 if Version(resulting_version) != Version(trusted_wheel.version):
                     return finish_update(
-                        _trusted_update_failure(
+                        _known_update_failure(
                             payload,
                             UpdateSubprocessError("update_version_mismatch"),
                             trusted_wheel=trusted_wheel,
@@ -1207,7 +1205,7 @@ def _run_guard_update_unlocked(
                     )
             except InvalidVersion:
                 return finish_update(
-                    _trusted_update_failure(
+                    _known_update_failure(
                         payload,
                         UpdateSubprocessError("update_version_output_invalid"),
                         trusted_wheel=trusted_wheel,
@@ -1269,7 +1267,7 @@ def _run_guard_update_unlocked(
                 try:
                     active_command = update_context.build_installer_command(retry_command)
                 except UpdateSubprocessError as error:
-                    return finish_update(_trusted_update_failure(payload, error, trusted_wheel=trusted_wheel))
+                    return finish_update(_known_update_failure(payload, error, trusted_wheel=trusted_wheel))
                 payload["upgrade_source"] = update_context.source.public_name
                 continue
         break
@@ -1318,7 +1316,7 @@ def _run_guard_update_unlocked(
                     reason_code = release_error.reason_code
             payload["status"] = "failed"
             payload["reason_code"] = reason_code
-            payload["message"] = _TRUSTED_UPDATE_FAILURE_MESSAGES.get(
+            payload["message"] = _KNOWN_UPDATE_FAILURE_MESSAGES.get(
                 reason_code,
                 "HOL Guard could not safely establish its native resident update barrier.",
             )
@@ -1453,7 +1451,7 @@ def _normalize_output_text(value: str) -> str:
     return redact_sensitive_text(value.strip())
 
 
-def _trusted_update_failure(
+def _known_update_failure(
     payload: dict[str, object],
     error: UpdateSubprocessError,
     *,
@@ -1471,7 +1469,7 @@ def _trusted_update_failure(
             "changed": False,
             "reason_code": error.reason_code,
             "error": error.reason_code,
-            "message": _TRUSTED_UPDATE_FAILURE_MESSAGES.get(
+            "message": _KNOWN_UPDATE_FAILURE_MESSAGES.get(
                 error.reason_code,
                 "HOL Guard update could not complete in its trusted maintenance environment.",
             ),
@@ -1486,7 +1484,7 @@ def _current_version_from_subprocess(update_context: TrustedUpdateContext) -> st
     return verify_installed_distribution(update_context)
 
 
-def _trusted_update_public_payload(context: TrustedUpdateContext) -> dict[str, object]:
+def _known_update_public_payload(context: TrustedUpdateContext) -> dict[str, object]:
     return {
         "python": str(context.python.canonical_path),
         "python_sha256": context.python.sha256,
@@ -3185,6 +3183,7 @@ def _repair_codex_install(
         bool(hook_state["protection_active"])
         and hook_state.get("integrity_status") == "valid"
         and bool(hook_state["shell_protection_active"])
+        and not hook_state.get("hook_form_outdated")
     ):
         return None, None
     try:

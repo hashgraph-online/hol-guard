@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use super::workspace_contained::entry::budget as entry_budget;
+
 #[path = "git_probe_repository.rs"]
 mod repository;
 pub(super) use repository::{bisect_log_inert, repository_inert};
@@ -25,6 +27,8 @@ pub(super) const HOOK_RESERVE: Duration = Duration::from_millis(200);
 /// enough that the work after it still fits inside the caller's deadline.
 pub(super) fn probe_deadline(deadline: Option<Instant>) -> Instant {
     let budget = Instant::now() + PROBE_BUDGET;
+    // A probe asked for by the contained-entry screens stops with them.
+    let budget = entry_budget::within(Some(budget)).unwrap_or(budget);
     deadline.map_or(budget, |limit| {
         budget.min(limit.checked_sub(HOOK_RESERVE).unwrap_or(limit))
     })
@@ -95,7 +99,7 @@ pub(crate) fn with_memo<T>(evaluate: impl FnOnce() -> T) -> T {
         MEMO.with(|memo| memo.replace(Some(Vec::new()))),
         QUERIES.with(|queries| queries.replace(Some(Vec::new()))),
     );
-    evaluate()
+    super::config_memo::scoped(evaluate)
 }
 
 /// Whether a proof earlier in this evaluation already settled `key` as safe.
@@ -123,6 +127,11 @@ pub(super) fn memoized(key: MemoKey, probe: impl FnOnce() -> Option<bool>) -> Op
         Some(Some(value)) => value,
         Some(None) => {
             let value = probe();
+            // The screens' limit is not the ordinary decision's: a proof they
+            // cut short is asked again.
+            if value.is_none() && entry_budget::spent() {
+                return value;
+            }
             MEMO.with(|memo| {
                 if let Some(entries) = memo.borrow_mut().as_mut() {
                     entries.push((key, value));

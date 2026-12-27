@@ -719,9 +719,10 @@ fn a_looked_up_program_in_command_position_keeps_its_owner() {
         decision(&controls, "\"$(command -v gh)\" pr merge 12; echo done").0,
         "block"
     );
+    // The name typed out is allowed; the lookup still asks.
     assert_eq!(
-        decision(&controls, "$(which python3) -c 'print(1)'; echo done").1,
-        FAILED
+        decision(&controls, "$(which python3) -c 'print(1)'; echo done").0,
+        "review"
     );
 }
 

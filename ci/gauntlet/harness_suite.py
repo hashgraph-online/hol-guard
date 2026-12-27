@@ -12,6 +12,7 @@ from typing import Any
 
 from ci.native_runtime import probe_installed_pi_output as probe
 
+from .case_retry import worker_death_assessment
 from .case_worker import SubprocessCaseWorker
 from .catalog import Scenario, catalog_digest, load_catalog
 from .eval_browser import EVAL_BROWSER_ORACLE
@@ -19,11 +20,13 @@ from .file_write_cases import FILE_WRITE_ORACLE
 from .fixtures import create_run_root, digest_file
 from .harness_case import run_harness_case
 from .harnesses import adapter
+from .hook_fault_cases import HOOK_FAULT_CASES, HOOK_FAULT_HARNESSES
 from .input_evidence import input_digest
 from .interruptions import KNOWN_GAPS, load_known_gaps, report_sections, stale_gaps
 from .output_cases import OUTPUT_ORACLE
 from .parallel import Lease, run_scheduled, terminate_as_exit, validate_jobs
 from .repeat_cases import REPEAT_ORACLE
+from .scripted_model import IDENTITY as SCRIPTED_IDENTITY
 from .search_cases import SEARCH_ORACLE
 from .shim_launch_case import SHIM_LAUNCH_CASES, SHIM_LAUNCH_HARNESSES
 from .source_identity import source_identity
@@ -92,6 +95,7 @@ def lane_catalog(harness: str, catalog: tuple[Scenario, ...] | None = None) -> t
     that says nothing about the harness.
     """
     from .broker_cases import BROKER_CASES, GATE_HARNESSES
+    from .piece_fault_cases import PIECE_FAULT_CASES
 
     lane = adapter(harness)
     tools = lane.native_tools
@@ -100,8 +104,9 @@ def lane_catalog(harness: str, catalog: tuple[Scenario, ...] | None = None) -> t
         s
         for s in (load_catalog() if catalog is None else catalog)
         if s.oracle not in OMP_TOOL_ORACLES
-        and (s.id not in BROKER_CASES or harness in GATE_HARNESSES)
+        and (s.id not in BROKER_CASES | PIECE_FAULT_CASES or harness in GATE_HARNESSES)
         and (s.id not in SHIM_LAUNCH_CASES or harness in SHIM_LAUNCH_HARNESSES)
+        and (s.id not in HOOK_FAULT_CASES or harness in HOOK_FAULT_HARNESSES)
         and (s.id not in OMP_READ_SYNTAX_CASES or harness == "omp")
         and s.id not in POST_WRITE_NOTICE_CASES.get(harness, frozenset())
         and (s.oracle != "native-tools" or set(s.required_tools) <= tools)
@@ -122,11 +127,14 @@ def run_harness_suite(
     candidate_sha: str | None = None,
     jobs: int = 1,
     frozen: bool = False,
+    model_stub: bool = False,
 ) -> dict[str, Any]:
     """Run each selected scenario through the harness and write ``summary.json``."""
     if re.fullmatch(r"[0-9a-f]{40}", expected_source_sha) is None:
         raise ValueError("expected source SHA must be a full Git commit")
     jobs = validate_jobs(jobs)
+    if model_stub and (jobs != 1 or frozen):
+        raise ValueError("a scripted model run is one core-profile job")
     gaps = load_known_gaps() if KNOWN_GAPS.is_file() else {}
     manifest = None
     if frozen:
@@ -161,7 +169,7 @@ def run_harness_suite(
         **binding,
         "harness": harness,
         "harness_version": version,
-        "harness_model": spec.model(model) or "harness default",
+        "harness_model": SCRIPTED_IDENTITY if model_stub else spec.model(model) or "harness default",
         "harness_effort": spec.effort() or "harness default",
         "installed_source_sha": capabilities.build_sha,
         "native_binary_sha256": identity.sha256,
@@ -228,6 +236,7 @@ def run_harness_suite(
                         identity=identity,
                         timeout=model_timeout,
                         model=model,
+                        **({"model_stub": True} if model_stub else {}),
                         **({"comparison_task": tasks[scenario.id]} if manifest else {}),
                     ),
                 )
@@ -255,9 +264,22 @@ def run_harness_suite(
             )
 
         def failed_worker(index: int, exc: BaseException) -> dict:
-            from .frozen_core import worker_failure
+            """A worker that died recorded no verdict: that case's harness error, never the end of the lane."""
+            if manifest:
+                from .frozen_core import worker_failure
 
-            return worker_failure(selected[index], harness, output, workdir, exc)
+                return worker_failure(selected[index], harness, output, workdir, exc)
+            scenario, returncode = selected[index], getattr(exc, "returncode", None)
+            case = {
+                "id": scenario.id,
+                "expectation": scenario.expectation,
+                "scenario_id": scenario.id,
+                "assessment": worker_death_assessment(returncode),
+                "guard_observations": [],
+                "worker_exit": {"returncode": returncode, "stderr_tail": getattr(exc, "stderr_tail", "")},
+            }
+            (output / "cases" / f"{scenario.id}.json").write_text(json.dumps(case, indent=2) + "\n")
+            return case
 
         (output / "cases").mkdir(parents=True, exist_ok=True)
         run_scheduled(
@@ -265,7 +287,7 @@ def run_harness_suite(
             jobs=jobs,
             spawn=spawn,
             on_complete=lambda index, result: record(selected[index], result),
-            worker_died=failed_worker if manifest else None,
+            worker_died=failed_worker,
         )
     if manifest and validate() != manifest:
         raise ValueError("comparison inputs changed during execution")

@@ -18,6 +18,7 @@
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+use std::rc::Rc;
 
 const MAX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_FILES: usize = 16;
@@ -167,12 +168,12 @@ impl<'a> Scan<'a> {
             return Some(());
         };
         let directory = path.parent()?.to_path_buf();
-        for (section, key, raw) in assignments(&text)? {
+        for (section, key, raw) in assignments(&text)?.iter() {
             if section == "core" && key == "hookspath" {
-                self.hooks.push(decode(&raw).and_then(exact)?);
+                self.hooks.push(decode(raw).and_then(exact)?);
             } else if matches!(section.as_str(), "include" | "includeif") && key == "path" {
                 // Every conditional include counts, whether or not it applies.
-                let value = decode(&raw).and_then(exact)?;
+                let value = decode(raw).and_then(exact)?;
                 if let Some(file) = self.expand(&value, Some(directory.as_path()))? {
                     self.includes.push(file.clone());
                     self.read(&file, depth + 1)?;
@@ -289,7 +290,13 @@ fn exact(value: String) -> Option<String> {
 /// one that follows a header on its line, as in `[core] hooksPath = x`. A
 /// line that continues a value ending in a backslash is part of that value,
 /// which [`decode`] refuses. `None` for an unterminated header.
-fn assignments(text: &str) -> Option<Vec<(String, String, String)>> {
+fn assignments(text: &str) -> Option<Rc<Vec<(String, String, String)>>> {
+    crate::pretool::config_memo::parsed("assignments", text, |text| {
+        read_assignments(text).map(Rc::new)
+    })
+}
+
+fn read_assignments(text: &str) -> Option<Vec<(String, String, String)>> {
     let mut result = Vec::new();
     let mut section = String::new();
     // Whether the previous line continues a value, and inside quotes.

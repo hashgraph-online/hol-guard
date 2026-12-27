@@ -1,4 +1,5 @@
 //! MCP tool-call risk categories. Python supplies artifact and argument DTOs.
+use crate::browser_element_target as element_target;
 use fancy_regex::Regex;
 use guard_contracts::{BrowserIntentV1, BrowserMcpArtifactV1};
 use serde_json::Value;
@@ -312,9 +313,13 @@ pub fn risk_category_names() -> &'static [&'static str] {
     &NAMES
 }
 
-pub fn evaluate_tool_risk(
+pub use crate::browser_batch::evaluate_tool_risk;
+
+/// The risks of one call, given what is known of it as a browser step.
+pub(crate) fn evaluate_step_risk(
     artifact: &BrowserMcpArtifactV1,
     arguments: &Value,
+    browser: Option<crate::browser_mcp_intent::BrowserRiskFacts>,
 ) -> Result<Vec<String>, &'static str> {
     let p = patterns();
     let mut serialized = Vec::new();
@@ -363,11 +368,13 @@ pub fn evaluate_tool_risk(
                     ),
             )
         });
-    let arg = argument_categories(arguments);
-    let schema = artifact
-        .metadata
-        .get("tool_schema")
-        .map_or(0, schema_categories);
+    let element = browser
+        .as_ref()
+        .is_some_and(|browser| element_target::names_element(browser.intent, arguments));
+    let arg = argument_categories(&element_target::arguments(arguments, element));
+    let schema = artifact.metadata.get("tool_schema").map_or(0, |schema| {
+        schema_categories(&element_target::schema(schema, element))
+    });
     let description = artifact
         .metadata
         .get("tool_description")
@@ -385,7 +392,6 @@ pub fn evaluate_tool_risk(
             description_bits |= COMMAND;
         }
     }
-    let browser = crate::browser_mcp_intent::browser_risk_facts(artifact, arguments);
     let navigation = browser
         .as_ref()
         .is_some_and(|browser| browser.intent == BrowserIntentV1::Navigation);

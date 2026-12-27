@@ -44,7 +44,9 @@ def frozen_codex_contract(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pyt
 def _installed_bridge(config: Path) -> list[str]:
     hooks = read_toml_payload(config)["hooks"]
     assert isinstance(hooks, dict)
-    return shlex.split(hooks["PreToolUse"][-1]["hooks"][0]["command"])
+    tokens = shlex.split(hooks["PreToolUse"][-1]["hooks"][0]["command"])
+    # On macOS and Linux a shell guard runs Guard's own argv.
+    return tokens[6:] if tokens[3:4] == ["hol-guard-hook"] else tokens
 
 
 def _context(tmp_path: Path) -> HarnessContext:

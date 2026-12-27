@@ -329,3 +329,91 @@ fn an_xargs_without_a_named_input_stays_unreadable() {
         assert!(!xargs_input_is_named(unnamed), "{unnamed}");
     }
 }
+
+/// The shell opens the file before the one program starts, so a link that
+/// program makes cannot change what is read. The user can approve it.
+#[test]
+fn a_link_maker_that_only_reads_a_named_file_is_reviewable() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "xargs -I{} ln -sf ../../notes/plan.md {} < notes/names.txt",
+        "xargs -I {} ln -s ../plan.md {} <notes/names.txt",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(code, FAILED, "{command}");
+        assert_eq!(action, "review", "{command}: {code}");
+    }
+    // A redirect in front hides which program the names go to.
+    let hidden = "< notes/names.txt xargs -I{} ln -s ../plan.md {}";
+    let (action, code) = decision(&controls, hidden);
+    assert_eq!((action.as_str(), code.as_str()), ("block", FAILED));
+}
+
+/// With anything else in the text, the link can be there before the file is
+/// opened, so the command keeps the answer it had: a failure where the text is
+/// not taken apart, and a review where each command is read on its own. A
+/// group is not one plain command, so it keeps the failure as well.
+#[test]
+fn a_link_made_before_a_read_keeps_its_stop() {
+    let controls = controls(github("enabled", None), false);
+    let failed = ("block", FAILED);
+    let review = ("review", "native_command_review_required");
+    let mut wrong = Vec::new();
+    for (command, expected) in [
+        ("ln -s a b & cat < b", failed),
+        ("ln -sf a b | cat < b", failed),
+        ("$(ln -s a b) < b", failed),
+        ("ln -s `ln -s c d` b < d", failed),
+        ("ln -s $(ln -s c d) b < d", failed),
+        ("{ ln -s c b; ln -s a d; } < b", failed),
+        ("{ ln -s a b; } < b", failed),
+        ("{ ln -s a b;}<b", failed),
+        ("{\tln -s a b;\t}\t<\tb", failed),
+        ("(ln -s a b) < b", failed),
+        ("ln -s a b; cat < b", review),
+        ("ln -s a b && cat < b", review),
+        ("ln -s a b || cat < b", review),
+        ("ln -s a b\ncat < b", review),
+        ("for n in 1 2; do ln -s a b < b; done", review),
+    ] {
+        let (action, code) = decision(&controls, command);
+        if (action.as_str(), code.as_str()) != expected {
+            wrong.push(format!("{command}: {action} {code}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn only_one_plain_command_with_one_named_file_is_read_before_a_link() {
+    use super::link_makers::one_command_reading_one_file as one;
+    for text in ["ln -s a b < c", "< c ln -s a b", "xargs -I{} ln -s a {} <c"] {
+        assert!(one(text), "{text}");
+    }
+    for text in [
+        "ln -s a b",
+        "ln -s a b  < c",
+        "ln -s a b \t< c",
+        "ln -s a b <",
+        "ln -s a b < c < d",
+        "ln -s a b << c",
+        "ln -s a b <<< c",
+        "ln -s a b <> c",
+        "ln -s a b <&0",
+        "ln -s a b <(cat c)",
+        "ln -s a b 0< c",
+        "ln -s a b< c",
+        "ln -s a b < c > d",
+        "ln -s a b < ~/c",
+        "ln -s a b < c*",
+        "ln -s a b < $c",
+        "ln -s a b < \"c\"",
+        "ln -s a b < c # note",
+        "ln -s a b < c &",
+        "ln -s a b < c\r\ncat c",
+        "ln -s {a,b} < c",
+        "! ln -s a b < c",
+    ] {
+        assert!(!one(text), "{text}");
+    }
+}

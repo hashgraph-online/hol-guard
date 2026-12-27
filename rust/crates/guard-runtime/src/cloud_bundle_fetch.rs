@@ -131,6 +131,10 @@ fn auth_error(error: EvalError) -> SyncError {
         _ if egress_broker::needs_pending() => SyncError::Pending,
         EvalError::NotFound(message) => SyncError::NotConfigured(message),
         EvalError::Validation(message) => SyncError::AuthExpired(message),
+        EvalError::HttpStatus(429, message) => SyncError::NotAvailable {
+            message,
+            retryable: true,
+        },
         // A refresh that could not reach Guard Cloud is an outage to retry,
         // not a sign-in to reconnect.
         EvalError::Internal(message) if message.starts_with(gst::OAUTH_REFRESH_UNREACHABLE) => {

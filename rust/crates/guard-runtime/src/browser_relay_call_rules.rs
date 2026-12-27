@@ -177,7 +177,8 @@ fn on_call_site(scope: &CallScope, facts: &CommandFacts) -> bool {
 /// The command reads or runs script on one of the call's pages: the site it was allowed on, the
 /// destination it names, or a site it moved to with an approved load. A page another tab shows,
 /// or one a session moved on to unasked, is not one; nor is a page not known yet, when the call
-/// was allowed on a known site.
+/// was allowed on a known site. While a load is under way, as after a click on a link, the page it
+/// leaves and the page it goes to must both be the call's.
 fn on_call_pages(scope: &CallScope, facts: &CommandFacts) -> bool {
     let Some(allowed) = scope.origin.as_deref() else {
         return true;
@@ -186,11 +187,15 @@ fn on_call_pages(scope: &CallScope, facts: &CommandFacts) -> bool {
         .destination
         .as_deref()
         .and_then(|url| origin(&with_scheme(url.trim())));
-    facts.page_site.as_deref().is_some_and(|page| {
+    let own = |page: &str| {
         page == allowed
             || named.as_deref() == Some(page)
             || scope.arrived.iter().any(|site| site == page)
-    })
+    };
+    match &facts.moving {
+        Some((from, to)) => own(from) && own(to),
+        None => facts.page_site.as_deref().is_some_and(own),
+    }
 }
 
 /// Commands that belong to a call of another verb than their row in the protocol table.

@@ -1,8 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { ActionButton, Surface } from "./approval-center-primitives";
+import { automaticRepairAllowed, claimAutomaticRepair } from "./automatic-protection-repair";
 import {
-  QUEUE_CONNECTION_ERROR_HEADLINE,
-  QUEUE_CONNECTION_ERROR_INSTRUCTION,
+  QUEUE_CONNECTION_NOTE,
   QUEUE_DESKTOP_HANDOFF_DETAIL,
   QUEUE_DESKTOP_HANDOFF_HEADLINE,
   QUEUE_DESKTOP_HANDOFF_INSTRUCTION,
@@ -15,56 +15,75 @@ import {
   queueErrorIsUnauthorizedSession,
 } from "./queue-connection-copy";
 import { requestHandedOffToDesktop } from "./desktop-request-handoff";
+import { ServiceRecoveryPanel } from "./service-recovery-panel";
 
-export function QueueConnectionError(props: {
+const TRIES_BEFORE_REPAIR = 2;
+const QUEUE_REPAIR_SIGNATURE = "queue-connection";
+
+type QueueConnectionErrorProps = {
   message: string;
-  approvalUrl: string | null;
   requestId?: string | null;
-  onRetry?: () => void;
+  onRetry?: () => void | Promise<void>;
   onRepair?: () => Promise<void>;
   /** Whether this tab already opened the request in HOL Guard Desktop. */
   handedOffToDesktop?: boolean;
-}) {
-  const [repairing, setRepairing] = useState(false);
-  const sessionMissing = queueErrorIsUnauthorizedSession(props.message);
-  const desktopUrl = sessionMissing ? desktopRequestUrl(props.requestId ?? null) : null;
-  const openCommand = sessionMissing ? approvalsOpenCommand(props.requestId ?? null) : null;
+};
+
+export function QueueConnectionError(props: QueueConnectionErrorProps) {
+  if (queueErrorIsUnauthorizedSession(props.message)) return <QueueSessionError {...props} />;
+  return <QueueConnectionLost {...props} />;
+}
+
+/** Guard is down or its queue cannot be read: reconnect, then repair, with nothing to press. */
+function QueueConnectionLost({ message, onRetry, onRepair }: QueueConnectionErrorProps) {
+  const repairedRef = useRef(false);
+  const shownRef = useRef(true);
+  useEffect(() => {
+    shownRef.current = true;
+    return () => {
+      shownRef.current = false;
+    };
+  }, []);
+  const reconnect = useCallback(async (failedTries: number) => {
+    // Plain tries come first. Repair clears stale approval links and restarts
+    // what is stuck, so it runs once, only if Guard has not come back, and
+    // never past an approval gate.
+    const mayRepair = failedTries >= TRIES_BEFORE_REPAIR && !repairedRef.current && onRepair !== undefined
+      && await automaticRepairAllowed();
+    // Every open page sees the same outage, and one repair serves them all.
+    const repairs = mayRepair && shownRef.current
+      && await claimAutomaticRepair(QUEUE_REPAIR_SIGNATURE).catch(() => false);
+    // Guard may have come back during these checks, and then nothing needs repair.
+    if (!shownRef.current) return;
+    if (repairs) {
+      repairedRef.current = true;
+      try {
+        await onRepair();
+        return;
+      } catch {
+        // Guard did not take the repair; the plain try below still counts.
+      }
+    }
+    await onRetry?.();
+  }, [onRepair, onRetry]);
+  return (
+    <ServiceRecoveryPanel
+      note={QUEUE_CONNECTION_NOTE}
+      reported={message}
+      onRetryConnection={onRetry === undefined && onRepair === undefined ? undefined : reconnect}
+    />
+  );
+}
+
+/** Guard runs, but this browser holds no signed session for the queue. */
+function QueueSessionError(props: QueueConnectionErrorProps) {
+  const desktopUrl = desktopRequestUrl(props.requestId ?? null);
+  const openCommand = approvalsOpenCommand(props.requestId ?? null);
   const handedOff =
     desktopUrl !== null && (props.handedOffToDesktop ?? requestHandedOffToDesktop(props.requestId));
-
-  const handleRepair = useCallback(async () => {
-    if (props.onRepair === undefined) {
-      return;
-    }
-    setRepairing(true);
-    try {
-      await props.onRepair();
-    } finally {
-      setRepairing(false);
-    }
-  }, [props.onRepair]);
-
-  const handleOpenDaemon = useCallback(() => {
-    if (props.approvalUrl !== null) {
-      window.open(props.approvalUrl, "_blank", "noopener,noreferrer");
-    } else {
-      void handleRepair();
-    }
-  }, [handleRepair, props.approvalUrl]);
-
-  let headline = sessionMissing ? QUEUE_SESSION_ERROR_HEADLINE : QUEUE_CONNECTION_ERROR_HEADLINE;
-  let detail = sessionMissing ? QUEUE_SESSION_ERROR_DETAIL : props.message;
-  let instruction = sessionMissing ? QUEUE_SESSION_ERROR_INSTRUCTION : QUEUE_CONNECTION_ERROR_INSTRUCTION;
-  if (handedOff) {
-    headline = QUEUE_DESKTOP_HANDOFF_HEADLINE;
-    detail = QUEUE_DESKTOP_HANDOFF_DETAIL;
-    instruction = QUEUE_DESKTOP_HANDOFF_INSTRUCTION;
-  }
-  // The Desktop button leads when it shows, so Retry steps back beside it.
-  let sessionRetryVariant: "outline" | undefined;
-  if (desktopUrl !== null) {
-    sessionRetryVariant = "outline";
-  }
+  const headline = handedOff ? QUEUE_DESKTOP_HANDOFF_HEADLINE : QUEUE_SESSION_ERROR_HEADLINE;
+  const detail = handedOff ? QUEUE_DESKTOP_HANDOFF_DETAIL : QUEUE_SESSION_ERROR_DETAIL;
+  const instruction = handedOff ? QUEUE_DESKTOP_HANDOFF_INSTRUCTION : QUEUE_SESSION_ERROR_INSTRUCTION;
 
   return (
     <div className="space-y-4">
@@ -76,41 +95,12 @@ export function QueueConnectionError(props: {
         <p className="mt-2 text-sm text-brand-purple/70">{instruction}</p>
         <div className="mt-4 flex flex-wrap gap-3">
           {desktopUrl !== null && <ActionButton href={desktopUrl}>{handedOff ? "Open in HOL Guard Desktop again" : "Open in HOL Guard Desktop"}</ActionButton>}
-          {sessionMissing ? (
-            props.onRetry !== undefined && (
-              <ActionButton onClick={props.onRetry} variant={sessionRetryVariant}>
-                Retry
-              </ActionButton>
-            )
-          ) : (
-            <ActionButton onClick={handleOpenDaemon}>Repair</ActionButton>
+          {props.onRetry !== undefined && (
+            // The Desktop button leads when it shows, so Retry steps back beside it.
+            <ActionButton onClick={() => void props.onRetry?.()} variant={desktopUrl === null ? undefined : "outline"}>
+              Retry
+            </ActionButton>
           )}
-          {sessionMissing
-            ? null
-            : props.onRepair !== undefined && (
-                <ActionButton onClick={handleRepair} disabled={repairing} variant="outline">
-                  {repairing ? "Repairing..." : "Reconnect"}
-                </ActionButton>
-              )}
-          {sessionMissing ? null : (
-            <code className="inline-flex min-h-10 items-center rounded-lg border border-brand-purple/30 bg-slate-50 px-3 py-2 font-mono text-sm text-brand-purple select-all">
-              hol-guard start
-            </code>
-          )}
-          {sessionMissing
-            ? null
-            : props.onRetry !== undefined && (
-                <ActionButton variant="outline" onClick={props.onRetry}>
-                  Retry
-                </ActionButton>
-              )}
-          {sessionMissing
-            ? null
-            : props.approvalUrl !== null && (
-                <ActionButton href={props.approvalUrl} variant="outline">
-                  Open dashboard
-                </ActionButton>
-              )}
         </div>
         {openCommand !== null && (
           <div className="mt-4 space-y-2">

@@ -15,10 +15,10 @@
 //! `while read id; do gh pr view $id; done < $FILE`, can feed any data to the
 //! loop, so it keeps its evaluation failure, as does text with a
 //! here-document, a backquote or a character outside ASCII. Only `<` with a
-//! bare or double-quoted `$NAME` or `${NAME}` target is removed, attached to
-//! the word before it or not; `<<`, `<>`, a descriptor such as `0<` or
-//! `{fd}<`, an escaped `\<`, an output redirect, and a target with anything
-//! besides the one parameter stay as written. This reading only decides
+//! target of `$NAME` or `${NAME}` and plain path characters, as in
+//! `< "src/$f"`, is removed, attached to the word before it or not; `<<`, `<>`, a descriptor such as `0<` or
+//! `{fd}<`, an escaped `\<`, an output redirect, and a target with any
+//! other expansion stay as written. This reading only decides
 //! whether the shape is reviewable; the command that runs is the raw text,
 //! and the floor never drops below review.
 
@@ -29,6 +29,8 @@ use regex::Regex;
 
 #[path = "native_command_unmodeled_parameter_scope.rs"]
 mod scope;
+#[path = "native_command_unmodeled_parameter_target.rs"]
+mod target;
 
 /// `text` without each input redirect from a parameter it binds itself, or
 /// `None` when it has none.
@@ -65,8 +67,9 @@ pub(super) fn without_bound_parameter_input(text: &str) -> Option<String> {
     found.then_some(kept)
 }
 
-/// The index just past a `<` redirect at `start` whose whole target is one
-/// bound parameter, or `None` when the `<` at `start` is anything else.
+/// The index just past a `<` redirect at `start` whose target is spelled from
+/// bound parameters (see [`target::end`]), or `None` when the `<` at `start` is
+/// anything else.
 fn bound_redirect_end(
     chars: &[char],
     start: usize,
@@ -83,51 +86,12 @@ fn bound_redirect_end(
     while matches!(chars.get(index), Some(' ' | '\t')) {
         index += 1;
     }
-    let quoted = chars.get(index) == Some(&'"');
-    if quoted {
-        index += 1;
-    }
-    if chars.get(index) != Some(&'$') {
-        return None;
-    }
-    index += 1;
-    let braced = chars.get(index) == Some(&'{');
-    if braced {
-        index += 1;
-    }
-    let name_start = index;
-    while chars
-        .get(index)
-        .is_some_and(|value| *value == '_' || value.is_ascii_alphanumeric())
-    {
-        index += 1;
-    }
-    let name: String = chars[name_start..index].iter().collect();
-    if name.is_empty() || name.starts_with(|value: char| value.is_ascii_digit()) {
-        return None;
-    }
-    if braced {
-        if chars.get(index) != Some(&'}') {
-            return None;
-        }
-        index += 1;
-    }
-    if quoted {
-        if chars.get(index) != Some(&'"') {
-            return None;
-        }
-        index += 1;
-    }
-    // The target ends where the word does: `"$f$g"`, `$f.bak` and `"$f"x`
-    // name another file.
-    let ends = chars
-        .get(index)
-        .is_none_or(|value| matches!(value, ' ' | '\t' | '\n' | ';' | ')' | '|' | '&'));
     // A name bound inside `( … )` or `$( … )` is gone once the group closes.
-    let bound_before = bound
-        .get(&name)
-        .is_some_and(|scopes| scopes.iter().any(|&(at, end)| at < start && start < end));
-    (ends && bound_before).then_some(index)
+    target::end(chars, index, |name| {
+        bound
+            .get(name)
+            .is_some_and(|scopes| scopes.iter().any(|&(at, end)| at < start && start < end))
+    })
 }
 
 /// Whether the `<` at `start` opens standard input rather than a descriptor.

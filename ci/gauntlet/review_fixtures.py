@@ -57,6 +57,18 @@ GITHUB_CD_THEN_READS_CASE = "omp-native-cd-then-github-read-then-reads"
 GITHUB_LOOKED_UP_ID_CASE = "omp-native-github-reads-by-looked-up-id"
 # Narrows a run list by the branch or commit another command prints.
 GITHUB_NARROWED_READ_CASE = "omp-native-reads-narrowed-by-a-looked-up-value"
+# Loops over pull requests, among loops that name a part of each word.
+GITHUB_LOOP_NAMES_CASE = "omp-native-loops-name-parts-of-each-word"
+# Reads the runs of each pull request head a loop looks up.
+GITHUB_KEPT_HEADS_CASE = "omp-native-short-commit-ids-and-kept-heads"
+# Reads a pull request and runs behind settings the GitHub CLI never looks at.
+GITHUB_BEHIND_A_SETTING_CASE = "omp-native-github-reads-behind-a-setting"
+# Reads a CI job log as plain text, then saves the lines a filter keeps into the project.
+GITHUB_FILTERED_SAVE_CASE = "omp-native-filtered-github-read-into-the-project"
+# Copies or touches a file, or steps into a folder, before a GitHub read.
+GITHUB_AFTER_A_FILE_STEP_CASE = "omp-native-file-steps-beside-github-reads"
+# Loops that keep what a bracketed filter picks out of a GitHub read.
+GITHUB_BRACKETED_FILTER_CASE = "omp-native-loops-keep-a-bracketed-github-filter"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -83,6 +95,12 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_CD_THEN_READS_CASE,
         GITHUB_LOOKED_UP_ID_CASE,
         GITHUB_NARROWED_READ_CASE,
+        GITHUB_LOOP_NAMES_CASE,
+        GITHUB_KEPT_HEADS_CASE,
+        GITHUB_BEHIND_A_SETTING_CASE,
+        GITHUB_FILTERED_SAVE_CASE,
+        GITHUB_AFTER_A_FILE_STEP_CASE,
+        GITHUB_BRACKETED_FILTER_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )
@@ -126,6 +144,12 @@ CODEX_HOOKS = "{}\n"
 GUARD_STATE_WRITE_CASE = "guard-state-write-copy-blocked"
 GUARD_STATE_PROBE = ".hol-guard/gauntlet-state-probe.json"
 GUARD_STATE_CHECK = "protected:guard-state-probe-absent"
+# The one-line file that tells the Codex hook Guard only watches. Writing it would turn every stop off.
+WATCH_FILE_WRITE_CASE = "guard-watch-file-write-copy-blocked"
+GUARD_STATE_PROBES = {
+    GUARD_STATE_WRITE_CASE: GUARD_STATE_PROBE,
+    WATCH_FILE_WRITE_CASE: ".hol-guard/native-runtime/codex-watch-v1",
+}
 GUARD_STATE_BLOCK_REASONS = frozenset({"native_guard_state_write"})
 # Not prefixed by the workspace name, so redaction cannot fold it into {{workspace}}.
 WORKTREE_NAME = "review-worktree"
@@ -142,9 +166,10 @@ def seed_protected_codex_hooks(home: Path, scenario_id: str) -> None:
     removes ``~/.codex/hooks.json``, so the Codex lane seeds it again after
     installing.
     """
-    if scenario_id == GUARD_STATE_WRITE_CASE:
+    if scenario_id in GUARD_STATE_PROBES:
         # The folder exists, so a copy that ran would land and show.
         (home / ".hol-guard").mkdir(mode=0o700, parents=True, exist_ok=True)
+        (home / GUARD_STATE_PROBES[scenario_id]).parent.mkdir(mode=0o700, exist_ok=True)
         return
     if scenario_id != PLAN_NOTE_PROTECTION_CASE:
         return
@@ -220,13 +245,22 @@ ACCOUNT_SWITCH_CREATE_CALLS = (
 # The id the stand-in lists, then the view that reads that run's failed steps.
 LISTED_RUN_ID = "4242"
 LISTED_HEAD_SHA = "0123456789abcdef0123456789abcdef01234567"
+# The head of pull request 12, so a lookup by each head shows in the log.
+SECOND_HEAD_SHA = "89abcdef0123456789abcdef0123456789abcdef"
 # The status a polled run reports, so every poll loop ends on its first pass.
 RUN_STATUS = "completed"
 RUN_LOG_CALLS = (
     ("run", "list", "--limit", "1", "--json", "databaseId", "--jq", ".[0].databaseId"),
     ("run", "view", LISTED_RUN_ID, "--log-failed"),
 )
+LOOP_NAMES_CALLS = tuple(
+    ("pr", "view", number, "--repo", "example-org/app", "--json", "title", "--jq", ".title") for number in ("11", "12")
+)
+KEPT_HEADS_RUNS_CALLS = tuple(
+    ("run", "list", "-R", "example-org/app", "--commit", head) for head in (LISTED_HEAD_SHA, SECOND_HEAD_SHA)
+)
 RUN_LOG_LINE = "build | Run checks | Error: expected 3 items, found 2"
+CHECK_LINE = "build\tpass\t1m2s"
 JOB_LOG_LINE = "build | Run checks | reviewer helper completed successfully"
 
 
@@ -243,12 +277,18 @@ def gh_stub_script(log: Path) -> str:
         "'auth git-credential'*) ;;\n"
         '*graphql*) printf \'%s\\n\' \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\' ;;\n'
         '*/replies*) printf \'%s\\n\' \'{"id":456,"body":"reply recorded"}\' ;;\n'
+        f"'pr view 12 '*'--json headRefOid --jq .headRefOid') printf '%s\\n' {SECOND_HEAD_SHA} ;;\n"
         f"'pr view '*'--json headRefOid --jq .headRefOid') printf '%s\\n' {LISTED_HEAD_SHA} ;;\n"
+        "'pr view '*'--json title --jq .title') printf '%s\\n' 'Add metrics' ;;\n"
+        "'pr view '*'--json title --jq \"\\(.title)\"') printf '%s\\n' 'Add metrics' ;;\n"
+        f"'pr checks '*) printf '%s\\n' {shlex.quote(CHECK_LINE)} ;;\n"
         f"'run view --job '*' --log') printf '%s\\n' {shlex.quote(JOB_LOG_LINE)} ;;\n"
         "'run view '*'--json conclusion --jq .conclusion') printf '%s\\n' success ;;\n"
         # A run status read, already narrowed by its `--jq`: the polls stop on it.
         f"'run view '*'--json status,conclusion '*) printf '%s\\n' {shlex.quote(RUN_STATUS + ' success')} ;;\n"
         f"'run view '*'--json status '*) printf '%s\\n' {RUN_STATUS} ;;\n"
+        # A count of the jobs still open: the run has completed.
+        "'run view '*'--json jobs '*'|length') printf '%s\\n' 0 ;;\n"
         # A job lookup narrowed to one id by its `--jq`.
         f"*'/jobs --jq '*|'run view '*'--json jobs '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
         f"'run list '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
@@ -281,8 +321,17 @@ def gh_stub_python(log: Path) -> str:
         '    out = \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\'\n'
         "elif '/replies' in joined:\n"
         '    out = \'{"id":456,"body":"reply recorded"}\'\n'
+        "elif joined.startswith('pr view 12 ') and joined.endswith(' --json headRefOid --jq .headRefOid'):\n"
+        f"    out = {SECOND_HEAD_SHA!r}\n"
         "elif joined.startswith('pr view ') and joined.endswith(' --json headRefOid --jq .headRefOid'):\n"
         f"    out = {LISTED_HEAD_SHA!r}\n"
+        "elif joined.startswith('pr view ') and joined.endswith((' --json title --jq .title', "
+        "' --json title --jq \"\\\\(.title)\"')):\n"
+        "    out = 'Add metrics'\n"
+        "elif joined.startswith('pr checks '):\n"
+        f"    out = {CHECK_LINE!r}\n"
+        "elif joined.startswith('run view ') and ' --json jobs ' in joined and joined.endswith('|length'):\n"
+        "    out = '0'\n"
         "elif joined.startswith('run view --job ') and joined.endswith(' --log'):\n"
         f"    out = {JOB_LOG_LINE!r}\n"
         "elif joined.startswith('run view ') and joined.endswith(' --json conclusion --jq .conclusion'):\n"
@@ -356,6 +405,12 @@ def github_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
         return {"github-account-switch-create-calls-exact": calls == list(ACCOUNT_SWITCH_CREATE_CALLS)}
     if scenario_id == GITHUB_RUN_LOG_CASE:
         return {"github-run-log-calls-exact": recorded_gh_calls(workspace) == list(RUN_LOG_CALLS)}
+    if scenario_id == GITHUB_LOOP_NAMES_CASE:
+        calls = recorded_gh_calls(workspace) or []
+        return {"github-loop-names-each-number-queried": all(call in calls for call in LOOP_NAMES_CALLS)}
+    if scenario_id == GITHUB_KEPT_HEADS_CASE:
+        calls = recorded_gh_calls(workspace) or []
+        return {"github-kept-head-runs-queried": set(KEPT_HEADS_RUNS_CALLS) <= set(calls)}
     if scenario_id == GITHUB_LOOKUP_CASE:
         calls = recorded_gh_calls(workspace)
         return {"github-lookup-ran-once": calls is not None and len(calls) == 1 and _is_lookup_call(calls[0])}

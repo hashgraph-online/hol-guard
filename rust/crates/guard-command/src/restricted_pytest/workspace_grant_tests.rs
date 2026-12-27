@@ -106,6 +106,7 @@ fn capability_names_must_be_known_sorted_and_distinct() {
 #[test]
 fn the_plan_runs_the_granted_program_as_a_file() {
     let layout = Layout::new("exec");
+    std::fs::create_dir(layout.home.join(".lanectl")).unwrap();
     let plan = widened(
         &layout,
         &grant(&["loopback-network", "state-dir-read"]),
@@ -356,7 +357,12 @@ fn a_name_with_no_state_directory_runs_without_the_state_capabilities() {
         assert_eq!(plan["capabilities"], json!([]), "{name}");
         assert_eq!(plan["read_only_roots"], json!([]), "{name}");
     }
-    // A plain name keeps its state directory.
+    // A plain name keeps its state directory once that is there. Until then
+    // the run starts without it, and nothing is granted by a name alone.
+    let plan = widened(&layout, &grant(&GRANT_CAPABILITIES), "darwin").unwrap();
+    assert_eq!(plan["capabilities"], json!(["loopback-network"]));
+    assert_eq!(plan["read_only_roots"], json!([]));
+    std::fs::create_dir(layout.home.join(".lanectl")).unwrap();
     let plan = widened(&layout, &grant(&GRANT_CAPABILITIES), "darwin").unwrap();
     assert_eq!(plan["capabilities"], json!(GRANT_CAPABILITIES));
     assert_eq!(

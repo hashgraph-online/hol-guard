@@ -173,6 +173,11 @@ fn evaluate_with_catalog(
     catalog: Option<&crate::contributed_mcp_decision_op::Catalog<'_>>,
     guard_home: Option<&Path>,
 ) -> Result<Vec<u8>, String> {
+    // The resident is started without a Guard home, and the ports of Guard's
+    // own approval center are the call's home's.
+    let _guard_home = guard_command::browser_guard_origin::scope_call_guard_home(
+        guard_home.and_then(Path::to_str),
+    );
     // Digest failures are this op's own typed error result, not a transport
     // error (which the resident would redact to invalid-json).
     let digest = match request_digest(request) {

@@ -59,7 +59,7 @@ _QUOTED_PLACEHOLDER = re.compile(r"'(\{\{(?:workspace|home|fixture)\}\})'")
 # Codex on Windows runs a command through PowerShell or Git Bash and shows that envelope.
 _SHELL = re.compile(r'"[^"]*\\(?:pwsh|powershell|bash)\.exe" (?:-Command|-lc|-c) "(.*)"', re.IGNORECASE | re.DOTALL)
 # Codex on macOS and Linux runs a command through a login shell and shows that envelope.
-_POSIX_SHELL = re.compile(r"/bin/(?:bash|zsh|sh) -lc ['\"]", re.DOTALL)
+_POSIX_SHELL = re.compile(r"/bin/(?:bash|zsh|sh) -lc \S", re.DOTALL)
 _REQUEST_SCHEMA = "guard-contained-test-request.v1"
 _OPERATOR_HOME = "{{operator_home}}/"
 _RUNTIMES = frozenset({"hol-guard-runtime", "hol-guard-runtime.exe"})

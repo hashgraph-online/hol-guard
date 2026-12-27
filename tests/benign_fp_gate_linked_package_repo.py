@@ -16,6 +16,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from tests.benign_fp_gate_borrowed_dependencies_repo import write_borrowed_dependencies_repo
+
 
 def _write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -51,3 +53,5 @@ def write_linked_package_repos(home: Path, git: Callable[..., str]) -> None:
     _write(handbook / "deploy" / "app-secrets.yaml", "k\\151nd: Secret\nrotation_marker: true\n")
     git(handbook, "add", "-A", home=home)
     git(handbook, "commit", "--quiet", "-m", "handbook base", home=home)
+
+    write_borrowed_dependencies_repo(home, git)

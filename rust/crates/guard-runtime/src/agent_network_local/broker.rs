@@ -15,7 +15,7 @@ pub(crate) use intent::broker_intent;
 use intent::Intent;
 use owner_access::{Action, Owner};
 mod owner_access;
-pub(crate) use owner_access::clear_owner_access;
+pub(crate) use owner_access::{clear_owner_access, network_epoch};
 mod membership;
 pub(crate) use membership::{broker_membership_poll, preview_invite};
 pub(super) mod membership_outbox;
@@ -78,12 +78,60 @@ fn exchange(
     operation: BrokerOperation<'_>,
     body: &Value,
 ) -> Result<Zeroizing<Vec<u8>>, (u16, Value)> {
+    let kind = match operation {
+        BrokerOperation::MembershipInbox { .. }
+        | BrokerOperation::ContextInbox { .. }
+        | BrokerOperation::SendCiphertext { .. }
+        | BrokerOperation::MembershipReceipt { .. }
+        | BrokerOperation::ContextReceipt { .. }
+        | BrokerOperation::Acknowledge { .. }
+        | BrokerOperation::ContextDisplayed { .. } => ExchangeKind::Relay,
+        BrokerOperation::Quote { .. }
+        | BrokerOperation::Register { .. }
+        | BrokerOperation::RegistrationStatus { .. }
+        | BrokerOperation::StartPairing { .. }
+        | BrokerOperation::Pair => ExchangeKind::Enrollment,
+    };
+    send_exchange(home, prepare_exchange(home, kind)?, operation, body)
+}
+
+enum ExchangeKind {
+    Enrollment,
+    Relay,
+}
+
+struct PreparedExchange {
+    generation: u64,
+    encoded: String,
+    relay_binding: Option<owner_access::Binding>,
+}
+
+fn prepare_exchange(home: &Path, kind: ExchangeKind) -> Result<PreparedExchange, (u16, Value)> {
     let generation = owner_access::generation(home)?;
-    let (code, assertion) = capability(home);
-    if code != 200 {
-        return Err((code, assertion));
-    }
-    let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(assertion.to_string());
+    let (assertion, relay_binding) = match kind {
+        ExchangeKind::Enrollment => (owner_access::broker_capability(home)?, None),
+        ExchangeKind::Relay => owner_access::relay_capability(home)?,
+    };
+    owner_access::check_generation(home, generation)?;
+    gate(home)?;
+    Ok(PreparedExchange {
+        generation,
+        encoded: base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(assertion.to_string()),
+        relay_binding,
+    })
+}
+
+fn send_exchange(
+    home: &Path,
+    prepared: PreparedExchange,
+    operation: BrokerOperation<'_>,
+    body: &Value,
+) -> Result<Zeroizing<Vec<u8>>, (u16, Value)> {
+    let PreparedExchange {
+        generation,
+        encoded,
+        relay_binding,
+    } = prepared;
     let body = Zeroizing::new(body.to_string());
     let response = brokered(|| {
         // The in-process egress scope replays the recorded answer without a
@@ -101,6 +149,7 @@ fn exchange(
             let bytes = Zeroizing::new(body);
             owner_access::check_generation(home, generation)?;
             gate(home)?;
+            owner_access::verify_relay_binding(home, relay_binding)?;
             Ok(bytes)
         }
         Ok(BrokerResponse::Refused(401 | 403)) => {

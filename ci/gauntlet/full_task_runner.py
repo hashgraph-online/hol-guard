@@ -204,9 +204,10 @@ def run_full_task(
                 timeout=timeout + 15,
             )
             time.sleep(0.1)
+            # Before the approval store is asked: a read that raises must not hide a request.
+            record_egress(case, list(collector.requests), guard_home, collector.port)
             case["approval_delta"] = worker.store.count_approval_requests(status=None) - before
             case["inference"] = relay.evidence(wait_seconds=3)
-            record_egress(case, list(collector.requests), guard_home, collector.port)
             case["raw_transcript_sha256"] = digest_file(raw_log)
             read_case_logs(case, raw_log, guard_log, replacements, host_log)
             if proofs := request_proofs(host_log, fixture.workspace, replacements):

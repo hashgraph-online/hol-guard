@@ -9,8 +9,13 @@ from typing import Any
 from ci.native_runtime import probe_installed_pi_output as probe
 
 
-def cleanup_case_resources(daemon: Any, identity: Any, guard_home: Path, private: Path) -> dict[str, Any]:
-    """Drain daemon workers before retiring native residents; attempt both steps."""
+def cleanup_case_resources(
+    daemon: Any, identity: Any, guard_home: Path, private: Path, failed: list[dict[str, str]] | None = None
+) -> dict[str, Any]:
+    """Drain daemon workers before retiring native residents; attempt both steps.
+
+    ``failed`` is given each step that failed and the type of its error, which name nothing private.
+    """
     failures: list[Exception] = []
     diagnostics: list[str] = []
     for label, cleanup in (
@@ -21,6 +26,8 @@ def cleanup_case_resources(daemon: Any, identity: Any, guard_home: Path, private
             cleanup()
         except Exception as exc:
             failures.append(exc)
+            if failed is not None:
+                failed.append({"step": label, "error": type(exc).__name__})
             diagnostics.append(f"{label}\n{traceback.format_exc()}")
     if failures:
         # Exception messages and paths stay out of public evidence exports.

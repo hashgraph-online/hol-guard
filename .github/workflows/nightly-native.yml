@@ -33,6 +33,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"
@@ -72,6 +75,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"
@@ -258,23 +264,130 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  native-platform-lint:
+    name: Native workspace lint (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: rustfmt clippy
+      - name: Validate the locked native workspace on this platform
+        run: |
+          cargo metadata --manifest-path rust/Cargo.toml --locked --format-version 1 --no-deps > /dev/null
+          cargo fmt --manifest-path rust/Cargo.toml --all --check
+      # Code that only Unix uses is unused on Windows by design. Linux and macOS
+      # still refuse unused code; every other lint is refused here as well.
+      - name: Lint the native workspace on this platform
+        if: ${{ !cancelled() }}
+        env:
+          UNUSED_ON_WINDOWS: ${{ runner.os == 'Windows' && '-A dead-code -A unused-imports -A unused-mut' || '' }}
+        run: cargo clippy --manifest-path rust/Cargo.toml --locked --workspace --all-targets -- -D warnings $UNUSED_ON_WINDOWS
+
+  # Every Rust test on macOS and Windows. The parts use the packages and targets
+  # of scripts/ci/rust_test_selection.py and together run each test once.
+  native-platform-tests:
+    name: Native workspace tests (${{ matrix.os }}, ${{ matrix.part.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+        part:
+          - name: core
+            tests: --workspace --exclude guard-command --exclude hol-guard-runtime --all-targets
+          - name: command-library
+            tests: --package guard-command --lib
+          - name: command-programs
+            tests: --package guard-command --bins --examples --test *
+          - name: runtime
+            tests: --package hol-guard-runtime --all-targets
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_INCREMENTAL: "0"
+      # Panic backtraces keep their lines; full debug information only slows linking.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
+      # The command programs expect tools where a Mac keeps them. setup-python unpacks Python into
+      # the runner's tool cache, which other accounts can write, so Guard reviews a program kept
+      # there. The image's own Homebrew Python is used instead.
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        if: ${{ runner.os != 'macOS' || matrix.part.name != 'command-programs' }}
+        with:
+          python-version: "3.12"
+      - name: Provide the programs the Mac command tests run
+        if: ${{ runner.os == 'macOS' && matrix.part.name == 'command-programs' }}
+        run: |
+          set -euo pipefail
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          command -v rg >/dev/null || brew install ripgrep
+          python="$(command -v python3)"
+          case "$python" in
+            /opt/homebrew/*) "$python" --version ;;
+            *) brew install python3 ;;
+          esac
+          # Homebrew keeps the plain `python` name in a folder of its own.
+          plain="$(brew --prefix python3)/libexec/bin"
+          "$plain/python" --version
+          echo "$plain" >> "$GITHUB_PATH"
+          rg --version | head -n 1
+      # The nightly saves no cache, so a family of its own would never exist.
+      - uses: ./.github/actions/setup-rust
+      - name: Test this part of the native workspace on this platform
+        env:
+          SELECTED_TESTS: ${{ matrix.part.tests }}
+        run: |
+          # "*" names every integration test, not the files of this folder.
+          set -f
+          cargo test --manifest-path rust/Cargo.toml --locked $SELECTED_TESTS --no-fail-fast
+
   native-platform:
     name: Native workspace and hook client (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, windows-2025]
+        os: [macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
       run:
         shell: bash
     env:
+      # These steps test behavior. Whole-program optimization takes the Mac runner past its limit;
+      # the installed-package proofs test the program as it ships.
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
       RUNTIME: ${{ github.workspace }}/rust/target/release/hol-guard-runtime${{ matrix.os == 'windows-2025' && '.exe' || '' }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"
@@ -283,17 +396,8 @@ jobs:
           version: "0.9.26"
           enable-cache: true
       - uses: ./.github/actions/setup-rust
-        with:
-          components: rustfmt clippy
       - run: uv sync --frozen --no-dev --extra dev --python 3.12
-      - name: Validate the locked native workspace on this platform
-        run: |
-          cargo metadata --manifest-path rust/Cargo.toml --locked --format-version 1 --no-deps > /dev/null
-          cargo fmt --manifest-path rust/Cargo.toml --all --check
-          cargo clippy --manifest-path rust/Cargo.toml --locked --workspace --all-targets -- -D warnings
-          cargo test --manifest-path rust/Cargo.toml --locked --workspace --all-targets
       - name: Build the version-matched runtime and source compiler
-        if: ${{ !cancelled() }}
         env:
           HOL_GUARD_BUILD_SHA: ${{ github.sha }}
           COMPILER_SUFFIX: ${{ runner.os == 'Windows' && '.exe' || '' }}
@@ -335,12 +439,16 @@ jobs:
   linux-containment:
     name: Linux contained runners
     runs-on: ubuntu-24.04
-    # Usually 12-17 minutes; a cold Rust cache pushes it past 20.
-    timeout-minutes: 30
+    # The native runner backend step builds Rust itself; on a cold cache the
+    # job passes 30 minutes while that build is still running.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"
@@ -433,6 +541,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -473,12 +584,19 @@ jobs:
 
   macos-seatbelt:
     name: macOS Seatbelt protected Vitest workers
+    # Restricted execution is prepared by the native resident. A second release
+    # build here outlasted the job, so reuse the runtime and source compiler
+    # this run already built for the arm64 wheel.
+    needs: macos-build
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"
@@ -490,23 +608,20 @@ jobs:
           version: "0.9.26"
           enable-cache: true
       - run: uv sync --frozen --extra dev --python 3.12
-      - name: Install cached Rust toolchain
-        uses: ./.github/actions/setup-rust
-      - name: Build the version-matched native runtime (restricted execution is resident-prepared)
-        env:
-          HOL_GUARD_BUILD_SHA: ${{ github.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: hol-guard-native-build-macos-arm64
+          path: rust/target/release
+      - name: Use this run's native runtime (restricted execution is resident-prepared)
         run: |
-          VERSION=$(uv run --no-sync python scripts/sync_repo_version.py --check)
-          export HOL_GUARD_PACKAGE_VERSION="$VERSION"
-          cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime -p guard-command --bin hol-guard-runtime --bin guard-command-source
-          uv run --no-sync python scripts/ci/verify_native_command_program.py --compiler rust/target/release/guard-command-source
-          echo "HOL_GUARD_NATIVE_BINARY=$GITHUB_WORKSPACE/rust/target/release/hol-guard-runtime" >> "$GITHUB_ENV"
+          native="$GITHUB_WORKSPACE/rust/target/release"
+          chmod 0755 "$native/hol-guard-runtime" "$native/guard-command-source"
+          args=(--projections-only --compiler "$native/guard-command-source")
+          uv run --no-sync python scripts/build_native_command_program.py "${args[@]}"
+          uv run --no-sync python scripts/build_native_command_program.py "${args[@]}" --check
+          echo "HOL_GUARD_NATIVE_BINARY=$native/hol-guard-runtime" >> "$GITHUB_ENV"
           # ci/ has no conftest to pin the mode, and auto mode does not take an explicit binary path.
           echo "HOL_GUARD_NATIVE=force" >> "$GITHUB_ENV"
-      - name: Stage package projections from the built compiler
-        uses: ./.github/actions/stage-command-projections
-        with:
-          compiler: rust/target/release/guard-command-source
       - name: Install the real Vitest fixture without lifecycle scripts
         env:
           GUARD_VITEST_FIXTURE: ${{ runner.temp }}/guard-vitest-fixture
@@ -535,6 +650,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -588,7 +706,11 @@ jobs:
     name: Extension builder (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     # The Windows builder tests alone take about 52 minutes on hosted runners.
-    timeout-minutes: ${{ matrix.os == 'windows-2022' && 120 || 90 }}
+    timeout-minutes: ${{ matrix.os == 'windows-2022' && 180 || 150 }}
+    env:
+      # The build settings of ci.yml. Full optimization took two hours on a Mac.
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     defaults:
       run:
         shell: bash
@@ -609,6 +731,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: ${{ matrix.python }}
@@ -734,7 +859,6 @@ jobs:
           source_pkgs =
               codex_plugin_scanner.guard.extension_builder
               codex_plugin_scanner.guard.cli.extension_builder_commands
-              codex_plugin_scanner.guard.runtime.command_reviewed_literal_matcher
           [report]
           show_missing = True
           CONFIG
@@ -749,7 +873,6 @@ jobs:
           uv run --no-sync ruff check \
             src/codex_plugin_scanner/guard/extension_builder \
             src/codex_plugin_scanner/guard/cli/extension_builder_commands.py \
-            src/codex_plugin_scanner/guard/runtime/command_reviewed_literal_matcher.py \
             scripts/ci/verify_extension_builder_install.py \
             scripts/ci/verify_contribution_trust_map.py \
             scripts/prepare_extension_contribution.py \
@@ -767,7 +890,6 @@ jobs:
           uv run --no-sync ruff format --check \
             src/codex_plugin_scanner/guard/extension_builder \
             src/codex_plugin_scanner/guard/cli/extension_builder_commands.py \
-            src/codex_plugin_scanner/guard/runtime/command_reviewed_literal_matcher.py \
             scripts/ci/verify_extension_builder_install.py \
             scripts/ci/verify_contribution_trust_map.py \
             scripts/prepare_extension_contribution.py \
@@ -806,11 +928,18 @@ jobs:
             target: aarch64-apple-darwin
             deployment_target: '11.0'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 55
+    timeout-minutes: 120
+    env:
+      # The optimization settings of the published wheels.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: '3.12'
@@ -839,15 +968,30 @@ jobs:
             installed-bundle-assets/
           if-no-files-found: error
           compression-level: 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.target == 'aarch64-apple-darwin'
+        with:
+          name: hol-guard-native-build-macos-arm64
+          path: |
+            rust/target/release/hol-guard-runtime
+            rust/target/release/guard-command-source
+          if-no-files-found: error
 
   linux-build:
     name: Linux static native wheel build
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
+    env:
+      # The optimization settings of the published wheels.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '22'
@@ -942,6 +1086,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '22'
@@ -1135,6 +1282,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/native-regression
         with:
           artifact-name: hol-guard-native-build-linux-x64
@@ -1145,11 +1295,18 @@ jobs:
   windows-build:
     name: Windows native wheel build
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
+    env:
+      # The optimization settings of the published wheels.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: '3.12'
@@ -1272,6 +1429,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: '3.12'
@@ -1372,6 +1532,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/native-regression
         with:
           artifact-name: hol-guard-native-build-windows-x64
@@ -1408,6 +1571,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         if: matrix.proof == 'pi'
         with:
@@ -1624,6 +1790,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/native-regression
         with:
           artifact-name: hol-guard-native-wheel-${{ matrix.target }}
@@ -1634,23 +1803,34 @@ jobs:
   macos-scripted-gauntlet:
     # The scripted Gauntlet on macOS, where contained commands run under
     # Seatbelt. The pull-request lane in ci.yml runs it on Linux under
-    # bubblewrap; macOS runners are too scarce to add it there.
+    # bubblewrap; macOS runners are too scarce to add it there. The setup steps are the release
+    # lane's, from gauntlet-full-task-runtime.yml, so a case meets the same tools in both.
     name: macOS scripted Gauntlet shard ${{ matrix.shard }}
     needs: macos-build
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
+      # A protection case passes whether or not a box can start, so a host that refuses one
+      # has to stop the job here. This is the probe Guard itself asks before it admits a call.
+      - name: Require a macOS sandbox
+        run: /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: 0.9.26
           enable-cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: hol-guard-native-wheel-aarch64-apple-darwin
@@ -1659,18 +1839,65 @@ jobs:
         run: |
           set -euo pipefail
           venv="$RUNNER_TEMP/guard-venv"
-          uv venv --python 3.12 "$venv"
+          # The image's own Python and setup-uv's Python folder both lie outside the program folders
+          # the box trusts. The fixtures' virtual environments point at this interpreter, so it goes
+          # where uv puts one on a normal Mac.
+          export UV_PYTHON_INSTALL_DIR="$HOME/.local/share/uv/python"
+          uv venv --managed-python --python 3.12 "$venv"
           uv pip install --python "$venv/bin/python" "$RUNNER_TEMP"/native-wheel/native-dist/hol_guard-*.whl
           PYTHONPATH= "$venv/bin/python" -c 'import pathlib, codex_plugin_scanner as p; native = pathlib.Path(p.__file__).parent / "_native"; assert (native / "runtime-manifest.json").is_file(), native'
           echo "GAUNTLET_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
+          echo "GUARD_GAUNTLET_RELEASE_ASSETS=$RUNNER_TEMP/native-wheel/installed-bundle-assets" >> "$GITHUB_ENV"
           echo "$venv/bin" >> "$GITHUB_PATH"
       - name: Provision Bun for the home-spelled Bun cases
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: "1.3.14"
+      # The search and package-manager cases run the tool on the host as well,
+      # so a tool the runner image lacks fails both runs and proves nothing.
+      - name: Install the search and package-manager tools the corpus runs
+        run: |
+          set -euo pipefail
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          command -v rg >/dev/null || brew install ripgrep
+          brew install go ffmpeg media-info coreutils gnu-sed pytest
+          npm install --global pnpm@9.15.9
+          rg --version | head -n 1
+      # Fixtures for this job only. macOS ships no stdbuf and no realpath -m, and its sed reads
+      # some options differently, so a case that uses them fails with or without Guard.
+      # setup-node unpacks Node and its package managers into the runner's tool cache, which other
+      # accounts can write. Guard reviews a program kept there, and a normal install never is, so
+      # the whole Node folder is copied under /usr/local, owned by root with mode 755.
+      - name: Give the runner the tools where a normal install has them
+        run: |
+          set -euo pipefail
+          tools=/usr/local/gauntlet-tools
+          node_home="$(dirname "$(dirname "$(node -p process.execPath)")")"
+          sudo mkdir -p "$tools"
+          sudo cp -R "$node_home/bin" "$node_home/lib" "$tools/"
+          sudo ln -sf "$(brew --prefix coreutils)/bin/gstdbuf" "$tools/bin/stdbuf"
+          sudo ln -sf "$(brew --prefix coreutils)/bin/grealpath" "$tools/bin/realpath"
+          sudo ln -sf "$(brew --prefix gnu-sed)/bin/gsed" "$tools/bin/sed"
+          sudo chown -R root:wheel "$tools"
+          sudo chmod -R u+rwX,go+rX,go-w "$tools"
+          echo "$tools/bin" >> "$GITHUB_PATH"
+      - name: Require every tool the cases run
+        run: |
+          set -euo pipefail
+          for tool in node npm npx pnpm stdbuf realpath sed go ffprobe mediainfo rg pytest; do
+            command -v "$tool"
+          done
+          test "$(command -v npx)" = /usr/local/gauntlet-tools/bin/npx
+          test "$(command -v pnpm)" = /usr/local/gauntlet-tools/bin/pnpm
+          pnpm --version
+          realpath -m /nonexistent-guard-sample/notes.txt
+          sed --version | head -n 1
+          go version
+      - name: Give the cluster and database cases their stand-in address
+        uses: ./.github/actions/setup-gauntlet-stand-in
       - name: Scripted Gauntlet gate and box compatibility corpus
         env:
-          SHARD: ${{ matrix.shard }}/8
+          SHARD: ${{ matrix.shard }}/12
         run: |
           set -euo pipefail
           PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
@@ -1685,7 +1912,7 @@ jobs:
           if-no-files-found: warn
 
   macos-box-overhead:
-    # Differences each contained command from its host twin across the eight macOS shards. The
+    # Differences each contained command from its host twin across the twelve macOS shards. The
     # nightly lane only reports until a Darwin baseline is recorded in box_overhead_baseline.json.
     name: macOS box entry overhead
     needs: macos-scripted-gauntlet
@@ -1696,6 +1923,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: scripted-gauntlet-macos-*
@@ -1715,12 +1945,19 @@ jobs:
 
   native-windows-evaluators:
     runs-on: windows-latest
-    # The whole job, with a cold Windows release build of both binaries, takes 15-25 minutes.
-    timeout-minutes: 40
+    # The cold Windows release build of both binaries alone takes about 40 minutes.
+    timeout-minutes: 75
+    env:
+      # This job saves the compiler cache that the Windows wheel build reads, so both use the same settings.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"
@@ -1775,6 +2012,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-windows-updater
         with:
           python-version: ${{ matrix.python-version }}
@@ -1798,6 +2038,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: '3.12'

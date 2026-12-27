@@ -212,3 +212,18 @@ fn an_install_that_still_records_the_retired_bridge_runtime_role_is_refused() {
         "managed Codex hook package identity is incomplete"
     );
 }
+
+#[test]
+fn an_older_launch_follows_the_shared_update_list() {
+    crate::codex_hook_bridge::trust::update_vectors::each_case(|case, package| {
+        let older = object(package.older.clone());
+        let current = object(package.current.clone());
+        let answer = generation_files(&current, &older, std::slice::from_ref(&package.root));
+        assert_eq!(answer.is_ok(), case.accepted, "{}", case.name);
+        // The older commands are judged by the older record, not the newer one.
+        if let Ok(packaged) = answer {
+            let bridge = packaged_role(&packaged, "bridge").unwrap();
+            assert_eq!(Some(bridge), older["packaged_files"][0].as_object());
+        }
+    });
+}

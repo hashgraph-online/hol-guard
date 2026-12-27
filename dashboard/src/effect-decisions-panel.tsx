@@ -1,9 +1,11 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { ApprovalProofFieldInputs, buildApprovalProofCredentials, isApprovalProofSubmitDisabled } from "./approval-proof-inline";
 import type { EffectDecision } from "./effect-review-api";
 import { fetchEffectDecisions, needsFreshCode, removeEffectDecision } from "./effect-review-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
+import { PanelTrouble } from "./panel-trouble";
+import { usePanelLoad } from "./use-panel-load";
 
 const CHOICE_LABEL: Record<EffectDecision["choice"], string> = {
   "allow-once": "Allow once, not used yet",
@@ -79,37 +81,19 @@ export function EffectDecisionsPanel(props: {
   load?: typeof fetchEffectDecisions;
   remove?: typeof removeEffectDecision;
   initial?: EffectDecision[];
-  /** Changes whenever a review is answered, so a new saved answer shows up. */
+  /** Changes whenever a review is answered or Guard comes back, so the list is read again. */
   refreshKey?: number;
 }) {
   const [decisions, setDecisions] = useState<EffectDecision[]>(props.initial ?? []);
-  const [error, setError] = useState<string | null>(null);
-  const [generation, setGeneration] = useState(0);
-  const load = props.load ?? fetchEffectDecisions;
-  useEffect(() => {
-    let alive = true;
-    load().then((next) => {
-      if (!alive) return;
-      setDecisions(next);
-      setError(null);
-    }, (failure: unknown) => {
-      if (alive) setError(failure instanceof Error ? failure.message : "Saved effect answers could not be loaded.");
-    });
-    return () => {
-      alive = false;
-    };
-  }, [load, generation, props.refreshKey]);
-  if (decisions.length === 0 && error == null) return null;
+  const { failing, reload } = usePanelLoad(props.load ?? fetchEffectDecisions, setDecisions, { refreshKey: props.refreshKey });
+  if (decisions.length === 0 && failing == null) return null;
   return (
     <section className="space-y-3" aria-labelledby="effect-decisions-title">
       <h2 id="effect-decisions-title" className="text-lg font-semibold text-brand-dark">Saved effect answers</h2>
       <p className="max-w-prose text-sm leading-6 text-brand-dark/75">
         Guard lets these effects through without asking. Remove one and Guard asks again next time.
       </p>
-      {error ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-brand-dark">
-        <span>{error}</span>
-        <ActionButton variant="outline" onClick={() => setGeneration((value) => value + 1)}>Try again</ActionButton>
-      </div> : null}
+      {failing != null ? <PanelTrouble what="Your saved answers" reason={failing} /> : null}
       <ul className="space-y-2">
         {decisions.map((decision) => (
           <DecisionRow
@@ -117,7 +101,7 @@ export function EffectDecisionsPanel(props: {
             decision={decision}
             approvalGate={props.approvalGate ?? null}
             remove={props.remove ?? removeEffectDecision}
-            onRemoved={() => setGeneration((value) => value + 1)}
+            onRemoved={reload}
           />
         ))}
       </ul>

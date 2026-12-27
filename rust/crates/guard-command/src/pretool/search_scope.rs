@@ -10,6 +10,7 @@
 //! to it; `search_scope_walk` owns the walk itself.
 
 use super::search_pattern_clearance::PatternClearance;
+use super::search_scope_budget::content_walk_proven;
 use super::search_scope_filter::SearchFilter;
 use super::search_scope_walk::{
     walk_listing_scope, walk_scope, walk_scope_cleared, walk_scope_with, Ignores,
@@ -43,14 +44,17 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 /// True when a harness's own search tool provably reaches no sensitive file.
+/// Asked before any command reading opens the submission, so it opens its own.
 pub(super) fn harness_search_scope_proven(
     harness: &str,
     tool: Option<&str>,
     payload: &Value,
     home_dir: Option<&str>,
     cwd: Option<&str>,
+    deadline: Option<std::time::Instant>,
 ) -> bool {
-    match (harness, tool) {
+    let _submission = super::search_scope_budget::begin_submission_budget(deadline);
+    super::search_scope_late::observe(|| match (harness, tool) {
         // Qoder sends Claude Code's `Grep` and `Glob` with the same inputs.
         ("claude-code" | "qoder", Some("Grep")) => {
             claude_grep_directory_scope_proven(payload, home_dir, cwd)
@@ -61,7 +65,7 @@ pub(super) fn harness_search_scope_proven(
         ("grok", Some("Grep" | "grep")) => grok_grep_directory_scope_proven(payload, home_dir, cwd),
         ("cursor", Some("Grep")) => cursor_grep_directory_scope_proven(payload, home_dir, cwd),
         _ => false,
-    }
+    })
 }
 
 /// Links into the main checkout one names-only walk may follow and prove.
@@ -76,6 +80,7 @@ const CLAUDE_GREP_KEYS: &[&str] = &[
     "output_mode",
     "-i",
     "-n",
+    "-o",
     "-A",
     "-B",
     "-C",
@@ -183,7 +188,7 @@ fn filtered_content_search_scope_proven(
     };
     (!super::read_paths::inside_agent_state_tree(&root, home_dir)
         || super::read_paths::agent_state_tree_holds_only_documents(&root, home_dir))
-        && walk_scope_cleared(&root, filter, Ignores::None, clearance, home_dir, &mut None).is_ok()
+        && content_walk_proven(&root, filter, Ignores::None, clearance, home_dir)
 }
 
 /// Names-only variant for a host that lists the directory, such as Claude
@@ -237,9 +242,8 @@ fn unfiltered_walk_cleared(
     clearance: Option<&PatternClearance>,
     home: Option<&str>,
 ) -> bool {
-    SearchFilter::from_input(&Map::new()).is_some_and(|filter| {
-        walk_scope_cleared(root, &filter, Ignores::None, clearance, home, &mut None).is_ok()
-    })
+    SearchFilter::from_input(&Map::new())
+        .is_some_and(|filter| content_walk_proven(root, &filter, Ignores::None, clearance, home))
 }
 
 /// Oh My Pi `glob` walks below its fixed prefix and returns names only. Below
@@ -315,12 +319,13 @@ fn omp_glob_scope(
     // A linked worktree often borrows its gitignored dependencies through a
     // link into the main checkout. Without ignore rules the host may list
     // through it, so that target is held to the rules for a walk outside the
-    // workspace. Any other link out of the root still fails the proof.
+    // workspace, or passed over as the dependency or build folder a walk of the
+    // checkout itself would pass over. Any other link out still fails.
     let checkout = super::worktree_writes::linked_worktree_common_dir(&root)
         .and_then(|common| common.parent().map(Path::to_path_buf));
     let home = home_dir.and_then(|home| std::fs::canonicalize(home).ok());
     let walks = Cell::new(0_usize);
-    let checkout_link = |_: &Path, target: &Path| {
+    let checkout_link = |link: &Path, target: &Path| {
         walks.set(walks.get() + 1);
         walks.get() <= MAX_CHECKOUT_LINK_WALKS
             && checkout
@@ -334,10 +339,14 @@ fn omp_glob_scope(
             && target.to_str().is_some_and(|target| {
                 super::safe_reads::bounded_omp_directory_read_target(target, home_dir, cwd)
             })
-            && unfiltered_walk_proven(target, home_dir)
-            && SearchFilter::from_input(&Map::new()).is_some_and(|filter| {
-                walk_scope(target, &filter, Ignores::None, true, home_dir, &mut None).is_ok()
-            })
+            && (checkout.as_deref().is_some_and(|checkout| {
+                super::search_scope_cache_tag::borrowed_cache_directory(
+                    link, target, checkout, home_dir,
+                )
+            }) || unfiltered_walk_proven(target, home_dir)
+                && SearchFilter::from_input(&Map::new()).is_some_and(|filter| {
+                    walk_scope(target, &filter, Ignores::None, true, home_dir, &mut None).is_ok()
+                }))
     };
     // Without ignore rules the walk covers every entry the host can reach,
     // so it still proves the scope when a `.ignore` file stops the first.
@@ -365,15 +374,7 @@ pub(super) fn omp_grep_scope_proven(
             || super::read_paths::agent_state_tree_holds_only_documents(&root, home_dir))
             && if gitignore {
                 SearchFilter::from_input(&Map::new()).is_some_and(|filter| {
-                    walk_scope_cleared(
-                        &root,
-                        &filter,
-                        Ignores::Gitignore,
-                        clearance,
-                        home_dir,
-                        &mut None,
-                    )
-                    .is_ok()
+                    content_walk_proven(&root, &filter, Ignores::Gitignore, clearance, home_dir)
                 })
             } else {
                 unfiltered_walk_cleared(&root, clearance, home_dir)

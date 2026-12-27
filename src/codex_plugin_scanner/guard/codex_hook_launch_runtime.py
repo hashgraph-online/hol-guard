@@ -20,24 +20,30 @@ import subprocess
 import threading
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypedDict
 
+from . import hook_launch_refusals
+from .hook_launch_trace import LaunchTrace, launcher_identity
 from .hook_launcher_transport import ANSWER_GRACE_SECONDS, LAUNCHER_ARGS, decode_answer, launcher_popen_options
 from .hook_launcher_transport import exchange_launch as _exchange
 from .native_process_stop_scope import scoped_native_stop_event
 
 _HOOK_SUBPROCESS_OUTPUT_LIMIT = 1_000_000
 _SHORT_OP_TIMEOUT_SECONDS = 10.0
-_SURVIVOR_CHECK_TIMEOUT_SECONDS = 0.25
+# A loaded machine takes a while to start the launcher that settles a survivor.
+_SURVIVOR_CHECK_TIMEOUT_SECONDS = 1.0
 
 # Survivors a launch reported that the launcher could not settle, by pid. A
 # later launch that contained its own child says nothing about them, so an entry
 # leaves only once its process is confirmed gone (the old quarantine kept the
 # handle and cleared only when the retry reaped it). ``_UNKNOWN_SURVIVOR`` is a
 # survivor the launcher could not name: nothing can confirm it stopped.
+# ``_LOST_LAUNCHES`` holds launches whose launcher had to be killed: what it
+# wrote, read again later, can settle one instead of latching for good.
 _UNKNOWN_SURVIVOR = -1
+_LOST_LAUNCHES: list[LaunchTrace] = []
 _HOOK_PROCESS_SURVIVORS: set[int] = set()
 _HOOK_PROCESS_SURVIVORS_LOCK = threading.Lock()
 
@@ -55,6 +61,8 @@ class BoundedHookProcessResult:
     capture_incomplete: bool = False
     stdout_bytes: bytes = b""
     stderr_bytes: bytes = b""
+    # Set only when this launch was refused before anything started.
+    never_started: bool = False
 
 
 def hook_processes_contained(*, deadline_monotonic: float | None = None) -> bool:
@@ -70,9 +78,10 @@ def _containment_failed(*, deadline: float | None = None, launcher: str | os.Pat
     lookup_done = launcher is not None
     while _HOOK_PROCESS_SURVIVORS_LOCK.acquire(timeout=max(0.0, check_deadline - time.monotonic())):
         try:
-            if not _HOOK_PROCESS_SURVIVORS:
+            _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if not lost.child_ended()]
+            if not _HOOK_PROCESS_SURVIVORS and not _LOST_LAUNCHES:
                 return False
-            if _UNKNOWN_SURVIVOR in _HOOK_PROCESS_SURVIVORS or os.name == "nt":
+            if _UNKNOWN_SURVIVOR in _HOOK_PROCESS_SURVIVORS or (os.name == "nt" and _HOOK_PROCESS_SURVIVORS):
                 return True
             if launcher is not None:
                 return _check_survivors(launcher, check_deadline)
@@ -90,26 +99,68 @@ def _containment_failed(*, deadline: float | None = None, launcher: str | os.Pat
 
 def _check_survivors(launcher: str | os.PathLike[str], deadline: float) -> bool:
     """Probe and update the current latch while the caller holds its lock."""
-    answer = native_launcher_call(
-        {"op": "check_survivors", "pids": sorted(_HOOK_PROCESS_SURVIVORS)},
-        launcher=launcher,
-        deadline=deadline,
-    )
+    operation: dict[str, object] = {"op": "check_survivors", "pids": sorted(_HOOK_PROCESS_SURVIVORS)}
+    groups = [group for lost in _LOST_LAUNCHES if (group := lost.lost_group()) is not None]
+    if groups:
+        operation["groups"] = groups
+    # A launcher killed between its launch lines never named its child, and a
+    # group whose leader is gone names nobody. Its session still leads to both.
+    sessions = [session for lost in _LOST_LAUNCHES if (session := lost.lost_session()) is not None]
+    if sessions:
+        operation["sessions"] = sessions
+    answer = native_launcher_call(operation, launcher=launcher, deadline=deadline)
+    if sessions and (answer is None or "stopped" not in answer):
+        # A runtime from before sessions refuses the whole request over them,
+        # and can still settle the rest.
+        known = {key: value for key, value in operation.items() if key != "sessions"}
+        answer = native_launcher_call(known, launcher=launcher, deadline=deadline)
     stopped = answer.get("stopped") if answer is not None else None
     if isinstance(stopped, list) and all(type(pid) is int and pid in _HOOK_PROCESS_SURVIVORS for pid in stopped):
         _HOOK_PROCESS_SURVIVORS.difference_update(stopped)
-    return bool(_HOOK_PROCESS_SURVIVORS)
+    ended = answer.get("stopped_groups") if answer is not None else None
+    asked = {group["pid"] for group in groups}
+    if isinstance(ended, list) and all(type(pid) is int and pid in asked for pid in ended):
+        _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if lost.child_pid not in ended]
+    emptied = answer.get("ended_sessions") if answer is not None else None
+    asked = {session["id"] for session in sessions}
+    if isinstance(emptied, list) and all(type(pid) is int and pid in asked for pid in emptied):
+        _LOST_LAUNCHES[:] = [
+            lost for lost in _LOST_LAUNCHES if (session := lost.lost_session()) is None or session["id"] not in emptied
+        ]
+    if answer is not None and answer.get("announces") is True:
+        answered_by = launcher_identity(launcher)
+        for lost in _LOST_LAUNCHES:
+            lost.announces = lost.announces or (answered_by is not None and lost.launcher == answered_by)
+        _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if not lost.child_ended()]
+    return bool(_HOOK_PROCESS_SURVIVORS or _LOST_LAUNCHES)
+
+
+def _track_lost_launch(trace: LaunchTrace, answer: Mapping[str, object] | None = None) -> bool:
+    """Track what an unsettled launch may have left running; ``False`` when that is nothing."""
+    if trace.child_ended():
+        return False
+    # When the answer names nobody only the launch lines and the session tell, and
+    # the last line, or the launcher's exit, may not have been read yet.
+    if trace.child_pid is not None or (trace.process is not None and not _named_survivors(answer)):
+        with _HOOK_PROCESS_SURVIVORS_LOCK:
+            _LOST_LAUNCHES.append(trace)
+    else:
+        _track_survivors(answer)
+    return True
+
+
+def _note_lost_launch(trace: LaunchTrace) -> None:
+    _ = _track_lost_launch(trace)
+
+
+def _named_survivors(answer: Mapping[str, object] | None) -> list[int]:
+    named = answer.get("survivors") if answer is not None else None
+    return [pid for pid in named if type(pid) is int and pid > 0] if isinstance(named, list) else []
 
 
 def _track_survivors(answer: Mapping[str, object] | None) -> None:
-    named = answer.get("survivors") if answer is not None else None
-    pids = (
-        [pid for pid in named if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0]
-        if isinstance(named, list)
-        else []
-    )
     with _HOOK_PROCESS_SURVIVORS_LOCK:
-        _HOOK_PROCESS_SURVIVORS.update(pids or [_UNKNOWN_SURVIVOR])
+        _HOOK_PROCESS_SURVIVORS.update(_named_survivors(answer) or [_UNKNOWN_SURVIVOR])
 
 
 def native_launcher_path(
@@ -358,9 +409,16 @@ def run_isolated_hook_process(
     path = native_launcher_path(launcher)
     if _containment_failed(deadline=deadline, launcher=path):
         # An earlier survivor is not confirmed stopped: refuse the launch, as the in-process quarantine did.
-        return BoundedHookProcessResult(None, "", False, False, containment_failed=True)
+        hook_launch_refusals.note_refused()
+        return BoundedHookProcessResult(None, "", False, False, containment_failed=True, never_started=True)
+    hook_launch_refusals.note_allowed()
     if path is None:
         return BoundedHookProcessResult(None, "", False, False)
+    trace = LaunchTrace(
+        # A child allowed to leave the job outlives the launcher that owned it.
+        windows_job=os.name == "nt" and windows_kill_on_job_close and not allow_windows_breakaway,
+        launcher=launcher_identity(path),
+    )
     exchange_options: _ExchangeOptions = {"bounded_input": True} if bounded_input else {}
     answer, started = _exchange(
         path,
@@ -383,7 +441,8 @@ def run_isolated_hook_process(
         deadline=deadline,
         stop_event=stop_event,
         popen_options=launcher_popen_options,
-        note_unknown_survivor=lambda: _track_survivors(None),
+        note_unknown_survivor=lambda: _note_lost_launch(trace),
+        trace=trace,
         **exchange_options,
     )
     if answer is None and not started:
@@ -391,12 +450,11 @@ def run_isolated_hook_process(
         # start" result a failed spawn always was.
         return BoundedHookProcessResult(None, "", False, bounded_input and time.monotonic() >= deadline)
     if answer is None and time.monotonic() >= deadline + ANSWER_GRACE_SECONDS:
-        # The launcher itself stopped answering: nothing vouches for its child.
-        _track_survivors(None)
-        return BoundedHookProcessResult(None, "", False, True, containment_failed=True)
+        # The launcher itself stopped answering: only its launch lines vouch for its child.
+        return BoundedHookProcessResult(None, "", False, True, containment_failed=_track_lost_launch(trace))
     result, settled = _result_from_answer(answer)
     if result.containment_failed and not settled:
-        _track_survivors(answer)
+        return replace(result, containment_failed=_track_lost_launch(trace, answer))
     return result
 
 

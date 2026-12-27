@@ -54,3 +54,16 @@ A copy of one developer machine's Guard store, December 2026, macOS, read-only:
   after this record, and it is the cost of not shipping a helper.
 - The six cases stay in the known-gaps file until a route that is cheap enough exists. The list
   only shrinks, so a later route removes them in the pull request that adds it.
+
+## Update, 2026-12-22
+
+The four `contained-entry-file-list-*-read-denied` cases have left the file. Guard now reads the
+list itself and stops the command before it runs, on Linux as well, so these cases no longer need a
+denial record. Nothing else in this decision changes: a Linux run still leaves no such record.
+
+## Update, 2026-12-23
+
+`attribute-file-filter-driver-rewrite` has left the file. A command that spells a write to a file
+host tools act on, such as `.gitattributes` or a file in `.vscode/`, now keeps Guard's own review
+and does not start a contained run, on macOS and Linux. The box still denies such a write from a
+program that builds the path itself, as a second wall.

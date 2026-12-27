@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.consumer.service import artifact_hash
-from codex_plugin_scanner.guard.native_context import context_runtime_executable_identity
 from codex_plugin_scanner.guard.runtime.secret_file_requests import (
     build_tool_action_request_artifact,
     extract_sensitive_tool_action_request,
 )
+from tests.approval_context_scenarios import context_runtime_executable_identity
 
 
 @pytest.fixture(autouse=True)

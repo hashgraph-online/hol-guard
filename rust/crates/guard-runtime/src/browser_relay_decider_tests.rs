@@ -14,6 +14,8 @@ pub(super) const GUARD: &str = "http://localhost:5474";
 pub(super) struct Scripted {
     verdicts: VecDeque<&'static str>,
     pub(super) decided: Vec<Value>,
+    /// What [`RelayAuthority::load_leaves`] answers.
+    pub(super) leaves: Option<bool>,
     probes: Vec<Option<Value>>,
     claimed: usize,
     completed: Vec<Value>,
@@ -26,6 +28,7 @@ impl Scripted {
     pub(super) fn new(verdicts: &[&'static str]) -> Self {
         Self {
             verdicts: verdicts.iter().copied().collect(),
+            leaves: Some(false),
             ..Self::default()
         }
     }
@@ -66,6 +69,10 @@ impl RelayAuthority for Scripted {
             })),
             other => panic!("unscripted verdict {other}"),
         }
+    }
+
+    fn load_leaves(&mut self, _url: &str, _redirected: bool) -> Option<bool> {
+        self.leaves
     }
 
     fn claim(&mut self, ticket: ClaimTicket) -> ToolCallVerdict {
@@ -114,6 +121,7 @@ pub(super) fn facts(method: &str, site: Option<&str>, destination: Option<&str>)
         page_site: site.map(str::to_owned),
         input_release: false,
         error_page: false,
+        moving: None,
     }
 }
 

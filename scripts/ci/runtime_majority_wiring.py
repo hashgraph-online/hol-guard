@@ -226,6 +226,11 @@ def compute_wired(files: list[WiringFile], crate_deps: dict[str, set[str]], entr
 
     subtrees: dict[str, set[str]] = {}
 
+    def subtree_of(path: str) -> set[str]:
+        if path not in subtrees:
+            subtrees[path] = subtree(path)
+        return subtrees[path]
+
     def alias_anchor(target: WiringFile) -> str:
         """The topmost file whose subtree may name ``target``'s ``mod`` alias.
 
@@ -284,7 +289,7 @@ def compute_wired(files: list[WiringFile], crate_deps: dict[str, set[str]], entr
             for target in aliased.get(name, ()):
                 if target.crate == current.crate:
                     anchor = alias_anchor(target)
-                    if current.path in subtrees.setdefault(anchor, subtree(anchor)):
+                    if current.path in subtree_of(anchor):
                         reach(target, current.path)
                 elif target.crate in crates and by_path[target.parent].is_root:
                     reach(target, current.path)
@@ -295,13 +300,10 @@ def compute_wired(files: list[WiringFile], crate_deps: dict[str, set[str]], entr
                     if name in target.functions and name not in target.defined and name not in current.called:
                         continue
                     if name in target.parent_only and (
-                        not target.parent
-                        or current.path not in subtrees.setdefault(target.parent, subtree(target.parent))
+                        not target.parent or current.path not in subtree_of(target.parent)
                     ):
                         continue
-                    if target.crate == current.crate and not _accessible(
-                        target, name, current, by_path, lambda p: subtrees.setdefault(p, subtree(p))
-                    ):
+                    if target.crate == current.crate and not _accessible(target, name, current, by_path, subtree_of):
                         continue
                     if target.crate == current.crate or (
                         target.crate in crates and _publicly_named(target, name, current, by_path, crate_roots)

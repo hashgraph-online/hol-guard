@@ -37,6 +37,9 @@ mod cloud_action_canonical;
 pub mod cloud_audit_sync;
 #[path = "../../guard-command/src/cloud_scrub_shell.rs"]
 mod cloud_scrub_shell;
+mod command_effect_reach {
+    pub(crate) use super::command_effect_reach_programs as programs;
+}
 #[path = "../../guard-command/src/codex_output_args.rs"]
 mod codex_output_args;
 #[path = "../../guard-command/src/codex_output_env.rs"]
@@ -61,6 +64,8 @@ pub mod command_compatibility;
 mod command_critical_floors;
 #[path = "../../guard-command/src/command_database_matchers.rs"]
 mod command_database_matchers;
+#[path = "../../guard-command/src/command_effect_reach_programs.rs"]
+mod command_effect_reach_programs;
 #[path = "../../guard-command/src/command_launcher_floors.rs"]
 mod command_launcher_floors;
 #[path = "../../guard-command/src/command_model.rs"]
@@ -83,6 +88,13 @@ mod command_structured_matchers;
 mod command_tokens;
 #[path = "../../guard-command/src/contained_argv.rs"]
 pub mod contained_argv;
+#[cfg(unix)]
+#[path = "../../guard-command/src/contained_box_fit.rs"]
+pub mod contained_box_fit;
+#[path = "../../guard-command/src/contained_box_refusal.rs"]
+pub mod contained_box_refusal;
+#[path = "../../guard-command/src/contained_box_view.rs"]
+pub mod contained_box_view;
 #[path = "../../guard-command/src/contained_entry.rs"]
 pub mod contained_entry;
 #[path = "../../guard-command/src/contained_expectation.rs"]
@@ -183,7 +195,6 @@ pub mod harness_identity;
 mod home_path_text;
 #[path = "../../guard-command/src/homebrew_intent.rs"]
 pub mod homebrew_intent;
-#[cfg(unix)]
 #[path = "../../guard-command/src/host_trigger_catalog.rs"]
 mod host_trigger_catalog;
 #[path = "../../guard-command/src/inline_shell_quoting.rs"]
@@ -427,7 +438,6 @@ use guard_hook_payload::{
 pub use guard_hook_payload::{
     hook_adapter_prepare, hook_adapter_prepare_cline, hook_adapter_value,
 };
-
 #[path = "../../guard-command/src/command_parse_surface.rs"]
 mod command_parse_surface;
 #[path = "../../guard-command/src/harness_delivery.rs"]

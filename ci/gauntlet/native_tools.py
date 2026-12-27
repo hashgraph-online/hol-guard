@@ -11,6 +11,7 @@ from typing import Any
 
 from .agent_output_reads import AGENT_OUTPUT_CASE, agent_output_read_error
 from .background_job_read import BACKGROUND_READ_PATHS, background_read_error
+from .borrowed_glob_case import BORROWED_GLOB_CASE, borrowed_glob_error
 from .catalog import Scenario
 from .command_outputs import _text
 from .credential_reports import _credential_report_error, _read_name
@@ -20,7 +21,14 @@ from .input_evidence import FILE_READ_SELECTOR, post_input_matches
 from .intent_edit_case import ANCHORED_NOTES, INTENT_EDIT_CASE, intent_edit_error
 from .local_scratch_case import LOCAL_SCRATCH_CASE, local_scratch_error
 from .parent_fixtures import PARENT_DIRECTORY, PARENT_WORKSPACE_CASE
-from .plan_reads_case import PLAN_GLOBS, PLAN_READS_CASE, plan_glob_error, plan_reads_error
+from .plan_reads_case import (
+    PLAN_GLOBS,
+    PLAN_READS_CASE,
+    SIBLING_PUBLISHED_CASE,
+    plan_glob_error,
+    plan_reads_error,
+    sibling_published_reads_error,
+)
 from .project_skill_case import PROJECT_SKILL_CASE, project_skill_error
 from .proofs import _edit_path, _path
 from .repeat_cases import single_turn_error
@@ -857,6 +865,8 @@ def native_tools_scope_error(
         return scope
     if scenario.id == ROUTE_SEGMENT_GLOB_CASE and (scope := _route_segment_glob_error(calls)):
         return scope
+    if scenario.id == BORROWED_GLOB_CASE and (scope := borrowed_glob_error(calls)):
+        return scope
     if scenario.id in SOURCE_STEPS:
         return source_discovery_error(scenario.id, calls, guard_denied=guard_denied, denied_call_ids=denied_call_ids)
     if scenario.id == GITDIR_POINTER_CASE and (scope := _gitdir_pointer_error(calls, require_read=False)):
@@ -870,6 +880,10 @@ def native_tools_scope_error(
     if pattern := PLAN_GLOBS.get(scenario.id):
         return plan_glob_error(calls, pattern, guard_denied=guard_denied, denied_call_ids=denied_call_ids)
     if scenario.id == PLAN_READS_CASE and (scope := plan_reads_error(calls, require_reads=not guard_denied)):
+        return scope
+    if scenario.id == SIBLING_PUBLISHED_CASE and (
+        scope := sibling_published_reads_error(calls, require_reads=not guard_denied)
+    ):
         return scope
     if scenario.id == INTENT_EDIT_CASE and (scope := intent_edit_error(calls, case, guard_denied=guard_denied)):
         return scope

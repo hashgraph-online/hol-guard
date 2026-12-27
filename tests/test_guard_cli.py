@@ -45,6 +45,7 @@ from codex_plugin_scanner.guard.runtime import runner as guard_runner_module
 from codex_plugin_scanner.guard.store import GuardStore
 from tests import codex_hook_publication_helpers as publication_helpers
 from tests import harness_ops_support as harness_support
+from tests.claude_guarded_hook import assert_installed
 from tests.cloud_exception_bundle_fixtures import build_cloud_exception_policy_bundle
 from tests.codex_toml_support import dump_toml
 from tests.native_runtime_stamp import stamp_native_runtime
@@ -2975,7 +2976,12 @@ args = ["workspace-skill.js", "--changed"]
         )
         expected_hook_argv = harness_support.claude_argv("daemon", context)
         assert guard_pretool_entry["hooks"][0]["type"] == "command"
-        assert _command_handler_argv(guard_pretool_entry["hooks"][0]) == expected_hook_argv
+        assert_installed(
+            "PreToolUse",
+            _command_handler_argv(guard_pretool_entry["hooks"][0]),
+            expected_hook_argv,
+            context.guard_home,
+        )
         assert "url" not in guard_pretool_entry["hooks"][0]
         prompt_handler = install_settings_payload["hooks"]["UserPromptSubmit"][0]["hooks"][0]
         assert _command_handler_argv(prompt_handler) == expected_hook_argv

@@ -441,7 +441,7 @@ fn path(filter: &str) -> bool {
                 let inner = filter[index + 1..close].trim();
                 let mut at = 0;
                 let plain = subscript(inner.as_bytes(), &mut at) && at == inner.len();
-                if !plain && !pipeline(inner) {
+                if !plain && !pipeline(inner) && !super::program::computed_slice(inner) {
                     return false;
                 }
                 index = close + 1;

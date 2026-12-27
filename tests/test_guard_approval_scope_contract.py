@@ -21,11 +21,11 @@ from codex_plugin_scanner.guard.approval_scope_support import (
 from codex_plugin_scanner.guard.approvals import apply_approval_resolution
 from codex_plugin_scanner.guard.library_calls import run_library_call
 from codex_plugin_scanner.guard.models import GuardAction, GuardApprovalRequest
-from codex_plugin_scanner.guard.runtime.approval_context import build_approval_context_token
 from codex_plugin_scanner.guard.store import (
     GuardStore,
     runtime_tool_action_exact_match_context,
 )
+from tests.approval_context_scenarios import build_approval_context_token
 from tests.policy_store_support import resolve_policy, runtime_tool_action_policy_artifact_id
 
 

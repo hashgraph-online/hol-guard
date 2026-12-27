@@ -4,7 +4,7 @@ use super::super::project_tests::{project, prompt_map, ON};
 /// a credential assigned in code, with the definition a prompt asks about
 /// further down.
 fn lexer() -> String {
-    let held = concat!("to", "ken = self.stream.current");
+    let held = concat!("to", "ken = 'stream.current-Xv9Rt4Kp8Wz'");
     format!(
         "class TokenStreamIterator:\n    def __next__(self):\n        {held}\n        \
 return self\n\n\ndef get_lexer(environment):\n    \"\"\"Return a lexer.\"\"\"\n    \
@@ -109,7 +109,7 @@ fn a_definition_spelled_as_written_is_placed_beside_one_spelled_another_way() {
 /// other files that use the quote's words, and the agent answered with one.
 #[test]
 fn a_quote_only_a_withheld_file_holds_places_its_definition() {
-    let held = concat!("to", "ken = self.stream.current");
+    let held = concat!("to", "ken = 'stream.current-Xv9Rt4Kp8Wz'");
     let lexer = format!(
         "class Lexer:\n    def __next__(self):\n        {held}\n        return self\n\n    \
 def _normalize_newlines(self, value):\n        \"\"\"Replace all newlines with the configured \
@@ -138,7 +138,7 @@ function name.";
 /// definition, so the next match is tried.
 #[test]
 fn a_quote_repeated_outside_a_definition_places_the_one_inside() {
-    let held = concat!("to", "ken = self.stream.current");
+    let held = concat!("to", "ken = 'stream.current-Xv9Rt4Kp8Wz'");
     let lexer = format!(
         "\"\"\"Strip trailing spaces from every template line.\"\"\"\n\n\
 class Lexer:\n    def __next__(self):\n        {held}\n        return self\n\n    \
@@ -164,7 +164,7 @@ from every template line.\" Reply with its file path and function name.";
 /// name.
 #[test]
 fn a_rename_lists_the_lines_of_a_withheld_file_by_number() {
-    let held = concat!("to", "ken = self.stream.current");
+    let held = concat!("to", "ken = 'stream.current-Xv9Rt4Kp8Wz'");
     let test = format!(
         "from app import utils\n\n\ndef test_name():\n    {held}\n    \
 assert utils._detect_program_name(path=None) == 'app'\n"
@@ -206,7 +206,7 @@ return _detect_program_name()\n",
 /// whole: an agent trusting a whole list edits no line past it.
 #[test]
 fn a_rename_lists_every_line_of_a_long_withheld_file() {
-    let held = concat!("to", "ken = self.stream.current");
+    let held = concat!("to", "ken = 'stream.current-Xv9Rt4Kp8Wz'");
     let calls = "    _detect_program_name()\n".repeat(45);
     let test = format!(
         "from app.utils import _detect_program_name\n\n\ndef test_name():\n    {held}\n{calls}"
@@ -231,7 +231,7 @@ fn a_rename_lists_every_line_of_a_long_withheld_file() {
 /// length and said to go on, so the note stays short.
 #[test]
 fn a_rename_cuts_long_building_lines_of_a_withheld_file() {
-    let held = concat!("to", "ken = self.stream.current");
+    let held = concat!("to", "ken = 'stream.current-Xv9Rt4Kp8Wz'");
     let builds = "    getattr(utils, f\"_detect_program_name{end}\")\n".repeat(45);
     let test = format!("from app import utils\n\n\ndef test_name(end):\n    {held}\n{builds}");
     let list = [

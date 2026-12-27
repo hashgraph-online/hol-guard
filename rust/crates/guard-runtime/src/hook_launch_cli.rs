@@ -14,9 +14,11 @@
 //!   commands, `hook_environment` keeps the allowlisted part of an environment, `private_runtime_cwd` validates a manifest directory and
 //!   `system_executable` names a Windows System32 program.
 //! - `run_presentation` projects an already-decided display without launching a child.
-//! - `check_survivors` confirms which previously reported POSIX processes have exited.
+//! - `check_survivors` confirms which previously reported POSIX processes have
+//!   exited, and stops the process groups and sessions a lost launcher left.
 //!
-//! The answer is one JSON object on stdout; a failure is `{"error": "..."}`.
+//! The answer is one JSON object on stdout, after the launch lines when the
+//! launcher's environment asks a `launch` for them (`hook_launch_groups`); a failure is `{"error": "..."}`.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -28,6 +30,8 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::hook_launch_groups::LostGroup;
+use crate::hook_launch_sessions::LostSession;
 use crate::hook_process_spawn::{
     isolated_daemon_start_command, isolated_guard_cli_command, isolated_hook_environment,
     private_hook_runtime_cwd, quarantined_pids, run_isolated_hook_process_extended,
@@ -106,6 +110,10 @@ enum Request {
     },
     CheckSurvivors {
         pids: Vec<u32>,
+        #[serde(default)]
+        groups: Vec<LostGroup>,
+        #[serde(default)]
+        sessions: Vec<LostSession>,
     },
     /// Put a running process (the caller's own bootstrap) in a kill-on-close
     /// job this holder owns. The answer line is written once the process is
@@ -197,6 +205,7 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
                 kill_on_close,
                 job_memory_limit_bytes,
                 active_process_limit,
+                announce: crate::hook_launch_groups::announcing(),
             };
             let outcome = run_isolated_hook_process_extended(
                 &command,
@@ -291,9 +300,26 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
             Ok(path) => json!({ "path": path.to_string_lossy() }),
             Err(message) => json!({ "error": message }),
         },
-        Request::CheckSurvivors { pids } => json!({
-            "stopped": pids.into_iter().filter(|pid| survivor_stopped(*pid)).collect::<Vec<_>>(),
-        }),
+        Request::CheckSurvivors {
+            pids,
+            groups,
+            sessions,
+        } => {
+            let (stopped_groups, ended_sessions) =
+                crate::hook_launch_groups::stop_lost(&groups, &sessions);
+            let stopped: Vec<_> = pids
+                .into_iter()
+                .filter(|pid| survivor_stopped(*pid))
+                .collect();
+            json!({
+                // This runtime writes launch lines, so a launch of this same
+                // file that wrote none started nothing.
+                "announces": true,
+                "stopped": stopped,
+                "stopped_groups": stopped_groups,
+                "ended_sessions": ended_sessions,
+            })
+        }
     }
 }
 

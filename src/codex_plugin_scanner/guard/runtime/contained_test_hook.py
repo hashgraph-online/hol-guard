@@ -32,8 +32,10 @@ from .contained_test_request import read_contained_test_request as read_containe
 from .contained_wrapper import (
     anchored_sibling_root,
     bounded_output,
+    nested_project_root,
     peel_contained_wrapper,
     peels_contained_wrapper,
+    runs_from_workspace,
     sibling_project_root,
 )
 from .restricted_inline_eval import prepare_restricted_inline_eval, run_restricted_inline_eval
@@ -44,19 +46,8 @@ from .restricted_pytest_model import (
     PYTEST_INVALID_COMMAND_REASON_CODE,
 )
 from .restricted_pytest_validation import _path_is_within
-from .restricted_workspace import receipt_matches, run_workspace_contained
-from .restricted_workspace_windows import run_windows_chain
-
-
-def _runs_from_workspace(tool_input: Mapping[str, object], workspace: Path) -> bool:
-    """Whether the call starts in the workspace: no `cwd` argument, or that root."""
-    directory = tool_input.get("cwd")
-    if directory is None:
-        return True
-    try:
-        return Path(str(directory)).resolve(strict=True) == workspace.resolve(strict=True)
-    except OSError:
-        return False
+from .restricted_workspace import receipt_matches
+from .restricted_workspace_windows import run_windows_chain, run_workspace_contained
 
 
 def run_authorized_contained_test(
@@ -82,10 +73,11 @@ def run_authorized_contained_test(
         raise _reject()
     if cwd is None:
         cwd = workspace
+    refusals: list[RestrictedPytestError] = []
     if (
         sys.platform == "win32"
-        and _runs_from_workspace(tool_input, workspace)
-        and _runs_from_workspace({"cwd": str(cwd)}, workspace)
+        and runs_from_workspace(tool_input, workspace)
+        and runs_from_workspace({"cwd": str(cwd)}, workspace)
     ):
         # An AppContainer needs a native step plan because it has no shell.
         first = settled_authority(authorize, payload)
@@ -97,6 +89,7 @@ def run_authorized_contained_test(
                 first_receipt=first,
                 home_dir=home_dir,
                 timeout_seconds=timeout_seconds,
+                refusals=refusals,
             )
             if stepped is not None:
                 return stepped
@@ -179,6 +172,7 @@ def run_authorized_contained_test(
             home_dir=home_dir,
             timeout_seconds=timeout_seconds,
             merge_stderr=merge_stderr,
+            refusals=refusals,
         )
 
     try:
@@ -201,7 +195,17 @@ def run_authorized_contained_test(
         # A call with no `cwd` of its own is asked from the workspace, so
         # asking it again as issued asks from the session folder either way.
         inside = _path_is_within(directory, workspace.resolve(strict=True))
-        if not _path_is_within(directory, workspace.resolve(strict=True)):
+        # A folder that only holds projects roots no run: either sandbox starts
+        # at the one project entered, as the native launcher starts it.
+        nested = None
+        if inside and directory != workspace.resolve(strict=True):
+            try:
+                nested = nested_project_root(tool_input["command"], workspace=workspace, home=home_dir)
+            except RuntimeError as error:
+                raise _reject(receipt) from error
+        if nested is not None:
+            workspace, inside = nested, False
+        elif not inside:
             sibling = sibling_project_root(directory, home=home_dir)
             if sibling is None:
                 raise _reject()
@@ -259,18 +263,16 @@ def run_authorized_contained_test(
     words: list[str] | None = None
     unreadable: Exception | None = None
     try:
-        # One reading serves both the receipt peel below and the planner split
-        # further down: the text between them does not change, and every
-        # resident round trip here is on the hook's hot path.
+        # One reading serves the receipt peel below and the planner split further
+        # down: the text does not change, and each round trip is on the hot path.
         words = command_words(tool_input["command"])
     except (ValueError, RestrictedPytestError) as error:
         unreadable = error
     if words is None:
         # A transport failure, or a resident too old to know the operation,
-        # leaves the command unread: nothing is peeled, no receipt is drawn
-        # over words native authority never gave, and the command goes on to
-        # the guarded planner block, which answers that failure the way it
-        # answers one from `run_prefix_peel`.
+        # leaves the command unread: nothing is peeled, no receipt is drawn over
+        # words native authority never gave, and the guarded planner block
+        # answers that failure the way it answers one from `run_prefix_peel`.
         core, assignments, dropped = [], {}, False
     else:
         try:

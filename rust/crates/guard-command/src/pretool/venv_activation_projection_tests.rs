@@ -421,7 +421,7 @@ fn a_saved_copy_holding_another_place_is_not_projected() {
 /// is a setting nobody judged, so the projection refuses rather than skip it.
 #[test]
 fn an_assignment_the_scan_cannot_read_is_not_projected() {
-    let root = root("hidden");
+    let root = root("unreadable");
     for extra in [
         "LD_PRELOAD+=/attacker/hook.so\n",
         "export VIRTUAL_ENV;PYTHONPATH=/attacker/modules\n",

@@ -112,4 +112,28 @@ mod tests {
             Err("bash_locale_configuration_unproven")
         );
     }
+
+    #[test]
+    fn dynamic_loader_inputs_are_refused_by_name() {
+        let (_root, mut request) = super::super::tests::fixture();
+        assert!(super::capture(&request).is_ok());
+        for name in [
+            "LD_LIBRARY_PATH",
+            "LD_PRELOAD",
+            "DYLD_LIBRARY_PATH",
+            "DYLD_INSERT_LIBRARIES",
+        ] {
+            request
+                .execution_environment
+                .environment_names
+                .push(name.into());
+            assert_eq!(
+                super::capture(&request),
+                Err("bash_startup_environment_unproven"),
+                "{name}"
+            );
+            request.execution_environment.environment_names.pop();
+        }
+        assert!(super::capture(&request).is_ok());
+    }
 }

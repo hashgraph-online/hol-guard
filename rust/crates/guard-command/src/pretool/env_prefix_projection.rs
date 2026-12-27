@@ -30,7 +30,9 @@ pub(super) use leading::{code_loading_setting, credential_setting, substituted_s
 pub(super) use reviewed::{join_reviewed, program_names};
 pub use settings::{bindable_setting, reviewable_setting_name};
 use settings::{inert_assignment, inert_unset, ordinary_project_setting};
-pub(crate) use settings::{shown_cleared_setting, shown_prefix_setting, shown_setting};
+pub(crate) use settings::{
+    quiet_setting, shown_cleared_setting, shown_exported_setting, shown_prefix_setting,
+};
 pub(super) use values::removes_values;
 use words::{
     assignment, literal_assignment_word, literal_word, private_temp_word, quoted_assignment_word,

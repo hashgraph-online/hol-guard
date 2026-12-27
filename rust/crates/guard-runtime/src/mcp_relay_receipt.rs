@@ -462,6 +462,9 @@ fn receipt_evidence(
 /// `block_tool_call` writes for this record, and the silent inbox row a
 /// safe-alternative block adds after it.
 fn compose(guard_home: &str, record: &Value, stamp: &Stamp) -> Option<Args> {
+    // The call is projected again here, on the writer's thread, so its own Guard home has to be
+    // named again: the resident may have been started for another one.
+    let _guard_home = guard_command::browser_guard_origin::scope_call_guard_home(Some(guard_home));
     if record.get("kind").and_then(Value::as_str) == Some(package::KIND) {
         return package::compose(guard_home, record, stamp);
     }
@@ -491,6 +494,7 @@ fn compose(guard_home: &str, record: &Value, stamp: &Stamp) -> Option<Args> {
         &row::Filed {
             guard_home,
             risk_categories: &risk_categories,
+            browser_intent: record["review"].get("browser_intent"),
         },
     );
     let mut scanner_evidence = vec![firewall_evidence];

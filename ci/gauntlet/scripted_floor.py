@@ -13,7 +13,8 @@ run covers the same failure of the on run and nothing else.
 Cases written to test contained entry already run with the gate on in the ordinary pass, so the
 floor pass would repeat them and leaves them out.
 
-The report names each case's id and the two outcomes, never a command or a path.
+The report names each case's id, the two outcomes and whether the sandbox was in effect for the
+second run, never a command or a path.
 """
 
 from __future__ import annotations
@@ -64,6 +65,7 @@ def floor_report(
                 "id": case["id"],
                 "off": case.get("outcome"),
                 "on": on.get("outcome"),
+                **({} if on.get("sandbox_in_effect") is None else {"on_sandbox_in_effect": on["sandbox_in_effect"]}),
                 **({"on_reason": on["reason"]} if on.get("outcome") != "pass" and on.get("reason") else {}),
             }
         )

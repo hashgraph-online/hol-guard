@@ -192,17 +192,47 @@ fn transcript_tail(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// The sandbox of one transcript line, when it is the `turn_context` of
-/// `turn_id`, and the folder a workspace-write turn started in.
-fn turn_policy(line: &str, turn_id: &str) -> Option<(Turn, Option<String>)> {
+/// Whether nothing shows that Codex confines this turn, so that Guard's own
+/// sink can start. A call with no transcript is taken as unconfined, as the
+/// classifier route takes it; a transcript that does not record the turn as
+/// `danger-full-access` is not.
+pub(super) fn unconfined(payload: &PyVal) -> bool {
+    let Some(transcript) = text(payload, "transcript_path").filter(|path| !path.is_empty()) else {
+        return true;
+    };
+    let Some(turn_id) = text(payload, "turn_id").filter(|turn_id| !turn_id.is_empty()) else {
+        return false;
+    };
+    let Some(tail) = transcript_tail(Path::new(transcript)) else {
+        return false;
+    };
+    tail.lines()
+        .rev()
+        .filter(|line| line.contains("turn_context") && line.contains(turn_id))
+        .find_map(|line| turn_context(line, turn_id))
+        .is_some_and(|context| {
+            context
+                .pointer("/sandbox_policy/type")
+                .and_then(serde_json::Value::as_str)
+                == Some("danger-full-access")
+        })
+}
+
+/// The payload of one transcript line, when it is the `turn_context` of
+/// `turn_id`.
+fn turn_context(line: &str, turn_id: &str) -> Option<serde_json::Value> {
     let record: serde_json::Value = serde_json::from_str(line).ok()?;
     if record.get("type")?.as_str()? != "turn_context" {
         return None;
     }
     let context = record.get("payload")?;
-    if context.get("turn_id")?.as_str()? != turn_id {
-        return None;
-    }
+    (context.get("turn_id")?.as_str()? == turn_id).then(|| context.clone())
+}
+
+/// The sandbox of one transcript line, when it is the `turn_context` of
+/// `turn_id`, and the folder a workspace-write turn started in.
+fn turn_policy(line: &str, turn_id: &str) -> Option<(Turn, Option<String>)> {
+    let context = turn_context(line, turn_id)?;
     let Some(policy) = context.get("sandbox_policy") else {
         return Some((Turn::Unknown, None));
     };

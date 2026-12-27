@@ -34,7 +34,6 @@ import {
   type GuardSettingsUpdate,
   updateSettings,
   clearPolicy,
-  repairApprovalCenter,
   setupDesktopNotifications,
   verifyApprovalGateTotp,
   revokeApprovalGateCooldown,
@@ -44,7 +43,6 @@ import { navigateFromAnchor } from "./shell-navigation-link";
 import { approvalGateCooldownLabel } from "./approval-gate-utils";
 import { GuardHookRemovalPanel } from "./guard-hook-removal-panel";
 import { GuardRepairControl } from "./guard-repair-control";
-import { humanizeList } from "./approval-center-utils";
 import { resolveProtectionLevelCopy } from "./runtime-overview";
 import { RISK_CONTROL_CONSEQUENCES, filterSettingsBySearch } from "./apps/app-catalog";
 import { WorkspacePageHeader } from "./workspace-page-header";
@@ -64,6 +62,8 @@ import {
   type ProtectionPosture,
 } from "./protection-posture-copy";
 import { useFocusTrap } from "./use-focus-trap";
+import { useGuardAwayNoticeShown } from "./guard-away-context";
+import { keepLoading } from "./use-panel-load";
 import { useConfirmDialog } from "./confirm-dialog";
 export {
   buildTotpQrImageOptions,
@@ -96,7 +96,7 @@ import { SettingsFormSection, SettingsSelectRow, SettingsToggleRow } from "./set
 import { isLocalSettingsTabKey, type LocalSettingsTabKey } from "./settings/settings-ia";
 import { ApprovalPasswordSection } from "./settings/approval-password-copy";
 import { CloudReviewSettings } from "./settings/cloud-review-settings";
-import { BrowserSettings } from "./settings/browser-settings";
+import { BrowserSettings, type BrowserRuleKey } from "./settings/browser-settings";
 import { wholeNumber } from "./settings/whole-number";
 import { CloudActionsSettings } from "./settings/cloud-actions-settings";
 import { ContextAssistanceSettings } from "./context-assistance/settings-panel";
@@ -150,21 +150,6 @@ export function resolveFineTuningSectionDescription(
 
 export function isFineTuningEditable(securityLevel: GuardSettings["security_level"]): boolean {
   return securityLevel === "custom";
-}
-
-const REPAIR_APPROVAL_CENTER_LABELS: Record<string, string> = {
-  locator: "stale approval link",
-  daemon_state: "stale service record",
-  daemon_process: "unresponsive background service",
-  daemon_discovery_key: "invalid discovery key",
-};
-
-export function resolveRepairApprovalCenterMessage(cleared: string[]): string {
-  if (cleared.length === 0) {
-    return "Nothing needed repair. The approval center is already reachable from this dashboard.";
-  }
-  const labels = cleared.map((code) => REPAIR_APPROVAL_CENTER_LABELS[code] ?? code);
-  return `Approval center repaired: cleared ${humanizeList(labels)}. Approval links reconnect the next time a hook reaches Guard.`;
 }
 
 export function buildClearPolicyPayload(all: boolean): { harness?: string; all?: boolean } {
@@ -527,6 +512,8 @@ function saveStatusText(saveSuccess: boolean, saveError: string | null): string 
 
 type SettingsWorkspaceProps = {
   onApprovalGateChange?: (gate: GuardApprovalGatePublicConfig) => void;
+  /** Changes when Guard is back, and settings without unsaved edits are then read again. */
+  guardReturns?: number;
   performSettingsWrite?: (write: () => Promise<GuardSettingsPayload>) => Promise<GuardSettingsPayload>;
   contextOnly?: boolean;
   onNavigate?: (pathname: string) => void;
@@ -534,8 +521,11 @@ type SettingsWorkspaceProps = {
 
 const writeSettingsDirectly = (write: () => Promise<GuardSettingsPayload>) => write();
 
-export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeSettingsDirectly, contextOnly = false, onNavigate }: SettingsWorkspaceProps) {
-  const [returnToExtensions] = useState(() => new URLSearchParams(window.location.search).get("returnTo") === "extensions");
+export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeSettingsDirectly, contextOnly = false, guardReturns, onNavigate }: SettingsWorkspaceProps) {
+  const [returnTo] = useState(() => new URLSearchParams(window.location.search).get("returnTo"));
+  const returnToExtensions = returnTo === "extensions";
+  const joiningCluster = returnTo === "cluster-join";
+  const clusterPath = joiningCluster ? "/clusters/join" : "/clusters";
   const approvalSetupRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<SettingsState>({ kind: "loading" });
   const [draft, setDraft] = useState<GuardSettings | null>(null);
@@ -545,12 +535,12 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
   // older draft cannot land after it and turn Watch back on.
   const [watchBannerBusy, setWatchBannerBusy] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const guardAwayNoticeShown = useGuardAwayNoticeShown();
   const [saveError, setSaveError] = useState<string | null>(null);
   const [clearingApprovals, setClearingApprovals] = useState(false);
   const [clearingEvidence, setClearingEvidence] = useState(false);
   const [clearingReviewQueue, setClearingReviewQueue] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [repairing, setRepairing] = useState(false);
   const [settingUpNotifications, setSettingUpNotifications] = useState(false);
   const [notificationSetup, setNotificationSetup] = useState<GuardNotificationSetupResult | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
@@ -605,11 +595,28 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
     | null
   >(null);
 
+  const savedGate = savedSettingsRef.current?.approval_gate;
+  const editingRef = useRef(false);
+  editingRef.current = saving
+    || hasUnsavedChanges(savedSettingsRef.current, draft)
+    || (savedGate !== undefined && (
+      approvalGateEnabled !== savedGate.enabled
+      || approvalGateCooldown !== savedGate.cooldown_seconds
+      || approvalGateStrictAllDecisions !== savedGate.strict_all_decisions
+    ));
+
   useEffect(() => {
-    let cancelled = false;
-    fetchSettings()
-      .then((payload) => {
-        if (!cancelled) {
+    let savedAtStart = savedSettingsRef.current;
+    return keepLoading({
+      load: (signal) => {
+        savedAtStart = savedSettingsRef.current;
+        return fetchSettings({ signal });
+      },
+      onLoaded: (payload) => {
+          // Something was saved while this read was on its way, so what is shown is newer.
+          if (savedSettingsRef.current !== savedAtStart) return;
+          // A read after an outage must not take away what somebody is editing.
+          if (editingRef.current) return;
           const normalizedPayload = normalizeSettingsPayload(payload);
           setState({ kind: "ready", payload: normalizedPayload });
           setDraft(normalizedPayload.settings);
@@ -621,22 +628,19 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
             setApprovalGateStrictAllDecisions(gate.strict_all_decisions);
             onApprovalGateChange?.(gate);
           }
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setState({ kind: "error", message: error instanceof Error ? error.message : "Unable to load Guard settings." });
-        }
-      });
-    return () => { cancelled = true; };
-  }, [onApprovalGateChange]);
+      },
+      onFailing: (reason) => {
+        if (reason !== null) setState((current) => (current.kind === "ready" ? current : { kind: "error", message: reason }));
+      },
+    });
+  }, [guardReturns, onApprovalGateChange]);
 
   useEffect(() => {
-    let cancelled = false;
-    fetchRuntimeSnapshot()
-      .then((snapshot) => { if (!cancelled) setPerfSnapshot(snapshot); })
-      .catch((_err: unknown) => {});
-    return () => { cancelled = true; };
+    return keepLoading({
+      load: (signal) => fetchRuntimeSnapshot({}, { signal }),
+      onLoaded: setPerfSnapshot,
+      onFailing: () => {},
+    });
   }, []);
 
   useEffect(() => {
@@ -745,6 +749,11 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
     },
     [],
   );
+
+  const handleBrowserRuleChange = useCallback((key: BrowserRuleKey, value: boolean) => {
+    setDraft((settings) => settings === null ? settings : { ...settings, [key]: value });
+    setSaveError(null);
+  }, []);
 
   const handleModeChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
     const nextMode = event.target.value as GuardSettings["mode"];
@@ -1454,29 +1463,6 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
     }
   }, []);
 
-  const handleRepairApprovalCenter = useCallback(async () => {
-    if (!(await requestConfirmation({
-      title: "Repair the approval center?",
-      description: "Guard clears stale approval-center discovery state so approval links resolve again. A healthy background service and pending approvals are preserved.",
-      confirmLabel: "Repair",
-    }))) return;
-    setRepairing(true);
-    setActionMessage(null);
-    try {
-      const result = await repairApprovalCenter();
-      const cleared = Array.isArray(result?.cleared)
-        ? result.cleared.filter((code): code is string => typeof code === "string")
-        : [];
-      setActionMessage(resolveRepairApprovalCenterMessage(cleared));
-      setActionMessageKind("success");
-    } catch (error) {
-      setActionMessage(error instanceof Error ? error.message : "Unable to repair approval center.");
-      setActionMessageKind("error");
-    } finally {
-      setRepairing(false);
-    }
-  }, [requestConfirmation]);
-
   const handleExportSettings = useCallback(async () => {
     setExportingSettings(true);
     setActionMessage(null);
@@ -1583,7 +1569,14 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
     );
   }
   if (state.kind === "error" || draft === null) {
-    return <EmptyState title="Settings are unavailable" body={state.kind === "error" ? state.message : "Guard did not return editable settings."} tone="teach" />;
+    if (guardAwayNoticeShown) return null;
+    return (
+      <EmptyState
+        title="Settings are unavailable"
+        body={state.kind === "error" ? `${state.message} This page keeps trying on its own.` : "Guard did not return editable settings."}
+        tone="teach"
+      />
+    );
   }
 
   const consequenceSummary = buildConsequenceSummary(draft);
@@ -2040,6 +2033,11 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
               locked: lockedSetting(draft, "browser_ask_cap"),
               onChange: handleNumberChange("browser_ask_cap"),
             }}
+            rules={{
+              values: draft,
+              locked: (key) => lockedSetting(draft, key),
+              onChange: handleBrowserRuleChange,
+            }}
           />
         )}
 
@@ -2051,17 +2049,24 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
                 <HiMiniBeaker className="mt-0.5 h-5 w-5 shrink-0 text-brand-blue" aria-hidden="true" />
                 <div>
                   <p className="font-medium text-brand-dark">Agent Clusters <Badge tone="warning">Alpha</Badge></p>
-                  <p className="mt-1 text-sm text-slate-500">Connect trusted local, cloud, and external agents through endpoint-encrypted envelopes. Guard keeps keys and approvals local. The broker can route metadata but cannot read conversation content.</p>
+                  <p className="mt-1 text-sm text-slate-500">Let apps work together on this device or invite others to a Cluster. You choose what to share. Messages between devices are encrypted end to end. HOL can see routing details, but can’t read the messages. A receiving app may send notes to its AI provider.</p>
                 </div>
               </div>
               <SettingsToggleRow
                 label="Enable Agent Clusters"
-                description={draft.network_alpha_eligible === true ? "Off by default. Turning this off stops new activity on this device and removes local relay credentials. Encrypted history stays here. Pair again to reconnect. To withdraw permission, open Guard Cloud → Settings → Security → Clusters access." : "Requires an eligible Guard alpha release. Stable builds keep this unavailable."}
+                description={draft.network_alpha_eligible === true ? "Off by default. Turning this off cancels unread local shares and disconnects this device from the relay. Encrypted history and separate app permissions stay in place. Pair again to reconnect. To revoke cloud access, open Guard Cloud → Settings → Security → Clusters access." : "Requires an eligible Guard alpha release. Stable builds keep this unavailable."}
                 checked={draft.experimental_agent_networks_enabled === true}
                 disabled={draft.network_alpha_eligible !== true || saving || proofModalOpen}
                 onChange={(checked) => setDraft((current) => current ? { ...current, experimental_agent_networks_enabled: checked } : current)}
               />
-              {draft.network_alpha_eligible !== true ? <p className="pb-4 text-sm text-slate-500">This build is not eligible for the alpha capability.</p> : null}
+              {draft.network_alpha_eligible === true && draft.experimental_agent_networks_enabled === true && (
+                state.payload.settings.experimental_agent_networks_enabled === true
+                  ? <ActionButton type="button" variant="outline" disabled={saving || proofModalOpen || hasUnsavedChanges(savedSettingsRef.current, draft)}
+                      onClick={() => onNavigate ? onNavigate(clusterPath) : commitDashboardLocation(guardAwareHref(clusterPath))}>
+                      {joiningCluster ? "Continue to join" : "Open Clusters"}
+                    </ActionButton>
+                  : <p role="status" className="pb-4 text-sm text-slate-600">{joiningCluster ? "Save settings to continue to your invite." : "Save settings to create or join a Cluster."}</p>
+              )}
             </SettingsFormSection>
           </div>
         )}
@@ -2149,18 +2154,10 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
                         </ActionButton>
                       </div>
                     </div>
-                    <div id="approval-center-repair">
-                      <p className="text-sm font-semibold text-brand-dark">Repair approval center</p>
-                      <p className="text-xs text-slate-500">Use when the approval link fails after Guard restarts.</p>
-                      <div className="mt-2">
-                        <ActionButton onClick={handleRepairApprovalCenter} disabled={repairing} variant="secondary">
-                          {repairing ? "Repairing…" : "Repair"}
-                        </ActionButton>
-                      </div>
-                    </div>
                     <div id="guard-repair">
+                      <span id="approval-center-repair" aria-hidden="true" />
                       <p className="text-sm font-semibold text-brand-dark">Repair Guard</p>
-                      <GuardRepairControl description="Fixes the background service, app hooks, and stale local state when hooks time out or an app stays blocked." />
+                      <GuardRepairControl description="Guard repairs itself when it can. Run this when an approval link fails, hooks time out, or an app stays blocked." />
                     </div>
                     <div id="guard-hook-removal">
                       <GuardHookRemovalPanel />

@@ -31,6 +31,9 @@ pub enum ProofAction {
     /// Connecting a browser driver to an AI tool (`browser_driver_connect_routes.rs`).
     /// The subject names the driver and the AI tool, the digest the previewed file.
     BrowserDriverConnect,
+    /// "Forget this device" (`browser_memory_routes.rs`, BPN-T097). The digest names
+    /// the grants the preview counted.
+    BrowserForgetDevice,
     /// Stop asking for one reason code (BP-T177).
     Quiet,
 }
@@ -48,6 +51,8 @@ struct PendingProof {
 pub struct ProofLedger {
     pending: BTreeMap<[u8; 32], PendingProof>,
     epochs: BTreeMap<String, u64>,
+    /// Changes that hold for every provider at once.
+    all: u64,
 }
 
 impl ProofLedger {
@@ -103,7 +108,16 @@ impl ProofLedger {
     /// when its proof is spent and is refused at finish if it moved, so a disconnect, a settings
     /// apply or another connect that finished meanwhile is never overwritten.
     pub fn epoch(&self, provider_id: &str) -> u64 {
-        self.epochs.get(provider_id).copied().unwrap_or(0)
+        self.epochs
+            .get(provider_id)
+            .copied()
+            .unwrap_or(0)
+            .wrapping_add(self.all)
+    }
+
+    /// Records a connection change for every provider, so no connect that began before it finishes.
+    pub fn advance_all(&mut self) {
+        self.all = self.all.wrapping_add(1);
     }
 
     /// Records a connection change for `provider_id`. Callers name only compiled providers, so
@@ -133,3 +147,7 @@ impl ProofLedger {
             && now_ms < pending.expires_at_ms
     }
 }
+
+#[cfg(test)]
+#[path = "provider_integration_proof_tests.rs"]
+mod tests;

@@ -384,7 +384,7 @@ fn settings_refuse_what_the_provider_or_managed_policy_does_not_allow() {
     );
 
     let mut quieted = enforce_change();
-    quieted["settings"][0]["quieted_reason_codes"] = json!(["phishing"]);
+    quieted["settings"][0]["quieted_reason_codes"] = json!(["Not a code"]);
     let mut twice = enforce_change();
     let first = twice["settings"][0].clone();
     twice["settings"].as_array_mut().unwrap().push(first);

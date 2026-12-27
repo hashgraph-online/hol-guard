@@ -9,7 +9,7 @@ const FAILED: &str = "native_command_extension_evaluation_failed";
 fn decide(controls: &super::CompiledNativeCommandControls, command: &str) -> (String, String) {
     let root = std::env::temp_dir().join(format!("inline-shell-{}", std::process::id()));
     std::fs::create_dir_all(root.join("app")).unwrap();
-    let root = std::fs::canonicalize(root).unwrap();
+    let root = crate::runtime_read_paths::canonicalize_text(&root).unwrap();
     decision_at(controls, &root, &root, command, &[])
 }
 
@@ -181,7 +181,7 @@ fn a_script_that_a_failed_cd_leaves_behind_is_read_where_it_would_run() {
     };
     let root = temporary.join(format!("inline-shell-cd-{}", std::process::id()));
     std::fs::create_dir_all(root.join("app")).unwrap();
-    let root = std::fs::canonicalize(root).unwrap();
+    let root = crate::runtime_read_paths::canonicalize_text(&root).unwrap();
     std::fs::write(root.join("app/tool.sh"), "ls\n").unwrap();
     let decide = |command: &str| decision_at(&on, &root, &root, command, &[]);
     // The starting directory holds a script Guard stops.
@@ -229,8 +229,113 @@ fn only_a_list_that_goes_on_reads_both_places() {
         "cd app; true",
         "cd app\ntrue",
         "cd app && ls || true",
+        "cd app || exit42; true",
+        "cd app || exit-later; true",
     ] {
         assert_eq!(runs(text), Some(true), "{text}");
     }
     assert_eq!(runs("cd a; cd b; true"), None);
+}
+
+#[test]
+fn text_that_redefines_a_known_command_keeps_the_block() {
+    let on = controls(github("enabled", None), false);
+    let mut wrong = Vec::new();
+    let mut check = |expected: &str, command: &str| {
+        let answer = decide(&on, command);
+        if answer.0 != expected {
+            wrong.push(format!("{command}: {answer:?}"));
+        }
+    };
+    for command in [
+        "timeout 5 bash -c 'echo ok'; cat() { ./unread; }; cat app/a.txt",
+        "cat () { ./unread; }; timeout 5 bash -c 'echo ok'; cat app/a.txt",
+        "timeout 5 bash -c 'echo ok'\ngh ( ) { ./unread; }\ngh pr view 12",
+        "timeout 5 bash -c 'echo ok'; ls() { ./unread; }; ls",
+        "timeout 5 bash -c 'echo ok'; git() { ./unread; }; git status",
+        "timeout 5 bash -c 'echo ok'; npm() { ./unread; }; npm test",
+        "timeout 5 bash -c 'echo ok'; python3() { ./unread; }; python3 -V",
+        "timeout 5 bash -c 'echo ok'; echo() { ./unread; }; echo done",
+        "timeout() { ./unread; }; timeout 5 bash -c 'echo ok'",
+        "bash() { ./unread; }; timeout 5 bash -c 'echo ok'",
+        "timeout 5 bash -c 'echo ok'; function cat { ./unread; }; cat app/a.txt",
+        "timeout 5 bash -c 'function ls { ./unread; }; ls'",
+        "timeout 5 bash -c 'cat() { ./unread; }; cat app/a.txt'",
+    ] {
+        check("block", command);
+    }
+    // A helper with a name of its own shows what it runs.
+    for command in [
+        "note() { echo \"$1\"; }; timeout 5 bash -c 'ls app'; note done",
+        "timeout 5 bash -c 'function note { echo done; }; note'",
+        "timeout 5 bash -c 'grep -n function ls'",
+        "timeout 5 bash -c 'ls app'; files=(); echo done",
+        "timeout 5 bash -c 'ls app'; echo 'cat() is a function'",
+    ] {
+        check("review", command);
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_protected_path_kept_in_a_variable_keeps_the_block() {
+    // The whole path is in one variable, so its own reader names the key.
+    let named = decide(
+        &controls(github("enabled", None), false),
+        "timeout 5 bash -c 'echo ok'; A=~/.ssh; B=$A/id_rsa; cat \"$B\"",
+    );
+    assert_eq!(
+        named,
+        ("review".into(), "native_sensitive_access_review".into())
+    );
+    let on = controls(github("enabled", None), false);
+    let mut wrong = Vec::new();
+    let mut check = |expected: &str, command: &str| {
+        let answer = decide(&on, command);
+        if answer.0 != expected {
+            wrong.push(format!("{command}: {answer:?}"));
+        }
+    };
+    for command in [
+        "timeout 5 bash -c 'echo ok'; G=~/.hol-guard; echo x >> $G/config.toml",
+        "timeout 5 bash -c 'echo ok'; G=~; echo x >> \"${G}/.hol-guard/config.toml\"",
+        "timeout 5 bash -c 'echo ok'; f=a; for i in 1 2; do cat $f; f=~/.ssh/id_rsa; done",
+        "timeout 5 bash -c 'echo ok'; A=~; B=$A/.ssh; cat $B/id_rsa",
+        "timeout 5 bash -c 'echo ok'; A=~; A=$A/.ssh; cat $A/id_rsa",
+        "timeout 5 bash -c 'echo ok'; export G=\"$HOME/.hol-guard\"; echo x >> \"${G}\"/config.toml",
+        "timeout 5 bash -c 'echo ok'; export 'G=.hol-guard'; echo x >> ~/$G/config.toml",
+        "timeout 5 bash -c 'echo ok'; D=.git/hooks; echo x >> $D/post-merge",
+        "timeout 5 bash -c 'F=~/.netrc; cat $F'",
+        "F=~/.netrc timeout 5 bash -c 'cat $F'",
+    ] {
+        check("block", command);
+    }
+    for command in [
+        "D=app; timeout 5 bash -c 'ls app'; ls $D",
+        "timeout 5 bash -c 'D=app; ls $D/src'",
+        "S=a; timeout 5 bash -c 'ls app'; S=\"$S b\"; echo \"$S\"",
+        "D=app; timeout 5 bash -c 'ls app'; echo x >> $D/notes.txt",
+        "N=1; timeout 5 bash -c 'ls app'; echo \"$N $N $N\"",
+    ] {
+        check("review", command);
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Text with more spellings than are read, or with a word that cannot be
+/// read, may name anything.
+#[test]
+fn a_variable_that_cannot_be_followed_keeps_the_block() {
+    let spelled = |outer: &str| {
+        super::opens_a_protected_path_by_variable(&super::SplitLaunches {
+            outer: outer.to_owned(),
+            scripts: vec!["ls app".to_owned()],
+        })
+    };
+    let values: String = (0..20).map(|n| format!("A=a{n}; B=b{n}; ")).collect();
+    assert!(spelled(&format!("{values}echo $A$B")));
+    assert!(spelled("A=a; echo $'b'"));
+    assert!(spelled("A=a; echo 'b"));
+    assert!(!spelled("A=a; B=b; echo $A$B"));
+    assert!(!spelled("echo $'b'"));
 }

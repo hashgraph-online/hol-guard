@@ -4,7 +4,7 @@ use super::{
 use crate::pretool::search_pattern_clearance::PatternClearance;
 
 /// Which missing operands a proof may accept.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct AbsentOperands {
     plain: bool,
     recursive: bool,
@@ -67,7 +67,7 @@ pub(super) fn safe_stdin_arguments(arguments: &[String], literal_words: &[String
     arguments_pass(arguments, context, true, absent, false)
 }
 
-pub(in crate::pretool) use writes_nothing::creates_nothing;
+pub(in crate::pretool) use writes_nothing::{creates_nothing, redirects_to_no_file};
 
 mod exclusion;
 mod includes;
@@ -115,6 +115,10 @@ impl Scan {
 
 /// One pass over `grep` arguments. With `pattern_from_option`, every
 /// positional is a path, as it is when `-e` or `-f` appears anywhere.
+///
+/// The walks below are remembered, but each reading also resolves every
+/// operand and the folders around it, so the proof itself is remembered too.
+/// The key prints every input; the rest is read from the filesystem.
 fn arguments_pass(
     arguments: &[String],
     context: ReadContext<'_>,
@@ -122,7 +126,12 @@ fn arguments_pass(
     absent: AbsentOperands,
     pattern_from_option: bool,
 ) -> bool {
-    scan_arguments(arguments, context, stdin_only, absent, pattern_from_option).0
+    let key = format!(
+        "grep-proof\0{arguments:?}\0{context:?}\0{stdin_only}\0{absent:?}\0{pattern_from_option}"
+    );
+    super::walk_memo::memoized_proof(key, || {
+        scan_arguments(arguments, context, stdin_only, absent, pattern_from_option).0
+    })
 }
 
 /// [`arguments_pass`] with what it read.

@@ -155,6 +155,43 @@ fn only_a_pre_tool_review_the_short_budget_may_cause_goes_to_the_daemon() {
 }
 
 #[test]
+fn only_a_typed_deferred_containment_block_retries_without_an_approval() {
+    let denied = json!({
+        "decision": "deny",
+        "minimum_action": "block",
+        "policy_action": "block",
+        "explicitly_benign": false,
+        "reason_code": "native_shell_deferred_text_containment_timed_out",
+    });
+    let edge = pre_edge(denied.clone());
+    assert_eq!(
+        budget_bound_review(&edge),
+        Some(HookDirectDefer::ExtensionTimedOut)
+    );
+    // If the longer route is unavailable, this is still a terminal denial.
+    assert_eq!(
+        pre_tool_answer(&edge, false).unwrap()["result"]["minimum_action"],
+        "block"
+    );
+    assert_eq!(budget_bound_review(&post_edge(denied.clone())), None);
+    for (field, value) in [
+        ("minimum_action", json!("review")),
+        ("minimum_action", json!("require-reapproval")),
+        ("policy_action", json!("review")),
+        ("decision", json!("allow")),
+        ("explicitly_benign", json!(true)),
+        (
+            "reason_code",
+            json!("native_shell_deferred_text_containment_conflict"),
+        ),
+    ] {
+        let mut malformed = denied.clone();
+        malformed[field] = value;
+        assert_eq!(budget_bound_review(&pre_edge(malformed)), None, "{field}");
+    }
+}
+
+#[test]
 fn a_git_read_held_on_its_checkout_configuration_goes_to_the_daemon() {
     let lane = super::lane("git-context-review", json!({}));
     let git = |arguments: &[&str]| {

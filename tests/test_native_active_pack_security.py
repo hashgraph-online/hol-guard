@@ -228,6 +228,44 @@ def test_concurrent_observation_cas_rejects_stale_completion(device, delivery):
     assert active_security.invoke("read", device, record=active_security.read(device)) == result
 
 
+def test_reconcile_starts_over_when_a_newer_observation_lands_meanwhile(device, delivery, monkeypatch):
+    observe(device, publication(delivery), delivery)
+    invoke = active_security.invoke
+    newer = []
+
+    def answer(operation, store, **fields):
+        result = invoke(operation, store, **fields)
+        if operation == "resume" and not newer:
+            newer.append(None)
+            newer[0] = observe(device, publication(delivery, epoch=2), delivery)
+        return result
+
+    monkeypatch.setattr(active_security, "invoke", answer)
+    active_security.reconcile(device)
+    record = active_security.read(device)
+    assert invoke("read", device, record=record) == newer[0]
+    path = device.guard_home / "native-runtime" / active_security.FILE
+    assert path.read_bytes() == record.encode()
+
+
+def test_reconcile_gives_up_when_the_observation_never_holds_still(device, delivery, monkeypatch):
+    observe(device, publication(delivery), delivery)
+    invoke = active_security.invoke
+    epochs = []
+
+    def answer(operation, store, **fields):
+        result = invoke(operation, store, **fields)
+        if operation == "resume":
+            epochs.append(len(epochs) + 2)
+            observe(device, publication(delivery, epoch=epochs[-1]), delivery)
+        return result
+
+    monkeypatch.setattr(active_security, "invoke", answer)
+    with pytest.raises(ValueError, match="observation_conflict"):
+        active_security.reconcile(device)
+    assert len(epochs) == active_security.RECONCILE_ATTEMPTS
+
+
 def test_corrupt_or_missing_protected_record_cannot_be_recreated_from_sqlite(device, delivery):
     observe(device, publication(delivery), delivery)
     backend = device._policy_integrity_secret_store

@@ -94,6 +94,12 @@ fn evaluated(text: &str, name: &str, word: &str, trim_work: &mut usize) -> Optio
             // Substitutions have their own quoting context. This linear
             // parameter projection does not model that nested grammar.
             return None;
+        } else if let Some(length) = plain_reference(rest) {
+            // `${other}` is left for the ordinary reference reader, which
+            // decides whether it follows that name.
+            out.push_str(&rest[..length]);
+            index += length;
+            continue;
         } else if !double && matches!(character, '{' | '}' | '~') {
             // Braces and tildes outside quotes can change the projected argument shape.
             return None;
@@ -139,6 +145,14 @@ fn evaluated(text: &str, name: &str, word: &str, trim_work: &mut usize) -> Optio
         index += character.len_utf8();
     }
     Some(out)
+}
+
+/// The length of a `${NAME}` that opens `text`, with nothing but the name
+/// between its braces.
+fn plain_reference(text: &str) -> Option<usize> {
+    let inner = text.strip_prefix("${")?;
+    let end = inner.find(|c: char| !c.is_ascii_alphanumeric() && c != '_')?;
+    (end > 0 && inner[end..].starts_with('}')).then_some(end + 3)
 }
 
 /// A written-out value no shell reads as more than its text: no tilde, no

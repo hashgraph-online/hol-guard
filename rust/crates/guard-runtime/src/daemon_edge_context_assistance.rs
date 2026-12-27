@@ -153,7 +153,7 @@ fn post_with(
 /// `require_high_risk(purpose="settings_write")`, then `require_settings_write`
 /// with its grant. `None` lets the request through; anything else is the
 /// refusal to send. A gate the edge cannot ask fails closed.
-fn settings_gate(payload: &Map<String, Value>, config: &ReadConfig) -> Option<Reply> {
+pub(super) fn settings_gate(payload: &Map<String, Value>, config: &ReadConfig) -> Option<Reply> {
     let grant = match gate::require_high_risk("settings_write", payload, config) {
         Some(Gate::Passed(grant)) => grant,
         Some(Gate::Refused(status, body)) => return Some((status, Value::Object(body), false)),

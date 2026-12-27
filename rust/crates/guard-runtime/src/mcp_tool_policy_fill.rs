@@ -9,7 +9,7 @@ use guard_command::effect_decision::GuardAction;
 use guard_contracts::McpToolPolicySubjectV1;
 
 use super::{replaced, Ctx};
-use crate::browser_fill::{Fill, BOUND};
+use crate::browser_fill::{Fill, BOUND, SIGNS_IN};
 use crate::mcp_tool_policy_decision::Current;
 
 const FIRST_USE: &str = "This saved secret has not been typed on this site before.";
@@ -27,13 +27,17 @@ pub(super) fn ask_first(ctx: &Ctx, subject: &McpToolPolicySubjectV1, current: Cu
     replaced(current, GuardAction::Review, "heuristic", FIRST_USE)
 }
 
-/// Lifts the review of a call that only types approved secrets on their own site.
+/// Lifts the review of a call that only types approved secrets on their own site, or that presses
+/// the sign-in button after Guard typed one.
 pub(super) fn keep_quiet(ctx: &Ctx, subject: &McpToolPolicySubjectV1, current: Current) -> Current {
-    let quiet = fill(ctx, subject).is_some_and(Fill::is_quiet);
-    if !quiet || current.action != GuardAction::Review {
+    let Some(fill) = fill(ctx, subject).filter(|fill| fill.is_quiet()) else {
+        return current;
+    };
+    if current.action != GuardAction::Review {
         return current;
     }
-    replaced(current, GuardAction::Allow, "temporary-mcp-grant", BOUND)
+    let summary = if fill.signs_in() { SIGNS_IN } else { BOUND };
+    replaced(current, GuardAction::Allow, "temporary-mcp-grant", summary)
 }
 
 #[cfg(test)]

@@ -5,31 +5,35 @@
 //! installed Google Chrome, which both drivers would have started themselves, with a new empty
 //! profile each time.
 //!
-//! Nothing outlives the session. Chrome's debugging port is its own pick on loopback, and it also
-//! holds a debugging pipe from this process: when this process goes away, however it ends, the
-//! pipe closes and Chrome exits (on Windows a kill-on-close job does the same). The profile is
-//! removed when the browser stops. One left behind by a killed process is removed by a later
-//! start: each running browser holds a lock in its profile folder.
+//! Chrome opens no debugging port. It takes commands only over a debugging pipe this process
+//! holds, so no other program on the machine can reach it.
+//!
+//! Nothing outlives the session. When this process goes away, however it ends, the pipe closes
+//! and Chrome exits (on Windows a kill-on-close job does the same). The profile is removed when
+//! the browser stops. One left behind by a killed process is removed by a later start: each
+//! running browser holds a lock in its profile folder.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use fs2::FileExt;
-use guard_browser_relay::upstream::{StartedBrowser, Upstream};
+use guard_browser_relay::pipe::BrowserPipe;
+use guard_browser_relay::upstream::StartedBrowser;
+
+#[path = "mcp_relay_started_browser_process.rs"]
+mod process;
 
 /// The folder under Guard home that holds the running browsers' profiles.
-const PROFILES: &str = "browser-profiles";
+pub(crate) const PROFILES: &str = "browser-profiles";
 /// The folder in each profile where downloads wait for Guard's decision.
-const HOLDING: &str = "guard-downloads";
+pub(crate) const HOLDING: &str = "guard-downloads";
 /// The file in each profile folder its running browser's owner keeps locked.
 const LOCK: &str = "guard.lock";
-/// Where Chrome writes the port it picked and its browser socket path.
-const PORT_FILE: &str = "DevToolsActivePort";
-/// How long Chrome may take to open its debugging port. A cold start on a busy machine takes
+/// How long Chrome may take to answer on its debugging pipe. A cold start on a busy machine takes
 /// several seconds; both drivers give up at 30.
 const START_LIMIT: Duration = Duration::from_secs(25);
 const POLL: Duration = Duration::from_millis(40);
@@ -132,7 +136,7 @@ fn chrome_arguments(profile: &Path, display: bool) -> Vec<std::ffi::OsString> {
     let mut folder = std::ffi::OsString::from("--user-data-dir=");
     folder.push(profile);
     let mut arguments: Vec<std::ffi::OsString> = vec![
-        "--remote-debugging-port=0".into(),
+        "--remote-debugging-pipe".into(),
         folder,
         "--no-first-run".into(),
         "--no-default-browser-check".into(),
@@ -140,9 +144,6 @@ fn chrome_arguments(profile: &Path, display: bool) -> Vec<std::ffi::OsString> {
         "--password-store=basic".into(),
         "--use-mock-keychain".into(),
     ];
-    if cfg!(unix) {
-        arguments.push("--remote-debugging-pipe".into());
-    }
     if !display {
         arguments.push("--headless=new".into());
     }
@@ -151,18 +152,10 @@ fn chrome_arguments(profile: &Path, display: bool) -> Vec<std::ffi::OsString> {
     arguments
 }
 
-/// The browser socket Chrome wrote to its port file; `None` until both lines are there.
-fn socket_from(port_file: &str) -> Option<Upstream> {
-    let (port, rest) = port_file.split_once('\n')?;
-    let port: u16 = port.trim().parse().ok()?;
-    let path = rest.lines().next()?.trim();
-    Upstream::parse(&format!("ws://127.0.0.1:{port}{path}")).ok()
-}
-
 /// One running Chrome and its profile.
 struct Running {
     process: process::Chrome,
-    upstream: Upstream,
+    pipe: BrowserPipe,
     /// Dropped after the process has stopped.
     _profile: Profile,
 }
@@ -274,7 +267,7 @@ impl GuardBrowser {
         Self::with_chrome(chrome, guard_home, environment)
     }
 
-    fn with_chrome(
+    pub(crate) fn with_chrome(
         chrome: PathBuf,
         guard_home: &Path,
         environment: &BTreeMap<String, String>,
@@ -304,49 +297,33 @@ impl GuardBrowser {
 
     fn launch(&self) -> io::Result<Running> {
         let profile = Profile::create(&self.root)?;
-        crate::cloud_actions_host_apply::files::private_dir(&profile.folder.join(HOLDING))?;
+        let holding = profile.folder.join(HOLDING);
+        crate::cloud_actions_host_apply::files::private_dir(&holding)?;
+        crate::browser_relay_download::holding(&holding);
         let arguments = chrome_arguments(&profile.folder, has_display(&self.environment));
-        let mut process = process::Chrome::spawn(&self.chrome, &arguments, &self.environment)?;
-        match wait_for_socket(&profile.folder, &mut process) {
-            Ok(upstream) => Ok(Running {
-                process,
-                upstream,
-                _profile: profile,
-            }),
-            Err(error) => {
-                process.stop();
-                Err(error)
-            }
-        }
+        let (mut process, ends) =
+            process::Chrome::spawn(&self.chrome, &arguments, &self.environment)?;
+        let pipe = BrowserPipe::open(ends.from_browser, ends.to_browser)
+            .inspect_err(|_| process.stop())?;
+        // From here on dropping `running` stops the browser.
+        let running = Running {
+            process,
+            pipe,
+            _profile: profile,
+        };
+        running.pipe.wait_ready(START_LIMIT)?;
+        Ok(running)
     }
-}
-
-fn wait_for_socket(profile: &Path, process: &mut process::Chrome) -> io::Result<Upstream> {
-    let started = Instant::now();
-    while started.elapsed() < START_LIMIT {
-        let written = fs::read_to_string(profile.join(PORT_FILE)).unwrap_or_default();
-        if let Some(upstream) = socket_from(&written) {
-            return Ok(upstream);
-        }
-        if process.exited() {
-            return Err(io::Error::other("the browser exited while starting"));
-        }
-        std::thread::sleep(POLL);
-    }
-    Err(io::Error::new(
-        io::ErrorKind::TimedOut,
-        "the browser did not open its debugging port",
-    ))
 }
 
 impl StartedBrowser for GuardBrowser {
-    fn start(&self) -> io::Result<Upstream> {
+    fn start(&self) -> io::Result<BrowserPipe> {
         let mut state = self.lock_state();
         match &mut *state {
             State::Closed => return Err(io::Error::other("the browser session is over")),
             State::Running(running) => {
-                if !running.process.exited() {
-                    return Ok(running.upstream.clone());
+                if !running.process.exited() && !running.pipe.ended() {
+                    return Ok(running.pipe.clone());
                 }
             }
             State::Idle => {}
@@ -358,9 +335,9 @@ impl StartedBrowser for GuardBrowser {
             ));
         }
         let running = started?;
-        let upstream = running.upstream.clone();
+        let pipe = running.pipe.clone();
         *state = State::Running(running);
-        Ok(upstream)
+        Ok(pipe)
     }
 
     fn finished(&self) {
@@ -374,113 +351,6 @@ impl StartedBrowser for GuardBrowser {
         match &*self.lock_state() {
             State::Running(running) => Some(running._profile.folder.join(HOLDING)),
             State::Idle | State::Closed => None,
-        }
-    }
-}
-
-#[cfg(unix)]
-mod process {
-    use std::collections::BTreeMap;
-    use std::ffi::OsString;
-    use std::io;
-    use std::path::Path;
-    use std::process::{Child, Command, Stdio};
-    use std::time::Instant;
-
-    use nix::sys::signal::{kill, Signal};
-    use nix::unistd::Pid;
-
-    use super::{POLL, STOP_LIMIT};
-
-    /// Puts the two ends of the debugging pipe on the descriptors Chrome reads and writes it on
-    /// (3 and 4) and becomes Chrome, so the child's process id is Chrome's.
-    const PIPE_ON_3_AND_4: &str = r#"exec "$0" "$@" 3<&0 4>&1 0</dev/null 1>/dev/null 2>/dev/null"#;
-
-    pub(super) struct Chrome(Child);
-
-    impl Chrome {
-        pub(super) fn spawn(
-            chrome: &Path,
-            arguments: &[OsString],
-            environment: &BTreeMap<String, String>,
-        ) -> io::Result<Self> {
-            Command::new("/bin/sh")
-                .arg("-c")
-                .arg(PIPE_ON_3_AND_4)
-                .arg(chrome)
-                .args(arguments)
-                .env_clear()
-                .envs(environment)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-                .map(Self)
-        }
-
-        pub(super) fn exited(&mut self) -> bool {
-            !matches!(self.0.try_wait(), Ok(None))
-        }
-
-        #[cfg(test)]
-        pub(super) fn close_pipe(&mut self) {
-            drop(self.0.stdin.take());
-        }
-
-        /// Asks Chrome to quit, then kills it. The child is not reaped before its signal is
-        /// sent, so the process id is still its own.
-        pub(super) fn stop(&mut self) {
-            if self.exited() {
-                return;
-            }
-            if let Ok(id) = i32::try_from(self.0.id()) {
-                let _ = kill(Pid::from_raw(id), Signal::SIGTERM);
-            }
-            let asked = Instant::now();
-            while asked.elapsed() < STOP_LIMIT {
-                if self.exited() {
-                    return;
-                }
-                std::thread::sleep(POLL);
-            }
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-}
-
-#[cfg(windows)]
-mod process {
-    use std::collections::BTreeMap;
-    use std::ffi::{OsStr, OsString};
-    use std::io;
-    use std::path::Path;
-    use std::time::Duration;
-
-    use guard_runtime_windows_process::{spawn_owned_browser_child, ManagedChild};
-
-    use super::STOP_LIMIT;
-
-    pub(super) struct Chrome(ManagedChild);
-
-    impl Chrome {
-        /// Chrome gets this process's own environment, which the driver's is built from.
-        pub(super) fn spawn(
-            chrome: &Path,
-            arguments: &[OsString],
-            _environment: &BTreeMap<String, String>,
-        ) -> io::Result<Self> {
-            let arguments: Vec<&OsStr> = arguments.iter().map(OsString::as_os_str).collect();
-            spawn_owned_browser_child(chrome, &arguments).map(Self)
-        }
-
-        pub(super) fn exited(&mut self) -> bool {
-            let waited = self.0.wait_success_with_timeout(Duration::ZERO);
-            !matches!(waited, Err(error) if error.kind() == io::ErrorKind::TimedOut)
-        }
-
-        pub(super) fn stop(&mut self) {
-            let _ = self.0.terminate_with_timeout(STOP_LIMIT);
         }
     }
 }

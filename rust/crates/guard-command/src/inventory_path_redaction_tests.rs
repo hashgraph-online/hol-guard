@@ -306,3 +306,20 @@ mod tree {
         assert!(!actual.contains(&fixture.place("{root}")));
     }
 }
+
+/// A quoted path runs to its closing quote, so the part after a space is
+/// shortened with the rest.
+#[cfg(windows)]
+#[test]
+fn a_quoted_command_path_with_a_space_is_shortened_whole() {
+    let home = Path::new(r"C:\Users\sample user");
+    for command in [
+        r#""C:\Users\sample user\tools\run me.exe" --flag"#,
+        r#"'C:/Users/sample user/tools/run me.exe' --flag"#,
+        r#""C:\Users\sample user\tools\run me.exe"#,
+    ] {
+        let shown = redact_command_value(command, home, None, home);
+        assert!(!shown.contains("sample"), "{shown}");
+        assert!(!shown.contains(" user"), "{shown}");
+    }
+}

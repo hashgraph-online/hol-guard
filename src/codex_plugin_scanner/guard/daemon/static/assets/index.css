@@ -732,6 +732,10 @@
     z-index: 200;
   }
 
+  .order-last {
+    order: 9999;
+  }
+
   .col-span-2 {
     grid-column: span 2 / span 2;
   }
@@ -5121,6 +5125,10 @@
     padding-block: 1.125rem;
   }
 
+  .ps-5 {
+    padding-inline-start: calc(var(--spacing) * 5);
+  }
+
   .pt-0\.5 {
     padding-top: calc(var(--spacing) * .5);
   }
@@ -5687,6 +5695,10 @@
 
   .text-blue-700 {
     color: var(--color-blue-700);
+  }
+
+  .text-blue-800 {
+    color: var(--color-blue-800);
   }
 
   .text-blue-900 {
@@ -6833,35 +6845,6 @@
     .marker\:text-brand-blue\/45::-webkit-details-marker {
       color: color-mix(in oklab, var(--brand-blue) 45%, transparent);
     }
-  }
-
-  .file\:mr-3::file-selector-button {
-    margin-right: calc(var(--spacing) * 3);
-  }
-
-  .file\:rounded-lg::file-selector-button {
-    border-radius: var(--radius-lg);
-  }
-
-  .file\:bg-blue-50::file-selector-button {
-    background-color: var(--color-blue-50);
-  }
-
-  .file\:px-3::file-selector-button {
-    padding-inline: calc(var(--spacing) * 3);
-  }
-
-  .file\:py-2::file-selector-button {
-    padding-block: calc(var(--spacing) * 2);
-  }
-
-  .file\:font-semibold::file-selector-button {
-    --tw-font-weight: var(--font-weight-semibold);
-    font-weight: var(--font-weight-semibold);
-  }
-
-  .file\:text-blue-800::file-selector-button {
-    color: var(--color-blue-800);
   }
 
   .placeholder\:font-sans::placeholder {
@@ -8075,6 +8058,10 @@
 
   .has-\[\:checked\]\:border-brand-dark:has(:checked) {
     border-color: var(--brand-dark);
+  }
+
+  .has-\[\:checked\]\:bg-blue-50:has(:checked) {
+    background-color: var(--color-blue-50);
   }
 
   .has-\[\:checked\]\:bg-slate-50:has(:checked) {
@@ -9408,8 +9395,8 @@
       padding-block: var(--spacing);
     }
 
-    .lg\:py-16 {
-      padding-block: calc(var(--spacing) * 16);
+    .lg\:py-10 {
+      padding-block: calc(var(--spacing) * 10);
     }
 
     .lg\:pt-3 {
@@ -13136,6 +13123,7 @@ input:focus-visible, button:focus-visible, a:focus-visible {
 .cigar-usage-recent li { display: grid; gap: .1rem; min-width: 0; }
 .cigar-usage-recent li strong { color: var(--brand-dark); font-weight: 600; overflow-wrap: anywhere; }
 .cigar-usage-foot { max-width: 52rem; font-size: .75rem; line-height: 1.75; color: #64748b; }
+.cigar-usage-card .cigar-usage-foot { margin-top: .9rem; }
 .cigar-savings { display: grid; gap: 1rem; padding: 1.5rem; border: 1px solid #e3e7f0; border-radius: .95rem; background: #fff; min-width: 0; }
 .cigar-savings h3 { max-width: 40rem; font-size: 1.35rem; line-height: 1.3; font-weight: 600; letter-spacing: -.01em; color: var(--brand-dark); text-wrap: balance; }
 .cigar-savings h3 strong { font-weight: 750; color: #2f6fd6; font-variant-numeric: tabular-nums; }

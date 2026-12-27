@@ -61,7 +61,14 @@ pub(in super::super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, V
     let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
         return (400, json!({"error":"validation_failed"}));
     };
-    let Some(key_package_bytes) = decode(body.get("key_package"), 32 * 1024) else {
+    // A receipt lookup never supplies an admission package, so older daemons
+    // reject it instead of adding a member after an interrupted approval.
+    let (package, lookup) = match (body.get("key_package"), body.get("receipt_for_package")) {
+        (Some(package), None) => (package, false),
+        (None, Some(package)) => (package, true),
+        _ => return (400, json!({"error":"network_mls_key_package_invalid"})),
+    };
+    let Some(key_package_bytes) = decode(Some(package), 32 * 1024) else {
         return (400, json!({"error":"network_mls_key_package_invalid"}));
     };
     let mut state = load(home);
@@ -116,9 +123,12 @@ pub(in super::super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, V
         if let Some(response) = receipt.response.as_ref().filter(|_| {
             receipt.network_id == network_id && group.contains_peer(&receipt.recipient_key_id)
         }) {
-            return (201, response.clone());
+            return (if lookup { 200 } else { 201 }, response.clone());
         }
         return (409, json!({"error":"network_invite_no_longer_active"}));
+    }
+    if lookup {
+        return (404, json!({"error":"network_invite_receipt_unavailable"}));
     }
     let key_package = match group.validate_key_package(&key_package_bytes) {
         Ok(key_package) => key_package,
@@ -309,6 +319,13 @@ pub(in super::super) fn remove_member_enabled(home: &Path, body: &Value) -> (u16
             409,
             json!({"error":"network_mls_epoch_conflict","current_epoch":current_epoch}),
         );
+    }
+    if let Some(code) = body.get("device_code") {
+        if !group.device_codes().any(|(index, own, current)| {
+            !own && index == member_index && code.as_str() == Some(current.as_str())
+        }) {
+            return (409, json!({"error":"network_device_changed"}));
+        }
     }
     let removed_peer = group.peer_at(member_index);
     let Ok(commit) = group.remove_member_at(member_index) else {

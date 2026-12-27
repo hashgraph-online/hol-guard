@@ -8,13 +8,13 @@ fn names(values: &[&str]) -> BTreeSet<String> {
 #[test]
 fn the_gate_is_off_until_written_and_names_only_its_harnesses() {
     let home = tempfile::tempdir().unwrap();
-    assert!(!enabled(Some(home.path()), "claude-code"));
-    write(home.path(), &Gate::new(names(&["claude-code"])).unwrap()).unwrap();
-    assert!(enabled(Some(home.path()), "claude-code"));
-    assert!(!enabled(Some(home.path()), "codex"));
-    assert!(!enabled(None, "claude-code"));
+    assert!(!enabled(Some(home.path()), "cursor"));
+    write(home.path(), &Gate::new(names(&["cursor"])).unwrap()).unwrap();
+    assert!(enabled(Some(home.path()), "cursor"));
+    assert!(!enabled(Some(home.path()), "grok"));
+    assert!(!enabled(None, "cursor"));
     clear(home.path()).unwrap();
-    assert!(!enabled(Some(home.path()), "claude-code"));
+    assert!(!enabled(Some(home.path()), "cursor"));
     clear(home.path()).unwrap();
 }
 
@@ -210,16 +210,102 @@ fn a_harness_cannot_be_both_on_and_declined() {
         "a damaged gate is not the default"
     );
     std::fs::remove_file(&path).unwrap();
-    assert_eq!(effective(home.path()), Some(Gate::default()));
+    assert_eq!(effective(home.path()), Gate::new(BTreeSet::new()));
 }
 
-/// No pair has qualified yet, so with no gate every harness stays off and
-/// the shipped behaviour is unchanged until a pair is listed.
+/// Exactly the four macOS pairs are on by default; every other harness and
+/// platform pair is off.
 #[test]
-fn no_harness_is_on_by_default_while_no_pair_has_qualified() {
-    let home = tempfile::tempdir().unwrap();
-    assert!(enabled_harnesses(home.path()).is_empty());
+fn only_the_four_macos_pairs_are_on_by_default() {
+    use guard_contracts::HarnessPlatform;
+    let expected = ["claude-code", "codex", "oh-my-pi", "omp"];
     for harness in HARNESSES {
-        assert!(!on_by_default(harness), "{harness}");
+        for platform in [
+            HarnessPlatform::Macos,
+            HarnessPlatform::Linux,
+            HarnessPlatform::Windows,
+        ] {
+            let on = platform == HarnessPlatform::Macos && expected.contains(&harness);
+            assert_eq!(
+                qualified_on(harness, platform, &DEFAULT_ON_PAIRS),
+                on,
+                "{harness} {platform:?}"
+            );
+        }
+        let here = cfg!(target_os = "macos") && expected.contains(&harness);
+        assert_eq!(on_by_default(harness), here, "{harness}");
     }
+    assert_eq!(DEFAULT_ON_PAIRS.len(), expected.len());
+}
+
+/// Fresh and upgraded installs have no gate file, a user's off stays off, and
+/// a damaged gate is off. Only macOS pairs are on by default.
+#[test]
+fn a_missing_gate_is_the_default_and_nothing_else_is() {
+    let home = tempfile::tempdir().unwrap();
+    let mac = cfg!(target_os = "macos");
+    for harness in ["claude-code", "codex", "oh-my-pi", "omp"] {
+        assert_eq!(enabled(Some(home.path()), harness), mac, "{harness}");
+    }
+    for harness in ["cursor", "grok", "pi", "qoder", "zcode"] {
+        assert!(!enabled(Some(home.path()), harness), "{harness}");
+    }
+    let declined = Gate::with_declined(BTreeSet::new(), names(&["codex"])).unwrap();
+    write(home.path(), &declined).unwrap();
+    assert!(!enabled(Some(home.path()), "codex"));
+    assert_eq!(enabled(Some(home.path()), "claude-code"), mac);
+    std::fs::write(gate_path(home.path()), "not json").unwrap();
+    restrict(&gate_path(home.path()));
+    assert!(enabled_harnesses(home.path()).is_empty());
+}
+
+#[test]
+fn a_choice_an_earlier_build_left_unrecorded_stays_off() {
+    let home = tempfile::tempdir().unwrap();
+    // An earlier build turned some harnesses on and wrote no `declined`.
+    let path = gate_path(home.path());
+    std::fs::write(
+        &path,
+        r#"{"schema":"guard.contained-entry.v1","harnesses":["codex"]}"#,
+    )
+    .unwrap();
+    restrict(&path);
+    let gate = effective(home.path()).unwrap();
+    assert!(gate.turns_on("codex", true));
+    assert!(!gate.turns_on("claude-code", true));
+
+    // Turning the last harness off removed the gate and left only the lock.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::write(home.path().join(EARLIER_LOCK_FILE), "").unwrap();
+    let gate = effective(home.path()).unwrap();
+    for harness in HARNESSES {
+        assert!(!gate.turns_on(harness, true), "{harness}");
+    }
+}
+
+#[test]
+fn a_change_by_this_build_leaves_the_default_for_every_other_harness() {
+    let home = tempfile::tempdir().unwrap();
+    update(home.path(), |current| {
+        let mut next = current.clone();
+        next.harnesses.insert("codex".to_owned());
+        Some(next)
+    })
+    .unwrap();
+    let text = std::fs::read_to_string(gate_path(home.path())).unwrap();
+    assert!(text.contains(r#""declined":[]"#), "{text}");
+    assert!(effective(home.path())
+        .unwrap()
+        .turns_on("claude-code", true));
+    clear(home.path()).unwrap();
+    assert!(effective(home.path())
+        .unwrap()
+        .turns_on("claude-code", true));
+}
+
+#[test]
+fn only_a_zero_switches_the_runtime_sink_off() {
+    let off = |value: &str| runtime_sink_off(Some(std::ffi::OsStr::new(value)));
+    assert!(off("0"));
+    assert!(!off("1") && !off("") && !runtime_sink_off(None));
 }

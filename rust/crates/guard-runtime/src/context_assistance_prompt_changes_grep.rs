@@ -58,7 +58,7 @@ pub(crate) fn walk(
     let folders = worked_in(prompt, root, cwd);
     let exact = (exact.as_slice(), &searched as &dyn Fn() -> Vec<String>);
     let walked = walk_in(&folders, root, words, quoted, &files, exact, budget);
-    super::super::ending::found_no_tests(walked.untested);
+    super::super::ending::scanned(&walked);
     walked
 }
 

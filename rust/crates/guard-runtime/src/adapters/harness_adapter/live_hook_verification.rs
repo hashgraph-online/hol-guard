@@ -9,7 +9,7 @@
 
 use serde_json::{json, Map, Value};
 
-use super::{describe, grok_protection_checks, proof, route, Ctx, Failure, Step};
+use super::{codex_live_read, describe, grok_protection_checks, proof, route, Ctx, Failure, Step};
 
 pub(super) fn handles(op: &str) -> bool {
     op == "live_hook_verification"
@@ -105,6 +105,9 @@ pub(super) fn repair_readiness(
             .ok()?
             .get("ready")?
             .as_bool();
+    }
+    if harness == "codex" && codex_live_read::stopping_hooks_outdated(verification) {
+        return Some(false);
     }
     let verified = proven(verification, harness, install, codex)?;
     if verified && matches!(harness, "pi" | "omp") {

@@ -7,6 +7,14 @@ pub(crate) const FEATURE: &str = "native-scanner-score-dimensions-v1";
 const SCHEMA: &str = "guard.scanner-score-dimensions.v1";
 const SCORE_VERSION: &str = "security-score.v4";
 const RELEASE_VERSION: &str = "security-score.v5";
+pub(crate) const DIMENSION_WEIGHTS: [(&str, u8); 6] = [
+    ("securityBehavior", 30),
+    ("packageProtocolConformance", 20),
+    ("sourceDependencyProvenance", 15),
+    ("runtimeBehavior", 15),
+    ("maintenanceReliability", 10),
+    ("transparency", 10),
+];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -101,37 +109,47 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
     };
     let dimensions: [(&str, u8, u8, &str); 6] = [
         (
-            "securityBehavior",
+            DIMENSION_WEIGHTS[0].0,
             facts.effective_score,
-            30,
+            DIMENSION_WEIGHTS[0].1,
             "static-findings",
         ),
-        ("packageProtocolConformance", facts.coverage, 20, "coverage"),
         (
-            "sourceDependencyProvenance",
+            DIMENSION_WEIGHTS[1].0,
+            facts.coverage,
+            DIMENSION_WEIGHTS[1].1,
+            "coverage",
+        ),
+        (
+            DIMENSION_WEIGHTS[2].0,
             provenance.len() as u8 * 25,
-            15,
+            DIMENSION_WEIGHTS[2].1,
             &provenance_evidence,
         ),
         (
-            "runtimeBehavior",
+            DIMENSION_WEIGHTS[3].0,
             if facts.runtime_verified { 100 } else { 0 },
-            15,
+            DIMENSION_WEIGHTS[3].1,
             if facts.runtime_verified {
                 "behavior-receipt"
             } else {
                 "no-behavior-receipt"
             },
         ),
-        ("maintenanceReliability", maintenance.0, 10, maintenance.1),
         (
-            "transparency",
+            DIMENSION_WEIGHTS[4].0,
+            maintenance.0,
+            DIMENSION_WEIGHTS[4].1,
+            maintenance.1,
+        ),
+        (
+            DIMENSION_WEIGHTS[5].0,
             if facts.revision || facts.digest {
                 100
             } else {
                 50
             },
-            10,
+            DIMENSION_WEIGHTS[5].1,
             "redacted-evidence",
         ),
     ];

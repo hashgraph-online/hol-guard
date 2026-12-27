@@ -198,6 +198,7 @@ def run_session(
                     worker, len(case["guard_observations"]), tally=tally
                 )
                 case["sink_receipt_routes"], case["sink_receipt_calls"] = tallied["routes"], tallied["calls"]
+                case["sink_receipt_direct"] = tallied.get("resident", 0)
                 case["contained_request_proofs"] = request_proofs(host_log, fixture.workspace, replacements)
                 if digest_file(identity.path) != case["guard_build"]["binary_sha256"]:
                     raise ValueError("installed native binary changed during the trial")

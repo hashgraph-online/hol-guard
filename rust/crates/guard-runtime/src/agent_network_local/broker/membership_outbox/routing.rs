@@ -9,6 +9,19 @@ pub(in crate::agent_network_local) fn valid_recipient_uaid(uaid: &str) -> bool {
         }).is_match(uaid)
 }
 
+pub(super) fn routing_grant(home: &Path, state: &State, network_id: &str) -> Option<PairedGrant> {
+    let existing = state
+        .networks
+        .iter()
+        .find(|network| network.network_id == network_id)?
+        .membership_routing
+        .as_ref();
+    match existing {
+        Some(route) => read_grant(&mut EncryptedFileSecretStore::new(home), &route.runtime_id),
+        None => preferred_addressed_grant(home, state),
+    }
+}
+
 pub(in crate::agent_network_local) fn attach_invited_peer(
     home: &Path,
     state: &mut State,
@@ -17,19 +30,21 @@ pub(in crate::agent_network_local) fn attach_invited_peer(
     uaid: &str,
     expected_local: Option<&str>,
 ) -> Result<Option<String>, (u16, Value)> {
-    let existing = state
-        .networks
-        .iter()
-        .find(|network| network.network_id == network_id)
-        .and_then(|network| network.membership_routing.as_ref());
-    let grant = match existing {
-        Some(route) => read_grant(&mut EncryptedFileSecretStore::new(home), &route.runtime_id),
-        None => preferred_addressed_grant(home, state),
-    }
-    .ok_or_else(|| failure(409, "broker_pairing_required"))?;
+    let grant = routing_grant(home, state, network_id)
+        .ok_or_else(|| failure(409, "broker_pairing_required"))?;
     if expected_local.is_some() && grant.relay_uaid.as_deref() != expected_local {
         return Err(failure(409, "network_reply_profile_mismatch"));
     }
+    append_peer(state, network_id, peer, uaid, grant)
+}
+
+pub(super) fn append_peer(
+    state: &mut State,
+    network_id: &str,
+    peer: &str,
+    uaid: &str,
+    grant: PairedGrant,
+) -> Result<Option<String>, (u16, Value)> {
     let network = state
         .networks
         .iter_mut()

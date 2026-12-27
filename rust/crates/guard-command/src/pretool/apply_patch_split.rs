@@ -15,7 +15,7 @@
 
 use serde_json::Value;
 
-use super::apply_patch_writes::{header, Header, Mode, BEGIN_PATCH, MAX_PATCH_TARGETS};
+use super::apply_patch_writes::{header, Header, Mode, BEGIN_PATCH, MAX_PATCH_TARGETS, MOVE_TO};
 
 /// Largest body this module will cut. Past it the bounds refusal stands.
 const MAX_SPLIT_PATCH_BYTES: usize = 512 * 1024;
@@ -90,6 +90,9 @@ fn sections(patch: &str) -> Option<Vec<Vec<&str>>> {
                 sections.push(vec![line]);
             }
             Header::Unprovable => return None,
+            // A rename is proven against every other name in the patch, which
+            // a section read alone cannot see.
+            Header::Content if candidate.starts_with(MOVE_TO) => return None,
             // Content before the first header is not a patch; the proof of
             // each section judges its own content lines.
             Header::Content => sections.last_mut()?.push(line),

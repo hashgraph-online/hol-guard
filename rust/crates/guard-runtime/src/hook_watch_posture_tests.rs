@@ -7,6 +7,8 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+#[path = "hook_watch_posture_codex_tests.rs"]
+mod codex_tests;
 #[path = "hook_watch_posture_resident_confirmation_tests.rs"]
 mod resident_confirmation;
 #[path = "hook_watch_posture_vault_tests.rs"]

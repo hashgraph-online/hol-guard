@@ -229,3 +229,7 @@ fn first<'a>(payload: &'a Map<String, Value>, names: &[&str]) -> Option<&'a Valu
 #[cfg(all(test, unix))]
 #[path = "edge_containment_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "edge_containment_watch_tests.rs"]
+mod watch_tests;

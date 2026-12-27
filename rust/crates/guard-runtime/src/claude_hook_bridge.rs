@@ -1,6 +1,7 @@
 //! Native Claude Code hook bridge, started by the installed hook command or
-//! by the legacy launcher `adapters/claude_daemon_hook_bridge.py`. Claude Code runs this once per
-//! hook. It forwards the hook to the authenticated loopback Guard daemon and
+//! by the legacy launcher `adapters/claude_daemon_hook_bridge.py`, under
+//! `claude_hook_bridge_supervisor`. Claude Code runs this once per hook. It
+//! forwards the hook to the authenticated loopback Guard daemon and
 //! recovers a dead daemon once, waiting for it to come back up, all inside the harness's hook deadline. Every
 //! failure ends in a hook response that denies or degrades the action, unless
 //! the signed posture proves the harness is in Watch, where a live daemon would
@@ -8,14 +9,12 @@
 //! Python hook command runs in its place.
 
 use std::collections::BTreeMap;
-use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::claude_hook_bridge_browser_page as browser_page;
-use crate::claude_hook_bridge_harness::{attributed_query, current_cursor_run};
+use crate::claude_hook_bridge_harness::{attributed_query, CursorRun};
 use crate::claude_hook_bridge_http::{remaining, MINIMUM_OPERATION};
-use crate::claude_hook_bridge_input::read_hook_input;
 #[cfg(test)]
 use crate::claude_hook_bridge_input::MAX_HOOK_INPUT_BYTES;
 use crate::claude_hook_bridge_recovery::launcher_recovery;
@@ -404,12 +403,24 @@ impl Bridge<'_> {
     }
 }
 
-/// The hook response for one Claude hook invocation, or `None` when the
-/// bridge stays silent.
-pub(crate) fn hook_response(config_text: &str, input: &mut impl Read) -> Option<String> {
+/// [`respond`] to a hook read from `input`.
+#[cfg(all(test, unix))]
+pub(crate) fn hook_response(config_text: &str, input: &mut impl std::io::Read) -> Option<String> {
     let started = Instant::now();
-    let cursor = current_cursor_run();
-    let (body, oversized) = read_hook_input(input, cursor.is_none());
+    let cursor = crate::claude_hook_bridge_harness::current_cursor_run();
+    let read = crate::claude_hook_bridge_input::read_hook_input(input, cursor.is_none());
+    respond(config_text, read, cursor, started)
+}
+
+/// The hook response for one Claude hook invocation, or `None` when the
+/// bridge stays silent. `body` is the input and whether it was over the size
+/// limit.
+pub(crate) fn respond(
+    config_text: &str,
+    (body, oversized): (String, bool),
+    cursor: Option<CursorRun>,
+    started: Instant,
+) -> Option<String> {
     if oversized {
         return Some(limit_denied("hook input", &event_name(&body)));
     }
@@ -428,7 +439,7 @@ pub(crate) fn hook_response(config_text: &str, input: &mut impl Read) -> Option<
         return Some(degraded(INVALID_CONFIG, &data));
     };
     let (budget, io_timeout) = timeouts(&event_name(&data).name, cursor.is_some());
-    let bridge = Bridge {
+    let mut bridge = Bridge {
         config: &config,
         query: attributed_query(&endpoint_query(&config.query), cursor.as_ref()),
         harness: if cursor.is_some() {
@@ -443,6 +454,7 @@ pub(crate) fn hook_response(config_text: &str, input: &mut impl Read) -> Option<
     match state_path_for_query(&config.state_path, &config.query) {
         Ok(state_path) => {
             let guard_home = state_path.parent().map(Path::to_path_buf);
+            contain_entry::mark_sandboxed(&mut bridge.data, guard_home.as_deref(), bridge.harness);
             if let Some(stopped) = guard_home
                 .as_deref()
                 .and_then(|home| browser_page::before(bridge.harness, &bridge.data, home))
@@ -460,19 +472,8 @@ pub(crate) fn hook_response(config_text: &str, input: &mut impl Read) -> Option<
     }
 }
 
-/// `claude-hook-bridge HOL_GUARD_CLAUDE_DAEMON_HOOK <config>`: always exits
-/// zero; the decision travels in the hook JSON.
-pub(crate) fn run(config_text: &str) -> Result<(), String> {
-    let response = hook_response(config_text, &mut io::stdin().lock());
-    if let Some(response) = response {
-        let mut stdout = io::stdout().lock();
-        stdout
-            .write_all(response.as_bytes())
-            .and_then(|()| stdout.flush())
-            .map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
+#[path = "claude_hook_bridge_contain_entry.rs"]
+mod contain_entry;
 
 #[cfg(all(test, unix))]
 #[path = "claude_hook_bridge_tests.rs"]

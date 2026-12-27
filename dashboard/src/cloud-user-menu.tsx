@@ -37,7 +37,8 @@ function resolveDisplayName(profile: GuardCloudUserProfile): string {
 export function CloudUserMenu(props: {
   userProfile: GuardCloudUserProfile | null | undefined;
   workspaceId: string | null | undefined;
-  planId?: string | null;
+  planName?: string | null;
+  planCredits?: string | null;
   collapsed?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -132,11 +133,12 @@ export function CloudUserMenu(props: {
                   {props.workspaceId.slice(0, 8)}…
                 </button>
               ) : null}
-              {props.planId ? (
-                <span className="mt-1 inline-flex items-center rounded-md bg-brand-blue/10 px-1.5 py-0.5 text-[10px] font-semibold capitalize text-brand-blue">
-                  {props.planId}
+              {props.planName ? (
+                <span className="mt-1 inline-flex items-center rounded-md bg-brand-blue/10 px-1.5 py-0.5 text-[10px] font-semibold text-brand-blue">
+                  {props.planName}
                 </span>
               ) : null}
+              {props.planCredits ? <p className="text-[10px] text-slate-500">{props.planCredits}</p> : null}
             </div>
           </div>
         )}
@@ -200,14 +202,17 @@ export function CloudUserMenu(props: {
                 <p className="mt-1 text-[10px] text-slate-400">Not available</p>
               )}
             </div>
-            {props.planId ? (
+            {props.planName || props.planCredits ? (
               <div className="border-t border-slate-100 pt-2">
                 <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">Plan</p>
-                <div className="mt-1 flex items-center gap-1.5">
-                  <span className="inline-flex items-center rounded-md bg-brand-blue/10 px-1.5 py-0.5 text-[10px] font-semibold capitalize text-brand-blue">
-                    {props.planId}
-                  </span>
-                </div>
+                {props.planName ? (
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <span className="inline-flex items-center rounded-md bg-brand-blue/10 px-1.5 py-0.5 text-[10px] font-semibold text-brand-blue">
+                      {props.planName}
+                    </span>
+                  </div>
+                ) : null}
+                {props.planCredits ? <p className="mt-1 text-[10px] text-slate-500">{props.planCredits}</p> : null}
               </div>
             ) : null}
           </div>

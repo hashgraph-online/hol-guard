@@ -1,0 +1,409 @@
+"""Tell code apart from comments and text for the code quality checks.
+
+Every reader here returns ``None`` when it cannot read a file reliably. The
+caller then keeps the plain text check, so a file never gets a weaker answer
+because it was hard to read.
+"""
+
+from __future__ import annotations
+
+import ast
+import io
+import re
+import tokenize
+import warnings
+from typing import NamedTuple
+
+# Text handed to one of these can run, or reach a file or page that runs it.
+_PYTHON_TEXT_SINK_RE = re.compile(
+    r"exec|spawn|subprocess|[Pp]open|PyRun_\w*|"
+    r"\b(?:compile|system|run\w*|timeit|evaluate\w*|write\w*|dump\w*|send\w*|render\w*|redirect_std\w+)\b"
+    r"|\b(?:file|stdout|stderr)\s*="
+)
+# A file that reads its own documentation or source can run what it says.
+_READS_OWN_TEXT_RE = re.compile(
+    r"__doc__|getdoc|get_docstring|getsource|get_source|doctest|open\(\s*__file__|__file__\)\s*\.read"
+)
+# A file that finds its own source, reads text and runs text can run its comments.
+_FINDS_OWN_SOURCE_RE = re.compile(r"__file__|getsource|get_source")
+_READS_TEXT_RE = re.compile(r"read|open|getsource|get_source|getline")
+_RUNS_TEXT_RE = re.compile(r"""\bexec\b|(?<!\.)\bcompile\b|builtins\.compile|["']-c["']""")
+# Markup and legacy HTML comments follow other rules than script text.
+_MARKUP_RE = re.compile(r"</|/>|<!--|--!?>")
+_REGEX_AFTER_WORDS = frozenset(
+    {"return", "typeof", "instanceof", "in", "case", "do", "else", "void", "delete", "throw"}
+)
+_UNSURE_WORDS = frozenset({"of", "yield", "await", "async", "as", "default", "extends", "let", "static"})
+_CONDITION_WORDS = frozenset({"if", "while", "for", "with"})
+_LINE_ENDS = "\n\r\u2028\u2029"
+_WORD_RE = re.compile(r"[^\W]+(?:[$#]+[^\W]*)*|[$#]+[^\W]*(?:[$#]+[^\W]*)*")
+
+# ``1.`` is a whole number, so its dot does not lead to a member name.
+_NUMBER_RE = re.compile(r"0[xXbBoO]\w+|[0-9][0-9_]*(?:\.[0-9_]*)?(?:[eE][+-]?[0-9][0-9_]*)?n?", re.ASCII)
+_CLOSES = {")": frozenset({"(", "condition", "unsure"}), "]": frozenset({"["}), "}": frozenset({"{"})}
+
+
+_OWN_SCOPES = (
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.ClassDef,
+    ast.Lambda,
+    ast.ListComp,
+    ast.SetComp,
+    ast.DictComp,
+    ast.GeneratorExp,
+)
+
+
+class PythonCalls(NamedTuple):
+    direct_eval: bool
+    script_constructor: bool
+
+
+def _docstrings(tree: ast.AST) -> set[int]:
+    return {
+        id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+    }
+
+
+def _runs_own_source(content: str) -> bool:
+    return all(pattern.search(content) for pattern in (_FINDS_OWN_SOURCE_RE, _READS_TEXT_RE, _RUNS_TEXT_RE))
+
+
+def _comments(content: str) -> list[str]:
+    """The comments of a file, or its whole text where they cannot be told apart."""
+    try:
+        tokens = tuple(tokenize.generate_tokens(io.StringIO(content).readline))
+    except (tokenize.TokenError, SyntaxError):
+        return [content]
+    return [token.string for token in tokens if token.type == tokenize.COMMENT]
+
+
+def _outer_parts(node: ast.AST) -> list[ast.AST]:
+    """The parts of a nested scope that run in the scope around it."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+        defaults = [item for item in (*node.args.defaults, *node.args.kw_defaults) if item is not None]
+        return [*defaults, *getattr(node, "decorator_list", ())]
+    if isinstance(node, ast.ClassDef):
+        return [*node.bases, *(item.value for item in node.keywords), *node.decorator_list]
+    return []
+
+
+def _eval_names(tree: ast.AST) -> tuple[set[str], set[str]]:
+    names, modules = {"eval"}, {"builtins", "__builtins__"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.asname for alias in node.names if alias.name == "builtins" and alias.asname)
+        elif isinstance(node, ast.ImportFrom) and node.module == "builtins" and node.level == 0:
+            names.update(alias.asname or alias.name for alias in node.names if alias.name == "eval")
+    return names, modules
+
+
+def _builtin_eval(node: ast.AST | None, modules: set[str]) -> bool:
+    """Whether ``node`` hands the built-in ``eval`` on: ``builtins.eval`` or ``getattr(builtins, "eval")``."""
+    if isinstance(node, ast.Attribute):
+        return node.attr == "eval" and isinstance(node.value, ast.Name) and node.value.id in modules
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "getattr"
+        and len(node.args) >= 2
+        and isinstance(node.args[0], ast.Name)
+        and node.args[0].id in modules
+        and isinstance(node.args[1], ast.Constant)
+        and node.args[1].value == "eval"
+    )
+
+
+def _passed_on(node: ast.AST) -> list[ast.expr | None]:
+    """The values ``node`` hands to another name, call or caller."""
+    if isinstance(node, ast.Call):
+        return [*node.args, *(item.value for item in node.keywords)]
+    if isinstance(node, ast.arguments):
+        return [*node.defaults, *node.kw_defaults]
+    if isinstance(node, ast.Assign) and isinstance(node.value, (ast.Tuple, ast.List)):
+        unpacked = any(isinstance(target, (ast.Tuple, ast.List)) for target in node.targets)
+        return [*node.value.elts] if unpacked else []
+    if isinstance(node, ast.BoolOp):
+        return [*node.values]
+    if isinstance(node, ast.IfExp):
+        return [node.body, node.orelse]
+    if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.Return)):
+        return [node.value]
+    return []
+
+
+def _binds_eval(node: ast.Assign | ast.AnnAssign | ast.NamedExpr) -> bool:
+    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+    return any(isinstance(target, ast.Name) and target.id == "eval" for target in targets)
+
+
+def _own_eval_names(nodes: tuple[ast.AST, ...], modules: set[str]) -> set[int]:
+    """Uses of ``eval`` in functions that assign the name, where it is their own variable."""
+    own: set[int] = set()
+    for function in nodes:
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        body: list[ast.AST] = list(function.body)
+        uses: list[ast.Name] = []
+        shared = False
+        builtin = False
+        while body:
+            node = body.pop()
+            shared |= isinstance(node, (ast.Global, ast.Nonlocal, ast.Import, ast.ImportFrom))
+            if isinstance(node, ast.Name) and node.id == "eval":
+                uses.append(node)
+            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and _binds_eval(node):
+                builtin |= _builtin_eval(node.value, modules)
+            nested = isinstance(node, _OWN_SCOPES)
+            body.extend(_outer_parts(node) if nested else ast.iter_child_nodes(node))
+        if not shared and not builtin and any(isinstance(use.ctx, ast.Store) for use in uses):
+            own.update(map(id, uses))
+    return own
+
+
+def python_dynamic_calls(content: str, eval_text: re.Pattern[str], script_text: re.Pattern[str]) -> PythonCalls | None:
+    """Read a Python file for calls of the built-in ``eval``, renamed or handed on.
+
+    ``eval_text`` and ``script_text`` match a dynamic call spelled inside a
+    string. Such text counts only where the file could run, write or send it.
+    """
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(content.removeprefix("\ufeff"))
+        nodes = tuple(ast.walk(tree))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+
+    names, modules = _eval_names(tree)
+    own = _own_eval_names(nodes, modules)
+
+    def is_eval(node: ast.AST | None) -> bool:
+        if isinstance(node, ast.Name):
+            return node.id in names
+        return _builtin_eval(node, modules)
+
+    def hands_on(node: ast.AST | None) -> bool:
+        return is_eval(node) and id(node) not in own
+
+    def uses_eval(node: ast.AST) -> bool:
+        called = isinstance(node, ast.Call) and is_eval(node.func)
+        return called or any(map(hands_on, _passed_on(node)))
+
+    direct = any(map(uses_eval, nodes))
+    if not _PYTHON_TEXT_SINK_RE.search(content):
+        return PythonCalls(direct, False)
+    own_source = _runs_own_source(content)
+    docstrings = set() if own_source or _READS_OWN_TEXT_RE.search(content) else _docstrings(tree)
+    texts = [
+        node.value.decode("latin-1") if isinstance(node.value, bytes) else node.value
+        for node in nodes
+        if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)) and id(node) not in docstrings
+    ]
+    if own_source:
+        texts.extend(_comments(content))
+    return PythonCalls(direct or any(map(eval_text.search, texts)), any(map(script_text.search, texts)))
+
+
+def _blank(text: str) -> str:
+    return "".join(character if character in _LINE_ENDS else " " for character in text)
+
+
+def _string_end(content: str, start: int) -> int | None:
+    index, quote = start + 1, content[start]
+    while index < len(content):
+        character = content[index]
+        if character == "\\":
+            index += 3 if content[index : index + 3] == "\\\r\n" else 2
+        elif character == quote:
+            return index + 1
+        elif character in "\n\r":
+            return None
+        else:
+            index += 1
+    return None
+
+
+def _regex_end(content: str, start: int) -> int | None:
+    index, in_class = start + 1, False
+    while index < len(content):
+        character = content[index]
+        if character in _LINE_ENDS:
+            return None
+        if character == "\\":
+            index += 1
+            if index < len(content) and content[index] in _LINE_ENDS:
+                return None
+        elif character == "[":
+            in_class = True
+        elif character == "]":
+            in_class = False
+        elif character == "/" and not in_class:
+            return index + 1
+        index += 1
+    return None
+
+
+def _template_end(content: str, start: int) -> tuple[int, bool] | None:
+    """Return where template text stops and whether a ``${`` value starts there."""
+    index = start
+    while index < len(content):
+        if content[index] == "\\":
+            index += 2
+        elif content[index] == "`":
+            return index + 1, False
+        elif content.startswith("${", index):
+            return index + 2, True
+        else:
+            index += 1
+    return None
+
+
+class _ScriptReader:
+    """Find the comments of one script.
+
+    Strings, templates and regular expressions are read only to step over them.
+
+    ``before`` says what a slash would mean at this point: ``"value"`` makes it a
+    division, ``"operator"`` starts a regular expression, and ``"unsure"`` stops
+    the reading.
+    """
+
+    def __init__(self, content: str) -> None:
+        self.content = content
+        self.comments: list[tuple[int, int]] = []
+        self.before = "operator"
+        self.word = ""
+        self.line_broken = False
+        self.open: list[str] = []
+
+    def _comment(self, start: int, end: int) -> int:
+        self.comments.append((start, end))
+        return end
+
+    def _literal(self, end: int | None) -> int | None:
+        self.before, self.word = "value", ""
+        return end
+
+    def _template(self, start: int) -> int | None:
+        end = _template_end(self.content, start)
+        if end is None:
+            return None
+        self.word = ""
+        if end[1]:
+            self.open.append("template")
+            self.before = "operator"
+        else:
+            self.before = "value"
+        return end[0]
+
+    def _slash(self, index: int) -> int | None:
+        content = self.content
+        if content.startswith("//", index):
+            end = next((at for at in range(index, len(content)) if content[at] in _LINE_ENDS), len(content))
+            return self._comment(index, end)
+        if content.startswith("/*", index):
+            close = content.find("*/", index + 2)
+            return None if close == -1 else self._comment(index, close + 2)
+        if self.before == "operator":
+            return self._literal(_regex_end(content, index))
+        # A line end after a value may close the statement, as after ``debugger``.
+        if self.before == "unsure" or self.line_broken:
+            return None
+        self.before, self.word = "operator", ""
+        return index + 1
+
+    def _bracket(self, index: int) -> int | None:
+        character = self.content[index]
+        if character in "([{":
+            opening = character
+            if character == "(" and self.word in _CONDITION_WORDS:
+                opening = "condition"
+            elif character == "(" and self.word in _UNSURE_WORDS:
+                opening = "unsure"
+            self.open.append(opening)
+            self.before = "operator"
+        else:
+            opened = self.open.pop() if self.open else ""
+            if character == "}" and opened == "template":
+                return self._template(index + 1)
+            if opened not in _CLOSES[character]:
+                return None
+            if opened == "condition":
+                self.before = "operator"
+            elif opened in {"unsure", "{"}:
+                self.before = "unsure"
+            else:
+                self.before = "value"
+        self.word = ""
+        return index + 1
+
+    def _name(self, match: re.Match[str]) -> int:
+        member = self.word == "."
+        self.word = "" if member else match[0]
+        if member:
+            self.before = "value"
+        elif match[0] in _UNSURE_WORDS:
+            self.before = "unsure"
+        else:
+            self.before = "operator" if match[0] in _REGEX_AFTER_WORDS else "value"
+        return match.end()
+
+    def _number(self, match: re.Match[str]) -> int | None:
+        return None if _WORD_RE.match(self.content, match.end()) else self._literal(match.end())
+
+    def _step(self, index: int) -> int | None:
+        character = self.content[index]
+        if character.isspace() or character == "\ufeff":
+            return index + 1
+        if character in "'\"":
+            return self._literal(_string_end(self.content, index))
+        if character == "`":
+            return self._template(index + 1)
+        if character == "/":
+            return self._slash(index)
+        if character in "()[]{}":
+            return self._bracket(index)
+        if character == "\\":
+            return None
+        if self.word != "." and (match := _NUMBER_RE.match(self.content, index)):
+            return self._number(match)
+        if match := _WORD_RE.match(self.content, index):
+            return self._name(match)
+        if self.content[index : index + 2] in {"++", "--"}:
+            self.before, self.word = "unsure", ""
+            return index + 2
+        # In TypeScript a mark after a value says it is set: ``total! / 2``.
+        self.before = "unsure" if character == "!" and self.before == "value" else "operator"
+        self.word = "." if character == "." and not self.content.startswith("...", index) else ""
+        return index + (3 if self.content.startswith("...", index) else 1)
+
+    def read(self) -> bool:
+        index: int | None = 0
+        if self.content.startswith("#!"):
+            index = next((at for at, item in enumerate(self.content) if item in _LINE_ENDS), len(self.content))
+        while index is not None and index < len(self.content):
+            start, comments = index, len(self.comments)
+            index = self._step(start)
+            piece = self.content[start:index]
+            if len(self.comments) > comments or not piece.strip("\ufeff \t"):
+                self.line_broken |= any(character in _LINE_ENDS for character in piece)
+            else:
+                self.line_broken = piece.isspace() and (self.line_broken or piece in _LINE_ENDS)
+        return index is not None and not self.open
+
+
+def script_without_comments(content: str) -> str | None:
+    """Blank the comments of a script. Strings stay, since a script can run them."""
+    if _MARKUP_RE.search(content):
+        return None
+    reader = _ScriptReader(content)
+    if not reader.read():
+        return None
+    parts: list[str] = []
+    offset = 0
+    for start, end in reader.comments:
+        parts.extend((content[offset:start], _blank(content[start:end])))
+        offset = end
+    return "".join((*parts, content[offset:]))

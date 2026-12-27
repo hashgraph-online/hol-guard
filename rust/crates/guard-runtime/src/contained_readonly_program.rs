@@ -221,7 +221,7 @@ pub(super) fn package_test(argv: &[String], workspace: &Path) -> Outcome<(Vec<St
         // runner, and the resolved words are that tool call, so it takes the
         // tool route its own words spell.
         Some(kind @ (Kind::NodeTest | Kind::Vitest | Kind::NodeTool)) => Ok((words, kind)),
-        _ => Err(Failure::unauthorized()),
+        _ => Err(Failure::unauthorized_at("readonly_package_script")),
     }
 }
 

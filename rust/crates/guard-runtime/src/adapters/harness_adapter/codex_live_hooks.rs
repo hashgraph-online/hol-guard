@@ -15,7 +15,7 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use super::codex::{compact, dict, strings, text};
-use super::codex_hook_state;
+use super::codex_hook_state::{self, flag_warning};
 use super::codex_merge::{get, set, Entries};
 use super::codex_owner_home::{self as home, Home, BRIDGE_SCRIPT};
 use super::codex_owners::{tokens, EVENTS};
@@ -37,7 +37,6 @@ pub(super) const FALLBACK_REASONS: [&str; 5] = [
 ];
 const FALSE_UNINSTALLED: &str = "guard is not installed for this harness";
 const REPAIR: &str = "Run `hol-guard install codex` or `hol-guard update`";
-const TRUST_WARNING: &str = "Codex has not trusted the current HOL Guard hooks, so Codex skips them. Open Codex, run /hooks, and press t to trust them.";
 
 pub(super) const FIELDS: [(&str, &[&str]); 6] = [
     ("live", &["command"]),
@@ -343,7 +342,7 @@ fn group_routes(group: &[(String, PyVal)], launch: bool, syntax: &mut Syntax) ->
     }
 }
 
-fn groups<'a>(hooks: &'a Entries, event: &str) -> &'a [PyVal] {
+pub(super) fn groups<'a>(hooks: &'a Entries, event: &str) -> &'a [PyVal] {
     match get(hooks, event) {
         Some(PyVal::List(groups)) => groups,
         _ => &[],
@@ -479,11 +478,12 @@ pub(super) fn doctor(
     finish.insert("status".to_owned(), json!(status));
     finish.insert("base_status".to_owned(), json!(base));
     let mut status = super::codex::doctor_status(&finish)?["status"].clone();
-    // Codex skips hooks it has not trusted, so they are never called active.
-    if state_flag(state, "hook_trust_stale") {
-        warnings.push(TRUST_WARNING.to_owned());
-        if status == "active" {
-            status = json!("partial");
+    for flag in ["hook_form_outdated", "hook_trust_stale"] {
+        if state_flag(state, flag) {
+            warnings.push(flag_warning(flag).to_owned());
+            if status == "active" {
+                status = json!("partial");
+            }
         }
     }
     Ok(json!({ "warnings": warnings, "status": status }))

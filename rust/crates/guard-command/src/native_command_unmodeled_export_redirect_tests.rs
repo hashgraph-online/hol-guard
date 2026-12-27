@@ -59,3 +59,55 @@ fn an_export_that_steers_what_runs_keeps_its_block() {
         assert_eq!(action, "block", "{command:?}: {code}");
     }
 }
+
+#[test]
+fn an_exported_folder_beside_a_redirect_reaches_review() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "export PYTHONPATH=$PWD; python3 -m pytest -q > /tmp/w/a.txt",
+        "export PYTHONPATH=${PWD}/src\npython3 - <<'P'\nimport one\nprint(1)\nP",
+        "export PYTHONPATH=\"$PWD/src:$PYTHONPATH\"; python3 -m pytest -q > /tmp/w/a.txt",
+        "export NODE_PATH=$PWD/lib; npm test > /tmp/w/a.txt",
+        "export REPORT_ROOT=$PWD/out; ls > /tmp/w/a.txt",
+        "export CI=1 PYTHONPATH=$PWD; python3 -m pytest -q > /tmp/w/a.txt",
+        "root=$PWD\npython3 - <<'P'\nprint(1)\nP",
+        "root=$PWD/src; ls > /tmp/w/a.txt",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(code, FAILED, "{command:?}");
+        assert!(
+            matches!(action.as_str(), "review" | "sandbox-required"),
+            "{command:?}: {action} {code}"
+        );
+    }
+}
+
+#[test]
+fn an_exported_folder_never_steers_a_loader_or_a_moving_path() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "export PYTHONPATH=$PWD:src; python3 -m pytest -q > /tmp/w/a.txt",
+        "export PYTHONPATH=/srv/lib; python3 -m pytest -q > /tmp/w/a.txt",
+        "export PYTHONPATH=$HOME/lib; python3 -m pytest -q > /tmp/w/a.txt",
+        "export PYTHONPATH=$PWD/../lib; python3 -m pytest -q > /tmp/w/a.txt",
+        "export PYTHONPATH=$OTHER/src; python3 -m pytest -q > /tmp/w/a.txt",
+        "export PYTHONPATH+=$PWD; python3 -m pytest -q > /tmp/w/a.txt",
+        "export PATH=$PWD/bin:$PATH; make check > /tmp/w/a.txt",
+        "export LD_PRELOAD=$PWD/x.so; ls > /tmp/w/a.txt",
+        "export LD_LIBRARY_PATH=$PWD/lib; ls > /tmp/w/a.txt",
+        "export PYTHONSTARTUP=$PWD/x.py; python3 -m pytest -q > /tmp/w/a.txt",
+        "export BASH_ENV=$PWD/x.sh; make check > /tmp/w/a.txt",
+        "export GIT_DIR=$PWD/other; git log > /tmp/w/a.txt",
+        "export NODE_OPTIONS=--require=$PWD/x.js; npm test > /tmp/w/a.txt",
+        "export HOME=$PWD/h; git status > /tmp/w/a.txt",
+        "export XDG_CONFIG_HOME=$PWD/h; git status > /tmp/w/a.txt",
+        "PATH=$PWD/bin; make check > /tmp/w/a.txt",
+        "LD_PRELOAD=$PWD/x.so; ls > /tmp/w/a.txt",
+        "root=$HOME; ls > /tmp/w/a.txt",
+        "root=$OTHER; ls > /tmp/w/a.txt",
+        "root=$PWD; $root/run > /tmp/w/a.txt",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_eq!(action, "block", "{command:?}: {code}");
+    }
+}

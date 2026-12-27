@@ -7,7 +7,7 @@ fn wait(milliseconds: u64) {
 
 #[test]
 fn every_stage_has_its_own_slot_and_name() {
-    assert_eq!(STAGES.len(), 8);
+    assert_eq!(STAGES.len(), 13);
     for (position, stage) in STAGES.into_iter().enumerate() {
         assert_eq!(stage.index(), position);
         assert_eq!(Stage::from_name(stage.name()), Some(stage));
@@ -93,13 +93,18 @@ impl Drop for SlowDrop {
     }
 }
 
-fn leave_early(teardown: &Deferred, fail: bool) -> Result<(), ()> {
+/// Notes in `left` when the function reaches its exit, so the test can bound
+/// the stage by time that passed on the same run, however loaded the machine.
+fn leave_early(teardown: &Deferred, fail: bool, left: &mut Option<Instant>) -> Result<(), ()> {
     let _resource = SlowDrop;
     let _on_exit = teardown.begin_on_drop();
+    if !fail {
+        wait(60);
+    }
+    *left = Some(Instant::now());
     if fail {
         return Err(());
     }
-    wait(60);
     Ok(())
 }
 
@@ -107,15 +112,17 @@ fn leave_early(teardown: &Deferred, fail: bool) -> Result<(), ()> {
 fn a_guard_begins_the_deferred_stage_on_every_exit_before_the_values_drop() {
     for fail in [true, false] {
         reset();
+        let mut left = None;
         {
             let teardown = Deferred::new(Stage::Teardown);
-            let _ = leave_early(&teardown, fail);
+            let _ = leave_early(&teardown, fail, &mut left);
         }
+        let since_exit = micros_since(left.unwrap(), Instant::now());
         let teardown = snapshot().get(Stage::Teardown);
         assert_eq!(teardown.count, 1, "fail={fail}");
         // The slow drop is timed; the work before the exit is not.
         assert!(teardown.micros >= 10_000, "fail={fail}: {teardown:?}");
-        assert!(teardown.micros < 60_000, "fail={fail}: {teardown:?}");
+        assert!(teardown.micros <= since_exit, "fail={fail}: {teardown:?}");
     }
 }
 

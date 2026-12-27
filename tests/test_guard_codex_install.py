@@ -181,6 +181,15 @@ def test_guard_codex_hook_command_uses_lightweight_authenticated_daemon_bridge(t
         )
     )
     tokens = shlex.split(command)
+    if os.name != "nt":
+        # The shell guard stops the call when Guard's own hook cannot answer.
+        assert tokens[:2] == ["/bin/sh", "-c"]
+        assert tokens[3:6] == [
+            "hol-guard-hook",
+            str(guard_home / "native-runtime" / "codex-watch-v1"),
+            str(home_dir / ".codex" / "config.toml"),
+        ]
+        tokens = tokens[6:]
     bridge_config = json.loads(tokens[2])
 
     assert len(tokens) == 3

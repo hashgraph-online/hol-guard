@@ -10,7 +10,7 @@ use guard_contracts::{PreToolActionTypeV1, PreToolOperationV1, PreToolResultV1};
 #[path = "generic_build_review.rs"]
 mod build_review;
 #[path = "generic_guard_origin.rs"]
-mod guard_origin;
+pub(super) mod guard_origin;
 
 pub(super) fn evaluate_signals(
     harness: &str,

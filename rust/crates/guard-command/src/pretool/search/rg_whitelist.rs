@@ -379,7 +379,7 @@ fn walk(
         let mut children = Vec::new();
         // The content walk proving the same search shares the listing.
         let limit = (MAX_ENTRIES - entries).saturating_add(1);
-        let listing = super::super::search_scope_listing::read_listing(&directory, limit)?;
+        let listing = super::super::search_scope_listing::read_listing(&directory, limit, None)?;
         for entry in listing.iter().take(limit) {
             entries += 1;
             if entries > MAX_ENTRIES {

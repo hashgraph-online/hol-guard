@@ -1,5 +1,9 @@
 name: Build verified Linux native command evaluators
 description: Share the exact native producer build with trusted cache warming.
+inputs:
+  prepare-directory:
+    description: Also write and check the public extension directory that the test jobs download.
+    default: "false"
 runs:
   using: composite
   steps:
@@ -25,15 +29,6 @@ runs:
         # the runtime main built under its previous version.
         # Resolve the exact key before restoring any Cargo target outputs.
         key: linux-native-evaluators-v1-${{ runner.arch }}-${{ steps.evaluator-platform.outputs.image }}-${{ steps.evaluator-platform.outputs.compiler-env }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ hashFiles('rust/**', 'integrations/cigar/**', 'contributions/**', 'contracts/**', 'spec/**', 'src/codex_plugin_scanner/guard/contracts/**', '.cargo/**', 'src/codex_plugin_scanner/version.py', '.github/actions/setup-rust/action.yml', '.github/actions/ci-job-native-command-build/action.yml', 'scripts/ci/native_cache_environment.py', 'scripts/refresh_extension_artifacts.py') }}
-    - uses: ./.github/actions/setup-rust
-      if: steps.evaluator-cache.outputs.cache-hit != 'true'
-      with:
-        cache-key: pytest-native-command
-    - name: Install content-addressed compiler cache
-      if: steps.evaluator-cache.outputs.cache-hit != 'true'
-      uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
-      with:
-        version: v0.18.0
     - name: Resolve native artifact identity
       id: identity
       shell: bash
@@ -41,8 +36,44 @@ runs:
         set -euo pipefail
         echo "version=$(python3 scripts/sync_repo_version.py --check)" >> "$GITHUB_OUTPUT"
         echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+    - uses: ./.github/actions/setup-ci-python
+      if: inputs.prepare-directory == 'true'
+      with:
+        python-version: ${{ env.CI_PYTHON_VERSION }}
+        cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
+        save-cache: "true"
+    # The command catalogs need only the source compiler, which is ready about a
+    # minute before the runtime. The verify step below waits for the result.
+    - name: Check the catalogs as soon as the source compiler is built
+      if: >-
+        inputs.prepare-directory == 'true' &&
+        steps.evaluator-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+      shell: bash
+      run: |
+        HOL_GUARD_NATIVE=force \
+          HOL_GUARD_NATIVE_BINARY="$GITHUB_WORKSPACE/rust/target/release/hol-guard-runtime" \
+          uv run --no-sync python scripts/ci/early_catalog_check.py start "$RUNNER_TEMP/early-catalog-check"
+    # main saves its own build for reuse and a release PR ships from it, so both
+    # use the cached compiler below. Ordinary pull requests never save theirs:
+    # they build with the same optimization flags from main's compiler state.
+    - name: Build the evaluators for an ordinary pull request
+      if: steps.evaluator-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+      uses: ./.github/actions/fast-native-runtime
+      with:
+        evaluators: "true"
+        package-version: ${{ steps.identity.outputs.version }}
+        build-sha: ${{ steps.identity.outputs.source_sha }}
+    - uses: ./.github/actions/setup-rust
+      if: steps.evaluator-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      with:
+        cache-key: pytest-native-command
+    - name: Install content-addressed compiler cache
+      if: steps.evaluator-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
+      with:
+        version: v0.18.0
     - name: Build native command evaluators once for pytest shards
-      if: steps.evaluator-cache.outputs.cache-hit != 'true'
+      if: steps.evaluator-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       shell: bash
       env:
         HOL_GUARD_PACKAGE_VERSION: ${{ steps.identity.outputs.version }}
@@ -65,12 +96,27 @@ runs:
       env:
         EVENT_NAME: ${{ github.event_name }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PREPARE_DIRECTORY: ${{ inputs.prepare-directory }}
       run: |
         arguments=(--compiler rust/target/release/guard-command-source)
         if [[ "$EVENT_NAME" == "pull_request" ]]; then
           arguments+=(--changed-from "$BASE_SHA")
         fi
-        python3 scripts/ci/verify_native_command_program.py "${arguments[@]}"
+        if [[ "$PREPARE_DIRECTORY" == "true" ]]; then
+          # Status 3 means that nothing checked this compiler during the build.
+          status=0
+          python3 scripts/ci/early_catalog_check.py finish "$RUNNER_TEMP/early-catalog-check" || status=$?
+          if [[ "$status" == 3 ]]; then
+            # One inventory serves both the catalog check and the directory.
+            HOL_GUARD_NATIVE=force \
+              HOL_GUARD_NATIVE_BINARY="$GITHUB_WORKSPACE/rust/target/release/hol-guard-runtime" \
+              uv run --no-sync python scripts/ci/verify_native_command_program.py "${arguments[@]}" --prepare-directory
+          elif [[ "$status" != 0 ]]; then
+            exit "$status"
+          fi
+        else
+          python3 scripts/ci/verify_native_command_program.py "${arguments[@]}"
+        fi
     - name: Save verified native command evaluators
       if: steps.evaluator-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830

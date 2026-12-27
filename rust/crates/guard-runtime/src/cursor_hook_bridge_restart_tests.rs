@@ -15,7 +15,7 @@ use serde_json::json;
 use super::daemon::recovery_argv;
 use super::*;
 use crate::claude_hook_bridge_fixture::{read_request, write_private, write_response, GuardHome};
-use crate::cursor_hook_bridge_response::{ALLOW_STDOUT, UNAVAILABLE_STDOUT};
+use crate::cursor_hook_bridge_response::{AFTER_STDOUT, ALLOW_STDOUT, UNAVAILABLE_STDOUT};
 
 const TOKEN: &str = "cursor-restart-token-fixture";
 const SHELL: &[u8] =
@@ -207,4 +207,37 @@ fn a_failed_start_fails_closed() {
     let command = vec!["/bin/sh".to_owned(), "-c".to_owned(), "exit 3".to_owned()];
     let client = client_for(&home, command, Duration::from_secs(20));
     assert_eq!(reply(&client, SHELL), closed());
+}
+
+#[test]
+fn an_unreachable_daemon_denies_every_gated_event_and_lets_observers_continue() {
+    let home = guard_home("unreachable", None);
+    let command = vec!["/bin/sh".to_owned(), "-c".to_owned(), "exit 3".to_owned()];
+    // Cursor names the event in each payload, and that name picks the answer.
+    let gated = [
+        "beforeReadFile",
+        "beforeShellExecution",
+        "beforeMCPExecution",
+        "beforeWriteFile",
+        "preToolUse",
+        "notACursorEvent",
+        "",
+    ];
+    let observers = ["afterShellExecution", "afterMCPExecution"];
+    for event in gated.into_iter().chain(observers) {
+        let mut client = client_for(&home, command.clone(), Duration::from_secs(20));
+        client.event = event.to_owned();
+        let expected = if observers.contains(&event) {
+            Reply::Answered(AFTER_STDOUT.to_owned(), 0)
+        } else {
+            closed()
+        };
+        let payload = json!({"hook_event_name": event, "command": "rm -rf /"}).to_string();
+        assert_eq!(reply(&client, payload.as_bytes()), expected, "{event:?}");
+    }
+    // A payload that names no event is read from its fields, as a call that
+    // has yet to run, whatever the hook was installed as.
+    let mut client = client_for(&home, command, Duration::from_secs(20));
+    client.event = "afterShellExecution".to_owned();
+    assert_eq!(reply(&client, br#"{"command":"rm -rf /"}"#), closed());
 }

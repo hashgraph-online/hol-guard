@@ -1,10 +1,9 @@
 //! The Claude `Grep` tool's directory search.
 
 use super::super::search_pattern_clearance::PatternClearance;
+use super::super::search_scope_budget::content_walk_proven;
 use super::super::search_scope_filter::SearchFilter;
-use super::super::search_scope_walk::{
-    walk_listing_scope, walk_scope_cleared, walk_scope_with, Ignores,
-};
+use super::super::search_scope_walk::{walk_listing_scope, walk_scope_with, Ignores};
 use super::{claude_grep_input, unfiltered_directory_scope_proven, verified_directory_root};
 use serde_json::Value;
 use std::path::Path;
@@ -150,6 +149,9 @@ fn selected_names_proven(
                         target,
                         home_dir,
                         *stop.get_or_init(|| Instant::now() + LINKED_DIRECTORY_BUDGET),
+                    )
+                    || super::super::search_scope_cache_tag::borrowed_dependencies(
+                        link, target, home_dir,
                     )
             };
             walk_listing_scope(&root, &filter, home_dir, None).is_ok()
@@ -386,15 +388,13 @@ pub(in crate::pretool) fn claude_grep_directory_scope_proven(
             }
         });
     !crate::pretool::read_paths::inside_agent_state_tree(&root, home_dir)
-        && walk_scope_cleared(
+        && content_walk_proven(
             &root,
             &filter,
             Ignores::Ripgrep,
             clearance.as_ref(),
             home_dir,
-            &mut None,
         )
-        .is_ok()
 }
 
 #[cfg(test)]

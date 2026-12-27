@@ -10,11 +10,11 @@
 use crate::pretool_git_session_ops::{executable_hook, git, session, Session};
 use std::path::PathBuf;
 
-const LOCAL_WRITE: &str = "native_exact_safe_git_local_write";
+pub(crate) const LOCAL_WRITE: &str = "native_exact_safe_git_local_write";
 const REFRESH: &str = "native_exact_safe_git_origin_refresh";
 
 /// The session plus `org/service-api`, a sibling repository of the cwd.
-fn sibling(label: &str) -> (Session, PathBuf) {
+pub(crate) fn sibling(label: &str) -> (Session, PathBuf) {
     let session = session(label);
     let service = session.org.join("service-api");
     std::fs::create_dir_all(&service).unwrap();
@@ -43,12 +43,17 @@ fn sibling(label: &str) -> (Session, PathBuf) {
     (session, service)
 }
 
-fn reason(session: &Session, command: &str, cwd: &std::path::Path) -> Option<String> {
+pub(crate) fn reason(session: &Session, command: &str, cwd: &std::path::Path) -> Option<String> {
     let result = session.evaluate_at(command, cwd);
     (result.minimum_action == "allow").then_some(result.reason_code)
 }
 
-fn assert_allowed(session: &Session, command: &str, cwd: &std::path::Path, expected: &str) {
+pub(crate) fn assert_allowed(
+    session: &Session,
+    command: &str,
+    cwd: &std::path::Path,
+    expected: &str,
+) {
     let result = session.evaluate_at(command, cwd);
     assert_eq!(
         (result.minimum_action == "allow").then_some(result.reason_code.as_str()),
@@ -59,11 +64,16 @@ fn assert_allowed(session: &Session, command: &str, cwd: &std::path::Path, expec
     );
 }
 
-fn assert_reviewed(session: &Session, command: &str, cwd: &std::path::Path) {
+pub(crate) fn assert_reviewed(session: &Session, command: &str, cwd: &std::path::Path) {
     assert_eq!(reason(session, command, cwd), None, "{command}");
 }
 
-fn configured(session: &Session, repository: &std::path::Path, key: &str, value: Option<&str>) {
+pub(crate) fn configured(
+    session: &Session,
+    repository: &std::path::Path,
+    key: &str,
+    value: Option<&str>,
+) {
     match value {
         Some(value) => git(&session.home, repository, &["config", key, value]),
         None => git(&session.home, repository, &["config", "--unset-all", key]),

@@ -5,6 +5,8 @@
 
 use std::path::{Component, Path};
 
+use crate::pretool::safe_writes::screens::regenerated_hidden_names;
+
 #[path = "home_hidden_listing.rs"]
 mod home;
 pub(in crate::pretool) use home::{
@@ -132,10 +134,12 @@ pub(in crate::pretool) fn absent_probe_hidden_ancestor(
 /// A path that is not there below a repository's build output, as
 /// `ls ~/work/app/.next/tsconfig.tsbuildinfo` before the first build. It
 /// prints only `No such file or directory`. Each missing hidden directory
-/// must be regenerated output (`.next`, `.turbo`), so the probe cannot walk
-/// into a tool's private tree. The names join the resolved ancestor, so a
-/// link in the existing prefix is screened where it leads, under the screens
-/// a listing of the path would get.
+/// must be regenerated output (`.next`, `.turbo`) or a language tool's own
+/// (`.venv`, `.pytest_cache`) where `names_only` says the command prints no
+/// file's content, so the probe cannot walk into a tool's private
+/// tree. The names join the resolved ancestor, so a link in the existing
+/// prefix is screened where it leads, under the screens a listing of the path
+/// would get.
 ///
 /// The last name may also be a hidden note or scratch document those screens
 /// clear, as in `ls -a ~/work/app/.release-notes.txt` before the file is
@@ -148,11 +152,15 @@ pub(in crate::pretool) fn absent_repository_hidden_path(
     ancestor: &Path,
     home_dir: Option<&str>,
     cwd: Option<&str>,
+    names_only: bool,
 ) -> bool {
-    use crate::pretool::safe_writes::screens::regenerated_hidden_names;
     let resolved = std::fs::canonicalize(ancestor);
     let (Ok(resolved), Ok(missing)) = (resolved, expanded.strip_prefix(ancestor)) else {
         return false;
+    };
+    let rebuilt = |names: &Path| {
+        regenerated_hidden_names(resolved.file_name(), names)
+            || (names_only && tool_output::rebuilt_hidden_names(&resolved, names))
     };
     let hidden_leaf = missing.parent().is_some_and(|above| {
         let parent = above.file_name().or(resolved.file_name());
@@ -160,9 +168,9 @@ pub(in crate::pretool) fn absent_repository_hidden_path(
             && missing
                 .file_name()
                 .is_some_and(|leaf| hidden_note_name(&leaf.to_string_lossy()))
-            && regenerated_hidden_names(resolved.file_name(), above)
+            && rebuilt(above)
     });
-    (hidden_leaf || regenerated_hidden_names(resolved.file_name(), missing))
+    (hidden_leaf || rebuilt(missing))
         && repository_hidden_below(&resolved.join(missing), home_dir, cwd, false)
 }
 
@@ -211,7 +219,8 @@ pub(in crate::pretool) fn repository_hidden_source_document(
 ) -> bool {
     canonical.is_file()
         && (guard_secure_fs::source_document_extension(canonical)
-            || build_text::committed_build_text(canonical))
+            || build_text::committed_build_text(canonical)
+            || published::owners_document(canonical, || enclosing_work_tree(canonical, home_dir)))
         && repository_hidden_below(canonical, home_dir, cwd, true)
 }
 
@@ -219,11 +228,15 @@ pub(in crate::pretool) fn repository_hidden_source_document(
 pub(in crate::pretool) mod build_text;
 #[path = "hidden_listing_marker.rs"]
 mod marker;
+#[path = "hidden_listing_published.rs"]
+mod published;
 #[path = "hidden_listing_session.rs"]
 pub(in crate::pretool) mod session;
 
 #[path = "hidden_listing_secret_leaf.rs"]
 mod secret_leaf;
+#[path = "hidden_listing_tool_output.rs"]
+mod tool_output;
 
 /// Whether `canonical` is such a marker file inside the repository's own
 /// hidden tree, such as the pid inside a lock directory the checkout holds.
@@ -343,7 +356,10 @@ fn repository_hidden_below(
         return false;
     };
     let linked = plugin_manifest_names(leaf, parents) || marker::build_output_parents(parents);
-    if content_read && !working_in(repository, &home, home_dir, cwd, linked) {
+    if content_read
+        && !working_in(repository, &home, home_dir, cwd, linked)
+        && !published::sibling_document(canonical, repository, &home, leaf, parents)
+    {
         return false;
     }
     if names
@@ -380,7 +396,8 @@ fn repository_hidden_below(
 /// A content read opens the checkout the session is in. A sibling checkout's
 /// hidden tree keeps its review: a developer's own `.private` notes sit beside
 /// code exactly as a published manifest does, and nothing in the path tells
-/// the two apart. A listing is not held to this — it prints names, and reading
+/// the two apart. The folders [`published`] names are the exception, since
+/// they exist only to be published. A listing is not held to this — it prints names, and reading
 /// the entries of a sibling's `node_modules/.bin` is ordinary work.
 ///
 /// The test is the checkout the working directory itself belongs to, not mere

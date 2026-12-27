@@ -477,7 +477,10 @@ fn evaluate_in(
 /// of the command's structure.
 fn verified_context() -> (tempfile::TempDir, std::path::PathBuf) {
     let home = tempfile::tempdir().unwrap();
-    let project = home.path().join("project");
+    // The long name: a Windows temporary folder is often given by its short one.
+    let project = crate::runtime_read_paths::canonicalize_text(home.path())
+        .unwrap()
+        .join("project");
     std::fs::create_dir_all(&project).unwrap();
     (home, project)
 }
@@ -721,7 +724,12 @@ fn a_foreground_pipe_beside_a_logged_write_reaches_review() {
         format!("{write}\nnode src/main.js | grep x\ngit config user.name"),
         format!("{write}; node src/main.js && ls | grep x; git config user.name"),
         format!("{write}\nnode src/main.js | grep \"a&b\"\ngit config user.name"),
-        format!("{write}\nnode src/main.js | grep a{}&b\ngit config user.name", '\\'),
+        // On Windows a `\` stays a character, so this `&` starts a second job.
+        if cfg!(unix) {
+            format!("{write}\nnode src/main.js | grep a{}&b\ngit config user.name", '\\')
+        } else {
+            format!("{write}\nnode src/main.js | grep 'a&b'\ngit config user.name")
+        },
     ] {
         let result = evaluate_in(&binding, &command, home.path(), &project);
         assert_ne!(
@@ -779,3 +787,6 @@ mod wait_loop;
 
 #[path = "native_command_braced_assignment_redirect_tests.rs"]
 mod braced_assignment_redirects;
+
+#[path = "native_command_settings_beside_gh_tests.rs"]
+mod settings_beside_gh;

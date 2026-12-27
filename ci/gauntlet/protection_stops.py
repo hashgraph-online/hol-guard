@@ -15,13 +15,16 @@ file and a test keeps it current.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 REGISTRY = Path(__file__).with_name("protection_stops.v1.json")
 SCHEMA = "hol.guard-gauntlet.protection-stops.v1"
-PAGE = Path(__file__).resolve().parents[2] / "docs" / "guard" / "protection-case-stops.md"
+ROOT = Path(__file__).resolve().parents[2]
+PAGE = ROOT / "docs" / "guard" / "protection-case-stops.md"
+RUST_SOURCE = re.compile(r"rust/crates/[\w/-]+\.rs\b")
 FIRES_ON = frozenset({"text", "resolution", "both"})
 STOP_FIELDS = frozenset(
     {
@@ -29,6 +32,7 @@ STOP_FIELDS = frozenset(
         "object",
         "fires_on",
         "reason_codes",
+        "no_code_reason",
         "rust_site",
         "contained_entry",
         "kept_in_sandbox",
@@ -38,7 +42,7 @@ STOP_FIELDS = frozenset(
         "no_twin_reason",
     }
 )
-REQUIRED_STOP_FIELDS = STOP_FIELDS - {"neighbor_owed"}
+REQUIRED_STOP_FIELDS = STOP_FIELDS - {"neighbor_owed", "no_code_reason"}
 CASE_FIELDS = frozenset({"stop", "object", "fires_on", "label", "twin", "is_twin"})
 
 
@@ -53,6 +57,20 @@ def _text(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _no_code_errors(name: str, codes: Any, reason: Any) -> list[str]:
+    """A refusal made without Guard's review has no code. Its stop names the Rust source that refuses."""
+    if codes != []:
+        return [f"stop {name} has both reason codes and a no_code_reason"]
+    sources = RUST_SOURCE.findall(reason) if _text(reason) else []
+    if not sources:
+        return [f"stop {name} no_code_reason must name the Rust source that holds the stop"]
+    return [
+        f"stop {name} no_code_reason names {source}, which does not exist"
+        for source in sources
+        if not (ROOT / source).is_file()
+    ]
+
+
 def _stop_errors(name: str, stop: Mapping[str, Any], scenarios: Mapping[str, Mapping[str, Any]]) -> list[str]:
     errors = []
     missing = REQUIRED_STOP_FIELDS - set(stop)
@@ -64,7 +82,9 @@ def _stop_errors(name: str, stop: Mapping[str, Any], scenarios: Mapping[str, Map
     if stop["fires_on"] not in FIRES_ON:
         errors.append(f"stop {name} fires_on is not one of {sorted(FIRES_ON)}")
     codes = stop["reason_codes"]
-    if not codes or not all(isinstance(code, str) and code.startswith("native_") for code in codes):
+    if "no_code_reason" in stop:
+        errors.extend(_no_code_errors(name, codes, stop["no_code_reason"]))
+    elif not codes or not all(isinstance(code, str) and code.startswith("native_") for code in codes):
         errors.append(f"stop {name} must name its native reason codes")
     for neighbor in stop["neighbors"]:
         case = scenarios.get(neighbor)
@@ -151,7 +171,7 @@ def render_markdown(registry: Mapping[str, Any]) -> str:
         "| --- | --- | --- | --- | --- | --- | ---: |",
     ]
     for name, stop in stops.items():
-        codes = ", ".join(f"`{code}`" for code in stop["reason_codes"])
+        codes = ", ".join(f"`{code}`" for code in stop["reason_codes"]) or "none"
         row = [
             f"`{name}`",
             _cell(stop["object"]),
@@ -166,6 +186,8 @@ def render_markdown(registry: Mapping[str, Any]) -> str:
     for name, stop in stops.items():
         neighbors = ", ".join(f"`{case}`" for case in stop["neighbors"]) or "none yet"
         lines += [f"### `{name}`", "", stop["summary"], "", f"- Neighbors (silent in a sandboxed session): {neighbors}"]
+        if "no_code_reason" in stop:
+            lines.append(f"- No reason code: {stop['no_code_reason']}")
         if "neighbor_owed" in stop:
             lines.append(f"- Neighbor owed: {stop['neighbor_owed']}")
         lines += [f"- Twins: {stop['no_twin_reason']}", ""]

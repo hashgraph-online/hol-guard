@@ -304,6 +304,7 @@ fn a_driver_may_open_only_a_blank_tab() {
         page_site: None,
         input_release: false,
         error_page: false,
+        moving: None,
     };
     let create = "Target.createTarget";
     assert_eq!(

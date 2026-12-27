@@ -449,3 +449,41 @@ fn target_info_on_another_origin_clears_a_committed_site() {
     );
     assert_eq!(tracker.origin(Scope::default()), None);
 }
+
+#[test]
+fn a_load_under_way_names_the_site_it_leaves_and_the_one_it_goes_to() {
+    let shop = "https://shop.example.com";
+    let page = |url: &str| json!({"id": "main", "url": url});
+    let started = |tracker: &mut Tracker, params: serde_json::Value| {
+        tracker.observe("Page.frameStartedNavigating", &params, Some("s"));
+    };
+    let mut tracker = Tracker::for_browser();
+    attached(&mut tracker, "s", "t", "https://shop.example.com/");
+    navigated(&mut tracker, Some("s"), page("https://shop.example.com/"));
+    assert_eq!(tracker.moving(session("s")), None, "nothing is loading");
+
+    let next = json!({"frameId": "main", "url": "https://shop.example.com/mug"});
+    started(&mut tracker, next.clone());
+    started(&mut tracker, next);
+    assert_eq!(tracker.origin(session("s")), None);
+    let both = Some((shop.to_owned(), shop.to_owned()));
+    assert_eq!(tracker.moving(session("s")), both);
+
+    started(
+        &mut tracker,
+        json!({"frameId": "main", "url": "https://other.example.com/"}),
+    );
+    assert_eq!(tracker.moving(session("s")), None, "two destinations");
+    navigated(
+        &mut tracker,
+        Some("s"),
+        page("https://shop.example.com/mug"),
+    );
+    assert_eq!(tracker.moving(session("s")), None, "committed");
+
+    started(&mut tracker, json!({"frameId": "main"}));
+    assert_eq!(tracker.moving(session("s")), None, "no address named");
+    navigated(&mut tracker, Some("s"), page("https://shop.example.com/"));
+    tracker.note_navigation(Some("s"), None);
+    assert_eq!(tracker.moving(session("s")), None, "only the driver asked");
+}

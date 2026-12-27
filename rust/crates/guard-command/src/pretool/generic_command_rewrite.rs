@@ -19,7 +19,11 @@ const PROJECTED_COMMAND_KEYS: [&str; 7] = [
 /// extraction see two different commands and block the call as ambiguous.
 /// Only strings equal to the extracted command are replaced, so unrelated
 /// strings stay untouched and any copy left unrewritten still fails closed.
-pub(super) fn payload_with_command(payload: &Value, original: &str, command: &str) -> Value {
+pub(in crate::pretool) fn payload_with_command(
+    payload: &Value,
+    original: &str,
+    command: &str,
+) -> Value {
     let mut projected = payload.clone();
     rewrite_maps(&mut projected, original, command, 0);
     projected

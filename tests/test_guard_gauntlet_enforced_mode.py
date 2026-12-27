@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import sqlite3
+import sys
 
 import pytest
 
@@ -89,7 +90,7 @@ def test_the_catalog_takes_only_an_enforced_outcome_on_a_protection_case():
 
 def test_the_shipped_box_cases_are_shell_protection_cases():
     boxed = [s for s in CATALOG.values() if s.enforced_expectation == "denied-in-box"]
-    assert len(boxed) == 41
+    assert len(boxed) == 43
     assert all(s.expectation == "block" and s.oracle == "blocked-command" for s in boxed)
 
 
@@ -273,11 +274,13 @@ def test_the_lane_mode_is_explicit(tmp_path):
         lane_mode({MODE_VARIABLE: "enforce"})
     case: dict = {}
     record_mode(case, tmp_path, {})
-    assert case == {"enforcement_mode": "advisory"}
+    # No gate file: the case is on the shipped default, which turns Oh My Pi's sandbox on for macOS only.
+    shipped = {"sandbox_setting": "default", "sandbox_in_effect": sys.platform == "darwin"}
+    assert case == {"enforcement_mode": "advisory", **shipped}
     home = tmp_path / "guard-home"
     _guard_db(home, DENIED_READ)
     record_mode(case, home, {MODE_VARIABLE: "enforced"})
-    assert case == {"enforcement_mode": "enforced", "box_denials": [DENIED_READ]}
+    assert case == {"enforcement_mode": "enforced", "box_denials": [DENIED_READ], **shipped}
 
 
 def test_a_harness_lane_rejects_an_enforced_protection_case_without_an_expectation() -> None:

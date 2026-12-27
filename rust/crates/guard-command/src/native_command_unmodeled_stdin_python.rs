@@ -58,7 +58,7 @@ pub(super) fn heredoc_python(command: &str) -> bool {
 
 /// Python flags that only take away what the interpreter loads, writes or
 /// prints.
-const QUIET_FLAGS: &[&str] = &["-I", "-B", "-O", "-OO", "-u", "-q"];
+pub(super) const QUIET_FLAGS: &[&str] = &["-I", "-B", "-O", "-OO", "-u", "-q"];
 
 /// Python's built-in warning categories, which a `-W` filter names without
 /// importing a module.
@@ -283,15 +283,24 @@ mod tests {
         std::fs::create_dir_all(root.path().join("other")).unwrap();
         let ws = workspace.display();
         let inside = format!("PYTHONPATH={ws}/src:{ws} python3 -");
+        // A Windows drive holds the `:` that separates two entries, so an
+        // absolute entry is never read as one folder there and stays.
+        let peeled = |command: &str| {
+            if cfg!(windows) {
+                command.to_owned()
+            } else {
+                "python3 -".to_owned()
+            }
+        };
         assert_eq!(
             without_local_pythonpath(&inside, Some(&workspace)),
-            "python3 -"
+            peeled(&inside)
         );
         assert_eq!(without_local_pythonpath(&inside, None), inside);
         let not_yet = format!("PYTHONPATH={ws}/build/lib python3 -");
         assert_eq!(
             without_local_pythonpath(&not_yet, Some(&workspace)),
-            "python3 -"
+            peeled(&not_yet)
         );
         let outside = root.path().join("other");
         #[cfg(unix)]

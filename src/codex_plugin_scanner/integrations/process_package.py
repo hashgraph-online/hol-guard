@@ -74,7 +74,18 @@ def standalone_script(root: Path, script: Path, content: str) -> bool:
                             return False
                         found = True
                         continue
-                    if path.suffix.lower() in {".py", ".pyw", ".pyc", ".pyo", ".pyz", ".zip", ".whl", ".ipynb"}:
+                    if path.suffix.lower() in {
+                        ".py",
+                        ".pyw",
+                        ".pyc",
+                        ".pyo",
+                        ".pyz",
+                        ".zip",
+                        ".whl",
+                        ".ipynb",
+                        ".so",
+                        ".pyd",
+                    }:
                         return False
                     if data.startswith(b"#!") and b"python" in data[:256].split(b"\n", 1)[0].lower():
                         return False

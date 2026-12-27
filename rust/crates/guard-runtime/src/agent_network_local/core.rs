@@ -332,9 +332,7 @@ pub(super) fn join_enabled(home: &Path, body: &Value) -> (u16, Value) {
             return (403, json!({"error":"owner_fingerprint_mismatch"}));
         }
         #[cfg(feature = "agent_network_mls")]
-        if !super::mls_lifecycle::restore_group(&state, &network_id)
-            .is_ok_and(|group| group.require_active().is_ok())
-        {
+        if !super::mls_lifecycle::active_member(&state, &network_id) {
             return (409, json!({"error":"network_membership_unavailable"}));
         }
         return (

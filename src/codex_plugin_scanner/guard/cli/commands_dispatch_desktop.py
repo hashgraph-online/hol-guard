@@ -410,8 +410,12 @@ def _collect_desktop_bootstrap_inputs(
     day_end = day_start + timedelta(days=1)
     day_start_text = day_start.isoformat()
     day_end_text = day_end.isoformat()
-    pending_requests = store.list_approval_requests(status="pending", limit=_MAX_PENDING_APPROVALS)
-    oldest_pending_at = store.oldest_approval_request_created_at(status="pending")
+    # Desktop announces every review it lists. A step Guard held without asking needs no answer.
+    status_payload["pending_approvals"] = store.count_approval_requests(exclude_quiet_holds=True)
+    pending_requests = store.list_approval_requests(
+        status="pending", limit=_MAX_PENDING_APPROVALS, exclude_quiet_holds=True
+    )
+    oldest_pending_at = store.oldest_approval_request_created_at(status="pending", exclude_quiet_holds=True)
     resolved_today_count = store.count_approval_requests(
         status="resolved",
         resolved_at_from=day_start_text,

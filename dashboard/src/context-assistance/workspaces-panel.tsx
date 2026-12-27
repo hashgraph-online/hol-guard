@@ -12,6 +12,7 @@ import { clearRecentProjects } from "./recent-projects";
 import { HiMiniArrowPath, HiMiniChevronRight, HiMiniDocumentText, HiMiniFolder, HiMiniFolderOpen } from "react-icons/hi2";
 import { Tag } from "../approval-center-primitives";
 import { versionButton, versionField, versionHeading, versionLead, versionPrimary, versionQuiet } from "./versions-view";
+import { clusterNoteSource } from "./proposals-api";
 import { compileWorkspaceContext, contextRefusalMessage, grantContextWorkspace, listContextWorkspaces, manageContextWorkspace,
   type ContextBrief, type ContextWorkspaceScope } from "./workspaces-api";
 import { ContextAssistanceApiError } from "./api";
@@ -19,6 +20,14 @@ import { ContextAssistanceApiError } from "./api";
 const fieldLabel = "text-sm font-medium text-brand-dark";
 const empty = "rounded-2xl border border-dashed border-brand-dark/15 px-5 py-8 text-center text-sm text-brand-dark/70";
 const summary = "inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-brand-dark/80 hover:text-brand-dark [&::-webkit-details-marker]:hidden";
+function contextSourceLabel(scope: ContextWorkspaceScope, source: string) {
+  if (clusterNoteSource(source)) return "Reviewed Cluster note";
+  if (source === "guard:notes") return "Reviewed shared notes";
+  if (source === "guard:receipts") return "Guard's recent decisions";
+  if (source === "guard:policy") return "Guard's safety facts";
+  return scope.sources.find(item => item.source_id === source)?.path ?? "Unknown source";
+}
+
 function projectCardClass(revoked: boolean, selected: boolean) {
   if (revoked) return "border-amber-300/70 bg-amber-50/40";
   if (selected) return "border-brand-blue/30 bg-white";
@@ -159,7 +168,7 @@ export function ContextWorkspacesPanel({ ready, waking = false, generation, dirt
     <section className="space-y-4" aria-labelledby={`${id}-projects`} aria-busy={busy}>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div><h3 id={`${id}-projects`} className={versionHeading}>Your projects</h3>
-          <p className={versionLead}>Prompts about these folders use the files listed under each one, in every AI app.</p></div>
+          <p className={versionLead}>Each entry shows which apps can use that folder and which files you’ve shared.</p></div>
         {ready ? <div className="flex flex-wrap gap-2">
           <button className={versionQuiet} type="button" disabled={locked} onClick={refreshScopes}><HiMiniArrowPath aria-hidden="true" className="size-4" />Refresh list</button>
           {scopes.length > 0 ? <button className={versionQuiet + " text-red-700 hover:bg-red-50 hover:text-red-800"} type="button" disabled={locked} onClick={() => manage("clear")}>Remove all projects</button> : null}
@@ -171,7 +180,7 @@ export function ContextWorkspacesPanel({ ready, waking = false, generation, dirt
         {!loaded ? <p role="status" className={empty}>Loading your folders…</p> : scopes.length === 0 ? !error && <div className={empty}><HiMiniFolderOpen aria-hidden="true" className="mx-auto mb-2 size-6 text-brand-dark/35" /><p>No projects yet.</p><p className="mt-1 text-xs text-brand-dark/60">Add one below only if you want to pick the exact files.</p></div> : <>
           <div><label htmlFor={`${id}-query`} className={fieldLabel}>Try it: what would you ask your AI?</label>
             <input id={`${id}-query`} className={versionField} maxLength={4096} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="For example: how do releases work?" /></div>
-          <ul className="space-y-3">{orderedScopes.map((scope) => <li key={scope.scope_id}><section className={`space-y-3 rounded-2xl border p-4 sm:p-5 ${projectCardClass(scope.revoked, scope === targetScope)}`} aria-label={`Project ${scope.workspace}`}>
+          <ul className="space-y-3">{orderedScopes.map((scope) => <li key={scope.scope_id}><section className={`space-y-3 rounded-2xl border p-4 sm:p-5 ${projectCardClass(scope.revoked, scope === targetScope)}`} aria-label={`Project ${scope.workspace} · ${scope.app === "dashboard" ? "Every app" : harnessDisplayName(scope.app)}`}>
             <div className="flex flex-wrap items-start gap-3">
               <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand-blue/10 text-brand-blue"><HiMiniFolder className="size-4" /></span>
               <div className="min-w-0 flex-1 space-y-1.5">
@@ -202,7 +211,10 @@ export function ContextWorkspacesPanel({ ready, waking = false, generation, dirt
                   if (brief) setPrevious(brief.value);
                   const current = value.scope ?? scope;
                   setBrief({ scope: current, value: value.brief });
-                  setScopes((values) => values.map((item) => item.scope_id === current.scope_id ? current : item));
+                  // Compile omits the Cluster capabilities returned by the project list.
+                  setScopes(values => values.map(item => item.scope_id !== current.scope_id ? item :
+                    item.policy_revision === current.policy_revision && item.app === current.app && item.workspace === current.workspace
+                      ? { ...item, ...current } : current));
                 }
               })}>Show what your AI would get</button>
               <button className={versionButton} type="button" disabled={locked || scope.revoked} onClick={() => manage("refresh", scope.scope_id)}>Read files again</button>
@@ -220,7 +232,7 @@ export function ContextWorkspacesPanel({ ready, waking = false, generation, dirt
           </div>
           <details className="group"><summary className={summary}><HiMiniChevronRight aria-hidden="true" className="size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none" />Where each part came from</summary>
             <ul className="mt-2 space-y-2 pl-5 text-sm">{brief.value.citations.map((citation, index) => <li key={`${citation.node_id}-${index}`}>
-              {brief.scope.sources.find((source) => source.source_id === citation.source)?.path ?? (citation.source === "guard:notes" ? "Reviewed shared notes" : citation.source === "guard:receipts" ? "Guard's recent decisions" : "Guard's safety facts")}, lines {citation.start_line}–{citation.end_line}
+              {contextSourceLabel(brief.scope, citation.source)}, lines {citation.start_line}–{citation.end_line}
               <span className="block break-all font-mono text-xs text-slate-500">{citation.document_digest}</span>
             </li>)}</ul>
           </details>

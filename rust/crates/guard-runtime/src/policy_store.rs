@@ -17,6 +17,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex,
 };
+use std::time::Instant;
 
 #[path = "approval_authority.rs"]
 pub(crate) mod approval_authority;
@@ -245,6 +246,8 @@ pub(crate) struct PolicySnapshotStore {
     /// under, so a lane closed to republish can be told apart from one that
     /// never opened at the generation a routed hook names.
     direct_lane_admitted: Mutex<Option<(u64, String)>>,
+    /// When this resident opened the store, before the daemon's first publish.
+    opened_at: Instant,
     direct_lane_ack_wait: policy_store_direct_lane::DirectLaneAckWait,
     direct_evidence: crate::hook_direct_evidence::DirectEvidenceQueue,
     mcp_relay_pending: crate::mcp_relay_pending::PendingRelayEvidence,
@@ -405,6 +408,7 @@ impl PolicySnapshotStore {
             #[cfg(windows)]
             windows_ack_publication: Mutex::new(()),
             direct_lane_admitted: Mutex::new(None),
+            opened_at: Instant::now(),
             direct_lane_ack_wait: policy_store_direct_lane::DirectLaneAckWait::default(),
             direct_evidence: crate::hook_direct_evidence::DirectEvidenceQueue::default(),
             mcp_relay_pending: crate::mcp_relay_pending::PendingRelayEvidence::default(),

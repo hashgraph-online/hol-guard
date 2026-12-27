@@ -49,7 +49,7 @@ pub(in crate::pretool) fn clean_environment(
         if crate::pretool::trusted_location::inert_loader_search_path(name, std::env::consts::OS)
             || execution_environment.is_some_and(|context| {
                 context.library_search_paths.get(name).is_some_and(|value| {
-                    crate::pretool::trusted_location::trusted_library_search_path(value, home, cwd)
+                    crate::pretool::git_session_directory::trusted_library_path(value, home, cwd)
                 })
             })
         {

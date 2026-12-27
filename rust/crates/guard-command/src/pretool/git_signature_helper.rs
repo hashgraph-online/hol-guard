@@ -130,7 +130,7 @@ fn user_programs(output: &[u8]) -> Option<Vec<String>> {
 /// search path often carries a blank entry from a doubled or trailing `;`,
 /// which names no directory, so it is skipped there rather than refusing the
 /// whole path.
-fn search_path(
+pub(super) fn search_path(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> Option<Vec<std::path::PathBuf>> {
     let path = execution_environment

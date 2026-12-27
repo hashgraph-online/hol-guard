@@ -87,6 +87,13 @@ pub(super) fn network_mut<'a>(state: &'a mut State, network_id: &str) -> Option<
         .find(|network| network.network_id == network_id)
 }
 
+// Removed devices keep their snapshot for update receipts and replay detection.
+// Restoring that snapshot alone does not authorize new activity.
+pub(super) fn active_member(state: &State, network_id: &str) -> bool {
+    !state.recovery.required
+        && restore_group(state, network_id).is_ok_and(|group| group.require_active().is_ok())
+}
+
 pub(super) fn restore_group(
     state: &State,
     network_id: &str,

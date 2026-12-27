@@ -50,6 +50,30 @@ def pair(tmp_path, monkeypatch):
     return argv
 
 
+@pytest.mark.skipif(os.name != "posix", reason="descriptor-relative source reader")
+def test_root_skill_uses_verified_checkout_name(tmp_path):
+    from codex_plugin_scanner.release_scans import _scan
+    from tests.scanner_release_fixtures import _source
+
+    def problems(export, declared, checkout):
+        tree = tmp_path / export
+        tree.mkdir()
+        revision, source = _source(tree, {}, root_skill=declared, script="eval(input);\n")
+        commit = tmp_path / "object"
+        commit.write_bytes(source.commit.encode())
+        result, row, _ = _scan(tree, commit, revision, checkout)
+        assert str(tmp_path) not in json.dumps(row)
+        return {finding.rule_id for finding in result.findings}
+
+    invalid = "SKILL_FRONTMATTER_INVALID"
+    assert invalid not in problems("prior", "garden-notes", "garden-notes")
+    assert invalid in problems("source", "source", "garden-notes")
+    assert invalid in problems("garden-notes", "garden-notes", "Garden-Notes")
+    assert "DANGEROUS_DYNAMIC_EXECUTION" in problems("release", "dist", "dist")
+    with pytest.raises(ValueError):
+        problems("current", "garden-notes", "../garden-notes")
+
+
 def test_partial_sources_stop_before_network(pair, monkeypatch, tmp_path):
     monkeypatch.setattr(history, "_compare", lambda *_: pytest.fail("unexpected request"))
     with pytest.raises(SystemExit) as exc:
@@ -75,23 +99,26 @@ def test_compares_verified_exports_and_rejects_mutation(pair, tmp_path, monkeypa
         return (
             "verified",
             "ordered_builds_verified",
-            {
-                "previousRevision": prior.source_revision,
-                "currentRevision": current.source_revision,
-                "checkedAt": checked,
-                "expiresAt": checked + 86400,
-                "previousArtifactSha256": "d" * 64,
-                "currentArtifactSha256": "e" * 64,
-                "previousPublishedAt": checked - 3600,
-                "currentPublishedAt": checked - 60,
-                "commitsAhead": 1,
-            },
+            (
+                {
+                    "previousRevision": prior.source_revision,
+                    "currentRevision": current.source_revision,
+                    "checkedAt": checked,
+                    "expiresAt": checked + 86400,
+                    "previousArtifactSha256": "d" * 64,
+                    "currentArtifactSha256": "e" * 64,
+                    "previousPublishedAt": checked - 3600,
+                    "currentPublishedAt": checked - 60,
+                    "commitsAhead": 1,
+                },
+                "example-server",
+            ),
         )
 
     monkeypatch.setattr(history, "_compare", verified)
     assert main(pair) == 0
     raw = capsys.readouterr().out
-    assert "private fixture" not in raw and str(tmp_path) not in raw
+    assert "private fixture" not in raw and str(tmp_path) not in raw and "example-server" not in raw
     comparison = json.loads(raw)["history"]["sourceComparison"]
     assert comparison["status"] == "compared"
     assert comparison["previousSnapshotSha256"] != comparison["currentSnapshotSha256"]
@@ -138,7 +165,7 @@ def test_nested_package_scope_and_incomplete_dependencies(tmp_path, monkeypatch)
     def inspect(nested):
         result = replace(parent, plugin_results=(replace(child, packages=(nested,)),))
         monkeypatch.setattr(release_scans, "measured_scan", lambda *a, **kw: (result, measurement, str(tmp_path)))
-        return release_scans._scan(tmp_path, tmp_path, "1" * 40)[1]
+        return release_scans._scan(tmp_path, tmp_path, "1" * 40, "example-server")[1]
 
     original = inspect(package)
     assert original["targets"] == 1
@@ -213,7 +240,7 @@ def test_history_projects_only_compared_evidence(pair, monkeypatch, capsys, over
     assert main(pair) == int(bool(override))
     output = capsys.readouterr().out
     assert json.loads(output)["status"] == ("unavailable" if override else "verified")
-    for private in ("example-org", "package", "private", "build.yml", pair[1]):
+    for private in ("example-org", "Example-Server", "package", "private", "build.yml", pair[1]):
         assert private not in output
 
 
@@ -230,7 +257,7 @@ def test_failure_stops_before_api(pair, monkeypatch, capsys, invalid):
     assert json.loads(capsys.readouterr().out)["status"] == "unverified"
 
 
-@pytest.mark.parametrize("mode", ["timeout", "renamed", "transfer", "missing", "unmatched", "wrong"])
+@pytest.mark.parametrize("mode", ["timeout", "renamed", "transfer", "case-change", "missing", "unmatched", "wrong"])
 def test_incomplete_history_never_verifies(pair, monkeypatch, capsys, mode):
     monkeypatch.setattr(history, "_verify", _verified)
     reads = 0
@@ -244,6 +271,8 @@ def test_incomplete_history_never_verifies(pair, monkeypatch, capsys, mode):
             return {"id": 12, "full_name": "example-org/other"}
         if mode == "transfer" and reads > 6:
             return {"id": 13, "full_name": "example-org/example-server"}
+        if mode == "case-change" and reads > 6:
+            return {"id": 12, "full_name": "Example-Org/example-server"}
         return _api(*args)
 
     monkeypatch.setattr(history, "_get", get)
@@ -253,7 +282,7 @@ def test_incomplete_history_never_verifies(pair, monkeypatch, capsys, mode):
     result = json.loads(capsys.readouterr().out)
     assert result["status"] != "verified"
     assert result["history"] is None
-    if mode in ("renamed", "transfer"):
+    if mode in ("renamed", "transfer", "case-change"):
         assert result["reason"] == "repository_changed"
 
 

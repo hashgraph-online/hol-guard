@@ -58,9 +58,10 @@ tree-sitter-language = "=0.1.5"
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true, features = ["user"] }
-rustix.workspace = true
+rustix = { workspace = true, features = ["process"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+guard-folder-read = { path = "../guard-folder-read" }
 security-framework = "3.7.0"
 
 [build-dependencies]

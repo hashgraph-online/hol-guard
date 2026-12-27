@@ -20,6 +20,7 @@ from codex_plugin_scanner.guard.claude_hook_entry import (
 from codex_plugin_scanner.guard.diagnostics_bridge import shell_command as _shell_command
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests import harness_ops_support as harness_support
+from tests.claude_guarded_hook import assert_installed
 from tests.native_runtime_stamp import stamp_native_runtime
 
 
@@ -251,7 +252,11 @@ def test_install_uses_exec_argv_for_every_managed_hook_with_hostile_paths(tmp_pa
     expected_runtime_argv = harness_support.claude_argv("daemon", context)
     bridge_config = json.loads(expected_runtime_argv[-1])
     assert all(_handler_argv(handler) == expected_session_argv for handler in session_handlers)
-    assert all(_handler_argv(handler) == expected_runtime_argv for handler in runtime_handlers)
+    tool_handlers = [handler for entry in payload["hooks"]["PreToolUse"] for handler in entry["hooks"]]
+    assert tool_handlers
+    for handler in runtime_handlers:
+        event = "PreToolUse" if handler in tool_handlers else "other"
+        assert_installed(event, _handler_argv(handler), expected_runtime_argv, context.guard_home)
     assert all("shell" not in handler for handler in [*session_handlers, *runtime_handlers])
     assert tuple(bridge_config["fallback_command"]) == harness_support.claude_argv("hook", context)
     assert f"--workspace={context.workspace_dir}" in bridge_config["fallback_command"]
@@ -319,6 +324,39 @@ def test_exec_hook_does_not_run_marker_embedded_in_workspace_path(tmp_path: Path
     unexpected = [line for line in result.stderr.splitlines() if not line.startswith(diagnostic_prefixes)]
     assert unexpected == []
     assert not marker_path.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the Windows guard runs under cmd.exe")
+@pytest.mark.parametrize("watched", [False, True])
+def test_tool_hook_with_hostile_paths_runs_nothing_from_them(tmp_path: Path, watched: bool) -> None:
+    hostile = "a; touch ran; $(touch ran) # 'quote $value `touch ran` 雪"
+    context = HarnessContext(
+        home_dir=tmp_path / f"home {hostile}",
+        workspace_dir=None,
+        guard_home=tmp_path / f"guard home {hostile}",
+    )
+    harness_support.install("claude-code", context)
+    payload = json.loads((context.home_dir / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    argv = list(_handler_argv(payload["hooks"]["PreToolUse"][0]["hooks"][0]))
+    program = tmp_path / f"runtime {hostile}"
+    program.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    program.chmod(0o700)
+    argv[5] = str(program)
+    if watched:
+        state = context.guard_home / "native-runtime"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "policy-snapshot-v3.json").touch()
+        (state / "claude-code-watch-v1").write_text("watch 0\n", encoding="utf-8")
+
+    result = subprocess.run(
+        argv, cwd=tmp_path, input="{}", capture_output=True, text=True, check=False, timeout=40, env={"CLAUDECODE": "1"}
+    )
+
+    assert result.returncode == (0 if watched else 2)
+    assert result.stdout == ""
+    assert bool(result.stderr) is not watched
+    assert str(tmp_path) not in result.stderr and "雪" not in result.stderr
+    assert not (tmp_path / "ran").exists()
 
 
 def test_daemon_hook_uses_the_native_bridge_when_the_runtime_offers_it(

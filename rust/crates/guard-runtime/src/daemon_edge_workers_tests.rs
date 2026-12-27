@@ -5,11 +5,34 @@ use crate::guard_store_cmd_maintenance::{activity_args, aggregate_cutoff};
 
 #[test]
 fn a_pass_that_succeeded_waits_its_interval_and_any_other_its_backoff() {
-    let job = &JOBS[0];
-    assert_eq!(next_wait(job, Some(json!({"ok": true}))), job.interval);
-    assert_eq!(next_wait(job, Some(json!({"ok": false}))), job.backoff);
-    assert_eq!(next_wait(job, Some(json!({}))), job.backoff);
-    assert_eq!(next_wait(job, None), job.backoff);
+    for job in JOBS.iter().filter(|job| job.call != RESIDENT_JOB) {
+        let mut failed = 0;
+        for _ in 0..3 {
+            for answer in [Some(json!({"ok": false})), Some(json!({})), None] {
+                assert_eq!(next_wait(job, answer, &mut failed), job.backoff);
+            }
+        }
+        let answer = Some(json!({"ok": true}));
+        assert_eq!(next_wait(job, answer, &mut failed), job.interval);
+    }
+}
+
+#[test]
+fn a_failed_catalog_pass_is_retried_soon_and_then_less_often() {
+    let job = JOBS.iter().find(|job| job.call == RESIDENT_JOB).unwrap();
+    let mut failed = 0;
+    let mut waits = |answers: usize| -> Vec<u64> {
+        (0..answers)
+            .map(|_| next_wait(job, None, &mut failed).as_secs())
+            .collect()
+    };
+    assert_eq!(waits(8), [5, 10, 20, 40, 80, 160, 300, 300]);
+    assert_eq!(waits(40).last(), Some(&300));
+
+    let done = Some(json!({"ok": true}));
+    assert_eq!(next_wait(job, done, &mut failed), job.interval);
+    assert_eq!(failed, 0);
+    assert_eq!(next_wait(job, None, &mut failed), job.backoff);
 }
 
 #[test]

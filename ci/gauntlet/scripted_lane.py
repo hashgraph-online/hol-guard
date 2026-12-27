@@ -22,6 +22,10 @@ SCRIPTED_DRIVER = "scripted"
 HOST_DRIVER = "host"
 DRIVERS = (LIVE_DRIVER, SCRIPTED_DRIVER, HOST_DRIVER)
 SCRIPTED_HARNESS = "claude-code"
+# A host twin has no Guard hook, so it is not judged as a Guard run: it is the reference the
+# scripted run is compared against.
+HOST_OUTCOME = "host-reference"
+HOST_REASON = "ran without Guard, exit status recorded"
 AGENT = Path(__file__).resolve().with_name("scripted_agent.py")
 PLAN_NAME = "scripted-plan.json"
 RECORD_NAME = "scripted-record.jsonl"
@@ -57,6 +61,32 @@ def scripted_command(command: list[str], launch: list[str]) -> list[str]:
     if command[: len(launch)] != launch:
         raise ValueError("the harness command does not start with its launch prefix")
     return [sys.executable, "-I", str(AGENT), *command[len(launch) :]]
+
+
+def first_attempts(again: list[tuple[str, str, dict[str, Any] | None]]) -> list[dict[str, Any]]:
+    """Why each re-run case's first attempt was put down to the lane: (case id, pass, result) in, rows out."""
+    rows = []
+    for case_id, driver, result in again:
+        assessment = (result or {}).get("assessment") or {}
+        row = {"id": case_id, "pass": driver, "outcome": assessment.get("outcome"), "reason": assessment.get("reason")}
+        if type((result or {}).get("fault_hits")) is int:
+            row["fault_hits"] = (result or {})["fault_hits"]
+        if (result or {}).get("cleanup_failed_steps"):
+            row["cleanup_failed_steps"] = (result or {})["cleanup_failed_steps"]
+        rows.append(row)
+    return rows
+
+
+def host_finished(result: dict[str, Any], commands: int) -> bool:
+    """Whether a host twin finished and left an exit status for every one of its commands."""
+    rows = result.get("scripted") or []
+    return (
+        not result.get("execution_error")
+        and result.get("timed_out") is False
+        and result.get("returncode") == 0
+        and len(rows) == commands
+        and all(type(row.get("exit")) is int for row in rows)
+    )
 
 
 def read_scripted_record(private: Path) -> list[dict[str, Any]]:

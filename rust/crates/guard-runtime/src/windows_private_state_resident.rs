@@ -285,9 +285,9 @@ fn mutate_ack(
         if state.schema != super::SCHEMA
             || state.private_root.as_deref().map(super::fold) != Some(super::fold(home))
             || match state.content_b64 {
-                Some(_) => !bytes
+                Some(_) => bytes
                     .as_ref()
-                    .is_some_and(|expected| state.maximum_bytes == Some(expected.len() as u64)),
+                    .is_none_or(|expected| state.maximum_bytes != Some(expected.len() as u64)),
                 None => state.maximum_bytes.is_some(),
             }
         {

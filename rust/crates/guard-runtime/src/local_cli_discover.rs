@@ -5,11 +5,12 @@
 //! approved and built its `--help` argv. Here the script source is read before
 //! anything runs, `--help` runs only as far as that source allows, and nested
 //! commands are probed only for a parser that answers `<command> --help`
-//! without running the command. The caller merges what comes back onto the
-//! default catalog.
+//! without running the command. An opted-in caller receives the complete
+//! default catalog; older callers continue receiving the raw discovered rows.
 
 use std::collections::HashSet;
 
+use guard_contracts::PackageScriptCommandV1;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -19,6 +20,7 @@ use crate::local_cli_script_source::{local_import_paths, read_local_module, read
 
 pub(crate) const COMMAND: &str = "local-cli-discover";
 pub(crate) const FEATURE: &str = "local-cli-discover-v1";
+pub(crate) const FEATURES: [&str; 2] = [FEATURE, crate::local_cli_catalog_presentation::FEATURE];
 const MAX_NESTED_PROBES: usize = 8;
 const MAX_ARGV: usize = 3;
 
@@ -30,6 +32,9 @@ struct Request {
     /// `script` (run through an interpreter) or `executable`.
     kind: String,
     argv: Vec<String>,
+    /// Opt in only after the selected runtime advertises catalog presentation.
+    #[serde(default)]
+    catalog_presentation: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,9 +68,44 @@ pub(crate) fn run_command(bytes: &[u8]) -> Value {
     let (commands, status) = discover(&request.name, &request.kind, &request.argv, &mut |argv| {
         run_cli_help(argv)
     });
+    presentation_result(
+        &request.name,
+        commands,
+        status,
+        request.catalog_presentation,
+    )
+}
+
+fn presentation_result(
+    name: &str,
+    commands: Vec<LocalCliCommand>,
+    status: Status,
+    catalog_presentation: bool,
+) -> Value {
+    if !catalog_presentation {
+        return json!({
+            "ok": true,
+            "result": {"commands": commands, "status": status.as_str()},
+        });
+    }
+    let discovered: Vec<_> = commands
+        .into_iter()
+        .map(|command| PackageScriptCommandV1 {
+            command_id: command.command_id,
+            name: command.name,
+            usage: command.usage,
+            description: command.description,
+            parent_id: command.parent_id,
+        })
+        .collect();
+    let catalog = crate::local_cli_catalog_presentation::merge(name, &discovered);
     json!({
         "ok": true,
-        "result": {"commands": commands, "status": status.as_str()},
+        "result": {
+            "commands": catalog,
+            "status": status.as_str(),
+            "catalogPresentation": true,
+        },
     })
 }
 

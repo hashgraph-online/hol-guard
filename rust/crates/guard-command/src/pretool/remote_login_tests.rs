@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 const LOGIN: &str = "command.remote.ssh.interactive-login";
 
-fn permission(name: &str, state: &str) -> Value {
+pub(super) fn permission(name: &str, state: &str) -> Value {
     json!({
         "target_kind": "permission",
         "target_id": format!("command.remote.ssh.permission.{name}"),

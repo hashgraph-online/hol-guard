@@ -5,7 +5,7 @@
 //! of each path a run changed, inside the run's writable roots, and restores
 //! it on request.
 //!
-//! Two ways in, one record format:
+//! Two ways in share one record format:
 //!
 //! - [`capture::keep_named`] keeps the current state of named paths. The Linux
 //!   box calls it with the paths its overlay upper layer names, before the
@@ -13,6 +13,10 @@
 //! - [`snapshot::Snapshot`] clones a writable root before a run and keeps,
 //!   after the run, only the entries the run changed. The macOS box uses it,
 //!   because its runs write the workspace in place.
+//!
+//! [`write_ahead`] is the third, for a box that copies its layer back one path
+//! at a time. It records every path as pending before the first is written and
+//! marks each one as it lands, so a crash in between can still be told apart.
 //!
 //! A change the journal cannot keep within [`Budget`] is an error the caller
 //! turns into a hold. So is a journal that cannot be opened or written: the
@@ -23,6 +27,7 @@ use std::time::Duration;
 
 pub mod catalog;
 pub mod record;
+pub mod write_ahead;
 
 #[cfg(unix)]
 mod at;
@@ -57,7 +62,8 @@ pub struct Budget {
     pub entries: usize,
     /// Bytes copied. A clone that shares storage counts as zero.
     pub bytes: u64,
-    /// Wall time spent capturing.
+    /// Wall time spent capturing. The default leaves room for a busy machine:
+    /// running out of it refuses a command that did nothing wrong.
     pub time: Duration,
 }
 
@@ -66,7 +72,7 @@ impl Default for Budget {
         Self {
             entries: 100_000,
             bytes: 1 << 30,
-            time: Duration::from_secs(3),
+            time: Duration::from_secs(10),
         }
     }
 }

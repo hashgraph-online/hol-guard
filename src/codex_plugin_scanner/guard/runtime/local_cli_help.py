@@ -21,7 +21,12 @@ from typing import Literal
 
 from .approval_context import build_runtime_launch_identity
 from .command_model import parse_shell_command
-from .local_cli_commands import LocalCliCommand, merge_discovered_commands
+from .local_cli_commands import (
+    MAX_LOCAL_CLI_COMMANDS,
+    LocalCliCommand,
+    is_local_cli_command_id,
+    merge_discovered_commands,
+)
 from .local_cli_identity import UnlistedCliIdentity, identify_unlisted_cli
 from .local_cli_script_source import safe_probe_path as _safe_probe_path
 
@@ -29,6 +34,7 @@ HelpStatus = Literal["ok", "empty", "failed"]
 
 LOCAL_CLI_DISCOVER_COMMAND = "local-cli-discover"
 LOCAL_CLI_DISCOVER_FEATURE = "local-cli-discover-v1"
+LOCAL_CLI_CATALOG_PRESENTATION_FEATURE = "local-cli-discover-catalog-presentation-v1"
 # One top-level --help and up to eight nested ones, 2.5 seconds each, with room
 # for the runtime to start and read the script's source.
 _TIMEOUT_SECONDS = 45.0
@@ -101,8 +107,7 @@ def discover_local_cli_commands(
     discovered = _native_discover(identity, argv, cancel)
     if discovered is None:
         return merge_discovered_commands(identity.name, ()), "failed"
-    commands, status = discovered
-    return merge_discovered_commands(identity.name, commands), status
+    return discovered
 
 
 def _native_discover(
@@ -128,7 +133,10 @@ def _native_discover(
     ):
         return None
     runtime = status.identity.path
-    request = {"name": identity.name, "kind": identity.kind, "argv": [str(part) for part in argv]}
+    presents_catalog = LOCAL_CLI_CATALOG_PRESENTATION_FEATURE in status.capabilities.features
+    request: dict[str, object] = {"name": identity.name, "kind": identity.kind, "argv": [str(part) for part in argv]}
+    if presents_catalog:
+        request["catalogPresentation"] = True
     completed = run_isolated_hook_process(
         (str(runtime), LOCAL_CLI_DISCOVER_COMMAND, "--stdin"),
         input_text=json.dumps(request, separators=(",", ":")),
@@ -146,7 +154,38 @@ def _native_discover(
         answer = json.loads(completed.stdout)
     except (TypeError, ValueError):
         return None
-    return _read_answer(answer)
+    parsed = _read_answer(answer)
+    if parsed is None:
+        return None
+    commands, help_status = parsed
+    if presents_catalog:
+        # A capable runtime must return the opted-in shape. Never re-run the
+        # probe or reinterpret a raw/malformed current response as an older one.
+        result = answer.get("result") if isinstance(answer, dict) else None
+        if (
+            not isinstance(result, dict)
+            or set(result) != {"commands", "status", "catalogPresentation"}
+            or result.get("catalogPresentation") is not True
+            or not _valid_catalog(commands)
+        ):
+            return None
+        return commands, help_status
+    # The exact older-runtime request and raw result contract are unchanged.
+    return merge_discovered_commands(identity.name, commands), help_status
+
+
+def _valid_catalog(commands: tuple[LocalCliCommand, ...]) -> bool:
+    if not 2 <= len(commands) <= MAX_LOCAL_CLI_COMMANDS:
+        return False
+    ids = [command.command_id for command in commands]
+    return (
+        ids[0] == "root"
+        and ids[-1] == "other"
+        and len(ids) == len(set(ids))
+        and all(is_local_cli_command_id(command_id) for command_id in ids)
+        and commands[0].parent_id is None
+        and commands[-1].parent_id is None
+    )
 
 
 def _read_answer(answer: object) -> tuple[tuple[LocalCliCommand, ...], HelpStatus] | None:

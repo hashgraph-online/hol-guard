@@ -76,6 +76,22 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
   </div>;
   const current = members.find(agent => agent.agent_id === selected) ?? members[0];
   if (!current) return null;
+  if (manageApp && members.every(agent => agent.state === "local")) return <>
+    <h2 className="text-lg font-semibold text-brand-dark">Apps on this device</h2>
+    <p className="text-sm text-slate-700">Choose an app to connect a conversation or review project access.</p>
+    <ul className="grid gap-2 sm:grid-cols-2">
+      {members.map(agent => {
+        const name = localName(agent.provider, harnessDisplayName(agent.provider));
+        return <li key={agent.agent_id}>
+          <button type="button" aria-label={"Manage " + name} onClick={() => manageApp(agent.provider)}
+            className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-blue-100 bg-white px-4 py-3 text-left text-sm hover:border-blue-500 focus-visible:outline-2 focus-visible:outline-blue-700">
+            <bdi className="min-w-0 flex-1 break-words font-semibold text-brand-dark">{name}</bdi>
+            <span className="font-medium text-blue-700">Manage</span>
+          </button>
+        </li>;
+      })}
+    </ul>
+  </>;
   const labels = rosterLabels(members);
   const label = labels.get(current.agent_id) ?? current.display_name;
   const term = query.trim().toLowerCase();
@@ -84,12 +100,12 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
   return <>
     <p className="text-sm text-slate-700">Saved on this device. Guard can’t tell who’s online.</p>
     <div className="flex flex-wrap gap-3 text-sm text-brand-dark">
-      <label className="min-w-0 flex-1 font-semibold">Inspect agent
+      {!list && <label className="min-w-0 flex-1 font-semibold">Inspect agent
         <select className="mt-1 block min-h-11 w-full rounded-lg border border-slate-400 px-2 font-normal"
           value={current.agent_id} onChange={event => select(event.target.value)}>
           {members.map(agent => <option key={agent.agent_id} value={agent.agent_id}>{labels.get(agent.agent_id)}</option>)}
         </select>
-      </label>
+      </label>}
       <label className="font-semibold">View
         <select className="mt-1 block min-h-11 rounded-lg border border-slate-400 px-2 font-normal"
           value={list ? "list" : "map"} onChange={event => setList(event.target.value === "list")}>
@@ -114,7 +130,7 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
       </li>)}
       </ul>
     </> : <Connection agent={current} label={label} />}
-    {current.state === "local" ? manageApp && (!list || results.includes(current)) && <div className="text-sm">
+    {(!list || results.includes(current)) && (current.state === "local" ? manageApp && <div className="text-sm">
       <button type="button" onClick={() => manageApp(current.provider)} className="min-h-11 font-medium text-blue-700 underline">
         Manage {localName(current.provider, harnessDisplayName(current.provider))}
       </button>
@@ -127,6 +143,6 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
         <dt>Key prefix</dt><dd>{current.fingerprint_prefix}</dd>
       </dl>
       <p className="mt-3 text-slate-700">Capabilities not checked. Pairing confirms the key only. Names and providers are labels.</p>
-    </details>}
+    </details>)}
   </>;
 }

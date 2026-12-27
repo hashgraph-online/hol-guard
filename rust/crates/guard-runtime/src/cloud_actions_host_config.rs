@@ -22,15 +22,20 @@ mod json_text;
 mod server;
 #[path = "cloud_actions_host_config_toml.rs"]
 mod toml_text;
+#[path = "cloud_actions_host_config_word.rs"]
+mod word;
 
 use self::address::{display_url, points_at};
 use self::fields::{guard_fields, Fields};
 use self::json_text::{dump_like, is_blank, json_root, lookup, parse_json, set, upsert, Node};
+#[cfg(all(feature = "agent_network_mls", target_os = "macos"))]
+pub(crate) use self::server::remove_server_text;
 pub(crate) use self::server::{
     active_servers, entry_turned_off, plan_server_replace, plan_server_text, ActiveServer,
     ServerPlan,
 };
 use self::toml_text::{toml_edit_entry, toml_remove_entry};
+pub(crate) use self::word::plan_server_word;
 
 const SERVER_NAME: &str = "hol-guard-cloud";
 const MAX_SETTINGS_BYTES: u64 = 32 * 1024 * 1024;
@@ -285,7 +290,7 @@ fn undo(
         return Ok((after, false));
     }
     let drop_empty_table = !prior_document.contains_key(tool.table);
-    let after = render_removal(tool, current, drop_empty_table)?;
+    let after = render_removal(tool, current, SERVER_NAME, drop_empty_table)?;
     let new = document(tool, &after)?;
     if servers(tool, &new)?.contains_key(SERVER_NAME)
         || without_guard_entry(tool, &new) != without_guard_entry(tool, &current_document)
@@ -400,15 +405,20 @@ fn render_named_edit(
     }
 }
 
-fn render_removal(tool: &Tool, text: &str, drop_empty_table: bool) -> Result<String, String> {
+fn render_removal(
+    tool: &Tool,
+    text: &str,
+    name: &str,
+    drop_empty_table: bool,
+) -> Result<String, String> {
     match tool.format {
-        Format::Toml => toml_remove_entry(tool, text, drop_empty_table),
+        Format::Toml => toml_remove_entry(tool, text, name, drop_empty_table),
         Format::Json => {
             let mut root = json_root(text)?;
             let Some(Node::Object(servers)) = lookup(&mut root, tool.table) else {
                 return Err(EDIT_ERROR.to_owned());
             };
-            servers.retain(|(name, _)| name != SERVER_NAME);
+            servers.retain(|(key, _)| key != name);
             if servers.is_empty() && drop_empty_table {
                 root.retain(|(name, _)| name != tool.table);
             }

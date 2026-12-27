@@ -1,4 +1,4 @@
-use super::{echoed, echoed_in, in_git_command, stand_in, standalone, COMMIT_VALUE};
+use super::{echoed, echoed_in, in_git_command, names_a_file, stand_in, standalone, COMMIT_VALUE};
 use crate::shell_structure::extract_command_substitution_spans;
 
 #[test]
@@ -129,6 +129,55 @@ fn the_value_stands_in_only_for_a_whole_word_or_a_range_end() {
         "git log \"$(git rev-parse HEAD)\"..HEAD",
     ] {
         assert!(!own_word(command), "{command}");
+    }
+}
+
+fn file_of_a_commit(command: &str) -> bool {
+    let chars: Vec<char> = command.chars().collect();
+    let spans = extract_command_substitution_spans(command);
+    names_a_file(&chars, &spans, spans.last().expect("a substitution"))
+}
+
+#[test]
+fn a_literal_path_after_a_colon_names_a_file_of_the_commit() {
+    for command in [
+        "git show $(git rev-parse HEAD):package.json",
+        "git show $(git merge-base HEAD main):./src/app.ts | head -5",
+        "git show \"$(git rev-parse HEAD):src/app.ts\"",
+        "git show $(git rev-parse HEAD):a.md > /tmp/a.md",
+        "git --no-pager show $(git rev-parse HEAD):a.md; ls",
+        "git -C lib show $(git rev-parse HEAD):a.md",
+        "git cat-file -p $(git rev-parse HEAD):a.md",
+        "git diff $(git rev-parse HEAD):a.md a.md",
+        "git \"show\" $(git rev-parse HEAD):a.md",
+        "git -C \"my lib\" show $(git rev-parse HEAD):a.md",
+        "git diff $(git rev-parse HEAD~1):a.md $(git rev-parse HEAD):a.md",
+    ] {
+        assert!(file_of_a_commit(command), "{command}");
+    }
+    for command in [
+        // A refspec moves a branch, and an empty lookup deletes one.
+        "git push origin $(git rev-parse HEAD):main",
+        "git fetch origin $(git rev-parse HEAD):main",
+        "git checkout $(git rev-parse HEAD):main",
+        "cat $(git rev-parse HEAD):a.md",
+        // The words ahead are read as the shell reads them.
+        "git -C \"my show\" push origin $(git rev-parse HEAD):main",
+        "git -C $(echo x show ) push origin $(git rev-parse HEAD):main",
+        // The lookup or the path is not a whole part of the word.
+        "git show x$(git rev-parse HEAD):a.md",
+        "git show HEAD:$(git rev-parse HEAD):a.md",
+        "git show \"x $(git rev-parse HEAD):a.md\"",
+        "git show \"$(git rev-parse HEAD)\":a.md",
+        "git show --output=$(git rev-parse HEAD):a.md",
+        "git show $(git rev-parse HEAD):",
+        "git show $(git rev-parse HEAD):$f",
+        "git show $(git rev-parse HEAD):a*",
+        "git show $(git rev-parse HEAD):a:b",
+        "git show $(git rev-parse HEAD):'a b'",
+        "git show \"$(git rev-parse HEAD):a b\"",
+    ] {
+        assert!(!file_of_a_commit(command), "{command}");
     }
 }
 

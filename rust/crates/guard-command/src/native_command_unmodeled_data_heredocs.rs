@@ -1,6 +1,8 @@
 //! Prove which heredocs supply literal data rather than executable input.
 
+use super::super::compound::split_unquoted;
 use super::super::stdin_python::heredoc_python;
+use super::super::written::only_output_redirects;
 use super::fed_program::{fed_program, Fed};
 use super::{python_reads_as_spelled, shell_pieces};
 
@@ -89,7 +91,13 @@ pub(crate) fn data_heredocs(text: &str) -> Option<(String, bool)> {
         // reads a commit message, never a program, from a body the shell
         // leaves literal behind a quoted delimiter.
         let message = quoted && git_commit_reads_message(command);
-        if read && !nested {
+        let runs = read && !nested;
+        if (runs || !matches!(fed_program(command), None | Some(Fed::Data)))
+            && !runs_only_the_body(command, rest)
+        {
+            return None;
+        }
+        if runs {
             out.push(format!("{lead}true{rest}"));
             continue;
         }
@@ -103,10 +111,50 @@ pub(crate) fn data_heredocs(text: &str) -> Option<(String, bool)> {
                 out.push(format!("{lead} {operands}{rest}"));
             }
             Fed::Python(_) => return None,
+            Fed::Program(operands) => out.push(format!("{lead} {operands}{rest}")),
             Fed::Data => out.push(format!("{lead} {command}{rest}")),
         }
     }
     Some((out.join("\n"), true))
+}
+
+/// Whether the words behind the delimiter leave the body the program that
+/// `command` runs. `node <<'E' tools/x.js` runs the file, and a later `<`
+/// replaces the body. Behind `-` an operand only reaches the program as text.
+fn runs_only_the_body(command: &str, rest: &str) -> bool {
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut end = rest.len();
+    for (at, character) in rest.char_indices() {
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        let (before, after) = (&rest[..at], &rest[at + character.len_utf8()..]);
+        match character {
+            '\'' if !double => single = !single,
+            _ if single => {}
+            '\\' => escaped = true,
+            '"' => double = !double,
+            _ if double => {}
+            '<' => return false,
+            ';' | ')' => end = at,
+            '|' if !before.ends_with('>') => end = at,
+            '&' if !before.ends_with('>') && !after.starts_with('>') => end = at,
+            _ => {}
+        }
+        if end == at {
+            break;
+        }
+    }
+    // A blank inside quotes belongs to the word: `> 'out file'` names one file.
+    let Some(words) = split_unquoted(&rest[..end], char::is_whitespace) else {
+        return false;
+    };
+    let words: Vec<String> = words
+        .into_iter()
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect();
+    command.split_whitespace().any(|word| word == "-") || only_output_redirects(&words)
 }
 
 /// Whether `command` is `git commit` taking its message from standard input

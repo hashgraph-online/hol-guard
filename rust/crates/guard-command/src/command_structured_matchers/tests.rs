@@ -157,6 +157,37 @@ fn rejects_unknown_fields_and_invalid_matcher_grammars_before_admission() {
 }
 
 #[test]
+fn options_after_the_destination_are_not_a_remote_command() {
+    let matcher = |executable: &str, forbidden: Value| {
+        StructuredMatcher::from_config(
+            "leading-operand-count.v1",
+            json!({"executables":[executable], "minimum_operands":2, "forbidden_flags":forbidden,
+                   "options_with_values":["-F", "-p"]}),
+        )
+        .unwrap()
+    };
+    let lines: [&[&str]; 6] = [
+        &["host", "-p", "22"],
+        &["host", "-p", "22", "uptime"],
+        &["host", "--", "uptime"],
+        &["host", "-Fconf", "uptime"],
+        &["host", "grep", "-F", "x"],
+        &["host", "-v"],
+    ];
+    let read = |executable: &str, forbidden: Value| {
+        let segments = lines
+            .iter()
+            .map(|line| segment(executable, line, &[]))
+            .collect();
+        matcher(executable, forbidden).match_segments(&command(segments))
+    };
+    assert_eq!(read("ssh", json!([])), Ok(vec![1, 2, 3, 4]));
+    assert_eq!(read("ssh", json!(["-F"])), Ok(vec![1, 2, 4]));
+    // Other clients stop reading options at the first operand.
+    assert_eq!(read("tool", json!(["-F"])), Ok(vec![0, 1, 2, 3, 4, 5]));
+}
+
+#[test]
 fn an_upper_operand_limit_matches_only_commands_that_name_nothing_more() {
     let config = |maximum: Value| {
         json!({"executables":["tool"], "minimum_operands":1, "maximum_operands":maximum,

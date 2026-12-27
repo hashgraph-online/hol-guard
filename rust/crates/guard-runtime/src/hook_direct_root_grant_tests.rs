@@ -21,13 +21,14 @@ impl Fixture {
     fn new(tag: &str, entry: bool) -> Self {
         let (path, connection) = local_store(&format!("root-grant-{tag}"));
         let guard_home = path.parent().unwrap().to_path_buf();
-        let _ = std::fs::remove_file(guard_command::contained_entry::gate_path(&guard_home));
-        if entry {
-            let gate =
-                guard_command::contained_entry::Gate::new(BTreeSet::from([HARNESS.to_owned()]))
-                    .unwrap();
-            guard_command::contained_entry::write(&guard_home, &gate).unwrap();
-        }
+        // Off is a recorded choice: a missing file is the platform default.
+        let (on, declined) = if entry {
+            (BTreeSet::from([HARNESS.to_owned()]), BTreeSet::new())
+        } else {
+            (BTreeSet::new(), BTreeSet::from([HARNESS.to_owned()]))
+        };
+        let gate = guard_command::contained_entry::Gate::with_declined(on, declined).unwrap();
+        guard_command::contained_entry::write(&guard_home, &gate).unwrap();
         let home =
             std::env::temp_dir().join(format!("hg-root-grant-home-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);

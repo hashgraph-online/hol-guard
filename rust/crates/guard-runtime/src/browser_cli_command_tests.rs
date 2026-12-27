@@ -67,8 +67,13 @@ impl Desk {
             .insert("mcp_dangerous_tool".into(), "require-reapproval".into());
         let admitted = AdmittedPolicySnapshot::new(snapshot(policy)).expect("admitted snapshot");
         let mut envelope = self.envelope(session, command);
-        evaluate_pre_tool_chain(&mut envelope, "claude-code", "PreToolUse", Some(&admitted))
-            .expect("verdict")
+        let verdict =
+            evaluate_pre_tool_chain(&mut envelope, "claude-code", "PreToolUse", Some(&admitted))
+                .expect("verdict");
+        // The history of the call is written behind it. On a slow disk that write can outlast the
+        // wait of the next command, which Guard then refuses because it cannot record its browser.
+        crate::browser_live::call::flush_records_for_test();
+        verdict
     }
 
     fn action(&self, session: &str, command: &str) -> String {
@@ -220,6 +225,23 @@ fn a_setting_that_makes_every_command_ask_stands() {
 }
 
 #[test]
+fn a_warn_floor_keeps_the_browser_decision_s_own_reason() {
+    for open in [
+        "playwright-cli open http://127.0.0.1:3000",
+        "agent-browser open http://127.0.0.1:3000",
+    ] {
+        let result = Desk::new().judge_under("s1", open, policy("warn"));
+        assert_eq!(result.minimum_action, "warn", "{open}");
+        assert_eq!(result.decision, "allow", "{open}");
+        assert_eq!(result.reason_code, "native_browser_routine", "{open}");
+        // A stronger floor is the policy's own decision and names itself.
+        let held = Desk::new().judge_under("s1", open, policy("block"));
+        assert_eq!(held.minimum_action, "block", "{open}");
+        assert_ne!(held.reason_code, "native_browser_routine", "{open}");
+    }
+}
+
+#[test]
 fn only_the_final_answer_records_a_started_browser() {
     let open = "playwright-cli open https://example.com";
     for (answer, quiet) in [("allow", true), ("warn", true), ("review", false)] {
@@ -241,7 +263,47 @@ fn the_persons_own_browser_asks_in_every_later_session() {
     );
     assert_ne!(desk.action("s1", "playwright-cli snapshot"), "allow");
     assert_ne!(desk.action("s2", "playwright-cli snapshot"), "allow");
+    // A held attach is still a shared mark for the same driver session name
+    // across harness sessions. A later open does not erase that authority.
+    assert_ne!(
+        desk.action("s2", "playwright-cli open http://127.0.0.1:3000"),
+        "allow"
+    );
+    // A different explicitly named browser is independent, as is a fresh
+    // synthetic Guard home. The same default-session payload may start fresh
+    // only when it has no earlier shared mark.
+    assert_eq!(
+        desk.action(
+            "s2",
+            "playwright-cli -s=independent open http://127.0.0.1:3000"
+        ),
+        "allow"
+    );
+    assert_eq!(
+        Desk::new().action("s2", "playwright-cli open http://127.0.0.1:3000"),
+        "allow"
+    );
     let own = desk.intent("s2", "playwright-cli snapshot");
+    let risks = own["risk_categories"].as_array().expect("risks");
+    assert!(risks.iter().any(|risk| risk == "browser_shared_profile"));
+}
+
+#[test]
+fn agent_browser_connect_keeps_its_shared_session_separate_from_fresh_ones() {
+    let desk = Desk::new();
+    let open = "agent-browser open http://127.0.0.1:3000";
+    assert_ne!(desk.action("s1", "agent-browser connect 9222"), "allow");
+    assert_ne!(desk.action("s1", open), "allow");
+    assert_ne!(desk.action("s2", open), "allow");
+    assert_eq!(
+        desk.action(
+            "s2",
+            "agent-browser --session=independent open http://127.0.0.1:3000"
+        ),
+        "allow"
+    );
+    assert_eq!(Desk::new().action("s2", open), "allow");
+    let own = desk.intent("s2", "agent-browser snapshot");
     let risks = own["risk_categories"].as_array().expect("risks");
     assert!(risks.iter().any(|risk| risk == "browser_shared_profile"));
 }
@@ -282,7 +344,8 @@ fn an_allow_for_a_started_browser_never_names_the_persons_own() {
     let desk = Desk::new();
     desk.judge("s1", "playwright-cli open https://example.com");
     let started = desk.intent("s1", "playwright-cli click e3");
-    desk.judge("s1", "playwright-cli attach --extension");
+    let takeover = desk.judge("s1", "playwright-cli attach --extension");
+    assert_ne!(takeover.reason_code, super::UNRECORDED_REASON);
     let own = desk.intent("s1", "playwright-cli click e3");
     let hash = |intent: &Value| {
         intent["mcp_server_identity_hash"]

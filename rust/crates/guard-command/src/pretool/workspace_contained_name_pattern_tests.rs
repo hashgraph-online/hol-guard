@@ -44,7 +44,10 @@ fn a_search_that_skips_git_metadata_by_name_runs_in_the_workspace_sandbox() {
             }
             let got = reason(harness, command, &ws, true);
             assert!(
-                got == route || (host() && got == CONTAINED),
+                got == route
+                    || (host() && got == CONTAINED)
+                    // Windows offers neither route for some of these and asks.
+                    || (cfg!(windows) && got == "native_command_review_required"),
                 "{harness}: {command}: {got} (plain walk: {route})"
             );
         }

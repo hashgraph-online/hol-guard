@@ -128,3 +128,40 @@ fn a_system_interpreter_does_not_see_the_environment() {
         "{plan} {error}"
     );
 }
+
+/// The project's own launcher may link straight to the tool behind the
+/// `/usr/bin` shim. A link of the caller's own on the way there can be
+/// repointed after the check, and a launcher outside the project needs its
+/// environment approved, so neither is taken for that tool.
+#[cfg(target_os = "macos")]
+#[test]
+fn only_the_projects_own_link_reaches_the_developer_tool() {
+    let Some(tool) = developer_shim::forwarded_tool(Path::new("/usr/bin/python3")) else {
+        eprintln!("skipping: no sealed developer directory");
+        return;
+    };
+    let project = project("guard-inline-venv-link", &tool);
+    let outside = fixture("guard-inline-venv-outside");
+    let approved = |link: &Path| {
+        executables::executable_symlink_chain_is_approved(link, &project.0, None, &tool)
+    };
+    assert!(approved(&project.0.join(".venv/bin/python3")));
+    let hop = outside.0.join("python3");
+    symlink(&tool, &hop).unwrap();
+    assert!(!approved(&hop));
+    // Only the environment's Python launcher is lent the tool: not a link
+    // beside it under another name, nor a Python name outside its `bin`.
+    let git = tool.with_file_name("git");
+    for (name, target) in [(".venv/bin/git", &git), ("git", &git), ("python", &tool)] {
+        let link = project.0.join(name);
+        symlink(target, &link).unwrap();
+        assert!(!approved(&link), "{name}");
+    }
+    // A Python name in that `bin` that starts another tool is not a launcher.
+    let disguised = project.0.join(".venv/bin/python3.99");
+    symlink(&git, &disguised).unwrap();
+    assert!(!approved(&disguised));
+    let through = project.0.join("python3");
+    symlink(&hop, &through).unwrap();
+    assert!(!approved(&through));
+}

@@ -16,9 +16,10 @@ a command or its output.
 
 The gate fixture's ``node``, ``bun`` and virtual-environment interpreters are stand-in shell scripts
 that exit 0. Guard admits a contained test runner only on a native runtime, so it refuses those
-before any box starts, and the host twin proves nothing either. Such a case is reported as
-``stand-in-runtime`` and never counts as a box failure; the scripted Gauntlet's corpus runs the
-same runners on real toolchains.
+before any box starts, and the host twin proves nothing either. The same goes for a package runner
+such as Mocha or AVA: the fixture does not install one, the stand-in ``npx`` exits 0 without it, and
+Guard refuses to download it. Such a case is reported as ``stand-in-runtime`` and never counts as a
+box failure; the scripted Gauntlet's corpus runs the same runners on real toolchains.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from tests.benign_fp_gate_case import set_case_environment
 from tests.benign_fp_gate_fixture import BenignFixture
 from tests.test_guard_benign_false_positive_gate import (
     _CASES,
@@ -53,12 +55,31 @@ _TIMEOUT_SECONDS = 120
 # Guard's reason codes have at least one underscore, which keeps a tool's own "usage:" or "error:"
 # line out of the report.
 _REASON_CODE = re.compile(r"^([a-z][a-z0-9]*(?:_[a-z0-9]+)+): ", re.MULTILINE)
-# Refusals of a runtime that is not a native executable, raised before the box starts.
+# Refusals of a runtime that is not a native executable, or of a package runner the fixture does not
+# install, raised before the box starts.
 STAND_IN_REFUSALS = frozenset(
-    {"inline_eval_invalid_command", "node_test_restricted_invalid_command", "pytest_restricted_invalid_command"}
+    {
+        "inline_eval_invalid_command",
+        "node_test_restricted_invalid_command",
+        "pytest_restricted_invalid_command",
+        "vitest_restricted_dependency_unavailable",
+    }
 )
-# Case id to the reason its contained run fails while the host run succeeds.
-BOX_KNOWN_GAPS: dict[str, str] = {}
+_HOOKS_GAP = (
+    "a checkout below the folder shares one hook file between a gating hook and a post-merge hook, so "
+    "the box refuses the folder once and Guard asks about the next run there"
+)
+_NAME_GAP = "the box withholds a screenshot whose file name reads like a credential, which the review lets through"
+_HOOKS_FAILURE = (126, "pytest_restricted_sandbox_unavailable")
+# Case id to why its contained run fails while the host run succeeds, and the exit status and reason
+# code it fails with. A run that ends another way, a timeout included, is a new failure.
+BOX_KNOWN_GAPS: dict[str, tuple[str, tuple[int, str | None]]] = {
+    "contained-node-inline-in-a-folder-of-checkouts-runs@claude-code": (_HOOKS_GAP, _HOOKS_FAILURE),
+    "contained-python-inline-in-a-folder-of-checkouts-runs@claude-code": (_HOOKS_GAP, _HOOKS_FAILURE),
+    "entry-on-fed-names-counted-quiet@claude-code": (_NAME_GAP, (1, None)),
+    "entry-on-tar-new-archive-quiet@claude-code": (_NAME_GAP, (1, None)),
+    "python-heredoc-probe-then-searches-escaped-pattern@claude-code": (_NAME_GAP, (2, None)),
+}
 
 
 def corpus_cases() -> list[GateCase]:
@@ -164,6 +185,15 @@ def verdict(box: int | None, host: int, reason: str | None = None) -> str:
     return "exit-differs"
 
 
+def unexpected_failures(failed: dict[str, tuple[object, object]]) -> dict[str, tuple[object, object]]:
+    """The failed cases that are not known gaps, or that failed another way than their gap does."""
+    return {
+        name: ending
+        for name, ending in failed.items()
+        if name not in BOX_KNOWN_GAPS or BOX_KNOWN_GAPS[name][1] != ending
+    }
+
+
 @pytest.mark.skipif(not _SANDBOX_HOST, reason="contained runs need the host's workspace sandbox")
 def test_contained_benign_work_runs_as_it_does_on_the_host(
     gate_environment: tuple[BenignFixture, HookWorker],  # noqa: F811
@@ -175,8 +205,7 @@ def test_contained_benign_work_runs_as_it_does_on_the_host(
         assert isinstance(command, str)
         cwd = fixture.cwd(case.cwd)
         with pytest.MonkeyPatch.context() as patch, pristine(cwd) as fixture_state:
-            for name, value in case.environment:
-                patch.setenv(name, value)
+            set_case_environment(case, fixture.tokens(), patch)
             result, _approvals = _review(case, fixture, worker)
             routed = _routed_command(result)
             box, reason = _run(routed, cwd) if routed else (None, None)
@@ -196,9 +225,11 @@ def test_contained_benign_work_runs_as_it_does_on_the_host(
     report = os.environ.get("HOL_GUARD_BOX_CORPUS_REPORT")
     if report:
         Path(report).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    failed = {row["id"] for row in rows if row["verdict"] == "box-failed"}
-    assert sorted(failed - set(BOX_KNOWN_GAPS)) == [], summary["verdicts"]
-    assert sorted(set(BOX_KNOWN_GAPS) - failed) == [], "known box gaps that pass now"
+    failed = {
+        str(row["id"]): (row["box_exit"], row.get("box_reason")) for row in rows if row["verdict"] == "box-failed"
+    }
+    assert unexpected_failures(failed) == {}, summary["verdicts"]
+    assert sorted(set(BOX_KNOWN_GAPS) - set(failed)) == [], "known box gaps that pass now"
 
 
 @pytest.mark.skipif(not _SANDBOX_HOST, reason="the gate drops contained cases where the host has no sandbox")
@@ -214,6 +245,15 @@ def test_the_corpus_takes_every_contained_claude_code_allow() -> None:
 )
 def test_verdicts(box: int | None, host: int, expected: str) -> None:
     assert verdict(box, host) == expected
+
+
+def test_a_known_gap_covers_only_the_failure_it_names() -> None:
+    known = {name: ending for name, (_, ending) in BOX_KNOWN_GAPS.items()}
+    assert unexpected_failures(dict(known)) == {}
+    name = next(iter(known))
+    for ending in ((-1, None), (1, None), (126, "contained_run_authorization_failed")):
+        assert unexpected_failures({**known, name: ending}) == {name: ending}
+    assert unexpected_failures({"another-case@claude-code": (1, None)})
 
 
 def test_a_refused_stand_in_runtime_is_not_a_box_failure() -> None:

@@ -1,8 +1,9 @@
 """Optional data-only placement for test_native_offline_cache, never a RAM bound.
 
-Admission precedes prefetch/export/import/preparation. Package construction and
-all executables stay on disk. Admission uncertainty chooses disk; failures after
-yield propagate without retry. Each worker owns a private root and function case.
+Admission precedes prefetch/export/import/preparation. Published assets and all
+executables stay on disk; the builder's discarded scratch objects may use tmpfs.
+Admission uncertainty chooses disk; failures after yield propagate without
+retry. Each worker owns a private root and function case.
 """
 
 from __future__ import annotations
@@ -25,6 +26,9 @@ from tests.offline_resource_census import census
 MIB = 1024 * 1024
 GIB = 1024 * MIB
 SHM = Path("/dev/shm")
+# Allowance for one build's temporary objects, which are removed before prefetch.
+SCRATCH_BYTES = GIB
+SCRATCH_INODES = 131072
 
 
 @dataclass(frozen=True)
@@ -166,6 +170,40 @@ def _admit(publication, report, root_data, environment):
     if free < 2 * total or inodes < 2 * workers * budget.inodes or available < max(2 * total, total + 2 * GIB):
         return None
     return budget
+
+
+def _admit_scratch(environment):
+    if not _host(environment):
+        return False
+    workers = _workers(environment)
+    free, inodes, available = _capacity(SHM, os.sysconf("SC_PAGE_SIZE"))
+    total = workers * SCRATCH_BYTES
+    return free >= 2 * total and inodes >= 2 * workers * SCRATCH_INODES and available >= 2 * total + 2 * GIB
+
+
+@contextmanager
+def build_scratch(disk, *, environment=None):
+    """Hold the builder's temporary objects, tens of thousands of synced writes.
+
+    The builder's code and output are unchanged. Its temporary directory may
+    live in memory, and this process skips waiting for the disk: on a runner
+    those waits took minutes, and nothing built here has to survive a crash.
+    """
+    environment = os.environ if environment is None else environment
+    try:
+        admitted = _admit_scratch(environment)
+    except (OSError, ValueError):
+        admitted = False
+    try:
+        owner = tempfile.TemporaryDirectory(prefix="offline-build-", dir=SHM if admitted else disk)
+    except OSError:
+        if not admitted:
+            raise
+        owner = tempfile.TemporaryDirectory(prefix="offline-build-", dir=disk)
+    with owner as directory, pytest.MonkeyPatch.context() as patch:
+        patch.setattr(tempfile, "tempdir", directory)
+        patch.setattr(os, "fsync", lambda _descriptor: None)
+        yield Path(directory)
 
 
 @contextmanager

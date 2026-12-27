@@ -5,7 +5,7 @@
 /// which may reach anything: `find -exec`, an awk `system` call or pipe, a
 /// sed `e` command or flag, and the options of tar, rg, sort and zip that
 /// name a program to run.
-pub(super) fn runs_other_programs(program: &str, args: &[&str]) -> bool {
+pub(crate) fn runs_other_programs(program: &str, args: &[&str]) -> bool {
     let option = |names: &[&str]| {
         args.iter().any(|word| {
             names
@@ -143,12 +143,43 @@ fn sed_runs_programs(args: &[&str]) -> bool {
         .any(|command| {
             command.starts_with('e')
                 || command.strip_prefix('s').is_some_and(|body| {
-                    body.chars().next().is_some_and(|delimiter| {
-                        body.rsplit(delimiter)
-                            .next()
-                            .is_some_and(|flags| flags.contains('e'))
-                    })
+                    !only_writes_a_file(body)
+                        && body.chars().next().is_some_and(|delimiter| {
+                            body.rsplit(delimiter)
+                                .next()
+                                .is_some_and(|flags| flags.contains('e'))
+                        })
                 })
+        })
+}
+
+/// Whether the flags of an `s` command, given from its delimiter on, end in a
+/// `w` before any `e`: the rest of the line is then the name of a file, and an
+/// `e` in that name runs nothing. Seds differ on a delimiter in brackets, so a
+/// pattern that holds one is left to the caller, and so is a name with a
+/// character that ends a command in some seds and is part of the name in others.
+fn only_writes_a_file(body: &str) -> bool {
+    let mut characters = body.chars();
+    // The delimiters the harm screen reads a written file's name after.
+    let Some(delimiter) = characters.next().filter(|c| "/|#,@:".contains(*c)) else {
+        return false;
+    };
+    for _ in 0..2 {
+        loop {
+            match characters.next() {
+                None | Some('[') => return false,
+                Some('\\') if characters.next().is_none() => return false,
+                Some(c) if c == delimiter => break,
+                Some(_) => {}
+            }
+        }
+    }
+    let flags = characters.as_str();
+    flags
+        .trim_start_matches(|c: char| c.is_ascii_digit() || "gpIiMm".contains(c))
+        .strip_prefix('w')
+        .is_some_and(|name| {
+            name.starts_with([' ', '\t']) && !name.contains([';', '{', '}', '\'', '"', '\\'])
         })
 }
 
@@ -166,4 +197,91 @@ pub(super) fn option_value<'a>(word: &'a str, name: &str) -> Option<&'a str> {
     } else {
         (!rest.is_empty()).then_some(rest)
     }
+}
+
+/// Programs whose effects stay in the box.
+pub(super) const LOCAL_PROGRAMS: &[&str] = &[
+    "awk",
+    "basename",
+    "cat",
+    "cd",
+    "chmod",
+    "cmp",
+    "comm",
+    "cp",
+    "cut",
+    "date",
+    "diff",
+    "dirname",
+    "du",
+    "echo",
+    "env",
+    "expr",
+    "false",
+    "file",
+    "find",
+    "grep",
+    "gunzip",
+    "gzip",
+    "head",
+    "jq",
+    "less",
+    "ln",
+    "ls",
+    "md5sum",
+    "mkdir",
+    "mktemp",
+    "mv",
+    "nl",
+    "od",
+    "paste",
+    "printf",
+    "pwd",
+    "readlink",
+    "realpath",
+    "rg",
+    "rm",
+    "rmdir",
+    "sed",
+    "seq",
+    "sha256sum",
+    "shasum",
+    "sort",
+    "stat",
+    "tail",
+    "tar",
+    "tee",
+    "test",
+    "touch",
+    "tr",
+    "tree",
+    "true",
+    "uniq",
+    "unzip",
+    "wc",
+    "which",
+    "xxd",
+    "yq",
+    "zip",
+    "[",
+];
+pub(super) const PACKAGE_MANAGERS: &[&str] = &[
+    "bun", "cargo", "composer", "gem", "go", "npm", "pip", "pip3", "pnpm", "poetry", "uv", "yarn",
+];
+pub(super) const CLOUD_CLIS: &[&str] = &["aws", "az", "gcloud", "gsutil", "kubectl", "terraform"];
+pub(super) const DATABASE_CLIS: &[&str] = &["mongosh", "mysql", "psql", "redis-cli"];
+pub(super) const WEB_CLIS: &[&str] = &["curl", "http", "https", "wget", "xh"];
+
+/// Whether the reach of a program called `name` is read from its name.
+pub(crate) fn known_by_name(name: &str) -> bool {
+    [
+        LOCAL_PROGRAMS,
+        PACKAGE_MANAGERS,
+        CLOUD_CLIS,
+        DATABASE_CLIS,
+        WEB_CLIS,
+        &["git", "gh", "glab", "twine", "command", "nohup", "time"],
+    ]
+    .iter()
+    .any(|names| names.contains(&name))
 }

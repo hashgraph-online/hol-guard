@@ -19,7 +19,7 @@ use crate::browser_driver_connect::{
 use crate::browser_driver_running::{stale, Proc};
 
 #[path = "browser_doctor_hooks.rs"]
-mod hooks;
+pub(crate) mod hooks;
 
 #[cfg(test)]
 #[path = "browser_doctor_tests.rs"]
@@ -101,9 +101,12 @@ fn settings_fix(harness: &str) -> String {
     )
 }
 
-/// The edit that pins an entry. Connecting again keeps an entry the person
-/// wrote, so it cannot be the fix.
+/// What pins an entry: one command where Guard can change it, otherwise the
+/// edit. Connecting again without a version keeps an entry the person wrote.
 fn pin_fix(plan: &Plan, entries: &str) -> String {
+    if plan.pin_command().is_some() {
+        return plan.floating_note();
+    }
     format!(
         "In {}, change {entries} to run `npx {}`, then connect again so Guard records that version.",
         plan.path.display(),

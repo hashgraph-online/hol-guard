@@ -20,7 +20,7 @@ def test_macos_native_runtime_builds_early_and_publishes_the_binary() -> None:
     job = load_ci_workflow()["jobs"]["macos-native-runtime"]
     needs = job["needs"] if isinstance(job["needs"], list) else [job["needs"]]
     assert needs == ["plan"]
-    assert job["runs-on"] == "macos-latest"
+    assert job["runs-on"].endswith("|| 'macos-latest' }}")
     steps = composite_action_steps(RUNTIME_ACTION)
     setup_rust = next(i for i, step in enumerate(steps) if step.get("uses") == "./.github/actions/setup-rust")
     routed = step_index(steps, "Route the runtime build through the compiler cache")
@@ -29,7 +29,13 @@ def test_macos_native_runtime_builds_early_and_publishes_the_binary() -> None:
     assert "cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime" in steps[build]["run"]
     upload = next(step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@"))
     assert upload["with"]["name"] == "macos-native-runtime"
-    assert upload["with"]["path"] == "rust/target/release/hol-guard-runtime"
+    # The finished program, or what a Mac links on an ordinary pull request.
+    assert upload["with"]["path"].split() == [
+        "rust/target/release/hol-guard-runtime",
+        "rust/target/release/hol-guard-runtime.bundle.zst",
+        "rust/target/release/download-mark-tests.bundle.zst",
+        "rust/target/release/folder-read-tests.bundle.zst",
+    ]
 
 
 def test_macos_skill_identity_consumes_the_ci_runtime() -> None:
@@ -100,6 +106,7 @@ def test_macos_gates_run_the_benign_and_replay_gates_on_the_ci_runtime() -> None
     assert expose < gates
     assert set(_pytest_files(steps[gates])) == {
         "tests/test_guard_benign_false_positive_gate.py",
+        "tests/test_guard_benign_gate_entry_on.py",
         "tests/test_guard_gauntlet_replay_gate.py",
         "tests/test_guard_command_corpus_benign_allow.py",
         # The benign box corpus runs each corpus command in the macOS box too.

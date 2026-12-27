@@ -1,6 +1,7 @@
 use serde_json::{json, Value};
 
 use crate::runner_authority_op::KindResult;
+use crate::test_paths::absolute;
 
 fn dispatch(args: &Value) -> KindResult {
     super::dispatch(args.as_object().expect("an object request"))
@@ -128,7 +129,7 @@ fn unreported_kinds_and_harnesses_stay_out() {
             ),
         ],
         &[],
-        Some("/home/u"),
+        Some(&absolute("/home/u")),
         None,
     );
     assert_eq!(names(&rows), ["chrome-devtools", "review"]);
@@ -138,7 +139,7 @@ fn unreported_kinds_and_harnesses_stay_out() {
         .unwrap();
     assert_eq!(review["artifact_type"], "skill_file");
     assert_eq!(review["source_scope"], "project");
-    assert_eq!(review["config_path"], "/home/u/.codex/r");
+    assert_eq!(review["config_path"], absolute("/home/u/.codex/r"));
     assert_eq!(review["last_seen_at"], "2026-10-20T11:00:00Z");
     assert_eq!(review["collection_workspace"], Value::Null);
     assert_eq!(
@@ -167,14 +168,14 @@ fn source_scope_comes_from_the_id_or_where_the_file_lives() {
         (
             "hermes",
             "hermes:skill:review",
-            Some("/home/u/code/app"),
+            Some(absolute("/home/u/code/app")),
             "{home}/code/app/.hermes/review",
             "project",
         ),
         (
             "openclaw",
             "openclaw:plugin:review",
-            Some("/home/u/code/app"),
+            Some(absolute("/home/u/code/app")),
             "{home}/.openclaw/review",
             "global",
         ),
@@ -194,8 +195,8 @@ fn source_scope_comes_from_the_id_or_where_the_file_lives() {
                 &[item(item_id, "skill", "review", "", path)],
             )],
             &[],
-            Some("/home/u"),
-            workspace,
+            Some(&absolute("/home/u")),
+            workspace.as_deref(),
         );
         assert_eq!(rows[0]["source_scope"], expected, "{item_id} {path}");
     }
@@ -255,7 +256,7 @@ fn a_workspace_scan_keeps_the_project_items_of_other_workspaces() {
         stored(
             &[snapshot("codex", at, items)],
             previous,
-            Some("/home/u"),
+            Some(&absolute("/home/u")),
             workspace,
         )
     };
@@ -301,7 +302,7 @@ fn duplicate_items_store_once_and_unparseable_snapshots_are_skipped() {
             snapshot("codex", "not a time", &[skill("codex:global:two", "two")]),
         ],
         &[],
-        Some("/home/u"),
+        Some(&absolute("/home/u")),
         None,
     );
     assert_eq!(names(&rows), ["one"]);

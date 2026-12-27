@@ -10,9 +10,19 @@ from typing import Protocol
 
 from ..models import Finding, Severity, severity_from_value
 from .cisco_mcp_inputs import InputCoverage, StaticScanTarget
-from .cisco_mcp_report import CREDENTIAL_LINE, PROCESS_REVIEW, _empty_counts, _extract_rule_id, _normalize_finding
+from .cisco_mcp_report import (
+    ADDITIONAL_MATCH,
+    CREDENTIAL_LINE,
+    LOCAL_EXPORT,
+    PROCESS_REVIEW,
+    _empty_counts,
+    _extract_rule_id,
+    _normalize_finding,
+)
+from .json_export import export_line
 from .mcp_stdio import has_source_encoding, mask_stdio_start
 from .process_evidence import process_evidence
+from .process_package import standalone_script
 
 _ENV_RULES = {"CISCO-MCP-CREDENTIAL-HARVESTING", "CISCO-MCP-SYSTEM-MANIPULATION"}
 
@@ -129,24 +139,39 @@ async def _confirm_processes(
     ):
         return candidates
     evidence = process_evidence(content, path.suffix, root=root, path=path)
-    if not evidence.lines or not evidence.masked or evidence.masked == content:
+    harvesting = "CISCO-MCP-CREDENTIAL-HARVESTING"
+    export = evidence.export_line
+    masked = evidence.masked if evidence.lines else content
+    if path.suffix == ".py" and original.get(harvesting) == Severity.HIGH:
+        line = export_line(content)
+        if line and standalone_script(root, path, content):
+            export = line
+    if not masked or (masked == content and export is None):
         return candidates
-    confirmed = await analyzer.analyze(evidence.masked, metadata.copy())
-    if not isinstance(confirmed, list | tuple) or not all(_valid_severity(item) for item in confirmed):
-        raise ValueError("invalid process confirmation")
-    remaining = {
-        _extract_rule_id(getattr(item, "details", {}), "yara"): severity_from_value(str(getattr(item, "severity", "")))
-        for item in confirmed
-    }
-    if len(remaining) != len(confirmed) or not remaining.items() <= original.items():
-        raise ValueError("inconsistent process confirmation")
-    credential = "CISCO-MCP-CREDENTIAL-HARVESTING"
-    if remaining.get(credential) == Severity.HIGH:
+    remaining = await _confirmed_rules(masked, analyzer, metadata, original)
+    local_write = False
+    if remaining.get(harvesting) == Severity.HIGH:
         line = await _credential_line(content, analyzer, metadata)
         if line is not None:
+            description = CREDENTIAL_LINE
+            if export == line and masked.count("json.dump") == content.count("json.dump") == 1:
+                # Only change the credential finding if no other match survives.
+                checked = await _confirmed_rules(
+                    masked.replace("json.dump", "json.save"), analyzer, metadata, remaining
+                )
+                local_write = checked == {k: v for k, v in remaining.items() if k != harvesting}
+                if local_write:
+                    description = LOCAL_EXPORT
+                elif harvesting in checked:
+                    description = ADDITIONAL_MATCH
             candidates = [
-                replace(item, line_number=line, description=CREDENTIAL_LINE)
-                if item.rule_id == credential and item.line_number is None
+                replace(
+                    item,
+                    line_number=line,
+                    description=description,
+                    severity=Severity.MEDIUM if local_write else item.severity,
+                )
+                if item.rule_id == harvesting and item.line_number is None
                 else item
                 for item in candidates
             ]
@@ -156,6 +181,21 @@ async def _confirm_processes(
         else item
         for item in candidates
     ]
+
+
+async def _confirmed_rules(
+    content: str, analyzer: _CiscoAnalyzer, metadata: dict[str, str], original: dict[str, Severity]
+) -> dict[str, Severity]:
+    confirmed = await analyzer.analyze(content, metadata.copy())
+    if not isinstance(confirmed, list | tuple) or not all(_valid_severity(item) for item in confirmed):
+        raise ValueError("invalid process confirmation")
+    remaining = {
+        _extract_rule_id(getattr(item, "details", {}), "yara"): severity_from_value(str(getattr(item, "severity", "")))
+        for item in confirmed
+    }
+    if len(remaining) != len(confirmed) or not remaining.items() <= original.items():
+        raise ValueError("inconsistent process confirmation")
+    return remaining
 
 
 async def _scan_targets_multi(

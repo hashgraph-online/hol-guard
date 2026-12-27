@@ -69,6 +69,32 @@ def test_a_run_inside_the_margin_passes_and_one_past_it_fails() -> None:
     assert any("p95_ms 400" in failure for failure in past["failures"])
 
 
+def test_a_listed_launch_has_its_own_limit_and_any_other_slow_one_still_fails() -> None:
+    def summary(listed: int, other: int) -> dict[str, Any]:
+        rows = [
+            {"index": index, "route": "rewritten", "verdict": "same", "duration_ms": added, "host_duration_ms": 0}
+            for index, added in enumerate([listed] * 5 + [other] * 25)
+        ]
+        return {"platform": "linux", "cases": [{"id": "slow-case", "differential": rows}]}
+
+    baseline = _baseline()
+    baseline["platforms"]["linux"]["listed_launches"] = {
+        "p50_ms": 1000,
+        "p95_ms": 2000,
+        "recorded": "test",
+        "commands": [f"slow-case:{index}" for index in range(5)],
+    }
+    report = bo.build_report([summary(1400, 120)], "linux", baseline)
+    assert report["failures"] == []
+    assert (report["commands"], report["listed_launches"]["commands"]) == (25, 5)
+    assert "Launches with their own limit: 5" in bo.render(report)
+    slow_listed = bo.build_report([summary(9000, 120)], "linux", baseline)
+    assert [f for f in slow_listed["failures"] if not f.startswith("listed launches")] == []
+    assert len(slow_listed["failures"]) == 2
+    slow_other = bo.build_report([summary(1400, 1400)], "linux", baseline)
+    assert slow_other["failures"] and not any(f.startswith("listed") for f in slow_other["failures"])
+
+
 def test_the_limit_needs_both_the_ratio_and_the_slack() -> None:
     margin = {"ratio": 1.5, "slack_ms": 50}
     assert bo.limit(10, margin) == 60
@@ -138,6 +164,35 @@ def test_stage_times_are_read_back_per_run(tmp_path: Path) -> None:
     run = {"stages": {"decision": {"count": 1, "micros": 4000}, "spawn": {"count": 2, "micros": 900}}}
     _store(tmp_path / "home", [json.dumps(run), json.dumps({"no": "stages"}), '{"stages": not json'])
     assert st.read_stage_times(tmp_path / "home") == [{"decision": 4000, "spawn": 900}]
+
+
+def test_a_linux_box_is_ranked_by_step_and_keeps_counts_and_fixed_words_only(tmp_path: Path) -> None:
+    facts = {"preparations": 1, "mapped_files": 90, "mapped_bytes": 4096, "runtime_roots": ["usr_local"]}
+    stages = {"box_system_index": {"count": 1, "micros": 3_000_000}, "spawn": {"count": 1, "micros": 900}}
+    extra = {**facts, "runtime_roots": ["usr_local", "/synthetic/folder"], "folder": "/synthetic/folder"}
+    _store(tmp_path / "home", [json.dumps({"stages": stages, "box_facts": extra})])
+    rows = st.read_stage_times(tmp_path / "home")
+    assert rows == [{"box_system_index": 3_000_000, "spawn": 900, "box_facts": facts}]
+    ranking = st.rank_stages([{"box_stages": rows}])
+    assert (ranking[0]["stage"], ranking[0]["p50_ms"]) == ("box_system_index", 3000.0)
+    assert "box_facts" not in [row["stage"] for row in ranking]
+
+
+def test_every_run_of_a_case_is_waited_for_and_a_refused_one_only_so_long(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    row = json.dumps({"stages": {"spawn": {"count": 1, "micros": 5}}})
+    _store(home, [row])
+
+    def second_record(_seconds: float) -> None:
+        connection = sqlite3.connect(home / st.STORE_FILE)
+        connection.execute(
+            "insert into guard_events values ('contained_run_finished', '2026-12-21T00:00:09Z', ?)", (row,)
+        )
+        connection.commit()
+        connection.close()
+
+    assert st.await_stage_times(home, 2, sleep=second_record) == [{"spawn": 5}, {"spawn": 5}]
+    assert len(st.await_stage_times(home, 3, timeout=0.0)) == 2
 
 
 def test_a_missing_store_reads_as_no_rows(tmp_path: Path) -> None:

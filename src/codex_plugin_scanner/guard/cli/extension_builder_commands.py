@@ -37,11 +37,16 @@ def configure_extension_builder_parser(subparsers: argparse._SubParsersAction[ar
     list_parser = commands.add_parser("list", help="List the plugins and extensions in the local Guard inventory")
     configure_inventory_list_parser(list_parser)
     generate = commands.add_parser("generate", help="Compile an offline inventory into a new contribution kit")
-    generate.add_argument(
+    source = generate.add_mutually_exclusive_group(required=True)
+    source.add_argument(
         "--from",
         dest="source_adapter",
-        required=True,
         choices=("cli", "help", "click", "oclif", "mcp", "snapshot", "openapi", "manifest", "secret-provider"),
+    )
+    source.add_argument(
+        "--from-tools",
+        metavar="COMMAND",
+        help="With --browser: start this MCP server once, read its live tool list and confirm each tool's action",
     )
     generate.add_argument(
         "--input", type=Path, help="Local exported inventory, discovery snapshot, or provider metadata"
@@ -371,6 +376,11 @@ def _emit(result: dict[str, object], command: str, output: TextIO) -> None:
 def run_extension_builder_command(args: argparse.Namespace, *, output_stream: TextIO | None = None) -> int:
     output = output_stream if output_stream is not None else sys.stdout
     try:
+        if getattr(args, "from_tools", None) is not None:
+            from .extension_builder_browser import run_live_browser_draft
+
+            _one_mode(args)
+            return run_live_browser_draft(args)
         result = _operate(args)
     except BuilderError as exc:
         if args.json:

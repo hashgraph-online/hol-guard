@@ -18,6 +18,37 @@ ACK_MAX_BYTES = 1024
 _ACK_OWNER_FEATURE = "native-windows-direct-lane-ack-owner-v1"
 _STOPPED_ACK_PRUNE_FEATURE = "native-windows-stopped-direct-lane-ack-prune-v1"
 _ACK_PREPARE_FEATURE = "native-windows-prepare-direct-lane-ack-v1"
+_CONSUMER_STALE = "direct_hook_evidence_consumer_stale"
+_RECLAIM_SPACING_SECONDS = 1.0
+
+
+class WindowsAckReclaim:
+    """Say when a publisher must publish again because its binding was displaced.
+
+    A contained command authorizes itself through a publisher of its own, which
+    binds its own evidence consumer and withdraws when it exits. The Windows
+    resident keeps no record of the binding it displaced, so it refuses every
+    later write of the daemon's ACK until the daemon publishes again. The
+    refusal itself stays: a new publication binds a new evidence consumer. The
+    spacing stops two live publishers from displacing each other without pause.
+    """
+
+    def __init__(self) -> None:
+        self._displaced = False
+        self._not_before = 0.0
+
+    def note(self, error: Exception) -> None:
+        if str(error) == _CONSUMER_STALE:
+            self._displaced = True
+
+    def due(self, now: float) -> bool:
+        """Whether to publish again now, at most once per spacing interval."""
+
+        if not self._displaced or now < self._not_before:
+            return False
+        self._displaced = False
+        self._not_before = now + _RECLAIM_SPACING_SECONDS
+        return True
 
 
 class WindowsAckPublication:

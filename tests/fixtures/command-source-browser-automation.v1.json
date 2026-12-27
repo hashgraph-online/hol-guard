@@ -12524,6 +12524,8 @@
                     "config": {
                       "allow_leading_options": true,
                       "executables": [
+                        "arc",
+                        "arc.exe",
                         "brave",
                         "brave browser",
                         "brave-browser",
@@ -12546,13 +12548,24 @@
                         "google-chrome-unstable",
                         "microsoft edge",
                         "microsoft edge beta",
+                        "microsoft edge canary",
                         "microsoft edge dev",
                         "microsoft-edge",
                         "microsoft-edge-beta",
                         "microsoft-edge-dev",
                         "microsoft-edge-stable",
                         "msedge",
-                        "msedge.exe"
+                        "msedge.exe",
+                        "opera",
+                        "opera gx",
+                        "opera-beta",
+                        "opera-developer",
+                        "opera-stable",
+                        "opera.exe",
+                        "vivaldi",
+                        "vivaldi-snapshot",
+                        "vivaldi-stable",
+                        "vivaldi.exe"
                       ],
                       "fail_secure_unknown_options": false,
                       "forbidden_flags": [],
@@ -12579,6 +12592,8 @@
                     "config": {
                       "allow_leading_options": true,
                       "executables": [
+                        "arc",
+                        "arc.exe",
                         "brave",
                         "brave browser",
                         "brave-browser",
@@ -12601,13 +12616,24 @@
                         "google-chrome-unstable",
                         "microsoft edge",
                         "microsoft edge beta",
+                        "microsoft edge canary",
                         "microsoft edge dev",
                         "microsoft-edge",
                         "microsoft-edge-beta",
                         "microsoft-edge-dev",
                         "microsoft-edge-stable",
                         "msedge",
-                        "msedge.exe"
+                        "msedge.exe",
+                        "opera",
+                        "opera gx",
+                        "opera-beta",
+                        "opera-developer",
+                        "opera-stable",
+                        "opera.exe",
+                        "vivaldi",
+                        "vivaldi-snapshot",
+                        "vivaldi-stable",
+                        "vivaldi.exe"
                       ],
                       "fail_secure_unknown_options": false,
                       "forbidden_flags": [],
@@ -12634,6 +12660,8 @@
                     "config": {
                       "allow_leading_options": true,
                       "executables": [
+                        "arc",
+                        "arc.exe",
                         "brave",
                         "brave browser",
                         "brave-browser",
@@ -12656,13 +12684,24 @@
                         "google-chrome-unstable",
                         "microsoft edge",
                         "microsoft edge beta",
+                        "microsoft edge canary",
                         "microsoft edge dev",
                         "microsoft-edge",
                         "microsoft-edge-beta",
                         "microsoft-edge-dev",
                         "microsoft-edge-stable",
                         "msedge",
-                        "msedge.exe"
+                        "msedge.exe",
+                        "opera",
+                        "opera gx",
+                        "opera-beta",
+                        "opera-developer",
+                        "opera-stable",
+                        "opera.exe",
+                        "vivaldi",
+                        "vivaldi-snapshot",
+                        "vivaldi-stable",
+                        "vivaldi.exe"
                       ],
                       "fail_secure_unknown_options": false,
                       "forbidden_flags": [],
@@ -12718,6 +12757,8 @@
                     "config": {
                       "allow_leading_options": true,
                       "executables": [
+                        "arc",
+                        "arc.exe",
                         "brave",
                         "brave browser",
                         "brave-browser",
@@ -12740,13 +12781,24 @@
                         "google-chrome-unstable",
                         "microsoft edge",
                         "microsoft edge beta",
+                        "microsoft edge canary",
                         "microsoft edge dev",
                         "microsoft-edge",
                         "microsoft-edge-beta",
                         "microsoft-edge-dev",
                         "microsoft-edge-stable",
                         "msedge",
-                        "msedge.exe"
+                        "msedge.exe",
+                        "opera",
+                        "opera gx",
+                        "opera-beta",
+                        "opera-developer",
+                        "opera-stable",
+                        "opera.exe",
+                        "vivaldi",
+                        "vivaldi-snapshot",
+                        "vivaldi-stable",
+                        "vivaldi.exe"
                       ],
                       "fail_secure_unknown_options": false,
                       "forbidden_flags": [
@@ -12775,6 +12827,8 @@
                     "config": {
                       "allow_leading_options": true,
                       "executables": [
+                        "arc",
+                        "arc.exe",
                         "brave",
                         "brave browser",
                         "brave-browser",
@@ -12797,13 +12851,24 @@
                         "google-chrome-unstable",
                         "microsoft edge",
                         "microsoft edge beta",
+                        "microsoft edge canary",
                         "microsoft edge dev",
                         "microsoft-edge",
                         "microsoft-edge-beta",
                         "microsoft-edge-dev",
                         "microsoft-edge-stable",
                         "msedge",
-                        "msedge.exe"
+                        "msedge.exe",
+                        "opera",
+                        "opera gx",
+                        "opera-beta",
+                        "opera-developer",
+                        "opera-stable",
+                        "opera.exe",
+                        "vivaldi",
+                        "vivaldi-snapshot",
+                        "vivaldi-stable",
+                        "vivaldi.exe"
                       ],
                       "fail_secure_unknown_options": false,
                       "forbidden_flags": [],
@@ -12823,40 +12888,150 @@
                         [
                           "--user-data-dir",
                           [
+                            "$env:appdata\\opera software\\opera stable",
+                            "$env:appdata\\opera software\\opera stable\\",
+                            "$env:localappdata\\bravesoftware\\brave-browser\\user data",
+                            "$env:localappdata\\bravesoftware\\brave-browser\\user data\\",
+                            "$env:localappdata\\chromium\\user data",
+                            "$env:localappdata\\chromium\\user data\\",
+                            "$env:localappdata\\google\\chrome beta\\user data",
+                            "$env:localappdata\\google\\chrome beta\\user data\\",
+                            "$env:localappdata\\google\\chrome dev\\user data",
+                            "$env:localappdata\\google\\chrome dev\\user data\\",
+                            "$env:localappdata\\google\\chrome sxs\\user data",
+                            "$env:localappdata\\google\\chrome sxs\\user data\\",
                             "$env:localappdata\\google\\chrome\\user data",
                             "$env:localappdata\\google\\chrome\\user data\\",
+                            "$env:localappdata\\microsoft\\edge beta\\user data",
+                            "$env:localappdata\\microsoft\\edge beta\\user data\\",
+                            "$env:localappdata\\microsoft\\edge dev\\user data",
+                            "$env:localappdata\\microsoft\\edge dev\\user data\\",
+                            "$env:localappdata\\microsoft\\edge sxs\\user data",
+                            "$env:localappdata\\microsoft\\edge sxs\\user data\\",
                             "$env:localappdata\\microsoft\\edge\\user data",
                             "$env:localappdata\\microsoft\\edge\\user data\\",
+                            "$env:localappdata\\vivaldi\\user data",
+                            "$env:localappdata\\vivaldi\\user data\\",
+                            "$home/.config/bravesoftware/brave-browser",
+                            "$home/.config/bravesoftware/brave-browser/",
                             "$home/.config/chromium",
                             "$home/.config/chromium/",
                             "$home/.config/google-chrome",
+                            "$home/.config/google-chrome-beta",
+                            "$home/.config/google-chrome-beta/",
+                            "$home/.config/google-chrome-canary",
+                            "$home/.config/google-chrome-canary/",
+                            "$home/.config/google-chrome-unstable",
+                            "$home/.config/google-chrome-unstable/",
                             "$home/.config/google-chrome/",
+                            "$home/.config/microsoft-edge",
+                            "$home/.config/microsoft-edge-beta",
+                            "$home/.config/microsoft-edge-beta/",
+                            "$home/.config/microsoft-edge-dev",
+                            "$home/.config/microsoft-edge-dev/",
+                            "$home/.config/microsoft-edge/",
+                            "$home/.config/opera",
+                            "$home/.config/opera/",
+                            "$home/.config/vivaldi",
+                            "$home/.config/vivaldi/",
+                            "$home/library/application support/arc/user data",
+                            "$home/library/application support/arc/user data/",
+                            "$home/library/application support/bravesoftware/brave-browser",
+                            "$home/library/application support/bravesoftware/brave-browser/",
+                            "$home/library/application support/chromium",
+                            "$home/library/application support/chromium/",
+                            "$home/library/application support/com.operasoftware.opera",
+                            "$home/library/application support/com.operasoftware.opera/",
                             "$home/library/application support/google/chrome",
+                            "$home/library/application support/google/chrome beta",
+                            "$home/library/application support/google/chrome beta/",
+                            "$home/library/application support/google/chrome canary",
+                            "$home/library/application support/google/chrome canary/",
+                            "$home/library/application support/google/chrome dev",
+                            "$home/library/application support/google/chrome dev/",
                             "$home/library/application support/google/chrome/",
+                            "$home/library/application support/microsoft edge",
+                            "$home/library/application support/microsoft edge beta",
+                            "$home/library/application support/microsoft edge beta/",
+                            "$home/library/application support/microsoft edge canary",
+                            "$home/library/application support/microsoft edge canary/",
+                            "$home/library/application support/microsoft edge dev",
+                            "$home/library/application support/microsoft edge dev/",
+                            "$home/library/application support/microsoft edge/",
+                            "$home/library/application support/vivaldi",
+                            "$home/library/application support/vivaldi/",
+                            "%appdata%\\opera software\\opera stable",
+                            "%appdata%\\opera software\\opera stable\\",
                             "%localappdata%\\bravesoftware\\brave-browser\\user data",
                             "%localappdata%\\bravesoftware\\brave-browser\\user data\\",
                             "%localappdata%\\chromium\\user data",
                             "%localappdata%\\chromium\\user data\\",
+                            "%localappdata%\\google\\chrome beta\\user data",
+                            "%localappdata%\\google\\chrome beta\\user data\\",
+                            "%localappdata%\\google\\chrome dev\\user data",
+                            "%localappdata%\\google\\chrome dev\\user data\\",
+                            "%localappdata%\\google\\chrome sxs\\user data",
+                            "%localappdata%\\google\\chrome sxs\\user data\\",
                             "%localappdata%\\google\\chrome\\user data",
                             "%localappdata%\\google\\chrome\\user data\\",
+                            "%localappdata%\\microsoft\\edge beta\\user data",
+                            "%localappdata%\\microsoft\\edge beta\\user data\\",
+                            "%localappdata%\\microsoft\\edge dev\\user data",
+                            "%localappdata%\\microsoft\\edge dev\\user data\\",
+                            "%localappdata%\\microsoft\\edge sxs\\user data",
+                            "%localappdata%\\microsoft\\edge sxs\\user data\\",
                             "%localappdata%\\microsoft\\edge\\user data",
                             "%localappdata%\\microsoft\\edge\\user data\\",
+                            "%localappdata%\\vivaldi\\user data",
+                            "%localappdata%\\vivaldi\\user data\\",
                             "~/.config/bravesoftware/brave-browser",
                             "~/.config/bravesoftware/brave-browser/",
                             "~/.config/chromium",
                             "~/.config/chromium/",
                             "~/.config/google-chrome",
+                            "~/.config/google-chrome-beta",
+                            "~/.config/google-chrome-beta/",
+                            "~/.config/google-chrome-canary",
+                            "~/.config/google-chrome-canary/",
+                            "~/.config/google-chrome-unstable",
+                            "~/.config/google-chrome-unstable/",
                             "~/.config/google-chrome/",
                             "~/.config/microsoft-edge",
+                            "~/.config/microsoft-edge-beta",
+                            "~/.config/microsoft-edge-beta/",
+                            "~/.config/microsoft-edge-dev",
+                            "~/.config/microsoft-edge-dev/",
                             "~/.config/microsoft-edge/",
+                            "~/.config/opera",
+                            "~/.config/opera/",
+                            "~/.config/vivaldi",
+                            "~/.config/vivaldi/",
+                            "~/library/application support/arc/user data",
+                            "~/library/application support/arc/user data/",
                             "~/library/application support/bravesoftware/brave-browser",
                             "~/library/application support/bravesoftware/brave-browser/",
                             "~/library/application support/chromium",
                             "~/library/application support/chromium/",
+                            "~/library/application support/com.operasoftware.opera",
+                            "~/library/application support/com.operasoftware.opera/",
                             "~/library/application support/google/chrome",
+                            "~/library/application support/google/chrome beta",
+                            "~/library/application support/google/chrome beta/",
+                            "~/library/application support/google/chrome canary",
+                            "~/library/application support/google/chrome canary/",
+                            "~/library/application support/google/chrome dev",
+                            "~/library/application support/google/chrome dev/",
                             "~/library/application support/google/chrome/",
                             "~/library/application support/microsoft edge",
-                            "~/library/application support/microsoft edge/"
+                            "~/library/application support/microsoft edge beta",
+                            "~/library/application support/microsoft edge beta/",
+                            "~/library/application support/microsoft edge canary",
+                            "~/library/application support/microsoft edge canary/",
+                            "~/library/application support/microsoft edge dev",
+                            "~/library/application support/microsoft edge dev/",
+                            "~/library/application support/microsoft edge/",
+                            "~/library/application support/vivaldi",
+                            "~/library/application support/vivaldi/"
                           ]
                         ]
                       ],
@@ -29331,6 +29506,277 @@
       "expected_effective_segments": [],
       "id": "cli-not-puppeteer-install",
       "rule_id": "command.browser-automation.automation-cli"
+    },
+    {
+      "command": "vivaldi-stable --remote-debugging-port=9222",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "debug-vivaldi-linux",
+      "rule_id": "command.browser-automation.remote-debugging-launch"
+    },
+    {
+      "command": "opera --remote-debugging-port=9222",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "debug-opera-linux",
+      "rule_id": "command.browser-automation.remote-debugging-launch"
+    },
+    {
+      "command": "'/Applications/Microsoft Edge Canary.app/Contents/MacOS/Microsoft Edge Canary' --remote-debugging-port=9222",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "debug-edge-canary-macos",
+      "rule_id": "command.browser-automation.remote-debugging-launch"
+    },
+    {
+      "command": "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi --remote-debugging-port=9222",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "debug-vivaldi-macos",
+      "rule_id": "command.browser-automation.remote-debugging-launch"
+    },
+    {
+      "command": "/Applications/Arc.app/Contents/MacOS/Arc --remote-debugging-port=9222",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "debug-arc-macos",
+      "rule_id": "command.browser-automation.remote-debugging-launch"
+    },
+    {
+      "command": "/Applications/Opera.app/Contents/MacOS/Opera --remote-debugging-pipe",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "debug-opera-macos",
+      "rule_id": "command.browser-automation.remote-debugging-launch"
+    },
+    {
+      "command": "vivaldi.exe --remote-debugging-port=9222",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "debug-vivaldi-windows",
+      "rule_id": "command.browser-automation.remote-debugging-launch"
+    },
+    {
+      "command": "opera.exe --remote-debugging-port=9222",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "debug-opera-windows",
+      "rule_id": "command.browser-automation.remote-debugging-launch"
+    },
+    {
+      "command": "vivaldi --user-data-dir=~/.config/vivaldi",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-vivaldi-linux",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "opera --user-data-dir=~/.config/opera",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-opera-linux",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "brave-browser --user-data-dir=$HOME/.config/BraveSoftware/Brave-Browser",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-brave-linux-home",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "microsoft-edge --user-data-dir=$HOME/.config/microsoft-edge",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-edge-linux-home",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi '--user-data-dir=~/Library/Application Support/Vivaldi'",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-vivaldi-macos",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "vivaldi.exe \"--user-data-dir=%LOCALAPPDATA%\\Vivaldi\\User Data\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-vivaldi-windows",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "opera.exe \"--user-data-dir=%APPDATA%\\Opera Software\\Opera Stable\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-opera-windows",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "vivaldi https://docs.example.test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "debug-not-vivaldi-plain",
+      "rule_id": "command.browser-automation.remote-debugging-launch"
+    },
+    {
+      "command": "msedge.exe \"--user-data-dir=%LOCALAPPDATA%\\Microsoft\\Edge SxS\\User Data\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-edge-canary-windows",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "chrome.exe \"--user-data-dir=%LOCALAPPDATA%\\Google\\Chrome Beta\\User Data\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-chrome-beta-windows",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "'/Applications/Microsoft Edge Canary.app/Contents/MacOS/Microsoft Edge Canary' '--user-data-dir=~/Library/Application Support/Microsoft Edge Canary'",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-edge-canary-macos",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "google-chrome-unstable --user-data-dir=$HOME/.config/google-chrome-unstable",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-chrome-unstable-linux",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "microsoft-edge-dev --user-data-dir=~/.config/microsoft-edge-dev",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-edge-dev-linux",
+      "rule_id": "command.browser-automation.real-profile-launch"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"

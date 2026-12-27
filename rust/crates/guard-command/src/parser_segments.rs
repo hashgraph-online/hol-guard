@@ -12,7 +12,9 @@ pub(crate) fn ansi_c_word(chars: &[char], dollar: usize) -> Option<(String, usiz
 #[path = "parser_shell_tokens.rs"]
 mod tokens;
 
-pub(crate) use tokens::{shell_tokens, shell_tokens_preserving_redirects};
+pub(crate) use tokens::{
+    joins_streams, received_words, shell_tokens, shell_tokens_preserving_redirects,
+};
 
 #[path = "parser_segment_shapes.rs"]
 mod shapes;

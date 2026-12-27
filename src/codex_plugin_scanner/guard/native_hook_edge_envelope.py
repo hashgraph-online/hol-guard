@@ -13,13 +13,19 @@ from .native_hook_availability import offline_availability
 _MAX_REQUEST_BYTES = 6 * 1024 * 1024
 QUEUE_FEATURE = "native-hook-queue-delivery-v1"
 HANDOFF_FEATURE = "native-hook-edge-handoff-v1"
+_COMPLETION_SECONDS = 1.0
+# Only a diagnostic probe carries this stamp, and starting the helper alone can
+# take longer than a second on an emulated or busy machine.
+_TRANSITION_SECONDS = 4.0
 
 
-def _completion_fields(stamp: Mapping[str, object], deadline: float | None) -> dict[str, object]:
+def _completion_fields(
+    stamp: Mapping[str, object], deadline: float | None, seconds: float = _COMPLETION_SECONDS
+) -> dict[str, object]:
     """Project a stored stamp without replaying the operation or sending its payload."""
     from .mdm.runtime_request import runtime_answer
 
-    limit = time.monotonic() + 1.0
+    limit = time.monotonic() + seconds
     try:
         answer = runtime_answer(
             "native-hook-completion-fields-v1",
@@ -60,7 +66,7 @@ def completed_harness_response(
     transition = edge.get("transition_hook_observation")
     if isinstance(transition, dict) and response.get("guard_transition_observation") != transition.get("observation"):
         response.pop("guard_transition_observation", None)
-        fields = _completion_fields({"kind": "transition", "transition": transition}, deadline)
+        fields = _completion_fields({"kind": "transition", "transition": transition}, deadline, _TRANSITION_SECONDS)
         if isinstance(fields.get("guard_transition_observation"), dict) and fields == {
             "guard_transition_observation": transition.get("observation")
         }:

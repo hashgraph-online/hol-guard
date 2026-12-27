@@ -39,7 +39,7 @@ mod config;
 #[path = "git_local_writes_forms.rs"]
 pub(super) mod forms;
 #[path = "git_local_writes_hooks.rs"]
-mod hooks;
+pub(super) mod hooks;
 #[path = "git_local_writes_merge.rs"]
 mod merge;
 #[path = "git_local_writes_rebase.rs"]
@@ -380,9 +380,9 @@ fn proven(
         .map(|(index, _)| *index)
         .collect();
     let rebasing = !rebases.is_empty();
-    // `commit.gpgsign` signs every commit Git creates, so a commit then runs
-    // the signing program as if it had asked with `-S`. Merges and rebases
-    // already refuse it through `merge::inert`.
+    let commits = rebasing || merge::commits(model, &writes);
+    // `commit.gpgsign` signs every commit Git creates, as if it had asked with
+    // `-S`. `merge::inert` refuses it for a merge that commits, and a rebase.
     let committing = writes.iter().any(|(_, hooks)| *hooks == COMMIT_HOOKS);
     let signs = (committing && signs_by_default(&effective))
         || writes
@@ -392,14 +392,14 @@ fn proven(
     if branch_scoped
         || (committing && repository.contains_key("alias.commit"))
         || !config::inert_with(&effective, &repository, external_off, textconv_off)
-        || ((merging || rebasing) && !merge::inert(&effective, &repository))
+        || ((merging || rebasing) && !merge::inert(&effective, &repository, &probe, commits))
         || !rebases
             .iter()
             .all(|index| rebase::proven(&probe, &model.segments[*index], &effective))
         || !hooks::inert(&probe, &writes, result)
         || !stashed.iter().all(|index| {
             forms::stash_free(
-                &effective,
+                (&effective, &probe),
                 model,
                 *index,
                 context,

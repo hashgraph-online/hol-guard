@@ -20,6 +20,15 @@ pub(super) fn bare_literal_redirects_only(text: &str) -> bool {
     redirects_only_reading(text, true)
 }
 
+/// [`literal_redirects_only`] for one simple command that reads one file and
+/// may make a link: the file is open before the link exists.
+pub(super) fn one_file_read_before_a_link(written: &str) -> bool {
+    link_makers::one_command_reading_one_file(written)
+        && workspace_redirects::project_naming_files(written).is_some_and(|(projected, _)| {
+            !moves_data(&unquoted_literal(&projected).replace(['<', '>'], " "))
+        })
+}
+
 fn redirects_only_reading(text: &str, bare: bool) -> bool {
     let homed = home::with_plain_home_targets(text);
     let text = homed.as_deref().unwrap_or(text);

@@ -70,8 +70,12 @@ fn rig(lines: &[String]) -> Rig {
 }
 
 fn help(rig: &Rig, files: &[&str], at: u64) {
+    help_in("codex", rig, files, at);
+}
+
+fn help_in(app: &'static str, rig: &Rig, files: &[&str], at: u64) {
     let added = Added {
-        app: "codex",
+        app,
         id: "s1",
         transcript: rig.record.to_str(),
         chars: 4_000,
@@ -93,7 +97,98 @@ fn a_resumed_session_counts_only_this_weeks_tokens_and_prompts() {
     let total = report(&rig, NOW + 5 * DAY);
     assert_eq!((total.prompts, total.context_tokens), (1, 1_000));
     assert_eq!(total.used_tokens, 1_000);
-    assert_eq!(total.estimated_saved_tokens, saved(1_000, 52));
+    assert_eq!(total.estimated_saved_tokens, saved("codex", 1_000, 1, 1));
+}
+
+#[test]
+fn a_long_run_after_one_prompt_saves_only_a_few_requests() {
+    let lines: Vec<String> = (1..=100).map(|n| tokens(NOW + n, 1_000)).collect();
+    let rig = rig(&lines);
+    help(&rig, &["src/a.rs", "src/b.rs"], NOW);
+    let total = report(&rig, NOW);
+    assert_eq!((total.used_tokens, total.prompts), (100_000, 1));
+    assert_eq!(total.estimated_saved_tokens, 2 * 1_000);
+}
+
+#[test]
+fn prompts_that_got_no_code_add_nothing_to_the_estimate() {
+    let lines: Vec<String> = (1..=100).map(|n| tokens(NOW + n, 1_000)).collect();
+    let rig = rig(&lines);
+    help(&rig, &["src/a.rs", "src/b.rs", "src/c.rs"], NOW);
+    help(&rig, &[], NOW);
+    help(&rig, &[], NOW);
+    let total = report(&rig, NOW);
+    assert_eq!((total.prompts, total.files_shown), (1, 3));
+    assert_eq!(total.estimated_saved_tokens, 2 * 1_000);
+}
+
+#[test]
+fn prompts_that_got_code_from_one_file_all_count() {
+    let lines: Vec<String> = (1..=100).map(|n| tokens(NOW + n, 1_000)).collect();
+    let rig = rig(&lines);
+    for _ in 0..3 {
+        help(&rig, &["src/a.rs"], NOW);
+    }
+    let total = report(&rig, NOW);
+    assert_eq!((total.prompts, total.files_shown), (3, 1));
+    assert_eq!(total.estimated_saved_tokens, 3 * 2 * 1_000);
+}
+
+#[test]
+fn a_day_an_older_guard_wrote_counts_no_more_prompts_than_files() {
+    let lines: Vec<String> = (1..=100).map(|n| tokens(NOW + n, 1_000)).collect();
+    let rig = rig(&lines);
+    help(&rig, &["src/a.rs"], NOW);
+    let path = rig.guard.join(FILE_NAME);
+    let written = std::fs::read_to_string(&path).unwrap();
+    let older = written.replace(r#""prompts":1,"#, r#""prompts":5,"#);
+    let older = older.replace(r#""coded":1,"#, "");
+    assert!(older.contains(r#""prompts":5"#) && !older.contains("coded"));
+    std::fs::write(&path, older).unwrap();
+    // A prompt on the same day does not turn the older count into a new one.
+    help(&rig, &["src/a.rs"], NOW);
+    let total = report(&rig, NOW);
+    assert_eq!((total.prompts, total.files_shown), (1, 1));
+    assert_eq!(total.estimated_saved_tokens, 2 * 1_000);
+}
+
+#[test]
+fn files_of_newer_days_do_not_vouch_for_an_older_guards_prompts() {
+    let lines: Vec<String> = (1..=100).map(|n| tokens(NOW + DAY + n, 1_000)).collect();
+    let rig = rig(&lines);
+    // Only a hint, on a day whose code count is not known.
+    help(&rig, &[], NOW);
+    let path = rig.guard.join(FILE_NAME);
+    let written = std::fs::read_to_string(&path).unwrap();
+    let older = written.replace(r#""prompts":1,"#, r#""prompts":5,"#);
+    let older = older.replace(r#""coded":0,"#, "");
+    assert!(older.contains(r#""prompts":5"#) && !older.contains("coded"));
+    std::fs::write(&path, older).unwrap();
+    help(&rig, &["src/a.rs", "src/b.rs"], NOW + DAY);
+    let total = report(&rig, NOW + DAY);
+    assert_eq!((total.prompts, total.files_shown), (1, 2));
+    assert_eq!(total.estimated_saved_tokens, 2 * 1_000);
+}
+
+#[test]
+fn messages_without_tokens_do_not_shrink_the_average_request() {
+    let lines: Vec<String> = (1..=80)
+        .map(|n| tokens(NOW + n, if n % 2 == 0 { 1_000 } else { 0 }))
+        .collect();
+    let rig = rig(&lines);
+    help(&rig, &["src/a.rs"], NOW);
+    let total = report(&rig, NOW);
+    assert_eq!(total.used_tokens, 40_000);
+    assert_eq!(total.estimated_saved_tokens, 2 * 1_000);
+}
+
+#[test]
+fn an_app_guard_has_not_measured_gets_no_estimate() {
+    let rig = rig(&[tokens(NOW + 60, 5_000)]);
+    help_in("qoder", &rig, &["src/a.rs"], NOW);
+    let total = report(&rig, NOW);
+    assert_eq!((total.measured_sessions, total.used_tokens), (1, 5_000));
+    assert_eq!(total.estimated_saved_tokens, 0);
 }
 
 #[test]

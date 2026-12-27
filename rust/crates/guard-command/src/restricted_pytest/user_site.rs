@@ -1,4 +1,4 @@
-//! The user's own Python packages, read-only, for contained pytest on macOS.
+//! The host Python's own packages, read-only, for contained runs on macOS.
 //!
 //! The sandbox gives Python a private HOME, so packages installed with
 //! `pip install --user` disappear and a pytest that depends on one cannot
@@ -9,6 +9,33 @@
 
 use super::*;
 use std::collections::BTreeMap;
+
+/// The package directory of each Homebrew Python. Homebrew keeps them in its
+/// `lib`, outside the `Cellar` and `opt` trees a box already reads, so without
+/// them a system Python finds none of its installed packages. Read-only: a
+/// planted `.pth` or `sitecustomize.py` would run on the host.
+pub(super) fn homebrew_sites() -> Vec<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return Vec::new();
+    }
+    ["/opt/homebrew/lib", "/usr/local/lib"]
+        .iter()
+        .flat_map(|library| sites_below(Path::new(library)))
+        .collect()
+}
+
+/// `python3*/site-packages` below `library`, each spelled by its own real path:
+/// one that is a link elsewhere would grant what it points at.
+fn sites_below(library: &Path) -> Vec<PathBuf> {
+    fs::read_dir(library)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("python3"))
+        .map(|entry| entry.path().join("site-packages"))
+        .filter(|site| site.is_dir() && fs::canonicalize(site).is_ok_and(|real| real == *site))
+        .collect()
+}
 
 /// The user site root to link, when the user's Python would load it: macOS,
 /// and neither `PYTHONNOUSERSITE` nor `PYTHONUSERBASE` in the caller's
@@ -53,7 +80,7 @@ fn owned_root(home: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{grantable, link_target, owned_root};
+    use super::{grantable, link_target, owned_root, sites_below};
     use std::collections::BTreeMap;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
@@ -99,6 +126,18 @@ mod tests {
         for root in ["/tmp", "/", "/Library/Python"] {
             assert!(!grantable(Path::new(root)), "{root}");
         }
+    }
+
+    #[test]
+    fn only_a_real_python_package_directory_is_a_homebrew_site() {
+        let library = tempfile::tempdir().unwrap();
+        let library = library.path().canonicalize().unwrap();
+        let site = library.join("python3.99/site-packages");
+        std::fs::create_dir_all(&site).unwrap();
+        std::fs::create_dir_all(library.join("other/site-packages")).unwrap();
+        std::fs::create_dir_all(library.join("python3.98")).unwrap();
+        std::os::unix::fs::symlink("/", library.join("python3.98/site-packages")).unwrap();
+        assert_eq!(sites_below(&library), [site]);
     }
 
     #[test]

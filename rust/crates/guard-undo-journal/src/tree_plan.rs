@@ -195,7 +195,7 @@ impl Plan {
 
 /// Verifies the clone's contents through descriptors, without following a link
 /// or accepting an unplanned path. Every listed regular file must be readable
-/// and have the size the capture recorded. Every directory must remain
+/// by its owner and have the size the capture recorded. Every directory must remain
 /// removable during settling. A missing entry is caught by the total count.
 fn verify_directory(
     capture: &Capture<'_>,
@@ -225,12 +225,17 @@ fn verify_directory(
             || JournalError::Unavailable("a staging clone differs from its capture plan");
         match expected.get(path.as_slice()).ok_or_else(mismatch)? {
             Entry::File { len, .. } => {
-                let file = at::open_file(dir.as_fd(), leaf)
-                    .map_err(unavailable("cannot open a cloned file"))?;
-                let stat =
-                    fstat(file.as_fd()).map_err(unavailable("cannot inspect a cloned file"))?;
+                // Looked at, not opened: on macOS an open costs several
+                // times a stat, and a large workspace spent its whole time
+                // budget here. The owner read bit stands in for the open.
+                let stat = at::stat(dir.as_fd(), leaf)
+                    .map_err(unavailable("cannot inspect a cloned file"))?
+                    .ok_or_else(mismatch)?;
                 if at::kind(&stat) != Kind::File || u64::try_from(stat.st_size).ok() != Some(*len) {
                     return Err(mismatch());
+                }
+                if at::mode(&stat) & 0o400 == 0 {
+                    return Err(JournalError::Unavailable("cannot open a cloned file"));
                 }
             }
             Entry::Ready(Prior::Dir { .. }) => {

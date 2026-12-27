@@ -12,6 +12,10 @@
 
 use std::net::SocketAddr;
 
+#[cfg(all(feature = "agent_network_mls", target_os = "macos"))]
+#[path = "daemon_edge_cluster_setup.rs"]
+mod cluster_setup;
+
 use guard_contracts::DaemonFieldV1;
 use serde_json::{json, Map, Value};
 
@@ -117,6 +121,8 @@ pub(super) fn respond(
                 | "/v1/agent-network/broker/membership/queue"
                 | "/v1/agent-network/broker/membership/flush"
                 | "/v1/agent-network/broker/membership/configure"
+                | "/v1/agent-network/setup-messaging"
+                | "/v1/agent-network/app-setup"
         ) || request
             .path
             .strip_prefix("/v1/agent-network/context/proposals/")
@@ -135,6 +141,16 @@ pub(super) fn respond(
             return Some((404, json!({"error":"not_found"}), caller.cors_origin, true));
         }
         let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        if request.path == "/v1/agent-network/app-setup" {
+            #[cfg(all(feature = "agent_network_mls", target_os = "macos"))]
+            if local.is_some_and(|addr| addr.ip().is_loopback())
+                && token_matches(request, &config.token) == Some(false)
+            {
+                let (status, body) = cluster_setup::respond(config, &payload);
+                return Some((status, body, caller.cors_origin, true));
+            }
+            return Some((404, json!({"error":"not_found"}), caller.cors_origin, true));
+        }
         let payload = Value::Object(payload);
         if !dashboard_network_payload_allowed(request.path, &payload)
             && token_matches(request, &config.token) != Some(true)
@@ -184,6 +200,8 @@ pub(super) fn respond(
             crate::agent_network_local::broker_membership_queue(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/membership/flush" {
             crate::agent_network_local::broker_membership_flush(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/setup-messaging" {
+            crate::agent_network_local::setup_messaging(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/membership/configure" {
             crate::agent_network_local::broker_membership_configure(config.guard_home(), &payload)
         } else if request.path.ends_with("/join") {
@@ -561,6 +579,13 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
         })
     };
     match path {
+        "/v1/agent-network/members/remove" => exact_fields(&[
+            "network_id",
+            "epoch",
+            "member_index",
+            "request_id",
+            "device_code",
+        ]),
         "/v1/agent-network/broker/quote" if body.get("link_existing_uaid").is_some() => {
             exact_fields(&[
                 "agent_ref",
@@ -577,6 +602,23 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
             exact_fields(&["intent_id", "quote_id", "check_link"])
         }
         "/v1/agent-network/broker/intent" => exact_fields(&["intent_id", "quote_id"]),
+        "/v1/agent-network/setup-messaging" => match body["action"].as_str() {
+            Some("start") => exact_fields(&["network_id", "action"]),
+            Some("review") => exact_fields(&["network_id", "action", "local", "peer"]),
+            Some("confirm") => {
+                exact_fields(&["network_id", "action", "local", "peer", "comparison"])
+            }
+            Some("finish") => exact_fields(&[
+                "network_id",
+                "action",
+                "local",
+                "peer",
+                "comparison",
+                "local_receipt",
+                "receipt",
+            ]),
+            _ => false,
+        },
         "/v1/agent-network/connect-relay" => exact_fields(&["pairing_code"]),
         "/v1/agent-network/broker/register" if body.get("list_owned").is_some() => {
             exact_fields(&["list_owned", "offset"])
@@ -662,152 +704,8 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
 }
 
 #[cfg(test)]
-#[test]
-fn dashboard_broker_requests_keep_paid_and_link_payloads_separate() {
-    for (path, allowed, refused) in [
-        (
-            "/v1/agent-network/broker/register",
-            json!({"intent_id":"intent","display_name":"agent","declared_provider":"other","link_existing_uaid":"fixture"}),
-            json!({"intent_id":"intent","display_name":"agent","declared_provider":"other","link_existing_uaid":"fixture","quote_id":"id","accepted_fee_credits":7}),
-        ),
-        (
-            "/v1/agent-network/broker/quote",
-            json!({"agent_ref":"agent","network_id":"network"}),
-            json!({"owner_key":"key","runtime_id":"id"}),
-        ),
-        (
-            "/v1/agent-network/broker/register",
-            json!({"intent_id":"intent","display_name":"agent","declared_provider":"other",
-                "quote_id":"id","accepted_fee_credits":7}),
-            json!({"owner_key":"key","display_name":"agent","declared_provider":"other",
-                "link_existing_uaid":"fixture"}),
-        ),
-        (
-            "/v1/agent-network/broker/registration",
-            json!({"intent_id":"intent","runtime_id":"id"}),
-            json!({"runtime_id":"id"}),
-        ),
-        (
-            "/v1/agent-network/broker/registration",
-            json!({"legacy_runtime_id":"id"}),
-            json!({"legacy_runtime_id":"id","owner_key":"key"}),
-        ),
-        (
-            "/v1/agent-network/broker/pair",
-            json!({"profile_version":1,"action":"list"}),
-            json!({"profile_version":1,"action":"list","owner_key":"key"}),
-        ),
-        (
-            "/v1/agent-network/broker/pair",
-            json!({"profile_version":1,"action":"setup","scope":"current","name":"River"}),
-            json!({"profile_version":1,"action":"setup","profile_id":"id","name":"River"}),
-        ),
-        (
-            "/v1/agent-network/broker/pair",
-            json!({"profile_version":1,"action":"approve_device","scope":"current","profile_id":"id","request_id":"request"}),
-            json!({"profile_version":1,"action":"approve_device","scope":"current","profile_id":"id","machine_id":"machine"}),
-        ),
-        (
-            "/v1/agent-network/broker/pair",
-            json!({"profile_version":1,"action":"rename","scope":"current","profile_id":"id","expected_name":"River","name":"Studio"}),
-            json!({"profile_version":1,"action":"rename","scope":"current","profile_id":"id","name":"Studio"}),
-        ),
-        (
-            "/v1/agent-network/broker/pair",
-            json!({"intent_id":"intent","runtime_id":"id"}),
-            json!({"legacy_runtime_id":"id"}),
-        ),
-        (
-            "/v1/agent-network/broker/pair",
-            json!({"intent_id":"intent","runtime_id":"id"}),
-            json!({"pairing_code":"fixture"}),
-        ),
-        (
-            "/v1/agent-network/broker/pair",
-            json!({"intent_id":"intent","runtime_id":"id","agent_ref":"managed"}),
-            json!({"intent_id":"intent","runtime_id":"id","agent_ref":"managed","network_id":"other"}),
-        ),
-    ] {
-        assert!(dashboard_network_payload_allowed(path, &allowed), "{path}");
-        assert!(!dashboard_network_payload_allowed(path, &refused), "{path}");
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn agent_network_dashboard_cannot_use_general_encryption_or_hook_effects() {
-    let cancel = format!("/v1/agent-network/hooks/effect/{}/cancel", "a".repeat(64));
-    assert!(dashboard_network_payload_allowed(&cancel, &json!({})));
-    assert!(!dashboard_network_payload_allowed(
-        &cancel,
-        &json!({"force":true})
-    ));
-    assert!(!dashboard_network_payload_allowed(
-        &cancel.replace("cancel", "submit"),
-        &json!({})
-    ));
-    let encrypt = "/v1/agent-network/encrypt";
-    let hook = "/v1/agent-network/hooks/effect";
-    let intent = "/v1/agent-network/broker/intent";
-    assert!(dashboard_network_payload_allowed(
-        intent,
-        &json!({"intent_id":"i","quote_id":null,"check_link":true})
-    ));
-    assert!(!dashboard_network_payload_allowed(
-        intent,
-        &json!({"intent_id":"i","quote_id":"paid","check_link":true})
-    ));
-    assert!(!dashboard_network_payload_allowed(
-        intent,
-        &json!({"intent_id":"i","quote_id":null,"check_link":true,"uaid":"other"})
-    ));
-    assert!(dashboard_network_payload_allowed(
-        encrypt,
-        &json!({"context_documents":{}})
-    ));
-    assert!(!dashboard_network_payload_allowed(
-        encrypt,
-        &json!({"plaintext":"AA=="})
-    ));
-    assert!(!dashboard_network_payload_allowed(
-        encrypt,
-        &json!({"context":{}})
-    ));
-    assert!(dashboard_network_payload_allowed(
-        hook,
-        &json!({"effect":"Submit","binding":{"content_class":"encrypted_context"}})
-    ));
-    assert!(!dashboard_network_payload_allowed(
-        hook,
-        &json!({"effect":"Execute","binding":{"content_class":"encrypted_context"}})
-    ));
-    assert!(!dashboard_network_payload_allowed(
-        hook,
-        &json!({"effect":"Submit","binding":{"content_class":"work"}})
-    ));
-}
-
-#[cfg(test)]
-#[test]
-fn agent_network_dashboard_retains_work_cancellation_without_authorizing_execution() {
-    assert!(dashboard_network_payload_allowed(
-        "/v1/agent-network/work/sample/cancel",
-        &json!({})
-    ));
-    for action in [
-        "approve",
-        "start",
-        "result",
-        "control",
-        "control-receipt",
-        "unknown",
-    ] {
-        assert!(!dashboard_network_payload_allowed(
-            &format!("/v1/agent-network/work/sample/{action}"),
-            &json!({})
-        ));
-    }
-}
+#[path = "daemon_edge_writes_tests.rs"]
+mod tests;
 
 fn control_post(
     request: &Request<'_>,
@@ -837,7 +735,10 @@ fn control_post(
             config.user_home.as_deref().unwrap_or_default(),
         );
         return Some(match answer {
-            Some(body) => (200, body, caller.cors_origin, false),
+            Some(mut body) => {
+                crate::daemon_edge::publication_watch::repair(config.guard_home(), &mut body);
+                (200, body, caller.cors_origin, false)
+            }
             None => (DROPPED, Value::Null, caller.cors_origin, false),
         });
     }

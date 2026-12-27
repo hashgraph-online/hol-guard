@@ -26,7 +26,7 @@ const PREFIX: &str = "HOL Guard could not prepare the native policy safely.";
 
 // Keep the publication retry posture beside the daemon's policy-admission
 // explanation. The Python worker only transports the publisher state here.
-pub(crate) const TRANSIENT_PUBLICATION_ERRORS: [&str; 11] = [
+pub(crate) const TRANSIENT_PUBLICATION_ERRORS: [&str; 12] = [
     "native_policy_snapshot_resident_changed",
     "native_approval_authority_busy",
     "native_resident_restart_budget_busy",
@@ -38,6 +38,9 @@ pub(crate) const TRANSIENT_PUBLICATION_ERRORS: [&str; 11] = [
     "native_business_source_binding_changed",
     "native_local_cli_revision_changed",
     "native_provider_catalog_changed",
+    // Another publisher of this home holds the generation lock. The publisher
+    // retries; a hook that runs out of time first still stops the call.
+    "native_policy_snapshot_generation_lock_timeout",
 ];
 const SNAPSHOT_EXPIRY_ERROR: &str = "native_policy_snapshot_expired";
 
@@ -93,10 +96,9 @@ pub(crate) fn waits_for_ack(last_error: Option<&str>, resident_failure_streak: u
         || (resident_class_error(code) && resident_failure_streak < RESIDENT_FAIL_FAST_STREAK)
 }
 
-/// Render the publisher's failure directly in the daemon. Calling the
-/// evaluator resident to report that it is unreachable can spend the
-/// remainder of this hook's budget.
-pub(crate) fn daemon_reason(state: &Map<String, Value>) -> String {
+/// The publisher's last error, where its code is safe to repeat, and how often
+/// the resident failed in a row.
+fn failure(state: &Map<String, Value>) -> (Option<&str>, u64) {
     let last_error = state
         .get("last_error")
         .and_then(Value::as_str)
@@ -112,12 +114,40 @@ pub(crate) fn daemon_reason(state: &Map<String, Value>) -> String {
         .get("resident_failure_streak")
         .and_then(Value::as_u64)
         .unwrap_or(0);
-    if streak >= RESIDENT_FAIL_FAST_STREAK
+    (last_error, streak)
+}
+
+fn resident_is_down(last_error: Option<&str>, streak: u64) -> bool {
+    streak >= RESIDENT_FAIL_FAST_STREAK
         && last_error.is_some_and(|code| {
             resident_class_error(code)
                 || guard_contracts::NATIVE_RESIDENT_LIFECYCLE_ERROR_CODES.contains(&code)
         })
-    {
+}
+
+/// Whether waiting is expected to clear this failure: the publisher failed
+/// with nothing, or with an error this module knows to pass. Any other error
+/// may take a repair, also one that is new here or not safe to repeat.
+pub(crate) fn clears_by_waiting(state: &Map<String, Value>) -> bool {
+    let (last_error, streak) = failure(state);
+    let unnamed = match state.get("last_error") {
+        None | Some(Value::Null) => false,
+        Some(Value::String(code)) => last_error.is_none() && !code.trim().is_empty(),
+        Some(_) => true,
+    };
+    !unnamed && waits_for_ack(last_error, streak) && !resident_is_down(last_error, streak)
+}
+
+/// Render the publisher's failure directly in the daemon. Calling the
+/// evaluator resident to report that it is unreachable can spend the
+/// remainder of this hook's budget.
+pub(crate) fn daemon_reason(state: &Map<String, Value>) -> String {
+    if state.get("repairing") == Some(&Value::Bool(true)) {
+        return "Guard is repairing itself; this action was not run. Retry after 20 seconds."
+            .to_owned();
+    }
+    let (last_error, streak) = failure(state);
+    if resident_is_down(last_error, streak) {
         return format!("{PREFIX} The native runtime is not answering. Retry once more; if it still fails, ask the user to run `hol-guard repair` in a terminal.");
     }
     reason(last_error, streak)

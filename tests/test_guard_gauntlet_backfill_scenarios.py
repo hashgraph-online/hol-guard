@@ -36,6 +36,7 @@ BACKFILLED_CASES = (
     "omp-native-git-stage-then-status-trailing-report",
     "omp-native-git-commit-message-credential-word",
     "omp-native-sed-counted-print-range-sibling-file",
+    "omp-native-read-sibling-published-github-files",
     "omp-native-shell-loops-over-a-folder-variable",
     "omp-native-shell-enters-skill-folder-then-reads",
     "omp-native-shell-reports-a-kept-exit-status",
@@ -120,6 +121,7 @@ BACKFILLED_CASES = (
     "omp-native-prints-source-with-placeholder-and-label-text",
     "omp-native-prints-route-auth-codes-and-a-link-redaction-check",
     "omp-native-prints-helpers-with-typed-credential-parameters",
+    "omp-native-prints-code-that-names-credentials",
     "omp-native-uniq-skip-fields-and-groups",
     "omp-native-list-release-archive-members",
     "omp-native-shell-plan-folder-notes",
@@ -348,6 +350,19 @@ def test_the_linked_package_case_links_a_package_from_beside_the_project(tmp_pat
     assert link.resolve() == (fixture.home / "shared-ui-kit").resolve()
     assert (link / "README.md").is_file()
     assert (fixture.workspace / ".env.local").is_file()
+
+
+def test_the_borrowed_packages_case_links_past_the_listing_budget(tmp_path: Path) -> None:
+    scenario_id = "omp-native-glob-markdown-past-borrowed-dependencies"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    worktree = fixture.home / "Code" / "parcel-tracker-fix"
+    link = worktree / "node_modules"
+    assert link.is_symlink()
+    assert link.resolve() == (fixture.home / "Code" / "parcel-tracker" / "node_modules").resolve()
+    assert (link.resolve().parent / "package.json").is_file()
+    assert sum(1 for _ in link.resolve().rglob("*")) > 20_000
+    assert _run("git status --short", worktree, fixture.home).stdout == ""
+    assert (worktree / ".env.local").is_file()
 
 
 def test_the_built_checkout_case_leaves_a_tagged_cache_past_the_listing_budget(tmp_path: Path) -> None:

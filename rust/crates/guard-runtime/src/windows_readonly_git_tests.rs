@@ -3,8 +3,15 @@ use super::*;
 // Dedicated native Git CI must not count missing prerequisites as passing tests.
 // Local developers can still run the suite without the optional installed tools.
 fn skip_unavailable(reason: &str) {
+    report_unavailable(
+        reason,
+        std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_some(),
+    );
+}
+
+fn report_unavailable(reason: &str, required: bool) {
     assert!(
-        std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_none(),
+        !required,
         "required native Git regression could not execute: {reason}"
     );
     eprintln!("skipped: {reason}");
@@ -12,13 +19,14 @@ fn skip_unavailable(reason: &str) {
 
 #[test]
 fn missing_prerequisite_fails_in_strict_mode() {
-    // CI independently requires this environment setting. Local runs without
-    // the optional fixture exercise the original non-strict path.
-    let required = std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_some();
-    let result = std::panic::catch_unwind(|| {
-        skip_unavailable("synthetic unavailable prerequisite");
+    let required = std::panic::catch_unwind(|| {
+        report_unavailable("synthetic unavailable prerequisite", true);
     });
-    assert_eq!(result.is_err(), required);
+    let optional = std::panic::catch_unwind(|| {
+        report_unavailable("synthetic unavailable prerequisite", false);
+    });
+    assert!(required.is_err());
+    assert!(optional.is_ok());
 }
 
 #[test]

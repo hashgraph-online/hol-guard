@@ -42,6 +42,9 @@ const NPX_FETCH_OPTIONS: &[&str] = &[
 /// `npx` options that change only what the runner prints.
 const NPX_REPORTING_OPTIONS: &[&str] = &["--quiet", "-q", "--silent", "-s"];
 
+/// The options that alone make a runner print about itself and fetch nothing.
+const RUNNER_INFORMATION: &[&str] = &["--version", "-v", "--help", "-h"];
+
 /// The arguments after the runner itself, when `segment` is one.
 pub(super) fn runner_arguments(segment: &CommandSegmentV1) -> Option<&[String]> {
     match segment.executable.as_deref()? {
@@ -55,6 +58,37 @@ pub(super) fn runner_arguments(segment: &CommandSegmentV1) -> Option<&[String]> 
             &segment.arguments,
         ),
     }
+}
+
+/// The word naming what the runner in `segment` starts, or `None` when it
+/// names nothing or an option Guard does not read comes first.
+fn runner_tool<'a>(segment: &CommandSegmentV1, arguments: &'a [String]) -> Option<&'a String> {
+    let npx = segment.executable.as_deref() == Some("npx");
+    let mut words = arguments.iter();
+    loop {
+        let argument = words.next()?;
+        // `--` ends the runner's own options, so the word after it is the
+        // tool however it is spelled.
+        if argument == "--" {
+            return words.next();
+        }
+        if RUNNER_OPTIONS.contains(&argument.as_str())
+            || npx
+                && (NPX_FETCH_OPTIONS.contains(&argument.as_str())
+                    || NPX_REPORTING_OPTIONS.contains(&argument.as_str()))
+        {
+            continue;
+        }
+        return Some(argument);
+    }
+}
+
+/// Whether `tool` is a plain name a `node_modules/.bin` could hold.
+fn bare_tool(tool: &str) -> bool {
+    !tool.starts_with(['.', '-'])
+        && tool
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 /// The tools the runners in `model` start, each a bare name installed in a
@@ -73,6 +107,10 @@ pub(super) fn installed_tools(
     let mut directory = workspace.to_path_buf();
     let mut tools = Vec::new();
     for segment in &model.segments {
+        // A step that only names a literal starts no runner and moves nowhere.
+        if super::status::only_binds(model, segment) {
+            continue;
+        }
         let executable = segment.executable.as_deref()?;
         if matches!(executable, "cd" | "pushd" | "popd") {
             let [target] = segment.arguments.as_slice() else {
@@ -90,28 +128,8 @@ pub(super) fn installed_tools(
         if !segment.environment_names.is_empty() || segment.path_overridden {
             return None;
         }
-        let npx = segment.executable.as_deref() == Some("npx");
-        let mut words = arguments.iter();
-        // `--` ends the runner's own options, so the word after it is the
-        // tool however it is spelled.
-        let tool = loop {
-            let argument = words.next()?;
-            if argument == "--" {
-                break words.next()?;
-            }
-            if RUNNER_OPTIONS.contains(&argument.as_str())
-                || npx
-                    && (NPX_FETCH_OPTIONS.contains(&argument.as_str())
-                        || NPX_REPORTING_OPTIONS.contains(&argument.as_str()))
-            {
-                continue;
-            }
-            break argument;
-        };
-        let bare = !tool.starts_with(['.', '-'])
-            && tool
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+        let tool = runner_tool(segment, arguments)?;
+        let bare = bare_tool(tool);
         let installed = |probe: &Path| {
             std::fs::metadata(probe.join("node_modules").join(".bin").join(tool))
                 .is_ok_and(|metadata| metadata.is_file())
@@ -232,6 +250,9 @@ pub(in crate::pretool) fn runners_admitted(
     }) else {
         return false;
     };
+    if model.segments.is_empty() {
+        return false;
+    }
     let tools = installed_tools(&model, workspace, false);
     if tools.is_none() && model.segments.iter().any(|s| runner_arguments(s).is_some()) {
         return false;
@@ -251,17 +272,27 @@ pub(in crate::pretool) fn runners_admitted(
         })
 }
 
-/// The registry package a runner that a package `PATH` shim intercepted
-/// would fetch, when the hook route sends the same runner to the broker:
-/// `npx`, `bunx` or `bun x` naming a plain registry package that no
-/// `node_modules/.bin` at or above `cwd` holds, with no registry settings
-/// file beside the project or under `home`. `None` for anything else, which
-/// keeps the shim's own rules.
+/// What a runner that a package `PATH` shim intercepted would fetch.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ShimFetch {
+    /// A plain registry package the broker can judge by name and version.
+    Registry(String),
+    /// A fetch the broker cannot judge: a registry settings file beside the
+    /// project, above it or in the home folder can point it elsewhere, or the
+    /// runner names a path, URL, Git source or an option Guard does not read.
+    Unjudged,
+}
+
+/// What `npx`, `bunx` or `bun x` in `command` would fetch from `cwd`. `None`
+/// when it is not such a runner, only prints its own help or version, or
+/// starts a tool that a `node_modules/.bin` the runner reads at or above
+/// `cwd` holds; the shim's own rules then stand alone. The hook route keeps its review for
+/// everything that is `Unjudged` here, so the shim asks too.
 pub(in crate::pretool) fn shim_registry_fetch(
     command: &[String],
     cwd: &Path,
     home: Option<&str>,
-) -> Option<String> {
+) -> Option<ShimFetch> {
     let quoted: Vec<String> = command
         .iter()
         .map(|word| format!("'{}'", word.replace('\'', r"'\''")))
@@ -272,20 +303,141 @@ pub(in crate::pretool) fn shim_registry_fetch(
         transport: "shell_string".into(),
         extraction_provenance: "pre-tool-generic".into(),
     })
-    .ok()?;
-    let [segment] = model.segments.as_slice() else {
-        return None;
+    .ok();
+    let Some([segment]) = model.as_ref().map(|model| model.segments.as_slice()) else {
+        return names_fetching_runner(command).then_some(ShimFetch::Unjudged);
     };
-    if !fetching_runner(segment) || !user_registry_config_absent(home) {
+    if !fetching_runner(segment) {
+        return names_fetching_runner(command).then_some(ShimFetch::Unjudged);
+    }
+    let arguments = runner_arguments(segment)?;
+    if arguments.is_empty()
+        || matches!(arguments, [only] if RUNNER_INFORMATION.contains(&only.as_str()))
+    {
         return None;
     }
-    let tools = installed_tools(&model, cwd, true)?;
-    let [tool] = tools.as_slice() else {
-        return None;
+    let Some(tool) = runner_tool(segment, arguments) else {
+        return Some(ShimFetch::Unjudged);
     };
-    let installed = cwd.ancestors().any(|directory| {
-        std::fs::metadata(directory.join("node_modules").join(".bin").join(tool))
-            .is_ok_and(|metadata| metadata.is_file())
-    });
-    (registry_package(tool) && !installed).then(|| tool.clone())
+    let npx = segment.executable.as_deref() == Some("npx");
+    let installed = bare_tool(tool)
+        && !(npx && npx_settings_redirect(cwd, home))
+        && cwd.ancestors().any(|directory| {
+            runnable(&directory.join("node_modules").join(".bin").join(tool))
+                && !(npx && inside_an_npm_workspace(directory))
+        });
+    if installed {
+        return None;
+    }
+    let judged = registry_package(tool)
+        && user_registry_config_absent(home)
+        && !cwd.ancestors().any(registry_config);
+    Some(if judged {
+        ShimFetch::Registry(tool.clone())
+    } else {
+        ShimFetch::Unjudged
+    })
+}
+
+/// Whether the words themselves name a fetching runner, for a command the
+/// parser did not read as one.
+fn names_fetching_runner(command: &[String]) -> bool {
+    let Some((program, rest)) = command.split_first() else {
+        return false;
+    };
+    match Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+    {
+        Some("npx" | "bunx") => true,
+        // Bun reads options before its verb, some with a value of their own.
+        Some("bun") => match rest.first() {
+            Some(first) if first.starts_with('-') => rest.iter().any(|word| word == "x"),
+            first => first.is_some_and(|verb| verb == "x"),
+        },
+        _ => false,
+    }
+}
+
+/// Whether a runner would start `path`: a regular file it may execute. Bun
+/// downloads the tool when the file is not executable.
+fn runnable(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && executable(&metadata))
+}
+
+#[cfg(unix)]
+fn executable(metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    metadata.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn executable(_metadata: &std::fs::Metadata) -> bool {
+    true
+}
+
+/// npm settings that make `npx <tool>` fetch although `<tool>` is installed:
+/// another package or script to run, the global folder to look in, or a
+/// further settings file that can hold any of these.
+const NPX_REDIRECT_SETTINGS: [&str; 6] = [
+    "package",
+    "call",
+    "global",
+    "location",
+    "userconfig",
+    "globalconfig",
+];
+/// A settings or manifest file above this size is not read.
+const MAX_SETTINGS_BYTES: u64 = 256 * 1024;
+
+/// The text of `path`: `Ok(None)` when it does not exist, `Err` when it
+/// cannot be read in full.
+fn small_text(path: &Path) -> Result<Option<String>, ()> {
+    match std::fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() && metadata.len() <= MAX_SETTINGS_BYTES => {
+            std::fs::read_to_string(path).map(Some).map_err(|_| ())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        _ => Err(()),
+    }
+}
+
+/// Whether one settings line sets, or may set, one of
+/// [`NPX_REDIRECT_SETTINGS`]. npm unescapes a quoted key, fills in variables
+/// and drops a trailing comment, so a key with any of those is not trusted.
+/// Another settings file named here is not read, so it counts too.
+fn npx_redirect_line(line: &str) -> bool {
+    let line = line.trim();
+    if line.starts_with([';', '#']) {
+        return false;
+    }
+    let key = line.split('=').next().unwrap_or_default().trim();
+    let name = key.trim_matches(['"', '\'']).trim_end_matches("[]").trim();
+    key.contains(['\\', '$', ';', '#']) || NPX_REDIRECT_SETTINGS.contains(&name)
+}
+
+/// Whether an npm settings file at or above `cwd` or in the home folder sets
+/// one of [`NPX_REDIRECT_SETTINGS`], or cannot be read.
+fn npx_settings_redirect(cwd: &Path, home: Option<&str>) -> bool {
+    cwd.ancestors().chain(home.map(Path::new)).any(|directory| {
+        match small_text(&directory.join(".npmrc")) {
+            Ok(None) => false,
+            Ok(Some(text)) => text.split(['\n', '\r']).any(npx_redirect_line),
+            Err(()) => true,
+        }
+    })
+}
+
+/// Whether a manifest above `directory` declares npm workspaces. `npx` then
+/// looks for the tool from that folder, not in the member's own modules.
+fn inside_an_npm_workspace(directory: &Path) -> bool {
+    directory
+        .ancestors()
+        .skip(1)
+        .any(|above| match small_text(&above.join("package.json")) {
+            Ok(text) => {
+                text.is_some_and(|text| text.contains("workspaces") || text.contains("\\u"))
+            }
+            Err(()) => true,
+        })
 }

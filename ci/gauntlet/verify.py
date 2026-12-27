@@ -36,8 +36,13 @@ from .interruptions import (
 )
 from .latency import summarize_hook_latency
 from .release_budgets import release_budgets
+from .scripted_model import IDENTITY as SCRIPTED_IDENTITY
 from .source_identity import source_identity, validate_identity
 from .transport import reconcile_rounds
+
+# The source manifest lists the hash of every catalog scenario, up to
+# `catalog.MAX_SCENARIOS`.
+MAX_SOURCE_MANIFEST_BYTES = 2_000_000
 
 _CONTAINED_SCHEMA = "hol.guard-gauntlet.contained-bun-vitest.evidence.v1"
 _CONTAINED_PROFILE = "contained-bun-vitest-extended"
@@ -276,7 +281,7 @@ def verify_contained_report(
         raise ValueError("select only one independently trusted source reference")
     here = Path(__file__).resolve().parent
     repo = source_root.resolve() if source_root is not None else here.parents[1]
-    manifest = _read_json(source_manifest, 1_000_000) if source_manifest is not None else None
+    manifest = _read_json(source_manifest, MAX_SOURCE_MANIFEST_BYTES) if source_manifest is not None else None
     if manifest is not None and manifest.get("schema") != "hol.guard-gauntlet.github-source.v1":
         raise ValueError("unsupported trusted GitHub source manifest")
     if manifest is not None:
@@ -436,7 +441,7 @@ def _verify_report(
     repo = source_root.resolve() if source_root is not None else here.parents[1]
     if source_root is not None and source_manifest is not None:
         raise ValueError("select only one independently trusted source reference")
-    manifest = _read_json(source_manifest, 1_000_000) if source_manifest is not None else None
+    manifest = _read_json(source_manifest, MAX_SOURCE_MANIFEST_BYTES) if source_manifest is not None else None
     if manifest is not None and manifest.get("schema") != "hol.guard-gauntlet.github-source.v1":
         raise ValueError("unsupported trusted GitHub source manifest")
     if manifest is not None:
@@ -501,6 +506,8 @@ def _verify_report(
         case = _read_json(path, 8_000_000)
         if case.get("id") != scenario.id or case.get("expectation") != scenario.expectation:
             raise ValueError("scenario identity mismatch")
+        if (case.get("inference") or {}).get("identity") == SCRIPTED_IDENTITY:
+            raise ValueError("a scripted model run is not inference evidence")
         if report.get("platform") == "windows" and case.get("platform") != "windows":
             raise ValueError("Windows coverage requires Windows case evidence")
         if digest_file(path) != row.get("evidence_sha256"):

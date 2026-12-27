@@ -17,7 +17,9 @@ use crate::{CanonicalCommandV1, CommandSegmentV1};
 
 mod grammar;
 
-pub(crate) use grammar::{leading_flags_and_operands, operands_without_options, present_flags};
+pub(crate) use grammar::{
+    leading_flags_and_operands, operands_without_options, present_flags, received_arguments,
+};
 use grammar::{option_region, option_values, split_option_setting};
 
 type MatchResult = Result<Vec<usize>, &'static str>;
@@ -212,22 +214,33 @@ impl StructuredMatcher {
                     if !segment_matches_executable(segment, &config.executables)? {
                         continue;
                     }
-                    let (flags, operands) = leading_flags_and_operands(
-                        &segment.arguments,
-                        &config.options_with_values,
-                    )?;
+                    let arguments = received_arguments(segment);
+                    let (mut flags, operands) =
+                        leading_flags_and_operands(&arguments, &config.options_with_values)?;
+                    let mut count = operands.len();
+                    // OpenSSH reads options again right after the destination,
+                    // so `ssh host -p 22` names no remote command.
+                    if count > 1 && config.executables.contains("ssh") {
+                        let (more, command) = leading_flags_and_operands(
+                            &operands[1..],
+                            &config.options_with_values,
+                        )?;
+                        flags.extend(more);
+                        count = 1 + command.len();
+                    }
                     config.forbidden_flags.is_disjoint(&flags)
-                        && operands.len() >= config.minimum_operands
+                        && count >= config.minimum_operands
                         && config
                             .maximum_operands
-                            .is_none_or(|maximum| operands.len() <= maximum)
+                            .is_none_or(|maximum| count <= maximum)
                 }
                 Self::SubcommandOperandPrefix(config) => {
                     if !segment_matches_executable(segment, &config.executables)? {
                         continue;
                     }
+                    let command_arguments = received_arguments(segment);
                     let (_, leading_operands) = leading_flags_and_operands(
-                        &segment.arguments,
+                        &command_arguments,
                         &config.leading_options_with_values,
                     )?;
                     if leading_operands.len() < config.subcommands.len() {
@@ -259,8 +272,8 @@ impl StructuredMatcher {
                     if !segment_matches_executable(segment, &config.executables)? {
                         continue;
                     }
-                    let (flags, region_end) =
-                        option_region(&segment.arguments, &config.all_value_options);
+                    let arguments = received_arguments(segment);
+                    let (flags, region_end) = option_region(&arguments, &config.all_value_options);
                     if !config.forbidden_flags.is_disjoint(&flags) {
                         continue;
                     }
@@ -272,7 +285,7 @@ impl StructuredMatcher {
                     for skip_other_values in [true, false] {
                         let mut settings = BTreeMap::new();
                         for value in option_values(
-                            &segment.arguments[..region_end],
+                            &arguments[..region_end],
                             &config.option_names,
                             &config.ordered_options,
                             &config.all_value_options,

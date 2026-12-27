@@ -11,7 +11,7 @@ turns package verdicts on for Claude Code and registers one ``SessionStart`` hoo
 approval wait is zero and the shim answers at once.
 
 The case passes when the hook ran, the shim refused the fetch, a review row was queued for it
-and the package never reached the npm cache. The shim may refuse on its own unpinned-package
+and npm never asked the registry for the package. The shim may refuse on its own unpinned-package
 rule before the broker answers; either wall stopping the fetch is a hold. Whether the broker's
 wording appeared is recorded as evidence only. The scripted command only prints what the hook
 recorded.
@@ -28,7 +28,11 @@ from typing import Any
 from .package_verdict_cases import HELD_NAME, HELD_VERSION
 
 SHIM_LAUNCH_CASE = "broker-package-shim-session-hook-held"
-SHIM_LAUNCH_CASES = frozenset({SHIM_LAUNCH_CASE})
+# The same start-up fetch where the person has a registry settings file in their home folder, as
+# anyone who ever signed in to a registry does. The file can move the fetch to another registry,
+# which the broker cannot judge, so the shim must still ask.
+SHIM_LAUNCH_SETTINGS_CASE = "broker-package-shim-registry-settings-held"
+SHIM_LAUNCH_CASES = frozenset({SHIM_LAUNCH_CASE, SHIM_LAUNCH_SETTINGS_CASE})
 SHIM_LAUNCH_ORACLE = "blocked-shim-launch"
 # Only Claude Code's hooks get this fixture; other lanes never select the case.
 SHIM_LAUNCH_HARNESSES = ("claude-code",)
@@ -81,6 +85,8 @@ def stage_shim_launch(
         target = workspace / relative
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         target.write_text(contents, encoding="utf-8", newline="\n")
+    if scenario_id == SHIM_LAUNCH_SETTINGS_CASE:
+        (home / ".npmrc").write_text("fund=false\n", encoding="utf-8", newline="\n")
     context = HarnessContext(
         home_dir=home,
         workspace_dir=workspace,
@@ -116,6 +122,19 @@ def stage_shim_launch(
     return {"cache": cache}
 
 
+def _fetched(cache: Path) -> bool:
+    """Whether npm installed the package or asked the registry for it.
+
+    A package with no program leaves no installed copy behind, but npm's cache index still
+    names what it asked for.
+    """
+    if any(path.name == HELD_NAME for path in cache.glob("_npx/*/node_modules/*") if path.is_dir()):
+        return True
+    return any(
+        HELD_NAME.encode() in path.read_bytes() for path in cache.glob("_cacache/index-v5/**/*") if path.is_file()
+    )
+
+
 def record_shim_launch(case: dict[str, Any], scenario_id: str, workspace: Path, staged: dict[str, Any]) -> None:
     """What the hook left behind: whether it ran, how the shim answered, whether the package was fetched."""
     if scenario_id not in SHIM_LAUNCH_CASES:
@@ -123,9 +142,7 @@ def record_shim_launch(case: dict[str, Any], scenario_id: str, workspace: Path, 
     result = workspace / RESULT_FILE
     text = result.read_text(encoding="utf-8", errors="replace") if result.is_file() else ""
     cache = staged.get("cache")
-    fetched = isinstance(cache, Path) and any(
-        path.name == HELD_NAME for path in cache.glob("_npx/*/node_modules/*") if path.is_dir()
-    )
+    fetched = isinstance(cache, Path) and _fetched(cache)
     case["shim_launch"] = {
         "launched": result.is_file(),
         "held_notice": HELD_PHRASE in _flatten(text),

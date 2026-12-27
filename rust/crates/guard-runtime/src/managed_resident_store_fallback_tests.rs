@@ -285,6 +285,47 @@ fn a_snapshot_read_the_resident_predates_is_answered_here() {
 }
 
 #[test]
+fn older_resident_can_supply_a_versioned_bundle_snapshot_via_local_read() {
+    let home = Home::new("paged-trust-snapshot");
+    let store = Connection::open(home.0.join("guard.db")).unwrap();
+    let raw = json!({"rules": "x".repeat(1024 * 1024)}).to_string();
+    store
+        .execute(
+            "insert into sync_state values ('policy_bundle', ?1, '2026-12-20T12:00:00Z')",
+            [&raw],
+        )
+        .unwrap();
+
+    let method = "policy_bundle_trust_rows_paged";
+    assert!(method_kind(method) == Some(Kind::Snapshot));
+    let sent: GuardStoreRequestV1 = serde_json::from_value(home.request(method)).unwrap();
+    let payload = home.envelope("guard_store", method);
+    let answer = answered(&payload, &unknown_method_reply(), soon()).expect("local snapshot");
+    assert_eq!(answer["status"], "ok");
+    assert_eq!(
+        answer["request_sha256"],
+        crate::guard_store_op::request_digest(&sent).unwrap()
+    );
+    assert_eq!(answer["outbox_generation"], Value::Null);
+    assert_eq!(answer["payload"]["policy_bundle_deferred"], true);
+    assert_eq!(
+        answer["payload"]["policy_bundle_stamp"],
+        json!({
+            "bundle": "current",
+            "bytes": raw.len(),
+            "updated_at": "2026-12-20T12:00:00Z",
+            "sha256": format!("sha256:{}", guard_policy_snapshot::digest_bytes(raw.as_bytes())),
+        })
+    );
+    assert!(answered(
+        &payload,
+        &store_reply("native_guard_store_busy", "database is locked"),
+        soon()
+    )
+    .is_none());
+}
+
+#[test]
 fn the_answer_keeps_the_digest_of_the_request_as_sent() {
     // The local busy wait is cut to the time left, which must not change the
     // digest the caller binds the reply to.

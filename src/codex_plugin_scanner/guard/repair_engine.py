@@ -4,8 +4,7 @@ Steps, each isolated so one failure never skips the rest:
 
 1. ``daemon``: restart the local daemon when it is not healthy.
 2. ``native_runtime``: prune dead ``resident-v3-*`` dirs and sockets (fail closed).
-3. ``native_install``: restore the execute bit Guard's own runtime copy lost;
-   report an install only a reinstall can fix.
+3. ``native_install``: restore a lost execute bit; report what only a reinstall fixes.
 4. ``onefile_leaks``: reclaim leaked ``_MEI*`` Guard extraction dirs (fail closed).
 5. ``hooks``: re-verify managed harness hooks and reinstall the broken ones.
 6. ``package_shims`` and ``command_queue``: the same repairs as ``doctor --repair``.
@@ -72,27 +71,24 @@ def _raised(name: str, error: BaseException, **result: object) -> dict[str, obje
     return {"step": name, "error_type": type(error).__name__, "error_message": str(error), **result}
 
 
-_RECOVER_TIMEOUT_SECONDS = 20.0
+_RECOVER_TIMEOUT_SECONDS = 30.0
 _RECOVER_OUTPUT_LIMIT = 8 * 1024
 
 
 class StuckResidentNotStoppedError(RuntimeError):
-    """A resident had stuck review workers and the runtime could not stop it."""
+    """A stuck resident could not be stopped, or nothing replaced it."""
 
 
 def _stuck_resident_recovery(guard_home: Path, *, dry_run: bool) -> str:
-    """Ask the native runtime to stop a resident whose review workers are stuck.
+    """Ask the native runtime to stop a resident that is stuck or unresponsive.
 
-    A resident whose evaluation workers are all blocked still answers its
-    health check, so the daemon looks healthy while every hook runs out of
-    time. Rust decides whether any worker is stuck and stops the resident; this
-    only runs it. Returns ``stuck`` when a stuck resident was found (and, unless
-    ``dry_run``, stopped), and ``ok`` otherwise, including when it cannot ask.
-    Raises ``StuckResidentNotStoppedError`` when a stuck resident was found
-    but the stop failed, so repair reports the daemon step as failed instead
-    of leaving the stuck resident looking healthy.
+    One whose evaluation workers are all blocked still answers its health check
+    while every hook runs out of time. A frozen one answers nothing and keeps a
+    replacement from starting. Rust decides and replaces it; this only runs it.
+    Returns ``stuck`` when one was found (and, unless ``dry_run``, replaced), and
+    ``ok`` otherwise, including when it cannot ask. A failed stop or start raises
+    ``StuckResidentNotStoppedError``, so repair claims no restart that did not happen.
     """
-
     import json
 
     from .native_policy_snapshot_constants import NATIVE_RUNTIME_STATE_DIRECTORY
@@ -109,12 +105,15 @@ def _stuck_resident_recovery(guard_home: Path, *, dry_run: bool) -> str:
             input_text="",
             timeout_seconds=_RECOVER_TIMEOUT_SECONDS,
             output_limit=_RECOVER_OUTPUT_LIMIT,
+            windows_kill_on_job_close=dry_run,  # the replacement outlives this command
         )
         payload = json.loads(answer) if answer else None
     except (OSError, RuntimeError, ValueError):
         return "ok"
-    if not isinstance(payload, dict) or payload.get("state") != "stuck":
+    if not isinstance(payload, dict) or payload.get("state") not in ("stuck", "unresponsive"):
         return "ok"
+    if unstarted := payload.get("start_error"):
+        raise StuckResidentNotStoppedError(f"stopped, but no replacement started: {unstarted}")
     if dry_run or payload.get("stopped") is True:
         return "stuck"
     reason = payload.get("stop_error")
@@ -128,8 +127,10 @@ def _daemon_result(guard_home: Path, *, home_dir: Path, dry_run: bool) -> dict[s
     try:
         if dry_run:
             from .native_daemon_peer import verified_live_guard_daemon_identity
+            from .runtime_health.runtime_repair import policy_publication_is_stuck
 
-            healthy = verified_live_guard_daemon_identity(guard_home) is not None
+            identity = verified_live_guard_daemon_identity(guard_home)
+            healthy = identity is not None and not policy_publication_is_stuck(identity)
             healthy = healthy and _stuck_resident_recovery(guard_home, dry_run=True) != "stuck"
             return {"step": "daemon", "probe": "healthy" if healthy else "unhealthy"}
         from .runtime_health.runtime_repair import repair_guard_daemon_runtime
@@ -307,30 +308,28 @@ def _still_broken_after_reinstall(context: HarnessContext, store: GuardStore, re
 
 def _package_shims_result(context: HarnessContext, *, dry_run: bool) -> dict[str, object]:
     package_shims = context.guard_home / "package-shims"
-    # An empty home has nothing to regenerate. Asking the resident first would
-    # fail a repair that only had stale runtime state when the runtime dir is
-    # not yet owner-private.
+    # An empty home has nothing to regenerate, and asking the resident first would fail a
+    # repair that only had stale runtime state when the runtime dir is not yet owner-private.
     if not (package_shims / "manifest.json").exists() and not (package_shims / "bin").exists():
         return {"step": "package_shims", "managers": []}
     try:
-        from .shims import activate_package_shims, package_shim_dashboard_status
+        from .shims import _is_transient_path, activate_package_shims, package_shim_dashboard_status
 
         status = package_shim_dashboard_status(context)
         installed = status.get("installed_managers")
-        managers = (
-            tuple(str(item) for item in installed if isinstance(item, str) and item.strip())
-            if isinstance(installed, list)
-            else ()
-        )
-        if not managers or dry_run:
-            # The runtime plans only shims that are not intact and on PATH.
-            return {"step": "package_shims", "managers": list(managers), "manager_states": _states(status)}
-        payload = activate_package_shims(context, managers=managers, repair=True)
-        return {
-            "step": "package_shims",
-            "managers": list(managers),
-            "restart_shell_required": bool(payload.get("restart_shell_required")),
-        }
+        names = installed if isinstance(installed, list) else []
+        managers = tuple(item for item in names if isinstance(item, str) and item.strip())
+        found: dict[str, object] = {"step": "package_shims", "managers": list(managers)}
+        found["manager_states"] = _states(status)
+        found["shell_profile_configured"] = status.get("shell_profile_configured") is True
+        found["shim_dir_transient"] = _is_transient_path(package_shims / "bin")
+        if managers and not dry_run:
+            payload = activate_package_shims(context, managers=managers, repair=True)
+            profile = payload.get("profile")
+            found["repaired"] = payload.get("repaired") or []
+            found["profile_changed"] = isinstance(profile, dict) and profile.get("changed") is True
+            found["restart_shell_required"] = bool(payload.get("restart_shell_required"))
+        return found
     except Exception as error:
         return _raised("package_shims", error)
 

@@ -255,6 +255,12 @@ pub(super) struct LogicalLine {
     joins_an_operator: bool,
 }
 
+impl LogicalLine {
+    pub(super) fn opens_a_heredoc(&self) -> bool {
+        self.heredoc_at.is_some()
+    }
+}
+
 /// The first logical line of `text`, or `None` when a quote is still open at
 /// the end of the text. A `#` starts a comment only where it starts a word,
 /// so `x\ #` keeps it inside the word an escaped space joined.

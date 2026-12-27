@@ -280,7 +280,21 @@ fn mask_strings(code: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-/// The loopback ports the programs `command` (`/bin/sh -c <text>`) launches
+/// The text `command` runs through the workspace sandbox's shell.
+#[cfg(unix)]
+fn launched_text(command: &[String]) -> Option<&str> {
+    crate::restricted_pytest::workspace_shell_script(command)
+}
+
+#[cfg(not(unix))]
+fn launched_text(command: &[String]) -> Option<&str> {
+    match command {
+        [shell, flag, text] if shell == "/bin/sh" && flag == "-c" => Some(text),
+        _ => None,
+    }
+}
+
+/// The loopback ports the programs `command` (the box's shell and a text) launches
 /// serve and fetch on, for the workspace sandbox to grant: inline Node
 /// source, and a Node script file in the working directory `cwd`, read again
 /// as the sandbox is about to run it. Empty when any of those programs uses
@@ -292,14 +306,11 @@ pub(crate) fn launch_loopback_ports(
     cwd: Option<&str>,
     home_dir: Option<&str>,
 ) -> Vec<u16> {
-    let [shell, flag, text] = command else {
+    let Some(text) = launched_text(command) else {
         return Vec::new();
     };
-    if shell != "/bin/sh" || flag != "-c" {
-        return Vec::new();
-    }
     let Ok(model) = crate::parse_command(&crate::CommandModelRequestV1 {
-        command: text.clone(),
+        command: text.to_owned(),
         dialect: "posix".into(),
         transport: "shell_string".into(),
         extraction_provenance: "pre-tool-generic".into(),
