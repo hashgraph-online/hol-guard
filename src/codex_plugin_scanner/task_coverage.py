@@ -106,10 +106,7 @@ def _consistent_behavior(entry: Mapping[str, object], artifact: Mapping[str, obj
         or not isinstance(entry.get("coverage"), Mapping)
         or entry.get("redactionState") != "redacted"
         or entry.get("verificationPass") is not True
-        or any(
-            key not in entry or entry[key] != artifact.get(key)
-            for key in ("sourceRevision", "packageDigest")
-        )
+        or any(key not in entry or entry[key] != artifact.get(key) for key in ("sourceRevision", "packageDigest"))
         or entry.get("surfaceDigest") != artifact.get("surfaceDigest")
         or (entry.get("surfaceDigest") is not None and not _digest(entry["surfaceDigest"]))
         or not _digest(entry.get("evidenceHash"))

@@ -379,11 +379,7 @@ def observed_capability_drift(
     # historical v1 snapshot cannot establish that tasks were measured then.
     task_unknown = TASK_LABEL in added or (
         TASK_LABEL in removed
-        and (
-            "transport:stdio" not in previous_set
-            or current_task_absence is None
-            or not current_task_absence()
-        )
+        and ("transport:stdio" not in previous_set or current_task_absence is None or not current_task_absence())
     )
     if task_unknown:
         added = [label for label in added if label != TASK_LABEL]
