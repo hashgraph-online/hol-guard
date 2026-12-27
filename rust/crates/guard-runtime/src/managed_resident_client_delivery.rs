@@ -25,9 +25,10 @@ fn write_delivery_uncertain(
     error.request_may_have_arrived
         && crate::strict_json_value(payload).is_ok_and(|envelope| {
             match envelope["operation"].as_str() {
-                Some("guard_store") => {
-                    envelope["request"]["method"] == "prepare_codex_live_decision"
-                }
+                Some("guard_store") => matches!(
+                    envelope["request"]["method"].as_str(),
+                    Some("prepare_codex_live_decision" | "verify_workspace_fix_proposals")
+                ),
                 Some("runner_authority") => matches!(
                     envelope["request"]["kind"].as_str(),
                     Some("continuation_store_begin" | "continuation_store_finalize")
@@ -454,3 +455,7 @@ mod watch_delivery_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "managed_resident_workspace_fix_delivery_tests.rs"]
+mod workspace_fix_write_delivery_tests;

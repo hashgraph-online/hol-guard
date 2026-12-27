@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, cast, get_args
 from .models import GuardAction
 from .native_hook_direct_contract import is_valid_direct_result
 from .native_resident_client import native_resident_client_request, record_native_resident_error_frame
+from .native_resident_uncertainty import is_uncertain_delivery_frame
 from .native_runtime import NativeRuntimeStatus, _isolated_environment, native_runtime_status
 from .native_runtime_resilience import (
     native_record_resident_failure,
@@ -84,19 +85,16 @@ def _resident_request(
     deadline_monotonic: float | None = None,
     on_send: Callable[[], None] | None = None,
     on_response: Callable[[], None] | None = None,
+    on_uncertain_response: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     """Envelope + transport shared by all contained-execution ops.
 
-    ``on_response`` marks a received frame before validation without exposing
-    response bytes; it is not called when the transport returns no frame.
+    ``on_response`` marks any received frame; ``on_uncertain_response`` marks only the
+    exact launcher uncertainty frame. Neither exposes bytes or grants authority.
+    ``status`` avoids resolving the caller's runtime status a second time.
 
-    ``status`` is the caller's already-resolved runtime status; resolving it is
-    a stat-heavy walk that a caller recording resident health needs too, so it
-    is passed along instead of being resolved twice per request.
-
-    Pass ``record_success=False`` when the caller validates the reply further
-    and records success itself; otherwise a resident that keeps sending
-    unusable replies would reset the failure streak on every call. With
+    Pass ``record_success=False`` when the caller validates the reply further and records
+    success itself; otherwise unusable replies would reset the failure streak. With
     ``record_success=False`` every resident-originated ``None`` (transport,
     malformed or non-object body, wrong schema, unaccepted status) records its
     own failure here, so the caller must not record those again.
@@ -153,6 +151,8 @@ def _resident_request(
         return None
     if on_response is not None:
         on_response()
+    if on_uncertain_response is not None and is_uncertain_delivery_frame(response):
+        on_uncertain_response()
     try:
         decoded = json.loads(response.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):

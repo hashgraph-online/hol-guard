@@ -93,15 +93,27 @@ fn exact_object<'a>(
         .then_some(fields)
 }
 
+/// The run must have begun strictly after apply and read a different snapshot.
+/// Missing or non-integer times cannot prove that either.
+pub(crate) fn needs_issue_comparison(
+    run: &Map<String, Value>,
+    proposal: &Map<String, Value>,
+) -> bool {
+    let Some(started) = run.get("started_at_ms").and_then(Value::as_i64) else {
+        return false;
+    };
+    let Some(applied) = proposal.get("applied_at_ms").and_then(Value::as_i64) else {
+        return false;
+    };
+    run.get("snapshot_digest") != proposal.get("snapshot_digest") && started > applied
+}
+
 fn update(
     run: &Map<String, Value>,
     findings: &[&Map<String, Value>],
     proposal: &Map<String, Value>,
 ) -> Option<Value> {
-    // A run that started at or before the apply may have read the old manifest.
-    let started = run.get("started_at_ms").and_then(Value::as_i64)?;
-    let applied = proposal.get("applied_at_ms").and_then(Value::as_i64)?;
-    if run.get("snapshot_digest") == proposal.get("snapshot_digest") || started <= applied {
+    if !needs_issue_comparison(run, proposal) {
         return None;
     }
     let outcome = if findings.iter().any(|finding| same_issue(finding, proposal)) {
