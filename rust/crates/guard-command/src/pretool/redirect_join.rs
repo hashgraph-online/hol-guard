@@ -3,14 +3,13 @@
 use super::*;
 
 /// Read-only routes a Windows workspace run may stand in for when the
-/// planner writes the run's log itself: the test runners, a Node tool such as
-/// the type checker, and a Python program of the project.
-const WINDOWS_LOGGED_RUNS: [&str; 6] = [
+/// planner writes the run's log itself: the test runners, and a Node tool
+/// such as the type checker.
+const WINDOWS_TEST_RUNS: [&str; 5] = [
     "native_node_tool_readonly_containment_required",
     "native_node_test_readonly_containment_required",
     "native_package_test_readonly_containment_required",
     "native_pytest_readonly_containment_required",
-    "native_python_eval_readonly_containment_required",
     "native_vitest_readonly_containment_required",
 ];
 
@@ -23,7 +22,7 @@ pub(in crate::pretool) fn windows_test_route(
 ) -> bool {
     projection.windows_log
         && projected.minimum_action == "sandbox-required"
-        && WINDOWS_LOGGED_RUNS.contains(&projected.reason_code.as_str())
+        && WINDOWS_TEST_RUNS.contains(&projected.reason_code.as_str())
 }
 
 /// Keep the projected command's floors and raise them by any independent
@@ -64,7 +63,7 @@ pub(in crate::pretool) fn join(
     // route intact: the redirect is peeled before anything runs.
     // On Windows the workspace planner writes `> file` itself, so the
     // redirect leaves the projection's own workspace route in place.
-    // The raw text, redirect included, replaces such a read-only route only
+    // The raw text, redirect included, replaces a read-only test route only
     // when the Windows planner gate admitted it as a workspace run with every
     // screen it applies.
     if windows_test_route(&projected, projection) {

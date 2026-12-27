@@ -1,9 +1,8 @@
 #![cfg(windows)]
 
-//! `python3 calc.py > run.log` runs in the Windows workspace sandbox, as the
-//! same run already did with a `tail run.log` after it. The run earns a
-//! read-only route on its own, which cannot write the log; the planner that
-//! writes it is asked about the whole text instead, with each of its checks.
+//! A plain Python script's read-only route must not be replaced with the
+//! workspace-write route just to save its output to a log. The historical
+//! longer workspace chain retains its former classification.
 
 use crate::windows_chains::*;
 use guard_command::pretool::windows_container::answering;
@@ -17,7 +16,7 @@ fn write(path: &Path, text: &str) {
 }
 
 #[test]
-fn a_python_run_saved_to_a_log_in_the_project_is_contained() {
+fn a_python_run_saved_to_a_log_keeps_its_readonly_floor() {
     let _host = answering(true);
     let (_fixture, home, work, _other) = project();
     write(&work.join("calc.py"), "print(sum(range(10)))\n");
@@ -27,13 +26,20 @@ fn a_python_run_saved_to_a_log_in_the_project_is_contained() {
         "python3 calc.py > run.log 2>&1",
         "python calc.py > run.log 2>/dev/null",
         "python3 tools/calc.py > tools/run.log",
-        // The form that was taken before.
-        "python3 calc.py > run.log 2>&1; tail -5 run.log",
     ] {
         for harness in HARNESSES {
-            let verdict = weighed(&home, &work, harness, command);
-            assert!(contained(&verdict), "{harness}: {command}: {verdict:?}");
+            let (action, reason) = weighed(&home, &work, harness, command);
+            assert!(
+                matches!(action.as_str(), "review" | "require-reapproval" | "block"),
+                "{harness}: {command}: {action} {reason}"
+            );
         }
+    }
+    // The longer form was taken before the single-run route was added.
+    let command = "python3 calc.py > run.log 2>&1; tail -5 run.log";
+    for harness in HARNESSES {
+        let verdict = weighed(&home, &work, harness, command);
+        assert!(contained(&verdict), "{harness}: {command}: {verdict:?}");
     }
 }
 
