@@ -1,6 +1,6 @@
-import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, S as SettingsSaveProofModal, G as fetchSettings, l as listContextWorkspaces, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, p as projectSessions } from "./network-workspace-_ZYG1YDj.js";
-import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-DrybYN01.js";
+import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, S as SettingsSaveProofModal, G as fetchSettings, l as listContextWorkspaces, gW as contextAgentAvailability, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
+import { l as localName, p as projectSessions } from "./network-workspace-Bvb7AH3J.js";
+import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-B43sq-F4.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CESzA_6P.js";
@@ -334,16 +334,16 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
       try {
         const [all, active, settings] = await Promise.all([
           listContextWorkspaces(signal),
-          listContextAgentSessions(signal),
+          contextAgentAvailability(signal),
           nativeSetup ? fetchSettings() : void 0
         ]);
         if (signal.aborted || current !== request) return;
         setLoaded(true);
         setApproval(settings?.settings.approval_gate ?? null);
         setFailed(false);
-        const { ids, next } = projectSessions(active, started);
+        const { ids, next } = projectSessions(active.sessions, started);
         setOpen(new Map(ids));
-        setOccupied(active.length);
+        setOccupied(active.occupied);
         timer = window.setTimeout(refresh, next);
         for (const project of all) {
           const fresh = canStart && project.app === "codex" || canStartOmp && project.app === "omp";
@@ -562,7 +562,10 @@ function OverviewConversation({
       setNoteError("");
       setChoices([]);
     } catch (cause) {
-      if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
+      if (cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_resource_limit")) {
+        retry();
+        setError("Guard is at capacity. Wait for an agent to finish or close a session, then try again.");
+      } else if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
         setNoteError("The saved notes changed. Remove the note and choose it again. Your draft is still here.");
       } else {
         setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");

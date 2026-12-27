@@ -62,7 +62,7 @@ export default function OverviewConversation({
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
   const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !writing && !readFailed && thread !== undefined;
-  // Visible sessions share the runtime’s eight slots with temporary turns.
+  // Open terminals share the runtime’s eight slots with temporary turns.
   const full = occupied + fresh.length > 8;
   const valid =
     readyToConnect && rosterReady && !full &&
@@ -216,7 +216,10 @@ export default function OverviewConversation({
       setNoteError("");
       setChoices([]);
     } catch (cause) {
-      if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
+      if (cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_resource_limit")) {
+        retry();
+        setError("Guard is at capacity. Wait for an agent to finish or close a session, then try again.");
+      } else if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
         setNoteError("The saved notes changed. Remove the note and choose it again. Your draft is still here.");
       } else {
         setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");

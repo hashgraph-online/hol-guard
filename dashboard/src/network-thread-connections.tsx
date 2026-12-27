@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect } from "react";
 import {
+  contextAgentAvailability,
   listContextAgentSessions,
   listContextWorkspaces,
   type ContextWorkspaceScope,
@@ -108,16 +109,16 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
       try {
         const [all, active, settings] = await Promise.all([
           listContextWorkspaces(signal),
-          listContextAgentSessions(signal),
+          contextAgentAvailability(signal),
           nativeSetup ? fetchSettings() : undefined,
         ]);
         if (signal.aborted || current !== request) return;
         setLoaded(true);
         setApproval(settings?.settings.approval_gate ?? null);
         setFailed(false);
-        const { ids, next } = projectSessions(active, started);
+        const { ids, next } = projectSessions(active.sessions, started);
         setOpen(new Map(ids));
-        setOccupied(active.length);
+        setOccupied(active.occupied);
         timer = window.setTimeout(refresh, next);
         for (const project of all) {
           const fresh = (canStart && project.app === "codex") || (canStartOmp && project.app === "omp");

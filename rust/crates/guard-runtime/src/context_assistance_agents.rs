@@ -329,6 +329,9 @@ impl Sessions {
             Err(RuntimeError::ScopeDenied)
         }
     }
+    pub(crate) fn occupied(&self, now: Instant) -> usize {
+        self.sessions.values().filter(|s| s.expires > now).count()
+    }
     pub(crate) fn metadata(&self, now: Instant) -> Value {
         // A temporary worker cannot pick up another request, even while it is closing.
         json!(self.sessions.iter().filter(|(_, session)| !session.single_turn && session.expires > now).map(|(id, session)|

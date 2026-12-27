@@ -287,7 +287,11 @@ impl Engine {
             #[cfg(feature = "agent_network_mls")]
             Request::ClusterNotes { scope_id } => self.cluster_notes(runtime, &scope_id),
             Request::ListAgents => {
-                Ok(json!({"agent_sessions":self.agents.metadata(std::time::Instant::now())}))
+                let now = std::time::Instant::now();
+                Ok(json!({
+                    "agent_sessions": self.agents.metadata(now),
+                    "occupied_sessions": self.agents.occupied(now),
+                }))
             }
             Request::Data
             | Request::ForgetHistory
