@@ -384,7 +384,11 @@ def observed_capability_drift(
     if task_unknown:
         added = [label for label in added if label != TASK_LABEL]
         removed = [label for label in removed if label != TASK_LABEL]
-    result["status"] = "unknown" if task_unknown else "changed" if added or removed else "unchanged"
+        result["status"] = "unknown"
+    elif added or removed:
+        result["status"] = "changed"
+    else:
+        result["status"] = "unchanged"
     result["changedCapabilities"] = [*(f"added:{item}" for item in added), *(f"removed:{item}" for item in removed)]
     result["baselineCapabilityDigest"] = previous["digest"]
     return result

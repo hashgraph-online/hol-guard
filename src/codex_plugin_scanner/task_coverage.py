@@ -182,21 +182,23 @@ def task_absence_measured(
     return count > 0 and observed == sorted(expected)
 
 
-def _unknown_observed_delta(positive: Mapping[str, object], absent: Mapping[str, object]) -> bool:
+def _task_delta_coverage(positive: Mapping[str, object], absent: Mapping[str, object]) -> tuple[bool, bool]:
+    """Return (known declaration delta, unknown observation) for one union label."""
     snapshot = _mapping(positive.get("capabilitySnapshot"))
-    if not valid_snapshot(snapshot):
-        return True
+    other = _mapping(absent.get("capabilitySnapshot"))
+    if not valid_snapshot(snapshot) or not valid_snapshot(other):
+        return False, True
     observed = cast(list[str], snapshot["observed"])
+    declared = TASK_LABEL in cast(list[str], snapshot["declared"])
+    if TASK_LABEL in cast(list[str], other["declared"]) or TASK_LABEL in cast(list[str], other["observed"]):
+        # A union change cannot be supported if the other side retains the label.
+        return False, True
     # A declaration-only change does not claim that a live task inventory was measured.
     if TASK_LABEL not in observed:
-        return TASK_LABEL not in cast(list[str], snapshot["declared"])
+        return declared, not declared
     if _STDIO_LABEL not in observed:
-        return True
-    return not task_absence_measured(
-        _mapping(absent.get("capabilitySnapshot")),
-        absent.get("evidence"),
-        _mapping(absent.get("artifact")),
-    )
+        return declared, True
+    return declared, not task_absence_measured(other, absent.get("evidence"), _mapping(absent.get("artifact")))
 
 
 def _other_changes(reply: Mapping[str, object]) -> bool:
@@ -226,16 +228,20 @@ def project_task_comparison(
     if TASK_LABEL not in added and TASK_LABEL not in removed:
         return reply
     now, old = _mapping(current.get("universal")), _mapping(baseline.get("universal"))
-    unknown_added = TASK_LABEL in added and _unknown_observed_delta(now, old)
-    unknown_removed = TASK_LABEL in removed and _unknown_observed_delta(old, now)
+    declared_added, unknown_added = _task_delta_coverage(now, old) if TASK_LABEL in added else (False, False)
+    declared_removed, unknown_removed = _task_delta_coverage(old, now) if TASK_LABEL in removed else (False, False)
     if not unknown_added and not unknown_removed:
         return reply
+    # Preserve one known declaration change even when the matching live
+    # observation is unmeasured. The partial status/reason records that gap.
     result = {
         **reply,
         "capabilities": {
             "status": "unknown",
-            "added": [label for label in added if not (unknown_added and label == TASK_LABEL)],
-            "removed": [label for label in removed if not (unknown_removed and label == TASK_LABEL)],
+            "added": [label for label in added if not (unknown_added and not declared_added and label == TASK_LABEL)],
+            "removed": [
+                label for label in removed if not (unknown_removed and not declared_removed and label == TASK_LABEL)
+            ],
         },
     }
     result.setdefault("reason", "task_coverage_unavailable")

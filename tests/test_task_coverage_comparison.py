@@ -238,3 +238,61 @@ def test_oversized_astral_receipt_does_not_prove_task_removal():
     assert not _measured(current)
     result = _compare(current, task_side("2025-11-25", tasks=True))
     assert result["capabilities"] == {"status": "unknown", "added": [], "removed": []}
+
+
+def _declare_tasks(payload):
+    universal = payload["universal"]
+    previous = universal["capabilitySnapshot"]
+    universal["capabilitySnapshot"] = snapshot(previous["observed"], sorted({*previous["declared"], TASK_LABEL}))
+
+
+@pytest.mark.parametrize("version", ["2025-03-26", "2025-06-18", "2026-07-28", None, "2025-11-25"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_declared_and_observed_task_delta_preserves_known_declaration(version, reverse):
+    absent = task_side(version)
+    observed = task_side("2025-11-25", tasks=True)
+    _declare_tasks(observed)
+    current, baseline = (observed, absent) if reverse else (absent, observed)
+    result = _compare(current, baseline)
+    # A known declaration delta counts once; an unmeasured observation is
+    # still partial, not corroborating evidence of the same change.
+    assert result["status"] == "changed"
+    assert result["capabilities"] == {
+        "status": "compared" if version == "2025-11-25" else "unknown",
+        "added": [TASK_LABEL] if reverse else [],
+        "removed": [] if reverse else [TASK_LABEL],
+    }
+    assert result.get("reason") == (None if version == "2025-11-25" else "task_coverage_unavailable")
+    assert result["mcpToolInventory"] == "unchanged"
+    assert valid_reply(result)
+
+
+@pytest.mark.parametrize("retained", ["declared", "observed"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_retained_task_union_label_does_not_invent_a_delta(retained, reverse):
+    before = task_side("2025-11-25", tasks=True)
+    _declare_tasks(before)
+    after = task_side("2025-03-26" if retained == "declared" else "2025-11-25", tasks=retained == "observed")
+    if retained == "declared":
+        _declare_tasks(after)
+    current, baseline = (after, before) if reverse else (before, after)
+    result = _compare(current, baseline)
+    assert result["status"] == "unchanged"
+    assert result["capabilities"] == {"status": "compared", "added": [], "removed": []}
+    assert "reason" not in result
+
+
+def test_partial_task_declaration_preserves_other_release_deltas():
+    before = task_side("2025-11-25", tasks=True)
+    _declare_tasks(before)
+    after = task_side(
+        "2025-03-26", extra=("resources",), score=81, findings=({"ruleId": "SYNTHETIC_RULE", "severity": "low"},)
+    )
+    result = _compare(after, before)
+    assert result["status"] == "changed"
+    assert result["capabilities"] == {"status": "unknown", "added": ["capability:resources"], "removed": [TASK_LABEL]}
+    assert result["reason"] == "task_coverage_unavailable"
+    assert result["scoreChange"] == 1
+    assert result["findings"]["new"][0]["ruleId"] == "SYNTHETIC_RULE"
+    assert result["mcpToolInventory"] == "unchanged"
+    assert valid_reply(result)
