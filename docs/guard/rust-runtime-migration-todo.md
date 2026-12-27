@@ -37,6 +37,11 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Earlier checkpoints
 
+- [x] At `f097f91388`, compare the import graph with both macOS wheels. All 1,149 modules in the graph and its direct callers matched. The 42 hook-named modules had 133 direct importers. The shared process launcher had 30, including the scanner integration. This measures dependencies, not execution coverage.
+- [x] On that installed build, admit a real resident workspace plan, check the publish suffix, reject seven altered requests and admit the original again on both runtime selections. Verify both Linux shell spellings, cross-platform refusal, bootstrap prefixes and scratch rejection in the verifier. The Linux sandbox itself still needs a Linux host.
+- [x] Run the contained Vitest project on the current wheel. It completed cleanly and stopped for invalid policy in either directory. Separate standalone project samples on the previous wheel required review before launch, so they do not demonstrate a successful workspace run.
+- [x] Verify all 1,267 installed Guard modules and the absence of the 31 retired modules. The first daemon call timed out before the replay attempt. All nine checks passed on retry with the original timeout. Seven removal checks per runtime and the export checks passed.
+
 - [x] At `90027fa042`, verify retirement on the installed macOS wheel. The publisher without a consumer and both daemon workers withdrew their acknowledgements in under 0.1 seconds each. Both workers had a consumer, including the worker without an activity writer. Both confirmed quiescence with zero drain failures.
 - [x] Remove a disposable environment variable while the installed publisher collects observations. The current publisher became ready on the next capture and stopped cleanly. The forced older binary stayed alive but reported `native_command_control_authority_not_current` both with and without the interruption. Both runtime selections left a live writer's acknowledgement intact and withdrew it after owner exit.
 - [x] On the same wheel, verify the normal upgrade from 3.62.0 and uninstall, eight repair checks, 14 recovery cases and session refresh. Both archives excluded retired modules. The Windows jobs at `0219a147f4` passed all three installed checks on each runtime, including descendant retirement after owner loss.
