@@ -145,7 +145,7 @@ impl PrivateTextIndex {
         let text = start_of(text, MAX_FEED_BYTES);
         for value in values(text) {
             self.add_value(place, value.text.as_bytes());
-            self.add_email(value.email);
+            self.add_emails(value.emails);
         }
         let output = self.places.get(usize::from(place)) == Some(&LeakPlace::Command);
         for line in lines_worth_reading(text, output) {
@@ -180,7 +180,7 @@ impl PrivateTextIndex {
             let theirs = value.identifier && !(printed && known);
             let place = if theirs { own } else { place };
             self.add_value(place, value.text.as_bytes());
-            self.add_email(value.email);
+            self.add_emails(value.emails);
         }
         let text = Compact::of(text);
         for start in text.word_starts() {
@@ -193,7 +193,7 @@ impl PrivateTextIndex {
     /// Adds one whole value whatever its shape: a cookie, a storage entry or a saved secret.
     pub fn feed_value(&mut self, place: &LeakPlace, value: &str) {
         let place = self.place(place);
-        self.add_email(crate::browser_leak_values::email(value.trim()));
+        self.add_emails(crate::browser_leak_values::email(value.trim()));
         let value = Compact::of(start_of(value, MAX_FEED_BYTES));
         self.add_value(place, value.bytes());
         for start in value.word_starts() {
@@ -240,19 +240,23 @@ impl PrivateTextIndex {
 
     /// Whether `text` is an email address that was read somewhere as a whole.
     pub(crate) fn is_known_email(&self, text: &str) -> bool {
-        crate::browser_leak_values::email(text)
-            .is_some_and(|email| self.emails.contains(&self.fingerprint(&email)))
+        self.known_email(text).is_some()
     }
 
-    fn add_email(&mut self, email: Option<String>) {
-        let Some(email) = email else {
-            return;
-        };
-        // One that is forgotten is treated like any other text again.
-        if self.emails.len() >= CAPACITY / 4 {
-            self.emails.clear();
+    /// The fingerprint of `text`, if it is an email address that was read somewhere as a whole.
+    pub(crate) fn known_email(&self, text: &str) -> Option<u64> {
+        let email = crate::browser_leak_values::email(text)?;
+        Some(self.fingerprint(&email)).filter(|email| self.emails.contains(email))
+    }
+
+    fn add_emails(&mut self, emails: impl IntoIterator<Item = String>) {
+        for email in emails {
+            // One that is forgotten is treated like any other text again.
+            if self.emails.len() >= CAPACITY / 4 {
+                self.emails.clear();
+            }
+            self.emails.insert(self.fingerprint(&email));
         }
-        self.emails.insert(self.fingerprint(&email));
     }
 
     /// Whether all of `text` was read: as whole values or as a stretch of prose. A value that only

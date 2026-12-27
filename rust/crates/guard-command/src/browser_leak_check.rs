@@ -62,6 +62,8 @@ pub struct LeakSession {
     /// Private text the agent itself wrote into an address or a field, by fingerprint. A site may
     /// get its own text back, but where it sends the browser next is then the agent's doing too.
     carried: HashSet<u64>,
+    /// The addresses the person signed in with, see [`LeakSession::check_body`].
+    sign_ins: Vec<u64>,
     /// The person's last requests, for a session that turns out to be the same one.
     requests: Vec<Arc<str>>,
     /// The agent's own addresses by unfamiliar site.

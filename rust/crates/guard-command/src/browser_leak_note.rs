@@ -5,6 +5,9 @@ use crate::browser_leak_address::{addresses_in, decoded, site_of, Outgoing};
 use crate::browser_leak_finding::LeakFinding;
 use crate::browser_leak_index::LeakPlace;
 
+/// So many addresses can be the ones the person signs in with.
+const SIGN_INS: usize = 2;
+
 impl LeakSession {
     /// The agent session begins now, so nothing it reads from here on is missed.
     pub fn note_start(&mut self) {
@@ -73,13 +76,38 @@ impl LeakSession {
     /// put there. What the person typed is theirs to send, and nobody can tell it from the page's
     /// own text. So only text the agent wrote itself counts, or all of it after a script of the
     /// agent (`scripted`), which can fill a form without Guard seeing the text.
-    pub fn check_body(&self, body: &str, address: &str, scripted: bool) -> Option<LeakFinding> {
+    ///
+    /// Many sites show the address someone signs in with and hand it on to a sign-in service, so
+    /// it may go. A person has one or two of them. More of them is a list of contacts.
+    pub fn check_body(&mut self, body: &str, address: &str, scripted: bool) -> Option<LeakFinding> {
+        let first = self.body_leak(body, address, scripted, &self.sign_ins)?;
+        let mut sign_ins = self.sign_ins.clone();
+        for email in fields(body).filter_map(|(_, text)| self.index.known_email(text.trim())) {
+            if !sign_ins.contains(&email) {
+                sign_ins.push(email);
+            }
+        }
+        if sign_ins.len() > SIGN_INS || self.body_leak(body, address, scripted, &sign_ins).is_some()
+        {
+            return Some(first);
+        }
+        self.sign_ins = sign_ins;
+        None
+    }
+
+    fn body_leak(
+        &self,
+        body: &str,
+        address: &str,
+        scripted: bool,
+        sign_ins: &[u64],
+    ) -> Option<LeakFinding> {
         let site = site_of(address)?;
         let to = self.index.fingerprint(&site);
         let may_go = |mark: u64, _: &LeakPlace| {
             self.sent.contains(&(mark, to)) || !(scripted || self.carried.contains(&mark))
         };
-        self.find(&self.fields_of(body), &site, may_go)
+        self.find(&self.fields_of(body, sign_ins), &site, may_go)
             .into_iter()
             .next()
     }
@@ -92,24 +120,31 @@ impl LeakSession {
     }
 
     /// The names and texts of a form, each as it was typed, and all of each in a row for a text
-    /// that was cut in pieces. Without the address someone signs in with, which many sites show
-    /// and ask for. Only an address read as a whole is one, so nothing hides beside an `@`.
-    fn fields_of(&self, body: &str) -> Vec<String> {
+    /// that was cut in pieces. Without the addresses in `sign_ins`. Only an address read as a whole
+    /// is one, so nothing hides beside an `@`.
+    fn fields_of(&self, body: &str, sign_ins: &[u64]) -> Vec<String> {
         if body.contains(char::is_whitespace) || !body.contains('=') {
             return vec![body.to_owned(), decoded(body)];
         }
-        let read = |text: &str| decoded(&text.replace('+', " "));
-        let pairs = body
-            .split('&')
-            .map(|field| field.split_once('=').unwrap_or(("", field)));
-        let (names, mut fields): (Vec<_>, Vec<_>) =
-            pairs.map(|(name, value)| (read(name), read(value))).unzip();
-        fields.retain(|text| !self.index.is_known_email(text.trim()));
+        let (names, mut fields): (Vec<_>, Vec<_>) = fields(body).unzip();
+        fields.retain(|text| {
+            let email = self.index.known_email(text.trim());
+            !email.is_some_and(|email| sign_ins.contains(&email))
+        });
         let rows = [fields.join(" "), names.join(" ")];
         fields.extend(names);
         fields.extend(rows);
         fields
     }
+}
+
+/// The names and texts of a form as they were typed.
+fn fields(body: &str) -> impl Iterator<Item = (String, String)> + '_ {
+    let read = |text: &str| decoded(&text.replace('+', " "));
+    body.split('&').map(move |field| {
+        let (name, value) = field.split_once('=').unwrap_or(("", field));
+        (read(name), read(value))
+    })
 }
 
 #[cfg(test)]

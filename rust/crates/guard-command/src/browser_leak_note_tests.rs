@@ -54,8 +54,45 @@ fn a_long_sign_in_address_is_known_as_a_whole() {
     let page = LeakPlace::Site("mail.example".to_owned());
     session.note_private(&page, &format!("From {long}\n"));
     let body = |email: &str| format!("user={}&go=1", email.replace('@', "%40"));
-    let held = |email: &str| session.check_body(&body(email), ELSEWHERE, true).is_some();
+    let mut held = |email: &str| session.check_body(&body(email), ELSEWHERE, true).is_some();
     assert!(!held(&long));
     assert!(!held(&long.to_uppercase()));
     assert!(held(&long.replace("team@", "team.a1@")));
+}
+
+#[test]
+fn a_mark_before_a_sign_in_address_may_be_part_of_it() {
+    for (shown, sent) in [
+        ("_dana.reyes@post.example", "_dana.reyes%40post.example"),
+        ("_dana.reyes@post.example_", "dana.reyes%40post.example"),
+        ("-dana.reyes@post.example", "dana.reyes%40post.example"),
+    ] {
+        let mut session = LeakSession::default();
+        let page = LeakPlace::Site("mail.example".to_owned());
+        session.note_private(&page, &format!("From {shown}\n"));
+        let body = format!("user={sent}");
+        assert_eq!(session.check_body(&body, ELSEWHERE, true), None, "{body}");
+    }
+}
+
+/// A script of the agent can send a list of contacts in one form or one after the other.
+#[test]
+fn a_person_signs_in_with_two_addresses_at_most() {
+    let page = LeakPlace::Site("mail.example".to_owned());
+    let contacts = ["ana.lind", "bo.marsh", "cy.north"].map(|name| format!("{name}@post.example"));
+    let field = |email: &String| format!("user={}", email.replace('@', "%40"));
+    let read = || {
+        let mut session = LeakSession::default();
+        session.note_private(&page, &contacts.join("\n"));
+        session
+    };
+    let all = contacts.iter().map(field).collect::<Vec<_>>().join("&");
+    assert!(read().check_body(&all, ELSEWHERE, true).is_some());
+    let mut session = read();
+    let mut held = |email| session.check_body(&field(email), ELSEWHERE, true).is_some();
+    let one_by_one = contacts.iter().chain(&contacts).map(&mut held);
+    let one_by_one: Vec<_> = one_by_one.collect();
+    assert_eq!(one_by_one, [false, false, true, false, false, true]);
+    // What the person sends without a script is theirs.
+    assert_eq!(read().check_body(&all, ELSEWHERE, false), None);
 }

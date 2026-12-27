@@ -48,3 +48,31 @@ fn a_turn_cannot_end_while_a_new_page_is_written_down() {
     drop(tracker);
     assert!(waits);
 }
+
+/// Each frame is looked at once more after the last one was emptied.
+#[test]
+fn a_page_where_one_frame_fills_another_is_left() {
+    for refills in [false, true] {
+        let bench = ready();
+        assert!(bench.turn.begin());
+        bench.page.refills.store(refills, Ordering::SeqCst);
+        bench.turn.end();
+        let sent = bench.page.sent.lock().unwrap();
+        let left = sent.iter().any(|one| one["method"] == "Page.navigate");
+        assert_eq!(left, refills);
+    }
+}
+
+/// A turn marks a waiting command by its id, so the id may not stand for a newer one too.
+#[test]
+fn an_id_that_still_waits_for_its_answer_is_not_taken_again() {
+    let mut bench = ready();
+    bench
+        .driver
+        .write(5, "Runtime.evaluate", json!({"expression": "slow"}));
+    let answer = bench
+        .driver
+        .ask(5, "Runtime.evaluate", json!({"expression": "text"}));
+    let said = answer["error"]["message"].as_str().unwrap_or_default();
+    assert!(said.contains("command id"), "{answer}");
+}

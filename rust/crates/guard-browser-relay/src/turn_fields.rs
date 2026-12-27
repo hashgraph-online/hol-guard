@@ -25,6 +25,12 @@ const TRIES: usize = 2;
 /// All the pages together get this long. After it a page is left.
 pub(crate) const EMPTY_WITHIN: Duration = Duration::from_secs(10);
 const FIELDS: &str = r#"(noting, begun, within, ...closed) => {
+  const full = (node) => 'value' in node ? node.value : node.textContent.trim();
+  if (noting === 'again') {
+    const emptied = globalThis.holGuardEmptied ?? [];
+    delete globalThis.holGuardEmptied;
+    return emptied.some(full) ? 'left' : 'done';
+  }
   if (noting && Date.now() - begun > within) return 'late';
   const before = noting ? undefined : globalThis.holGuardFields;
   const fields = new WeakMap();
@@ -73,9 +79,12 @@ const FIELDS: &str = r#"(noting, begun, within, ...closed) => {
     }
   }
   // The page can put a text back, in this field or in one before it.
-  if (emptied.some((node) => 'value' in node ? node.value : node.textContent.trim())) left = true;
+  if (emptied.some(full)) left = true;
   if (noting) globalThis.holGuardFields = fields;
-  else delete globalThis.holGuardFields;
+  else {
+    delete globalThis.holGuardFields;
+    globalThis.holGuardEmptied = emptied;
+  }
   return left ? 'left' : 'done';
 }"#;
 
@@ -98,10 +107,15 @@ impl Link {
     /// back, so its connection ends.
     pub(crate) fn empty_fields(&self, pages: &[Option<String>], until: Instant) {
         let emptying = [json!(false), json!(0), json!(0)];
+        // Emptying a field in one frame can fill one in a frame that was emptied before.
+        let again = [json!("again"), json!(0), json!(0)];
         self.on_pages(pages, |page| {
             // Not every driver asked to hear of another document in the page.
             self.order_by(until, page, "Page.enable", json!({}));
-            if (0..TRIES).any(|_| self.in_every_frame(page, &emptying, until)) {
+            if (0..TRIES).any(|_| {
+                self.in_every_frame(page, &emptying, until)
+                    && self.in_every_frame(page, &again, until)
+            }) {
                 return;
             }
             // Waits, so that the driver finds the empty page.
