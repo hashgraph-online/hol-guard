@@ -109,3 +109,11 @@ def test_a_path_is_reported_as_the_server_reads_it() -> None:
 
 def test_a_form_that_leaves_the_site_is_refused() -> None:
     assert _look(action="https://other.example.net/session") is None
+
+
+def test_a_long_value_is_reported_whole_and_a_very_long_one_is_refused() -> None:
+    long = "x" * 80 + "-delete-account"
+    seen = _look(extra=["input", {"type": "hidden", "name": "step", "value": long}, {}])
+    assert seen is not None
+    assert long in seen["hidden"]
+    assert _look(extra=["input", {"type": "hidden", "name": "step", "value": "x" * 65537}, {}]) is None
