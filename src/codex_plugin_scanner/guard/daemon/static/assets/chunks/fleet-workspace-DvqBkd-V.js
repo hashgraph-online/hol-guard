@@ -357,7 +357,7 @@ function HarnessSettingsLink({
     {
       type: "button",
       onClick: handleOpen,
-      className: "min-h-8 text-sm font-medium text-brand-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
+      className: "min-h-11 text-sm font-medium text-brand-dark hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
       children: [
         "Open ",
         harnessDisplayName(harness),
@@ -608,7 +608,7 @@ function FleetProtectionRecovery(props) {
             type: "button",
             onClick: handleDetailsToggle,
             "aria-expanded": detailsOpen,
-            className: "mt-3 inline-flex items-center gap-1 text-xs font-medium text-brand-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
+            className: "mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand-dark hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
             children: [
               hasRepairableGaps ? "View repair details" : "View protection details",
               /* @__PURE__ */ jsxRuntimeExports.jsx(

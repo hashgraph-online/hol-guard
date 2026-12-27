@@ -189,7 +189,7 @@ export function HarnessSettingsLink({
     <button
       type="button"
       onClick={handleOpen}
-      className="min-h-8 text-sm font-medium text-brand-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+      className="min-h-11 text-sm font-medium text-brand-dark hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
     >
       Open {harnessDisplayName(harness)} settings
     </button>
