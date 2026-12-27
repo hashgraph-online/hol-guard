@@ -745,6 +745,7 @@ site in one task:
 
 1. Run `hol-guard browser report-prompt <request-id>` with the request id from the approval card.
    A held step works too: use its **This was wrong** button, or the request id `browser why` prints.
+   For a held web fetch or web search, use the button: the command reads browser steps only.
    It prints an anonymized case for a public issue: every argument value is a placeholder and every
    site is synthetic. Nothing is written or sent.
 2. Run `hol-guard browser explain` with the same driver, tool and arguments, and note the result.

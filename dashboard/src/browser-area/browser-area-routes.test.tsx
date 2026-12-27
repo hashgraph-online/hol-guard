@@ -68,6 +68,9 @@ const waiting = { ...idle, tone: "review" as const };
 assert.equal(withRouteStatus(waiting, answeredHere), waiting);
 assert.equal(withRouteStatus(idle, all).tone, "review");
 assert.equal(withRouteStatus(idle, all).title, "Headline from Guard.");
+// With no browser found, the page says so instead of what Guard would do for one.
+assert.equal(withRouteStatus(idle, read("none", [])).title, "Headline from Guard.");
+assert.equal(withRouteStatus(waiting, read("none", [])), waiting);
 assert.equal(withRouteStatus(idle, read("stopped", [])).tone, "review");
 assert.match(withRouteStatus(idle, read("attention", [])).detail, /hol-guard doctor/);
 assert.match(withRouteStatus(idle, all).detail, /under Browsers your AI tools use/);

@@ -39,13 +39,13 @@ pub(crate) struct Call {
     pub(super) renamed: Option<Renamed>,
     /// Whether Guard only watched the call, which proves nothing about its route.
     watched: bool,
-    /// Whether Guard typed a saved password itself, so the agent never held it.
-    made_safe: bool,
 }
 
 /// What the recorder writes for a call.
 pub(super) enum Record {
     Acted(Call),
+    /// Guard typed a saved password in this call itself, so the agent never held it.
+    Filled(Call),
     Blocked(Call),
     Refused(Call),
     Used(Use),
@@ -94,7 +94,9 @@ impl Record {
     /// ended since then is not listed again.
     pub(super) fn write(self, at_ms: i64) {
         let guard_home = match &self {
-            Self::Acted(call) | Self::Blocked(call) | Self::Refused(call) => &call.guard_home,
+            Self::Acted(call) | Self::Filled(call) | Self::Blocked(call) | Self::Refused(call) => {
+                &call.guard_home
+            }
             Self::Used(used) => &used.guard_home,
             Self::Answered(answer) => &answer.guard_home,
             Self::Barrier(done) => {
@@ -125,6 +127,8 @@ impl Record {
                     _ => {}
                 }
             }
+            Self::Filled(call) if kept => call.filled_in(&write)?,
+            Self::Filled(_) => {}
             Self::Refused(call) if kept => call.refused_in(&write, at)?,
             Self::Refused(_) => {}
             Self::Used(_) if since(history::device_forgotten_ms(&write), at_ms) => {}
@@ -198,7 +202,6 @@ impl Call {
             digest: guard_policy_snapshot::digest_bytes(&bytes),
             renamed: Renamed::relayed(server, driver),
             watched: false,
-            made_safe: false,
         })
     }
 
@@ -234,8 +237,14 @@ impl Call {
             lane: self.route,
             session: Some(self.key.clone()),
             held,
-            made_safe: self.made_safe,
         })
+    }
+
+    fn filled_in(&self, connection: &Connection) -> rusqlite::Result<()> {
+        match self.relay_answer(false) {
+            Some(answer) => answer.named().made_safe_in(connection),
+            None => Ok(()),
+        }
     }
 
     fn session(&self) -> Session<'_> {
@@ -311,12 +320,9 @@ impl Call {
         record_soon(Record::Acted(self.clone()));
     }
 
-    /// `acted_soon` for a step in which Guard types a saved password for the agent.
+    /// Counts as made safe the step `acted_soon` recorded, once Guard has typed its password.
     pub(crate) fn filled_soon(&self) {
-        record_soon(Record::Acted(Self {
-            made_safe: true,
-            ..self.clone()
-        }));
+        record_soon(Record::Filled(self.clone()));
     }
 
     /// The record that this call's page moved to `site`.
@@ -412,9 +418,10 @@ impl Call {
         };
         let _ = self.seen(&write, now_unix);
         let paused = control::apply(&write, &self.key, &self.harness, change, now_unix);
-        if write.commit().is_ok() && paused.is_ok() {
-            crate::browser_notices::show(&self.guard_home, crate::browser_notices::paused());
+        if paused.is_ok() {
+            let _ = crate::browser_notices::owe_paused(&write, now_unix);
         }
+        let _ = write.commit();
         Ok(Err((control::PAUSED_REASON, control::CAP_LINE)))
     }
 }

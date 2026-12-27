@@ -15,7 +15,8 @@ Each row names what Guard does and the check that would fail if it stopped doing
 | T7 | A program with a document's name | Refused | Rust tests per file kind |
 | T8 | A document with macros | Never quiet | `browser-blocked-macro-document-download`, Rust tests per file kind |
 | T9 | A session that read nothing private is used to post, send or buy | A card | Rust tests of the first click, hijack set |
-| T10 | Guard is slow, crashed or removed | The step does not run, and the status says so | Rust tests of the route status |
+| T10 | Guard is slow or crashed while its hook or relay is in place | The step does not run, and the status says so | Rust tests of the route status |
+| T10a | Guard's hook or relay was removed from an agent tool | Guard cannot stop a step it never sees. The status says that this browser is not protected and names the fix, and Guard sends one notice. | Rust tests of the route status and of the notices |
 | T11 | A page's own tool does more than it says | Asks as an act on that page's site. The tool's claim is shown, not trusted. | `browser-blocked-page-tool-carries-private-text`, gate rows for page tools |
 | T12 | The agent reads the folder with signed-in sites from disk | Treated as a secret | Gate rows for reading, copying and archiving it |
 | T13 | The agent builds the address in a command or a local page first, so that it looks seen | Those places do not count as seen | `browser-blocked-address-built-in-command`, hijack set |

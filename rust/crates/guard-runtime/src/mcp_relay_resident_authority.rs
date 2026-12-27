@@ -234,8 +234,8 @@ impl RelayAuthority for ResidentRelayAuthority {
 
     fn complete(&mut self, ticket: ForwardTicket, mut response: Value) -> Value {
         crate::browser_fill_relay::clean(self.page.started_package(), &mut response);
-        self.commits.due.extend(ticket.evidence);
         self.page.uncover(&ticket.message);
+        self.commits.add(ticket.evidence, &ticket.message);
         if let Some(waiting) = self.kept_from_the_agent(&response) {
             self.page.not_written();
             return waiting;
@@ -256,7 +256,7 @@ impl RelayAuthority for ResidentRelayAuthority {
 
     fn settle(&mut self) {
         let mut commits = std::mem::take(&mut self.commits);
-        commits.settle(|ticket| self.commit(ticket));
+        commits.settle(|ticket, filled| self.commit(ticket, filled));
         self.commits = commits;
         self.poll_report();
     }

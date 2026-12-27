@@ -26,6 +26,8 @@ class Process:
     pid: int
     parent: int
     command: str
+    # The exact arguments where the system tells them apart (Linux). ``command`` joins them with spaces.
+    argv: tuple[str, ...] = ()
 
 
 def alive_pids() -> set[int]:
@@ -54,10 +56,10 @@ def _run(argv: list[str]) -> str:
 def _from_proc(pid: int) -> Process | None:
     try:
         parent = int(Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[1])
-        command = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ")
+        command = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", errors="replace")
     except (OSError, ValueError, IndexError):
         return None
-    return Process(pid, parent, command.decode("utf-8", errors="replace").strip())
+    return Process(pid, parent, command.replace("\0", " ").strip(), tuple(command.rstrip("\0").split("\0")))
 
 
 def from_ps(listed: str) -> dict[int, Process]:

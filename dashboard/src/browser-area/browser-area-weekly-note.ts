@@ -25,7 +25,7 @@ export function weeklyNoteLines(note: WeeklyNote): string[] {
   return [
     note.held === 0 ? null : `Stopped ${steps(note.held)}.`,
     note.asked === 0 ? null : `Asked you ${times(note.asked)}.`,
-    note.madeSafe === 0 ? null : `Made ${steps(note.madeSafe)} safe without asking.`,
+    note.madeSafe === 0 ? null : `Made ${steps(note.madeSafe)} safe.`,
   ].filter((line) => line !== null);
 }
 
@@ -43,7 +43,7 @@ export async function fetchWeeklyNote(): Promise<WeeklyNoteRead | null> {
   return response.status === 404 ? null : readAnswer(response);
 }
 
-export async function changeWeeklyNote(change: { on: boolean } | { seen: true }): Promise<WeeklyNoteRead> {
+export async function changeWeeklyNote(change: { on: boolean } | { seen: number }): Promise<WeeklyNoteRead> {
   return readAnswer(
     await fetchBrowserProtectionApi("/v1/browser/weekly-note", {
       method: "POST",

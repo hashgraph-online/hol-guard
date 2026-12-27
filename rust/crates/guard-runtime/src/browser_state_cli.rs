@@ -161,16 +161,15 @@ impl Session<'_> {
                 let live = daemon.get(LIVE_PATH)?;
                 let live = live.get("sessions").cloned().unwrap_or(Value::Null);
                 answer.insert("live".to_owned(), live);
-                if self.command.json {
-                    // The Desktop app reads both here. An older Guard has neither, which is not a
-                    // failure: the reader shows no status then, never a good one.
-                    for (name, path) in [
-                        ("protection", crate::browser_driver_connect_routes::ROUTES),
-                        ("weekly_note", crate::browser_weekly_note::PATH),
-                    ] {
-                        let read = daemon.get(path).map_or(Value::Null, Value::Object);
-                        answer.insert(name.to_owned(), read);
-                    }
+                // An older Guard has neither of these, which is not a failure: the reader shows no
+                // status then, never a good one. The Desktop app reads the weekly note here.
+                let extra = [
+                    ("protection", crate::browser_driver_connect_routes::ROUTES),
+                    ("weekly_note", crate::browser_weekly_note::PATH),
+                ];
+                for (name, path) in &extra[..if self.command.json { 2 } else { 1 }] {
+                    let read = daemon.get(path).map_or(Value::Null, Value::Object);
+                    answer.insert((*name).to_owned(), read);
                 }
                 self.emit(&answer, render::status)
             }

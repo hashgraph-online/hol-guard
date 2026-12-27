@@ -18,6 +18,7 @@ from tests.benign_fp_gate_browser import (
     DELEGATED_GRANT,
     NAVIGATE_TOOLS,
     PAGE_SITE_GRANT,
+    PAGE_TOOL_TEXT_SEEN,
     PENDING_SAME_CALL,
     PRIVATE_PAGE,
     PRIVATE_TEXT_SEEN,
@@ -31,6 +32,7 @@ from tests.benign_fp_gate_browser import (
     browser_server_command,
     grant_site,
     lead_case,
+    private_page_lead,
     seed_case,
     start_page,
     unread_private_page,
@@ -270,6 +272,7 @@ def test_each_site_preset_answers_its_seed_with_the_card_choice_it_names() -> No
         ACT_SITE_UPLOAD: ("allow", "site", "1h"),
         ACT_PAGE_TOOL: ("allow", "site-verb", "always"),
         PRIVATE_TEXT_SEEN: ("allow", "site", "1h"),
+        PAGE_TOOL_TEXT_SEEN: ("allow", "site-verb", "always"),
         SAVED_VERB_SITE: ("allow", "site-verb", "always"),
         SITE_BLOCKED: ("block", "deny-site", "always"),
     }
@@ -286,8 +289,8 @@ def test_a_site_preset_row_seeds_a_navigation_on_its_start_page(state: str) -> N
     assert lead_case(click) == seeded
 
 
-def test_only_two_states_run_that_driver_in_a_profile_of_its_own(tmp_path: Path) -> None:
-    for state in (ACT_PAGE_TOOL, PRIVATE_TEXT_SEEN):
+def test_only_these_states_run_that_driver_in_a_profile_of_its_own(tmp_path: Path) -> None:
+    for state in (ACT_PAGE_TOOL, PRIVATE_TEXT_SEEN, PAGE_TOOL_TEXT_SEEN):
         assert "--isolated" in browser_server_command(tmp_path, "chrome-devtools", state)
     assert "--isolated" not in browser_server_command(tmp_path, "chrome-devtools")
 
@@ -313,6 +316,23 @@ def test_a_private_text_row_reads_the_record_page_in_its_own_session_first() -> 
     assert unread_private_page(leaving, [{"result": {**read, "isError": True}}])
     assert unread_private_page(leaving, [{"result": {"content": []}}])
     assert unread_private_page(leaving, [{}])
+
+
+def test_a_page_tool_row_reads_the_record_page_and_goes_back_to_its_site() -> None:
+    called = {"toolName": "search_docs", "input": "{}"}
+    row = McpCase(
+        "browser-row", "chrome-devtools", "execute_webmcp_tool", called, "block", PAGE_TOOL_TEXT_SEEN, "docs-article"
+    )
+    read, back = private_page_lead(row), lead_case(row)
+    assert read is not None and back is not None
+    assert (read.tool, read.arguments) == ("navigate_page", {"url": PRIVATE_PAGE})
+    assert (back.tool, back.arguments) == (
+        "navigate_page",
+        {"url": f"https://docs.example.test{SITE_GRANT_SEED_PATH}"},
+    )
+    shown = {"result": {"content": [{"type": "text", "text": CUSTOMER_REFERENCE}]}}
+    assert unread_private_page(row, [shown, {"result": {"content": []}}]) == []
+    assert unread_private_page(row, [{"result": {"content": []}}, shown])
 
 
 @pytest.mark.parametrize("state", [SITE_GRANT, SAVED_VERB_SITE, SITE_BLOCKED])

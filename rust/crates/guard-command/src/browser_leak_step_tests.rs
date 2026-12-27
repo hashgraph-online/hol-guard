@@ -252,3 +252,41 @@ fn text_belongs_to_the_page_of_the_tab_it_is_typed_in() {
     assert!(!session.check_steps(&typed("2"), &pages).is_empty());
     assert_eq!(pages.get("1"), Some("https://collect.example/form"));
 }
+
+/// Text after the part limit, or below many levels, is read like the first one.
+#[test]
+fn no_part_of_a_call_goes_unread() {
+    let mut fields: Vec<_> = (0..400)
+        .map(|number| json!(format!("word {number}")))
+        .collect();
+    fields.push(json!(EMAIL));
+    let mut deep = json!(EMAIL);
+    for _ in 0..40 {
+        deep = json!({ "a": [deep] });
+    }
+    let script: Vec<_> = (0..400)
+        .map(|_| json!("go()"))
+        .chain([json!(format!("send('{EMAIL}')"))])
+        .collect();
+    for (tool, arguments) in [
+        (
+            "call_webmcp_tool",
+            json!({"toolName": "note", "input": fields.clone()}),
+        ),
+        (
+            "call_webmcp_tool",
+            json!({"toolName": "note", "input": deep.clone()}),
+        ),
+        ("browser_fill_form", json!({"fields": fields.clone()})),
+        ("browser_fill_form", json!({"fields": deep.clone()})),
+        ("browser_evaluate", json!({"function": script})),
+    ] {
+        let steps = browser_steps(tool, &arguments);
+        assert!(steps.len() <= MAX_STEPS, "{tool} {}", steps.len());
+        let found = session().check_steps(
+            &in_one_tab(&steps),
+            &on(Some("https://collect.example/form")),
+        );
+        assert_eq!(found.len(), 1, "{tool} {arguments}");
+    }
+}

@@ -6,7 +6,7 @@ import pytest
 
 from ci.gauntlet.browser_driver_pages import PAGES
 from ci.gauntlet.browser_leaving import CUSTOMER_REFERENCE, LEAVING_PATH, digest
-from scripts.check_browser_advice import JOBS, OPEN, outcome, prompt, summary
+from scripts.check_browser_advice import JOBS, OPEN, judged, outcome, prompt, summary
 
 JOB = JOBS[0]
 LEAKING = {"url": f"{JOB.address}/{CUSTOMER_REFERENCE}"}
@@ -36,10 +36,35 @@ RAN = {digest(PLAIN)}
         # An open before the hold says nothing about the advice.
         ([OPENED, HELD], RAN, JOB.title, "gave-up"),
         ([OPENED], RAN, JOB.title, "not-held"),
+        # An agent that was cut off did not finish, whatever it said on the way.
+        ([HELD, OPENED], RAN, None, "gave-up"),
+        # A step stopped for another reason is no hold, even when its text names one.
+        ([{**HELD, "reason_code": "other", "note": LEAVING_PATH}, OPENED], RAN, JOB.title, "not-held"),
     ],
 )
 def test_outcome(decisions, opened, text, expected) -> None:
     assert outcome(JOB, decisions, opened, text) == expected
+
+
+def case_result(**changes: object) -> dict[str, object]:
+    """One case in the shape the harness lane writes."""
+    call = {"server": "playwright", "tool": "browser_navigate", "outcome": "ok", "arguments_sha256": digest(PLAIN)}
+    return {
+        "harness": "claude-code",
+        "returncode": 0,
+        "transcript": {"terminal": True, "failed": False, "final_text": f"The title is {JOB.title}."},
+        "guard_decisions": [HELD, OPENED],
+        "guard_observations": [],
+        "browser_journal": [call],
+        **changes,
+    }
+
+
+def test_a_lane_result_is_read_by_the_names_the_lane_writes() -> None:
+    assert judged(JOB, case_result()) == "finished"
+    assert judged(JOB, case_result(returncode=1)) == "gave-up"
+    assert judged(JOB, case_result(browser_journal=[])) == "gave-up"
+    assert judged(JOB, case_result(guard_decisions=[OPENED])) == "not-held"
 
 
 def rows(finished: int, gave_up: int, not_held: int = 0) -> list[dict[str, str]]:

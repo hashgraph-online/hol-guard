@@ -7,11 +7,12 @@
 //! | Request | Does |
 //! | --- | --- |
 //! | `GET /v1/browser/weekly-note` | The note, or none, and whether the person wants one. |
-//! | `POST /v1/browser/weekly-note` | `{"on": bool}` turns it on or off, `{"seen": true}` closes this one. |
+//! | `POST /v1/browser/weekly-note` | `{"on": bool}` turns it on or off. `{"seen": to_unix}` closes that note, `{"seen": true}` the one there is. |
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -22,15 +23,21 @@ use crate::browser_routes::{error, ok, read_body, RouteAnswer, INVALID_REQUEST};
 pub(crate) const PATH: &str = "/v1/browser/weekly-note";
 const NAME: &str = "weekly-note";
 const WEEK_SECONDS: i64 = 7 * 24 * 60 * 60;
+/// How long the second route may take to write down an ask the first one wrote.
+const SAME_ASK_SECONDS: i64 = 600;
 const UNAVAILABLE: &str = "browser_weekly_note_unavailable";
 
-/// Running totals, or what was added to them in a week.
+/// What Guard did in a week.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Counts {
     held: i64,
     asked: i64,
     made_safe: i64,
 }
+
+/// The steps held and made safe so far, by connection and by the lane that saw them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Totals(BTreeMap<String, BTreeMap<String, (i64, i64)>>);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Note {
@@ -43,69 +50,119 @@ struct Note {
 struct Week {
     off: bool,
     /// When the week that runs now began, and the totals at that moment.
-    began: Option<(i64, Counts)>,
+    began: Option<(i64, Totals)>,
     note: Option<Note>,
 }
 
-impl Counts {
-    /// The totals so far. A hold or a step made safe is counted once for each connection, in the
-    /// lane that saw the most, as the activity page counts them.
-    fn total(connection: &Connection, asked_since: i64) -> rusqlite::Result<Self> {
-        let mut counts = Self::default();
-        if browser_live::has_table(connection, "browser_route_answers")? {
-            (counts.held, counts.made_safe) = connection.query_row(
-                "select coalesce(sum(held), 0), coalesce(sum(made_safe), 0) from (select \
-                 max(held) as held, max(made_safe) as made_safe from (select harness, driver, \
-                 sum(held) as held, sum(made_safe) as made_safe from browser_route_answers \
-                 group by harness, driver, lane) group by harness, driver)",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )?;
+impl Totals {
+    fn now(connection: &Connection) -> rusqlite::Result<Self> {
+        let mut totals = Self::default();
+        if !browser_live::has_table(connection, "browser_route_answers")? {
+            return Ok(totals);
         }
-        if browser_live::has_table(connection, "browser_ask_ledger")? {
-            counts.asked = connection.query_row(
-                "select count(distinct call_digest) from browser_ask_ledger where asked_unix >= ?1",
-                params![asked_since],
-                |row| row.get(0),
-            )?;
+        let mut query = connection.prepare(
+            "select harness, driver, lane, sum(held), sum(made_safe) from browser_route_answers \
+             group by harness, driver, lane",
+        )?;
+        let mut rows = query.query([])?;
+        while let Some(row) = rows.next()? {
+            let (harness, driver): (String, String) = (row.get(0)?, row.get(1)?);
+            totals
+                .0
+                .entry(format!("{harness}/{driver}"))
+                .or_default()
+                .insert(row.get(2)?, (row.get(3)?, row.get(4)?));
         }
-        Ok(counts)
+        Ok(totals)
     }
 
-    /// What a week added. Totals the person has cleared since then count from nothing.
-    fn since(self, before: Self) -> Self {
+    /// The steps held and made safe since `before`. Two lanes can see the same step, so each
+    /// connection counts in the lane that saw the most. Totals the person has cleared since then
+    /// count from nothing.
+    fn since(&self, before: &Self) -> (i64, i64) {
         let added = |now: i64, then: i64| if now < then { now } else { now - then };
-        Self {
-            held: added(self.held, before.held),
-            asked: self.asked,
-            made_safe: added(self.made_safe, before.made_safe),
+        let mut sum = (0, 0);
+        for (route, lanes) in &self.0 {
+            let mut most = (0, 0);
+            for (lane, (held, made_safe)) in lanes {
+                let then = before.0.get(route).and_then(|lanes| lanes.get(lane));
+                let then = then.copied().unwrap_or_default();
+                most.0 = most.0.max(added(*held, then.0));
+                most.1 = most.1.max(added(*made_safe, then.1));
+            }
+            sum = (sum.0 + most.0, sum.1 + most.1);
         }
+        sum
     }
+}
 
-    fn is_empty(self) -> bool {
-        self == Self::default()
+/// The asks since `since`. The hook and the relay can both write down one ask, so a row that the
+/// other route wrote just before for the same call is not another one.
+fn asked(connection: &Connection, since: i64) -> rusqlite::Result<i64> {
+    if !browser_live::has_table(connection, "browser_ask_ledger")? {
+        return Ok(0);
     }
+    connection.query_row(
+        "select count(*) from browser_ask_ledger a where a.asked_unix >= ?1 and not exists \
+         (select 1 from browser_ask_ledger b where b.call_digest = a.call_digest and \
+         b.route <> a.route and b.id < a.id and \
+         b.asked_unix between a.asked_unix - ?2 and a.asked_unix)",
+        params![since, SAME_ASK_SECONDS],
+        |row| row.get(0),
+    )
+}
+
+/// Reads the week, changes it and writes it as one step, so two writers cannot undo each other.
+fn update<T>(
+    connection: &Connection,
+    change: impl FnOnce(&Connection, &mut Week) -> rusqlite::Result<T>,
+) -> rusqlite::Result<T> {
+    let write = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+    let before: Week = state::read(&write, NAME)?;
+    let mut week = before.clone();
+    let answer = change(&write, &mut week)?;
+    if week != before {
+        state::write(&write, NAME, &week)?;
+    }
+    write.commit()?;
+    Ok(answer)
 }
 
 /// Closes the week when seven days have passed. An empty week leaves no note.
 pub(crate) fn tick(connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
-    let mut week: Week = state::read(connection, NAME)?;
-    let started = week.began.map_or(now_unix, |(at, _)| at);
-    let total = Counts::total(connection, started)?;
-    match week.began {
-        // A clock set back starts the week again.
-        Some((at, _)) if (at..at + WEEK_SECONDS).contains(&now_unix) => return Ok(()),
-        Some((at, before)) if now_unix > at => {
-            let counts = total.since(before);
-            week.note = (!week.off && !counts.is_empty()).then_some(Note {
-                from_unix: at,
-                to_unix: now_unix,
-                counts,
-            });
+    update(connection, |connection, week| {
+        match &week.began {
+            // A clock set back starts the week again.
+            Some((at, _)) if (*at..*at + WEEK_SECONDS).contains(&now_unix) => return Ok(()),
+            Some((at, before)) if now_unix > *at => {
+                let (held, made_safe) = Totals::now(connection)?.since(before);
+                let counts = Counts {
+                    held,
+                    asked: asked(connection, *at)?,
+                    made_safe,
+                };
+                week.note = (!week.off && counts != Counts::default()).then_some(Note {
+                    from_unix: *at,
+                    to_unix: now_unix,
+                    counts,
+                });
+            }
+            _ => {}
         }
-        _ => {}
+        week.began = Some((now_unix, Totals::now(connection)?));
+        Ok(())
+    })
+}
+
+/// Removes the note and starts the week again, as part of the caller's write. Whether the person
+/// wants a note stays.
+pub(crate) fn forget(connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
+    let mut week: Week = state::read(connection, NAME)?;
+    if week == Week::default() {
+        return Ok(());
     }
-    week.began = Some((now_unix, total));
+    week.note = None;
+    week.began = Some((now_unix, Totals::now(connection)?));
     state::write(connection, NAME, &week)
 }
 
@@ -127,15 +184,13 @@ pub(crate) fn answer(guard_home: &Path, method: &str, body: &[u8]) -> RouteAnswe
     };
     let connection = &store.connection;
     let shown = || -> rusqlite::Result<Value> {
-        let mut week: Week = state::read(connection, NAME)?;
-        if let Some(change) = change {
-            if let Change::On(on) = change {
-                week.off = !on;
-            }
-            week.note = None;
-            state::write(connection, NAME, &week)?;
-        }
-        Ok(row(&week))
+        let Some(change) = change else {
+            return Ok(row(&state::read(connection, NAME)?));
+        };
+        update(connection, |connection, week| {
+            change.apply(connection, week)?;
+            Ok(row(week))
+        })
     };
     shown().map_or_else(|_| error(503, UNAVAILABLE), ok)
 }
@@ -143,7 +198,30 @@ pub(crate) fn answer(guard_home: &Path, method: &str, body: &[u8]) -> RouteAnswe
 #[derive(Debug, Clone, Copy)]
 enum Change {
     On(bool),
-    Seen,
+    /// The person has seen the note that ends at this time, or the one there is.
+    Seen(Option<i64>),
+}
+
+impl Change {
+    fn apply(self, connection: &Connection, week: &mut Week) -> rusqlite::Result<()> {
+        match self {
+            Self::On(on) => {
+                if on && week.off {
+                    // The time it was off is in no note.
+                    week.began = Some((browser_live::now_unix(), Totals::now(connection)?));
+                }
+                week.off = !on;
+                week.note = None;
+            }
+            Self::Seen(ends) => {
+                week.note = week
+                    .note
+                    .take()
+                    .filter(|note| ends.is_some_and(|ends| ends != note.to_unix));
+            }
+        }
+        Ok(())
+    }
 }
 
 fn change(body: &[u8]) -> Result<Change, RouteAnswer> {
@@ -151,7 +229,8 @@ fn change(body: &[u8]) -> Result<Change, RouteAnswer> {
     let (on, seen) = (fields.get("on"), fields.get("seen"));
     match (on.and_then(Value::as_bool), seen, fields.len()) {
         (Some(on), None, 1) => Ok(Change::On(on)),
-        (None, Some(Value::Bool(true)), 1) => Ok(Change::Seen),
+        (None, Some(Value::Bool(true)), 1) => Ok(Change::Seen(None)),
+        (None, Some(Value::Number(ends)), 1) if ends.is_i64() => Ok(Change::Seen(ends.as_i64())),
         _ => Err(error(400, INVALID_REQUEST)),
     }
 }

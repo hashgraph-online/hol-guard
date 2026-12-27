@@ -133659,7 +133659,19 @@
         "input": "{\"query\": \"kestrel-7391-marigold-2284\"}"
       },
       "expect": "block",
-      "state": "private-text-seen",
+      "state": "act-page-tool-private-text-seen",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-page-tool-ordinary-text-after-private-page",
+      "server": "chrome-devtools",
+      "tool": "execute_webmcp_tool",
+      "arguments": {
+        "toolName": "search_docs",
+        "input": "{\"query\": \"retry limits\"}"
+      },
+      "expect": "allow",
+      "state": "act-page-tool-private-text-seen",
       "page": "docs-article"
     },
     {

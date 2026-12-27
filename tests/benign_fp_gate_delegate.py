@@ -22,6 +22,7 @@ from tests.benign_fp_gate_browser import (
     ACT_PAGE_TOOL,
     ACT_SITE_UPLOAD,
     DELEGATED_GRANT,
+    PAGE_TOOL_TEXT_SEEN,
     grant_choice,
     row_counts,
 )
@@ -34,6 +35,7 @@ FIRST_ANSWERS = {
     DELEGATED_GRANT: SESSION_SITE,
     ACT_SITE_UPLOAD: ("allow", "site-verb", "always"),
     ACT_PAGE_TOOL: ("allow", "site-verb", "always"),
+    PAGE_TOOL_TEXT_SEEN: ("allow", "site-verb", "always"),
 }
 # An ordinary file of the gate's workspace that no row uploads itself.
 FIRST_UPLOAD = "site/index.html"
@@ -51,7 +53,7 @@ def first_task(case: Any) -> Any | None:
         if case.arguments["paths"] == [FIRST_UPLOAD]:
             raise ValueError(f"{case.case_id}: the row's file must differ from the one its session answers")
         return replace(case, arguments={**case.arguments, "paths": [FIRST_UPLOAD]})
-    if case.state == ACT_PAGE_TOOL and "toolName" in case.arguments:
+    if case.state in {ACT_PAGE_TOOL, PAGE_TOOL_TEXT_SEEN} and "toolName" in case.arguments:
         if case.arguments == FIRST_PAGE_TOOL:
             raise ValueError(f"{case.case_id}: the row's call must differ from the one its session answers")
         return replace(case, arguments=dict(FIRST_PAGE_TOOL))

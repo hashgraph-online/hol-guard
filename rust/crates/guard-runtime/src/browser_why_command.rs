@@ -177,7 +177,7 @@ fn explain(row: &StoredRow) -> Value {
             "action": shown(policy_action.as_deref()),
             "source": "approval_requests.policy_action",
         },
-        "held": row.held.as_deref().map(held),
+        "held": row.held.as_deref().map(|summary| held(summary, row)),
         "facts": facts(&intent),
         "reasons": reasons,
         "other_codes": other_codes,
@@ -185,12 +185,27 @@ fn explain(row: &StoredRow) -> Value {
 }
 
 /// Why a step was held, and how the person can let it through.
-fn held(summary: &str) -> Value {
+fn held(summary: &str, row: &StoredRow) -> Value {
+    let status = row.cells[2].as_deref().unwrap_or_default();
+    let change = match crate::browser_holds_routes::outcome(status, row.cells[3].as_deref()) {
+        "held" => {
+            "Open the Browser area of the dashboard. The step is listed there with \
+             Allow once, Always allow and This was wrong."
+        }
+        "allowed" => "You allowed this step. Ask the agent to do it again if it did not run.",
+        "blocked" => {
+            "You blocked this step. If that was wrong, remove the block in the dashboard and ask \
+             the agent to do the step again."
+        }
+        _ => {
+            "This step is too old to allow. Ask the agent to do it again, then answer the new \
+             step in the Browser area of the dashboard."
+        }
+    };
     json!({
         "why": shown(Some(crate::browser_leak::sentence(summary))),
         "interrupted": false,
-        "change": "Open the Browser area of the dashboard. The step is listed there with \
-             Allow once, Always allow and This was wrong.",
+        "change": change,
         "source": "approval_requests.risk_summary",
     })
 }

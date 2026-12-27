@@ -12,7 +12,7 @@ assert.deepEqual(weeklyNoteLines(read.note), ["Stopped 2 steps.", "Asked you onc
 assert.deepEqual(weeklyNoteLines({ ...read.note, held: 1, asked: 3, madeSafe: 1 }), [
   "Stopped 1 step.",
   "Asked you 3 times.",
-  "Made 1 step safe without asking.",
+  "Made 1 step safe.",
 ]);
 assert.throws(() => normalizeWeeklyNote({}));
 assert.throws(() => normalizeWeeklyNote({ on: true, note: { ...row, held: "2" } }));

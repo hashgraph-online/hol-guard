@@ -9,9 +9,9 @@ use serde_json::Value;
 use crate::browser_leak_check::{add_new, LeakFinding, LeakSession};
 use crate::browser_leak_pages::Pages;
 
-/// Most parts one call is taken apart into, and how deep its arguments are read.
+/// How many parts of one call are judged apart. Texts after these are judged together: a part that
+/// nobody read would be a way out.
 const MAX_STEPS: usize = 256;
-const MAX_DEPTH: usize = 8;
 
 /// One thing a call sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,7 +128,7 @@ pub fn browser_steps(tool: &str, arguments: &Value) -> Vec<LeakStep> {
         upload: tool.contains("upload"),
     };
     let mut steps = Vec::new();
-    call.read("", arguments, 0, &mut steps);
+    call.read("", arguments, &mut steps);
     steps
 }
 
@@ -142,7 +142,6 @@ pub fn web_steps(tool: &str, arguments: &Value) -> Option<Vec<LeakStep>> {
                 Value::Array(items) => items.iter().filter_map(Value::as_str).collect(),
                 value => value.as_str().into_iter().collect::<Vec<_>>(),
             })
-            .take(MAX_STEPS)
             .map(str::to_owned)
             .collect()
     };
@@ -177,37 +176,50 @@ fn page_tool_steps(arguments: &Value) -> Vec<LeakStep> {
             continue;
         }
         if key == "name" || !POINTER_KEYS.contains(&plain(key).as_str()) {
-            page_texts(value, 0, &mut steps);
+            page_texts(value, &mut steps);
         }
     }
     steps
 }
 
-fn page_texts(value: &Value, depth: usize, steps: &mut Vec<LeakStep>) {
-    if depth > MAX_DEPTH || steps.len() >= MAX_STEPS {
-        return;
-    }
+fn page_texts(value: &Value, steps: &mut Vec<LeakStep>) {
     match value {
         Value::Object(fields) => {
             for (name, value) in fields {
-                steps.push(LeakStep::Text(name.clone()));
-                page_texts(value, depth + 1, steps);
+                add_step(steps, LeakStep::Text(name.clone()));
+                page_texts(value, steps);
             }
         }
         Value::Array(items) => {
             for item in items {
-                page_texts(item, depth + 1, steps);
+                page_texts(item, steps);
             }
         }
         Value::String(text) if !text.trim().is_empty() => {
-            steps.push(LeakStep::Text(text.clone()));
+            add_step(steps, LeakStep::Text(text.clone()));
             if let Some(inner) = crate::browser_page_tool::inner_json(text) {
-                page_texts(&inner, depth + 1, steps);
+                page_texts(&inner, steps);
             }
         }
-        Value::Number(number) => steps.push(LeakStep::Text(number.to_string())),
+        Value::Number(number) => add_step(steps, LeakStep::Text(number.to_string())),
         _ => {}
     }
+}
+
+/// Adds `step`. Past `MAX_STEPS` a text joins the text before it, and a script the script.
+fn add_step(steps: &mut Vec<LeakStep>, step: LeakStep) {
+    if steps.len() >= MAX_STEPS {
+        match (steps.last_mut(), &step) {
+            (Some(LeakStep::Text(all)), LeakStep::Text(more))
+            | (Some(LeakStep::Script(all)), LeakStep::Script(more)) => {
+                all.push('\n');
+                all.push_str(more);
+                return;
+            }
+            _ => {}
+        }
+    }
+    steps.push(step);
 }
 
 fn is_web(text: &str) -> bool {
@@ -251,22 +263,23 @@ struct Call {
 }
 
 impl Call {
-    fn read(&self, key: &str, value: &Value, depth: usize, steps: &mut Vec<LeakStep>) {
-        if depth > MAX_DEPTH || steps.len() >= MAX_STEPS {
-            return;
-        }
+    fn read(&self, key: &str, value: &Value, steps: &mut Vec<LeakStep>) {
         match value {
             Value::Object(fields) => {
                 for (name, value) in fields {
-                    self.read(&plain(name), value, depth + 1, steps);
+                    self.read(&plain(name), value, steps);
                 }
             }
             Value::Array(items) => {
                 for item in items {
-                    self.read(key, item, depth + 1, steps);
+                    self.read(key, item, steps);
                 }
             }
-            Value::String(text) if !text.trim().is_empty() => steps.extend(self.text(key, text)),
+            Value::String(text) if !text.trim().is_empty() => {
+                if let Some(step) = self.text(key, text) {
+                    add_step(steps, step);
+                }
+            }
             _ => {}
         }
     }

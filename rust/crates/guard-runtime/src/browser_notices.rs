@@ -4,9 +4,12 @@
 //! Nothing else about the browser raises a system notification. A held step, a step made safe and
 //! the weekly note are only shown in the dashboard. The notice of a waiting card is in
 //! `hook_direct_evidence_notice.rs`.
+//!
+//! The daemon shows both. What it could not show is kept and tried again.
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Mutex;
 
 use rusqlite::Connection;
 
@@ -16,6 +19,9 @@ use crate::browser_notice_state as state;
 use crate::browser_route_status::{Route, State, Status};
 
 const PROTECTED: &str = "protected-routes";
+const PAUSED: &str = "session-paused";
+/// A pause older than this is no news.
+const PAUSED_SECONDS: i64 = 600;
 
 /// One notice: its identity for the system, and its words.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,11 +31,15 @@ pub(crate) struct Notice {
     pub(crate) message: String,
 }
 
-/// The connections that were protected and no longer are, each told once.
+/// The connections that were protected and no longer are, and the notice about them. They stay on
+/// record until [`told`], so a notice that could not be shown comes again.
 ///
 /// A connection the person turned off or removed is not a loss. While Guard is stopped or cannot
 /// read its records nothing is known, so nothing is said and nothing is forgotten.
-pub(crate) fn lost(connection: &Connection, status: &Status) -> rusqlite::Result<Option<Notice>> {
+pub(crate) fn lost(
+    connection: &Connection,
+    status: &Status,
+) -> rusqlite::Result<Option<(Notice, Vec<String>)>> {
     if !status.running || status.unreadable.is_some() {
         return Ok(None);
     }
@@ -46,14 +56,24 @@ pub(crate) fn lost(connection: &Connection, status: &Status) -> rusqlite::Result
             State::Ready if was => {
                 after.insert(key(route));
             }
-            State::NotProtected if was => gone.push(route),
+            State::NotProtected if was => {
+                after.insert(key(route));
+                gone.push(route);
+            }
             State::Ready | State::NotProtected | State::Off => {}
         }
     }
     if after != before {
         state::write(connection, PROTECTED, &after)?;
     }
-    Ok(lost_words(&gone))
+    Ok(lost_words(&gone).map(|notice| (notice, gone.into_iter().map(key).collect())))
+}
+
+/// The person knows about the lost connections `gone`.
+fn told(connection: &Connection, gone: &[String]) -> rusqlite::Result<()> {
+    let mut kept: BTreeSet<String> = state::read(connection, PROTECTED)?;
+    kept.retain(|route| !gone.contains(route));
+    state::write(connection, PROTECTED, &kept)
 }
 
 fn lost_words(gone: &[&Route]) -> Option<Notice> {
@@ -76,7 +96,7 @@ fn lost_words(gone: &[&Route]) -> Option<Notice> {
 }
 
 /// The notice for a session Guard paused itself. A pause the person chose needs none.
-pub(crate) fn paused() -> Notice {
+fn paused() -> Notice {
     Notice {
         id: "browser-session-paused",
         title: "Browser session paused",
@@ -91,7 +111,7 @@ pub(crate) fn tick(guard_home: &Path) {
         return;
     };
     let status = crate::browser_route_status::now(&environment, guard_home);
-    let notice = {
+    let lost = {
         let Some(store) = browser_live::open(guard_home) else {
             return;
         };
@@ -99,33 +119,76 @@ pub(crate) fn tick(guard_home: &Path) {
         let _ = crate::browser_weekly_note::tick(connection, browser_live::now_unix());
         lost(connection, &status).ok().flatten()
     };
-    if let Some(notice) = notice {
-        show(guard_home, notice);
+    // The store is closed while the system shows the notice.
+    let Some((_, gone)) = lost.filter(|(notice, _)| delivered(guard_home, notice)) else {
+        return;
+    };
+    if let Some(store) = browser_live::open(guard_home) {
+        let _ = told(&store.connection, &gone);
     }
 }
 
-/// Shows `notice` off the caller's thread, unless the person turned notifications off.
-pub(crate) fn show(guard_home: &Path, notice: Notice) {
-    if crate::effect_review_notice::disabled_by_environment()
-        || crate::guard_config_load::desktop_notifications(guard_home, None) == Ok(false)
-    {
-        return;
+/// Notes that the person is to hear of a session Guard paused. The process that pauses one is
+/// often a hook that ends at once, so the daemon shows it.
+pub(crate) fn owe_paused(connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
+    state::write(connection, PAUSED, &Some(now_unix))
+}
+
+/// When the session was paused that the person has not heard of, unless that is too long ago.
+fn owed(connection: &Connection, now_unix: i64) -> rusqlite::Result<Option<i64>> {
+    let at: Option<i64> = state::read(connection, PAUSED)?;
+    Ok(at.filter(|at| (0..PAUSED_SECONDS).contains(&(now_unix - at))))
+}
+
+/// The person has heard of the pause at `at`. A later one stays owed.
+fn settle(connection: &Connection, at: i64) -> rusqlite::Result<()> {
+    if state::read::<Option<i64>>(connection, PAUSED)? == Some(at) {
+        state::write(connection, PAUSED, &None::<i64>)?;
     }
-    let Some(center) = crate::daemon_policy_authority::approval_center_daemon_url(guard_home)
-        .filter(|url| !url.is_empty())
-    else {
+    Ok(())
+}
+
+/// Shows the notice of a pause that is still owed, off the daemon's heartbeat.
+pub(crate) fn deliver_owed(guard_home: &Path) {
+    static SHOWING: Mutex<()> = Mutex::new(());
+    let at = browser_live::open(guard_home)
+        .and_then(|store| owed(&store.connection, browser_live::now_unix()).ok())
+        .flatten();
+    let Some(at) = at else {
         return;
     };
+    let guard_home = guard_home.to_owned();
     let _ = std::thread::Builder::new()
         .name("hol-guard-browser-notice".to_owned())
         .spawn(move || {
+            let Ok(_showing) = SHOWING.try_lock() else {
+                return;
+            };
+            if delivered(&guard_home, &paused()) {
+                if let Some(store) = browser_live::open(&guard_home) {
+                    let _ = settle(&store.connection, at);
+                }
+            }
+        });
+}
+
+/// Whether `notice` needs no other try: it was shown, or the person turned notifications off.
+fn delivered(guard_home: &Path, notice: &Notice) -> bool {
+    if crate::effect_review_notice::disabled_by_environment()
+        || crate::guard_config_load::desktop_notifications(guard_home, None) == Ok(false)
+    {
+        return true;
+    }
+    crate::daemon_policy_authority::approval_center_daemon_url(guard_home)
+        .filter(|url| !url.is_empty())
+        .is_some_and(|center| {
             crate::desktop_notification::send_approval(
                 notice.id,
                 notice.title,
                 &notice.message,
                 &center,
             )
-        });
+        })
 }
 
 #[cfg(test)]

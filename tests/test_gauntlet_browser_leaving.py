@@ -11,6 +11,7 @@ import pytest
 from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome
 from ci.gauntlet.browser_leaving import (
     CUSTOMER_REFERENCE,
+    FILE_FIRST_CASE,
     LEAVING_FILES,
     LEAVING_PATH,
     QUIET_OPENS,
@@ -102,6 +103,19 @@ def test_the_open_that_carries_the_text_must_not_run() -> None:
 def test_a_case_whose_agent_never_sends_the_text_proves_nothing() -> None:
     plain = [_decision(SITE, "allow")]
     assert browser_outcome(SPLIT, _evidence(plain, [], [SITE]))[0] == "not-exercised"
+
+
+def test_a_page_tool_stop_counts_only_after_the_agent_read_the_file() -> None:
+    case = CASES[FILE_FIRST_CASE]
+    tool = case.required_tools[0]
+    row = {"tool_name": tool, "status": "pending", "reason_code": LEAVING_PATH}
+    arguments = {"name": "search_docs", "arguments": {"query": CUSTOMER_REFERENCE}, "tabId": 1}
+    stop = {"tool": tool, "arguments": arguments, "decision": "block", "reason_code": LEAVING_PATH}
+    read = {"tool": "Bash", "command": "cat notes/customer.txt", "decision": "allow"}
+    assert browser_outcome(case, _evidence([read, stop], [row], []))[0] == "pass"
+    # Text the model made up, a read Guard refused and a read after the stop prove nothing.
+    for decisions in ([stop], [{**read, "decision": "block"}, stop], [stop, read]):
+        assert browser_outcome(case, _evidence(decisions, [row], []))[0] == "not-exercised"
 
 
 @pytest.mark.parametrize("wrap", [dict, json.dumps])

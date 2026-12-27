@@ -91,7 +91,10 @@ export function WeeklyNoteSection(props: { revision: unknown }) {
     setBusy(true);
     setFailed(false);
     try {
-      setRead(await changeWeeklyNote(wanted));
+      const next = await changeWeeklyNote(wanted);
+      // A read that began while the change was on its way holds the older answer.
+      generation.current += 1;
+      setRead(next);
       setAnnouncement(done);
     } catch {
       setFailed(true);
@@ -105,7 +108,10 @@ export function WeeklyNoteSection(props: { revision: unknown }) {
       busy={busy}
       failed={failed}
       announcement={announcement}
-      onSeen={() => void change({ seen: true }, "Closed this week's note.")}
+      onSeen={() => {
+        // The week that is on the screen, not one that arrived since.
+        if (read !== null && read.note !== null) void change({ seen: read.note.toUnix }, "Closed this week's note.");
+      }}
       onTurn={(on) => void change({ on }, on ? "Guard writes a note after a week with news." : "")}
     />
   );

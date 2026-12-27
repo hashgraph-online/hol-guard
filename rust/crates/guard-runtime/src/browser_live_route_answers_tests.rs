@@ -204,7 +204,9 @@ fn a_session_counts_its_answers_cards_and_holds() {
     call.answered_soon(false);
     call.answered_soon(true);
     call.watched_soon();
+    call.acted_soon();
     call.filled_soon();
+    call.acted_soon();
     call.filled_soon();
     flush_records_for_test();
     let store = open(home.path()).unwrap();
@@ -231,7 +233,6 @@ fn one(home: &Path, session: &str, at: i64, version: &str) {
         lane: HOOK_ROUTE,
         session: Some(session.to_owned()),
         held: true,
-        made_safe: false,
     };
     answer.write(&store.connection, true, at).unwrap();
     store
@@ -450,7 +451,6 @@ fn a_session_with_two_names_adds_its_calls_and_counts_a_shared_one_once() {
                 lane,
                 session: Some(name.to_owned()),
                 held: false,
-                made_safe: false,
             };
             answer.write(&store.connection, true, now_unix()).unwrap();
         }

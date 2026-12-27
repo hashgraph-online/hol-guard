@@ -186,6 +186,7 @@ fn heartbeat(reads: &NativeReads, config: &ReadConfig, args: &Value) -> Option<V
         .store_write(config, "upsert_runtime_state", record)
         .ok()
         .map(|_| json!({"ok": true}));
+    crate::browser_notices::deliver_owed(config.guard_home());
     #[cfg(feature = "agent_network_mls")]
     if answer.is_some() {
         crate::agent_network_local::kick_membership_relay(config.guard_home());

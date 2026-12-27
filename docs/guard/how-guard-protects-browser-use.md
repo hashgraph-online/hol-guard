@@ -80,7 +80,8 @@ tells an agent what to do, and a mismatch is how you notice it.
 ## When a site needs you
 
 Some sign-ins need a code from your phone, a passkey or a puzzle. Guard then hands the browser to you.
-Until you give it back, the agent gets no text, picture or key press from the page.
+While it is yours, the agent gets no text, picture or key press from the page. Your turn ends when you
+give the browser back, when Guard sees that the sign-in is done, or after ten minutes.
 
 ## What Guard does not do
 

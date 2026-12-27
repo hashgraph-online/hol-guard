@@ -162,6 +162,8 @@ struct Commits {
     due: Vec<String>,
     /// Tickets whose record may still be held, oldest first.
     retained: VecDeque<String>,
+    /// The tickets among them in whose calls Guard typed a saved password.
+    filled: Vec<String>,
 }
 
 impl Commits {
@@ -175,7 +177,15 @@ impl Commits {
     /// After a forward, commit the retained tickets and then the due ones,
     /// stopping at the first the resident did not take; each ticket is
     /// single-use, so a retry never records a call twice.
-    fn settle(&mut self, mut send: impl FnMut(&str) -> Sent) {
+    /// Adds the ticket of the answered call `message`.
+    fn add(&mut self, ticket: Option<String>, message: &Value) {
+        if crate::browser_fill_relay::typed(message) {
+            self.filled.extend(ticket.clone());
+        }
+        self.due.extend(ticket);
+    }
+
+    fn settle(&mut self, mut send: impl FnMut(&str, bool) -> Sent) {
         if self.due.is_empty() {
             return;
         }
@@ -183,12 +193,19 @@ impl Commits {
         work.append(&mut self.due);
         let mut open = true;
         for ticket in work {
-            let sent = if open { send(&ticket) } else { Sent::Retained };
+            let filled = self.filled.contains(&ticket);
+            let sent = if open {
+                send(&ticket, filled)
+            } else {
+                Sent::Retained
+            };
             if sent == Sent::Retained {
                 open = false;
                 self.retain(ticket);
             }
         }
+        let kept = &self.retained;
+        self.filled.retain(|ticket| kept.contains(ticket));
     }
 }
 
@@ -216,14 +233,15 @@ impl ResidentRelayAuthority {
     }
 
     /// Queue a completed forward's evidence for the daemon's drain.
-    fn commit(&self, ticket: &str) -> Sent {
+    fn commit(&self, ticket: &str, filled: bool) -> Sent {
         let (Some(facts), Some(resident)) = (self.facts.as_ref(), self.resident.as_ref()) else {
             return Sent::Retained;
         };
-        let payload = json!({
-            "operation": "mcp_relay_commit",
-            "request": {"guard_home": facts.guard_home, "ticket": ticket},
-        });
+        let mut request = json!({"guard_home": facts.guard_home, "ticket": ticket});
+        if filled {
+            request["filled"] = json!(true);
+        }
+        let payload = json!({"operation": "mcp_relay_commit", "request": request});
         let Ok(payload) = serde_json::to_vec(&payload) else {
             return Sent::Retained;
         };

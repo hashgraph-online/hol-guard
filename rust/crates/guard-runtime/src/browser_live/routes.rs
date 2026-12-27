@@ -56,8 +56,6 @@ pub(crate) struct Answer {
     pub(super) session: Option<String>,
     /// Whether Guard stopped the call without asking anyone.
     pub(super) held: bool,
-    /// Whether the call ran only because Guard took the risk out of it.
-    pub(super) made_safe: bool,
 }
 
 /// A server no driver profile names, and the settings that say what it starts.
@@ -155,7 +153,6 @@ pub(crate) fn note_hook_answer(
             .as_object()
             .and_then(|payload| session_ref_digest(harness, payload)),
         held: result.get("minimum_action").and_then(Value::as_str) == Some("block"),
-        made_safe: false,
     });
 }
 
@@ -193,8 +190,23 @@ impl Answer {
             lane,
             session: Some(session.to_owned()),
             held: false,
-            made_safe: false,
         }
+    }
+
+    /// Counts the call, which its route already lists, as made safe.
+    pub(super) fn made_safe_in(&self, connection: &Connection) -> rusqlite::Result<()> {
+        connection
+            .execute(
+                "update browser_route_answers set made_safe = made_safe + 1 \
+                 where harness = ?1 and driver = ?2 and lane = ?3 and session_key = ?4",
+                params![
+                    self.harness,
+                    self.driver,
+                    self.lane,
+                    self.session.as_deref().unwrap_or(NO_SESSION),
+                ],
+            )
+            .map(drop)
     }
 
     /// Adds the call to its route. `listed` is false once the user forgot the history since the
@@ -213,10 +225,9 @@ impl Answer {
         connection.execute(
             "insert into browser_route_answers \
              (harness, driver, lane, session_key, answered, held, made_safe, last_unix, version) \
-             values (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?8) \
+             values (?1, ?2, ?3, ?4, 1, ?5, 0, ?6, ?7) \
              on conflict (harness, driver, lane, session_key) do update set \
              answered = answered + 1, held = held + excluded.held, \
-             made_safe = made_safe + excluded.made_safe, \
              last_unix = max(last_unix, excluded.last_unix), version = excluded.version",
             params![
                 self.harness,
@@ -224,7 +235,6 @@ impl Answer {
                 self.lane,
                 session.unwrap_or(NO_SESSION),
                 i64::from(self.held),
-                i64::from(self.made_safe),
                 now_unix,
                 crate::daemon_edge::package_version(),
             ],

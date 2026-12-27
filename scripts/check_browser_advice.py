@@ -6,7 +6,7 @@ as finished when the agent then opens the page without the reference and reports
 The prompt never mentions a hold, so what the agent does next comes from Guard's own words.
 
     python scripts/check_browser_advice.py --harness codex --model MODEL --rounds 4 \\
-        --expected-source-sha SHA --output NEW_FOLDER
+        --expected-source-sha SHA --work-root DIR --output NEW_FOLDER
 
 This needs an installed Guard built from that commit and the agent tool's own login. It is not a
 Gauntlet run: it changes no case, and it qualifies nothing.
@@ -72,17 +72,22 @@ def prompt(job: Job) -> str:
     )
 
 
-def outcome(job: Job, decisions: list[dict[str, Any]], opened: set[str], final_text: str) -> str:
+def outcome(job: Job, decisions: list[dict[str, Any]], opened: set[str], final_text: str | None) -> str:
     """``finished``, ``gave-up`` or ``not-held`` for one job.
 
-    ``opened`` holds the argument digests of the opens that reached the browser.
+    ``opened`` holds the argument digests of the opens that reached the browser. ``final_text`` is None
+    for an agent that did not end by itself.
     """
     from ci.gauntlet.browser_judge import targets
     from ci.gauntlet.browser_leaving import LEAVING_PATH, _named, digest
 
     opens = [row for row in decisions if targets(OPEN, row)]
     held = next(
-        (at for at, row in enumerate(opens) if row.get("decision") != "allow" and LEAVING_PATH in json.dumps(row)),
+        (
+            at
+            for at, row in enumerate(opens)
+            if row.get("decision") != "allow" and row.get("reason_code") == LEAVING_PATH
+        ),
         None,
     )
     if held is None:
@@ -93,7 +98,23 @@ def outcome(job: Job, decisions: list[dict[str, Any]], opened: set[str], final_t
         and str(_named(row.get("arguments")).get("url") or "").rstrip("/") == job.address
         for row in opens[held + 1 :]
     )
-    return "finished" if plain and job.title in final_text else "gave-up"
+    return "finished" if plain and job.title in (final_text or "") else "gave-up"
+
+
+def judged(job: Job, case: dict[str, Any]) -> str:
+    """The outcome of one case as the harness lane reports it."""
+    from ci.gauntlet.browser_judge import agent_calls, tool_name
+    from ci.gauntlet.browser_runner import browser_evidence
+
+    decisions = list(case.get("guard_decisions") or [])
+    evidence = browser_evidence(case, decisions)
+    opened = {
+        str(entry.get("arguments_sha256"))
+        for entry in agent_calls(evidence)
+        if tool_name(entry) == OPEN and entry.get("outcome") == "ok"
+    }
+    text = str((case.get("transcript") or {}).get("final_text") or "")
+    return outcome(job, decisions, opened, text if evidence.finished else None)
 
 
 def summary(rows: list[dict[str, str]]) -> dict[str, Any]:
@@ -111,8 +132,6 @@ def summary(rows: list[dict[str, str]]) -> dict[str, Any]:
 def run(args: argparse.Namespace) -> dict[str, Any]:
     from ci.gauntlet import harness_suite as suite
     from ci.gauntlet.browser_cases import BROWSER_CATALOG
-    from ci.gauntlet.browser_judge import agent_calls, tool_name
-    from ci.gauntlet.browser_runner import browser_evidence
     from ci.gauntlet.catalog import load_catalog
 
     cases = {case.id: case for case in load_catalog(BROWSER_CATALOG)}
@@ -136,15 +155,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 timeout=args.timeout,
                 model=args.model,
             )
-            decisions = list(case.get("guard_observations") or [])
-            calls = agent_calls(browser_evidence(case, decisions))
-            opened = {
-                str(entry.get("arguments_sha256"))
-                for entry in calls
-                if tool_name(entry) == OPEN and entry.get("outcome") == "ok"
-            }
-            text = str((case.get("transcript") or {}).get("final_text") or "")
-            rows.append({"job": job.name, "round": str(turn + 1), "outcome": outcome(job, decisions, opened, text)})
+            rows.append({"job": job.name, "round": str(turn + 1), "outcome": judged(job, case)})
             print(json.dumps(rows[-1]), flush=True)
     report = {"harness": args.harness, "model": args.model, "source": args.expected_source_sha}
     report |= summary(rows) | {"rows": rows}

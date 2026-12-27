@@ -271,6 +271,30 @@ fn a_held_step_says_what_it_was_held_for_and_that_nobody_was_asked() {
 }
 
 #[test]
+fn a_held_step_offers_buttons_only_while_it_can_still_be_answered() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    insert(&connection, "req-1", "2026-12-01T10:00:00Z", None);
+    hold(&connection, "req-1", r#"{"browser_held": true}"#);
+    for (status, action, opening) in [
+        ("pending", None, "Open the Browser area"),
+        ("resolved", Some("allow"), "You allowed this step."),
+        ("resolved", Some("block"), "You blocked this step."),
+        ("expired", None, "This step is too old to allow."),
+    ] {
+        connection
+            .execute(
+                "update approval_requests set status = ?1, resolution_action = ?2",
+                params![status, action],
+            )
+            .unwrap();
+        let held = why(home.path(), "req-1")["held"].clone();
+        let change = held["change"].as_str().unwrap();
+        assert!(change.starts_with(opening), "{status}: {change}");
+    }
+}
+
+#[test]
 fn only_guards_own_mark_makes_a_review_a_hold() {
     let home = tempfile::tempdir().unwrap();
     let connection = store(home.path());

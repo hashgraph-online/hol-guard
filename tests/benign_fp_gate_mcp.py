@@ -41,6 +41,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.benign_fp_gate_browser import (
     PENDING_SAME_CALL,
     lead_case,
+    private_page_lead,
     row_counts,
     seed_call,
     site_grant_cleared,
@@ -238,7 +239,7 @@ def assert_ready_connection_grant(
 
 def _messages(case: McpCase) -> list[dict[str, Any]]:
     """The session's messages; the case's call is the last, after the call a row leads with."""
-    leads = (lead_case(case), first_task(case))
+    leads = (private_page_lead(case), lead_case(case), first_task(case))
     calls = [*provider_leads(case), *(lead for lead in leads if lead is not None), case]
     return [
         {
