@@ -116,14 +116,15 @@ function canEnableNotes(status: ContextAssistanceStatus, settings: GuardSettings
     && !settings.managed_locked_settings?.some(k => k === "context_assistance" || k.startsWith("context_assistance."));
 }
 
-export default function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder, previousFolder, additional, team }: {
+export default function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder, previousFolder, additional, onExpand, team }: {
   team?: {network:string;device:string;apps:string[]};
   additional?: boolean;
+  onExpand?: () => void;
   previousFolder?: string;
   existing?: ContextWorkspaceScope;
   suggestedFolder?: string;
   refreshing: boolean;
-  app: string; name: string; settings: () => void; ready: (scope: ContextWorkspaceScope) => void;
+  app: string; name: string; settings: () => void; ready: (scope: ContextWorkspaceScope, team?: ContextWorkspaceScope[]) => void;
 }) {
   const sending = app === "dashboard";
   const [recent, setRecent] = useState(() => sending ? [] : readRecentProjects());
@@ -308,7 +309,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       if (team && step !== "revoked") {
         const result=await setupClusterTeam(team,path,step==="unknown",proof,signal);
         if (signal.aborted) return;
-        if (typeof result==="string") setStep(result); else ready(result);
+        if (typeof result==="string") setStep(result); else ready(result[0], result);
         return;
       }
       if (step === "revoked") {
@@ -464,7 +465,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       onCancel={() => { setProofError(null); setStep("review"); }} onConfirm={credentials => void save(credentials)} />
   </div>;
   if (additional && !expanded) return <ActionButton variant="quiet" disabled={refreshing}
-    onClick={() => { setExpanded(true); if (!suggestedFolder) void start(); }}>
+    onClick={() => { onExpand?.(); setExpanded(true); if (!suggestedFolder) void start(); }}>
     Add another folder for {name}
   </ActionButton>;
   return <>

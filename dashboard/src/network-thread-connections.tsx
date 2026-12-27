@@ -64,6 +64,7 @@ export function useWaitingBots(
     void check();
     return () => {
       controller.abort();
+      setCheckResult(undefined);
       window.clearTimeout(timer);
     };
   }, [network, device, key]);
@@ -77,13 +78,14 @@ export function useWaitingBots(
   };
 }
 
-export function useProjects(nativeSetup: boolean, canStart: boolean) {
+export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: boolean) {
   const [failed, setFailed] = useState(false);
   const [revision, reload] = useState(0);
   const [approval, setApproval] = useState<GuardApprovalGatePublicConfig | null>();
   const [sessions, setSessions] = useState(new Map<string, string>());
   const [projects, setProjects] = useState<ContextWorkspaceScope[]>([]);
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     const { signal } = controller;
     let request = 0;
@@ -133,7 +135,7 @@ export function useProjects(nativeSetup: boolean, canStart: boolean) {
       window.removeEventListener("focus", refresh);
       window.clearTimeout(timer);
     };
-  }, [revision, nativeSetup, canStart]);
+  }, [revision, nativeSetup, canStart, enabled]);
 
   return {
     projects,

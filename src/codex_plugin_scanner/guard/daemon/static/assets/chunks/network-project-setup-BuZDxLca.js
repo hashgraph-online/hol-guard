@@ -1,6 +1,6 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, G as fetchSettings, l as listContextWorkspaces, a5 as controlContextAssistance, cf as manageContextWorkspace, ce as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-DnTh7ln8.js";
-import { s as setupClusterTeam } from "./network-workspace-CA_u32MF.js";
+import { s as setupClusterTeam } from "./network-workspace-DXSza-dn.js";
 import { C as CloudConnector } from "./network-cloud-connector-BvTOGJe5.js";
 import "./index-CESzA_6P.js";
 import "./workspace-model-BB4u2Iu2.js";
@@ -250,7 +250,7 @@ function ProjectConnection({ scope, name, settings, checking, reload, draft, rem
 function canEnableNotes(status, settings) {
   return !status.job && !status.restriction && !status.diagnostic && status.verification_permitted && status.capabilities?.shared_agents && status.capabilities.private_persistence && (!status.preferences.runtime_id || status.preferences.runtime_id === "builtin") && !settings.managed_locked_settings?.some((k) => k === "context_assistance" || k.startsWith("context_assistance."));
 }
-function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder, previousFolder, additional, team }) {
+function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder, previousFolder, additional, onExpand, team }) {
   const sending = app === "dashboard";
   const [recent, setRecent] = reactExports.useState(() => sending ? [] : readRecentProjects());
   const [expanded, setExpanded] = reactExports.useState(false);
@@ -435,7 +435,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         const result = await setupClusterTeam(team, path, step === "unknown", proof, signal);
         if (signal.aborted) return;
         if (typeof result === "string") setStep(result);
-        else ready(result);
+        else ready(result[0], result);
         return;
       }
       if (step === "revoked") {
@@ -662,6 +662,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       variant: "quiet",
       disabled: refreshing,
       onClick: () => {
+        onExpand?.();
         setExpanded(true);
         if (!suggestedFolder) void start();
       },

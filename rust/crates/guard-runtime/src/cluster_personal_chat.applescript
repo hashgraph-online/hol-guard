@@ -71,13 +71,12 @@ tell application "System Events"
             if existingText is not "" and existingText is not linefeed then return "draft"
             if not (exists (first button of group 2 of currentComposer whose description is "Start voice input")) then return "loading"
             set mainBot to button 1 of group 1 of group 1 of group 1 of group 1 of base
-            if description of mainBot is not "Grok Bot, Main Bot" then return "open"
+            if (description of mainBot as text) is not in {"Grok Bot, Main Bot", "Grok Bot, Main Bot, Unread activity"} then return "open"
             if (runningApp's isTerminated() as boolean) or unix id of proc is not originalPID or (count windows of proc) is not 1 then return "changed"
             if (value of currentPrompt as text) is not existingText then return "draft"
             perform action "AXPress" of mainBot
             return "selected"
         end if
-        if modeName is "selected" then set modeName to "pair"
         set main to group 2 of group 2 of base
         set composer to group 1 of group 1 of group 1 of group 2 of main
         set editor to my promptEditor(composer)
@@ -86,10 +85,25 @@ tell application "System Events"
         set base to group 1 of UI element 1 of scroll area 1 of group 1 of group 1 of group 1 of group 1 of group 1 of window 1 of proc
         set chatLink to UI element 2 of group 3 of base
         if name of chatLink is not "Chat" or value of attribute "AXARIACurrent" of chatLink is not "page" then return chatUnavailable
+        if (count text areas of base) is not 1 then return chatUnavailable
         set editor to text area 1 of base
-        set threadUI to group 6 of group 4 of base
-        if name of editor is not "Message" or name of threadUI is not "Chat thread" then return chatUnavailable
+        if name of editor is not "Message" then
+            -- A project chat can also mark Chat as the current page. Go home once before pairing.
+            if modeName is not "pair" or (name of editor as text) does not start with "Message in " then return chatUnavailable
+            if (value of editor as text) is not "" then return "draft"
+            repeat with controlButton in (every button of last group of base)
+                if (name of controlButton as text) starts with "Stop" or (description of controlButton as text) starts with "Stop" then return "loading"
+            end repeat
+            if (runningApp's isTerminated() as boolean) or unix id of proc is not originalPID or (count windows of proc) is not 1 then return "changed"
+            if (value of editor as text) is not "" or name of chatLink is not "Chat" then return "changed"
+            perform action "AXPress" of chatLink
+            return "selected"
+        end if
+        set threads to every group of group 4 of base whose name is "Chat thread"
+        if (count threads) is not 1 then return chatUnavailable
+        set threadUI to item 1 of threads
     end if
+    if modeName is "selected" then set modeName to "pair"
     set findingEditor to false
     if guardMarker is not "" then
         if grok then
@@ -170,7 +184,7 @@ tell application "System Events"
                 if description of UI element 1 of group 1 of group 1 of group 2 of base is not "Grok Bot" then return "changed"
                 set submit to first button of group 2 of composer whose description is "Send message"
             else
-                if value of attribute "AXARIACurrent" of chatLink is not "page" then return "changed"
+                if name of editor is not "Message" or value of attribute "AXARIACurrent" of chatLink is not "page" then return "changed"
                 set submit to first button of last group of base whose name is "Send"
             end if
             set readyToSend to enabled of submit

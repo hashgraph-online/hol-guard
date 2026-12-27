@@ -17,7 +17,7 @@ const ProjectConnection = lazy(() => import("./network-project-setup").then(m =>
 export type LocalSelection = {
   manageApp?: string;
   onManageOpened?: () => void;
-  openConversation?: () => void;
+  openConversation?: (team?: Pick<ContextWorkspaceScope, "app" | "scope_id">[]) => void;
   choose: (scope: ContextWorkspaceScope, note?: ApprovedSuggestion) => void; setup: () => void; refresh: () => void;
   roster?: AgentNetworkAgent[]; apps?: LocalApps; failed?: boolean;
 };
@@ -181,16 +181,20 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
         onClick={() => setExpanded(value => !value)}>{expanded ? "Show fewer apps" : "Show all apps"}</button>}
     </div>
     {openConversation && projects && projects.filter(p => attached.has(p.app) && p.sharing?.notes.propose).length >= 2 &&
-      <ActionButton onClick={openConversation}>Back to conversation</ActionButton>}
+      <ActionButton onClick={() => openConversation()}>Back to conversation</ActionButton>}
     {nativeSetup && projects && !projects.some(p=>starterApps.every(app=>attached.has(app) &&
       projects.some(s=>s.workspace===p.workspace && s.app===app && !s.revoked && s.network_context_admission && s.sharing?.notes.propose))) && <div className="rounded-xl bg-white p-4 space-y-2">
       <h4 className="font-semibold">{starterNames}</h4>
-      <p>Choose a project once. Each agent gets its own memory on this Mac. You’ll connect the two cloud accounts separately.</p>
+      <p>Choose a project once. Each agent gets its own memory on this Mac. You’ll check each personal chat before sending.</p>
       {starterApps.every(app=>attached.has(app)) ?
         <Suspense fallback={<p>Opening setup…</p>}>
           <ProjectSetup app={starterApps[0]} name={starterNames} settings={setup}
             team={{network,device,apps:starterApps}} refreshing={!roster || checking}
-            ready={()=>{setReceipt(undefined);if(openConversation) openConversation(); else loadProjects();}}/>
+            ready={(_, team) => {
+              setReceipt(undefined);
+              if (openConversation) openConversation(team?.map(({ app, scope_id }) => ({ app, scope_id })));
+              else loadProjects();
+            }}/>
         </Suspense> :
         <ActionButton disabled={!roster || checking || !!pending || !!waiting.length}
           onClick={()=>void add(starterApps.filter(app=>!attached.has(app)))}>
@@ -257,7 +261,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
         </>}
         {projects && <Suspense fallback={<p role="status">Loading project setup…</p>}>
             <ProjectSetup key={network + device + app + folders?.length} app={app} name={name} settings={setup} refreshing={!roster || checking}
-              additional={!!folders?.length && !previousFolder}
+              additional={!!folders?.length && !previousFolder} onExpand={() => setConnecting(undefined)}
               previousFolder={previousFolder}
               suggestedFolder={selected && available.includes(selected) ? selected : available.length === 1 ? available[0] : undefined}
               ready={scope => {

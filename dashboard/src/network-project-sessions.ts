@@ -40,7 +40,7 @@ export async function setupClusterTeam(
         s.sharing?.notes.propose,
     ),
   );
-  return confirmed[0] && confirmed.every(Boolean) ? confirmed[0] : "unknown";
+  return confirmed[0] && confirmed.every((scope) => scope !== undefined) ? confirmed : "unknown";
 }
 
 export function projectSessions(sessions: ContextAgentSession[], started: number) {
