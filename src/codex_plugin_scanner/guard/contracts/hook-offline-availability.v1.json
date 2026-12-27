@@ -176,6 +176,11 @@
       "handoff": ["$defer", [true], "legacy", ["$missing", [true], ["$prepared", [false], "legacy", null], ["$completed", [true], "deliver", null]]]
     }
   },
+  "stale_codex_bridge": {
+    "marker": "--_hol-guard-codex-bridge",
+    "message": "HOL Guard's Codex hook is out of date. Run `hol-guard repair` to restore protection.",
+    "status": 2
+  },
   "cli_input": {
     "environment": {
       "key": "guard_execution_environment",

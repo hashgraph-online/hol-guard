@@ -17,10 +17,9 @@ from typing import TYPE_CHECKING
 
 from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
 from codex_plugin_scanner.guard import codex_hook_authority_record as authority
-from codex_plugin_scanner.guard import codex_hook_runtime_trust
+from codex_plugin_scanner.guard import codex_hook_file_integrity, codex_hook_runtime_trust
 from codex_plugin_scanner.guard.codex_hook_file_integrity import (
     CodexHookIntegrityError,
-    _python_package_roots,
     active_hook_validation_deadline,
     check_hook_validation_deadline,
 )
@@ -49,7 +48,8 @@ def _native(op: str, **fields: object) -> dict[str, object]:
     from codex_plugin_scanner.guard.native_runner_authority import native_runner_authority
 
     check_hook_validation_deadline()
-    request = {"op": op, "package_roots": [str(root) for root in _python_package_roots()], **fields}
+    roots = codex_hook_file_integrity._python_package_roots()
+    request = {"op": op, "package_roots": [str(root) for root in roots], **fields}
     try:
         answer = native_runner_authority(
             "codex_hook_file_integrity",

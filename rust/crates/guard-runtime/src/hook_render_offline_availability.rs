@@ -298,6 +298,12 @@ pub(super) fn project() -> Result<Value, String> {
         "event_fields": facts::CLI_EVENT_KEYS,
         "payload_facts": facts::transport(),
         "claude_entry": crate::harness_adapter::claude_session_start_owned::entry_plan(),
+        // Old frozen commands must refuse before reading input or starting a resident.
+        "stale_codex_bridge": {
+            "marker": crate::harness_adapter::FROZEN_BRIDGE_ARG,
+            "message": "HOL Guard's Codex hook is out of date. Run `hol-guard repair` to restore protection.",
+            "status": 2,
+        },
         "cli_input": crate::hook_cli_input::transport(),
         "resident_transport": resident_transport(),
         "adapter_transport": crate::hook_adapter_op::transport(),

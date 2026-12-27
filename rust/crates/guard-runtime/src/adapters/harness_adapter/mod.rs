@@ -57,6 +57,7 @@ mod codex_install;
 mod codex_install_plan;
 mod codex_install_request;
 mod codex_live_hooks;
+pub(crate) use codex_live_hooks::FROZEN_BRIDGE_ARG;
 mod codex_live_read;
 mod codex_live_state;
 mod codex_main_plan;

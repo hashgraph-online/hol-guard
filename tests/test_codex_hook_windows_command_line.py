@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import codex_harness_client as codex_adapter
-from codex_plugin_scanner.guard.frozen_runtime_commands import FROZEN_CODEX_BRIDGE_ARG
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests.codex_hook_registration_support import (
     exact_legacy_hook_bindings,
@@ -241,7 +240,7 @@ def test_frozen_bridge_tokens_accept_the_platform_config_form(windows: bool) -> 
     argument = encode_hook_config_argument(json.dumps(_CONFIG), windows=windows)
 
     def command(config: str) -> str:
-        return _rendered(["hol-guard.exe", FROZEN_CODEX_BRIDGE_ARG, config], windows=windows)
+        return _rendered(["hol-guard.exe", "--_hol-guard-codex-bridge", config], windows=windows)
 
     assert is_live_guard_codex_hook_command(command(argument), windows=windows)
     assert not is_live_guard_codex_hook_command(command("not-json!"), windows=windows)
