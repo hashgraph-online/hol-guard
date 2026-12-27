@@ -1,5 +1,21 @@
 use super::*;
 
+/// A fallback reason minted by a local transport/auth failure path, never by
+/// projecting a Cloud evaluation payload. It is copy provenance, not authority.
+pub(super) struct LocalCloudFallbackReason(Map<String, Value>);
+
+impl LocalCloudFallbackReason {
+    pub(super) fn new(code: &str, message: &str) -> Self {
+        Self(cloud_fallback_reason(code, message))
+    }
+
+    pub(super) fn into_map(self) -> Map<String, Value> {
+        self.0
+    }
+}
+
+pub(super) type CloudOutcome = (Option<PackageEvalResult>, Option<LocalCloudFallbackReason>);
+
 // ---------------------------------------------------------------------------
 // Batch B — cloud fail-closed, bundle eval, heuristic eval, evidence persist,
 // target resolution, lockfile parse results, request payload helpers.

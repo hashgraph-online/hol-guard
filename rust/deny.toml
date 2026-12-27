@@ -119,9 +119,9 @@ skip = [
     { crate = "toml@0.8.23", reason = "transitive, pending a dependent upgrade" },
     { crate = "toml_datetime@0.6.11", reason = "transitive through the toml 0.8 line" },
     { crate = "windows-link@0.1.3", reason = "transitive through the older windows-sys line" },
-    { crate = "windows-link@=0.101.0", reason = "windows-sys 0.101 requires this link version in the cross-target graph for the Linux keyring client" },
+    { crate = "windows-link@0.101.0", reason = "windows-sys 0.101 from zbus 6.9 requires the matching windows-link version" },
     { crate = "windows-sys@0.52.0", reason = "transitive, dependents still on the 0.52 API" },
-    { crate = "windows-sys@=0.101.0", reason = "zbus 6.9 requires 0.101 on Windows while other dependencies require 0.61. Guard uses zbus only on Linux" },
+    { crate = "windows-sys@0.101.0", reason = "zbus 6.9 requires 0.101 while the runtime's other clients use 0.61" },
     { crate = "winnow@0.7.15", reason = "transitive through the toml 0.8 line" },
 ]
 

@@ -38,6 +38,9 @@ static CASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 #[path = "supply_chain_cache_authority_tests.rs"]
 mod cache_authority_tests;
 
+#[path = "supply_chain_cloud_message_tests.rs"]
+mod cloud_message_tests;
+
 type Seen = Arc<Mutex<Vec<(String, Value)>>>;
 
 struct CloudServer {
@@ -235,6 +238,9 @@ fn run_case(vectors: &Value, case: &Value) -> Result<(), String> {
 fn evaluate_case(vectors: &Value, case: &Value) -> Result<(Value, Vec<(String, Value)>), String> {
     let name = case["name"].as_str().expect("name");
     let root = case_dir(name);
+    if let Some(config) = case["config"].as_str() {
+        std::fs::write(root.join("home").join("config.toml"), config).expect("case config");
+    }
     let db_path = root.join("home").join("guard.db");
     seed_store(&db_path, vectors, case);
     for (file, spec) in case["files"].as_object().expect("files") {
