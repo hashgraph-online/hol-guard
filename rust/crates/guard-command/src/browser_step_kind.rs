@@ -218,6 +218,15 @@ pub fn name_step_kind(name: &str) -> Option<BrowserStepKindV1> {
         .map(|(kind, _)| *kind)
 }
 
+/// Whether any part of a text of any length names a step that is not a sign-in, also next to the
+/// words of one.
+pub fn text_names_other_step(text: &str) -> bool {
+    let words = split_words(text);
+    PHRASES
+        .iter()
+        .any(|(kind, phrases)| *kind != BrowserStepKindV1::SignIn && words_match(&words, phrases))
+}
+
 /// Most words a task may put between two words of a phrase, as in "place an express order".
 const TASK_GAP_WORDS: usize = 3;
 

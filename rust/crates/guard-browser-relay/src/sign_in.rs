@@ -32,9 +32,10 @@ is asked";
 
 /// Reads the button under a point and the form it sends. It is a function of the site, the typed
 /// value and the point. The answer is `no`, or a JSON object with the button's words, the text
-/// fields of the form, the path it goes to, and the names and short values of all else it sends:
-/// hidden fields, choices, the button itself and the address's own fields. Properties a page can
-/// plant on a form (`<input name=action>`) are not read.
+/// fields of the form, the path it goes to, and the names and values of all else it sends:
+/// hidden fields, choices, the button itself and the address's own fields. A form that sends more
+/// of these than Guard reads is `no`. Properties a page can plant on a form (`<input name=action>`)
+/// are not read.
 const PRESSED: &str = "((site,value,x,y)=>{if(location.origin!==site)return 'no';\
 let e=document.elementFromPoint(x,y);\
 while(e&&e.shadowRoot){const i=e.shadowRoot.elementFromPoint(x,y);if(!i||i===e)break;e=i}\
@@ -46,7 +47,7 @@ let u;try{u=new URL(to,to?document.baseURI:location.href)}catch{return 'no'}\
 if(u.origin!==site)return 'no';\
 let to_path;try{to_path=decodeURIComponent(u.pathname)}catch{return 'no'}\
 let held=0,other=0;const texts=[],hidden=[];\
-const sends=(n,v)=>hidden.push(n||'',v.length>64?'':v);\
+let sent=0;const sends=(n,v)=>{sent+=v.length;hidden.push(n||'',v)};\
 for(const [n,v] of u.searchParams)sends(n,v);\
 sends(at(b,'name'),at(b,'value')||'');\
 for(const i of b.getRootNode().querySelectorAll('input,textarea,select')){\
@@ -60,7 +61,7 @@ else if(i.localName==='textarea'||\
 else if(i.type==='file')other++;\
 else if(i.type==='hidden'||(i.type==='checkbox'||i.type==='radio')&&i.checked)\
 sends(at(i,'name'),i.value)}\
-if(held!==1||other)return 'no';\
+if(held!==1||other||sent>65536)return 'no';\
 const name=(b.localName==='input'?b.value:b.innerText)||at(b,'aria-label')||at(b,'alt')||'';\
 return JSON.stringify({name:name.trim(),texts,hidden,to:to_path})})";
 
