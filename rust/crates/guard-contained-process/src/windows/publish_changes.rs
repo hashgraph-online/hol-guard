@@ -39,9 +39,10 @@ pub struct WorkspaceWrites {
     pub max_entries: usize,
     /// Bytes of file content the snapshot may hold and a publish may write.
     pub max_bytes: usize,
-    /// Refuse the whole publish when the run left a withheld name, instead of
-    /// dropping that name (`withheld_left`).
+    /// Refuse a run that left a withheld name, not just drop it.
     pub refuse_withheld: bool,
+    /// The names a run may read but not make, change or remove.
+    pub protected: fn(&Path) -> bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -278,6 +279,7 @@ fn apply(
         if withhold(path) {
             return Err(bound_fs::changed());
         }
+        super::withheld_left::refuse_protected(path, writes.protected)?;
     }
     // Check the live side for everything that could conflict.
     for (path, digest) in &changes.removed_files {

@@ -29,6 +29,7 @@ fn budget(entries: usize, bytes: usize) -> WorkspaceWrites {
         max_entries: entries,
         max_bytes: bytes,
         refuse_withheld: false,
+        protected: |_| false,
     }
 }
 
@@ -339,4 +340,37 @@ fn a_directory_replaced_by_a_file_refuses_a_live_file_in_a_removed_subdirectory(
     assert_eq!(read(live, "swap/sub/a.js"), "inner");
     assert_eq!(read(live, "swap/sub/late.txt"), "added meanwhile");
     assert_eq!(read(live, "other.txt"), "before");
+}
+
+#[test]
+fn a_protected_name_may_be_read_but_not_changed() {
+    let protected = |path: &Path| path.ends_with("AGENTS.md");
+    let writes = || WorkspaceWrites {
+        protected,
+        ..budget(1000, 1024 * 1024)
+    };
+    let files = [("docs/AGENTS.md", "rules"), ("other.txt", "before")];
+    let changes: [fn(&Path); 4] = [
+        |snapshot| write(snapshot, "docs/AGENTS.md", "changed"),
+        |snapshot| write(snapshot, "AGENTS.md", "made"),
+        |snapshot| fs::remove_file(snapshot.join("docs/AGENTS.md")).unwrap(),
+        |snapshot| fs::remove_dir_all(snapshot.join("docs")).unwrap(),
+    ];
+    for (index, change) in changes.iter().enumerate() {
+        let trees = trees();
+        let before = started(&trees, &files);
+        write(trees.snapshot.path(), "other.txt", "after");
+        change(trees.snapshot.path());
+        let error = publish(&trees, &before, &writes()).unwrap_err();
+        assert_eq!(error.to_string(), crate::PROTECTED_LEFT, "{index}");
+        let live = trees.workspace.path();
+        assert_eq!(read(live, "docs/AGENTS.md"), "rules", "{index}");
+        assert_eq!(read(live, "other.txt"), "before", "{index}");
+        assert!(!live.join("AGENTS.md").exists(), "{index}");
+    }
+    let trees = trees();
+    let before = started(&trees, &files);
+    write(trees.snapshot.path(), "other.txt", "after");
+    publish(&trees, &before, &writes()).unwrap();
+    assert_eq!(read(trees.workspace.path(), "other.txt"), "after");
 }

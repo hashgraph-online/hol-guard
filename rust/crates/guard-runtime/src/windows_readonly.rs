@@ -967,6 +967,7 @@ fn capture(
                     max_entries: MAX_ENTRIES,
                     max_bytes: MAX_BYTES,
                     refuse_withheld,
+                    protected: guard_command::sandbox_write_protected,
                 },
             ),
             // A workspace Python run starts an interpreter that needs the
@@ -1002,10 +1003,12 @@ fn capture(
         errors_to_output,
     };
     guard_contained_process::run_readonly_snapshot_noted(run, started).map_err(|failure| {
-        error(
-            UNAVAILABLE,
-            &format!("Protected evaluation could not run; execution was not completed: {failure}"),
-        )
+        let failure = failure.to_string();
+        let ended = match failure.ends_with(guard_contained_process::PROTECTED_LEFT) {
+            true => "HOL Guard kept none of this program's changes",
+            false => "Protected evaluation could not run; execution was not completed",
+        };
+        error(UNAVAILABLE, &format!("{ended}: {failure}"))
     })
 }
 

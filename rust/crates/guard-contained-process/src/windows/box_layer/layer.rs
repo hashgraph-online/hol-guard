@@ -41,6 +41,7 @@ pub struct Layer {
     held: Option<Held>,
     pub(super) roots: Vec<Root>,
     pub(super) budget: Budget,
+    pub(super) protected: fn(&Path) -> bool,
 }
 
 impl Drop for Layer {
@@ -79,6 +80,7 @@ impl Layer {
             held: None,
             roots: Vec::new(),
             budget,
+            protected: |_| false,
         };
         layer.held = Some(Held::new(&layer.directory)?);
         let mut meter = Meter::new(&budget);
@@ -118,6 +120,13 @@ impl Layer {
     /// How many links and files with a second name the copies are without.
     pub fn left_out(&self) -> usize {
         self.roots.iter().map(|root| root.left_out.len()).sum()
+    }
+
+    /// Names, relative to a root, a run may read but not make, change or
+    /// remove: one such change refuses the whole copy-back.
+    pub fn protecting(mut self, protected: fn(&Path) -> bool) -> Layer {
+        self.protected = protected;
+        self
     }
 
     pub(super) fn meter(&self) -> Meter {

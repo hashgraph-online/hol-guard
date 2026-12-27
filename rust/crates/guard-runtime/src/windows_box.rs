@@ -17,7 +17,7 @@ use guard_command::pretool::windows_workspace::{admitted, one_copy_runs, FileSte
 use guard_command::pretool::{fits_command_line, reads_past_the_copy};
 use guard_command::restricted_command::RestrictedPytestError;
 use guard_command::{contained_box_refusal, contained_entry};
-use guard_contained_process::box_layer::{Hold, Layer};
+use guard_contained_process::box_layer::Layer;
 use guard_undo_journal::Budget;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -28,6 +28,9 @@ use std::path::{Path, PathBuf};
 mod files_tests;
 #[path = "windows_box_output.rs"]
 mod output;
+#[cfg(test)]
+#[path = "windows_box_protected_tests.rs"]
+mod protected_tests;
 #[path = "windows_box_refusal.rs"]
 mod refusal;
 #[cfg(test)]
@@ -448,7 +451,8 @@ fn execute(
         ..unavailable(&format!(
             "Guard could not make a private copy of the workspace ({hold})."
         ))
-    })?;
+    })?
+    .protecting(guard_command::sandbox_write_protected);
     if layer.left_out() > 0 {
         let note = format!(
             "hol-guard: {} links or files with a second name are missing in the sandbox\n",
@@ -468,10 +472,7 @@ fn execute(
     let status = steps.run(list, sinks)?;
     let copied = layer.copy_back(&journal, &withhold).map_err(|stopped| {
         match (&stopped.call, &stopped.hold) {
-            (None, Hold::Journal(_)) => {
-                failed("Guard could not keep an undo copy of what this command changed")
-            }
-            (None, hold) => failed(&format!("Guard did not copy the changes back ({hold})")),
+            (None, hold) => refusal::not_copied(hold),
             (Some(call), hold) => Refusal {
                 reason: NOT_APPLIED.to_owned(),
                 message: format!(
