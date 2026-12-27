@@ -76,8 +76,10 @@ fn list_field(value: Option<&Value>) -> Option<&[Value]> {
 
 fn string_rows(value: Option<&Value>) -> Option<bool> {
     let rows = list_field(value)?;
-    rows.iter().all(Value::is_string)
-        .then(|| rows.iter().any(|row| row.as_str().is_some_and(|s| !s.is_empty())))
+    rows.iter().all(Value::is_string).then(|| {
+        rows.iter()
+            .any(|row| row.as_str().is_some_and(|s| !s.is_empty()))
+    })
 }
 
 fn object_rows(value: Option<&Value>) -> Option<&[Value]> {
@@ -114,7 +116,8 @@ pub(super) fn body_facts(body: &Map<String, Value>, mode: DisplayMode) -> Option
     let native_decision = object_field(body.get("native_decision"))?;
     let extensions = object_rows(body.get("extensions"))?;
     let rules = object_rows(body.get("rules"))?;
-    let alternatives = extensions.first()
+    let alternatives = extensions
+        .first()
         .and_then(Value::as_object)
         .and_then(|extension| extension.get("safer_alternatives"));
     Some(Facts {
@@ -194,9 +197,8 @@ pub fn inspection_reach_plan(offer: &str, reach: &Map<String, Value>) -> Option<
     offer.facts.reach = Reach::Available;
     offer.facts.reach_classes = classes.iter().any(|row| row["class"].is_string());
     offer.facts.per_request = reach.get("per_request")?.as_bool()?;
-    offer.facts.program_names = programs.iter().any(|row| {
-        row["per_request"].as_bool() == Some(true) && row["program"].is_string()
-    });
+    offer.facts.program_names = programs
+        .iter()
+        .any(|row| row["per_request"].as_bool() == Some(true) && row["program"].is_string());
     opaque_display_plan(&offer.nonce, offer.facts)
 }
-

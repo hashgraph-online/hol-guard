@@ -198,6 +198,10 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
     # Real selected daemon and installed native transport. The single offered
     # request gets the actual inspection response, not a synthetic verdict.
     with NativeGuardDaemon(store, home_dir=home) as daemon:
+        # Both current and pinned prior daemons announce before the
+        # background hook worker is built. Wait for their existing
+        # process-bound warm-up receipt before the one 5s inspection.
+        assert daemon.wait_for_hook_worker()
         client = GuardSurfaceDaemonClient(daemon.base_url, daemon.auth_token)
         attachment = InspectionPresentation("test")
         body = {"command": "echo synthetic-inspection", "cwd": str(workspace), "home_dir": str(home)}

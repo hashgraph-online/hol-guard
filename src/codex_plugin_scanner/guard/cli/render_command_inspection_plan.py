@@ -5,10 +5,9 @@ are separate integration work. The old renderer remains untouched for the
 older-runtime/no-runtime path.
 """
 
-from __future__ import annotations
-
 # The old renderer owns the exact retained Rich and coercion primitives.
 # pyright: reportPrivateUsage=false
+from __future__ import annotations
 
 import json
 import time

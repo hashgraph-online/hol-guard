@@ -811,9 +811,10 @@
       },
       {
         "path": [
-          "src/codex_plugin_scanner/guard/cli/command_inspection_client.py"
+          "src/codex_plugin_scanner/guard/cli/command_inspection_client.py",
+          "src/codex_plugin_scanner/guard/cli/inspection_presentation_wire.py"
         ],
-        "reason": "Reviewed and retained in runtime scope: `command test` and `command explain` reach it lazily from cli/commands_dispatch_local. It is transport only -- it starts or waits for the daemon within a fixed warm-up budget and returns the daemon's inspection, or a typed unavailable answer when the daemon cannot answer. The native runtime still owns the classification; nothing here derives a verdict, and an outage is never reported as no_match."
+        "reason": "Reviewed and retained in runtime scope: `command test` and `command explain` reach it lazily from cli/commands_dispatch_local. It is transport only -- it starts or waits for the daemon within a fixed warm-up budget and returns the daemon's inspection, or a typed unavailable answer when the daemon cannot answer. The native runtime still owns the classification; nothing here derives a verdict, and an outage is never reported as no_match. inspection_presentation_wire.py binds the optional finite display plan to the existing reply, strips reserved transport fields and retains legacy presentation when the reply is unavailable or invalid. It starts no additional native call and is counted in full."
       },
       {
         "path": [

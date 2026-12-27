@@ -212,7 +212,6 @@ mod command_critical_floors_tests;
 mod command_database_matchers;
 pub mod command_decision_adapter;
 pub mod command_effect_reach;
-pub mod command_inspection_presentation;
 pub mod command_evaluation;
 pub mod command_evaluation_compose;
 pub mod command_evaluation_controls;
@@ -221,6 +220,7 @@ mod command_evaluation_lattice_tests;
 pub(crate) mod command_evaluation_support;
 #[cfg(test)]
 mod command_evaluation_tests;
+pub mod command_inspection_presentation;
 mod command_launcher_floors;
 pub mod command_model;
 pub mod command_native_factors;

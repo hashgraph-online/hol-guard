@@ -172,11 +172,8 @@ fn respond_extension_control_with(
     } else {
         None
     };
-    let (status, mut body, no_store) = respond(
-        extension_control_args("POST", path),
-        &payload,
-        call,
-    )?;
+    let (status, mut body, no_store) =
+        respond(extension_control_args("POST", path), &payload, call)?;
     if status == 200 {
         if let (Some(Value::String(offer)), Some(body)) = (offer, body.as_object_mut()) {
             if let Some(plan) = display::inspection_body_plan(&offer, body) {

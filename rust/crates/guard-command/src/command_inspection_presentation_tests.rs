@@ -110,10 +110,20 @@ fn request_accepts_only_finite_bound_structural_facts() {
     assert_eq!(reply["plan"]["result_label"], "unavailable");
     assert_eq!(reply["plan"]["action_label"], "unavailable");
     assert_eq!(reply["plan"]["reach"], json!(["unmodeled"]));
-    assert_eq!(reply["plan"]["plain"], json!([
-        "result", "command", "action", "minimum", "rule", "reason", "policy",
-        "recovery_commands", "reach"
-    ]));
+    assert_eq!(
+        reply["plan"]["plain"],
+        json!([
+            "result",
+            "command",
+            "action",
+            "minimum",
+            "rule",
+            "reason",
+            "policy",
+            "recovery_commands",
+            "reach"
+        ])
+    );
     for bad in [
         text.replacen("\"status\":", "\"command\":\"private\",\"status\":", 1),
         text.replacen("\"status\":", "\"status\":\"review\",\"status\":", 1),
@@ -125,7 +135,6 @@ fn request_accepts_only_finite_bound_structural_facts() {
         assert!(inspection_presentation(&bad).is_err(), "{bad}");
     }
 }
-
 
 fn offer(mode: &str) -> String {
     json!({"schema": DISPLAY_SCHEMA, "nonce": "0".repeat(32), "mode": mode}).to_string()
@@ -148,10 +157,23 @@ fn test_and_unavailable_explain_use_existing_daemon_body_only() {
     let value: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(value["nonce"], "0".repeat(32));
     assert_eq!(value["plan"]["border"], "yellow");
-    assert_eq!(value["plan"]["plain"], json!([
-        "result", "command", "action", "extension", "rule", "minimum", "reason", "policy"
-    ]));
-    assert_eq!(value["plan"]["panels"], json!(["summary", "command", "reason", "alternatives"]));
+    assert_eq!(
+        value["plan"]["plain"],
+        json!([
+            "result",
+            "command",
+            "action",
+            "extension",
+            "rule",
+            "minimum",
+            "reason",
+            "policy"
+        ])
+    );
+    assert_eq!(
+        value["plan"]["panels"],
+        json!(["summary", "command", "reason", "alternatives"])
+    );
     assert!(inspection_body_plan(&offer("explain"), body.as_object().unwrap()).is_none());
 
     let unavailable = json!({
@@ -164,9 +186,17 @@ fn test_and_unavailable_explain_use_existing_daemon_body_only() {
     assert!(!raw.contains("PRIVATE"));
     let value: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(value["plan"]["border"], "red");
-    assert_eq!(value["plan"]["panels"], json!([
-        "summary", "command", "reason", "recovery", "recovery_commands", "trace"
-    ]));
+    assert_eq!(
+        value["plan"]["panels"],
+        json!([
+            "summary",
+            "command",
+            "reason",
+            "recovery",
+            "recovery_commands",
+            "trace"
+        ])
+    );
     assert_eq!(value["plan"]["reach"], json!([]));
 
     for invalid in [
@@ -210,7 +240,10 @@ fn explain_plan_uses_reach_from_the_same_native_result() {
     assert!(!raw.contains("PRIVATE"));
     let value: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(value["facts"]["reach"], "available");
-    assert_eq!(value["plan"]["reach"], json!(["classes", "unmodeled_named"]));
+    assert_eq!(
+        value["plan"]["reach"],
+        json!(["classes", "unmodeled_named"])
+    );
     let mut bad = request;
     bad["facts"]["reach_classes"] = json!(true);
     assert!(inspection_reach_plan(&bad.to_string(), reach.as_object().unwrap()).is_none());
@@ -218,7 +251,6 @@ fn explain_plan_uses_reach_from_the_same_native_result() {
     bad["facts"]["explain"] = json!(false);
     assert!(inspection_reach_plan(&bad.to_string(), reach.as_object().unwrap()).is_none());
 }
-
 
 #[test]
 fn optional_plan_never_pushes_a_near_limit_legacy_response_over_its_cap() {
@@ -228,8 +260,10 @@ fn optional_plan_never_pushes_a_near_limit_legacy_response_over_its_cap() {
     });
     assert!(inspection_body_plan(&offer("test"), body.as_object().unwrap()).is_none());
     let mut facts = body_facts(
-        json!({"status": "review"}).as_object().unwrap(), DisplayMode::Test,
-    ).unwrap();
+        json!({"status": "review"}).as_object().unwrap(),
+        DisplayMode::Test,
+    )
+    .unwrap();
     facts.explain = true;
     let request = json!({"schema": DISPLAY_SCHEMA, "nonce": "0".repeat(32), "facts": facts});
     let reach = json!({
@@ -239,26 +273,39 @@ fn optional_plan_never_pushes_a_near_limit_legacy_response_over_its_cap() {
     assert!(inspection_reach_plan(&request.to_string(), reach.as_object().unwrap()).is_none());
 }
 
-
 #[test]
 fn existing_cloud_pack_reach_adds_only_private_bound_plan() {
     let mut facts = body_facts(
-        json!({"status": "review", "minimum_action": "block"}).as_object().unwrap(),
+        json!({"status": "review", "minimum_action": "block"})
+            .as_object()
+            .unwrap(),
         DisplayMode::Test,
-    ).unwrap();
+    )
+    .unwrap();
     facts.explain = true;
-    let offer = json!({"schema": DISPLAY_SCHEMA, "nonce": "0".repeat(32), "facts": facts}).to_string();
+    let offer =
+        json!({"schema": DISPLAY_SCHEMA, "nonce": "0".repeat(32), "facts": facts}).to_string();
     let base = json!({"op":"reach", "command":"git status"});
     let baseline = crate::cloud_pack_cli::answer(base.to_string().as_bytes());
     assert_eq!(baseline["ok"], true);
     let mut requested = base.clone();
     requested[DISPLAY_OFFER_FIELD] = json!(offer);
     let mut answered = crate::cloud_pack_cli::answer(requested.to_string().as_bytes());
-    let plan = answered.as_object_mut().unwrap().remove(DISPLAY_PLAN_FIELD).unwrap();
+    let plan = answered
+        .as_object_mut()
+        .unwrap()
+        .remove(DISPLAY_PLAN_FIELD)
+        .unwrap();
     assert_eq!(answered, baseline);
     let value: Value = serde_json::from_str(plan.as_str().unwrap()).unwrap();
     assert_eq!(value["facts"]["reach"], "available");
-    assert_eq!(value["plan"]["panels"], json!(["summary","command","reach","trace"]));
+    assert_eq!(
+        value["plan"]["panels"],
+        json!(["summary", "command", "reach", "trace"])
+    );
     requested[DISPLAY_OFFER_FIELD] = json!("{}");
-    assert_eq!(crate::cloud_pack_cli::answer(requested.to_string().as_bytes()), baseline);
+    assert_eq!(
+        crate::cloud_pack_cli::answer(requested.to_string().as_bytes()),
+        baseline
+    );
 }
