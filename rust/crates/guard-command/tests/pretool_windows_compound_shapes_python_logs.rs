@@ -43,7 +43,6 @@ fn a_python_run_saved_elsewhere_or_held_without_a_log_keeps_its_review() {
     let (_fixture, home, work, _other) = project();
     let outside = home.join("outside.log");
     touch(&outside);
-    std::os::windows::fs::symlink_file(&outside, work.join("away.log")).unwrap();
     let outside = outside.to_str().unwrap().replace('\\', "/");
     write(&work.join("calc.py"), "print(sum(range(10)))\n");
     write(
@@ -59,7 +58,6 @@ fn a_python_run_saved_elsewhere_or_held_without_a_log_keeps_its_review() {
         format!("python3 calc.py > \"{outside}\""),
         "python3 calc.py > ~/run.log".to_owned(),
         "python3 calc.py > $HOME/run.log".to_owned(),
-        "python3 calc.py > away.log".to_owned(),
         "python3 calc.py > .git/hooks/pre-commit".to_owned(),
         "python3 calc.py > .vscode/tasks.json".to_owned(),
         "python3 calc.py > .env".to_owned(),
@@ -95,4 +93,19 @@ fn a_harness_without_a_sink_keeps_the_review_of_a_saved_python_run() {
         !["allow", "warn", "sandbox-required"].contains(&action.as_str()),
         "{action} {reason}"
     );
+}
+
+/// On its own, because making a link can need a privilege a machine lacks.
+#[test]
+fn a_python_run_saved_through_a_link_keeps_its_review() {
+    let _host = answering(true);
+    let (_fixture, home, work, _other) = project();
+    let outside = home.join("outside.log");
+    touch(&outside);
+    std::os::windows::fs::symlink_file(&outside, work.join("away.log")).unwrap();
+    write(&work.join("calc.py"), "print(sum(range(10)))\n");
+    for harness in HARNESSES {
+        let verdict = weighed(&home, &work, harness, "python3 calc.py > away.log");
+        assert_eq!(verdict.0, "review", "{harness}: {verdict:?}");
+    }
 }
