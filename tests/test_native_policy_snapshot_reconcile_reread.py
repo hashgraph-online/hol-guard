@@ -170,15 +170,18 @@ def test_only_an_unanswered_read_while_compiling_the_policy_is_repeated(publishe
     assert not publisher.is_ready()
 
 
+@pytest.mark.parametrize("wrapped", [False, True])
 @pytest.mark.parametrize("renewal_queued", [False, True])
 @pytest.mark.parametrize("mode", ["enforce", "observe"])
 def test_a_policy_that_cannot_be_compiled_is_withdrawn_in_every_mode(
-    tmp_path, monkeypatch, mode, renewal_queued
+    tmp_path, monkeypatch, mode, renewal_queued, wrapped
 ) -> None:
     subject = _acked_publisher(tmp_path, _DeterministicClock(), mode)
     monkeypatch.setattr(reconcile, "_REREAD_PAUSES_SECONDS", (0.0, 0.0))
 
     def compile_policy(**_kwargs: object) -> object:
+        if not wrapped:
+            raise _busy()
         raise NativePolicySnapshotError("native_policy_snapshot_policy_unavailable") from _unanswered()
 
     monkeypatch.setattr(subject, "_compiled_effective_policy", compile_policy)

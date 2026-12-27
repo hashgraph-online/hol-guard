@@ -348,7 +348,7 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         paths.append(machine_paths.state_root / "managed-policy-cache.json")
         return tuple(path for path in paths if path is not None)
 
-    # A compile missed an answer, so no pass has compared the policy since.
+    # Set while a comparison runs, and left set when an error ended it.
     _policy_unread = False
 
     def _policy_input_changed(self, changed_paths: set[str] | None = None) -> bool:
@@ -381,6 +381,7 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
                     self._acked = False
                     self._condition.notify_all()
         source = None
+        self._policy_unread = True
         try:
             effective_policy, config_digest = self._compiled_effective_policy(settled_only=True)
             if config_digest is None:
@@ -400,7 +401,6 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
             if error.__cause__ is not None and store_gave_no_answer(error.__cause__):
                 # The caller may ask the store again. If that does not help,
                 # it withdraws the policy as the unavailable case below does.
-                self._policy_unread = True
                 raise error.__cause__ from None
             # A missing composer cannot prove the database write left the
             # effective policy unchanged. Record unavailable and withdraw.
