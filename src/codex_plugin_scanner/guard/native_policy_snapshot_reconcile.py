@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from typing import TYPE_CHECKING
+import threading
+import time
+from typing import TYPE_CHECKING, Any
 
+from .native_guard_store import NativeGuardStoreUnavailable
 from .native_policy_snapshot_constants import NativePolicySnapshotError
+from .sqlite_errors import sqlite_error_is_busy_locked
+from .sqlite_tuning import sqlite_operation_deadline
 
 if TYPE_CHECKING:
     from .native_policy_snapshot_publisher import NativePolicySnapshotPublisher
@@ -28,6 +33,22 @@ _RECHECK_INTERVAL_SECONDS = 1.0
 _RECHECK_IDLE_FACTOR = 2.0
 _RECHECK_MAX_IDLE_SECONDS = 4.0
 
+# A read the store never answered is repeated before the policy is withdrawn.
+# Hooks keep the acknowledged policy for this long at most; one slow read may
+# already hold it for longer. A pass takes over two seconds during a hook burst.
+_REREAD_BUDGET_SECONDS = 5.0
+_REREAD_PAUSES_SECONDS = (0.05, 0.25)
+
+
+def _same_resident_paths(left, right) -> bool:
+    """True when the resident file set is unchanged.
+
+    Matching paths with new mtimes are hook traffic, not a new resident.
+    A restart adds or removes a generation path and must withdraw Watch.
+    """
+
+    return {path for path, _mtime, _size in left} == {path for path, _mtime, _size in right}
+
 
 def _local_cli_revision_or_none(publisher: NativePolicySnapshotPublisher) -> int | None:
     try:
@@ -47,23 +68,115 @@ def reconcile_policy_inputs(publisher: NativePolicySnapshotPublisher) -> None:
     read may have changed, so it gets the same answer as a detected change:
     the direct lane closes, a republish is queued, and the next poll reads
     again.
+
+    A store that gave no answer at all is first asked again, within a short
+    budget. A burst of hooks can drop a single reply, and withdrawing the
+    policy for that refuses every hook until the next publish completes.
     """
 
+    before = publisher._input_fingerprint
     try:
         _reconcile(publisher)
-    except _UNREADABLE_INPUT_ERRORS:
+    except _UNREADABLE_INPUT_ERRORS as error:
+        if _may_read_again(publisher, before, error) and _read_again(publisher, before):
+            return
         logger.debug("Native policy inputs could not be read; republishing", exc_info=True)
         _treat_inputs_as_changed(publisher)
 
 
+def store_gave_no_answer(error: BaseException | None) -> bool:
+    """Whether a read failed without an answer, so asking again may succeed."""
+
+    if isinstance(error, NativeGuardStoreUnavailable):
+        return error.reason == "native_guard_store_unavailable"
+    return error is not None and sqlite_error_is_busy_locked(error)
+
+
+def _may_read_again(
+    publisher: NativePolicySnapshotPublisher, before: tuple[Any, Any] | None, error: BaseException
+) -> bool:
+    """Whether the pass only missed an answer, with nothing seen to change.
+
+    A detected policy change has already withdrawn the acknowledgement, and a
+    different resident needs a republish of its own. Neither may wait. A
+    queued renewal compiles every input itself, so a repeat only delays it.
+    """
+
+    if not store_gave_no_answer(error) or before is None or publisher._renewal_after_generation is not None:
+        return False
+    try:
+        # Looked at again here: the pass sampled the files before it read the
+        # store, and a change since then would otherwise go unnoticed.
+        current = publisher._current_input_fingerprint()
+    except _UNREADABLE_INPUT_ERRORS:
+        return False
+    # A moved input may hold a tighter policy that nobody could read, so it is
+    # never kept. Ordinary hook traffic touches the resident's files; only a
+    # different set of files is another resident.
+    return publisher._acked and before[0] == current[0] and _same_resident_paths(before[1], current[1])
+
+
+def _read_again(publisher: NativePolicySnapshotPublisher, before: tuple[Any, Any] | None) -> bool:
+    """Repeat the whole pass until it completes or the budget is spent.
+
+    The storage deadline does not cover compiling the policy, so a timer
+    ends the wait when the budget runs out while a pass is still running. It
+    withdraws an enforced policy, and any policy that could not be compiled.
+    Otherwise a Watch snapshot stays and is refreshed, as for any other input
+    that cannot be read.
+    """
+
+    deadline = time.monotonic() + _REREAD_BUDGET_SECONDS
+    epoch = publisher._epoch
+    finished = False
+
+    def expire() -> None:
+        # Decided and withdrawn under one lock, so that a pass that finished
+        # or a newer publish cannot slip in between. The lane has a lock of
+        # its own that is taken before this one, so it closes afterwards.
+        with publisher._condition:
+            if finished or publisher._epoch != epoch:
+                return
+            _queue_republish_locked(publisher)
+        publisher._close_direct_lane_ack()
+
+    expiry = threading.Timer(_REREAD_BUDGET_SECONDS, expire)
+    expiry.daemon = True
+    expiry.start()
+    try:
+        with sqlite_operation_deadline(deadline):
+            for pause in _REREAD_PAUSES_SECONDS:
+                if publisher._close_event.wait(pause) or not publisher._acked or time.monotonic() >= deadline:
+                    return False
+                # The failed pass may have stored the new file fingerprint
+                # before it could compare the policy. A full recheck compares
+                # it anyway.
+                publisher._reconcile_due_monotonic = publisher._monotonic_clock()
+                try:
+                    _reconcile(publisher)
+                except _UNREADABLE_INPUT_ERRORS as error:
+                    if not _may_read_again(publisher, before, error):
+                        return False
+                else:
+                    with publisher._condition:
+                        finished = time.monotonic() < deadline
+                    return finished
+        return False
+    finally:
+        expiry.cancel()
+
+
 def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
     fingerprint = publisher._current_input_fingerprint()
-    if publisher._input_fingerprint is None:
+    # Registering a workspace clears the field from another thread, so the
+    # comparisons share one read of it. An error here would end this thread.
+    previous = publisher._input_fingerprint
+    if previous is None:
         publisher._input_fingerprint = fingerprint
-    elif fingerprint[1] != publisher._input_fingerprint[1]:
+    elif fingerprint[1] != previous[1]:
         publisher._accept_resident_fingerprint(fingerprint)
-    elif fingerprint[0] != publisher._input_fingerprint[0]:
-        previous_inputs = dict(publisher._input_fingerprint[0])
+    elif fingerprint[0] != previous[0]:
+        previous_inputs = dict(previous[0])
         current_inputs = dict(fingerprint[0])
         changed_paths = {
             path
@@ -107,8 +220,17 @@ def _schedule_next_recheck(publisher: NativePolicySnapshotPublisher, started: fl
 def _treat_inputs_as_changed(publisher: NativePolicySnapshotPublisher) -> None:
     publisher._close_direct_lane_ack()
     with publisher._condition:
+        _queue_republish_locked(publisher)
+
+
+def _queue_republish_locked(publisher: NativePolicySnapshotPublisher) -> None:
+    if publisher._policy_unread:
+        # The policy itself could not be compared. Neither Watch nor a queued
+        # renewal is a reason to keep serving it.
+        publisher._policy_unread = False
+        if publisher._acked:
+            publisher.request_publish()
+    elif publisher._acked and publisher._renewal_after_generation is None:
         # A pending publish compiles every input from scratch. Requeueing it
         # on each failed poll would reset its retry backoff.
-        publish_pending = not publisher._acked or publisher._renewal_after_generation is not None
-    if not publish_pending:
         publisher._republish_preserving_watch()

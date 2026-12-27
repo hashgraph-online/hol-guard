@@ -10,11 +10,25 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[path = "cluster_personal_chat.rs"]
+mod personal;
+
 struct Link {
     key: String,
     stop: std::sync::atomic::AtomicBool,
     session: Mutex<Option<String>>,
     waiting: std::sync::atomic::AtomicBool,
+    personal: bool,
+    preview: Mutex<Option<Preview>>,
+    progress: Mutex<&'static str>,
+}
+
+// One immutable answer per pairing. Only the local Dashboard can release it.
+struct Preview {
+    thread: String,
+    text: String,
+    approved: bool,
+    deadline: Instant,
 }
 static LINKS: Mutex<Vec<Arc<Link>>> = Mutex::new(Vec::new());
 
@@ -32,7 +46,11 @@ pub(super) fn setup(
         || scope.len() > 128
         || !matches!(
             action,
-            "open_connector" | "close_connector" | "connector_status"
+            "open_connector"
+                | "open_personal_chat"
+                | "close_connector"
+                | "connector_status"
+                | "share_personal_reply"
         )
     {
         return None;
@@ -43,13 +61,27 @@ pub(super) fn setup(
         let links = LINKS.lock().ok()?;
         let Some(link) = links
             .iter()
-            .find(|l| l.key == key && Arc::strong_count(l) > 1)
+            .find(|l| l.key == key && (l.personal || Arc::strong_count(l) > 1))
         else {
             return Some((200, json!({"state":"closed"})));
         };
+        let state = if Arc::strong_count(link) > 1 {
+            "open"
+        } else {
+            "closed"
+        };
+        let preview = link.preview.lock().ok()?;
+        let review = preview
+            .as_ref()
+            .filter(|p| !p.approved && state == "open" && Instant::now() < p.deadline)
+            .map(|p| {
+                json!({"thread_id":p.thread,"text":p.text,
+                "seconds_left":p.deadline.saturating_duration_since(Instant::now()).as_secs()})
+            });
         return Some((
             200,
-            json!({"state":"open","session_id":*link.session.lock().ok()?,
+            json!({"state":state,"session_id":*link.session.lock().ok()?, "review":review,
+                "personal":link.personal,"progress":*link.progress.lock().ok()?,
                 "waiting":link.waiting.load(std::sync::atomic::Ordering::Acquire)}),
         ));
     }
@@ -57,6 +89,30 @@ pub(super) fn setup(
         return Some((status, body));
     }
     let mut links = LINKS.lock().ok()?;
+    if action == "share_personal_reply" {
+        let link = links
+            .iter()
+            .find(|l| l.personal && l.key == key && Arc::strong_count(l) > 1)?;
+        let mut preview = link.preview.lock().ok()?;
+        let pending = preview.as_mut()?;
+        if pending.approved
+            || Instant::now() >= pending.deadline
+            || input.get("thread_id")?.as_str()? != pending.thread
+        {
+            return None;
+        }
+        pending.approved = true;
+        return Some((200, json!({"state":"sharing"})));
+    }
+    // Two tabs can start setup from the same closed status. Only an explicit
+    // disconnect may replace a live connection.
+    if action != "close_connector"
+        && links
+            .iter()
+            .any(|l| l.key == key && Arc::strong_count(l) > 1)
+    {
+        return Some((409, json!({"state":"open"})));
+    }
     links.retain(|l| {
         if l.key == key {
             l.stop.store(true, std::sync::atomic::Ordering::Release);
@@ -71,16 +127,25 @@ pub(super) fn setup(
     if links.len() >= 8 {
         return None;
     }
-    let listener = TcpListener::bind("127.0.0.1:0").ok()?;
-    listener.set_nonblocking(true).ok()?;
-    let host = listener.local_addr().ok()?.to_string();
-    let token = hex::encode(crate::encrypted_secret_store::random_bytes(32));
-    let result = json!({"state":"waiting","url":format!("http://{host}/mcp"),"token":token});
+    let personal = action == "open_personal_chat";
+    let (endpoint, result) = if personal {
+        (None, json!({"state":"pairing"}))
+    } else {
+        let listener = TcpListener::bind("127.0.0.1:0").ok()?;
+        listener.set_nonblocking(true).ok()?;
+        let host = listener.local_addr().ok()?.to_string();
+        let token = hex::encode(crate::encrypted_secret_store::random_bytes(32));
+        let result = json!({"state":"waiting","url":format!("http://{host}/mcp"),"token":token});
+        (Some((listener, host, token)), result)
+    };
     let link = Arc::new(Link {
         key,
         stop: false.into(),
         session: Mutex::new(None),
         waiting: std::sync::atomic::AtomicBool::new(false),
+        personal,
+        preview: Mutex::new(None),
+        progress: Mutex::new("starting"),
     });
     let worker = link.clone();
     let (network, device, app, scope, home) = (
@@ -110,7 +175,7 @@ pub(super) fn setup(
                 let beginning = message["action"] == "begin";
                 let result =
                     crate::context_assistance_client::agent(&home, message, held.as_ref())?;
-                if beginning {
+                if beginning && !personal {
                     if let Ok(mut session) = worker.session.lock() {
                         *session = result["session_id"].as_str().map(str::to_owned);
                     }
@@ -118,6 +183,21 @@ pub(super) fn setup(
                 Ok(result)
             };
             let mut session = context_mcp::Session::default();
+            let Some((listener, host, token)) = endpoint else {
+                let outcome =
+                    personal::run(&app, &scope, &mut session, &mut ask, &current, &worker);
+                if let Ok(mut preview) = worker.preview.lock() {
+                    *preview = None;
+                }
+                worker
+                    .waiting
+                    .store(false, std::sync::atomic::Ordering::Release);
+                if let Ok(mut progress) = worker.progress.lock() {
+                    *progress = outcome.err().unwrap_or("answered");
+                }
+                session.close(&mut ask);
+                return;
+            };
             let mut conversation = None;
             let auth = format!("Bearer {token}");
             while active() {
@@ -277,7 +357,10 @@ fn rpc(
             } else {
                 return Some(error());
             };
-            let deadline = Instant::now() + Duration::from_secs(20);
+            // Return to the Mac chat check between short waits. Remote MCP
+            // callers keep the standard long-poll interval.
+            let deadline =
+                Instant::now() + Duration::from_secs(if waiting && link.personal { 5 } else { 20 });
             loop {
                 let status = context_mcp::answer(
                     &json!({"op":"call","name":"get_context_status","arguments":{}}),
@@ -288,7 +371,7 @@ fn rpc(
                 // Dashboard Send and two simultaneous waiters can briefly
                 // contend for the resident. Retry only the status lookup.
                 // Never replay a reply, a grant, or a memory write.
-                if waiting && envelope["ok"] != true {
+                if (waiting || name == "reply_cluster_thread") && envelope["ok"] != true {
                     let code = envelope["error"]["code"].as_str().unwrap_or_default();
                     if Instant::now() < deadline
                         && (code.ends_with("_busy")

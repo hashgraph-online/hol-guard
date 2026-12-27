@@ -1,6 +1,6 @@
-import { r as reactExports, l as listContextWorkspaces, x as listContextAgentSessions, G as fetchSettings, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, S as SettingsSaveProofModal } from "../guard-dashboard.js";
-import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-CO82sSGK.js";
-import { p as projectSessions, l as localName } from "./network-workspace-DcVLFN9v.js";
+import { r as reactExports, l as listContextWorkspaces, x as listContextAgentSessions, G as fetchSettings, n as harnessDisplayName, j as jsxRuntimeExports, A as ActionButton, s as ask, S as SettingsSaveProofModal, C as ContextAssistanceApiError } from "../guard-dashboard.js";
+import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-BvTOGJe5.js";
+import { p as projectSessions, l as localName } from "./network-workspace-BRG5DPv7.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CESzA_6P.js";
@@ -19,22 +19,29 @@ function useWaitingBots(network, device, selected, sessions) {
     let timer;
     async function check() {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5e3)]);
-      const live = await listContextAgentSessions(signal).then((rows) => projectSessions(rows, Date.now()).ids).catch(() => null);
+      const observedAt = performance.now();
+      const started = Date.now();
+      const rows = await listContextAgentSessions(signal).catch(() => null);
+      const live = rows && projectSessions(rows, started).ids;
+      const chats = /* @__PURE__ */ new Map();
       const active = await Promise.all(
         bots.map(async (p) => {
-          if (!live) return "unknown";
+          if (!live || !rows) return "unknown";
           try {
-            const status = await connectorStatus(network, device, p, signal);
-            if (status.state !== "open" || !status.session_id || live.get(p.scope_id) !== status.session_id || status.session_id !== sessions.get(p.scope_id))
+            const { review: _privateReview, ...status } = await connectorStatus(network, device, p, signal);
+            const session = rows.find((s) => s.session_id === status.session_id && s.expires_in_seconds * 1e3 > Date.now() - started);
+            chats.set(p.scope_id, { status, session, observedAt });
+            if (status.state !== "open" || !session || live.get(p.scope_id) !== status.session_id || status.session_id !== sessions.get(p.scope_id))
               return "disconnected";
-            return status.waiting ? "ready" : "idle";
+            if (status.waiting) return "ready";
+            return status.personal ? "starting" : "idle";
           } catch {
             return "unknown";
           }
         })
       );
       if (controller.signal.aborted) return;
-      setCheckResult({ key, states: active });
+      setCheckResult({ key, states: active, chats });
       timer = window.setTimeout(check, 2e3);
     }
     void check();
@@ -45,7 +52,8 @@ function useWaitingBots(network, device, selected, sessions) {
   }, [network, device, key]);
   const states = checkResult?.key === key ? checkResult.states : [];
   return {
-    checking: bots.length > 0 && !states.length,
+    snapshots: checkResult?.key === key ? checkResult.chats : void 0,
+    checking: bots.length > 0 && !states.length || states.includes("starting"),
     missing: bots.filter((_, i) => states[i] === "idle"),
     disconnected: bots.filter((_, i) => states[i] === "disconnected"),
     retrying: bots.filter((_, i) => states[i] === "unknown")
@@ -180,13 +188,11 @@ function Transcript({
     /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
       !thread.next && "Everyone replied",
       thread.next && thread.ended && "Conversation ended before " + name(thread.next) + " replied.",
-      thread.next && !thread.ended && "Waiting for " + name(thread.next)
+      thread.next && !thread.ended && !thread.requested && "Waiting for " + name(thread.next),
+      thread.next && !thread.ended && thread.requested && name(thread.next) + " received the task."
     ] }),
     thread.next && !thread.ended && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-lg bg-slate-50 p-3", children: [
-      thread.requested ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        name(thread.next),
-        " asked for the task. No reply yet."
-      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+      !thread.requested && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
         "Queued on this device until ",
         name(thread.next),
         " checks in. Keep Guard open."
@@ -295,12 +301,17 @@ function OverviewConversation({
   const [error, setError] = reactExports.useState("");
   const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
   const [gate, setGate] = reactExports.useState();
-  const [connecting, setConnecting] = reactExports.useState({});
   const selected = order.map((id) => projects.find((p) => p.scope_id === id));
+  const chats = selected.filter(cloud);
+  const replyOrder = (p) => {
+    const index = order.indexOf(p.scope_id);
+    return index < 0 ? order.length : index;
+  };
   const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
-  const { missing, disconnected, retrying, checking } = useWaitingBots(network, device, selected, sessions);
+  const { missing, disconnected, retrying, checking, snapshots } = useWaitingBots(network, device, selected, sessions);
   const reachable = !checking && !disconnected.length && !retrying.length;
   const team = ["grok-bot", "muse-cloud", "codex"].flatMap((app) => projects.filter((p) => p.app === app));
+  const sharedFolder = projects.every((p) => p.workspace === projects[0].workspace) && projects[0]?.workspace;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
   const valid = rosterReady && !failed && !readFailed && selected.length >= 2 && selected.every(Boolean) && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !writing && !loadingNote && (!attachment || !!source);
   const localProject = selected.find((p) => p?.app === "codex");
@@ -418,9 +429,12 @@ function OverviewConversation({
       setNotes([]);
       setNoteError("");
       setOrder([]);
-      setConnecting({});
-    } catch {
-      setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
+    } catch (cause) {
+      if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
+        setNoteError("The saved notes changed. Remove the note and choose it again. Your draft is still here.");
+      } else {
+        setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
+      }
     } finally {
       setBusy(false);
     }
@@ -429,6 +443,19 @@ function OverviewConversation({
   if (!composing && !thread && !(failed && apps.length >= 2)) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Group conversation", className: "space-y-3 rounded-xl bg-white p-4", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "font-semibold", children: thread ? "Latest conversation" : "Ask your agents" }),
+    connection && thread?.requested && !thread.ended && projects.filter((p) => cloud(p) && p.app === thread.next).map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+      CloudConnector,
+      {
+        reviewThread: thread.thread_id,
+        scope: p,
+        name: name(p.app),
+        network,
+        device,
+        gate: connection.approval ?? null,
+        disabled: busy || connection.approval === void 0
+      },
+      thread.thread_id + p.scope_id
+    )),
     thread && /* @__PURE__ */ jsxRuntimeExports.jsx(Transcript, { thread, network, busy, stop }),
     error && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", children: [
       error,
@@ -458,31 +485,52 @@ function OverviewConversation({
         }
       ),
       team.length === 3 && new Set(team.map((p) => p.app)).size === 3 && !order.length && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setOrder(team.map((p) => p.scope_id)), children: "Ask Grok Bot, Muse and Codex" }),
-      projects.map((p) => {
+      sharedFolder && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm text-slate-600", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer break-all py-1", children: [
+          "Project · ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: sharedFolder.split(sharedFolder.startsWith("/") ? "/" : /[\\/]/).filter(Boolean).pop() || sharedFolder })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: sharedFolder })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2", children: [...projects].sort((a, b) => replyOrder(a) - replyOrder(b)).map((p) => {
         const id = p.scope_id;
         const index = order.indexOf(id);
-        return /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "block break-words py-2", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "input",
-            {
-              type: "checkbox",
-              checked: index >= 0,
-              onChange: () => {
-                if (attachment?.scope_id === p.scope_id) {
-                  setAttachment(void 0);
-                  setNotes([]);
+        return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "label",
+          {
+            className: `flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm ${index >= 0 ? "border-blue-400 bg-blue-50 text-blue-900" : "border-slate-200"}`,
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "input",
+                {
+                  type: "checkbox",
+                  checked: index >= 0,
+                  onChange: () => {
+                    if (attachment?.scope_id === p.scope_id) {
+                      setAttachment(void 0);
+                      setNotes([]);
+                    }
+                    if (index >= 0 && p.app === "codex") {
+                      setWriting(false);
+                      setBrief("");
+                    }
+                    setOrder(index < 0 ? [...order, id] : order.filter((x) => x !== id));
+                  }
                 }
-                if (index >= 0 && p.app === "codex") {
-                  setWriting(false);
-                  setBrief("");
-                }
-                setOrder(index < 0 ? [...order, id] : order.filter((x) => x !== id));
-              }
-            }
-          ),
-          " " + (index >= 0 ? index + 1 + ". " : "") + (sessions.get(id) === "start:codex" ? "Start Codex" : name(p.app)) + " · " + p.workspace
-        ] }, id);
-      }),
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "min-w-0 break-words", children: [
+                index >= 0 && index + 1 + ". ",
+                sessions.get(id) === "start:codex" ? "Start Codex" : name(p.app),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: sharedFolder ? "sr-only" : "break-all", children: [
+                  " · ",
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: p.workspace })
+                ] })
+              ] })
+            ]
+          },
+          id
+        );
+      }) }),
       localProject && !attachment && (!writing ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setWriting(true), children: "Write a brief" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-lg bg-slate-50 p-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { children: [
           "Brief for Codex",
@@ -544,7 +592,7 @@ function OverviewConversation({
           }
         ),
         /* @__PURE__ */ jsxRuntimeExports.jsx("blockquote", { className: "whitespace-pre-wrap break-words", children: attachment.text }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Sending saves this note in each recipient’s project memory when they read it. Other sessions with access to that project may see it." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Each agent saves this note when it reads it. Other chats with project access can see it." }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           ActionButton,
           {
@@ -552,6 +600,7 @@ function OverviewConversation({
             onClick: () => {
               setAttachment(void 0);
               setNotes([]);
+              setNoteError("");
             },
             children: "Remove note"
           }
@@ -561,7 +610,7 @@ function OverviewConversation({
         "textarea",
         {
           "aria-label": "Message to agents",
-          className: "w-full rounded-lg border p-3",
+          className: "w-full rounded-lg border p-3 [field-sizing:content] min-h-24 max-h-64",
           rows: 3,
           maxLength: 4096,
           value: message,
@@ -569,24 +618,16 @@ function OverviewConversation({
           placeholder: "What should they work on together?"
         }
       ),
-      order.some((id) => sessions.get(id) === "start:codex") && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "On its turn, Guard starts a new read-only Codex chat using your signed-in account. Codex receives this request, the selected note and earlier replies. Your plan’s usage limits apply." }),
+      order.some((id) => sessions.get(id) === "start:codex") && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard starts a read-only Codex chat on your account. Your plan’s limits apply." }),
       checking && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking connections…" }),
       retrying.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
         "Checking ",
         name(p.app),
         " again…"
       ] }, p.scope_id)),
-      selected.filter(cloud).filter((p) => disconnected.includes(p) || !sessions.get(p.scope_id) || connecting[p.scope_id]).map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: connection ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          ActionButton,
-          {
-            variant: "outline",
-            "aria-expanded": !!connecting[p.scope_id],
-            onClick: () => setConnecting((open) => ({ ...open, [p.scope_id]: !open[p.scope_id] })),
-            children: (connecting[p.scope_id] ? "Hide setup for " : "Connect ") + name(p.app)
-          }
-        ),
-        connecting[p.scope_id] !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: !connecting[p.scope_id], children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+      connection && chats.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-2 sm:grid-cols-2", children: [
+        chats.some((p) => !sessions.has(p.scope_id) || disconnected.includes(p)) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm sm:col-span-2", children: "Confirm each chat for this task. Guard opens the app and uses Mac Accessibility to send a code and read the reply. Your request stays here until you press Send." }),
+        chats.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx(
           CloudConnector,
           {
             scope: p,
@@ -595,14 +636,17 @@ function OverviewConversation({
             device,
             gate: connection.approval ?? null,
             disabled: connection.approval === void 0,
-            onChange: connection.refresh
-          }
-        ) })
-      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+            onChange: connection.refresh,
+            inline: snapshots?.get(p.scope_id) ?? null
+          },
+          p.scope_id
+        ))
+      ] }),
+      !connection && disconnected.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
         "Reconnect ",
         name(p.app),
         " below."
-      ] }) }, p.scope_id)),
+      ] }, p.scope_id)),
       missing.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-lg bg-amber-50 p-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
           "Waiting for ",
@@ -619,11 +663,12 @@ function OverviewConversation({
           /* @__PURE__ */ jsxRuntimeExports.jsx(WakeInstructions, { app: p.app })
         ] })
       ] }, p.scope_id)),
-      selected.some(cloud) && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        reachable && !missing.length && "Your selected bots are listening. ",
-        "Cloud providers can see what you share."
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm", children: [
+        "Everyone selected gets your request, attached note and shared replies.",
+        " ",
+        chats.length > 0 && "Cloud providers can see what you share. ",
+        "Guard encrypts the latest conversation on this device."
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Selected apps can read this message and all replies when they check in. Guard keeps the latest conversation encrypted on this device until you send another." }),
       reachable && missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only if these bots already check Guard for tasks. This won’t wake them. Closing Guard or losing a connection ends the wait." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs(
         ActionButton,

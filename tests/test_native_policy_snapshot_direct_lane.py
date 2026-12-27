@@ -368,8 +368,10 @@ def test_local_cli_rule_change_closes_only_the_direct_lane(tmp_path: Path, nativ
     publisher._direct_lane_local_cli_revision = 5
     publisher._publish_direct_lane_ack({"generation": 4, "policy_digest": DIGEST})
     assert json.loads(ack.read_bytes())["generation"] == 4
-    publisher._recheck_direct_lane_local_cli(-1)
+    assert publisher._recheck_direct_lane_local_cli(-1) is True
     assert not ack.exists()
+    # A lane that is already closed queues nothing more.
+    assert publisher._recheck_direct_lane_local_cli(-1) is False
 
 
 def test_evidence_drain_binds_only_while_enabled(tmp_path: Path, native_hook_force: Path) -> None:

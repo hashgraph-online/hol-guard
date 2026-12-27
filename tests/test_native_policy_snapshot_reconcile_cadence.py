@@ -142,7 +142,7 @@ def test_changed_input_file_rechecks_at_once_during_the_idle_gap(
         publisher.close()
 
 
-@pytest.mark.parametrize(("revision", "republished"), [(5, True), (-1, False), (4, False)])
+@pytest.mark.parametrize(("revision", "republished"), [(5, True), (-1, True), (4, False)])
 def test_a_moved_command_line_rule_revision_queues_a_republish(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -155,7 +155,8 @@ def test_a_moved_command_line_rule_revision_queues_a_republish(
     moves the command-line rule revision. The database is a hint-only input,
     so without a queued republish the lane stays closed until the lease
     renews, and the MCP relay refuses calls as still warming. An unreadable
-    revision closes the lane but leaves the retry backoff alone.
+    revision does the same once. A closed lane is not compared again, so a
+    store that stays silent cannot reset the retry backoff on every poll.
     """
     clock = _DeterministicClock()
     publisher = _acked_publisher(tmp_path, clock)
@@ -175,5 +176,11 @@ def test_a_moved_command_line_rule_revision_queues_a_republish(
         assert publisher._publish_event.is_set() is republished
         assert (publisher._renewal_after_generation == 7) is republished
         assert (publisher._failure_count == 0) is republished
+
+        if revision == -1:
+            publisher._failure_count = 3
+            publisher._reconcile_due_monotonic = clock.monotonic
+            reconcile_policy_inputs(publisher)
+            assert publisher._failure_count == 3
     finally:
         publisher.close()

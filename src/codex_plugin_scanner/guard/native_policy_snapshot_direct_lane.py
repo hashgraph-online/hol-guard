@@ -356,15 +356,16 @@ class NativePolicySnapshotDirectLaneAck:
 
         The binding records whether any block rule existed, which only the
         daemon applies. Any later rule change sends hooks back to the daemon
-        until the next publish binds the new state. Returns whether the
-        revision moved to a readable new value, so the caller can queue that
-        publish; an unreadable revision (-1) only closes the lane.
+        until the next publish binds the new state. Returns whether the lane
+        closed, so the caller can queue that publish. An unreadable revision
+        (-1) queues it too: nothing compares a closed lane again, so one
+        missed read would otherwise keep it closed until the lease renews.
         """
 
         action = LANE_REVISION[
             self._direct_lane_ack_target is not None,
             revision == self._direct_lane_local_cli_revision,
-            isinstance(revision, int) and revision >= 0,
+            isinstance(revision, int),
         ]
         if action != "retain":
             self._close_direct_lane_ack()

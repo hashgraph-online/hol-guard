@@ -145,8 +145,9 @@ fn workspace_program() -> Value {
 
 const RECONCILE_SCHEMA: &str = "guard-direct-lane-reconcile.v1";
 
-fn revision([open, unchanged, readable]: [bool; 3]) -> &'static str {
-    match (open, unchanged, readable) {
+// The unreadable revision sentinel is numeric and needs a fresh publication.
+fn revision([open, unchanged, numeric]: [bool; 3]) -> &'static str {
+    match (open, unchanged, numeric) {
         (true, false, true) => "rebind",
         (true, false, false) => "close",
         _ => "retain",

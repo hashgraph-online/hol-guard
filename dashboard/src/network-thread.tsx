@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { CloudConnector, WakeInstructions } from "./network-cloud-connector";
+import { ContextAssistanceApiError } from "./context-assistance/api";
 import { requestContextWorkspace, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
@@ -39,12 +40,17 @@ export default function OverviewConversation({
   const [error, setError] = useState("");
   const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
   const [gate, setGate] = useState<{ config: GuardApprovalGatePublicConfig; recipients: string }>();
-  const [connecting, setConnecting] = useState<Record<string, boolean>>({});
   const selected = order.map((id) => projects.find((p) => p.scope_id === id));
+  const chats = selected.filter(cloud);
+  const replyOrder = (p: ContextWorkspaceScope) => {
+    const index = order.indexOf(p.scope_id);
+    return index < 0 ? order.length : index;
+  };
   const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
-  const { missing, disconnected, retrying, checking } = useWaitingBots(network, device, selected, sessions);
+  const { missing, disconnected, retrying, checking, snapshots } = useWaitingBots(network, device, selected, sessions);
   const reachable = !checking && !disconnected.length && !retrying.length;
   const team = ["grok-bot", "muse-cloud", "codex"].flatMap((app) => projects.filter((p) => p.app === app));
+  const sharedFolder = projects.every((p) => p.workspace === projects[0].workspace) && projects[0]?.workspace;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
   const valid =
     rosterReady &&
@@ -185,9 +191,12 @@ export default function OverviewConversation({
       setNotes([]);
       setNoteError("");
       setOrder([]);
-      setConnecting({});
-    } catch {
-      setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
+    } catch (cause) {
+      if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
+        setNoteError("The saved notes changed. Remove the note and choose it again. Your draft is still here.");
+      } else {
+        setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
+      }
     } finally {
       setBusy(false);
     }
@@ -197,6 +206,20 @@ export default function OverviewConversation({
   return (
     <section aria-label="Group conversation" className="space-y-3 rounded-xl bg-white p-4">
       <h4 className="font-semibold">{thread ? "Latest conversation" : "Ask your agents"}</h4>
+      {connection && thread?.requested && !thread.ended && projects
+        .filter((p) => cloud(p) && p.app === thread.next)
+        .map((p) => (
+          <CloudConnector
+            key={thread.thread_id + p.scope_id}
+            reviewThread={thread.thread_id}
+            scope={p}
+            name={name(p.app)}
+            network={network}
+            device={device}
+            gate={connection.approval ?? null}
+            disabled={busy || connection.approval === undefined}
+          />
+        ))}
       {thread && <Transcript thread={thread} network={network} busy={busy} stop={stop} />}
       {error && (
         <p role="alert">
@@ -232,34 +255,49 @@ export default function OverviewConversation({
               Ask Grok Bot, Muse and Codex
             </ActionButton>
           )}
-          {projects.map((p) => {
-            const id = p.scope_id;
-            const index = order.indexOf(id);
-            return (
-              <label key={id} className="block break-words py-2">
-                <input
-                  type="checkbox"
-                  checked={index >= 0}
-                  onChange={() => {
-                    if (attachment?.scope_id === p.scope_id) {
-                      setAttachment(undefined);
-                      setNotes([]);
-                    }
-                    if (index >= 0 && p.app === "codex") {
-                      setWriting(false);
-                      setBrief("");
-                    }
-                    setOrder(index < 0 ? [...order, id] : order.filter((x) => x !== id));
-                  }}
-                />
-                {" " +
-                  (index >= 0 ? index + 1 + ". " : "") +
-                  (sessions.get(id) === "start:codex" ? "Start Codex" : name(p.app)) +
-                  " · " +
-                  p.workspace}
-              </label>
-            );
-          })}
+          {sharedFolder && (
+            <details className="text-sm text-slate-600">
+              <summary className="cursor-pointer break-all py-1">
+                Project · <bdi>{sharedFolder.split(sharedFolder.startsWith("/") ? "/" : /[\\/]/).filter(Boolean).pop() || sharedFolder}</bdi>
+              </summary>
+              <bdi className="break-all">{sharedFolder}</bdi>
+            </details>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {[...projects].sort((a, b) => replyOrder(a) - replyOrder(b)).map((p) => {
+              const id = p.scope_id;
+              const index = order.indexOf(id);
+              return (
+                <label
+                  key={id}
+                  className={`flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm ${
+                    index >= 0 ? "border-blue-400 bg-blue-50 text-blue-900" : "border-slate-200"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={index >= 0}
+                    onChange={() => {
+                      if (attachment?.scope_id === p.scope_id) {
+                        setAttachment(undefined);
+                        setNotes([]);
+                      }
+                      if (index >= 0 && p.app === "codex") {
+                        setWriting(false);
+                        setBrief("");
+                      }
+                      setOrder(index < 0 ? [...order, id] : order.filter((x) => x !== id));
+                    }}
+                  />
+                  <span className="min-w-0 break-words">
+                    {index >= 0 && index + 1 + ". "}
+                    {sessions.get(id) === "start:codex" ? "Start Codex" : name(p.app)}
+                    <span className={sharedFolder ? "sr-only" : "break-all"}> · <bdi>{p.workspace}</bdi></span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
           {localProject &&
             !attachment &&
             (!writing ? (
@@ -335,14 +373,14 @@ export default function OverviewConversation({
               )}
               <blockquote className="whitespace-pre-wrap break-words">{attachment.text}</blockquote>
               <p>
-                Sending saves this note in each recipient’s project memory when they read it. Other sessions
-                with access to that project may see it.
+                Each agent saves this note when it reads it. Other chats with project access can see it.
               </p>
               <ActionButton
                 variant="quiet"
                 onClick={() => {
                   setAttachment(undefined);
                   setNotes([]);
+                  setNoteError("");
                 }}
               >
                 Remove note
@@ -351,7 +389,7 @@ export default function OverviewConversation({
           )}
           <textarea
             aria-label="Message to agents"
-            className="w-full rounded-lg border p-3"
+            className="w-full rounded-lg border p-3 [field-sizing:content] min-h-24 max-h-64"
             rows={3}
             maxLength={4096}
             value={message}
@@ -360,8 +398,7 @@ export default function OverviewConversation({
           />
           {order.some((id) => sessions.get(id) === "start:codex") && (
             <p>
-              On its turn, Guard starts a new read-only Codex chat using your signed-in account. Codex
-              receives this request, the selected note and earlier replies. Your plan’s usage limits apply.
+              Guard starts a read-only Codex chat on your account. Your plan’s limits apply.
             </p>
           )}
           {checking && <p role="status">Checking connections…</p>}
@@ -370,39 +407,32 @@ export default function OverviewConversation({
               Checking {name(p.app)} again…
             </p>
           ))}
-          {selected
-            .filter(cloud)
-            .filter((p) => disconnected.includes(p) || !sessions.get(p.scope_id) || connecting[p.scope_id])
-            .map((p) => (
-              <div key={p.scope_id}>
-                {connection ? (
-                  <>
-                    <ActionButton
-                      variant="outline"
-                      aria-expanded={!!connecting[p.scope_id]}
-                      onClick={() => setConnecting((open) => ({ ...open, [p.scope_id]: !open[p.scope_id] }))}
-                    >
-                      {(connecting[p.scope_id] ? "Hide setup for " : "Connect ") + name(p.app)}
-                    </ActionButton>
-                    {connecting[p.scope_id] !== undefined && (
-                      <div hidden={!connecting[p.scope_id]}>
-                        <CloudConnector
-                          scope={p}
-                          name={name(p.app)}
-                          network={network}
-                          device={device}
-                          gate={connection.approval ?? null}
-                          disabled={connection.approval === undefined}
-                          onChange={connection.refresh}
-                        />
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <p>Reconnect {name(p.app)} below.</p>
-                )}
-              </div>
-            ))}
+          {connection && chats.length > 0 && (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {chats.some((p) => !sessions.has(p.scope_id) || disconnected.includes(p)) && (
+                <p className="text-sm sm:col-span-2">
+                  Confirm each chat for this task. Guard opens the app and uses Mac Accessibility to send a
+                  code and read the reply. Your request stays here until you press Send.
+                </p>
+              )}
+              {chats.map((p) => (
+                <CloudConnector
+                  key={p.scope_id}
+                  scope={p}
+                  name={name(p.app)}
+                  network={network}
+                  device={device}
+                  gate={connection.approval ?? null}
+                  disabled={connection.approval === undefined}
+                  onChange={connection.refresh}
+                  inline={snapshots?.get(p.scope_id) ?? null}
+                />
+              ))}
+            </div>
+          )}
+          {!connection && disconnected.map((p) => (
+            <p key={p.scope_id}>Reconnect {name(p.app)} below.</p>
+          ))}
           {missing.map((p) => (
             <div key={p.scope_id} className="rounded-lg bg-amber-50 p-3">
               <p role="status">Waiting for {name(p.app)} to check in</p>
@@ -413,15 +443,10 @@ export default function OverviewConversation({
               </details>
             </div>
           ))}
-          {selected.some(cloud) && (
-            <p>
-              {reachable && !missing.length && "Your selected bots are listening. "}Cloud providers can see
-              what you share.
-            </p>
-          )}
-          <p>
-            Selected apps can read this message and all replies when they check in. Guard keeps the latest
-            conversation encrypted on this device until you send another.
+          <p className="text-sm">
+            Everyone selected gets your request, attached note and shared replies.{" "}
+            {chats.length > 0 && "Cloud providers can see what you share. "}
+            Guard encrypts the latest conversation on this device.
           </p>
           {reachable && missing.length > 0 && (
             <p>
