@@ -53,6 +53,8 @@ struct Target {
     scripts: BTreeSet<String>,
     /// More scripts ran than the cap: the inventory is not reported.
     scripts_overflowed: bool,
+    /// How many documents with content it and its frames came to show.
+    documents: u64,
 }
 
 #[derive(Debug, Default)]
@@ -69,6 +71,9 @@ pub struct Scope<'a> {
     pub frame_id: Option<&'a str>,
     pub context_id: Option<i64>,
 }
+
+#[path = "targets_pages.rs"]
+mod pages;
 
 /// Target and frame state for one relayed connection.
 #[derive(Debug, Default)]
@@ -95,43 +100,6 @@ impl Tracker {
             .insert(target_id.to_owned(), Target::default());
         tracker.own_target = Some(target_id.to_owned());
         tracker
-    }
-
-    /// The sessions of every page and frame with its own connection; `None` is the socket's own
-    /// page.
-    pub(crate) fn page_sessions(&self) -> Vec<Option<String>> {
-        let own = self.own_target.as_ref().map(|_| None);
-        let pageless = |id| self.targets.get(id).is_some_and(|target| target.pageless);
-        let shown = self.sessions.iter().filter(|(_, id)| !pageless(*id));
-        let mut sessions: Vec<_> = shown.map(|(key, _)| Some(key.clone())).collect();
-        sessions.sort();
-        own.into_iter().chain(sessions).collect()
-    }
-
-    /// The pages to put in front of the person for a step on `site`, an origin or a domain. The only
-    /// page there is when none shows that site, and none at all when Guard would have to guess.
-    pub(crate) fn pages_to_show(&self, site: Option<&str>) -> Vec<Option<String>> {
-        let mut pages = self.page_sessions();
-        let shows = |session: &Option<String>| {
-            let origin = self
-                .target(session.as_deref())
-                .and_then(|target| target.origin.as_deref());
-            origin.zip(site).is_some_and(|(origin, site)| {
-                let host = origin.split_once("://").map_or(origin, |(_, host)| host);
-                let name = host.trim_end_matches(|part: char| part.is_ascii_digit());
-                let host = name.strip_suffix(':').unwrap_or(host);
-                origin == site
-                    || host
-                        .strip_suffix(site)
-                        .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
-            })
-        };
-        if pages.iter().any(shows) {
-            pages.retain(shows);
-        } else if pages.len() != 1 {
-            pages.clear();
-        }
-        pages
     }
 
     /// The page `session_id` shows is the browser's own error page, and no navigation is under
@@ -290,6 +258,7 @@ impl Tracker {
                 let (Some(frame_id), Some(url)) = (text(frame, "id"), text(frame, "url")) else {
                     return;
                 };
+                target.documents += u64::from(url != "about:blank");
                 if frame.get("parentId").is_none() {
                     target.main_frame = Some(frame_id.to_owned());
                     target.origin = origin(url);

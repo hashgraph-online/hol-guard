@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { ThreadRecipients, type Recipient } from "./network-thread-recipients";
 import { ActionButton } from "./approval-center-primitives";
 import { CloudConnector, WakeInstructions } from "./network-cloud-connector";
 import { ContextAssistanceApiError } from "./context-assistance/api";
@@ -8,7 +9,7 @@ import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
 
 import { cloud, useWaitingBots, useProjects } from "./network-thread-connections";
-import { Transcript, type Thread, name, useTranscript } from "./network-thread-transcript";
+import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript } from "./network-thread-transcript";
 type Attachment = { scope_id: string; revision: unknown; note_id: string; text: string };
 export default function OverviewConversation({
   network,
@@ -27,8 +28,10 @@ export default function OverviewConversation({
 }) {
   const { projects: all, sessions, connection, failed, retry } = useProjects(nativeSetup, canStart);
   const projects = all.filter((p) => apps.includes(p.app));
-  const [order, setOrder] = useState<string[]>([]);
+  const [choices, setChoices] = useState<Recipient[]>([]);
+  const order = choices.map((p) => p.scope_id);
   const [message, setMessage] = useState("");
+  const composer = useRef<HTMLTextAreaElement>(null);
   const [attachment, setAttachment] = useState<Attachment>();
   const [brief, setBrief] = useState("");
   const [writing, setWriting] = useState(false);
@@ -40,17 +43,11 @@ export default function OverviewConversation({
   const [error, setError] = useState("");
   const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
   const [gate, setGate] = useState<{ config: GuardApprovalGatePublicConfig; recipients: string }>();
-  const selected = order.map((id) => projects.find((p) => p.scope_id === id));
+  const selected = choices.map(({ scope_id, app }) => projects.find((p) => p.scope_id === scope_id && p.app === app));
   const chats = selected.filter(cloud);
-  const replyOrder = (p: ContextWorkspaceScope) => {
-    const index = order.indexOf(p.scope_id);
-    return index < 0 ? order.length : index;
-  };
   const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
   const { missing, disconnected, retrying, checking, snapshots } = useWaitingBots(network, device, selected, sessions);
   const reachable = !checking && !disconnected.length && !retrying.length;
-  const team = ["grok-bot", "muse-cloud", "codex"].flatMap((app) => projects.filter((p) => p.app === app));
-  const sharedFolder = projects.every((p) => p.workspace === projects[0].workspace) && projects[0]?.workspace;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
   const valid =
     rosterReady &&
@@ -65,10 +62,24 @@ export default function OverviewConversation({
     !loadingNote &&
     (!attachment || !!source);
   const localProject = selected.find((p) => p?.app === "codex");
+  const previous = thread?.participants?.map((app, i) =>
+    projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]),
+  );
+  const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length &&
+    !loadingNote && !writing && !attachment && !message && !brief &&
+    previous && previous.length >= 2 && previous.every((p) => p !== undefined)
+    ? (app: string, text: string) => {
+        const source = previous.find((p) => p.app === app);
+        if (source) void attach(source, { reply: { projects: previous, text } });
+      }
+    : undefined;
   async function attach(
     project: ContextWorkspaceScope,
-    draft?: string,
-    proof?: SettingsSaveProofCredentials,
+    { draft, proof, reply }: {
+      draft?: string;
+      proof?: SettingsSaveProofCredentials;
+      reply?: { projects: ContextWorkspaceScope[]; text: string };
+    } = {},
   ) {
     setLoadingNote(true);
     setAttachment(undefined);
@@ -107,7 +118,7 @@ export default function OverviewConversation({
           (note) =>
             typeof note?.id === "string" &&
             typeof note.text === "string" &&
-            new TextEncoder().encode("Shared by " + project.app + "\n" + note.text).length <= 4096,
+            fitsSharedNote(project.app, note.text),
         )
         .map((note) => ({
           scope_id: project.scope_id,
@@ -116,19 +127,22 @@ export default function OverviewConversation({
           text: note.text,
         }))
         .reverse();
-      const chosen = draft ? choices.find((note) => note.text === draft) : choices[0];
+      const expected = reply ? replyNote(project.app, reply.text) : draft;
+      const chosen = expected ? choices.find((note) => note.text === expected) : choices[0];
       if (!chosen) throw new Error();
+      if (reply) {
+        setChoices(reply.projects);
+        requestAnimationFrame(() => composer.current?.focus());
+      }
       setNotes(choices);
       setAttachment(chosen);
       if (draft) connection?.refresh();
       setBrief("");
       setWriting(false);
     } catch {
-      setNoteError(
-        draft
-          ? "Guard couldn’t confirm the saved brief. Your draft is still here."
-          : "No current approved note is available. Check the project’s notes and refresh.",
-      );
+      if (reply) setNoteError("Save that reply in its original project first, then try again.");
+      else if (draft) setNoteError("Guard couldn’t confirm the saved brief. Your draft is still here.");
+      else setNoteError("No current approved note is available. Check the project’s notes and refresh.");
     } finally {
       if (proof) setBriefGate(undefined);
       setLoadingNote(false);
@@ -190,7 +204,7 @@ export default function OverviewConversation({
       setAttachment(undefined);
       setNotes([]);
       setNoteError("");
-      setOrder([]);
+      setChoices([]);
     } catch (cause) {
       if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
         setNoteError("The saved notes changed. Remove the note and choose it again. Your draft is still here.");
@@ -220,7 +234,7 @@ export default function OverviewConversation({
             disabled={busy || connection.approval === undefined}
           />
         ))}
-      {thread && <Transcript thread={thread} network={network} busy={busy} stop={stop} />}
+      {thread && <Transcript thread={thread} network={network} busy={busy} stop={stop} followUp={followUp} />}
       {error && (
         <p role="alert">
           {error} <button onClick={() => refresh((v) => v + 1)}>Refresh</button>
@@ -235,69 +249,49 @@ export default function OverviewConversation({
       {composing && thread !== undefined && (!thread?.next || thread.ended) && (
         <fieldset disabled={busy || !!gate || loadingNote} className="space-y-2">
           <legend>Choose who replies, in order</legend>
-          {selected.includes(undefined) && (
+          {writing && !localProject && (
+            <div role="alert">
+              The project for this brief is unavailable. Reconnect it or copy your draft before discarding it.
+              <textarea className="w-full" aria-label="Unsent brief" value={brief} readOnly />
+              <ActionButton variant="outline" onClick={() => {
+                setWriting(false);
+                setBrief("");
+                setNoteError("");
+              }}>Discard brief</ActionButton>
+            </div>
+          )}
+          {selected.includes(undefined) && !(writing && !localProject) && (
             <ActionButton
               variant="outline"
               onClick={() => {
-                setOrder(order.filter((_, i) => selected[i]));
+                setChoices(choices.filter((_, i) => selected[i]));
                 if (!source) {
                   setAttachment(undefined);
                   setNotes([]);
                 }
-                if (!localProject) setWriting(false);
+                setNoteError("");
               }}
             >
               Remove unavailable agents
             </ActionButton>
           )}
-          {team.length === 3 && new Set(team.map((p) => p.app)).size === 3 && !order.length && (
-            <ActionButton variant="outline" onClick={() => setOrder(team.map((p) => p.scope_id))}>
-              Ask Grok Bot, Muse and Codex
-            </ActionButton>
-          )}
-          {sharedFolder && (
-            <details className="text-sm text-slate-600">
-              <summary className="cursor-pointer break-all py-1">
-                Project · <bdi>{sharedFolder.split(sharedFolder.startsWith("/") ? "/" : /[\\/]/).filter(Boolean).pop() || sharedFolder}</bdi>
-              </summary>
-              <bdi className="break-all">{sharedFolder}</bdi>
-            </details>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {[...projects].sort((a, b) => replyOrder(a) - replyOrder(b)).map((p) => {
-              const id = p.scope_id;
-              const index = order.indexOf(id);
-              return (
-                <label
-                  key={id}
-                  className={`flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm ${
-                    index >= 0 ? "border-blue-400 bg-blue-50 text-blue-900" : "border-slate-200"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={index >= 0}
-                    onChange={() => {
-                      if (attachment?.scope_id === p.scope_id) {
-                        setAttachment(undefined);
-                        setNotes([]);
-                      }
-                      if (index >= 0 && p.app === "codex") {
-                        setWriting(false);
-                        setBrief("");
-                      }
-                      setOrder(index < 0 ? [...order, id] : order.filter((x) => x !== id));
-                    }}
-                  />
-                  <span className="min-w-0 break-words">
-                    {index >= 0 && index + 1 + ". "}
-                    {sessions.get(id) === "start:codex" ? "Start Codex" : name(p.app)}
-                    <span className={sharedFolder ? "sr-only" : "break-all"}> · <bdi>{p.workspace}</bdi></span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
+          <ThreadRecipients projects={projects} sessions={sessions} recipients={choices} change={(next) => {
+            const changed = next.find((p) => p.app === "codex")?.scope_id !== choices.find((p) => p.app === "codex")?.scope_id;
+            if (writing && changed && brief.trim()) {
+              if (localProject) setNoteError("Save or cancel your brief before changing its project.");
+              return;
+            }
+            if (attachment && !next.some((p) => p.scope_id === attachment.scope_id)) {
+              setAttachment(undefined);
+              setNotes([]);
+            }
+            if (changed) {
+              setWriting(false);
+              setBrief("");
+            }
+            setNoteError("");
+            setChoices(next);
+          }} />
           {localProject &&
             !attachment &&
             (!writing ? (
@@ -324,9 +318,9 @@ export default function OverviewConversation({
                 <ActionButton
                   disabled={
                     !brief.trim() ||
-                    new TextEncoder().encode("Shared by codex\n" + brief.trim()).length > 4096
+                    !fitsSharedNote("codex", brief.trim())
                   }
-                  onClick={() => void attach(localProject, brief.trim())}
+                  onClick={() => void attach(localProject, { draft: brief.trim() })}
                 >
                   Save and preview
                 </ActionButton>
@@ -334,6 +328,7 @@ export default function OverviewConversation({
                   variant="quiet"
                   onClick={() => {
                     setWriting(false);
+                    setBrief("");
                     setNoteError("");
                   }}
                 >
@@ -388,6 +383,7 @@ export default function OverviewConversation({
             </div>
           )}
           <textarea
+            ref={composer}
             aria-label="Message to agents"
             className="w-full rounded-lg border p-3 [field-sizing:content] min-h-24 max-h-64"
             rows={3}
@@ -411,8 +407,9 @@ export default function OverviewConversation({
             <div className="grid gap-2 sm:grid-cols-2">
               {chats.some((p) => !sessions.has(p.scope_id) || disconnected.includes(p)) && (
                 <p className="text-sm sm:col-span-2">
-                  Confirm each chat for this task. Guard opens the app and uses Mac Accessibility to send a
-                  code and read the reply. Your request stays here until you press Send.
+                  Guard uses Mac Accessibility to open each chat, send a code and read the reply.{" "}
+                  {chats.some((p) => p.app === "grok-bot") && "Grok Bot opens Main Bot. "}
+                  Your request stays here until you press Send.
                 </p>
               )}
               {chats.map((p) => (
@@ -474,7 +471,7 @@ export default function OverviewConversation({
           pending={loadingNote}
           error={null}
           onCancel={() => setBriefGate(undefined)}
-          onConfirm={(credentials) => void attach(localProject, brief.trim(), credentials)}
+          onConfirm={(proof) => void attach(localProject, { draft: brief.trim(), proof })}
         />
       )}
       {gate && (

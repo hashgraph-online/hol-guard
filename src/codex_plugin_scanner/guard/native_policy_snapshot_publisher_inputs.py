@@ -20,6 +20,7 @@ from .native_policy_snapshot_constants import (
     NativePolicySnapshotError,
 )
 from .native_policy_snapshot_direct_lane import NativePolicySnapshotDirectLaneAck
+from .native_policy_snapshot_reconcile import store_gave_no_answer
 
 RESIDENT_SCOPE_PREFIX = "resident-v3-"
 # Stands in for the mtime and size of a scope that belongs to another runtime.
@@ -347,6 +348,9 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         paths.append(machine_paths.state_root / "managed-policy-cache.json")
         return tuple(path for path in paths if path is not None)
 
+    # Set while a comparison runs, and left set when an error ended it.
+    _policy_unread = False
+
     def _policy_input_changed(self, changed_paths: set[str] | None = None) -> bool:
         """Compare effective policy in the publisher thread, never in hooks."""
 
@@ -377,6 +381,7 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
                     self._acked = False
                     self._condition.notify_all()
         source = None
+        self._policy_unread = True
         try:
             effective_policy, config_digest = self._compiled_effective_policy(settled_only=True)
             if config_digest is None:
@@ -392,12 +397,17 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
                 cast(str, effective_policy["mode"]),
                 self._source_control_fingerprint(self._compiled_command_extensions(), source),
             )
-        except NativePolicySnapshotError:
+        except NativePolicySnapshotError as error:
+            if error.__cause__ is not None and store_gave_no_answer(error.__cause__):
+                # The caller may ask the store again. If that does not help,
+                # it withdraws the policy as the unavailable case below does.
+                raise error.__cause__ from None
             # A missing composer cannot prove the database write left the
             # effective policy unchanged. Record unavailable and withdraw.
             current_fingerprint = ("unavailable", "", "")
         except (OSError, TypeError, ValueError, RuntimeError):
             current_fingerprint = ("unavailable", "", "")
+        self._policy_unread = False
         # Observation is independent of acknowledgment: unchanged inputs must
         # not reset a failed publication's retry backoff on every database write.
         previous_fingerprint = (

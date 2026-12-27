@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::{
     Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak,
 };
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{json, Value};
 
@@ -21,12 +21,16 @@ use crate::turn_replay::{hide_passed_pages, kept_part};
 
 /// All the agent hears during a turn.
 pub const WAITING: &str = "waiting for the person";
+/// Pages of one connection, each with the number of the document it shows.
+type LinkPages = (Arc<Link>, Vec<(Option<String>, u64)>);
 /// Kept events past this end the connection.
 const KEPT_EVENTS: usize = 8192;
 const KEPT_BYTES: usize = 8 << 20;
-/// How often the end of a turn looks for pages that opened meanwhile. After that it cuts their
-/// connection.
+/// How often the end of a turn looks at once for pages that opened or changed meanwhile. After that
+/// it looks less often, and once its time is up it cuts their connection.
 const ROUNDS: usize = 8;
+/// A page that is still loading gets this long between two looks after that.
+const SETTLE: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct Now {
@@ -53,7 +57,7 @@ impl Now {
 /// Whose turn it is, for every browser connection of one process.
 #[derive(Default)]
 pub struct Turn {
-    now: RwLock<Now>,
+    pub(crate) now: RwLock<Now>,
     links: Mutex<Vec<Weak<Link>>>,
 }
 
@@ -91,20 +95,20 @@ impl Turn {
 
     /// The same with the moment after which a page is left instead of emptied.
     pub(crate) fn end_by(&self, until: Instant) -> bool {
-        let mut emptied: Vec<(Arc<Link>, Vec<Option<String>>)> = Vec::new();
+        let mut emptied: Vec<LinkPages> = Vec::new();
         for round in 1.. {
             let mut now = self.write();
             if !now.held {
                 return false;
             }
-            // A page can open while the others are emptied. The driver hears nothing until a look
-            // under this lock finds no such page.
+            // A page can open, or show another document, while the others are emptied. The driver
+            // hears nothing until a look under this lock finds no such page.
             let left = self.not_in(&emptied);
             if left.is_empty() {
                 now.held = false;
                 break;
             }
-            if round > ROUNDS {
+            if round > ROUNDS && Instant::now() >= until {
                 for (link, _) in &left {
                     link.cut();
                 }
@@ -112,9 +116,13 @@ impl Turn {
                 break;
             }
             drop(now);
+            if round > ROUNDS {
+                std::thread::sleep(SETTLE);
+            }
             std::thread::scope(|scope| {
                 for (link, pages) in &left {
-                    scope.spawn(move || link.empty_fields(pages, until));
+                    let pages: Vec<_> = pages.iter().map(|(page, _)| page.clone()).collect();
+                    scope.spawn(move || link.empty_fields(&pages, until));
                 }
             });
             emptied.extend(left);
@@ -125,14 +133,11 @@ impl Turn {
         true
     }
 
-    /// The open pages of each connection that are not in `emptied`.
-    fn not_in(
-        &self,
-        emptied: &[(Arc<Link>, Vec<Option<String>>)],
-    ) -> Vec<(Arc<Link>, Vec<Option<String>>)> {
+    /// The open pages of each connection that are not in `emptied` as they are now.
+    fn not_in(&self, emptied: &[LinkPages]) -> Vec<LinkPages> {
         let mut left = Vec::new();
         for link in self.links() {
-            let mut pages = link.pages();
+            let mut pages = link.page_documents();
             pages.retain(|page| {
                 !emptied
                     .iter()
@@ -199,7 +204,7 @@ impl Turn {
         links.push(Arc::downgrade(link));
     }
 
-    fn links(&self) -> Vec<Arc<Link>> {
+    pub(crate) fn links(&self) -> Vec<Arc<Link>> {
         let links = self.links.lock().unwrap_or_else(PoisonError::into_inner);
         links.iter().filter_map(Weak::upgrade).collect()
     }

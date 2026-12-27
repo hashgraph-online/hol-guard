@@ -22,6 +22,17 @@ fn a_copy_matches_whatever_its_case_and_spacing() {
 }
 
 #[test]
+fn a_known_line_with_something_added_is_not_known() {
+    let mut index = PrivateTextIndex::default();
+    index.feed(&LeakPlace::File, PROSE);
+    assert!(index.is_known(PROSE));
+    assert!(index.is_known(&PROSE[4..]));
+    assert!(!index.is_known(&format!("{PROSE} 39028XQ")));
+    assert!(!index.is_known(&format!("39028XQ-1744 {PROSE}")));
+    assert!(!index.is_known("May"));
+}
+
+#[test]
 fn text_in_a_script_without_spaces_matches() {
     let mut index = PrivateTextIndex::default();
     index.feed(

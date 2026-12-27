@@ -56,7 +56,7 @@ pub(crate) type Pending = Arc<Mutex<HashMap<u64, u32>>>;
 pub(crate) struct Link {
     to_client: Writer,
     to_browser: Writer,
-    tracker: Mutex<Tracker>,
+    pub(crate) tracker: Mutex<Tracker>,
     pending: Pending,
     downloads: Option<Arc<Downloads>>,
     fills: Option<Arc<Fills>>,
@@ -144,6 +144,11 @@ impl Link {
     /// The open pages, each by its session.
     pub(crate) fn pages(&self) -> Vec<Option<String>> {
         lock(&self.tracker).page_sessions()
+    }
+
+    /// The same, each with the number of the document it shows.
+    pub(crate) fn page_documents(&self) -> Vec<(Option<String>, u64)> {
+        lock(&self.tracker).page_documents()
     }
 
     /// Whether `page` is still open.
@@ -407,11 +412,12 @@ fn browser_loop(mut reader: Reader, link: &Arc<Link>) {
 }
 
 fn heard_from_browser(link: &Arc<Link>, text: String) -> io::Result<()> {
-    {
+    // Both under one lock: a turn that ends looks at every page that was heard of before.
+    let answers = {
         let now = link.turn.read();
         link.catch_up(*now)?;
-    }
-    let answers = observe(&text, &link.tracker, &link.pending);
+        observe(&text, &link.tracker, &link.pending)
+    };
     if let Some(downloads) = &link.downloads {
         // The driver hears a download finished only once Guard decided it.
         if let Seen::Completed(event) = downloads.observe(&text) {

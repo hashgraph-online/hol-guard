@@ -22,8 +22,8 @@ const CODE: &str = "481-planted-552";
 
 /// A browser the test can speak for, and everything it was sent.
 #[derive(Clone, Default)]
-struct Page {
-    sent: Arc<Mutex<Vec<Value>>>,
+pub(crate) struct Page {
+    pub(crate) sent: Arc<Mutex<Vec<Value>>>,
     socket: Arc<Mutex<Option<TcpStream>>>,
     /// No page answers what it is asked, but it can still be left.
     mute: Arc<AtomicBool>,
@@ -33,6 +33,8 @@ struct Page {
     draft: Arc<AtomicBool>,
     /// Another page opens while it is emptied.
     opens: Arc<AtomicBool>,
+    /// Its page shows another document while it is emptied.
+    pub(crate) moves: Arc<AtomicBool>,
     /// The page takes two seconds for a script.
     late: Arc<AtomicBool>,
 }
@@ -84,6 +86,11 @@ impl Page {
                     "sessionId": "S9", "targetInfo": page, "waitingForDebugger": false,
                 }}));
             }
+            if command["method"] == "Page.enable" && self.moves.swap(false, Ordering::SeqCst) {
+                self.say(json!({"method": "Page.frameNavigated", "params": {
+                    "frame": {"id": "F1", "url": "https://shop.example/code"},
+                }}));
+            }
             let result = match command["method"].as_str().unwrap_or_default() {
                 "Network.getAllCookies" => {
                     let sid = json!({"name": "sid", "value": CODE, "domain": "app.example.com"});
@@ -115,7 +122,7 @@ impl Page {
         }
     }
 
-    fn say(&self, message: Value) {
+    pub(crate) fn say(&self, message: Value) {
         self.write(&message.to_string());
     }
 
@@ -141,7 +148,7 @@ impl Page {
     }
 }
 
-struct Driver {
+pub(crate) struct Driver {
     stream: TcpStream,
     buf: Vec<u8>,
     /// Everything the driver ever read.
@@ -164,21 +171,21 @@ impl Driver {
         serde_json::from_str(&text).unwrap()
     }
 
-    fn ask(&mut self, id: u64, method: &str, params: Value) -> Value {
+    pub(crate) fn ask(&mut self, id: u64, method: &str, params: Value) -> Value {
         self.write(id, method, params);
         self.next()
     }
 }
 
-struct Bench {
-    page: Page,
-    turn: Arc<Turn>,
-    driver: Driver,
+pub(crate) struct Bench {
+    pub(crate) page: Page,
+    pub(crate) turn: Arc<Turn>,
+    pub(crate) driver: Driver,
     listen: String,
     prefix: String,
 }
 
-fn bench() -> Bench {
+pub(crate) fn bench() -> Bench {
     let page = Page::default();
     let turn = Arc::new(Turn::default());
     let relay = Relay::bind(RelayConfig {

@@ -33,6 +33,7 @@ const FIELDS: &str = r#"(noting, begun, within, ...closed) => {
   const named = (node) => ['id', 'name', 'autocomplete', 'aria-label', 'placeholder', 'data-placeholder']
     .some((name) => secret.test(node.getAttribute(name) ?? ''));
   let left = false;
+  const emptied = [];
   const touched = (node, root) => {
     if (secret.test(`${node.type} ${node.autocomplete} ${node.name} ${node.id}`)) return true;
     if (before && before.has(node)) return before.get(node) !== node.value;
@@ -55,8 +56,7 @@ const FIELDS: &str = r#"(noting, begun, within, ...closed) => {
         } else if (text.trim() && named(node)) {
           node.textContent = '';
           node.dispatchEvent(new Event('input', { bubbles: true }));
-          // The page can put it back.
-          if (node.textContent.trim()) left = true;
+          emptied.push(node);
         } else if (text.trim() && before?.get(node) !== text) {
           left = true;
         }
@@ -68,10 +68,12 @@ const FIELDS: &str = r#"(noting, begun, within, ...closed) => {
       } else if (node.value && touched(node, root)) {
         node.value = '';
         node.dispatchEvent(new Event('input', { bubbles: true }));
-        if (node.value) left = true;
+        emptied.push(node);
       }
     }
   }
+  // The page can put a text back, in this field or in one before it.
+  if (emptied.some((node) => 'value' in node ? node.value : node.textContent.trim())) left = true;
   if (noting) globalThis.holGuardFields = fields;
   else delete globalThis.holGuardFields;
   return left ? 'left' : 'done';
@@ -97,6 +99,8 @@ impl Link {
     pub(crate) fn empty_fields(&self, pages: &[Option<String>], until: Instant) {
         let emptying = [json!(false), json!(0), json!(0)];
         self.on_pages(pages, |page| {
+            // Not every driver asked to hear of another document in the page.
+            self.order_by(until, page, "Page.enable", json!({}));
             if (0..TRIES).any(|_| self.in_every_frame(page, &emptying, until)) {
                 return;
             }

@@ -91,6 +91,8 @@ pub struct PrivateTextIndex {
     /// What each place added, oldest first, and how much that is together.
     kept: Vec<VecDeque<Kept>>,
     count: usize,
+    /// The email addresses that were read as such.
+    emails: HashSet<u64>,
     /// Text the person typed in their own request. It may go anywhere (B7).
     released: HashSet<u64>,
     dropped: bool,
@@ -105,6 +107,7 @@ impl Default for PrivateTextIndex {
             heads: HashMap::new(),
             kept: Vec::new(),
             count: 0,
+            emails: HashSet::new(),
             released: HashSet::new(),
             dropped: false,
         }
@@ -142,6 +145,7 @@ impl PrivateTextIndex {
         let text = start_of(text, MAX_FEED_BYTES);
         for value in values(text) {
             self.add_value(place, value.text.as_bytes());
+            self.add_email(value.email);
         }
         let output = self.places.get(usize::from(place)) == Some(&LeakPlace::Command);
         for line in lines_worth_reading(text, output) {
@@ -176,6 +180,7 @@ impl PrivateTextIndex {
             let theirs = value.identifier && !(printed && known);
             let place = if theirs { own } else { place };
             self.add_value(place, value.text.as_bytes());
+            self.add_email(value.email);
         }
         let text = Compact::of(text);
         for start in text.word_starts() {
@@ -188,6 +193,7 @@ impl PrivateTextIndex {
     /// Adds one whole value whatever its shape: a cookie, a storage entry or a saved secret.
     pub fn feed_value(&mut self, place: &LeakPlace, value: &str) {
         let place = self.place(place);
+        self.add_email(crate::browser_leak_values::email(value.trim()));
         let value = Compact::of(start_of(value, MAX_FEED_BYTES));
         self.add_value(place, value.bytes());
         for start in value.word_starts() {
@@ -234,10 +240,52 @@ impl PrivateTextIndex {
 
     /// Whether `text` is an email address that was read somewhere as a whole.
     pub(crate) fn is_known_email(&self, text: &str) -> bool {
-        crate::browser_leak_values::is_email(text)
-            && self
-                .marks
-                .contains_key(&self.key.hash_one(Compact::of(text).bytes()))
+        crate::browser_leak_values::email(text)
+            .is_some_and(|email| self.emails.contains(&self.fingerprint(&email)))
+    }
+
+    fn add_email(&mut self, email: Option<String>) {
+        let Some(email) = email else {
+            return;
+        };
+        // One that is forgotten is treated like any other text again.
+        if self.emails.len() >= CAPACITY / 4 {
+            self.emails.clear();
+        }
+        self.emails.insert(self.fingerprint(&email));
+    }
+
+    /// Whether all of `text` was read: as whole values or as a stretch of prose. A value that only
+    /// starts like a known one is not known, nor is one too long to be kept whole.
+    pub(crate) fn is_known(&self, text: &str) -> bool {
+        self.is_known_prose(text) || self.are_known_values(text)
+    }
+
+    /// Whether known stretches cover `text`, up to less than a value at either end.
+    fn is_known_prose(&self, text: &str) -> bool {
+        let text = Compact::of(text);
+        let mut covered = 0;
+        for start in text.char_starts() {
+            let Some(stretch) = text.stretch(start, PROSE_BYTES) else {
+                break;
+            };
+            if self.marks.contains_key(&self.key.hash_one(stretch)) {
+                if start >= covered + MIN_VALUE_BYTES {
+                    return false;
+                }
+                covered = start + stretch.len();
+            }
+        }
+        covered > 0 && text.bytes().len() < covered + MIN_VALUE_BYTES
+    }
+
+    fn are_known_values(&self, text: &str) -> bool {
+        let mut values = values(text).into_iter().peekable();
+        values.peek().is_some()
+            && values.all(|value| {
+                let value = value.text.as_bytes();
+                value.len() <= MAX_VALUE_BYTES && self.marks.contains_key(&self.key.hash_one(value))
+            })
     }
 
     /// The first place `text` carries private text from, other than the places `at_home` accepts.

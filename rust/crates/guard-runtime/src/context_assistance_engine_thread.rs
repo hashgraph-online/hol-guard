@@ -117,13 +117,38 @@ fn latest_record(home: &std::path::Path, network: &str) -> Result<Value, Runtime
     Ok(record)
 }
 
-fn previous(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
-    let mut record = latest_record(home, network)?;
+fn previous(engine: &Engine, network: &str) -> Result<Value, RuntimeError> {
+    let mut record = latest_record(&engine.home, network)?;
     if record.is_null() {
         return Ok(Value::Null);
     }
     let mut thread = record["thread"].take();
     thread["ended"] = json!(true);
+    // Resolve fresh dashboard selections only. A path alone can refer to a
+    // different directory since the conversation, even with the same app.
+    if thread["next"].is_null() {
+        let scopes: Option<Vec<_>> = thread["participants"].as_array().and_then(|apps| {
+            apps.iter()
+                .enumerate()
+                .map(|(i, app)| {
+                    let folder = std::path::Path::new(thread["folders"][i].as_str()?);
+                    let digest = record["roots"][i].as_str()?;
+                    let mut matches = engine.scopes.iter().filter(|(_, scope)| {
+                        !scope.revoked
+                            && app == &scope.app
+                            && scope.root.path() == folder
+                            && scope.root.identity_digest() == digest
+                            && scope.root.revalidate().is_ok()
+                    });
+                    let (id, _) = matches.next()?;
+                    matches.next().is_none().then_some(id)
+                })
+                .collect()
+        });
+        if let Some(scopes) = scopes {
+            thread["follow_up_scopes"] = json!(scopes);
+        }
+    }
     Ok(thread)
 }
 
@@ -364,7 +389,7 @@ impl Engine {
             .get(network)
             .is_none_or(|t| t.replies.len() == t.apps.len())
         {
-            return Ok(json!({"thread":previous(&self.home,network)?}));
+            return Ok(json!({"thread":previous(self,network)?}));
         }
         self.check_thread(runtime, network)?;
         Ok(json!({"thread":self.threads[network].dashboard_view()}))

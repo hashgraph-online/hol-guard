@@ -96,6 +96,7 @@ pub(crate) fn empty_package_material_result(
         evidence_ids: Vec::new(),
         external_archive_downloads: Vec::new(),
         external_archive_source_hashes: Vec::new(),
+        uv_copy_witness: None,
     }
 }
 
