@@ -46387,6 +46387,23 @@
       "expect": "allow"
     },
     {
+      "id": "neg-entered-folder-sed-edit-runs-a-program",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && sed -i 's/one/id/e' one.ts"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "session-sed-n-echo-rg-count",
       "fix_area": "shell",
       "harnesses": [

@@ -435,7 +435,8 @@ fn dangling_tool_link(entry: &Path, collections: &[(&'static str, PathBuf)]) -> 
 
 /// `_user_site_interpreter`: the system interpreter behind a `pip --user`
 /// console script. Whether hol-guard really sits in its user site is checked
-/// just before removal, so a script for a system install is left alone.
+/// just before removal, so a script for a system install is left alone. A
+/// missing interpreter is kept for that check too: it may only be unreadable.
 fn user_site_interpreter(entry: &Path) -> Option<PathBuf> {
     if cfg!(windows) || is_symlink(entry) {
         return None;
@@ -455,7 +456,7 @@ fn user_site_interpreter(entry: &Path) -> Option<PathBuf> {
         return None;
     };
     let interpreter = pure(word);
-    if !interpreter.is_absolute() || !is_file(&interpreter) {
+    if !interpreter.is_absolute() || (exists(&interpreter) && !is_file(&interpreter)) {
         return None;
     }
     // A user's own shell wrapper that calls Guard is not a pip console script.

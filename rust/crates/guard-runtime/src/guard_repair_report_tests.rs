@@ -469,3 +469,28 @@ fn reconcile_reports_missing_status_and_failures() {
     }));
     assert_eq!(absent["errors"], json!([]));
 }
+
+#[test]
+fn the_terminal_command_step_says_which_guard_a_shell_runs() {
+    let step = |dry_run, result: Value| {
+        let mut result = result;
+        result["step"] = json!("terminal_command");
+        only_step(dry_run, result)["status"].clone()
+    };
+    assert_eq!(step(false, json!({"changed": true})), "changed");
+    assert_eq!(step(true, json!({"changed": true})), "planned");
+    assert_eq!(step(false, json!({"changed": false})), "ok");
+    assert_eq!(step(false, json!({"error": "could not write"})), "error");
+    // A separate install is named, even after a cleanup, and never looks unfinished.
+    for changed in [false, true] {
+        let result = json!([{"step": "terminal_command", "changed": changed, "other_cli": "/opt/hol-guard"}]);
+        let kept = report_of(false, result)["summary"].to_string();
+        assert!(kept.contains("separate install at /opt/hol-guard"));
+        assert!(!kept.contains("runs this app's version"));
+    }
+    // A path cannot send control characters to the terminal.
+    let odd = json!([{"step": "terminal_command", "error": "/opt/\u{1b}[2J\u{202e}\u{61c}python"}]);
+    let report = report_of(false, odd);
+    let shown = report["summary"].as_str().unwrap();
+    assert!(shown.contains("/opt/\\u{1b}[2J\\u{202e}\\u{61c}python"));
+}
