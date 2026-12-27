@@ -315,6 +315,44 @@ pub(super) fn hooks_step(object: &Map<String, Value>, dry_run: bool) -> Result<V
     ))
 }
 
+/// The `hol-guard` a shell runs, for an app-managed install only.
+pub(super) fn terminal_command_step(object: &Map<String, Value>, dry_run: bool) -> Value {
+    const NAME: &str = "terminal_command";
+    let error = text(object.get("error"));
+    if !error.is_empty() {
+        return error_step(NAME, error.to_owned());
+    }
+    let (status, cleanup, own) = match (flag(object, "changed"), dry_run) {
+        (false, _) => ("ok", "", "`hol-guard` runs this app's version."),
+        (true, true) => (
+            "planned",
+            "Would remove a leftover command. ",
+            "Would make `hol-guard` in a terminal run this app's version.",
+        ),
+        (true, false) => (
+            "changed",
+            "Removed a leftover command. ",
+            "`hol-guard` in a terminal runs this app's version again.",
+        ),
+    };
+    // Another install is the user's own choice: name it, and leave it alone.
+    let other = text(object.get("other_cli"));
+    let off_path = text(object.get("off_path"));
+    let summary = if !other.is_empty() {
+        format!("{cleanup}`hol-guard` in a terminal runs a separate install at {other}. Agents still use this app.")
+    } else if !off_path.is_empty() {
+        let state = if status == "planned" {
+            "Would put the command in"
+        } else {
+            "The command is ready in"
+        };
+        format!("{state} {off_path}. If a terminal cannot find it, add that folder to PATH.")
+    } else {
+        own.to_owned()
+    };
+    plain(NAME, status, &summary)
+}
+
 pub(super) fn package_shims_step(object: &Map<String, Value>, dry_run: bool) -> Value {
     const NAME: &str = "package_shims";
     let managers = strings(object.get("managers"));
