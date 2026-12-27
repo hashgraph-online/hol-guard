@@ -62,6 +62,8 @@ function CloudConnector({
   const [busy, setBusy] = reactExports.useState(false);
   const [proof, setProof] = reactExports.useState();
   const [answer, setAnswer] = reactExports.useState();
+  const [now, setNow] = reactExports.useState(0);
+  const remaining = answer ? Math.max(0, Math.ceil((answer.deadline - now) / 1e3)) : 0;
   const [personal, setPersonal] = reactExports.useState(false);
   const [progress, setProgress] = reactExports.useState("");
   const [open, setOpen] = reactExports.useState();
@@ -77,16 +79,36 @@ function CloudConnector({
   if (proof === "personal") actionTitle = pairTitle;
   if (proof === "share") actionTitle = "Share reply from " + name;
   reactExports.useEffect(() => {
+    if (!answer) return;
+    const tick = window.setInterval(() => {
+      const time = performance.now();
+      setNow(time);
+      if (time >= answer.deadline) {
+        window.clearInterval(tick);
+        setProof(void 0);
+      }
+    }, 500);
+    return () => window.clearInterval(tick);
+  }, [answer]);
+  reactExports.useEffect(() => {
     if (busy || proof) return;
     const controller = new AbortController();
     let timer;
     async function check() {
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(1e4)]);
+        const started = performance.now();
         const result = await connectorStatus(network, device, scope, signal);
         if (reviewThread) {
           if (controller.signal.aborted) return;
-          setAnswer(result.review?.thread_id === reviewThread ? result.review : void 0);
+          const review = result.review;
+          setNow(performance.now());
+          setAnswer((prior) => {
+            if (!review || review.thread_id !== reviewThread) return void 0;
+            const deadline = started + review.seconds_left * 1e3;
+            return { text: review.text, deadline: Math.min(prior?.deadline ?? deadline, deadline) };
+          });
+          setProgress(result.progress ?? "");
           setRetrying(false);
           if (result.state === "open" && result.personal) timer = window.setTimeout(check, 2e3);
           return;
@@ -125,6 +147,10 @@ function CloudConnector({
   }
   async function change(action, credentials) {
     if (busy || disabled) return;
+    if (action === "share" && (!answer || performance.now() >= answer.deadline)) {
+      setNow(performance.now());
+      return;
+    }
     setBusy(true);
     setMessage("");
     try {
@@ -223,6 +249,9 @@ function CloudConnector({
       name,
       "…"
     ] });
+    if (answer && !remaining || progress === "expired") {
+      return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: chatStatus("expired", name) });
+    }
     if (!answer) return null;
     return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-3 rounded-xl border border-blue-200 bg-white p-4", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("h5", { className: "font-semibold", role: "status", children: [
@@ -235,9 +264,9 @@ function CloudConnector({
         "Check for private details before sharing. Time left to review",
         " ",
         /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "tabular-nums", children: [
-          Math.floor(answer.seconds_left / 60),
+          Math.floor(remaining / 60),
           "m ",
-          answer.seconds_left % 60,
+          remaining % 60,
           "s"
         ] })
       ] }),

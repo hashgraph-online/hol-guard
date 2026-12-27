@@ -97,7 +97,9 @@ export function CloudConnector({
   const [link, setLink] = useState<Connection>();
   const [busy, setBusy] = useState(false);
   const [proof, setProof] = useState<"open" | "personal" | "stop" | "share" | { session: string }>();
-  const [answer, setAnswer] = useState<{ text: string; seconds_left: number }>();
+  const [answer, setAnswer] = useState<{ text: string; deadline: number }>();
+  const [now, setNow] = useState(0);
+  const remaining = answer ? Math.max(0, Math.ceil((answer.deadline - now) / 1000)) : 0;
   const [personal, setPersonal] = useState(false);
   const [progress, setProgress] = useState("");
   const [open, setOpen] = useState<boolean>();
@@ -112,6 +114,19 @@ export function CloudConnector({
   if (typeof proof === "object") actionTitle = "Connect " + name;
   if (proof === "personal") actionTitle = pairTitle;
   if (proof === "share") actionTitle = "Share reply from " + name;
+  // Status polling pauses during approval. The grant still expires on the Mac.
+  useEffect(() => {
+    if (!answer) return;
+    const tick = window.setInterval(() => {
+      const time = performance.now();
+      setNow(time);
+      if (time >= answer.deadline) {
+        window.clearInterval(tick);
+        setProof(undefined);
+      }
+    }, 500);
+    return () => window.clearInterval(tick);
+  }, [answer]);
   useEffect(() => {
     if (busy || proof) return;
     const controller = new AbortController();
@@ -119,10 +134,18 @@ export function CloudConnector({
     async function check() {
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
+        const started = performance.now();
         const result = await connectorStatus(network, device, scope, signal);
         if (reviewThread) {
           if (controller.signal.aborted) return;
-          setAnswer(result.review?.thread_id === reviewThread ? result.review : undefined);
+          const review = result.review;
+          setNow(performance.now());
+          setAnswer((prior) => {
+            if (!review || review.thread_id !== reviewThread) return undefined;
+            const deadline = started + review.seconds_left * 1000;
+            return { text: review.text, deadline: Math.min(prior?.deadline ?? deadline, deadline) };
+          });
+          setProgress(result.progress ?? "");
           setRetrying(false);
           if (result.state === "open" && result.personal) timer = window.setTimeout(check, 2000);
           return;
@@ -163,6 +186,10 @@ export function CloudConnector({
   }
   async function change(action: NonNullable<typeof proof>, credentials?: SettingsSaveProofCredentials) {
     if (busy || disabled) return;
+    if (action === "share" && (!answer || performance.now() >= answer.deadline)) {
+      setNow(performance.now());
+      return;
+    }
     setBusy(true);
     setMessage("");
     try {
@@ -261,13 +288,16 @@ export function CloudConnector({
   );
   if (reviewThread) {
     if (retrying) return <p role="status">Checking for a reply from {name}…</p>;
+    if ((answer && !remaining) || progress === "expired") {
+      return <p role="status">{chatStatus("expired", name)}</p>;
+    }
     if (!answer) return null;
     return (
       <div className="grid gap-3 rounded-xl border border-blue-200 bg-white p-4">
         <h5 className="font-semibold" role="status">Review {name}’s reply</h5>
         <blockquote className="whitespace-pre-wrap break-words" dir="auto">{answer.text}</blockquote>
         <p className="text-sm">Check for private details before sharing. Time left to review{" "}
-          <span className="tabular-nums">{Math.floor(answer.seconds_left / 60)}m {answer.seconds_left % 60}s</span>
+          <span className="tabular-nums">{Math.floor(remaining / 60)}m {remaining % 60}s</span>
         </p>
         <ActionButton disabled={disabled || busy} onClick={() => start("share")}>
           Share reply from {name}
