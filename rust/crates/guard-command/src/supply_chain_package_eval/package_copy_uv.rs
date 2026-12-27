@@ -61,11 +61,13 @@ pub(super) fn uv_fix_prefix(package: &Map<String, Value>) -> Option<String> {
         .filter(|install| install.names.contains(&name))
         .map(|install| &install.prefix);
     if let Some(prefix) = naming.next() {
-        return naming
-            .all(|other| other == prefix)
-            .then(|| prefix.render());
+        return naming.all(|other| other == prefix).then(|| prefix.render());
     }
-    if no_named_install || installs.iter().any(|install| !install.prefix.flags.is_empty()) {
+    if no_named_install
+        || installs
+            .iter()
+            .any(|install| !install.prefix.flags.is_empty())
+    {
         return None;
     }
     // Existing unnamed requirements heuristic, without a flag to lose.
