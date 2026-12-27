@@ -8,7 +8,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
-- [ ] Finish the source and wheel inventory. At `90027fa042`, 42 Guard Python paths containing `hook` cover 11,829 lines. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
+- [ ] Finish the source and wheel inventory. At `8916db89ac`, 42 Guard Python paths containing `hook` cover 11,840 lines. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
 - [ ] Retire the Python grant transport with the contained launcher. Verify the shared Rust command check on both runtime selections, including publish chains, altered digests, wrong shells and scratch roots. Keep the grant recheck immediately before launch.
@@ -28,7 +28,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Verify private handle identity and revocation with the combined package on Windows. The cross-platform pipe tests cover framing and lifetime only.
 - [ ] Verify mismatched events and the earlier standalone renderer. Test long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failures and Watch retirement before sidecar publication.
 - [ ] Verify writer health, evidence ordering after reply, descriptor cancellation and bounded ACK retirement with and without a consumer. Saturate the delivery queue. Refuse the affected hook reply without releasing its settled verdict, retain admitted frame order and let unrelated replies proceed without waiting.
-- [ ] Recheck publisher lifetime after the environment projection fix. Hosted checks at `e75d229ebe` passed after rerunning performance and replay. The first replay reported a publisher thread exception in a separate case when a diagnostic flag disappeared during environment enumeration. Recheck both cases on the next combined candidate.
+- [x] Recheck publisher lifetime after the environment projection fix. At `f61aff68f3`, performance and all 72 native replay shards passed. At `8916db89ac` on macOS, removing a variable during collection left the publisher able to recover and stop. The forced older runtime rejected the current authority both with and without the interruption.
 
 ### Review and merge
 
@@ -36,6 +36,11 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Push the combined candidate to the existing PR. Batch review fixes, rerun affected checks, verify hosted checks and review threads on the final commit, then verify the merged result.
 
 ### Earlier checkpoints
+
+- [x] Compare the hosted wheel from `f61aff68f3` with source. All 1,267 Guard modules matched and all 31 retired modules were absent. The Windows discovery jobs ran the installed hook observations with both runtime selections.
+- [x] On the `8916db89ac` macOS wheel, verify acknowledgement withdrawal on owner exit with both runtime selections. On the current runtime, verify retirement with and without a writer, six requests across two orderly shutdowns and three ordered evidence records after restart.
+- [x] At `8916db89ac`, verify normal upgrade from 3.62.0 and uninstall. Check standalone refusals, mismatched event rejection and fresh versus stale Watch responses with both runtime selections.
+- [x] Reproduce a lost post-tool result on `8916db89ac`. At `6961d59888` the writer retained one record through three failed appends, but it still reported a successful drain after permanent refusal. At `4f1a5ef20c` the installed macOS runtime returned an incomplete drain on permanent refusal. Temporary refusal followed by recovery produced one confirmed success. Six resident requests preserved evidence order across two orderly shutdowns. Abrupt process loss before sync remains open.
 
 - [x] Capture one real repair request with the current installation at `8916db89ac`. Replay on the current runtime, then with 3.62.0 selected and the verified bundled helper, then on the current runtime again. All three preserved the subject and file bytes and left the missing manifest absent.
 

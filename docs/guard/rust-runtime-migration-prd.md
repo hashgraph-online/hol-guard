@@ -4,6 +4,8 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 ## Objective
 
+Keep accepted command activity and discovery records in the Rust writer when the journal temporarily refuses an append. Reserve the queue space while the append runs, retry with the same record identity and keep the store behind journal sync. An interrupted process can still lose an unsynced record. A drain that exhausts its deadline with an unjournaled activity must report the loss and cannot certify settlement.
+
 Keep receipt retries possible when the journal refuses an append. After recovery, submitting the same receipt twice must persist one decision. Keep the legacy structured response table compatible with the worker route. Only a timely empty object from a checked destination may lift the offline restriction.
 
 Use [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) for the worker, CLI, control plane, evidence, upgrades and Python removals. Follow the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion). Keep intermediate commits local and exercise affected workflows on one installed build before pushing the batch. Resolve review findings on the same branch. Record the commit, runtime and platform for each result.
