@@ -30,6 +30,7 @@ from ..desktop_foreign_installs import (
 from ..harness_context import HarnessContext
 from ..stable_guard_cli import durable_desktop_current_hol_guard
 from ..store import GuardStore
+from .update_desktop_core import is_desktop_managed_runtime
 
 _SHIM_TEMP_NAME = "hol-guard.desktop-shim.tmp"
 _CORE_ONLY_MESSAGE = "Run hol-guard desktop converge from the HOL Guard Desktop Core."
@@ -269,11 +270,19 @@ def _retire_daemons(guard_home: Path) -> None:
     _ = retire_all_guard_daemons_for_home(guard_home)
 
 
-def _ensure_user_path_shim(home: Path, launcher: Path, removed_dirs: frozenset[Path]) -> dict[str, object]:
+def _ensure_user_path_shim(
+    home: Path,
+    launcher: Path,
+    removed_dirs: frozenset[Path],
+    *,
+    replaceable: frozenset[Path] = frozenset(),
+    dry_run: bool = False,
+) -> dict[str, object]:
     """Write Desktop's ``~/.local/bin`` wrapper where a removed install used to be.
 
     The format matches the wrapper the Desktop app writes, so either writer can
-    later replace the other's file. A user's own file is never replaced.
+    later replace the other's file. A user's own file is never replaced, other
+    than the ``replaceable`` leftovers a dry run would have removed first.
     """
 
     bin_dir = home / ".local" / "bin"
@@ -283,13 +292,15 @@ def _ensure_user_path_shim(home: Path, launcher: Path, removed_dirs: frozenset[P
         target, text = bin_dir / "hol-guard.cmd", f'@echo off\r\nrem {DESKTOP_PATH_SHIM_MARKER}\r\n"{launcher}" %*\r\n'
     else:
         target = bin_dir / "hol-guard"
-        present = target.exists() or target.is_symlink()
+        present = target not in replaceable and (target.exists() or target.is_symlink())
         if present and DESKTOP_PATH_SHIM_MARKER not in _read_text(target):
             return {"status": "unchanged"}
         quoted = str(launcher).replace("'", "'\\''")
         text = f"#!/bin/sh\n# {DESKTOP_PATH_SHIM_MARKER}\nset -eu\nexec '{quoted}' \"$@\"\n"
-        if _read_text(target) == text:
+        if _read_text(target) == text and os.access(target, os.X_OK):
             return {"status": "current", "path": str(target)}
+    if dry_run:
+        return {"status": "written", "path": str(target)}
     try:
         bin_dir.mkdir(parents=True, exist_ok=True)
         temporary = bin_dir / _SHIM_TEMP_NAME
@@ -307,32 +318,64 @@ def repair_terminal_command(context: HarnessContext, *, dry_run: bool) -> dict[s
     """Make ``hol-guard`` in a shell run the app again when a leftover script shadows it.
 
     Returns nothing unless the Desktop Core is the process running the repair.
-    Only entries whose package is gone are cleared; a separate install stays.
+    Only entries that can no longer start are cleared; a working separate
+    install stays, and stays the one a shell runs.
     """
 
     launcher = durable_desktop_current_hol_guard(context.home_dir)
-    if launcher is None or not getattr(sys, "frozen", False):
+    if launcher is None or not is_desktop_managed_runtime():
         return {}
     try:
-        inventory = replace(inventory_foreign_installs(context.home_dir), venvs=())
-        result = remove_foreign_installs(
-            inventory,
-            retire_runtime=lambda _runtime: False,
-            scope="orphans_preview" if dry_run else "orphans",
-        )
-        found: dict[str, object] = {"step": "terminal_command", "changed": bool(result.removed)}
-        if not dry_run:
-            shim = _ensure_user_path_shim(context.home_dir, launcher, result.removed_entry_dirs)
-            found["changed"] = bool(result.removed) or shim.get("status") == "written"
-            if shim.get("status") == "failed":
-                found["error"] = f"could not write {shim.get('path')}: {shim.get('error')}"
-        resolved = shutil.which("hol-guard")
-        if resolved is not None and not _resolves_to_launcher(Path(resolved), launcher):
-            found["other_cli"] = resolved
-        return found
+        return {"step": "terminal_command", **_terminal_command_outcome(context.home_dir, launcher, dry_run=dry_run)}
     except Exception as error:
         # One failed step never stops the rest of a repair.
         return {"step": "terminal_command", "error_type": type(error).__name__, "error_message": str(error)}
+
+
+def _terminal_command_outcome(home: Path, launcher: Path, *, dry_run: bool) -> dict[str, object]:
+    inventory = inventory_foreign_installs(home)
+    if not inventory.scanned:
+        return {"changed": False, "error": "could not look for other installs; run repair again"}
+    installed = [entry for venv in inventory.venvs for entry in venv.entries]
+    broken_links = tuple(entry for entry in installed if entry.is_symlink() and not entry.exists())
+    result = remove_foreign_installs(
+        replace(inventory, venvs=(), stale_entries=inventory.stale_entries + broken_links),
+        retire_runtime=lambda _runtime: False,
+        scope="orphans_preview" if dry_run else "orphans",
+    )
+    gone = frozenset(Path(item["path"]) for item in result.removed)
+    if result.failed:
+        return {"changed": bool(gone), "error": " ".join(result.failed)}
+    installed += [entry for _interpreter, entries in inventory.user_site for entry in entries]
+    other = _separate_command(home, launcher, installed, gone)
+    if other is not None:
+        return {"changed": bool(gone), "other_cli": str(other)}
+    shim = _ensure_user_path_shim(home, launcher, result.removed_entry_dirs, replaceable=gone, dry_run=dry_run)
+    found: dict[str, object] = {"changed": bool(gone) or shim.get("status") == "written"}
+    if shim.get("status") == "failed":
+        found["error"] = f"could not write {shim.get('path')}: {shim.get('error')}"
+    elif shim.get("status") == "unchanged":
+        found["error"] = f"{home / '.local' / 'bin' / 'hol-guard'} cannot start and is not a file Guard wrote"
+    elif not dry_run and shutil.which("hol-guard") is None:
+        found["off_path"] = str(home / ".local" / "bin")
+    return found
+
+
+def _separate_command(home: Path, launcher: Path, installed: list[Path], gone: frozenset[Path]) -> Path | None:
+    """The working ``hol-guard`` of another install that a shell runs, if any.
+
+    The app's own PATH can be shorter than a shell's, so known installs count
+    even when their folder is not on it.
+    """
+
+    for directory in (*filter(None, os.get_exec_path()), str(home / ".local" / "bin")):
+        resolved = shutil.which("hol-guard", path=directory)
+        if resolved is not None and Path(resolved) not in gone:
+            return None if _resolves_to_launcher(Path(resolved), launcher) else Path(resolved)
+    for entry in installed:
+        if entry.name == "hol-guard" and entry not in gone and os.access(entry, os.X_OK):
+            return entry
+    return None
 
 
 def _resolves_to_launcher(resolved: Path, launcher: Path) -> bool:

@@ -11,6 +11,7 @@ from codex_plugin_scanner.guard.cli import desktop_converge
 from codex_plugin_scanner.guard.cli.desktop_converge import repair_terminal_command
 from codex_plugin_scanner.guard.desktop_foreign_installs import DESKTOP_PATH_SHIM_MARKER
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.mdm import runtime_request
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX console scripts")
 
@@ -24,6 +25,7 @@ def context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> HarnessContext:
     launcher.chmod(0o755)
     monkeypatch.setattr(desktop_converge, "durable_desktop_current_hol_guard", lambda _home: launcher)
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("HOL_GUARD_DESKTOP", "1")
     bin_dir = home / ".local" / "bin"
     bin_dir.mkdir(parents=True)
     monkeypatch.setenv("PATH", str(bin_dir))
@@ -65,11 +67,73 @@ def test_repair_keeps_and_names_a_separate_install(context: HarnessContext) -> N
     assert script.read_text() == before
 
 
+def test_repair_replaces_a_script_whose_python_was_removed(context: HarnessContext) -> None:
+    script = _pip_script(context, probe_exit=4)
+    (context.home_dir / "python" / "bin" / "python3.12").unlink()
+
+    assert repair_terminal_command(context, dry_run=False)["changed"] is True
+    assert DESKTOP_PATH_SHIM_MARKER in script.read_text()
+
+
+def test_repair_replaces_a_dead_link_into_a_venv_that_still_exists(context: HarnessContext) -> None:
+    venv = context.home_dir / ".local" / "pipx" / "venvs" / "hol-guard"
+    venv.mkdir(parents=True)
+    link = context.home_dir / ".local" / "bin" / "hol-guard"
+    link.symlink_to(venv / "bin" / "hol-guard")
+
+    assert repair_terminal_command(context, dry_run=False)["changed"] is True
+    assert DESKTOP_PATH_SHIM_MARKER in link.read_text()
+    assert venv.is_dir()
+
+
+def test_dry_run_plans_a_missing_or_unrunnable_command(context: HarnessContext) -> None:
+    command = context.home_dir / ".local" / "bin" / "hol-guard"
+    assert repair_terminal_command(context, dry_run=True)["changed"] is True
+    assert not command.exists()
+
+    assert repair_terminal_command(context, dry_run=False)["changed"] is True
+    command.chmod(0o644)
+    assert repair_terminal_command(context, dry_run=True)["changed"] is True
+    assert repair_terminal_command(context, dry_run=False) == {"step": "terminal_command", "changed": True}
+
+
+def test_repair_never_shadows_a_separate_install_later_on_the_path(
+    context: HarnessContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = context.home_dir / ".local" / "bin"
+    other = context.home_dir / "tools" / "hol-guard"
+    other.parent.mkdir()
+    _ = other.write_text("#!/bin/sh\nexit 0\n")
+    other.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{other.parent}")
+
+    assert repair_terminal_command(context, dry_run=False)["other_cli"] == str(other)
+    assert not (bin_dir / "hol-guard").exists()
+
+
+def test_repair_says_when_the_command_is_off_the_path(context: HarnessContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH", str(context.home_dir / "empty"))
+
+    result = repair_terminal_command(context, dry_run=False)
+
+    assert result["off_path"] == str(context.home_dir / ".local" / "bin")
+
+
+def test_repair_reports_checks_that_did_not_finish(context: HarnessContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    script = _pip_script(context, probe_exit=9)
+    before = script.read_text()
+    assert "Could not check" in str(repair_terminal_command(context, dry_run=False)["error"])
+    assert script.read_text() == before
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_args, **_kwargs: None)
+    assert "could not look" in str(repair_terminal_command(context, dry_run=False)["error"])
+
+
 def test_only_the_desktop_core_repairs_the_terminal_command(
     context: HarnessContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     script = _pip_script(context, probe_exit=3)
-    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    monkeypatch.delenv("HOL_GUARD_DESKTOP")
 
     assert repair_terminal_command(context, dry_run=False) == {}
     assert DESKTOP_PATH_SHIM_MARKER not in script.read_text()

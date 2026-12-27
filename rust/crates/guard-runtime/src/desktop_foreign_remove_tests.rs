@@ -158,6 +158,21 @@ fn removes_stale_links_and_skips_missing_ones() {
 }
 
 #[cfg(unix)]
+#[test]
+fn keeps_a_link_that_works_again() {
+    let fixture = fixture();
+    let target = fixture.root.join("tool");
+    write(&target, "");
+    let link = fixture.root.join("hol-guard");
+    std::os::unix::fs::symlink(&target, &link).expect("symlink");
+
+    let answer = answer(&request(json!([]), json!([text(&link)]), json!([])));
+
+    assert!(link.exists());
+    assert_eq!(answer["removed"], json!([]));
+}
+
+#[cfg(unix)]
 mod user_site {
     use std::collections::BTreeMap;
     use std::os::unix::fs::PermissionsExt;
@@ -313,6 +328,30 @@ mod user_site {
             assert!(host.script.exists());
             assert!(!host.pip_ran.exists());
         }
+    }
+
+    #[test]
+    fn an_orphan_scope_reports_a_check_that_did_not_finish() {
+        let host = interpreter();
+        let answer = host.remove_scoped("orphans", "", 9, 0, &host.elsewhere());
+        assert_eq!(answer["removed"], json!([]));
+        assert_eq!(answer["failed"].as_array().map(Vec::len), Some(1));
+
+        let kept = host.remove_scoped("orphans", "", 4, 0, &host.elsewhere());
+        assert_eq!(kept["failed"], json!([]));
+    }
+
+    #[test]
+    fn a_deletion_that_fails_is_reported() {
+        let fixture = fixture();
+        // Removing a directory as a file fails for every user, root included.
+        let entry = fixture.root.join("hol-guard");
+        fs::create_dir_all(&entry).expect("directory");
+
+        let answer = answer(&request(json!([]), json!([text(&entry)]), json!([])));
+
+        assert_eq!(answer["removed"], json!([]));
+        assert_eq!(answer["failed"].as_array().map(Vec::len), Some(1));
     }
 
     #[test]

@@ -80,6 +80,8 @@ class ForeignInventory:
     stale_entries: tuple[Path, ...]
     user_site: tuple[tuple[Path, tuple[Path, ...]], ...]
     """Each ``pip --user`` interpreter with the console scripts that run it."""
+    scanned: bool = True
+    """False when the native runtime gave no answer, so nothing is known."""
 
     @property
     def user_site_interpreters(self) -> tuple[Path, ...]:
@@ -95,13 +97,16 @@ class RemovalResult:
     removed: tuple[dict[str, str], ...]
     removed_entry_dirs: frozenset[Path]
     notes: tuple[str, ...]
+    failed: tuple[str, ...] = ()
+    """What could not be checked or removed, apart from installs kept on purpose."""
 
 
-_NOTHING_FOUND = ForeignInventory(venvs=(), stale_entries=(), user_site=())
+_NOTHING_FOUND = ForeignInventory(venvs=(), stale_entries=(), user_site=(), scanned=False)
 _NOTHING_REMOVED = RemovalResult(
     removed=(),
     removed_entry_dirs=frozenset(),
     notes=("Kept every superseded install: Guard's native runtime is unavailable.",),
+    failed=("Guard's native runtime is unavailable.",),
 )
 
 
@@ -199,7 +204,8 @@ def remove_foreign_installs(
 
     def request() -> dict[str, object]:
         asked.append(True)
-        return {**_removal_request(inventory, retire_runtime), "scope": scope}
+        body = _removal_request(inventory, retire_runtime)
+        return body if scope == "all" else {**body, "scope": scope}
 
     answer = runtime_answer(
         _REMOVAL_FEATURE,
@@ -260,10 +266,12 @@ def _unanswered_removal(inventory: ForeignInventory) -> RemovalResult:
         *inventory.stale_entries,
         *(entry for _interpreter, site_entries in inventory.user_site for entry in site_entries),
     ]
+    unfinished = "Guard's native runtime did not finish removing the superseded installs; some may remain."
     return RemovalResult(
         removed=tuple(removed),
         removed_entry_dirs=frozenset(entry.parent for entry in entries if not _lexists(entry)),
-        notes=("Guard's native runtime did not finish removing the superseded installs; some may remain.",),
+        notes=(unfinished,),
+        failed=(unfinished,),
     )
 
 
@@ -273,13 +281,14 @@ def _lexists(path: Path) -> bool:
 
 def _removal_from_answer(answer: dict[str, object]) -> RemovalResult:
     removed = cast("list[dict[str, object]]", answer["removed"])
-    notes = answer["notes"]
-    if not isinstance(notes, list):
+    notes, failed = answer["notes"], answer.get("failed", [])
+    if not isinstance(notes, list) or not isinstance(failed, list):
         raise TypeError(notes)
     return RemovalResult(
         removed=tuple({"kind": str(item["kind"]), "path": str(item["path"])} for item in removed),
         removed_entry_dirs=frozenset(_paths(answer["removed_entry_dirs"])),
         notes=tuple(str(note) for note in cast("list[object]", notes)),
+        failed=tuple(str(note) for note in cast("list[object]", failed)),
     )
 
 

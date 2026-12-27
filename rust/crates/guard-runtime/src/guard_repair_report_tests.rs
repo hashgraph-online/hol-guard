@@ -481,14 +481,11 @@ fn the_terminal_command_step_says_which_guard_a_shell_runs() {
     assert_eq!(step(true, json!({"changed": true})), "planned");
     assert_eq!(step(false, json!({"changed": false})), "ok");
     assert_eq!(step(false, json!({"error": "could not write"})), "error");
-    // A separate install is named and never makes the run look unfinished.
-    let kept = report_of(
-        false,
-        json!([{"step": "terminal_command", "changed": false, "other_cli": "/opt/tools/hol-guard"}]),
-    );
-    assert_eq!(kept["status"], "healthy");
-    assert!(kept["summary"]
-        .as_str()
-        .unwrap()
-        .contains("/opt/tools/hol-guard"));
+    // A separate install is named, even after a cleanup, and never looks unfinished.
+    for changed in [false, true] {
+        let result = json!([{"step": "terminal_command", "changed": changed, "other_cli": "/opt/hol-guard"}]);
+        let kept = report_of(false, result)["summary"].to_string();
+        assert!(kept.contains("separate install at /opt/hol-guard"));
+        assert!(!kept.contains("runs this app's version"));
+    }
 }

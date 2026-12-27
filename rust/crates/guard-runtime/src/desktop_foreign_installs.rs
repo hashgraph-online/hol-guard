@@ -155,6 +155,11 @@ impl Host {
             } else if dangling_tool_link(&entry, &collections) {
                 stale.push(entry);
             } else if let Some(interpreter) = user_site_interpreter(&entry) {
+                if !exists(&interpreter) {
+                    // Its Python was removed, so the script can never start.
+                    stale.push(entry);
+                    continue;
+                }
                 match user_site
                     .iter()
                     .position(|(known, _)| *known == interpreter)
@@ -455,7 +460,7 @@ fn user_site_interpreter(entry: &Path) -> Option<PathBuf> {
         return None;
     };
     let interpreter = pure(word);
-    if !interpreter.is_absolute() || !is_file(&interpreter) {
+    if !interpreter.is_absolute() || (exists(&interpreter) && !is_file(&interpreter)) {
         return None;
     }
     // A user's own shell wrapper that calls Guard is not a pip console script.

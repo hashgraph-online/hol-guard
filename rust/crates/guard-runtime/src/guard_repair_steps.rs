@@ -322,30 +322,30 @@ pub(super) fn terminal_command_step(object: &Map<String, Value>, dry_run: bool) 
     if !error.is_empty() {
         return error_step(NAME, error.to_owned());
     }
-    if flag(object, "changed") {
-        return if dry_run {
-            plain(
-                NAME,
-                "planned",
-                "Would make `hol-guard` in a terminal run this app's version.",
-            )
-        } else {
-            plain(
-                NAME,
-                "changed",
-                "`hol-guard` in a terminal runs this app's version again.",
-            )
-        };
-    }
-    // Another install is the user's own choice: name it, and leave it alone.
-    match text(object.get("other_cli")) {
-        "" => plain(NAME, "ok", "`hol-guard` runs this app's version."),
-        other => plain(
-            NAME,
-            "ok",
-            &format!("`hol-guard` in a terminal runs a separate install at {other}. Agents still use this app."),
+    let (status, cleanup, own) = match (flag(object, "changed"), dry_run) {
+        (false, _) => ("ok", "", "`hol-guard` runs this app's version."),
+        (true, true) => (
+            "planned",
+            "Would remove a leftover command. ",
+            "Would make `hol-guard` in a terminal run this app's version.",
         ),
-    }
+        (true, false) => (
+            "changed",
+            "Removed a leftover command. ",
+            "`hol-guard` in a terminal runs this app's version again.",
+        ),
+    };
+    // Another install is the user's own choice: name it, and leave it alone.
+    let other = text(object.get("other_cli"));
+    let off_path = text(object.get("off_path"));
+    let summary = if !other.is_empty() {
+        format!("{cleanup}`hol-guard` in a terminal runs a separate install at {other}. Agents still use this app.")
+    } else if !off_path.is_empty() {
+        format!("The command is ready in {off_path}. If a terminal cannot find it, add that folder to PATH.")
+    } else {
+        own.to_owned()
+    };
+    plain(NAME, status, &summary)
 }
 
 pub(super) fn package_shims_step(object: &Map<String, Value>, dry_run: bool) -> Value {

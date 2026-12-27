@@ -30,6 +30,7 @@ const PIP_UNINSTALL_TIMEOUT: Duration = Duration::from_secs(120);
 const USER_SITE_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const PROBE_OUTPUT_LIMIT: u64 = 64 * 1024;
 const NOT_INSTALLED_EXIT: i32 = 3;
+const ELSEWHERE_EXIT: i32 = 4;
 /// Prints the user site-packages that holds hol-guard. Exits 3 when the
 /// interpreter has no hol-guard and 4 when the copy it imports lives
 /// elsewhere, so pip is never pointed at a system or distro install.
@@ -73,11 +74,17 @@ enum Scope {
 }
 
 impl Scope {
-    fn clear(self, entry: &str) -> bool {
-        if self == Self::OrphansPreview {
-            fs::symlink_metadata(entry).is_ok()
+    /// Whether `entry` was there to remove, or why it could not be removed.
+    fn clear(self, entry: &str) -> Result<bool, String> {
+        let cleared = if self == Self::OrphansPreview {
+            fs::symlink_metadata(entry).map(|_| ())
         } else {
-            unlink(entry)
+            fs::remove_file(entry)
+        };
+        match cleared {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(format!("Could not remove {entry}: {}.", strerror(&error))),
         }
     }
 }
@@ -104,6 +111,21 @@ struct Removal {
     removed: Vec<(String, String)>,
     entry_dirs: BTreeSet<String>,
     notes: Vec<String>,
+    /// Checks and deletions that did not finish, apart from deliberate keeps.
+    failed: Vec<String>,
+}
+
+impl Removal {
+    fn clear(&mut self, scope: Scope, kind: &str, entry: &str) {
+        match scope.clear(entry) {
+            Ok(true) => {
+                self.entry_dirs.insert(parent(entry));
+                self.removed.push((kind.to_owned(), entry.to_owned()));
+            }
+            Ok(false) => {}
+            Err(error) => self.failed.push(error),
+        }
+    }
 }
 
 pub(crate) fn is_command(command: &str) -> bool {
@@ -134,6 +156,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
         "removed": removed,
         "removed_entry_dirs": removal.entry_dirs,
         "notes": removal.notes,
+        "failed": removal.failed,
     }))
     .map_err(|_| "desktop_foreign_remove_response_unencodable".to_owned())
 }
@@ -162,12 +185,12 @@ fn remove(request: &Request) -> Removal {
         removal.removed.push((venv.kind.clone(), venv.root.clone()));
     }
     for entry in &request.stale_entries {
-        if request.scope.clear(entry) {
-            removal.entry_dirs.insert(parent(entry));
-            removal
-                .removed
-                .push(("stale_link".to_owned(), entry.clone()));
+        let path = Path::new(entry);
+        if path.is_symlink() && path.exists() {
+            // Another installer brought the link back since the inventory.
+            continue;
         }
+        removal.clear(request.scope, "stale_link", entry);
     }
     for site in &request.user_site {
         remove_user_site(request, site, &mut removal);
@@ -181,17 +204,18 @@ fn remove_user_site(request: &Request, site: &UserSite, removal: &mut Removal) {
         Location::NotInstalled => {
             // The package is gone and only its console scripts remain.
             for entry in &site.entries {
-                if request.scope.clear(entry) {
-                    removal.entry_dirs.insert(parent(entry));
-                    removal
-                        .removed
-                        .push(("stale_script".to_owned(), entry.clone()));
-                }
+                removal.clear(request.scope, "stale_script", entry);
             }
             return;
         }
         Location::UserSite(location) => location,
-        Location::Unknown => String::new(),
+        Location::Unknown if request.scope != Scope::All => {
+            removal.failed.push(format!(
+                "Could not check whether {interpreter} still has hol-guard."
+            ));
+            return;
+        }
+        Location::Elsewhere | Location::Unknown => String::new(),
     };
     if request.scope != Scope::All {
         removal.notes.push(format!(
@@ -237,6 +261,8 @@ fn remove_user_site(request: &Request, site: &UserSite, removal: &mut Removal) {
 enum Location {
     NotInstalled,
     UserSite(String),
+    /// Installed, but not in this interpreter's user site-packages.
+    Elsewhere,
     Unknown,
 }
 
@@ -253,6 +279,9 @@ fn user_site_location(interpreter: &str, environment: &BTreeMap<String, String>)
     };
     if status.code() == Some(NOT_INSTALLED_EXIT) {
         return Location::NotInstalled;
+    }
+    if status.code() == Some(ELSEWHERE_EXIT) {
+        return Location::Elsewhere;
     }
     let location = String::from_utf8_lossy(&stdout).trim().to_owned();
     if status.success() && !location.is_empty() && Path::new(&location).is_absolute() {
