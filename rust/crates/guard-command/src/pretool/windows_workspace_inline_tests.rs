@@ -113,6 +113,15 @@ fn text_the_shell_would_change_is_not_read() {
         "cd src && python3 -W 'a;b' -c 'print(1)'",
         "cd src && node -c 'print(1); print(2)'",
         "cd src && python3 -m 'a;b'",
+        // Nothing but the program: it keeps the route it had.
+        "python3 -c 'print(1)'",
+        "python3 -c 'import json; print(1)' | head -5",
+        // Git Bash drops a backslash outside quotes.
+        r"cd src && python3 -c \pass",
+        r"cd src && python3 -c 'print(1)'\n",
+        // Output saved to a file, with a `;` in the text.
+        "cd src && python3 -c 'import json; print(1)' > out.txt",
+        "python3 -c 'import json; print(1)' > out.txt; python3 -c 'import json; print(2)' > two.txt",
         // Another folder.
         "cd .. && python3 -c 'print(1)'",
         "cd /tmp && python3 -c 'print(1)'",
@@ -150,5 +159,22 @@ fn a_program_beside_another_one_or_a_search_of_the_folder_is_not_read() {
         "rm -rf src && python3 -c 'print(1)'; cd src && python3 -c 'print(2)'".to_owned(),
     ] {
         assert_eq!(f.programs(&command), None, "{command}");
+    }
+}
+
+#[test]
+fn a_backslash_inside_quotes_or_before_one_reaches_python_as_written() {
+    let f = fixture();
+    for (command, source) in [
+        (r#"cd src && python3 -c "print('a\nb')""#, r"print('a\nb')"),
+        (r"cd src && python3 -c 'print(1, \n)'", r"print(1, \n)"),
+        (r"cd src && python3 -c 'print('\''a'\'')'", "print('a')"),
+        (r#"cd src && python3 -c "print(\"a\")""#, r#"print("a")"#),
+    ] {
+        assert_eq!(
+            f.programs(command),
+            Some(vec![(source.to_owned(), "src".to_owned())]),
+            "{command}"
+        );
     }
 }

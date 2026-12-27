@@ -534,7 +534,7 @@ fn listed(
     roots.into_iter().find_map(|root| {
         let folders = (root.as_path(), workspace.as_path());
         rooted(&items, folders, home, reading, need_run, globbed)
-            .filter(|chain| inline::stands_alone(chain, &commands, globbed))
+            .filter(|chain| inline::stands_alone(command, chain, &commands, globbed))
     })
 }
 

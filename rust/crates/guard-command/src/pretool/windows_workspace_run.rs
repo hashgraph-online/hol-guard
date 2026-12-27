@@ -58,15 +58,18 @@ pub(super) fn run(
         return None;
     }
     let words: Vec<&str> = words.iter().map(word).collect();
-    // The program text after `python3 -c` goes to the interpreter as one
-    // argument, so a `;` or `>` inside it is Python, not the shell's.
-    let source = if wide { inline::source(&words) } else { None };
-    if words.iter().enumerate().any(|(index, word)| {
-        Some(index) != source && word.chars().any(|c| CORE_ARGUMENT_REJECT.contains(c))
-    }) {
+    let (program, rest) = program(&words, current, root, home)?;
+    // The program text ends the words of a `python3 -c` and goes to the
+    // interpreter as one argument, so a `;` or `>` inside it is Python, not
+    // the shell's. A run whose output goes to a file keeps the whole screen.
+    let typed = wide && file.is_none() && inline::typed(&program);
+    let screened = &words[..words.len() - usize::from(typed)];
+    if screened
+        .iter()
+        .any(|word| word.chars().any(|c| CORE_ARGUMENT_REJECT.contains(c)))
+    {
         return None;
     }
-    let (program, rest) = program(&words, current, root, home)?;
     // An inline Python run is read only when `> file` takes its output or a
     // workspace `PYTHONPATH` setting is carried in front of it, which the
     // read-only route does not take; any other `python3 -c` keeps the route

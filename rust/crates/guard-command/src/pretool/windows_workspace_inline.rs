@@ -4,39 +4,37 @@
 //! steps, the read-only route does not take it, so the list is read here and
 //! the hook judges the source as it judges a heredoc's.
 
-use super::{one_copy_runs, word, Action, Chain, Link, Program, Run};
+use super::heredoc::starts_with_find;
+use super::{one_copy_runs, Action, Chain, Link, Program};
+use crate::command_tokens::windows_backslash_escapes;
 use crate::pretool::sink_peel::Token;
 
-/// Where the program text stands in the words of `python3 [flags] -c <source>`.
-pub(super) fn source(words: &[&str]) -> Option<usize> {
-    if !matches!(*words.first()?, "python3" | "python") {
-        return None;
-    }
-    let command: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
-    let flag = crate::contained_argv::python_runtime_args(&command)?.len() + 1;
-    (words.get(flag) == Some(&"-c") && words.len() == flag + 2).then_some(flag + 1)
-}
-
-/// Whether the run is Python typed into the command, with no settings and no
-/// file that takes its output.
-fn typed(run: &Run) -> bool {
-    matches!(&run.program, Program::Python { environment, .. } if environment.is_empty())
-        && run.redirect.is_none()
+/// Whether the program is Python typed into the command, with no settings.
+pub(super) fn typed(program: &Program) -> bool {
+    matches!(program, Program::Python { environment, .. } if environment.is_empty())
 }
 
 /// Whether a list without a heredoc runs such a program.
 pub(super) fn any(chain: &Chain) -> bool {
-    chain
-        .steps
-        .iter()
-        .any(|step| matches!(&step.action, Action::Run(run) if typed(run)))
+    chain.steps.iter().any(|step| {
+        matches!(&step.action, Action::Run(run)
+            if run.redirect.is_none() && typed(&run.program))
+    })
 }
 
 /// Whether such a program is the only one the list starts beside plain
 /// readers. It may write a file another program would load, or create a name a
 /// pattern or a `find` of the list would then reach, and no reading of the
 /// list as it stands now shows that.
-pub(super) fn stands_alone(chain: &Chain, commands: &[(Link, &[Token])], globbed: bool) -> bool {
+///
+/// A command that is nothing but the program keeps the route it had, and so
+/// does one with a backslash the shell drops and this reader keeps.
+pub(super) fn stands_alone(
+    command: &str,
+    chain: &Chain,
+    commands: &[(Link, &[Token])],
+    globbed: bool,
+) -> bool {
     if !any(chain) {
         return true;
     }
@@ -48,15 +46,34 @@ pub(super) fn stands_alone(chain: &Chain, commands: &[(Link, &[Token])], globbed
         })
         .count();
     programs == 1
+        && commands.len() > 1
         && !globbed
+        && !keeps_a_backslash(command)
         && !chain
             .steps
             .iter()
             .any(|step| matches!(step.action, Action::Host(_)))
-        && !commands
-            .iter()
-            .any(|(_, tokens)| tokens.first().is_some_and(|first| word(first) == "find"))
+        && !commands.iter().any(|(_, tokens)| starts_with_find(tokens))
         && one_copy_runs(chain)
+}
+
+/// Whether `command` has a backslash outside quotes that the words keep as a
+/// path separator. Git Bash drops it, so Python would get another text.
+fn keeps_a_backslash(command: &str) -> bool {
+    let characters: Vec<char> = command.chars().collect();
+    let mut quote = None;
+    let mut index = 0;
+    while let Some(&character) = characters.get(index) {
+        match (quote, character) {
+            (None, '\\') if !windows_backslash_escapes(&characters, index) => return true,
+            (None | Some('"'), '\\') => index += 1,
+            (None, '\'' | '"') => quote = Some(character),
+            (Some(open), _) if open == character => quote = None,
+            _ => {}
+        }
+        index += 1;
+    }
+    false
 }
 
 #[cfg(test)]
