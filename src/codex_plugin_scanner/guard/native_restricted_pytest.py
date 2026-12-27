@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -191,8 +192,23 @@ def _request(operation: str, wire_input: Mapping[str, Any], expected: type | tup
     )
 
 
+def _restricted_backend_path() -> str | None:
+    """Select one supervisor before dispatch, keeping the resident pinned."""
+    from .native_runtime import _verified_selection, native_bundled_helper_status, native_runtime_status
+
+    status = native_runtime_status()
+    if _verified_selection(status) is None:
+        return None
+    feature = "restricted-backend-v1"
+    selected = _verified_selection(status, feature)
+    if selected is None:
+        helper = native_bundled_helper_status(deadline_monotonic=time.monotonic() + 5)
+        selected = _verified_selection(helper, feature)
+    return os.fspath(selected[0].path) if selected is not None else None
+
+
 def run_restricted_backend(fields: Mapping[str, Any]) -> dict[str, Any]:
-    from .codex_hook_launch_runtime import launcher_popen_options, native_launcher_path
+    from .codex_hook_launch_runtime import launcher_popen_options
     from .native_runtime import _isolated_environment
 
     if threading.current_thread() is not threading.main_thread():
@@ -200,7 +216,7 @@ def run_restricted_backend(fields: Mapping[str, Any]) -> dict[str, Any]:
             PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
             "Restricted execution requires the main thread for signal forwarding; execution was not started.",
         )
-    path = native_launcher_path()
+    path = _restricted_backend_path()
     if path is None:
         raise RestrictedPytestError(
             PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
