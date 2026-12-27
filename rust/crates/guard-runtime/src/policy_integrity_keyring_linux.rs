@@ -310,7 +310,9 @@ mod tests {
 
     fn fixture_bus_address(path: &std::path::Path) -> zbus::Address {
         use zbus::address::transport::{Transport, Unix, UnixSocket};
-        zbus::Address::new(Transport::Unix(Unix::new(UnixSocket::File(path.to_owned()))))
+        zbus::Address::new(Transport::Unix(Unix::new(UnixSocket::File(
+            path.to_owned(),
+        ))))
     }
 
     #[test]
