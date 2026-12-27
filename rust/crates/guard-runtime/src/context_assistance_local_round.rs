@@ -12,6 +12,10 @@ use std::time::Duration;
 
 pub(super) type Stop = Arc<AtomicBool>;
 
+pub(super) fn cancel(stop: &Stop) {
+    stop.store(true, Ordering::Release);
+}
+
 pub(super) struct Turn {
     app: String,
     credential: Credential,

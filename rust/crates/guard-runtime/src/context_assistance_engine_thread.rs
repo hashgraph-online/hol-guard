@@ -45,8 +45,7 @@ pub(super) struct Conversation {
 #[cfg(unix)]
 impl Drop for Conversation {
     fn drop(&mut self) {
-        self.stopped
-            .store(true, std::sync::atomic::Ordering::Release);
+        local::cancel(&self.stopped);
     }
 }
 impl Conversation {
@@ -346,6 +345,7 @@ impl Engine {
         };
         #[cfg(unix)]
         {
+            local::cancel(&_thread.stopped);
             for (id, _) in &_thread.participants {
                 if self.agents.single_turn(id) {
                     let _ = self.revoke_agent(_runtime, id);
