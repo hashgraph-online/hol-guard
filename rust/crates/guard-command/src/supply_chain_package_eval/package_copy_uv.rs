@@ -233,9 +233,9 @@ fn unbound_target_option(token: &str) -> bool {
 
 /// Read one uv clause for advisory copy, omitting known unbound cases.
 fn uv_install(tokens: &[String]) -> Result<UvClause, ()> {
-    if !tokens
+    if tokens
         .first()
-        .is_some_and(|command| command_name(command) == "uv")
+        .is_none_or(|command| command_name(command) != "uv")
     {
         return Ok(UvClause::Unrelated);
     }
