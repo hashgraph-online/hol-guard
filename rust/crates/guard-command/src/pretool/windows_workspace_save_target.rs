@@ -46,19 +46,37 @@ mod tests {
         assert_ne!(root, plain, "the fixture must have a plain spelling");
         for spelling in [&root, &plain] {
             for file_root in [&root, &plain] {
-                assert!(existing_save_target(spelling, &file_root.join("folder/run.log")));
-                assert!(existing_save_target(spelling, &file_root.join("folder/kept.log")));
+                assert!(existing_save_target(
+                    spelling,
+                    &file_root.join("folder/run.log")
+                ));
+                assert!(existing_save_target(
+                    spelling,
+                    &file_root.join("folder/kept.log")
+                ));
                 for relative in ["missing/run.log", "folder", ".env", ".git/config"] {
                     assert!(!existing_save_target(spelling, &file_root.join(relative)));
                 }
             }
-            assert!(!existing_save_target(spelling, &fixture.path().join("other/run.log")));
+            assert!(!existing_save_target(
+                spelling,
+                &fixture.path().join("other/run.log")
+            ));
             // Build the mismatched spelling without a verbatim prefix:
             // PathBuf::join normalizes dot components on a verbatim base.
-            assert!(!existing_save_target(spelling, &plain.join("folder/../run.log")));
+            assert!(!existing_save_target(
+                spelling,
+                &plain.join("folder/../run.log")
+            ));
         }
-        assert!(!existing_save_target(&plain.join("folder/.."), &plain.join("run.log")));
-        assert_eq!(std::fs::read_to_string(root.join("folder/kept.log")).unwrap(), "kept");
+        assert!(!existing_save_target(
+            &plain.join("folder/.."),
+            &plain.join("run.log")
+        ));
+        assert_eq!(
+            std::fs::read_to_string(root.join("folder/kept.log")).unwrap(),
+            "kept"
+        );
     }
 
     #[cfg(unix)]
@@ -73,6 +91,9 @@ mod tests {
         std::os::unix::fs::symlink(folder.join("kept.log"), root.join("leaf.log")).unwrap();
         assert!(!existing_save_target(&root, &root.join("alias/run.log")));
         assert!(!existing_save_target(&root, &root.join("leaf.log")));
-        assert!(!existing_save_target(&root.join("alias"), &folder.join("run.log")));
+        assert!(!existing_save_target(
+            &root.join("alias"),
+            &folder.join("run.log")
+        ));
     }
 }
