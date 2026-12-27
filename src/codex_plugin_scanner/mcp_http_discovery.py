@@ -22,6 +22,16 @@ from .verification_case import VerificationCase, VerificationResult
 _DISCOVERY_SECONDS = 12.0
 
 
+def _is_notification(message: dict[str, object]) -> bool:
+    method = message.get("method")
+    return (
+        isinstance(method, str)
+        and bool(method.strip())
+        and not {"id", "result", "error"}.intersection(message)
+        and isinstance(message.get("params", {}), dict)
+    )
+
+
 def _discover(client: DiscoveryTransport, version: str) -> set[str]:
     pages = _McpDiscoveryPages(version)
     outgoing = _mcp_probe_input(version).encode()
@@ -39,7 +49,10 @@ def _discover(client: DiscoveryTransport, version: str) -> set[str]:
             march_response = version == "2025-03-26" and method.endswith("/list")
             if not body.lstrip().startswith((b"{", b"[") if march_response else b"{"):
                 raise ValueError
-            (reply,) = _parse_mcp_messages(body, march_response=march_response)
+            messages = _parse_mcp_messages(body, march_response=march_response)
+            if march_response:
+                messages = [message for message in messages if not _is_notification(message)]
+            (reply,) = messages
             if (
                 type(reply.get("id")) is not int
                 or reply["id"] != request["id"]

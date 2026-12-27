@@ -97,6 +97,8 @@ def _parse_mcp_messages(
                 raise _DiscoveryValueError("Invalid MCP stdio JSON field or number") from exc
             consumed_text = suffix[: leading + next_cursor]
             cursor += len(consumed_text.encode("utf-8"))
+        if march_response and messages:
+            raise _DiscoveryValueError("Expected one HTTP response body")
         if isinstance(value, list):
             if not batch_allowed or not value:
                 raise _DiscoveryValueError("Unexpected MCP batch")
