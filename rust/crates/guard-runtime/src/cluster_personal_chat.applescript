@@ -1,6 +1,19 @@
 -- Fixed program. The task and the one-time chat marker arrive via stdin only.
 use framework "Foundation"
 use scripting additions
+
+-- A long draft wraps the same prompt in an extra group as the editor grows.
+on promptEditor(composer)
+    tell application "System Events"
+        set box to group 1 of composer
+        if (count text areas of box) is 0 and (count groups of box) is 1 then set box to group 1 of box
+        if (count text areas of box) is not 1 then error "Prompt unavailable"
+        set fieldRef to text area 1 of box
+        if description of fieldRef is not "Prompt" then error "Prompt unavailable"
+        return fieldRef
+    end tell
+end promptEditor
+
 set raw to current application's NSFileHandle's fileHandleWithStandardInput()'s readDataToEndOfFile()
 set payload to (current application's NSString's alloc()'s initWithData:raw encoding:4) as text
 set targetApp to paragraph 1 of payload
@@ -11,6 +24,7 @@ set firstChar to (length of targetApp) + (length of guardMarker) + (length of mo
 if firstChar ≤ (length of payload) then set draftText to text firstChar thru -1 of payload
 set grok to targetApp is "Grok Bot"
 with timeout of 10 seconds
+try
 tell application "System Events"
     set proc to application process targetApp
     set originalPID to unix id of proc
@@ -36,8 +50,7 @@ tell application "System Events"
         if description of UI element 1 of group 1 of group 1 of group 2 of base is not "Grok Bot" then return "open"
         set main to group 2 of group 2 of base
         set composer to group 1 of group 1 of group 1 of group 2 of main
-        set editor to text area 1 of group 1 of composer
-        if description of editor is not "Prompt" then return "open"
+        set editor to my promptEditor(composer)
     else
         if bundle identifier of proc is not "com.meta.endo" then return "open"
         set base to group 1 of UI element 1 of scroll area 1 of group 1 of group 1 of group 1 of group 1 of group 1 of window 1 of proc
@@ -94,6 +107,7 @@ tell application "System Events"
             set readyToSend to enabled of submit
         end try
         if readyToSend then
+            if grok then set editor to my promptEditor(composer)
             considering case
                 if (value of editor as text) is not draftText then return "changed"
             end considering
@@ -103,4 +117,9 @@ tell application "System Events"
     end repeat
     return "changed"
 end tell
+on error errMessage number errNumber
+    -- A streaming reply may replace the row while it is read. Never retry a send.
+    if modeName is "read" and (errNumber is -1728 or errNumber is -1719) then return "waiting"
+    error "Chat unavailable" number errNumber
+end try
 end timeout
