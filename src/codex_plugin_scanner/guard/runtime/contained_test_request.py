@@ -86,12 +86,7 @@ def check_receipt(
 
     if not isinstance(response, Mapping):
         raise _reject()
-    receipt = {key: response[key] for key in AUTHORITY["check"] if key in response}
-    resume = AUTHORITY["resume"]
-    if isinstance(response.get(resume), Mapping):
-        receipt[resume] = {}
-    if role == "capability":
-        receipt.update(_hook_verdict(response))
+    receipt = _project(response, "check", role)
 
     try:
         answer = restricted_native(
@@ -114,24 +109,26 @@ def check_receipt(
     return outcome
 
 
-def _hook_verdict(response: Mapping[str, object]) -> dict[str, object]:
-    """Return the verdict Claude Code and Codex state only inside their hook output."""
-    output = response.get("hookSpecificOutput")
-    if isinstance(output, Mapping) and "permissionDecision" in output:
-        return {"permission_decision": output["permissionDecision"]}
-    return {}
-
-
-def _receipt_fields(response: Mapping[str, object]) -> dict[str, object]:
-    keys = (*AUTHORITY["check"], AUTHORITY["binding"])
-    return {key: response[key] for key in keys if key in response}
-
-
-def _project(response: Mapping[str, object]) -> dict[str, object]:
-    fields = _receipt_fields(response)
-    reason = response.get("reason")
-    if isinstance(reason, str):
-        fields["reason_sha256"] = hashlib.sha256(reason.encode("utf-8", "surrogatepass")).hexdigest()
+def _project(response: Mapping[str, object], operation: str, role: str = "") -> dict[str, object]:
+    """Apply the packaged field allowlist before crossing the process boundary."""
+    plan = AUTHORITY["projection"]
+    fields = {key: response[key] for key in plan["fields"] if key in response}
+    steps = plan["extra"][operation]
+    if role in plan["verdict_roles"][operation]:
+        steps = [*steps, *plan["extra"]["verdict"]]
+    for transform, path, target in steps:
+        value: object = response
+        for key in path:
+            if not isinstance(value, Mapping) or key not in value:
+                break
+            value = value[key]
+        else:
+            if transform == "copy":
+                fields[target] = value
+            elif transform == "object_marker" and isinstance(value, Mapping):
+                fields[target] = {}
+            elif transform == "digest" and isinstance(value, str):
+                fields[target] = hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()
     return fields
 
 
@@ -141,12 +138,10 @@ def workspace_evidence(role: str, response: object, *, first: Mapping[str, objec
 
     if not isinstance(response, Mapping) or authority_unavailable(response):
         return "reject"
-    current = _project(response)
-    if role in ("host", "windows_reader"):
-        current.update(_hook_verdict(response))
+    current = _project(response, "evidence", role)
     request: dict[str, object] = {"role": role, "current": current}
     if first is not None:
-        request["first"] = _project(first)
+        request["first"] = _project(first, "evidence")
     try:
         answer = restricted_native("contained_expectation", {"evidence": request}, dict)
     except RestrictedPytestError as error:
@@ -165,7 +160,7 @@ def receipt_route(response: object) -> str:
 
     if not isinstance(response, Mapping) or authority_unavailable(response):
         return "other"
-    fields = _receipt_fields(response)
+    fields = _project(response, "route")
     try:
         answer = restricted_native("contained_expectation", {"route": fields}, dict)
     except RestrictedPytestError as error:

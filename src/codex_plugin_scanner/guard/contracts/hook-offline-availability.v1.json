@@ -909,9 +909,19 @@
     "failure": "contained_run_authorization_failed",
     "refusal": "Guard could not authorize this contained run.",
     "verification": "Guard could not verify the contained execution receipt. Retry the command or run `hol-guard repair`.",
-    "check": ["decision", "policy_action", "reason_code", "required_execution_profile", "observe_mode"],
-    "binding": "command_binding_digest",
-    "resume": "approval_resume",
+    "projection": {
+      "fields": ["decision", "policy_action", "reason_code", "required_execution_profile", "observe_mode"],
+      "extra": {
+        "check": [["object_marker", ["approval_resume"], "approval_resume"]],
+        "route": [["copy", ["command_binding_digest"], "command_binding_digest"]],
+        "evidence": [
+          ["copy", ["command_binding_digest"], "command_binding_digest"],
+          ["digest", ["reason"], "reason_sha256"]
+        ],
+        "verdict": [["copy", ["hookSpecificOutput", "permissionDecision"], "permission_decision"]]
+      },
+      "verdict_roles": {"check": ["capability"], "route": [], "evidence": ["host", "windows_reader"]}
+    },
     "outcome": ["accept", "reject", "retry_wrapped"],
     "route": ["workspace", "contained", "plain", "other"],
     "evidence": {

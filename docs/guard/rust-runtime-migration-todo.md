@@ -25,7 +25,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Platform and delivery checks
 
-- [ ] Verify the signed frozen build and shutdown contract. The foreground test expected the launcher image and zero exit. The process replaced itself with the Rust daemon. A separate check confirmed the exact published path and bundled digest, successful health response and termination by SIGINT without forced cleanup. That signal exit did not satisfy the zero-exit assertion.
+- [ ] Repeat the foreground shutdown check against the signed release bundle. Require the bundled runtime path and digest, healthy daemon, and zero exit after SIGINT without forced cleanup.
 - [ ] Verify private handle identity and revocation with the combined package on Windows. The cross-platform pipe tests cover framing and lifetime only.
 - [ ] Verify mismatched events and the earlier standalone renderer. Test long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failures and Watch retirement before sidecar publication.
 - [ ] Verify writer health, evidence ordering after reply, descriptor cancellation and bounded ACK retirement with and without a consumer. Saturate the delivery queue. Refuse the affected hook reply without releasing its settled verdict, retain admitted frame order and let unrelated replies proceed without waiting.
@@ -37,6 +37,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Push the combined candidate to the existing PR. Batch review fixes, rerun affected checks, verify hosted checks and review threads on the final commit, then verify the merged result.
 
 ### Earlier checkpoints
+
+- [x] At `64859689b4` on macOS arm64 the local ad hoc frozen bundle passed foreground shutdown after replacing the launcher with the bundled daemon. The installed wheel passed torn-line recovery, journal refusal and retry, legacy repair field validation and interrupted publication. These checks cover previously written bytes. They do not establish durability before the first journal sync.
 
 - [x] On the macOS arm64 wheel at `66c4b94493`, verify the OpenCode bootstrap and nine source manifest roles. A one-byte edit to the lease transport changed doctor from active to broken. Restoring the bytes returned it to active. The normal 3.62.0 upgrade, session refresh and uninstall passed. Forcing the previous executable to install the new package refused the missing legacy probe before changing the config. All 1,267 Guard Python modules matched and the 31 deletions stayed absent.
 

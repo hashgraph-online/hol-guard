@@ -234,8 +234,11 @@ def run_workspace_contained(
         raise _reject("Guard could not re-authorize this workspace sandbox execution.")
     if result != "same":
         raise _reject("The command evidence changed before launch.")
-    if not publish:
+    def recheck() -> None:
         require_unchanged(grant, command, workspace=workspace, home=home, expected=expected)
+
+    if not publish:
+        recheck()
     sandbox_command = plan["command"]
     prefix = plan["prefix_command"]
     if not isinstance(sandbox_command, list):
@@ -292,6 +295,7 @@ def run_workspace_contained(
                     timeout_seconds=timeout_seconds,
                     merge_stderr=merge_stderr,
                     hidden_home=hidden_home,
+                    recheck_grant=recheck if grant is not None else None,
                 )
             with watched_git_data(git_data, plan, workspace=workspace, guard_home=guard_home) as box_marks:
                 profile = restricted_native(
@@ -317,6 +321,8 @@ def run_workspace_contained(
                     str,
                 )
                 argv = [str(plan["backend_executable"]), "-p", profile, "--", *argv_to_run]
+                if grant is not None:
+                    recheck()
                 return _run_backend_process(
                     argv,
                     env=launch_env,
@@ -411,6 +417,7 @@ def _run_overlay(
     timeout_seconds: int,
     merge_stderr: bool,
     hidden_home: Mapping[str, object] | None = None,
+    recheck_grant: Callable[[], None] | None = None,
 ) -> int:
     """Run in a bubblewrap overlay, then apply the changes Guard admits."""
     overlay_root = Path(tempfile.mkdtemp(prefix="hol-guard-overlay-", dir=_OVERLAY_PARENT))
@@ -443,6 +450,8 @@ def _run_overlay(
             },
             list,
         )
+        if recheck_grant is not None:
+            recheck_grant()
         status = _run_backend_process(
             [str(item) for item in argv],
             env=env,

@@ -4,6 +4,10 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 ## Objective
 
+Keep one combined delivery branch through removal and review. Before launching each widened command, confirm the grant again after backend preparation. Rust defines which receipt fields each operation can see. Only the approved helper roles may receive a nested permission decision.
+
+Recover complete records after a torn journal or preview line. A foreground interrupt must drain pending work and exit cleanly when the process accepts SIGINT. Preserve inherited signal exclusions.
+
 Keep accepted command activity and discovery records in the Rust writer when the journal temporarily refuses an append. Reserve the queue space while the append runs, retry with the same record identity and keep the store behind journal sync. An interrupted process can still lose an unsynced record. A drain that exhausts its deadline with an unjournaled activity must report the loss and cannot certify settlement.
 
 Keep receipt retries possible when the journal refuses an append. After recovery, submitting the same receipt twice must persist one decision. Keep the legacy structured response table compatible with the worker route. Only a timely empty object from a checked destination may lift the offline restriction.

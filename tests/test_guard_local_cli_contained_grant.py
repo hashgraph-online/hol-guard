@@ -248,9 +248,19 @@ def test_sink_widens_by_the_store_grant_and_passes_capabilities_to_the_profile(
     assert profile["capabilities"] == ["loopback-network"]
     assert profile["home"] == tmp_path
     assert seen["launched"] == 1
-    # Asked when planning and again after the second receipt.
-    assert [call["current_action"] for call in calls] == ["sandbox-required", "sandbox-required"]
+    # Plan, validate the second receipt and confirm after building the backend.
+    assert [call["current_action"] for call in calls] == ["sandbox-required"] * 3
     assert calls[0]["command"] == COMMAND
+
+
+def test_revocation_during_profile_preparation_stops_launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    granted = (client.ALLOW_CONTAINED_WITH_GRANT, CONTAINED, ROUTE)
+    _decides(monkeypatch, granted, granted, ("block", None, None))
+    seen = _sink(monkeypatch, tmp_path, _granted_plan(tmp_path))
+    with pytest.raises(RestrictedPytestError, match=lookup.GRANT_CHANGED):
+        _run(tmp_path)
+    assert "macos_profile" in seen
+    assert seen["launched"] == 0
 
 
 @pytest.mark.parametrize(

@@ -494,7 +494,7 @@ fn run_in_box(
     if !lends_again(command, guard, harness, session, folder, user) {
         return Err(Failure::invalid(READS_CHANGED));
     }
-    if !publish {
+    let recheck = || {
         clock::time(grants, || {
             grant::unchanged(&decided, grant::decided(&store))?;
             let confirmed = decided
@@ -507,7 +507,10 @@ fn run_in_box(
                 ));
             }
             Ok(())
-        })?;
+        })
+    };
+    if !publish {
+        recheck()?;
     }
     let authorized = Path::new(&authority.workspace);
     let (granted_roots, session_reads) = clock::time(grants, || {
@@ -560,7 +563,9 @@ fn run_in_box(
         .unwrap_or_default();
     let journal = journal::Keeper::open(&authority.arguments.guard_home, session)?;
     drop(preparing);
+    let recheck_grant = || if decided.is_some() { recheck() } else { Ok(()) };
     let mut launch = Launch {
+        recheck_grant: &recheck_grant,
         plan: &plan,
         workspace,
         workspace_text: &root,

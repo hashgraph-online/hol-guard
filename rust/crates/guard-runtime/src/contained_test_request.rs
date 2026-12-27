@@ -35,6 +35,24 @@ pub(crate) const UNAVAILABLE: [&str; 4] = [
 
 pub(crate) const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
 
+// Select only the fields required for each resident operation. Nested
+// harness decisions authorize helper checks only, never primary launches.
+fn receipt_projection() -> Value {
+    json!({
+        "fields": ["decision","policy_action","reason_code","required_execution_profile","observe_mode"],
+        "extra": {
+            "check": [["object_marker", ["approval_resume"], "approval_resume"]],
+            "route": [["copy", ["command_binding_digest"], "command_binding_digest"]],
+            "evidence": [
+                ["copy", ["command_binding_digest"], "command_binding_digest"],
+                ["digest", ["reason"], "reason_sha256"]
+            ],
+            "verdict": [["copy", ["hookSpecificOutput","permissionDecision"], "permission_decision"]]
+        },
+        "verdict_roles": {"check": ["capability"], "route": [], "evidence": ["host", "windows_reader"]},
+    })
+}
+
 pub(crate) fn authority_plan() -> Value {
     let unavailable: Map<String, Value> = UNAVAILABLE.into_iter().map(|code| {
         let message = format!("Guard's native policy runtime did not answer ({code}), so this command was not run. \
@@ -53,9 +71,7 @@ pub(crate) fn authority_plan() -> Value {
         "failure": REFUSED,
         "refusal": REFUSAL,
         "verification": "Guard could not verify the contained execution receipt. Retry the command or run `hol-guard repair`.",
-        "check": ["decision","policy_action","reason_code","required_execution_profile","observe_mode"],
-        "binding": "command_binding_digest",
-        "resume": "approval_resume",
+        "projection": receipt_projection(),
         "outcome": ["accept","reject","retry_wrapped"],
         "route": ["workspace","contained","plain","other"],
         "evidence": {

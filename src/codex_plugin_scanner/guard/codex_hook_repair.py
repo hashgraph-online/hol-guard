@@ -299,7 +299,14 @@ def _publish_repair_manifest(pending: PendingCodexHookRepair, *, native_apply: b
                 "write", fields, manifest_path=str(plan.manifest_change.path), manifest=_encode(pending.manifest_bytes)
             )
             pending.compare("before")
-            publication_record("write", plan.manifest_change.path.parent, **fields)
+            publication_record(
+                "write",
+                plan.manifest_change.path.parent,
+                path=fields["path"],
+                payload=fields["payload"],
+                mode=fields["mode"],
+                private=fields["private"],
+            )
             return
         publication_record(
             "repair_apply",
