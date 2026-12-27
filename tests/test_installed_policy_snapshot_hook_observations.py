@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TypedDict
 from zipfile import ZipFile
 
 import pytest
@@ -52,6 +54,15 @@ _CONFIG = {
     "sandbox_analysis": "off",
     "receipt_redaction_level": "full",
 }
+
+
+class _HookFields(TypedDict):
+    home_dir: str
+    harness_postures: dict[str, str]
+    local_cli_block_rules: bool
+    evidence_drain: bool
+    contained_sink_command: list[str]
+    integrity_key: tuple[bytes, str]
 
 
 def test_installed_hook_observations_match_real_current_and_previous_push(tmp_path, monkeypatch):
@@ -121,7 +132,7 @@ def test_installed_hook_observations_match_real_current_and_previous_push(tmp_pa
         # any OS credential backend to mint a key. Publication uses only the
         # synthetic test master and the selected native verifier provisioner.
         GuardStore(home, prime_policy_integrity=False, allow_system_keyring=False)
-        fields = {
+        fields: _HookFields = {
             "home_dir": str(workspace) if valid else "relative",
             "harness_postures": {"codex": "watch" if valid else "unsupported"},
             "local_cli_block_rules": True,
@@ -160,10 +171,98 @@ def test_installed_hook_observations_match_real_current_and_previous_push(tmp_pa
                 renew_after_generation=None,
                 direct_lane=observed,
             )
-            assert snapshot["generation"] > 0 and generation > 0
+            published = snapshot["generation"]
+            assert type(published) is int and published > 0 and generation > 0
             assert pushes and all(binding == expected for binding in pushes)
             # No active evidence drain or hook is advertised by this test.
             assert all(binding["evidence_drain"] is False for binding in pushes)
         finally:
             close_native_residents(home)
     assert helper_calls and all(path == pinned for path in helper_calls)
+
+
+def test_installed_hook_job_retires_descendant_on_owner_loss(tmp_path: Path) -> None:
+    """Observe the live holder and child through the same handles before and after owner loss."""
+    if sys.platform != "win32":
+        pytest.skip("Windows Job Object lifetime")
+    import _winapi
+
+    owner = """
+import json, os, subprocess, sys, time
+from pathlib import Path
+from codex_plugin_scanner.guard.codex_hook_windows_job import assign_current_process_to_windows_hook_job
+from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+
+status = native_runtime_status()
+assert status.compatible and status.identity
+assert status.identity.path == Path(os.environ["HOL_GUARD_NATIVE_BINARY"]).resolve()
+holder = assign_current_process_to_windows_hook_job(verified_runtime=status.identity)
+child = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"])
+Path("pending").write_text(json.dumps([holder.pid, child.pid]))
+Path("pending").replace("started")
+time.sleep(60)
+"""
+    marker = tmp_path / "started"
+    handles = []
+    with subprocess.Popen([sys.executable, "-I", "-c", owner], cwd=tmp_path) as process:
+        try:
+            deadline = time.monotonic() + 30
+            while not marker.exists() and process.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert marker.is_file() and process.poll() is None
+            holder, child = json.loads(marker.read_text())
+            for pid in (holder, child):
+                handle = _winapi.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+                handles.append(handle)
+                assert _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
+            process.kill()
+            process.wait(timeout=5)
+            for handle in handles:
+                assert _winapi.WaitForSingleObject(handle, 5000) == _winapi.WAIT_OBJECT_0
+        finally:
+            if process.poll() is None:
+                process.kill()
+            for handle in handles:
+                _winapi.CloseHandle(handle)
+
+
+def test_installed_library_refuses_invalid_review_and_workspace(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.hook_server_registry import SERVERS, SERVERS_LOCK
+    from codex_plugin_scanner.guard.library_calls import run_library_call
+    from codex_plugin_scanner.guard.native_daemon_manage import ensure_guard_daemon_auth_token
+
+    home = tmp_path / "guard"
+    GuardStore(home, prime_policy_integrity=False, allow_system_keyring=False)
+    ensure_guard_daemon_auth_token(home)
+
+    def call(operation: str, **fields: object):
+        args = {"home_dir": str(tmp_path), "harness": "cursor", "remaining_seconds": 3, **fields}
+        request = json.dumps({"call": f"hook.{operation}", "args": args}).encode()
+        response = run_library_call(home, request)
+        result = response.get("ok")
+        assert isinstance(result, dict), response
+        return result
+
+    try:
+        for marker in (None, 1, "true", True):
+            flags = {} if marker is None else {"accept_worker_failure": marker}
+            answer = call("review", runtime_harness=False, payload={"accept_worker_failure": True}, **flags)
+            if marker is True:
+                assert answer == {"worker_failed": True}
+            else:
+                assert answer["fail_safe"]["reason_code"] == "daemon_worker_exception"
+                answer["fail_safe"].clear()  # A caller cannot mutate the next reply.
+        assert call("ready") == {"prepared": False}
+        for _ in range(2):
+            answer = call("prepare", workspace_preparation_version=2, workspace_convergence={"action": "refuse"})
+            assert answer["fail_safe"]["reason_code"] == "native_policy_not_ready"
+            assert "policy_failure" in answer["fail_safe"]
+            answer["fail_safe"].clear()
+    finally:
+        with SERVERS_LOCK:
+            server = SERVERS.pop(str(home), None)
+        if server is not None:
+            if "hook_worker" in vars(server):
+                server.hook_worker.close()
+            server.server_close()
+        close_native_residents(home)

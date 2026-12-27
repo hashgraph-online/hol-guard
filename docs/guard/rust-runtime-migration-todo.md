@@ -5,7 +5,7 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 ## Hook migration completion
 
 - [x] At `8d2d9dc2fd`, verify queue continuity from 3.62.0 to 3.63.0. Four submissions across the upgrade reused one request ID and left one stored row. The installed upgrade, uninstall and 14 recovery checks passed.
-- [ ] Check failure negotiation and workspace refusals on the combined installed candidate. Include a nested marker, an invalid marker and a current daemon requesting a compact failure.
+- [x] Check failure negotiation and workspace refusals on the installed macOS wheel at `eef75e46cc` with both runtime selections. Nested, numeric and string markers returned the full refusal. Only the daemon's boolean marker selected the compact response. Mutating the first refusal left the next response intact.
 
 - [x] Define the failed approval wait, operation status and terminal launch refusal in Rust. Supply worker diagnostics for invalid handoffs, exact command failures and unavailable rewrites from the packaged plan.
 - [x] Verify the installed refusal plan against the native runtime at `d0c5bf50fa`. The macOS wheel matched all 1,266 Guard modules and excluded 31 retired modules. Nine installed checks passed. The runtime scope check passed after separating lifecycle gate lookup from the removal sweep. The subsequent worker change restores the named containment failure constant using the same projected value.
@@ -141,7 +141,7 @@ Use one branch and one PR for all remaining work. Batch review fixes together. T
 - [x] Use the Rust event aliases and edge capability contract during resident negotiation. Reject a mismatched event reply and preserve possible post-tool writes. Fourteen native and 356 source tests passed, including extension rules for `pre_tool_call`.
 - [x] Remove the Python failure bridge. Route generic failures through the Rust availability renderer and send the Rust-defined request to earlier bridge residents. The focused runs passed 40 Rust and 206 source tests. The source retirement gate covers the failure bridge, direct result validator and admission planner.
 - [x] All eleven Hermes installation, removal, probe and receipt cases passed on the installed macOS wheel at `1b1ea13718`.
-- [ ] Check the retirement ledger against both final archives.
+- [x] Check the retirement ledger against the pure and native wheels at `eef75e46cc`. All 1,266 installed Guard Python modules matched source and all 31 retired modules were absent. Repeat the archive check if the package changes.
 - [x] Share the Rust outage activity decision across missing edges and missing event metadata. Preserve a matching recorded stamp across reentry and ignore a foreign stamp. The six source suites passed 155 cases after correcting two mismatched event fixtures and rerunning both affected suites.
 - [x] Keep the frozen fallback synchronous and execute the verified runtime without publishing a copy under the supplied home. Rust checks the home, marker and elapsed budget before dispatch. The older bridge still needs the parent to reject invalid homes. The focused runs passed 33 Rust and 171 source checks.
 - [x] At `84861b0315`, the installed package passed 912 checks with two skips apiece using the matching binary and the earlier `97fdd1db07` runtime. Only the matching binary advertised frozen forwarding. Both ran the frozen launch cases without publishing a runtime copy. After a lost reply and a separate pre-send refusal, the upgrade test counted two activities and two receipts.
