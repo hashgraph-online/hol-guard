@@ -218,44 +218,59 @@ def _withdraw_keeping_queued_renewal(
     if queued is None:
         return False
     epoch, snapshot, generation, retry = queued
-    # The publisher's sole commit path holds this lock before _condition.
-    # Keep a new ACK from being committed while the old file is retired.
-    with publisher._direct_evidence_publish_lock:
-        with publisher._condition:
-            if (
-                publisher._closed
-                or not publisher._acked
-                or publisher._epoch != epoch
-                or publisher._snapshot is not snapshot
-                or snapshot.get("generation") != generation
-                or snapshot.get("mode") != "observe"
-                or publisher._renewal_after_generation != generation
-            ):
-                return False
-            publisher._epoch += 1
-            # One-way logical withdrawal: readers must see false before a
-            # native file delete can wait on _ACK_LOCK. The publishing lock
-            # excludes a concurrent true; the setter below still serializes
-            # retirement with every direct-lane write under _ACK_LOCK.
-            publisher._acked_value = False
-            publisher._renewal_due_monotonic = None
-            if (
-                retry[0] == "native_policy_snapshot_runtime_unavailable"
-                and retry[1] > 0
-                and retry[2] is not None
-                and retry == (publisher._last_error, publisher._failure_count, publisher._retry_not_before_monotonic)
-            ):
-                # This is an older failed renewal, not the result of the
-                # queued recovery. A bounded waiter can still see a new ACK.
-                publisher._last_error = None
-            publisher._condition.notify_all()
-        # The existing setter clears the target and owns its native unlink.
-        # Keep the existing explicit lane close as well (including any retry
-        # of an unconfirmed unlink), with no publisher condition held.
+    with publisher._condition:
+        if (
+            publisher._closed
+            or not publisher._acked
+            or publisher._epoch != epoch
+            or publisher._snapshot is not snapshot
+            or snapshot.get("generation") != generation
+            or snapshot.get("mode") != "observe"
+            or publisher._renewal_after_generation != generation
+        ):
+            return False
+        publisher._epoch += 1
+        retirement_epoch = publisher._epoch
+        # Expose withdrawal before either the publication or direct-file
+        # lock can wait on evidence shutdown. A pending retirement fences
+        # publication admission, epoch recapture and the final ACK commit.
+        publisher._queued_watch_retirement_epoch = retirement_epoch
+        publisher._acked_value = False
+        publisher._renewal_due_monotonic = None
+        publisher._queued_unread_retry = None
+        if (
+            retry[0] == "native_policy_snapshot_runtime_unavailable"
+            and retry[1] > 0
+            and retry[2] is not None
+            and retry == (publisher._last_error, publisher._failure_count, publisher._retry_not_before_monotonic)
+        ):
+            # A bounded waiter can see the queued recovery, but its nudge
+            # must still be allowed to advance the exact old retry timer.
+            publisher._last_error = None
+            publisher._queued_unread_retry = (retirement_epoch, generation, retry[1], retry[2])
+        publisher._condition.notify_all()
+    # Ordinarily this is the publishing worker, and no publication is in
+    # flight. Do not wait for evidence flushing to release its lock: even
+    # a failed earlier POSIX unlink must be retried now. The pending epoch
+    # above prevents a publication arriving meanwhile from committing.
+    publish_lock = publisher._direct_evidence_publish_lock
+    acquired = publish_lock.acquire(blocking=False)
+    completed = False
+    try:
+        # Both existing physical retirement steps remain under _ACK_LOCK.
         publisher._acked = False
         publisher._close_direct_lane_ack()
+        completed = True
+    finally:
         with publisher._condition:
-            publisher._policy_unread = False
+            if publisher._queued_watch_retirement_epoch == retirement_epoch:
+                publisher._queued_watch_retirement_epoch = None
+                if completed:
+                    publisher._policy_unread = False
+        if acquired:
+            publish_lock.release()
+        # A nudge during physical retirement can move the retry timer, but
+        # the worker is not awakened until the old file retirement settles.
         publisher._publish_event.set()
     return True
 
