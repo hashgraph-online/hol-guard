@@ -40,6 +40,8 @@ pub mod sign_in;
 pub mod stop;
 pub mod targets;
 pub mod turn;
+mod turn_fields;
+mod turn_replay;
 pub mod upstream;
 mod wire;
 
@@ -120,6 +122,8 @@ mod stop_tests;
 mod targets_shown_tests;
 #[cfg(test)]
 mod targets_tests;
+#[cfg(test)]
+mod turn_replay_tests;
 #[cfg(test)]
 mod turn_tests;
 #[cfg(test)]

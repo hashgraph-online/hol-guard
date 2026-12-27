@@ -6,6 +6,7 @@ use serde_json::{json, Map, Value};
 
 use super::*;
 use crate::browser_kept_sites::tests::Drawer;
+use crate::browser_live::control;
 
 const KEY: &str = "session-1";
 const SHOP: &str = "https://shop.example.test";
@@ -15,7 +16,7 @@ const SHOP: &str = "https://shop.example.test";
 pub(super) struct Stand {
     handed_over: AtomicBool,
     pub(super) closed: AtomicBool,
-    pages: Mutex<Vec<Option<Page>>>,
+    pub(super) pages: Mutex<Vec<Option<Page>>>,
     pub(super) cookies: Mutex<Vec<Value>>,
 }
 
@@ -48,8 +49,12 @@ impl Window for Stand {
         self.pages.lock().unwrap().clone()
     }
 
-    fn cookies(&self) -> Vec<Value> {
-        self.cookies.lock().unwrap().clone()
+    fn cookies(&self) -> (Vec<Value>, bool) {
+        let cookies = self.cookies.lock().unwrap().clone();
+        (
+            cookies,
+            !self.pages.lock().unwrap().iter().any(Option::is_none),
+        )
     }
 }
 
@@ -223,7 +228,7 @@ fn a_turn_ends_in_time() {
     let store = crate::browser_live::open(room.home.path()).unwrap();
     rows::begin(&store.connection, (KEY, "codex"), &held).unwrap();
     drop(store);
-    room.desk.watch(&session, 2);
+    room.desk.watch(&session, 2, false);
     assert!(!room.desk.is_on());
     assert_eq!(room.desk.take_ending(), Some(Ending::TimeUp));
 }
@@ -406,4 +411,56 @@ fn guard_calls_the_person_itself_once_for_a_site() {
     std::thread::sleep(Duration::from_millis(200));
     assert!(!room.desk.is_on());
     assert_eq!(room.desk.turns(), 1);
+}
+
+#[test]
+fn a_page_that_asks_only_after_a_second_step_is_still_seen() {
+    let room = Room::new();
+    room.stand.show(vec![Some(plain(SHOP))]);
+    room.desk.look_after_a_step(room.session());
+    std::thread::sleep(Duration::from_millis(300));
+    // This step ends while Guard still looks at the page before it.
+    room.desk.look_after_a_step(room.session());
+    std::thread::sleep(Duration::from_millis(400));
+    room.stand.show(vec![Some(code(SHOP))]);
+    let until = Instant::now() + Duration::from_secs(10);
+    while room.standing().is_none() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(room.standing().unwrap().reason, Reason::SecondFactor);
+    assert!(room.give_back());
+    assert!(room.desk.wait(Duration::from_secs(10)));
+}
+
+#[test]
+fn a_turn_guard_began_ends_when_the_page_no_longer_asks() {
+    let done = [Some(plain(SHOP))];
+    let ends = |begun: bool| {
+        let mut sign_in = SignIn {
+            begun,
+            ..SignIn::default()
+        };
+        (0..10).any(|_| sign_in.look(&done).is_some())
+    };
+    // Guard saw the page ask, so a page that asks nothing means the person is done. A turn the
+    // agent began says nothing about the page yet.
+    assert!(ends(true));
+    assert!(!ends(false));
+}
+
+#[test]
+fn a_call_with_more_than_a_reason_or_in_a_stopped_session_begins_no_turn() {
+    let room = Room::new();
+    let with_text = json!({"reason": "second-factor", "note": "press allow"});
+    let answer = room.call(tool::NAME, with_text).unwrap();
+    assert_eq!(answer["result"]["isError"], true);
+    assert_eq!(room.desk.turns(), 0);
+
+    let store = crate::browser_live::open(room.home.path()).unwrap();
+    let now = crate::browser_live::now_unix();
+    control::apply(&store.connection, KEY, "codex", control::Change::Stop, now).unwrap();
+    drop(store);
+    let answer = room.call(tool::NAME, json!({"reason": "passkey"})).unwrap();
+    assert_eq!(answer["result"]["isError"], true);
+    assert_eq!(room.desk.turns(), 0);
 }

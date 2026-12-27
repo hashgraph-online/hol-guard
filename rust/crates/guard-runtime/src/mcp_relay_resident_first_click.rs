@@ -130,6 +130,11 @@ impl FirstClick {
         }
     }
 
+    /// Whether no turn began since the last step.
+    pub(super) fn knows(&self, turns: u32) -> bool {
+        self.turns == turns
+    }
+
     /// Whether the person had the browser since the last step. `turns` counts all of them.
     pub(super) fn handed_over(&mut self, turns: u32) -> bool {
         if self.turns == turns {
@@ -375,7 +380,11 @@ impl FirstClick {
             return;
         }
         if let Throwaway::Handed(before) = &self.state {
-            self.state = match page.and_then(site_of) {
+            // A page Guard cannot name says nothing yet: the next one decides.
+            let Some(page) = page else {
+                return;
+            };
+            self.state = match site_of(page) {
                 Some(site) if before.as_ref().is_none_or(|before| *before == site) => {
                     Throwaway::SignedIn(site)
                 }

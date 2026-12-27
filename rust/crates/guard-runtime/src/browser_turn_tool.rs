@@ -74,15 +74,13 @@ pub(crate) fn hook_calls(call: &HookBrowserMcpCall) -> bool {
             before.is_empty() || ["__", ":", "."].iter().any(|mark| before.ends_with(mark))
         })
     });
-    named
-        && call.arguments.as_object().is_some_and(|fields| {
-            fields.len() == 1
-                && fields
-                    .get("reason")
-                    .and_then(Value::as_str)
-                    .and_then(Reason::parse)
-                    .is_some()
-        })
+    named && reason_of(&call.arguments).is_some()
+}
+
+/// The reason a call names, when it names nothing else.
+fn reason_of(arguments: &Value) -> Option<Reason> {
+    let fields = arguments.as_object().filter(|fields| fields.len() == 1)?;
+    Reason::parse(fields.get("reason")?.as_str()?)
 }
 
 /// The answer to the call `params`, when it is the tool's own or comes during the person's turn.
@@ -103,14 +101,16 @@ pub(crate) fn answer(
     if let Some(ending) = desk.take_ending() {
         return Some(said(id, over(ending), false));
     }
-    let reason = params
-        .get("arguments")
-        .and_then(|arguments| arguments.get("reason"))
-        .and_then(Value::as_str)
-        .and_then(Reason::parse);
-    let Some(reason) = reason else {
+    let Some(reason) = params.get("arguments").and_then(reason_of) else {
         return Some(said(id, WHICH, true));
     };
+    let stopped = session.and_then(|session| {
+        let key = Some(session.key.clone());
+        crate::browser_live::relay::SessionHold::of(session.guard_home.clone(), key).line()
+    });
+    if let Some(line) = stopped {
+        return Some(said(id, line, true));
+    }
     let begun = session.map_or(Begun::Failed, |session| desk.begin(session, reason, site));
     let (text, is_error) = match begun {
         Begun::Yes => (STARTED, false),
@@ -137,6 +137,11 @@ const fn over(ending: Ending) -> &'static str {
              for them."
         }
     }
+}
+
+/// The answer to a step that may not reach the agent, because the person has the browser.
+pub(crate) fn still(id: Option<&Value>) -> Value {
+    said(id, STILL, true)
 }
 
 fn said(id: Option<&Value>, text: &str, is_error: bool) -> Value {

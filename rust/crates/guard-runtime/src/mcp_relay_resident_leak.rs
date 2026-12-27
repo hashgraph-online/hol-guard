@@ -117,7 +117,11 @@ impl ResidentRelayAuthority {
             return None;
         }
         let guard_home = self.facts.as_ref()?.guard_home.clone();
-        let step = json!({"load": {"url": url, "redirected": redirected}});
+        let step = json!({"load": {
+            "url": url,
+            "redirected": redirected,
+            "persons": crate::browser_turn::desk().is_on(),
+        }});
         let payload = leak_payload(&guard_home, step)?;
         let output = self.exchange(Path::new(&guard_home), &payload)?;
         leaves(&output)

@@ -18,6 +18,7 @@ pub(super) const LOOK: &str = r#"(() => {
     const box = element.getBoundingClientRect();
     const style = getComputedStyle(element);
     return box.width >= width && box.height >= height && box.right > 0 && box.bottom > 0
+      && box.left < window.innerWidth && box.top < window.innerHeight
       && style.visibility === 'visible' && style.display !== 'none' && Number(style.opacity) > 0;
   };
   const roots = [document];
@@ -42,7 +43,12 @@ pub(super) const LOOK: &str = r#"(() => {
     password: fields.some((field) => field.type === 'password'),
     account: fields.some((field) => field.type === 'email' || purpose(field).includes('username')),
     frames: frames.map((frame) => {
-      try { return new URL(frame.src, location.href).origin; } catch { return ''; }
+      try {
+        const from = new URL(frame.src, location.href);
+        // The same site also serves maps, videos and documents.
+        const google = /(^|\.)google\.com$/.test(from.hostname);
+        return google && !from.pathname.startsWith('/recaptcha/') ? '' : from.origin;
+      } catch { return ''; }
     }),
   });
 })()"#;
@@ -130,8 +136,19 @@ impl Page {
 
     /// Whether the page still has something of a sign-in, so that a turn is not over.
     pub(super) fn is_a_sign_in(&self) -> bool {
-        self.password || self.needs(false).is_some() || is_one_of(&self.origin, &COMPANY_SIGN_INS)
+        self.asks_for_a_sign_in() || self.is_a_company_sign_in()
     }
+
+    /// Whether the page waits for something the person signs in with. A company's sign-in page left
+    /// open afterwards does not.
+    pub(super) fn asks_for_a_sign_in(&self) -> bool {
+        self.password || self.needs(false).is_some()
+    }
+}
+
+/// Whether `host` is a service where people sign in for other sites.
+pub(super) fn signs_in_for_others(host: &str) -> bool {
+    is_one_of(&format!("https://{host}"), &COMPANY_SIGN_INS)
 }
 
 /// Whether `origin` is one of `hosts` or under one of them.
@@ -155,11 +172,11 @@ pub(super) fn needs_a_person(
     let saved: Vec<String> = crate::browser_secrets::entries(guard_home)
         .unwrap_or_default()
         .iter()
-        .filter_map(|entry| site_of(&entry.site))
+        .map(|entry| entry.site.clone())
         .collect();
     pages.iter().flatten().find_map(|page| {
         let site = site_of(&page.origin)?;
-        let reason = page.needs(saved.contains(&site))?;
+        let reason = page.needs(saved.contains(&page.origin))?;
         let own =
             is_local(&page.origin) || crate::browser_leak::inside::on_this_computer(&page.origin);
         (!own).then_some((reason, site))

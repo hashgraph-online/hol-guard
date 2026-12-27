@@ -19,7 +19,6 @@ pub(crate) const NO_FILES: &str =
 /// Whether a page may load during the person's turn. `false` when its address would carry private
 /// text away, or nothing could check that in time.
 pub(crate) fn may_load<A: RelayAuthority>(authority: &mut A, load: &PageLoad) -> bool {
-    let secret = fills().carried(&load.url, |site| same_site(site, &load.url));
-    secret.is_none()
+    !load.takes_a_secret(fills(), |site| same_site(site, &load.url))
         && (is_local(&load.url) || authority.load_leaves(&load.url, load.redirected) == Some(false))
 }

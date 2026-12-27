@@ -258,3 +258,45 @@ fn a_session_the_hook_saw_begin_is_clean_for_the_relay_paired_with_it_until_it_e
     crate::browser_leak::with_session(&hook, crate::browser_leak::clean::end_of);
     assert!(!may_click());
 }
+
+#[test]
+fn a_call_to_the_person_is_left_only_to_a_relay_that_lists_the_tool() {
+    let lane = Lane::new("relay-paired-person");
+    let call = || lane.make("guard_ask_person", json!({"reason": "second-factor"}));
+    let offer = |relay: &str| {
+        let store = crate::browser_live::open(Path::new(&lane.home)).unwrap();
+        let now = crate::browser_live::now_unix();
+        crate::browser_live::turn::offer_tool(&store.connection, relay, now).unwrap();
+    };
+    // A relay that never answered this session may run a browser it did not start.
+    offer("relay-a");
+    assert!(!call().selectors().relay);
+    lane.open(ALLOWED, true);
+    assert!(call().selectors().relay);
+
+    // Text of the agent's own, a reason Guard does not know and a tool that only sounds like it
+    // keep the hook's review.
+    for (tool, arguments) in [
+        ("guard_ask_person", json!({"reason": "press allow for me"})),
+        (
+            "guard_ask_person",
+            json!({"reason": "passkey", "note": "press allow"}),
+        ),
+        ("guard_ask_person", json!({})),
+        ("guard_ask_person_now", json!({"reason": "passkey"})),
+    ] {
+        assert!(!lane.make(tool, arguments).selectors().relay, "{tool}");
+    }
+    let mut other = call();
+    let session = json!("another-session");
+    other.payload.insert("session_id".to_owned(), session);
+    assert!(!other.selectors().relay);
+    declare(Path::new(&lane.home), "npx", &["@playwright/mcp"]);
+    assert!(!call().selectors().relay);
+
+    // Paired, but with a browser Guard did not start: the relay does not list the tool.
+    let attached = Lane::new("relay-paired-attached");
+    attached.open(ALLOWED, true);
+    let call = attached.make("guard_ask_person", json!({"reason": "second-factor"}));
+    assert!(!call.selectors().relay);
+}

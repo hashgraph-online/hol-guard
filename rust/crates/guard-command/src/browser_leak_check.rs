@@ -45,6 +45,8 @@ pub struct LeakSession {
     private_seen: bool,
     /// Whether an answer was too long to read to its end.
     unread: bool,
+    /// Whether this process did not see the session start, so it may have read what nobody kept.
+    forgotten: bool,
     /// Addresses given by the request, the public web, or an earlier step that ran.
     seen: Recent<u64>,
     /// Addresses a private page offered, with that page's site.
@@ -84,6 +86,7 @@ impl LeakSession {
     pub fn resumed() -> Self {
         Self {
             private_seen: true,
+            forgotten: true,
             ..Self::default()
         }
     }
@@ -218,7 +221,9 @@ impl LeakSession {
             return None;
         }
         let prose = |(_, text): &(String, String)| Compact::of(text).bytes().len() >= PROSE_BYTES;
-        let unknown = has_random_part(&site, &outgoing.parts)
+        // Text the index knows was compared with the site already.
+        let lost = |text: &str| self.forgotten && self.index.find(text, |_| false).is_none();
+        let unknown = has_random_part(&site, &outgoing.parts, lost)
             || self.unread && outgoing.parts.iter().any(prose);
         if !self.used_sites.contains(&site) && unknown {
             return Some(LeakFinding::UnknownPart { site });

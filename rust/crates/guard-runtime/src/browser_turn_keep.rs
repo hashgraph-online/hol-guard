@@ -16,7 +16,7 @@ use guard_browser_relay::page_gate::PageLoad;
 use guard_command::browser_leak_address::site_of;
 use serde_json::{json, Map, Value};
 
-use super::page::Page;
+use super::page::{signs_in_for_others, Page};
 use super::{Desk, Session};
 use crate::aibom_artifact::sha256_hex;
 use crate::browser_kept_sites::{self as kept, Vault};
@@ -85,11 +85,13 @@ impl Desk {
         let Some(site) = site_of(&load.url) else {
             return Vec::new();
         };
+        // Many sites are first opened in the clear and answer with the address that is not. No
+        // sign-in goes out before that one.
+        if !load.url.starts_with("https://") {
+            return Vec::new();
+        }
         let opened = (load.context.clone(), site.clone());
-        if !self.keeper.memory().opened.insert(opened)
-            || load.method != "GET"
-            || !load.url.starts_with("https://")
-        {
+        if !self.keeper.memory().opened.insert(opened) || load.method != "GET" {
             return Vec::new();
         }
         let now = crate::browser_live::now_unix();
@@ -122,12 +124,17 @@ impl Desk {
         }
         let until = crate::browser_live::now_unix() + OFFER_SECONDS;
         let owner = (session.key.as_str(), session.harness.as_str());
+        let mut id = [0_u8; 16];
+        if getrandom::fill(&mut id).is_err() {
+            return;
+        }
+        let id = hex::encode(id);
         let made = {
             // No turn begins in between, so the offer of an older turn never covers a newer one.
             let memory = self.memory();
             memory.turns == turn
                 && crate::browser_live::open(&session.guard_home).is_some_and(|store| {
-                    offer::make(&store.connection, owner, &site, until).is_ok()
+                    offer::make(&store.connection, owner, (&id, &site), until).is_ok()
                 })
         };
         if !made {
@@ -142,12 +149,12 @@ impl Desk {
             if !self.browser.is_open() || crate::browser_live::now_unix() >= until {
                 break;
             }
-            match answered(session) {
+            match answered(session, &id) {
                 Some(State::Offered) => {}
                 Some(State::Keeping) => {
                     if !self.keep(&session.guard_home, &site) {
                         if let Some(store) = crate::browser_live::open(&session.guard_home) {
-                            let _ = offer::failed(&store.connection, &session.key);
+                            let _ = offer::failed(&store.connection, &id);
                         }
                         return;
                     }
@@ -156,11 +163,15 @@ impl Desk {
                 Some(State::Failed) | None => break,
             }
         }
-        withdraw(session);
+        // Only this one: a turn that began just now may have made its own.
+        if let Some(store) = crate::browser_live::open(&session.guard_home) {
+            let _ = offer::over(&store.connection, &id);
+        }
     }
 
     /// The site the person signed in on: the one they were called for if it is still open, or the
-    /// only open one. A company's sign-in service is never it.
+    /// only open one. A company's sign-in service is never it. None while a page still asks for a
+    /// sign-in: the person gave the browser back without one.
     fn signed_in_on(&self, named: Option<&str>) -> Option<String> {
         let named = named.and_then(|site| site_of(&format!("https://{site}")));
         for look in 0..LOOKS {
@@ -168,6 +179,9 @@ impl Desk {
                 std::thread::sleep(self.look_every);
             }
             let pages = self.browser.pages();
+            if pages.iter().flatten().any(Page::asks_for_a_sign_in) {
+                continue;
+            }
             let open: BTreeSet<String> = pages
                 .iter()
                 .flatten()
@@ -186,7 +200,7 @@ impl Desk {
     }
 
     fn keep(self: &Arc<Self>, guard_home: &Path, site: &str) -> bool {
-        let cookies = cookies_of(&self.browser.cookies(), site);
+        let cookies = cookies_of(&self.browser.cookies().0, site);
         let now = crate::browser_live::now_unix();
         let vault = self.keeper.vault.as_ref();
         let done = !cookies.is_empty()
@@ -229,16 +243,43 @@ impl Desk {
     }
 
     fn refresh(&self, guard_home: &Path) {
-        // A sign-in that is under way is not kept half done.
+        // A sign-in that is under way is not kept half done, nor one that a turn began to change
+        // while the pages answered.
+        let turn = self.turns();
         if self.is_on() {
             return;
         }
         let followed = self.keeper.memory().followed.clone();
-        let every = self.browser.cookies();
+        let open: Vec<String> = self
+            .browser
+            .pages()
+            .iter()
+            .flatten()
+            .map(|page| page.origin.clone())
+            .collect();
+        let (every, is_whole) = self.browser.cookies();
+        if self.is_on() || self.turns() != turn {
+            return;
+        }
         for (site, before) in followed {
             let cookies = cookies_of(&every, &site);
             let now = Some(digest(&cookies));
-            if cookies.is_empty() || now == before {
+            if cookies.is_empty() {
+                // The site is open without any cookie it had: the person or the site signed out.
+                // Other tabs may have cookies of their own, so a page that says nothing counts as
+                // one that is still signed in.
+                let is_open = open
+                    .iter()
+                    .any(|origin| site_of(origin).as_ref() == Some(&site));
+                if before.is_some() && is_whole && is_open {
+                    let vault = self.keeper.vault.as_ref();
+                    if kept::forget(vault, guard_home, &site).is_ok() {
+                        self.keeper.memory().followed.remove(&site);
+                    }
+                }
+                continue;
+            }
+            if now == before {
                 continue;
             }
             let at = crate::browser_live::now_unix();
@@ -258,23 +299,21 @@ impl Desk {
 }
 
 /// What the person answered. A store that cannot be read says nothing yet.
-fn answered(session: &Session) -> Option<State> {
+fn answered(session: &Session, id: &str) -> Option<State> {
     let store = session
         .guard_home
         .join(crate::local_store_read::STORE_FILE_NAME);
     match crate::local_store_read::open_read_only(&store) {
-        Ok(Some(connection)) => {
-            offer::state(&connection, &session.key).unwrap_or(Some(State::Offered))
-        }
+        Ok(Some(connection)) => offer::state(&connection, id).unwrap_or(Some(State::Offered)),
         _ => Some(State::Offered),
     }
 }
 
-/// Removes the offer of `session`, if it has one.
+/// Removes any offer of `session`.
 pub(super) fn withdraw(session: &Session) {
     if let Some(store) = crate::browser_live::open(&session.guard_home) {
         // A row that stays runs out on its own.
-        let _ = offer::over(&store.connection, &session.key);
+        let _ = offer::withdraw(&store.connection, &session.key);
     }
 }
 
@@ -287,9 +326,12 @@ fn host_of(cookie: &Value) -> Option<(&str, bool)> {
     (!host.is_empty()).then_some((host, is_wide))
 }
 
+/// The cookies of `site`, without those of a service where people sign in for other sites: they
+/// would sign an agent in on every one of them.
 fn cookies_of(cookies: &[Value], site: &str) -> Vec<Value> {
     let is_ours = |cookie: &&Value| {
         host_of(cookie)
+            .filter(|(host, _)| !signs_in_for_others(host))
             .and_then(|(host, _)| site_of(&format!("https://{host}")))
             .as_deref()
             == Some(site)
@@ -333,6 +375,10 @@ fn digest(cookies: &[Value]) -> String {
                 cookie["domain"],
                 cookie["path"],
                 cookie["value"],
+                cookie["secure"],
+                cookie["httpOnly"],
+                cookie["sameSite"],
+                cookie["partitionKey"],
                 day
             ])
             .to_string()

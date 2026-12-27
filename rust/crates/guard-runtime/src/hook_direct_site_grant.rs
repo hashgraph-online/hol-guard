@@ -165,7 +165,7 @@ pub(crate) fn site_selectors(
         page::forget(harness, payload, guard_home);
         // The call that hands the browser to the person is no browser step, so it has no intent.
         return SiteSelectors {
-            relay: relay::relay_answers(harness, payload)
+            relay: relay::relay_answers(harness, payload, Path::new(guard_home))
                 && relay::launch_relayed(harness, payload, guard_home, launch),
             ..SiteSelectors::default()
         };

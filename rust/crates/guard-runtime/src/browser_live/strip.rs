@@ -251,7 +251,11 @@ pub(crate) fn rows(
                 "site": turn.site,
                 "expires_unix": turn.expires_unix,
             })),
-            "offer": offer.map(|(site, state)| json!({ "site": site, "state": state.name() })),
+            "offer": offer.map(|offer| json!({
+                "id": offer.id,
+                "site": offer.site,
+                "state": offer.state.name(),
+            })),
             "first_unix": live.first_unix,
             "last_unix": live.last_unix,
             "read_sites": read_sites,

@@ -354,3 +354,28 @@ fn only_the_persons_own_request_names_a_site() {
     paired_with(chat, session);
     assert!(may_click(session, shop), "the person");
 }
+
+#[test]
+fn an_address_the_person_opened_is_not_one_the_agent_saw() {
+    let left = |session: &str, persons: bool| {
+        let _ = open(session, "https://shop.example.com/");
+        read_page(session);
+        let long = "https://new.example.org/r/4fQ9zXw7Lk2Vt8Rb3Nc6Yd1H";
+        let step = json!({"load": {"url": long, "redirected": false, "persons": persons}});
+        ask(session, step);
+        load(session, long, false)
+    };
+    // The person's own load leaves no trace, so the agent's call to the same address is judged as
+    // if nobody had been there.
+    let fresh = {
+        let session = "persons-load-none";
+        let _ = open(session, "https://shop.example.com/");
+        read_page(session);
+        load(
+            session,
+            "https://new.example.org/r/4fQ9zXw7Lk2Vt8Rb3Nc6Yd1H",
+            false,
+        )
+    };
+    assert_eq!(left("persons-load-theirs", true), fresh);
+}

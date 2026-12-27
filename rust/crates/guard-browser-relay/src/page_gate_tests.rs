@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use crate::command::{CommandFacts, RelayDecider, RelayDecision};
 use crate::frame::Sender;
 use crate::message::Message;
+use crate::page_gate::FormBody;
 use crate::page_gate::{Gated, PageGate, PageLoad};
 use crate::serve_tests::{read_message, send};
 
@@ -421,6 +422,7 @@ fn a_load_reads_as_the_navigation_that_asks_for_it() {
         source: None,
         redirected: false,
         context: String::new(),
+        body: FormBody::Nothing,
     };
     let get = load("GET").facts();
     assert_eq!(get.method, "Page.navigate");
@@ -454,4 +456,14 @@ fn downloads_go_to_the_holding_folder_before_the_gate_attaches() {
     chrome.accept(&listing);
     chrome.refuse(&holding);
     assert!(!running.gate.join().unwrap());
+}
+
+#[test]
+fn a_form_body_is_read_and_never_printed() {
+    let body = |request: Value| FormBody::of(&json!({ "request": request }));
+    let sent = body(json!({"hasPostData": true, "postData": "code=synthetic-one"}));
+    assert_eq!(sent, FormBody::Text("code=synthetic-one".to_owned()));
+    assert_eq!(format!("{sent:?}"), "Text");
+    assert_eq!(body(json!({"hasPostData": true})), FormBody::Unread);
+    assert_eq!(body(json!({"method": "GET"})), FormBody::Nothing);
 }

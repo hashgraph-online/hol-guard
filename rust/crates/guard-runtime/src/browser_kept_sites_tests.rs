@@ -4,9 +4,36 @@ use std::sync::Mutex;
 use serde_json::json;
 
 use super::*;
+use crate::secret_store_platform;
 
 const SITE: &str = "example-shop.com";
 const DAY: i64 = 24 * 60 * 60;
+
+/// A secret store that writes `writes` more records and removes nothing while `is_stuck`.
+struct Failing {
+    drawer: Drawer,
+    writes: std::cell::Cell<usize>,
+    is_stuck: std::cell::Cell<bool>,
+}
+
+impl Vault for Failing {
+    fn read(&self, account: &str) -> Result<Option<Zeroizing<String>>, String> {
+        self.drawer.read(account)
+    }
+
+    fn write(&self, account: &str, record: &str) -> Result<(), String> {
+        let left = self.writes.get().checked_sub(1).ok_or("full")?;
+        self.writes.set(left);
+        self.drawer.write(account, record)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), String> {
+        if self.is_stuck.get() {
+            return Err("stuck".to_owned());
+        }
+        self.drawer.delete(account)
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Drawer(Mutex<BTreeMap<String, String>>);
@@ -157,4 +184,68 @@ fn a_list_that_cannot_be_read_is_never_reported_as_forgotten() {
         forget(&vault, home.path(), SITE),
         Err(UNREADABLE.to_owned())
     );
+}
+
+#[test]
+fn a_newer_copy_that_cannot_be_written_leaves_the_old_one_whole() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let vault = Failing {
+        drawer: Drawer::default(),
+        writes: 9.into(),
+        is_stuck: false.into(),
+    };
+    let first = cookie(&"a".repeat(2 * PART_BYTES));
+    keep(&vault, home, SITE, &first, true, 1).unwrap();
+    let parts = vault.drawer.len();
+    assert!(parts > 1);
+    // The second copy fails after its first part, once with a store that also removes nothing.
+    for is_stuck in [false, true] {
+        vault.is_stuck.set(is_stuck);
+        vault.writes.set(1);
+        let second = cookie(&"b".repeat(2 * PART_BYTES));
+        assert!(keep(&vault, home, SITE, &second, false, 2).is_err());
+        assert_eq!(vault.drawer.len(), parts + usize::from(is_stuck));
+        assert_eq!(take_out(&vault, home, SITE, 3), Ok(Some(first.clone())));
+    }
+    // "Forget" does not say yes while anything is left, and then takes that part too.
+    assert!(forget(&vault, home, SITE).is_err());
+    assert!(is_kept(home, SITE));
+    vault.is_stuck.set(false);
+    assert_eq!(forget(&vault, home, SITE), Ok(true));
+    assert_eq!(vault.drawer.len(), 0);
+}
+
+#[test]
+fn a_part_that_could_not_be_removed_goes_with_the_next_change() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let vault = Failing {
+        drawer: Drawer::default(),
+        writes: 9.into(),
+        is_stuck: true.into(),
+    };
+    keep(&vault, home, SITE, &cookie("one"), true, 1).unwrap();
+    keep(&vault, home, SITE, &cookie("two"), false, 2).unwrap();
+    assert_eq!(vault.drawer.len(), 2);
+    vault.is_stuck.set(false);
+    keep(&vault, home, SITE, &cookie("three"), false, 3).unwrap();
+    assert_eq!(vault.drawer.len(), 1);
+    assert_eq!(take_out(&vault, home, SITE, 4), Ok(Some(cookie("three"))));
+}
+
+#[test]
+fn a_site_nobody_uses_any_more_takes_no_place_on_a_full_list() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let vault = Drawer::default();
+    for at in 0..MAX_SITES {
+        let site = format!("shop-{at}.example");
+        keep(&vault, home, &site, &cookie("one"), true, 20 * DAY).unwrap();
+    }
+    let one_more = |now| keep(&vault, home, SITE, &cookie("one"), true, now);
+    assert_eq!(one_more(21 * DAY), Err(TOO_MANY.to_owned()));
+    assert_eq!(one_more(60 * DAY), Ok(true));
+    assert_eq!(sites(home).unwrap().len(), 1);
+    assert_eq!(vault.len(), 1);
 }

@@ -68,3 +68,15 @@ fn only_what_can_show_a_page_is_asked_about_it() {
     let pages = ["P1", "P2", "P3"].map(|key| Some(key.to_owned()));
     assert_eq!(tracker.page_sessions(), pages);
 }
+
+#[test]
+fn a_page_on_a_port_of_its_own_is_the_page_of_its_site() {
+    let mut tracker = Tracker::for_browser();
+    attached(&mut tracker, "P1", "SHOP", "https://shop.example.net/");
+    attached(&mut tracker, "P2", "ID", "https://id.example.com:8443/");
+    let shown = [Some("P2".to_owned())];
+    assert_eq!(tracker.pages_to_show(Some("example.com")), shown);
+    let origin = Some("https://id.example.com:8443");
+    assert_eq!(tracker.pages_to_show(origin), shown);
+    assert!(tracker.pages_to_show(Some("ample.com")).is_empty());
+}

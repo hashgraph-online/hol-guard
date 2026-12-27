@@ -11,14 +11,14 @@
 use std::fs;
 use std::path::Path;
 
-use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zeroize::Zeroizing;
 
 use crate::aibom_artifact::sha256_hex;
-use crate::daemon_edge::standalone::write_private_atomic;
-use crate::secret_store_platform;
+use crate::browser_secrets::{hold, save};
+/// Where the cookies themselves are.
+pub(crate) use crate::browser_secrets::{Keychain as Vault, SystemKeychain as SystemVault};
 
 const SCHEMA: &str = "guard-browser-signed-in.v1";
 pub(crate) const DIR: &str = "browser-signed-in";
@@ -34,29 +34,6 @@ const UNWRITABLE: &str = "browser_signed_in_unwritable";
 pub(crate) const TOO_MANY: &str = "browser_signed_in_full";
 pub(crate) const TOO_LARGE: &str = "browser_signed_in_too_large";
 
-/// Where the cookies themselves are.
-pub(crate) trait Vault {
-    fn read(&self, account: &str) -> Result<Option<Zeroizing<String>>, String>;
-    fn write(&self, account: &str, record: &str) -> Result<(), String>;
-    fn delete(&self, account: &str) -> Result<(), String>;
-}
-
-pub(crate) struct SystemVault;
-
-impl Vault for SystemVault {
-    fn read(&self, account: &str) -> Result<Option<Zeroizing<String>>, String> {
-        Ok(secret_store_platform::read(account)?.map(|value| value.into_inner()))
-    }
-
-    fn write(&self, account: &str, record: &str) -> Result<(), String> {
-        secret_store_platform::write(account, record)
-    }
-
-    fn delete(&self, account: &str) -> Result<(), String> {
-        secret_store_platform::delete(account)
-    }
-}
-
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeptSite {
@@ -64,7 +41,25 @@ pub(crate) struct KeptSite {
     pub(crate) site: String,
     pub(crate) kept_unix: i64,
     pub(crate) used_unix: i64,
+    copy: SavedCopy,
+}
+
+/// One saved copy of the cookies of a site. A newer copy never takes the place of the old one in
+/// the secret store: the old one is removed after the list names the new one, so a write that
+/// fails halfway costs nothing.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SavedCopy {
+    number: u64,
     parts: usize,
+}
+
+/// A copy no site uses any more, or not yet. It is listed until it is gone from the secret store.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Stray {
+    site: String,
+    copy: SavedCopy,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -72,63 +67,154 @@ pub(crate) struct KeptSite {
 struct Index {
     schema: String,
     sites: Vec<KeptSite>,
+    strays: Vec<Stray>,
 }
 
-fn account(guard_home: &Path, site: &str, part: usize) -> String {
+impl Index {
+    /// Every copy the list knows of, with its site.
+    fn copies(&self) -> impl Iterator<Item = (&str, &SavedCopy)> {
+        let kept = self
+            .sites
+            .iter()
+            .map(|kept| (kept.site.as_str(), &kept.copy));
+        let strays = self
+            .strays
+            .iter()
+            .map(|gone| (gone.site.as_str(), &gone.copy));
+        kept.chain(strays)
+    }
+}
+
+fn account(guard_home: &Path, site: &str, number: u64, part: usize) -> String {
     // The daemon and the relay may spell the same folder differently.
     let home = fs::canonicalize(guard_home).unwrap_or_else(|_| guard_home.to_path_buf());
-    let named = format!("{}\n{site}\n{part}", home.to_string_lossy());
+    let named = format!("{}\n{site}\n{number}\n{part}", home.to_string_lossy());
     format!("browser-signed-in.{}", sha256_hex(&named))
 }
 
-/// Every kept site, sorted by name.
-pub(crate) fn sites(guard_home: &Path) -> Result<Vec<KeptSite>, String> {
+fn read_index(guard_home: &Path) -> Result<Index, String> {
     let encoded = match fs::read(guard_home.join(DIR).join(FILE)) {
         Ok(encoded) => encoded,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Index {
+                schema: SCHEMA.to_owned(),
+                sites: Vec::new(),
+                strays: Vec::new(),
+            })
+        }
         Err(_) => return Err(UNREADABLE.to_owned()),
     };
     let index: Index = serde_json::from_slice(&encoded).map_err(|_| UNREADABLE.to_owned())?;
     if index.schema != SCHEMA {
         return Err(UNREADABLE.to_owned());
     }
-    Ok(index.sites)
+    Ok(index)
+}
+
+/// Every kept site, sorted by name.
+pub(crate) fn sites(guard_home: &Path) -> Result<Vec<KeptSite>, String> {
+    Ok(read_index(guard_home)?.sites)
 }
 
 pub(crate) fn is_kept(guard_home: &Path, site: &str) -> bool {
     sites(guard_home).is_ok_and(|sites| sites.iter().any(|kept| kept.site == site))
 }
 
-fn update<T>(
-    guard_home: &Path,
-    change: impl FnOnce(&mut Vec<KeptSite>) -> Result<T, String>,
-) -> Result<T, String> {
-    let unwritable = |_| UNWRITABLE.to_owned();
-    let dir = guard_home.join(DIR);
-    fs::create_dir_all(&dir).map_err(unwritable)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(unwritable)?;
+/// The list, while no other Guard process can change it.
+struct Held<'a> {
+    vault: &'a dyn Vault,
+    guard_home: &'a Path,
+    index: Index,
+    /// Released when this is dropped.
+    _lock: fs::File,
+}
+
+impl<'a> Held<'a> {
+    fn new(vault: &'a dyn Vault, guard_home: &'a Path) -> Result<Self, String> {
+        let lock = hold(&guard_home.join(DIR), LOCK).map_err(|_| UNWRITABLE.to_owned())?;
+        Ok(Self {
+            vault,
+            guard_home,
+            index: read_index(guard_home)?,
+            _lock: lock,
+        })
     }
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join(LOCK))
-        .map_err(unwritable)?;
-    // Released when `lock` is closed, however this returns.
-    FileExt::lock_exclusive(&lock).map_err(unwritable)?;
-    let mut sites = sites(guard_home)?;
-    let changed = change(&mut sites)?;
-    sites.sort_by(|left, right| left.site.cmp(&right.site));
-    let index = Index {
-        schema: SCHEMA.to_owned(),
-        sites,
-    };
-    let encoded = serde_json::to_vec_pretty(&index).map_err(|_| UNWRITABLE.to_owned())?;
-    write_private_atomic(&dir.join(FILE), &encoded).map_err(unwritable)?;
-    Ok(changed)
+
+    fn save(&mut self) -> Result<(), String> {
+        let by_name = |left: &KeptSite, right: &KeptSite| left.site.cmp(&right.site);
+        self.index.sites.sort_by(by_name);
+        save(&self.guard_home.join(DIR).join(FILE), &self.index).map_err(|_| UNWRITABLE.to_owned())
+    }
+
+    fn at(&self, site: &str) -> Option<usize> {
+        self.index.sites.iter().position(|kept| kept.site == site)
+    }
+
+    /// Takes the site at `at` off the list. Its copy goes with the next sweep.
+    fn drop_site(&mut self, at: usize) -> KeptSite {
+        let kept = self.index.sites.remove(at);
+        self.index.strays.push(Stray {
+            site: kept.site.clone(),
+            copy: kept.copy.clone(),
+        });
+        kept
+    }
+
+    /// Drops the sites nobody used for a month, apart from `but`.
+    fn expire(&mut self, but: Option<&str>, now: i64) {
+        let is_old = |kept: &KeptSite| {
+            now - kept.used_unix > UNUSED_SECONDS && Some(kept.site.as_str()) != but
+        };
+        while let Some(at) = self.index.sites.iter().position(is_old) {
+            self.drop_site(at);
+        }
+    }
+
+    /// The number of the next copy for `site`.
+    fn next_number(&self, site: &str) -> u64 {
+        self.index
+            .copies()
+            .filter(|(of, _)| *of == site)
+            .map(|(_, copy)| copy.number + 1)
+            .max()
+            .unwrap_or_default()
+    }
+
+    /// Removes every copy no site uses. One that cannot be removed now stays listed for the next
+    /// time.
+    fn sweep(&mut self) {
+        let before = self.index.strays.len();
+        let mut strays = std::mem::take(&mut self.index.strays);
+        strays.retain(|stray| self.clear(&stray.site, &stray.copy).is_err());
+        self.index.strays = strays;
+        if self.index.strays.len() != before {
+            // A list that still names a copy that is gone costs one more look for it.
+            let _ = self.save();
+        }
+    }
+
+    fn clear(&self, site: &str, copy: &SavedCopy) -> Result<(), String> {
+        (0..copy.parts).try_for_each(|part| {
+            let account = account(self.guard_home, site, copy.number, part);
+            // Not every secret store takes the removal of what it does not have.
+            match self.vault.read(&account) {
+                Ok(None) => Ok(()),
+                _ => self.vault.delete(&account),
+            }
+        })
+    }
+
+    fn read(&self, site: &str, copy: &SavedCopy) -> Result<Option<Zeroizing<String>>, String> {
+        let mut text = Zeroizing::new(String::new());
+        for part in 0..copy.parts {
+            let account = account(self.guard_home, site, copy.number, part);
+            match self.vault.read(&account)? {
+                Some(piece) => text.push_str(&piece),
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(text))
+    }
 }
 
 /// `text` in pieces the secret store takes.
@@ -179,29 +265,45 @@ pub(crate) fn keep(
     if pieces.len() > MAX_PARTS {
         return Err(TOO_LARGE.to_owned());
     }
-    update(guard_home, |sites| {
-        let at = sites.iter().position(|kept| kept.site == site);
-        if at.is_none() && !new {
-            return Ok(false);
-        }
-        if at.is_none() && sites.len() >= MAX_SITES {
-            return Err(TOO_MANY.to_owned());
-        }
-        for (part, piece) in pieces.iter().enumerate() {
-            vault.write(&account(guard_home, site, part), piece)?;
-        }
-        let before = at.map(|at| sites.remove(at));
-        for part in pieces.len()..before.as_ref().map_or(0, |kept| kept.parts) {
-            vault.delete(&account(guard_home, site, part))?;
-        }
-        sites.push(KeptSite {
-            site: site.to_owned(),
-            kept_unix: before.map_or(now, |kept| kept.kept_unix),
-            used_unix: now,
-            parts: pieces.len(),
-        });
-        Ok(true)
-    })
+    let mut held = Held::new(vault, guard_home)?;
+    let is_listed = held.at(site).is_some();
+    if !is_listed && !new {
+        return Ok(false);
+    }
+    held.expire(Some(site), now);
+    if !is_listed && held.index.sites.len() >= MAX_SITES {
+        return Err(TOO_MANY.to_owned());
+    }
+    let copy = SavedCopy {
+        number: held.next_number(site),
+        parts: pieces.len(),
+    };
+    // Listed before it is written, so a stop in between leaves nothing behind that is not named.
+    held.index.strays.push(Stray {
+        site: site.to_owned(),
+        copy: copy.clone(),
+    });
+    held.save()?;
+    let written = pieces.iter().enumerate().try_for_each(|(part, piece)| {
+        vault.write(&account(guard_home, site, copy.number, part), piece)
+    });
+    if let Err(error) = written {
+        held.sweep();
+        return Err(error);
+    }
+    held.index
+        .strays
+        .retain(|stray| stray.site != site || stray.copy != copy);
+    let before = held.at(site).map(|at| held.drop_site(at));
+    held.index.sites.push(KeptSite {
+        site: site.to_owned(),
+        kept_unix: before.map_or(now, |kept| kept.kept_unix),
+        used_unix: now,
+        copy,
+    });
+    held.save()?;
+    held.sweep();
+    Ok(true)
 }
 
 /// The cookies kept for `site`, for a browser that opens it now. Sites unused for a month are
@@ -215,46 +317,37 @@ pub(crate) fn take_out(
     if !is_kept(guard_home, site) {
         return Ok(None);
     }
-    update(guard_home, |sites| {
-        let is_old = |kept: &KeptSite| now - kept.used_unix > UNUSED_SECONDS;
-        for old in sites.iter().filter(|kept| is_old(kept)) {
-            clear(vault, guard_home, old)?;
+    let mut held = Held::new(vault, guard_home)?;
+    held.expire(None, now);
+    let mut text = Ok(None);
+    if let Some(at) = held.at(site) {
+        text = held.read(site, &held.index.sites[at].copy);
+        if matches!(text, Ok(Some(_))) {
+            held.index.sites[at].used_unix = now;
         }
-        sites.retain(|kept| !is_old(kept));
-        let Some(kept) = sites.iter_mut().find(|kept| kept.site == site) else {
-            return Ok(None);
-        };
-        let mut text = Zeroizing::new(String::new());
-        for part in 0..kept.parts {
-            match vault.read(&account(guard_home, site, part))? {
-                Some(piece) => text.push_str(&piece),
-                None => return Ok(None),
-            }
-        }
-        kept.used_unix = now;
-        Ok(serde_json::from_str(&text).ok())
-    })
+    }
+    held.save()?;
+    held.sweep();
+    Ok(text?.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
 /// Removes the sign-in of `site`. Whether there was one. A list that cannot be read is an error:
 /// the person must not hear that nothing was kept.
 pub(crate) fn forget(vault: &dyn Vault, guard_home: &Path, site: &str) -> Result<bool, String> {
-    if !sites(guard_home)?.iter().any(|kept| kept.site == site) {
-        return Ok(false);
-    }
-    update(guard_home, |sites| {
-        let Some(at) = sites.iter().position(|kept| kept.site == site) else {
-            return Ok(false);
-        };
+    if read_index(guard_home)?.copies().any(|(of, _)| of == site) {
+        let mut held = Held::new(vault, guard_home)?;
         // The cookies first: a site stays listed while any of them is left.
-        clear(vault, guard_home, &sites[at])?;
-        sites.remove(at);
-        Ok(true)
-    })
-}
-
-fn clear(vault: &dyn Vault, guard_home: &Path, kept: &KeptSite) -> Result<(), String> {
-    (0..kept.parts).try_for_each(|part| vault.delete(&account(guard_home, &kept.site, part)))
+        held.index
+            .copies()
+            .filter(|(of, _)| *of == site)
+            .try_for_each(|(_, copy)| held.clear(site, copy))?;
+        let was_kept = held.at(site).is_some();
+        held.index.sites.retain(|kept| kept.site != site);
+        held.index.strays.retain(|stray| stray.site != site);
+        held.save()?;
+        return Ok(was_kept);
+    }
+    Ok(false)
 }
 
 #[cfg(test)]

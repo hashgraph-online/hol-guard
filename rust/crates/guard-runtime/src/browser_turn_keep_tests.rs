@@ -21,6 +21,7 @@ fn load(url: &str, context: &str) -> PageLoad {
         source: None,
         redirected: false,
         context: context.to_owned(),
+        body: Default::default(),
     }
 }
 
@@ -48,7 +49,7 @@ fn until(what: &str, mut is_so: impl FnMut() -> bool) {
     panic!("never: {what}");
 }
 
-fn offered(room: &Room) -> Option<(String, State)> {
+fn offered(room: &Room) -> Option<offer::Offer> {
     let store = crate::browser_live::open(room.home.path()).unwrap();
     let names = BTreeSet::from([room.session().key]);
     offer::standing(&store.connection, &names, crate::browser_live::now_unix()).unwrap()
@@ -58,7 +59,8 @@ fn say(room: &Room, keep: bool) -> bool {
     let store = crate::browser_live::open(room.home.path()).unwrap();
     let names = BTreeSet::from([room.session().key]);
     let now = crate::browser_live::now_unix();
-    offer::answer(&store.connection, &names, keep, now).unwrap()
+    let id = offered(room).map_or(String::new(), |offer| offer.id);
+    offer::answer(&store.connection, &names, &id, keep, now).unwrap()
 }
 
 /// Another process with the same home and secret store.
@@ -74,7 +76,8 @@ fn next_day(room: &Room) -> Arc<Desk> {
 fn a_sign_in_is_kept_only_after_a_yes_and_only_for_its_site() {
     let room = signed_in();
     until("an offer", || offered(&room).is_some());
-    assert_eq!(offered(&room), Some((SITE.to_owned(), State::Offered)));
+    let offer = offered(&room).unwrap();
+    assert_eq!((offer.site.as_str(), offer.state), (SITE, State::Offered));
     assert_eq!(room.vault.len(), 0);
     assert!(!kept::is_kept(room.home.path(), SITE));
     assert!(say(&room, true));
@@ -162,12 +165,56 @@ fn a_sign_in_is_put_back_once_before_the_first_page_of_a_set_of_tabs() {
     assert_eq!(count(&load(HERE, "tabs-1")), 1);
     assert_eq!(count(&load(HERE, "tabs-1")), 0);
     assert_eq!(count(&load(HERE, "tabs-2")), 1);
-    // Not in the clear, not with a form, and not after such a page was open.
+    // Not in the clear, and the page that answers with the safe address is still the first.
     assert_eq!(count(&load("http://www.example-shop.com/", "tabs-3")), 0);
-    assert_eq!(count(&load(HERE, "tabs-3")), 0);
+    assert_eq!(count(&load(HERE, "tabs-3")), 1);
+    // Not with a form, and not after such a page was open.
     let mut form = load(HERE, "tabs-4");
     form.method = "POST".to_owned();
     assert_eq!(count(&form), 0);
+    assert_eq!(count(&load(HERE, "tabs-4")), 0);
+}
+
+#[test]
+fn a_sign_out_forgets_the_site_only_when_the_open_page_shows_it() {
+    let room = signed_in();
+    until("an offer", || offered(&room).is_some());
+    assert!(say(&room, true));
+    until("a kept site", || kept::is_kept(room.home.path(), SITE));
+    let pages = room.stand.pages.lock().unwrap().clone();
+    // The site's last tab is closed, or a tab does not answer: neither is a sign-out.
+    let unknown: Vec<_> = pages.iter().cloned().chain([None]).collect();
+    for other in [vec![Some(plain("https://www.example.org"))], unknown] {
+        *room.stand.pages.lock().unwrap() = other;
+        room.stand.cookies.lock().unwrap().clear();
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(kept::is_kept(room.home.path(), SITE));
+    }
+    *room.stand.pages.lock().unwrap() = pages;
+    until("no kept site", || !kept::is_kept(room.home.path(), SITE));
+    assert_eq!(room.vault.len(), 0);
+}
+
+#[test]
+fn a_browser_given_back_on_a_sign_in_page_offers_nothing() {
+    let room = signed_in();
+    until("an offer", || offered(&room).is_some());
+    assert!(say(&room, false));
+    let mut page = plain("https://www.example-shop.com");
+    page.password = true;
+    *room.stand.pages.lock().unwrap() = vec![Some(page)];
+    assert_eq!(room.desk.signed_in_on(Some(SITE)), None);
+    assert_eq!(room.desk.signed_in_on(None), None);
+}
+
+#[test]
+fn the_cookies_of_a_company_sign_in_are_never_kept() {
+    let every = [
+        cookie("sid", "a", ".google.com"),
+        cookie("sid", "b", "accounts.google.com"),
+        cookie("sid", "c", ".accounts.google.com"),
+    ];
+    assert_eq!(cookies_of(&every, "google.com"), every[..1]);
 }
 
 #[test]
@@ -197,7 +244,7 @@ fn a_sign_in_without_cookies_says_that_it_was_not_kept() {
     room.stand.cookies.lock().unwrap().clear();
     assert!(say(&room, true));
     until("a failure", || {
-        offered(&room) == Some((SITE.to_owned(), State::Failed))
+        offered(&room).is_some_and(|offer| offer.site == SITE && offer.state == State::Failed)
     });
     assert!(!kept::is_kept(room.home.path(), SITE));
 }
@@ -213,4 +260,8 @@ fn a_cookie_that_only_lasts_longer_is_not_a_new_one() {
     assert_eq!(at(10.0 * day, "a"), at(10.0 * day + 60.0, "a"));
     assert_ne!(at(10.0 * day, "a"), at(12.0 * day, "a"));
     assert_ne!(at(10.0 * day, "a"), at(10.0 * day, "b"));
+    let mut open = cookie("sid", "a", ".example-shop.com");
+    let before = digest(&[open.clone()]);
+    open["httpOnly"] = json!(!open["httpOnly"].as_bool().unwrap_or(false));
+    assert_ne!(digest(&[open]), before);
 }

@@ -82,11 +82,18 @@ impl Asker {
     ) -> io::Result<()> {
         let id = loop {
             let id = LARGEST_ID - self.asked.fetch_add(1, Ordering::SeqCst) % (LARGEST_ID / 2);
-            if !taken(id) && !self.awaits(id) {
+            let mut waiting = self.lock();
+            if waiting.contains_key(&id) {
+                continue;
+            }
+            waiting.insert(id, answer.clone());
+            drop(waiting);
+            // The driver takes its id before it looks here, so one of the two always sees the other.
+            if !taken(id) {
                 break id;
             }
+            self.lock().remove(&id);
         };
-        self.lock().insert(id, answer);
         let mut command = json!({"id": id, "method": method, "params": params});
         if let Some(session) = session {
             command["sessionId"] = Value::from(session);
