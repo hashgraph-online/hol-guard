@@ -316,6 +316,9 @@ fn a_number_split_over_the_fields_of_a_page_tool_is_seen_in_any_order() {
         json!(r#"{"first": 20468, "second": 73519}"#),
         json!(many([json!(20468), json!(73519)])),
         json!(wide),
+        json!({"73519": "20468"}),
+        json!({"20468": 1, "73519": 1}),
+        json!({"a": {"20468": [73519]}}),
     ] {
         assert!(leaks(split.clone()), "{split}");
     }
