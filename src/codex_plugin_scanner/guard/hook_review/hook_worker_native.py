@@ -49,6 +49,7 @@ def _edge_harness_response(edge: Mapping[str, object]) -> dict[str, object]:
 
 
 _OUTAGES = offline_availability()["pre_tool"]["outages"]
+_EDGE_REWRITE_UNAVAILABLE: str = _OUTAGES["outage"]["reason_code"]
 
 
 class _HookWorkerMetrics(Protocol):
@@ -317,8 +318,7 @@ class HookWorkerNativeMixin:
                     )
                 return response, True
 
-            def unavailable(step: str, *, reason_code: str | None = None) -> tuple[dict[str, object], bool]:
-                fields = _OUTAGES[step]
+            def unavailable(reason_code: str, *, reason: str | None = None) -> tuple[dict[str, object], bool]:
                 flush_final_receipt()
                 return (
                     _record_unavailable_native(
@@ -326,8 +326,8 @@ class HookWorkerNativeMixin:
                         payload,
                         harness=native_harness,
                         event_name=native_event,
-                        reason_code=fields["reason_code"] if reason_code is None else reason_code,
-                        reason=fields.get("reason"),
+                        reason_code=reason_code,
+                        reason=reason,
                         guard_home=guard_home,
                         deadline=deadline,
                     ),
@@ -337,7 +337,7 @@ class HookWorkerNativeMixin:
             route = pre_tool_handoff(edge, recording=recording_only, workspace=workspace, deadline=deadline)
             steps = handoff_steps(route)
             if not steps:
-                return unavailable("invalid")
+                return unavailable(_OUTAGES["invalid"]["reason_code"])
             if steps[0] == "custom_block":
                 # The decoder binds this stamp to the Rust rule. Older residents
                 # could decorate only the outer response with a staged note.
@@ -379,12 +379,12 @@ class HookWorkerNativeMixin:
                 )
 
                 if command_check.failure_code is not None:
-                    return unavailable("exact", reason_code=command_check.failure_code)
+                    return unavailable(command_check.failure_code, reason=_OUTAGES["exact"]["reason"])
                 if command_check.response is not None:
                     command_block = completed_harness_response(command_check.response, edge, deadline)
                     return finish(command_block)
             if steps[-1] != "rendered":
-                return unavailable("outage")
+                return unavailable(_EDGE_REWRITE_UNAVAILABLE)
             return finish(_edge_harness_response(edge), activity_recorded=recorded)
         return (_edge_harness_response(edge), True)
 
