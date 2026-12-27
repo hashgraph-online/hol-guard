@@ -234,6 +234,7 @@ def run_workspace_contained(
         raise _reject("Guard could not re-authorize this workspace sandbox execution.")
     if result != "same":
         raise _reject("The command evidence changed before launch.")
+
     def recheck() -> None:
         require_unchanged(grant, command, workspace=workspace, home=home, expected=expected)
 

@@ -8,12 +8,12 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
-- [ ] Finish the source and wheel inventory. At `66c4b94493`, 42 Guard Python paths containing `hook` cover 11,805 lines. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
+- [ ] Finish the source and wheel inventory. With the stored launcher import restored, 43 Guard Python paths containing `hook` cover 11,845 lines. The combined branch retires 30 modules. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
 - [ ] Retire the Python grant transport with the contained launcher. Verify the shared Rust command check on both runtime selections, including publish chains, altered digests, wrong shells and scratch roots. Keep the grant recheck immediately before launch.
 - [x] Generate Windows job setup in Rust for new Pi, Oh My Pi and OpenCode launchers. Record the shared lease transport alongside the compatibility import in new source manifests.
-- [ ] Verify saved launcher replacement before deleting the compatibility import. Repeat the installed Windows owner-loss check after retirement.
+- [ ] Verify saved launcher replacement before deleting either compatibility import. Cover the stored positional and OpenCode calls through `bounded_cli_hook_bridge.py` and the Windows job import. Repeat the installed Windows owner-loss check after retirement.
 - [ ] Make evidence admission durable across refusal, process death and restart. An accepted frame currently lives in the process queue. Post-tool evidence can still be lost.
 
 ### Installation and recovery

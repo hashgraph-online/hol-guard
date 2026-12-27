@@ -328,3 +328,9 @@ def test_installed_library_refuses_invalid_review_and_workspace(tmp_path: Path) 
                 server.hook_worker.close()
             server.server_close()
         close_native_residents(home)
+
+
+def test_installed_retained_bounded_hook_entrypoints(tmp_path: Path) -> None:
+    from tests.installed_retained_bounded_hook_support import check_retained_bounded_hook_entrypoints
+
+    check_retained_bounded_hook_entrypoints(tmp_path)

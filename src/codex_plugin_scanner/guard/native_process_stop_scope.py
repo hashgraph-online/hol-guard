@@ -189,13 +189,9 @@ def windows_process_lease(
         executable = Path(launcher)
     else:
         executable = verified_runtime.path
-    return native_process_lease(executable, offline_availability()["job_lease"], allow_breakaway)
-
-
-def native_process_lease(executable: Path, plan: Mapping[str, Any], option: bool) -> subprocess.Popen[bytes]:
-    """Keep a private helper alive until the owning process closes its input pipe."""
+    plan = offline_availability()["job_lease"]
     deadline = time.monotonic() + plan["startup_ms"] / 1000
-    fields = {**plan["request"], plan["pid"]: os.getpid(), plan["option"]: option}
+    fields = {**plan["request"], plan["pid"]: os.getpid(), plan["option"]: allow_breakaway}
     request = json.dumps(fields).encode() + b"\n"
     process = _ready_lease(executable, tuple(plan["argv"]), deadline, plan["ready"].encode("ascii"), request)
     if process is None:

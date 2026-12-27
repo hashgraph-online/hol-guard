@@ -284,6 +284,7 @@
    "id": "harness_launchers",
    "class": "python_transport",
    "paths": [
+    "src/codex_plugin_scanner/guard/bounded_cli_hook_bridge.py",
     "src/codex_plugin_scanner/guard/cli/runtime_forward.py",
     "src/codex_plugin_scanner/guard/codex_hook_launch_runtime.py",
     "src/codex_plugin_scanner/guard/hook_launcher_transport.py",

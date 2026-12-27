@@ -12,6 +12,7 @@
   "dead_duplicate"
  ],
  "scope_globs": [
+  "src/codex_plugin_scanner/guard/bounded_cli_hook_bridge.py",
   "src/codex_plugin_scanner/guard/cli/runtime_forward.py",
   "src/codex_plugin_scanner/guard/cli/commands_hook*.py",
   "src/codex_plugin_scanner/guard/cli/commands_support_hook*.py",
@@ -32,6 +33,7 @@
    "id": "hook_control_and_transport",
    "class": "required_control_plane",
    "patterns": [
+    "src/codex_plugin_scanner/guard/bounded_cli_hook_bridge.py",
     "src/codex_plugin_scanner/guard/cli/runtime_forward.py",
     "src/codex_plugin_scanner/guard/cli/commands_hook.py",
     "src/codex_plugin_scanner/guard/cli/commands_hook_native_*.py",
@@ -83,13 +85,6 @@
    "source_sha256": "5442c24685aa7827e89b2f6a0346b043a55a0fa3d8e8289aa7fbab05b971d8dc",
    "forbidden_symbols": ["claude_session_start"],
    "native_replacements": ["rust/crates/guard-runtime/src/daemon_manage_claude_session_start.rs", "rust/crates/guard-runtime/src/adapters/harness_adapter/claude_session_start_owned.rs"]
-  },
-  {
-   "path": "src/codex_plugin_scanner/guard/bounded_cli_hook_bridge.py",
-   "module": "codex_plugin_scanner.guard.bounded_cli_hook_bridge",
-   "source_sha256": "d38db89efe4160ae971d311e4f4820b65c8a717de4ea41e70581af2f85855e12",
-   "forbidden_symbols": ["NATIVE_BOUNDED_HOOK_COMMAND", "NATIVE_BOUNDED_HOOK_FEATURE", "NATIVE_MUSE_HOOK_FEATURE"],
-   "native_replacements": ["rust/crates/guard-runtime/src/bounded_hook_bridge.rs", "rust/crates/guard-runtime/src/bounded_hook_bridge_forward.rs"]
   },
   {
    "path": "src/codex_plugin_scanner/guard/codex_hook_repair_native.py",
@@ -2679,6 +2674,12 @@
   "tests/test_guard_shell_static_path_boundaries.py"
  ],
  "retired_bodies": [
+  {
+   "path": "src/codex_plugin_scanner/guard/bounded_cli_hook_bridge.py",
+   "source_sha256": "d38db89efe4160ae971d311e4f4820b65c8a717de4ea41e70581af2f85855e12",
+   "forbidden_symbols": ["NATIVE_BOUNDED_HOOK_COMMAND", "NATIVE_BOUNDED_HOOK_FEATURE", "NATIVE_MUSE_HOOK_FEATURE"],
+   "native_replacements": ["rust/crates/guard-runtime/src/bounded_hook_bridge.rs", "rust/crates/guard-runtime/src/bounded_hook_bridge_forward.rs"]
+  },
   {
    "path": "src/codex_plugin_scanner/guard/hook_removal.py",
    "source_sha256": "5dab4025bd92f436222e696e18d422a0511c0c60ef0e9afd6833cccc06fdac27",
