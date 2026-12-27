@@ -10,6 +10,8 @@ Keep all remaining changes in [PR #11095](https://github.com/hashgraph-online/ho
 
 Completion requires an inventory of both source and installed artifacts. Follow entry points through delegated calls, including upgrades with older residents. No Python implementation may select a hook verdict, manage a hook lifecycle or own hook evidence. Record each platform result against the candidate that produced it.
 
+Verify receipt linking across a resident restart. When a pre-tool receipt has already been stored, the pending activity must retain its decision ID without submitting the receipt again. A post-tool submission must omit completed work, including discovery. Keep the field order required by readers that inspect the prefix before decoding the payload.
+
 Rust must select the authority repair mode before any approval factor is read. A preview may capture a request, but only a digest-bound replay may apply that request. Keep inverse capture under the publication lock and recheck pending state before preparing either plan.
 
 Rust determines who recovers an evidence store. Only a resident reporting a keyed failure can take ownership. A delayed response can clear only the acknowledgement its request carried. Never acknowledge a superseded recovery, even when ownership changes while storage I/O is running.
