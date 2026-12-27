@@ -15,7 +15,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] Generate Windows job setup in Rust for new Pi, Oh My Pi and OpenCode launchers. Record the shared lease transport alongside the compatibility import in new source manifests.
 - [ ] Verify saved launcher replacement before deleting either compatibility import. Cover the stored positional and OpenCode calls through `bounded_cli_hook_bridge.py` and the Windows job import. Repeat the installed Windows owner-loss check after retirement.
 - [ ] Make evidence admission durable across refusal, process death and restart. An accepted frame currently lives in the process queue. Post-tool evidence can still be lost.
-- [ ] Check package-key eligibility against both installed stores. Include a valid reusable key, no exact token, a blank token, a conflicting one-time restriction and a foreign harness. Check the resulting approval row as well as the request sent to the store.
+- [x] At `9b736d6fe2` on macOS arm64, the installed wheel matched the Rust offline contract. With both 3.63.0 and 3.62.0, check the queue input, returned row and separate store read. Only the valid reusable package key survived. A missing token, a blank token, a conflicting one-time restriction, a foreign harness and a one-time review each produced a row without the key.
 
 ### Installation and recovery
 
@@ -38,6 +38,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Push the combined candidate to the existing PR. Batch review fixes, rerun affected checks, verify hosted checks and review threads on the final commit, then verify the merged result.
 
 ### Earlier checkpoints
+
+- [x] At `9b736d6fe2`, all 1,268 installed Guard modules matched and 30 retired modules stayed absent. The 3.62.0 to 3.63.0 upgrade and uninstall worked. Session refresh kept the user hook and replaced four stale routes. The forced older installer still refused the missing probe. Each runtime selection passed four installed observation checks and skipped the Windows check on macOS.
 
 - [x] At `f743e8b77e`, 309 hosted checks passed and 41 skipped. Windows installed discovery passed for both runtime selections. The draft still needs review on the final combined revision.
 
