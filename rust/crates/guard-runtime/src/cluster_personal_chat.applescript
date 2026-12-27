@@ -47,6 +47,10 @@ tell application "System Events"
     -- time in the same invocation that stages the non-sensitive pairing code.
     if modeName is "prepare" then return "ready " & instance
     set findingEditor to (modeName is "pair")
+    -- During launch the app can expose navigation before its chat is selected.
+    -- Wait only before the first edit. A missing chat later ends the operation.
+    set chatUnavailable to "open"
+    if findingEditor then set chatUnavailable to "loading"
     if grok then
         if bundle identifier of proc is not "com.anysphere.sand" then return "open"
         -- Electron can start with only the window exposed to System Events.
@@ -58,7 +62,7 @@ tell application "System Events"
             if (count groups of base) is not 1 then exit repeat
             set base to group 1 of base
         end repeat
-        if description of UI element 1 of group 1 of group 1 of group 2 of base is not "Grok Bot" then return "open"
+        if description of UI element 1 of group 1 of group 1 of group 2 of base is not "Grok Bot" then return chatUnavailable
         set main to group 2 of group 2 of base
         set composer to group 1 of group 1 of group 1 of group 2 of main
         set editor to my promptEditor(composer)
@@ -66,10 +70,10 @@ tell application "System Events"
         if bundle identifier of proc is not "com.meta.endo" then return "open"
         set base to group 1 of UI element 1 of scroll area 1 of group 1 of group 1 of group 1 of group 1 of group 1 of window 1 of proc
         set chatLink to UI element 2 of group 3 of base
-        if name of chatLink is not "Chat" or value of attribute "AXARIACurrent" of chatLink is not "page" then return "open"
+        if name of chatLink is not "Chat" or value of attribute "AXARIACurrent" of chatLink is not "page" then return chatUnavailable
         set editor to text area 1 of base
         set threadUI to group 6 of group 4 of base
-        if name of editor is not "Message" or name of threadUI is not "Chat thread" then return "open"
+        if name of editor is not "Message" or name of threadUI is not "Chat thread" then return chatUnavailable
     end if
     set findingEditor to false
     if guardMarker is not "" then
