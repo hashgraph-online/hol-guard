@@ -8,9 +8,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
-- [ ] On the combined build, block the receipt journal, restore it, retry twice and verify one stored decision. Check that the packaged structured outage route agrees with the Rust renderer for both runtime selections. Keep process death before the append as a separate durability check.
-
-- [ ] Finish the source and wheel inventory. At `aa63d4253b`, 42 Guard Python paths containing `hook` cover 11,824 lines. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
+- [ ] Finish the source and wheel inventory. At `90027fa042`, 42 Guard Python paths containing `hook` cover 11,829 lines. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
 - [ ] Retire the Python grant transport with the contained launcher.
@@ -39,8 +37,12 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Earlier checkpoints
 
+- [x] On the installed macOS arm64 wheel at `90027fa042`, restore a refused journal and submit the receipt twice. The earlier wheel suppressed both retries and stored nothing. The new writer persisted one decision and suppressed one duplicate. Process death before the append remains open.
+- [x] Check the 12 structured delivery cases against the packaged table. Both runtime selections withheld output for Pi and OMP on the tested workspaces, including expired requests. With a variable removed during legacy Cursor environment capture, a read returned denial and the observer returned an empty response. The managed descriptor launch also passed.
+- [x] Match all 1,267 installed Guard modules and exclude all 31 retired modules. Nine installed integrations, seven removal checks per runtime, export, approval, ownership and type checks passed.
+
 - [x] Hosted checks at `6bf99a5d15` finished with 310 passes and 42 skips. The installed Windows jobs passed all three hook checks on both runtime selections.
-- [x] At `2a224f48bf`, share the Rust activity field layout, receipt link and writer input names across both evidence paths. The release build, ownership checks and Python type checks passed. The installed package still needs verification.
+- [x] At `2a224f48bf`, share the Rust activity field layout, receipt link and writer input names across both evidence paths. The release build, ownership checks and Python type checks passed. The combined wheel at `90027fa042` passed all 12 writer checks on each runtime.
 
 - [x] At `aa63d4253b`, verify the Rust reply contract on the installed macOS wheel. Reject discovery on a pre-tool reply, a rewrite without a sink, mismatched local rule flags and numeric flags. All 1,267 Guard modules matched the source archive. All 31 retired modules were absent. Nine installed checks, seven removal checks per runtime and the export checks passed.
 - [x] Check 64 harness spellings, queue bounds and expired handoffs with both runtime selections. Feed the installed client two real replies from a matching 3.62.0 installation. With the same request and receipt IDs, the client accepted the requested harness, refused the other harness and accepted the next live reply. Forcing the older binary into the new package still failed to publish a snapshot.
