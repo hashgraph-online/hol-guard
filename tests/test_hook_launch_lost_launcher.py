@@ -269,6 +269,43 @@ def test_a_windows_launchers_exit_ends_its_job() -> None:
 
 
 @pytest.mark.skipif(not _NATIVE, reason="needs the compiled runtime")
+def test_launcher_checks_each_marker_before_confirming_a_reused_id() -> None:
+    assert _NATIVE is not None
+    child = _group()
+    groups = [{"pid": child.pid, "marker": marker} for marker in ("previous", None)]
+    request = {"op": "check_survivors", "groups": groups, "pids": []}
+    try:
+        answer = launch.native_launcher_call(request, launcher=_NATIVE)
+        assert answer is not None and answer["stopped_groups"] == []
+        assert child.poll() is None
+    finally:
+        child.kill()
+        child.wait()
+    answer = launch.native_launcher_call(request, launcher=_NATIVE)
+    assert answer is not None and answer["stopped_groups"] == [child.pid]
+
+
+@pytest.mark.skipif(not _NATIVE, reason="needs the compiled runtime")
+def test_reaped_group_does_not_clear_an_unreaped_launch_with_the_same_id() -> None:
+    assert _NATIVE is not None
+    child = _group()
+    child.kill()
+    child.wait()
+    active = _group()
+    try:
+        older = LaunchTrace(process=child, starting=True, output_ended=True, child_pid=child.pid)
+        newer = LaunchTrace(process=active, starting=True, output_ended=True, child_pid=child.pid)
+        assert launch._track_lost_launch(older)
+        assert launch._track_lost_launch(newer)
+        assert launch._containment_failed(launcher=_NATIVE)
+        assert [newer] == launch._LOST_LAUNCHES
+    finally:
+        active.kill()
+        active.wait()
+    assert not launch._containment_failed(launcher=_NATIVE)
+
+
+@pytest.mark.skipif(not _NATIVE, reason="needs the compiled runtime")
 def test_the_real_launcher_recovers_a_process_that_lost_one(tmp_path: Path) -> None:
     """The reported failure: one lost launcher made every later helper launch fail."""
     child = _group()

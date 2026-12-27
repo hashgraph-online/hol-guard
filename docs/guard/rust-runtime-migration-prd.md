@@ -10,6 +10,8 @@ Keep all remaining changes in [PR #11095](https://github.com/hashgraph-online/ho
 
 Completion requires an inventory of both source and installed artifacts. Follow entry points through delegated calls, including upgrades with older residents. No Python implementation may select a hook verdict, manage a hook lifecycle or own hook evidence. Record each platform result against the candidate that produced it.
 
+On launcher loss, bind each confirmation to the submitted launch. Reuse of a process ID cannot clear an unconfirmed launch. If a runtime cannot check survivors, preserve quarantine until a capable launcher confirms cleanup.
+
 Verify receipt linking across a resident restart. When a pre-tool receipt has already been stored, the pending activity must retain its decision ID without submitting the receipt again. A post-tool submission must omit completed work, including discovery. Keep the field order required by readers that inspect the prefix before decoding the payload.
 
 Rust must select the authority repair mode before any approval factor is read. A preview may capture a request, but only a digest-bound replay may apply that request. Keep inverse capture under the publication lock and recheck pending state before preparing either plan.

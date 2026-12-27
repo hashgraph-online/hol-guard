@@ -160,33 +160,37 @@ def _containment_failed(*, deadline: float | None = None, launcher: str | os.Pat
 def _check_survivors(launcher: str | os.PathLike[str], deadline: float) -> bool:
     """Probe and update the current latch while the caller holds its lock."""
     operation: dict[str, object] = {"op": "check_survivors", "pids": sorted(_HOOK_PROCESS_SURVIVORS)}
-    groups = [group for lost in _LOST_LAUNCHES if (group := lost.lost_group()) is not None]
+    # The wire acknowledges numeric IDs only. Bind one trace to each ID per
+    # probe so an acknowledgement cannot also retire a later use of it.
+    groups = {row["pid"]: (lost, row) for lost in _LOST_LAUNCHES if (row := lost.lost_group())}
     if groups:
-        operation["groups"] = groups
-    # A launcher killed between its launch lines never named its child, and a
-    # group whose leader is gone names nobody. Its session still leads to both.
-    sessions = [session for lost in _LOST_LAUNCHES if (session := lost.lost_session()) is not None]
+        operation["groups"] = [row for _, row in groups.values()]
+    # A session can still identify an unnamed child or a leaderless group.
+    sessions = {row["id"]: (lost, row) for lost in _LOST_LAUNCHES if (row := lost.lost_session())}
     if sessions:
-        operation["sessions"] = sessions
+        operation["sessions"] = [row for _, row in sessions.values()]
     answer = native_launcher_call(operation, launcher=launcher, deadline=deadline)
     if sessions and (answer is None or "stopped" not in answer):
         # A runtime from before sessions refuses the whole request over them,
         # and can still settle the rest.
+        sessions.clear()
         known = {key: value for key, value in operation.items() if key != "sessions"}
         answer = native_launcher_call(known, launcher=launcher, deadline=deadline)
     stopped = answer.get("stopped") if answer is not None else None
     if isinstance(stopped, list) and all(type(pid) is int and pid in _HOOK_PROCESS_SURVIVORS for pid in stopped):
         _HOOK_PROCESS_SURVIVORS.difference_update(stopped)
-    ended = answer.get("stopped_groups") if answer is not None else None
-    asked = {group["pid"] for group in groups}
-    if isinstance(ended, list) and all(type(pid) is int and pid in asked for pid in ended):
-        _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if lost.child_pid not in ended]
-    emptied = answer.get("ended_sessions") if answer is not None else None
-    asked = {session["id"] for session in sessions}
-    if isinstance(emptied, list) and all(type(pid) is int and pid in asked for pid in emptied):
-        _LOST_LAUNCHES[:] = [
-            lost for lost in _LOST_LAUNCHES if (session := lost.lost_session()) is None or session["id"] not in emptied
-        ]
+    confirmed: set[LaunchTrace] = set()
+    for field, asked, current in (
+        ("stopped_groups", groups, LaunchTrace.lost_group),
+        ("ended_sessions", sessions, LaunchTrace.lost_session),
+    ):
+        ended = answer.get(field) if answer is not None else None
+        if isinstance(ended, list) and all(type(pid) is int and pid in asked for pid in ended):
+            for pid in ended:
+                lost, sent = asked[pid]
+                if current(lost) == sent:
+                    confirmed.add(lost)
+    _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if lost not in confirmed]
     if answer is not None and answer.get("announces") is True:
         answered_by = launcher_identity(launcher)
         for lost in _LOST_LAUNCHES:

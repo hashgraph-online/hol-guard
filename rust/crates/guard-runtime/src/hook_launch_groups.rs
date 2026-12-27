@@ -131,26 +131,32 @@ pub(crate) fn announce_started(pid: u32) {
 /// each confirmed gone. Both share one window and are looked at in turn, so a
 /// group that cannot be confirmed leaves its session time to settle.
 pub(crate) fn stop_lost(groups: &[LostGroup], sessions: &[LostSession]) -> (Vec<u32>, Vec<u32>) {
+    // Older clients can send several launch identities for the same ID.
+    // The reply has room only for IDs. Confirm each identity independently
+    // and acknowledge an ID only once all its entries have settled.
     let until = Instant::now() + STOP_WINDOW;
-    let (mut gone, mut ended) = (Vec::new(), Vec::new());
+    let mut pending_groups = groups.to_vec();
+    let mut pending_sessions = sessions.to_vec();
     loop {
-        for group in groups {
-            if !gone.contains(&group.pid) && stop_group(group) {
-                gone.push(group.pid);
-            }
-        }
-        for session in sessions {
-            if !ended.contains(&session.id) && stop_session(*session) {
-                ended.push(session.id);
-            }
-        }
-        let settled = groups.iter().all(|group| gone.contains(&group.pid))
-            && sessions.iter().all(|session| ended.contains(&session.id));
-        if settled || Instant::now() >= until {
-            return (gone, ended);
+        pending_groups.retain(|group| !stop_group(group));
+        pending_sessions.retain(|session| !stop_session(*session));
+        if (pending_groups.is_empty() && pending_sessions.is_empty()) || Instant::now() >= until {
+            break;
         }
         std::thread::sleep(STOP_POLL);
     }
+    (
+        confirmed_ids(groups, &pending_groups, |group| group.pid),
+        confirmed_ids(sessions, &pending_sessions, |session| session.id),
+    )
+}
+
+fn confirmed_ids<T>(all: &[T], pending: &[T], id: fn(&T) -> u32) -> Vec<u32> {
+    let mut excluded: std::collections::BTreeSet<_> = pending.iter().map(id).collect();
+    all.iter()
+        .map(id)
+        .filter(|pid| excluded.insert(*pid))
+        .collect()
 }
 
 /// Signals the group once more; `true` only when it no longer exists.
