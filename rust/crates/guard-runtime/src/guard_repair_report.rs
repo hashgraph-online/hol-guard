@@ -32,12 +32,13 @@ const MAX_REQUEST_BYTES: u64 = 512 * 1024;
 const MAX_ERROR_CHARS: usize = 160;
 const INVALID: &str = "guard_repair_report_request_invalid";
 
-const STEPS: [(&str, &str); 7] = [
+const STEPS: [(&str, &str); 8] = [
     ("daemon", "Guard daemon"),
     ("native_runtime", "Stale native runtime state"),
     ("native_install", "Native runtime install"),
     ("onefile_leaks", "Leaked extraction folders"),
     ("hooks", "Harness hooks"),
+    ("terminal_command", "Terminal command"),
     ("package_shims", "Package-manager shims"),
     ("command_queue", "Command queue"),
 ];
@@ -99,6 +100,22 @@ fn text(value: Option<&Value>) -> &str {
     value.and_then(Value::as_str).unwrap_or("")
 }
 
+/// `summary` safe to print in a terminal: it can quote a path another program
+/// chose, so control and text-direction characters are written as escapes.
+fn printable(summary: &str) -> String {
+    let mut shown = String::with_capacity(summary.len());
+    for ch in summary.chars() {
+        if ch.is_control()
+            || matches!(ch, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        {
+            shown.extend(ch.escape_default());
+        } else {
+            shown.push(ch);
+        }
+    }
+    shown
+}
+
 fn step(name: &str, status: &str, summary: &str, detail: Map<String, Value>) -> Value {
     let title = STEPS
         .iter()
@@ -109,7 +126,7 @@ fn step(name: &str, status: &str, summary: &str, detail: Map<String, Value>) -> 
     object.insert("step".into(), name.into());
     object.insert("title".into(), title.into());
     object.insert("status".into(), status.into());
-    object.insert("summary".into(), summary.into());
+    object.insert("summary".into(), printable(summary).into());
     for (key, value) in detail {
         object.entry(key).or_insert(value);
     }
@@ -159,6 +176,7 @@ fn step_from_result(result: &Value, dry_run: bool) -> Result<Value, String> {
         "native_install" => native_install_step(object)?,
         "onefile_leaks" => onefile_step(object, dry_run)?,
         "hooks" => hooks_step(object, dry_run)?,
+        "terminal_command" => terminal_command_step(object, dry_run),
         "package_shims" => package_shims_step(object, dry_run),
         _ => command_queue_step(object, dry_run),
     })
