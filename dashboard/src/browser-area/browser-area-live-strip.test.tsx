@@ -4,7 +4,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { BrowserProtectionApiError } from "./browser-area-api";
 import { MAX_LIVE_ACTIONS, normalizeLiveSessions } from "./browser-area-live-api";
-import { browserKindLabel, doneText, isKeeping, LiveStripSection, type LiveStripState } from "./browser-area-live-strip";
+import {
+  browserKindLabel,
+  doneText,
+  isKeeping,
+  keepFailed,
+  LiveStripSection,
+  type LiveStripState,
+} from "./browser-area-live-strip";
 
 const SHOP = "https://shop.example.test";
 const DOCS = "https://docs.example.test";
@@ -118,10 +125,17 @@ const offers = normalizeLiveSessions({
     session: state,
     harness: "codex",
     state: "running",
-    offer: { site: "example-shop.com", state, cookies: "planted-value" },
+    offer: { id: `offer-${state}`, site: "example-shop.com", state, cookies: "planted-value" },
   })),
 });
-assert.deepEqual(offers[0].offer, { site: "example-shop.com", state: "offered" });
+assert.deepEqual(offers[0].offer, { id: "offer-offered", site: "example-shop.com", state: "offered" });
+// Without its name an offer could not be answered, so it is not shown.
+assert.equal(
+  normalizeLiveSessions({
+    sessions: [{ session: "one", harness: "codex", state: "running", offer: { site: "example-shop.com", state: "offered" } }],
+  })[0].offer,
+  null,
+);
 assert.equal(offers[3].offer, null);
 const offer = strip({ sessions: [offers[0]] });
 assert.match(offer, /Stay signed in here/);
@@ -130,9 +144,10 @@ assert.match(offer, /Stay signed in on example-shop\.com\?/);
 assert.match(strip({ sessions: [offers[1]] }), /Keeping the sign-in/);
 assert.match(strip({ sessions: [offers[2]] }), /could not keep the sign-in/);
 // An answer to the offer never reads as a stopped session, and the list waits until Guard is done.
-assert.match(doneText({ action: "keep", session: "one" }, 0), /keeps the sign-in/);
-assert.match(doneText({ action: "no-keep", session: "one" }, 0), /does not keep the sign-in/);
+assert.match(doneText({ action: "keep", session: "one", offer: "a" }, 0), /keeps the sign-in/);
+assert.match(doneText({ action: "no-keep", session: "one", offer: "a" }, 0), /does not keep the sign-in/);
 assert.match(doneText({ action: "stop", session: "one" }, 0), /session is stopped/);
 assert.deepEqual(offers.map((live) => isKeeping([live])), [false, true, false, false]);
+assert.deepEqual(offers.map((live) => keepFailed([live])), [false, false, true, false]);
 
 console.log("browser-area-live-strip tests passed");

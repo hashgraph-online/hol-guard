@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HiMiniArrowPath, HiMiniUserCircle } from "react-icons/hi2";
 
-import { BrowserProtectionApiError } from "./browser-area-api";
+import { codeOf } from "./browser-area-api";
 import { browserErrorMessage } from "./browser-area-model";
 import { ACTION, Empty, Row, RowList, Section } from "./browser-area-rows";
 import { fetchSignedIn, forgetSignedIn, signedInUse, type SignedInSite } from "./browser-area-signed-in";
-
-const codeOf = (failure: unknown) => (failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed");
 
 function SignedInRow(props: { held: SignedInSite; onForgotten: (site: string) => void }) {
   const { held } = props;

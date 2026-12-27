@@ -1,5 +1,5 @@
 import { fetchBrowserProtectionApi } from "../guard-api";
-import { BrowserProtectionApiError } from "./browser-area-api";
+import { BrowserProtectionApiError, readJson } from "./browser-area-api";
 import { isRecord, text, whole } from "./browser-area-fields";
 
 /** A site agents stay signed in on. Guard keeps the sign-in itself in the system keychain and never sends it here. */
@@ -21,22 +21,14 @@ export function signedInUse(held: SignedInSite): string {
   return held.usedUnix === null ? `${kept}.` : `${kept}, last used ${day(held.usedUnix)}.`;
 }
 
-async function readAnswer(response: Response): Promise<unknown> {
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new BrowserProtectionApiError((isRecord(payload) && text(payload.error)) || "browser_request_failed", response.status);
-  }
-  return payload;
-}
-
 /** The kept sign-ins, or null for a Core without the route. */
 export async function fetchSignedIn(): Promise<SignedInSite[] | null> {
   const response = await fetchBrowserProtectionApi("/v1/browser/signed-in");
-  return response.status === 404 ? null : normalizeSignedIn(await readAnswer(response));
+  return response.status === 404 ? null : normalizeSignedIn(await readJson(response));
 }
 
 export async function forgetSignedIn(site: string): Promise<void> {
-  await readAnswer(
+  await readJson(
     await fetchBrowserProtectionApi("/v1/browser/signed-in/forget", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
