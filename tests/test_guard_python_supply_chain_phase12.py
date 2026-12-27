@@ -167,9 +167,19 @@ def test_evaluate_package_request_artifact_resolves_marker_qualified_exact_requi
     assert result.packages[0]["resolvedVersion"] == "2.31.0"
 
 
+@pytest.mark.parametrize(
+    ("command", "expected_next_step"),
+    [
+        ("uv add fastapi>=0.110,<0.116", "hol-guard connect"),
+        ("uv add fastapi==0.115.0", "uv add requests==2.32.0"),
+    ],
+    ids=["unbound-composite-operand", "finite-registry-operand"],
+)
 def test_evaluate_package_request_artifact_uses_manager_specific_fix_commands_for_python_transitives(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    expected_next_step: str,
 ) -> None:
     home_dir = tmp_path / "home"
     workspace_dir = tmp_path / "workspace"
@@ -211,11 +221,20 @@ source = { registry = "https://pypi.org/simple" }
         ),
         "2026-05-19T00:00:00Z",
     )
-    artifact = artifact_from_command_fixture("uv add fastapi>=0.110,<0.116", workspace=workspace_dir)
+    artifact = artifact_from_command_fixture(command, workspace=workspace_dir)
     result = evaluate_package_request_artifact(artifact=artifact, store=store, workspace_dir=workspace_dir)
 
     assert result.decision == "block"
-    assert result.user_copy.next_step == "uv add requests==2.32.0"
+    assert result.packages[0]["name"] == "requests"
+    assert result.packages[0]["direct"] is False
+    assert result.packages[0]["resolvedVersion"] == "2.31.0"
+    # The composite operand is not part of the finite UV copy grammar.
+    # Keep the block and advise connecting, without inventing an install.
+    assert result.user_copy.next_step == expected_next_step
+    if expected_next_step == "hol-guard connect":
+        assert "uv add requests==2.32.0" not in result.user_copy.harness_message
+    else:
+        assert expected_next_step in result.user_copy.harness_message
 
 
 @pytest.mark.parametrize(

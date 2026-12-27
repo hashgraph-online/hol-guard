@@ -250,23 +250,26 @@ impl CloudUvCopyFacts {
                 || super::package_copy::UV_COPY_SOURCE_FIELDS.contains(&key.as_str())
         });
         let exact_metadata = ["name", "recommendedFixVersion"].iter().all(|key| {
-            raw.get(*key).and_then(Value::as_str).is_some_and(|value| {
-                package.get(*key).and_then(Value::as_str) == Some(value)
-            })
+            raw.get(*key)
+                .and_then(Value::as_str)
+                .is_some_and(|value| package.get(*key).and_then(Value::as_str) == Some(value))
         });
-        let advisory_fields_are_typed = ["advisoryIds", "sourceKeys"].iter().all(|key| {
-            match raw.get(*key) {
-                None | Some(Value::Null) => true,
-                Some(Value::Array(items)) => items.iter().all(Value::is_string),
-                _ => false,
-            }
-        }) && matches!(
-            raw.get("sourceStale"),
-            None | Some(Value::Null) | Some(Value::Bool(_))
-        ) && matches!(
-            raw.get("status"),
-            None | Some(Value::Null) | Some(Value::String(_))
-        );
+        let advisory_fields_are_typed =
+            ["advisoryIds", "sourceKeys"]
+                .iter()
+                .all(|key| match raw.get(*key) {
+                    None | Some(Value::Null) => true,
+                    Some(Value::Array(items)) => items.iter().all(Value::is_string),
+                    _ => false,
+                })
+                && matches!(
+                    raw.get("sourceStale"),
+                    None | Some(Value::Null) | Some(Value::Bool(_))
+                )
+                && matches!(
+                    raw.get("status"),
+                    None | Some(Value::Null) | Some(Value::String(_))
+                );
         let source_free = known_fields
             && advisory_fields_are_typed
             && super::package_copy::uv_copy_source_fields_absent(raw)
@@ -327,7 +330,10 @@ pub(super) fn packages_from_cloud_response(
         packages.push(package);
     }
     deciding_packages_first(&mut packages);
-    (packages, primary.map(|(_, facts)| facts).unwrap_or_default())
+    (
+        packages,
+        primary.map(|(_, facts)| facts).unwrap_or_default(),
+    )
 }
 
 fn package_decision_rank(package: &Map<String, Value>) -> u8 {

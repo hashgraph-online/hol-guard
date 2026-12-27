@@ -195,9 +195,10 @@ pub(super) fn fix_command_in(
             described.insert(key.clone(), value.clone());
         }
     }
-    if let Some(facts) = request.get(UV_CLOUD_COPY_FACTS).filter(|_| {
-        optional_string(described.get("packageManager")).as_deref() == Some("uv")
-    }) {
+    if let Some(facts) = request
+        .get(UV_CLOUD_COPY_FACTS)
+        .filter(|_| optional_string(described.get("packageManager")).as_deref() == Some("uv"))
+    {
         let facts = facts.as_object()?;
         if facts.get("sourceFree").and_then(Value::as_bool) != Some(true) {
             return None;

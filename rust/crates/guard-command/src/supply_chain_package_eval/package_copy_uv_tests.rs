@@ -470,7 +470,10 @@ fn uv_local_copy_refuses_source_risk_and_unknown_reason_shapes() {
     let render = |package: &Value| super::super::fix_command(package.as_object().unwrap());
     let mut ordinary = base.clone();
     ordinary["reasons"] = json!([{"code": "bundle_match", "source": "bundle"}]);
-    assert_eq!(render(&ordinary).as_deref(), Some("uv pip install example==2.0"));
+    assert_eq!(
+        render(&ordinary).as_deref(),
+        Some("uv pip install example==2.0")
+    );
     for code in [
         "insecure_source_url",
         "external_tarball_source",

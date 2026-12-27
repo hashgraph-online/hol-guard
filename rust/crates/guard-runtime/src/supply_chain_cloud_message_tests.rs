@@ -242,13 +242,19 @@ fn uv_cloud_copy_provenance_follows_the_stable_deciding_package() {
     let first = answer("uv", command, json!([source.clone(), clean.clone()]));
     assert!(first["user_copy"]["next_step"].is_null());
     let second = answer("uv", command, json!([clean.clone(), source]));
-    assert_eq!(second["user_copy"]["next_step"], "uv pip install example==2.0");
+    assert_eq!(
+        second["user_copy"]["next_step"],
+        "uv pip install example==2.0"
+    );
     assert_eq!(first["packages"], second["packages"]);
 
     let mut allowed = uv_package("other", "allow");
     allowed["sourceIdentity"] = json!("unrelated");
     let result = answer("uv", command, json!([allowed, clean]));
-    assert_eq!(result["user_copy"]["next_step"], "uv pip install example==2.0");
+    assert_eq!(
+        result["user_copy"]["next_step"],
+        "uv pip install example==2.0"
+    );
 }
 
 #[test]
@@ -270,7 +276,10 @@ fn cloud_copy_facts_leave_other_managers_unchanged() {
     raw["sourceIdentity"] = json!("external");
     raw["uvCloudCopyFacts"] = json!({"sourceFree": false, "explicitTransitive": false});
     let result = answer("npm", "npm install example", json!([raw]));
-    assert_eq!(result["user_copy"]["next_step"], "npm install example@2.0.0");
+    assert_eq!(
+        result["user_copy"]["next_step"],
+        "npm install example@2.0.0"
+    );
     assert!(result["packages"][0].get("uvCloudCopyFacts").is_none());
 }
 
@@ -302,7 +311,10 @@ fn uv_cloud_copy_refuses_source_and_unknown_raw_reason_rows() {
         raw["reasons"] = reasons.clone();
         let package_result = answer("uv", command, json!([raw]));
         assert_eq!(package_result["decision"], "block");
-        assert!(package_result["user_copy"]["next_step"].is_null(), "{reasons}");
+        assert!(
+            package_result["user_copy"]["next_step"].is_null(),
+            "{reasons}"
+        );
         let top_result = answer_with_config_and_reasons(
             "uv",
             command,
@@ -323,18 +335,21 @@ fn uv_cloud_copy_refuses_source_and_unknown_raw_reason_rows() {
         Value::Null,
         Some(json!([cloud_reason("known_advisory")])),
     );
-    assert_eq!(result["user_copy"]["next_step"], "uv pip install example==2.0");
+    assert_eq!(
+        result["user_copy"]["next_step"],
+        "uv pip install example==2.0"
+    );
 }
 
 #[test]
 fn uv_cloud_copy_rebuild_omits_even_an_initially_safe_unwitnessed_hint() {
     let command = "uv pip install example";
-    let packages = json!([
-        uv_package("other", "allow"),
-        uv_package("example", "block"),
-    ]);
+    let packages = json!([uv_package("other", "allow"), uv_package("example", "block"),]);
     let initial = answer("uv", command, packages.clone());
-    assert_eq!(initial["user_copy"]["next_step"], "uv pip install example==2.0");
+    assert_eq!(
+        initial["user_copy"]["next_step"],
+        "uv pip install example==2.0"
+    );
     let rebuilt = answer_with_config(
         "uv",
         command,
