@@ -321,3 +321,16 @@ pub(crate) fn unblock(text: &str) -> Option<(&'static str, Value, Option<String>
         _ => None,
     }
 }
+
+/// Whether a target of this kind holds no page, so that nobody signs in there and it cannot tell
+/// what is on screen. Every other kind counts as a page, a new kind too.
+pub(crate) fn is_pageless(kind: &str) -> bool {
+    [
+        "tab",
+        "browser",
+        "worker",
+        "shared_worker",
+        "service_worker",
+    ]
+    .contains(&kind)
+}

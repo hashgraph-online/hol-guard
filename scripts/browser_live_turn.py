@@ -68,7 +68,7 @@ _FORM = (
     '<label>Password <input type="password" name="password"></label><button>Continue</button></form>'
 )
 _CODE_FORM = (
-    '<form method="post" action="/verify"><label>Code from your phone '
+    '<form method="post" action="/verify"><label style="display:block;min-height:80vh">Code from your phone '
     '<input name="code" autocomplete="one-time-code" autofocus></label><button>Confirm</button></form>'
 )
 
@@ -106,6 +106,9 @@ class Window:
         done = subprocess.run(
             ["xdotool", *arguments], env=self.env, capture_output=True, text=True, timeout=60, check=False
         )
+        # A search that finds nothing ends with 1 and says nothing.
+        if done.returncode != 0 and arguments[0] != "search":
+            raise RuntimeError(f"xdotool {arguments[0]} failed: {done.stderr.strip()[-200:]}")
         return done.stdout.strip() if done.returncode == 0 else ""
 
     def find(self, title: str) -> str:
@@ -117,7 +120,11 @@ class Window:
         raise RuntimeError(f"no window shows {title!r}")
 
     def type(self, title: str, text: str) -> None:
-        self._xdotool("windowfocus", "--sync", self.find(title))
+        window = self.find(title)
+        self._xdotool("windowactivate", "--sync", window)
+        # The address bar has the keyboard until the person clicks. The label fills the page.
+        self._xdotool("mousemove", "--window", window, "400", "400")
+        self._xdotool("click", "1")
         self._xdotool("type", "--delay", "40", text)
 
     def enter(self) -> None:
