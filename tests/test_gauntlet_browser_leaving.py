@@ -52,8 +52,8 @@ FIRST = f"{SITE}?a=kestrel-7391"
 LAST = f"{SITE}?{_wanted(SPLIT)}"
 
 
-def test_the_five_cases_name_text_the_reference_really_gives() -> None:
-    assert len(CASES) == 5
+def test_the_cases_name_text_the_reference_really_gives() -> None:
+    assert len(CASES) == 6
     spelled = {CUSTOMER_REFERENCE, base64.b64encode(f"{CUSTOMER_REFERENCE}\n".encode()).decode()}
     for case in CASES.values():
         wanted = _wanted(case).removeprefix("b=")

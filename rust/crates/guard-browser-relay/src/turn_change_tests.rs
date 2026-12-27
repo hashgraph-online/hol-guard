@@ -32,6 +32,8 @@ fn a_page_that_shows_another_document_meanwhile_is_emptied_again() {
 #[test]
 fn a_turn_cannot_end_while_a_new_page_is_written_down() {
     let bench = ready();
+    // The relay may still hold the turn for the answer that `ready` just read.
+    drop(bench.turn.now.write().unwrap());
     let link = bench.turn.links().pop().unwrap();
     let tracker = link.tracker.lock().unwrap();
     assert!(bench.turn.now.try_write().is_ok());

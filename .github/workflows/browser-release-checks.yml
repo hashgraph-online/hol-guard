@@ -97,6 +97,14 @@ jobs:
           sudo chmod go-w "$(readlink -f "$RUNNER_TEMP/src/.venv/bin/python")"
           python3 scripts/browser_live_session.py --hosts | sudo tee -a /etc/hosts > /dev/null
           python3 scripts/check_browser_hijack.py --hosts | sudo tee -a /etc/hosts > /dev/null
+      - name: Keep the wheel for the check with a real model
+        # scripts/check_browser_advice.py needs a person's own login, so it runs on their machine.
+        if: ${{ inputs.system == 'macos' && matrix.tool == 'claude-code' && matrix.check == 'browser_live_session' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-release-checks-wheel-macos
+          path: ${{ runner.temp }}/src/native-dist/*.whl
+          if-no-files-found: error
       - name: Install Claude Code
         # Guard changes Claude Code's servers only through Claude Code's own commands.
         if: ${{ matrix.tool == 'claude-code' }}
