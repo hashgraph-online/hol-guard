@@ -195,6 +195,11 @@ fn a_save_that_leaves_the_project_or_can_be_run_keeps_its_review() {
         "python3 calc.py > gone/run.log; echo \"rc $?\"",
         "mkdir -p other && python3 calc.py > gone/run.log",
         "mkdir out/deep; python3 calc.py > out/deep/run.log",
+        // A file is in the way of the folder.
+        "touch out; mkdir -p out/deep; python3 calc.py > out/deep/run.log; echo done",
+        "touch Out; mkdir -p out/deep; python3 calc.py > out/deep/run.log; echo done",
+        "cp calc.py out; mkdir -p out/deep; python3 calc.py > out/deep/run.log",
+        "mkdir -p calc.py/deep; python3 calc.py > calc.py/deep/run.log",
         // The folder is made only if the first program succeeds.
         "python3 other.py && mkdir -p out; python3 calc.py > out/run.log",
         "mkdir -p out && rm -rf out && python3 calc.py > out/run.log",

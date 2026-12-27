@@ -98,6 +98,8 @@ pub struct ReadonlySnapshotRun<'a> {
     /// What the staged Node.js, and every Node.js it starts with the run's
     /// environment, loads before its program.
     pub node_preload: Option<NodePreload<'a>>,
+    /// The program's errors go to its output, as `2>&1` sends them.
+    pub errors_to_output: bool,
 }
 
 /// A CommonJS text kept beside the executable, where the run can only read it.
@@ -452,6 +454,7 @@ pub fn run_readonly_snapshot_noted(
             app_container: Some(container),
             job_limits: Some(run.job_limits),
             output_per_stream: true,
+            errors_to_output: run.errors_to_output,
             ..Isolation::default()
         },
         started,

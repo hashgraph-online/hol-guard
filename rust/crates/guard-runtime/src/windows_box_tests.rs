@@ -14,11 +14,11 @@ pub(super) enum Act<'a> {
     Folder(&'a str),
     Shell(&'a str),
     Print(&'a str),
+    Complain(&'a str), // to the error stream
     Exit(i32),
     /// Removes a folder and all it holds.
     Drop(&'a str),
-    /// Waits this many seconds.
-    Wait(u32),
+    Wait(u32), // seconds
 }
 
 pub(super) struct Bench {
@@ -93,6 +93,7 @@ impl Bench {
                     )
                 }
                 Act::Print(text) => format!("console.log({});\n", quoted(text)),
+                Act::Complain(text) => format!("console.error({});\n", quoted(text)),
                 Act::Exit(status) => format!("process.exit({status});\n"),
                 Act::Drop(path) => format!("fs.rmSync({}, {{recursive: true}});\n", quoted(path)),
                 Act::Wait(seconds) => format!(
@@ -120,7 +121,8 @@ impl Bench {
             Act::Shell(text) => {
                 format!("subprocess.run({}, shell=True, check=True)\n", quoted(text))
             }
-            Act::Print(text) => format!("print({})\n", quoted(text)),
+            Act::Print(text) => format!("print({}, flush=True)\n", quoted(text)),
+            Act::Complain(text) => format!("print({}, file=sys.stderr)\n", quoted(text)),
             Act::Exit(status) => format!("sys.exit({status})\n"),
             Act::Drop(path) => format!("shutil.rmtree({})\n", quoted(path)),
             Act::Wait(seconds) => format!("time.sleep({seconds})\n"),

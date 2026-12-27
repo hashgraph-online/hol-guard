@@ -320,11 +320,20 @@ pub(super) fn saves_without_folder(chain: &Chain) -> bool {
                 recursive: true,
                 ..
             } => changes.take_away(paths),
+            Action::Files(FileStep::Touch { paths }) => {
+                paths.iter().for_each(|path| changes.occupy(path));
+            }
+            Action::Files(
+                FileStep::Write { to, .. } | FileStep::Copy { to, folder: false, .. },
+            ) => changes.occupy(to),
             Action::Run(run) if !run.scratch_log => {
-                let folder = run.redirect.as_deref().and_then(Path::parent);
-                if folder.is_some_and(|folder| !changes.hold(folder)) {
+                let Some(file) = &run.redirect else {
+                    continue;
+                };
+                if file.parent().is_some_and(|folder| !changes.hold(folder)) {
                     return true;
                 }
+                changes.occupy(file);
             }
             _ => {}
         }
@@ -339,10 +348,16 @@ struct Folders {
     /// Folders made only if the steps before an `&&` succeeded. A step after
     /// `;` runs either way, so it cannot count on them.
     supposed: Vec<usize>,
+    /// Names a step may have made a file of. No folder is counted on there or
+    /// below, even once the file is removed.
+    files: Vec<String>,
 }
 
 impl Folders {
     fn make(&mut self, path: &Path, parents: bool, supposed: bool) {
+        if path.ancestors().any(|folder| self.is_file(folder)) {
+            return;
+        }
         let before = self.changes.len();
         if parents {
             self.changes
@@ -353,6 +368,17 @@ impl Folders {
         if supposed {
             self.supposed.extend(before..self.changes.len());
         }
+    }
+
+    /// Notes a step that makes a file of `path`, unless a folder is there.
+    fn occupy(&mut self, path: &Path) {
+        if !self.hold(path) {
+            self.files.push(folded(path));
+        }
+    }
+
+    fn is_file(&self, path: &Path) -> bool {
+        self.files.contains(&folded(path)) || (!absent(path) && !path.is_dir())
     }
 
     fn take_away(&mut self, paths: &[PathBuf]) {
@@ -374,7 +400,7 @@ impl Folders {
             name.strip_prefix(path.as_str())
                 .is_some_and(|rest| rest.is_empty() || (!made && rest.starts_with('/')))
         });
-        last.map_or_else(|| !absent(folder), |(_, made)| *made)
+        last.map_or_else(|| folder.is_dir(), |(_, made)| *made)
     }
 }
 

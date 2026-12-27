@@ -118,6 +118,7 @@ fn stages_an_outside_environment_beside_the_snapshot() {
         git_metadata: None,
         winsock: false,
         node_preload: None,
+        errors_to_output: false,
     })
     .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);

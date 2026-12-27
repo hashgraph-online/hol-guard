@@ -112,6 +112,37 @@ fn a_saved_output_is_read_by_later_steps_and_lands_once() {
     }
 }
 
+/// `2>&1` keeps the order the program wrote in, so the last line of a log is
+/// the last thing it said.
+#[test]
+fn merged_errors_keep_their_place_in_the_output() {
+    let lines = |text: &str| text.replace("\r\n", "\n");
+    let bench = Bench::new(true);
+    let acts = [
+        Act::Print("one"),
+        Act::Complain("two"),
+        Act::Print("three"),
+        Act::Complain("four"),
+        Act::Print("five"),
+    ];
+    let Some(tool) = bench.program("tool", &acts) else {
+        return;
+    };
+    let text = format!("mkdir -p out && {tool} > out/run.log 2>&1; tail -2 out/run.log");
+    let (stdout, stderr, status) = run_wide(&bench, &text);
+    assert_eq!((lines(&stdout).as_str(), status), ("four\nfive\n", 0));
+    assert_eq!(stderr, "");
+    let saved = bench.has("out/run.log").map(|text| lines(&text));
+    assert_eq!(saved.as_deref(), Some("one\ntwo\nthree\nfour\nfive\n"));
+    // Without it the errors stay out of the file.
+    let text = format!("mkdir -p apart && {tool} > apart/run.log; tail -1 apart/run.log");
+    let (stdout, stderr, _) = run_wide(&bench, &text);
+    assert_eq!(lines(&stdout), "five\n");
+    assert_eq!(lines(&stderr), "two\nfour\n");
+    let piped = format!("mkdir -p out; {tool} 2>&1 | tail -2");
+    assert_eq!(lines(&run_wide(&bench, &piped).0), "four\nfive\n");
+}
+
 /// The program would not start, or the copy has no place for what it saves.
 #[test]
 fn a_save_without_a_folder_in_the_copy_is_refused() {

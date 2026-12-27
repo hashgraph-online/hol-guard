@@ -236,7 +236,8 @@ impl Steps<'_> {
             }
         }
         let copy = self.layer.inside(self.root).ok_or_else(invalid)?;
-        let ended = prepared.run_on(self.root, &copy);
+        let merged = stderr == "merge" || filter.as_ref().is_some_and(Filter::merges);
+        let ended = prepared.run_on(self.root, &copy, merged);
         let ended = match ended {
             Ok(ended) => ended,
             // The list may be asked about again: nothing of it has run.
