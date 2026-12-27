@@ -10,6 +10,49 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_hook_removal import GUARD_COMMAND, USER_COMMAND, _claude_settings, _context
 
 
+def test_removal_rechecks_the_exact_grant_before_touching_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import argparse
+    import secrets
+    from io import StringIO
+
+    from codex_plugin_scanner.cli import main
+    from codex_plugin_scanner.guard.approval_gate import update_settings
+    from codex_plugin_scanner.guard.cli.commands_lifecycle_gate import enforce_lifecycle_gate
+    from codex_plugin_scanner.guard.cli.commands_remove_hooks import run_hook_removal
+    from tests.test_guard_hook_removal import _remove_args
+
+    context = _context(tmp_path)
+    guard_home = context.guard_home
+    settings = context.home_dir / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps(_claude_settings()))
+    original = settings.read_bytes()
+    store = GuardStore(guard_home)
+    args = argparse.Namespace(json=True)
+    password = secrets.token_hex(24)
+    update_settings(guard_home, {"enabled": True, "new_password": password, "confirm_password": password})
+
+    def refused() -> None:
+        output = StringIO()
+        assert run_hook_removal(args, guard_home=guard_home, context=context, store=store, output_stream=output) == 4
+        assert json.loads(output.getvalue())["error"] == "approval_gate_required"
+        assert settings.read_bytes() == original
+
+    refused()
+    monkeypatch.setenv("HOL_GUARD_DESKTOP", "1")
+    monkeypatch.setenv("HOL_GUARD_APPROVAL_PASSWORD", password)
+    other = argparse.Namespace(guard_command="daemon", daemon_command="stop")
+    args._lifecycle_gate_context = enforce_lifecycle_gate(other, guard_home=guard_home)
+    assert args._lifecycle_gate_context is not None and args._lifecycle_gate_context.grant is not None
+    refused()
+    monkeypatch.setenv("HOL_GUARD_APPROVAL_PASSWORD", password)
+    assert main(_remove_args(context.home_dir, guard_home, "--json")) == 0
+    assert GUARD_COMMAND not in settings.read_text(encoding="utf-8")
+    assert USER_COMMAND in settings.read_text(encoding="utf-8")
+
+
 def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(tmp_path: Path) -> None:
     from codex_plugin_scanner.guard.hook_removal_sweep import supports_removal_controller
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers

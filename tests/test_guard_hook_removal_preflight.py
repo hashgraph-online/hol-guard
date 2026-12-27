@@ -84,6 +84,7 @@ def test_stop_daemon_requires_completed_removal(tmp_path: Path, monkeypatch: pyt
     context = _context(tmp_path)
     stopped: list[Path] = []
     monkeypatch.setattr(commands_remove_hooks, "removal_gate_enabled", lambda _home: True)
+    monkeypatch.setattr(commands_remove_hooks, "validate_grant", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(commands_remove_hooks, "lifecycle_authority_home", lambda home, **_kwargs: home)
     monkeypatch.setattr(commands_remove_hooks, "remove_all_guard_hooks", lambda **_kwargs: {"status": status})
     monkeypatch.setattr(daemon_stop, "stop_guard_daemon", lambda home: stopped.append(home))
@@ -109,6 +110,7 @@ def test_conflicting_shutdown_reply_cannot_stop_daemon(
     remove = Mock(return_value={"status": status})
     stop = Mock()
     monkeypatch.setattr(commands_remove_hooks, "removal_gate_enabled", lambda _home: True)
+    monkeypatch.setattr(commands_remove_hooks, "validate_grant", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(commands_remove_hooks, "lifecycle_authority_home", lambda home, **_kwargs: home)
     monkeypatch.setattr(commands_remove_hooks, "remove_all_guard_hooks", remove)
     monkeypatch.setattr(
@@ -137,6 +139,7 @@ def test_lost_disposition_preserves_report_without_retry_or_shutdown(
     remove = Mock(return_value=report)
     decide = Mock(side_effect=SweepUnavailableError("lost reply"))
     monkeypatch.setattr(commands_remove_hooks, "removal_gate_enabled", lambda _home: True)
+    monkeypatch.setattr(commands_remove_hooks, "validate_grant", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(commands_remove_hooks, "lifecycle_authority_home", lambda home, **_kwargs: home)
     monkeypatch.setattr(commands_remove_hooks, "remove_all_guard_hooks", remove)
     monkeypatch.setattr(commands_remove_hooks, "removal_control", decide)

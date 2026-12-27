@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
-from ..approval_gate import ApprovalGateError, public_config
+from ..approval_gate import ApprovalGateError, public_config, validate_grant
 from ..hook_removal import confirm_hook_removal, format_removal_summary, remove_all_guard_hooks
 from ..hook_removal_sweep import _OFFLINE, removal_control
 from .approval_gate_prompt import print_approval_gate_error
@@ -24,7 +24,8 @@ def removal_gate_enabled(authority_home: Path) -> bool:
     return bool(public_config(authority_home).enabled)
 
 
-HOOKS_REMOVE_ACTION = "hooks.remove"
+_CLI = _OFFLINE["cli"]
+_GATE = _CLI["gate"]
 
 
 def run_hook_removal(
@@ -35,26 +36,32 @@ def run_hook_removal(
     store: GuardStore,
     output_stream: TextIO | None = None,
 ) -> int:
-    """Run ``hooks remove``.
-
-    With the approval gate enabled, the router already ran the step-up through
-    ``enforce_lifecycle_gate`` before this is reached. With no gate there is
-    nothing to step up against, so a typed phrase on an interactive terminal
-    stands in; a non-interactive caller is refused.
-    """
+    """Revalidate the router's proof at the current authority before a write."""
 
     as_json = bool(getattr(args, "json", False))
     dry_run = bool(getattr(args, "dry_run", False))
     if not dry_run:
-        authority_home = lifecycle_authority_home(
-            guard_home,
-            requirement=LifecycleGateRequirement(HOOKS_REMOVE_ACTION, "all"),
-        )
-        if not removal_gate_enabled(authority_home):
-            try:
+        requirement = LifecycleGateRequirement(_GATE["action"], _GATE["subject"])
+        try:
+            authority_home = lifecycle_authority_home(guard_home, requirement=requirement)
+            proof = _GATE["proof"][int(removal_gate_enabled(authority_home))]
+            if proof == "terminal":
                 confirm_hook_removal(context, store)
-            except ApprovalGateError as error:
-                return print_approval_gate_error(error, as_json=as_json, output_stream=output_stream)
+            elif proof == "validate_grant":
+                lifecycle = getattr(args, "_lifecycle_gate_context", None)
+                validate_grant(
+                    authority_home,
+                    getattr(lifecycle, "grant", None),
+                    purpose="protection_lifecycle",
+                    strict=True,
+                    action=requirement.action,
+                    scope=_GATE["scope"],
+                    subject=requirement.subject,
+                )
+            else:
+                raise ApprovalGateError("approval_gate_required", "Unknown removal proof requirement.")
+        except ApprovalGateError as error:
+            return print_approval_gate_error(error, as_json=as_json, output_stream=output_stream)
     report = remove_all_guard_hooks(context=context, store=store, dry_run=dry_run)
     stop_failure: str | None = None
     stop_requested = bool(getattr(args, "stop_daemon", False))
@@ -65,10 +72,9 @@ def run_hook_removal(
     except (OSError, RuntimeError, ValueError):
         # Preserve the original report. Never repeat a write to recover its exit status.
         disposition = {}
-    cli = _OFFLINE["cli"]
-    shutdown = cli["shutdown"][int(dry_run)][int(stop_requested)]
+    shutdown = _CLI["shutdown"][int(dry_run)][int(stop_requested)]
     success = (
-        report.get("status") in cli["completed"][int(dry_run)]
+        report.get("status") in _CLI["completed"][int(dry_run)]
         and disposition.get("success") is True
         and disposition.get("stop_daemon") is shutdown
     )
@@ -103,7 +109,7 @@ def _run_guard_hooks_command(
     del workspace, config, input_text
     if guard_home is None or context is None or store is None:
         raise RuntimeError("Guard home, context, and store are required")
-    if getattr(args, "hooks_command", None) != "remove":
+    if getattr(args, "hooks_command", None) != _CLI["parser"]["command"]:
         print("Unknown hooks command.", file=sys.stderr)
         return 2
     return run_hook_removal(args, guard_home=guard_home, context=context, store=store, output_stream=output_stream)

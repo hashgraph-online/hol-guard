@@ -35,6 +35,12 @@ fn shutdown_requested(dry_run: bool, stop: bool) -> bool {
 /// also bind a successful disposition to the actual report before shutdown.
 pub(crate) fn cli_contract() -> Value {
     json!({
+        "gate": {
+            "action": "hooks.remove",
+            "subject": "all",
+            "scope": "local-protection",
+            "proof": ["terminal", "validate_grant"]
+        },
         "parser": {
             "name": "hooks",
             "help": "Manage Guard hooks in harness configs",

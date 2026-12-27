@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.runtime_cases import (
+    ADVISORY_ID,
     AFFECTED_CASE,
     ALTERNATE_CASE,
     FINDING_REASON,
@@ -35,6 +37,14 @@ pytestmark = pytest.mark.skipif(not hasattr(__import__("os"), "geteuid"), reason
 # launch is reviewed for that reason alone, so the quiet run is proved where
 # the sandbox exists and every host still proves the finding stays silent.
 _SANDBOX_HOST = sys.platform == "darwin"
+
+
+@pytest.fixture(autouse=True)
+def _isolated_launch_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the runner's Git configuration out of the synthetic runtime launch."""
+    for key in tuple(os.environ):
+        if key == "GIT_CONFIG_COUNT" or key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")):
+            monkeypatch.delenv(key)
 
 
 def _stage(tmp_path: Path, scenario_id: str) -> tuple[Path, Path, Path]:
@@ -157,7 +167,16 @@ def test_watch_mode_lets_an_affected_launch_finish_and_records_what_strict_would
         # native result keeps that code and records the finding in its text
         # (covered beside raise() in Rust).
         return
-    assert f"{FINDING_REASON}_observed" in str(result), result
+    # A sandbox requirement outranks a warning. The hook keeps the stronger
+    # code and records the advisory and strict action in the launch warning.
+    assert result["reason_code"] == "native_workspace_containment_required", result
+    assert result["policy_action"] == "warn"
+    output = result["hookSpecificOutput"]
+    assert isinstance(output, dict) and output["permissionDecision"] == "allow"
+    reason = output["permissionDecisionReason"]
+    assert str((workspace / LAUNCH_PATHS[AFFECTED_CASE]).resolve()) in reason
+    assert ADVISORY_ID in reason and "Guard would have required block." in reason
+    assert not (workspace / LAUNCH_RECORD).exists()
     ran = subprocess.run(["/bin/sh", "-c", command], cwd=workspace, capture_output=True, text=True, check=True)
     assert ran.stdout == OUTPUT
     assert (workspace / LAUNCH_RECORD).is_file()

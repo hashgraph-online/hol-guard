@@ -1,6 +1,12 @@
 {
   "schema": "hook-removal-offline.v1",
   "cli": {
+    "gate": {
+      "action": "hooks.remove",
+      "subject": "all",
+      "scope": "local-protection",
+      "proof": ["terminal", "validate_grant"]
+    },
     "parser": {
       "name": "hooks",
       "help": "Manage Guard hooks in harness configs",
