@@ -118,6 +118,8 @@ impl Tracker {
                 .and_then(|target| target.origin.as_deref());
             origin.zip(site).is_some_and(|(origin, site)| {
                 let host = origin.split_once("://").map_or(origin, |(_, host)| host);
+                let name = host.trim_end_matches(|part: char| part.is_ascii_digit());
+                let host = name.strip_suffix(':').unwrap_or(host);
                 origin == site
                     || host
                         .strip_suffix(site)

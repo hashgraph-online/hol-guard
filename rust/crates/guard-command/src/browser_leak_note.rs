@@ -5,6 +5,11 @@ use crate::browser_leak_address::{addresses_in, Outgoing};
 use crate::browser_leak_index::LeakPlace;
 
 impl LeakSession {
+    /// The agent session begins now, so nothing it reads from here on is missed.
+    pub fn note_start(&mut self) {
+        self.forgotten = false;
+    }
+
     /// Private text read at `place`.
     pub fn note_private(&mut self, place: &LeakPlace, text: &str) {
         if text.trim().is_empty() {

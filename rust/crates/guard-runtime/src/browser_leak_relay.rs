@@ -256,6 +256,9 @@ enum Step {
         url: String,
         /// A server sent the browser there.
         redirected: bool,
+        /// The person has the browser. Where they go says nothing about what the agent saw.
+        #[serde(default)]
+        persons: bool,
     },
     /// A call the relay forwarded was answered.
     Answer {
@@ -310,7 +313,11 @@ pub(crate) fn answer(request: &Request) -> Result<Vec<u8>, String> {
 impl Step {
     fn apply(&self, session: &mut Session) -> Option<LeakFinding> {
         match self {
-            Self::Load { url, redirected } => load_leaves(session, url, *redirected),
+            Self::Load {
+                url,
+                redirected,
+                persons,
+            } => load_leaves(session, url, *redirected, *persons),
             Self::Answer {
                 server,
                 tool,
@@ -352,7 +359,12 @@ impl Step {
 /// used last does not count, unless the agent wrote that text into an address or a field itself, or
 /// its last step was a script: then the page's words are the agent's, and the load is judged like an
 /// address the agent wrote.
-fn load_leaves(session: &mut Session, url: &str, redirected: bool) -> Option<LeakFinding> {
+fn load_leaves(
+    session: &mut Session,
+    url: &str,
+    redirected: bool,
+    persons: bool,
+) -> Option<LeakFinding> {
     let own = !session.scripted;
     // Only the page the agent used last can have sent it there.
     let from = session.pages.get("").and_then(site_of).filter(|_| own);
@@ -360,7 +372,7 @@ fn load_leaves(session: &mut Session, url: &str, redirected: bool) -> Option<Lea
         .leaks
         .check_load(url, from.as_deref().unwrap_or_default())
         .filter(|found| matches!(found, LeakFinding::PrivateText { .. }) || (!own && !redirected));
-    if found.is_none() {
+    if found.is_none() && !persons {
         if let Some(site) = from {
             session.leaks.note_link(&site, url);
         }

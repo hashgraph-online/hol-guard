@@ -1,7 +1,7 @@
 import { r as reactExports, di as fetchExtensionCatalog, dj as ExtensionControlApiError, dk as normalizeExtensionCatalogSummary, dl as normalizeExtensionPermission, dm as ExtensionControlProtocolError, dn as normalizeExtensionCatalogItem, dp as guardApiCacheScope, dq as fetchExtensionCatalogV2Api, dr as localPermissionDraftState, ds as setLocalPermissionDraftState, dt as extensionPolicyAuthorityUnchanged, du as newExtensionPolicyDraftIdentity, dv as extensionPolicyDraftIsDirty, dw as setLocalPermissionDraftStates, dx as buildExtensionPolicyDraftMutation, dy as fetchEffectiveExtensionControls, dz as previewExtensionMutation, dA as isCurrentExtensionPolicyDraft, dB as applyExtensionMutation, dC as fetchExtensionControlHistory, j as jsxRuntimeExports, dD as managedPermissionState, aM as HiMiniSparkles, aj as HiMiniCheckCircle, ad as HiMiniNoSymbol, al as HiMiniLockClosed, aT as HiMiniExclamationTriangle, dE as controlProvenance, dF as treatmentLabel, c1 as isApprovalProofSubmitDisabled, aN as HiMiniXMark, c0 as ApprovalProofFieldInputs, dG as useResolvedApprovalGate, dH as groupPermissionsByFamily, i as HiMiniArrowPath, aG as HiMiniShieldCheck, dI as HiMiniInformationCircle, c2 as buildApprovalProofCredentials, dJ as LocalCliApiError, dK as hasSuggestedRules, dL as approvalProofRecentlySatisfied, g as HiMiniMagnifyingGlass, dM as StyledSelect, dN as bulkCommandState, a7 as HiMiniChevronRight, dO as fetchLocalCliApi, dP as ExtensionBrandMark, ab as HiMiniChevronDown, dQ as fetchMcpProviderActions, dR as connectorSetupReady, dS as shortIdentity, dT as customExtensionDisplayName, dU as previewLocalCliMutation, dV as applyLocalCliMutation, dW as LOCAL_CLI_CAPABILITIES, dX as loadLocalCliCommands, dY as DiscoveryFailure, dZ as readJson, cJ as useConfirmDialog, d_ as enrollablePackageScriptCommands, d$ as seenSuggestionMeta, H as HiMiniPlus, e0 as looksLikeProjectRelocatePaste, e1 as packageScriptFilterNeedle, ac as HiMiniCheck, e2 as initialAddCommand, e3 as suggestedPackageScriptExtensions, e4 as filterExtensionSuggestions, e5 as suggestedHarnessExtensions, e6 as suggestedSeenExtensions, e7 as keepsPackageScriptCatalog, e8 as prefillSuggestedStates, e9 as recognizeLocalCli, ea as preferredPackageScriptExtension, eb as looksLikePackageScriptPaste, ec as enrollmentCommandStates, ed as isBulkApproveGateReady, cp as HiMiniArrowLeft, ee as fetchLocalCliList, ef as normalizeLocalCliList, eg as unreviewedToolChangeCount, eh as connectorSetupMatch, ei as refreshMcpInventory, ej as guidanceForButton, ek as connectorGroupOutcome, el as allowedEarlierVersion, em as startGuardCloudConnect, en as extensionEffectiveState, eo as permissionEffectiveState, c5 as HiMiniArrowTopRightOnSquare, aQ as HiMiniCloud, ep as fetchExtensionControlApi, eq as permissionForRule, er as refreshEffectiveExtensionControls, es as useAutomaticRetry, bi as ApprovalProofModal, bt as HiMiniClipboardDocumentCheck, bu as HiMiniClipboard, et as discoveryFamily, eu as fetchExtensionDiscoveryApi, ev as discoveryMeasurementPath, ak as HiMiniArrowRight, ew as featuredWindowLabel, ex as sponsoredCardLabel, cb as HiMiniClock, ey as useProviderPlacements, ez as shelfCells, eA as advertiseUrl, as as createCommandActivityClient, at as fetchCommandActivityApi, eB as startCancelableDiscoveryJob, eC as waitForMcpDiscoveryJob, eD as isLocalCliId, cD as guardAwareHref, eE as localCliHref, cn as isGuardDemoMode, eF as fetchPluginUpdatesApi, eG as filterCodexHostApps, eH as connectorWorkspaceItems, eI as customExtensionNeedsReview, eJ as profileSetupCommand, eK as customExtensionBadge, bY as HiMiniAdjustmentsHorizontal, eL as extensionDisplayName, eM as catalogRowSecondLine, eN as extensionStateLabel, bZ as HiMiniGlobeAlt, eO as HiMiniFunnel, eP as discoveryFailureMessage, eQ as orderCatalogRows, eR as MIN_ORGANIC_ROWS_BEFORE_IN_FEED, eS as inFeedSlotIndexes, $ as WorkspacePageHeader, eT as fetchDiscoveryPlacements, eU as refreshCodexHostInventory, eV as CODEX_HOST_FALLBACK, eW as CONFIGURED_CONNECTIONS_FALLBACK, eX as readExtensionDetailUrlState, eY as parseProtectionRoute, dh as createAnswerOrder, eZ as canonicalExtensionId, e_ as extensionDetailHref, e$ as DEFAULT_EXTENSION_DETAIL_URL_STATE, f0 as addCustomExtensionPrefillHref, f1 as guardIsUnreachable, dg as useGuardReturnCount, f2 as acknowledgeDegradedExtensionControlAuthority, f3 as recoverExtensionControlAuthority, f4 as connectorSetupLinkFromSearch, f5 as addCustomExtensionHref, f6 as HiMiniCog6Tooth, f7 as fetchBrowserProtectionApi, df as HiMiniKey, f8 as HiMiniUserCircle, f9 as HiMiniCalendarDays, aV as HiMiniMinusCircle, fa as HiMiniShieldExclamation, fb as useCopyFeedbackTimeout, fc as HiMiniLink, fd as HiMiniSignal, fe as HiMiniStop, ff as runsAtText, fg as HiMiniPause, fh as HiMiniPlay, ai as HiMiniDocumentText, fi as LoggedActionPanel, e as HiMiniComputerDesktop, fj as fetchBrowserDriverFloats, fk as fetchBrowserDriverRestarts, fl as fetchBrowserDriverUpdates, fm as HiMiniArrowUpCircle, fn as browserConnectPath, c8 as commitDashboardLocation, fo as CONNECT_HARNESSES, fp as HiMiniWindow, aR as HiMiniQuestionMarkCircle } from "../guard-dashboard.js";
 import { P as PAGE_READ_LIMIT_MS, E as EXTENSION_ROW_CLASS, a as EXTENSION_PANEL_CLASS, b as EXTENSION_CHIP_CLASS, u as usePageRead, c as ExtensionsLoadingState, d as ExtensionsLoadError, R as RefreshWhileShown, e as ExtensionsNotFound } from "./protection-workspace-states-BHG5uCqd.js";
 import { P as PROTECTION_TERMS, p as protectionCenterLoadError } from "./protection-copy-CHeruyEj.js";
-import { h as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, u as useDiscoveryFeed, i as useJoinedDiscovery, r as replaceExtensionHistory, j as pushExtensionHistory, k as BROWSER_SETTINGS_HREF, l as BROWSER_AREA_DENSITIES, m as densityLabel, n as isRecord$2, e as BrowserProtectionApiError, t as text$1, g as browserErrorMessage, o as applyBrowserChange, q as previewQuestion, s as previewBlock, v as previewForget, w as previewRevoke, x as previewDevice, y as previewHistory, z as settledMessage, S as Section, A as ACTION, C as Empty, R as RowList, D as Row, G as passwordUse, H as suggestedName, J as removePassword, K as savePassword, L as whole, M as routeStateLabel, N as Details, O as lastAnswered, Q as connectionDriverName, T as protectionLabel, U as intentLabel, V as reportHold, W as askAgain, X as Identifier, Y as sessionHeadline, Z as profileModeLabel, _ as profileModeDetail, $ as targetLabel, a0 as remainingLabel, a1 as shortHash, a2 as unlistedToolsReport, a3 as Group, a4 as promptCountText, a5 as SITE_GRANT_SUGGESTION, a6 as siteRowLabel, a7 as hiddenSitesNote, a8 as withRouteStatus, a9 as browserHeroSummary, aa as siteSections, ab as fetchBrowserArea, ac as isBrowserAreaPath, ad as parseIntegrationsRoute, ae as IntegrationsWorkspace } from "./integrations-workspace-1yN1E2ZI.js";
+import { h as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, u as useDiscoveryFeed, i as useJoinedDiscovery, r as replaceExtensionHistory, j as pushExtensionHistory, k as BROWSER_SETTINGS_HREF, l as BROWSER_AREA_DENSITIES, m as densityLabel, n as isRecord$2, e as BrowserProtectionApiError, t as text$1, o as readJson$1, g as browserErrorMessage, q as codeOf, s as applyBrowserChange, v as previewQuestion, w as previewBlock, x as previewForget, y as previewRevoke, z as previewDevice, C as previewHistory, D as settledMessage, S as Section, A as ACTION, G as Empty, R as RowList, H as Row, J as passwordUse, K as suggestedName, L as removePassword, M as savePassword, N as whole, O as routeStateLabel, Q as Details, T as lastAnswered, U as connectionDriverName, V as protectionLabel, W as intentLabel, X as reportHold, Y as askAgain, Z as Identifier, _ as sessionHeadline, $ as profileModeLabel, a0 as profileModeDetail, a1 as targetLabel, a2 as remainingLabel, a3 as shortHash, a4 as unlistedToolsReport, a5 as Group, a6 as promptCountText, a7 as SITE_GRANT_SUGGESTION, a8 as siteRowLabel, a9 as hiddenSitesNote, aa as withRouteStatus, ab as browserHeroSummary, ac as siteSections, ad as fetchBrowserArea, ae as isBrowserAreaPath, af as parseIntegrationsRoute, ag as IntegrationsWorkspace } from "./integrations-workspace-mpwTxi5u.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 import { P as PinDriverLink } from "./pin-driver-link-ra4kh3S4.js";
 const FOCUSABLE_SELECTOR = [
@@ -10474,9 +10474,10 @@ function personTurn(value) {
 }
 function signInOffer(value) {
   if (!isRecord$2(value)) return null;
+  const id = text$1(value.id);
   const site = text$1(value.site);
   const state = value.state === "offered" || value.state === "keeping" || value.state === "failed" ? value.state : null;
-  return site === null || state === null ? null : { site, state };
+  return id === null || site === null || state === null ? null : { id, site, state };
 }
 function normalizeLiveSessions(payload) {
   if (!isRecord$2(payload) || !Array.isArray(payload.sessions)) {
@@ -10508,10 +10509,7 @@ function normalizeLiveSessions(payload) {
   });
 }
 async function answer(response) {
-  const payload = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new BrowserProtectionApiError(isRecord$2(payload) && text$1(payload.error) || "browser_request_failed", response.status);
-  }
+  const payload = await readJson$1(response);
   if (!isRecord$2(payload)) throw new BrowserProtectionApiError("browser_answer_invalid", response.status);
   return payload;
 }
@@ -10527,9 +10525,6 @@ async function controlLive(control) {
     })
   );
   return { grantsLeft: typeof payload.grants_left === "number" ? payload.grants_left : 0 };
-}
-function codeOf$3(error) {
-  return error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed";
 }
 async function previewFor(request2) {
   switch (request2.kind) {
@@ -10562,7 +10557,7 @@ async function finish(preview, resume, answer2) {
     await controlLive({ action: "continue", session: resume });
     return { text: `${done} The session can use the browser again.`, tone: "done" };
   } catch (error) {
-    return { text: `${done} The session did not continue. ${browserErrorMessage(codeOf$3(error))}`, tone: "error" };
+    return { text: `${done} The session did not continue. ${browserErrorMessage(codeOf(error))}`, tone: "error" };
   }
 }
 function useBrowserChange(onChanged) {
@@ -10574,7 +10569,7 @@ function useBrowserChange(onChanged) {
       const resume = "resume" in request2 ? request2.resume : void 0;
       setState(preview.settled ? { kind: "message", ...await finish(preview, resume) } : { kind: "confirm", preview, resume });
     } catch (error) {
-      setState({ kind: "message", text: browserErrorMessage(codeOf$3(error)), tone: "error" });
+      setState({ kind: "message", text: browserErrorMessage(codeOf(error)), tone: "error" });
     }
   }, []);
   const confirm = reactExports.useCallback(
@@ -10585,7 +10580,7 @@ function useBrowserChange(onChanged) {
         setState({ kind: "message", ...await finish(preview, resume, answer2) });
         onChanged();
       } catch (error) {
-        setState({ kind: "message", text: browserErrorMessage(codeOf$3(error)), tone: "error" });
+        setState({ kind: "message", text: browserErrorMessage(codeOf(error)), tone: "error" });
       }
     },
     [onChanged]
@@ -10619,7 +10614,6 @@ function BrowserChangePanel(props) {
 }
 const FIELD = "mt-1 min-h-11 w-full rounded-lg border border-brand-dark/15 bg-white px-3 text-base text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 sm:text-sm";
 const PRIMARY = "inline-flex min-h-11 items-center justify-center rounded-lg bg-brand-blue px-4 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60";
-const codeOf$2 = (failure) => failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed";
 function PasswordForm(props) {
   const id = reactExports.useId();
   const [site, setSite] = reactExports.useState("");
@@ -10638,7 +10632,7 @@ function PasswordForm(props) {
       await savePassword(wanted);
       props.onSaved(shownName);
     } catch (failure) {
-      setError(codeOf$2(failure));
+      setError(codeOf(failure));
       setSaving(false);
     }
   };
@@ -10731,7 +10725,7 @@ function PasswordRow(props) {
       await removePassword(saved.name);
       props.onRemoved();
     } catch (failure) {
-      setError(codeOf$2(failure));
+      setError(codeOf(failure));
     } finally {
       setState("idle");
     }
@@ -10831,19 +10825,12 @@ function signedInUse(held) {
   const kept = held.keptUnix === null ? "Agents stay signed in here" : `Signed in ${day$1(held.keptUnix)}`;
   return held.usedUnix === null ? `${kept}.` : `${kept}, last used ${day$1(held.usedUnix)}.`;
 }
-async function readAnswer$1(response) {
-  const payload = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new BrowserProtectionApiError(isRecord$2(payload) && text$1(payload.error) || "browser_request_failed", response.status);
-  }
-  return payload;
-}
 async function fetchSignedIn() {
   const response = await fetchBrowserProtectionApi("/v1/browser/signed-in");
-  return response.status === 404 ? null : normalizeSignedIn(await readAnswer$1(response));
+  return response.status === 404 ? null : normalizeSignedIn(await readJson$1(response));
 }
 async function forgetSignedIn(site) {
-  await readAnswer$1(
+  await readJson$1(
     await fetchBrowserProtectionApi("/v1/browser/signed-in/forget", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -10851,7 +10838,6 @@ async function forgetSignedIn(site) {
     })
   );
 }
-const codeOf$1 = (failure) => failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed";
 function SignedInRow(props) {
   const { held } = props;
   const [state, setState] = reactExports.useState("idle");
@@ -10864,7 +10850,7 @@ function SignedInRow(props) {
       await forgetSignedIn(held.site);
       props.onForgotten(held.site);
     } catch (failure) {
-      setError(codeOf$1(failure));
+      setError(codeOf(failure));
       setState("idle");
     }
   };
@@ -10954,7 +10940,7 @@ function SignedInSection(props) {
     } catch (failure) {
       if (started !== generation.current) return;
       setSites(null);
-      setLoadError(codeOf$1(failure));
+      setLoadError(codeOf(failure));
     }
   }, []);
   reactExports.useEffect(() => {
@@ -11446,9 +11432,6 @@ const STATE_TONE = {
 function browserKindLabel(browser) {
   return BROWSER_LABEL[browser] ?? "Browser not known";
 }
-function codeOf(error) {
-  return error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed";
-}
 function doneText(control, grantsLeft) {
   if (control.action === "continue") return "The session can use the browser again.";
   if (control.action === "pause") return "The session is paused. Guard refuses its browser steps until you continue it.";
@@ -11457,6 +11440,9 @@ function doneText(control, grantsLeft) {
   if (control.action === "no-keep") return "Guard does not keep the sign-in.";
   const stopped = "all" in control ? "Every browser session is stopped." : "The session is stopped. It cannot use the browser again.";
   return grantsLeft === 0 ? stopped : `${stopped} Some of its grants could not be removed, but a stopped session cannot use them.`;
+}
+function keepFailed(sessions) {
+  return sessions.some((live) => live.offer?.state === "failed");
 }
 function isKeeping(sessions) {
   return sessions.some((live) => live.offer?.state === "keeping");
@@ -11475,8 +11461,11 @@ function useLiveStrip(onChanged) {
       if (started !== generation.current) return;
       setSessions(next);
       setLoadError(null);
-      if (awaitsKeep.current && !isKeeping(next)) {
+      if (isKeeping(next)) {
+        awaitsKeep.current = true;
+      } else if (awaitsKeep.current) {
         awaitsKeep.current = false;
+        if (keepFailed(next)) setMessage(null);
         onChanged();
       }
     } catch (error) {
@@ -11603,8 +11592,8 @@ function OfferCard(props) {
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-brand-dark/80", children: "Your agents start signed in there next time. You can end it under Signed-in sites." }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap gap-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, disabled: busy, onClick: () => props.onControl({ action: "keep", session }), children: "Stay signed in here" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, disabled: busy, onClick: () => props.onControl({ action: "no-keep", session }), children: "Not now" })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, disabled: busy, onClick: () => props.onControl({ action: "keep", session, offer: offer.id }), children: "Stay signed in here" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, disabled: busy, onClick: () => props.onControl({ action: "no-keep", session, offer: offer.id }), children: "Not now" })
     ] })
   ] });
 }

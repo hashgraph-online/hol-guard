@@ -21,6 +21,7 @@ use crate::command::{
     params_digest, CommandFacts, RelayDecider, RelayDecision, MAX_DESTINATION_BYTES, NEW_TAB,
 };
 use crate::downloads::Downloads;
+use crate::fills::Fills;
 use crate::frame::Sender;
 use crate::message::Message;
 use crate::targets::origin;
@@ -34,6 +35,38 @@ const OPEN_BLANK: &str = "open a blank tab first, then go to the address";
 
 /// More than a browser keeps for one site.
 const MAX_COOKIES: usize = 200;
+
+/// What a page sends in the body of a request.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub enum FormBody {
+    #[default]
+    Nothing,
+    Text(String),
+    /// The browser says there is a body and does not show it.
+    Unread,
+}
+
+impl FormBody {
+    pub(crate) fn of(params: &Value) -> Self {
+        let has = params.pointer("/request/hasPostData") == Some(&Value::Bool(true));
+        match params.pointer("/request/postData").and_then(Value::as_str) {
+            Some(text) => Self::Text(text.to_owned()),
+            None if has => Self::Unread,
+            None => Self::Nothing,
+        }
+    }
+}
+
+/// Never shows the text: it may hold what the person typed.
+impl std::fmt::Debug for FormBody {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(match self {
+            Self::Nothing => "Nothing",
+            Self::Text(_) => "Text",
+            Self::Unread => "Unread",
+        })
+    }
+}
 
 /// One top-level page load the browser paused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,9 +82,22 @@ pub struct PageLoad {
     pub redirected: bool,
     /// The browser's own name for the set of tabs that share their cookies with this one.
     pub context: String,
+    /// What the page sends along with the address.
+    pub body: FormBody,
 }
 
 impl PageLoad {
+    /// Whether the address or the form takes a secret Guard typed to a site it was not typed on.
+    /// A body nobody can read counts when there is such a secret.
+    pub fn takes_a_secret(&self, fills: &Fills, own_site: impl Fn(&str) -> bool) -> bool {
+        let body = match &self.body {
+            FormBody::Nothing => false,
+            FormBody::Text(sent) => fills.carried(sent, &own_site).is_some(),
+            FormBody::Unread => fills.typed_for_another(&own_site),
+        };
+        body || fills.carried(&self.url, &own_site).is_some()
+    }
+
     /// The load as the navigation command that asks for the same thing.
     pub fn facts(&self) -> CommandFacts {
         let mut params = Map::new();
@@ -332,6 +378,7 @@ impl PageGate {
                     source: source_site(params.pointer("/request/headers")),
                     redirected: text("/redirectedRequestId").is_some(),
                     context: tab.context.clone(),
+                    body: FormBody::of(params),
                 };
                 let go = decider.page_load(&load) == RelayDecision::Forward;
                 if go {

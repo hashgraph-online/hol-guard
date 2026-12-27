@@ -270,11 +270,17 @@ fn a_turn_is_listed_and_only_its_own_session_gives_the_browser_back() {
     assert_eq!(back("s"), (409, json!(NO_TURN)));
     // Nobody was asked to keep a sign-in, so there is nothing to say yes to.
     for action in ["keep", "no-keep"] {
-        let answer = done(control(&store, json!({"action": action, "session": "s"})));
+        let answer = done(control(
+            &store,
+            json!({"action": action, "session": "s", "offer": "none"}),
+        ));
         assert_eq!(
             (answer.status, &answer.body["error"]),
             (409, &json!(NO_OFFER))
         );
+        // An answer that does not say which offer it is for is none.
+        let answer = done(control(&store, json!({"action": action, "session": "s"})));
+        assert_eq!(answer.status, 400);
     }
     // The session runs on as it was.
     assert_eq!(states(&store), pairs([("s", "running"), ("t", "running")]));

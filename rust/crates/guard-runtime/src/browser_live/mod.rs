@@ -142,6 +142,9 @@ pub(crate) fn prepare(connection: &Connection) -> rusqlite::Result<()> {
     if !has_table(connection, "browser_person_turns")? {
         connection.execute_batch(turn::CREATE)?;
     }
+    if !has_table(connection, turn::OFFERS)? {
+        connection.execute_batch(turn::CREATE_OFFERS)?;
+    }
     if !has_table(connection, offer::TABLE)? {
         connection.execute_batch(offer::CREATE)?;
     }

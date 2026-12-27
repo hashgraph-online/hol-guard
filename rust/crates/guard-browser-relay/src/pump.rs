@@ -63,6 +63,8 @@ pub(crate) struct Link {
     asker: Asker,
     turn: Arc<Turn>,
     side: Side,
+    /// Held while the driver is told what it missed, so nothing newer overtakes that.
+    telling: Mutex<()>,
 }
 
 impl Pump {
@@ -79,6 +81,7 @@ impl Pump {
             asker: Asker::default(),
             turn: self.turn,
             side: Side::default(),
+            telling: Mutex::default(),
         });
         link.turn.join(&link);
         let mut from_client = Reader::new(
@@ -114,12 +117,21 @@ impl Pump {
 impl Link {
     /// Takes note of a turn that began, and gives the driver what it missed in one that ended.
     fn catch_up(&self, now: Now) -> io::Result<()> {
-        let waiting: Vec<u64> = lock(&self.pending).keys().copied().collect();
-        self.side.catch_up(now, waiting);
+        let _telling = lock(&self.telling);
+        self.side.catch_up(now, &lock(&self.pending));
         for event in self.side.kept(now) {
-            self.to_client.send(&Message::Text(event))?;
+            self.to_client.send(&Message::Text(self.clean(event)))?;
         }
         Ok(())
+    }
+
+    /// The page chose what it says, so it may hold a saved secret.
+    fn clean(&self, text: String) -> String {
+        let cleaned = self
+            .fills
+            .as_ref()
+            .and_then(|fills| fills.clean_message(&text));
+        cleaned.unwrap_or(text)
     }
 
     /// A turn ended: the driver need not wait for the next message to hear of its pages.
@@ -131,32 +143,55 @@ impl Link {
     }
 
     pub(crate) fn ask_pages(&self, expression: &str) -> Vec<Option<String>> {
-        let sessions = lock(&self.tracker).page_sessions();
-        sessions
-            .iter()
-            .map(|session| self.ask(session.as_deref(), expression))
-            .collect()
+        self.on_every_page(|page| self.ask(page, expression))
     }
 
-    /// The cookies each open page's browser context holds. The driver does not hear of it.
-    pub(crate) fn cookies(&self) -> Vec<serde_json::Value> {
-        let sessions = lock(&self.tracker).page_sessions();
-        let answers = sessions.iter().filter_map(|session| {
-            let taken = |id| lock(&self.pending).contains_key(&id);
-            self.asker.command(
-                &self.to_browser,
-                session.as_deref(),
-                "Network.getAllCookies",
-                serde_json::json!({}),
-                &taken,
-            )
-        });
-        answers
-            .filter_map(|mut answer| match answer["cookies"].take() {
+    /// Does the same with every open page at once, so that a page that does not answer holds up no
+    /// other.
+    pub(crate) fn on_every_page<T: Send>(&self, step: impl Fn(Option<&str>) -> T + Sync) -> Vec<T> {
+        let pages = lock(&self.tracker).page_sessions();
+        std::thread::scope(|scope| {
+            let step = &step;
+            let asked: Vec<_> = pages
+                .iter()
+                .map(|page| scope.spawn(move || step(page.as_deref())))
+                .collect();
+            asked
+                .into_iter()
+                .filter_map(|asked| asked.join().ok())
+                .collect()
+        })
+    }
+
+    /// Sends a command of Guard's own and waits for its result. The driver does not hear of it.
+    pub(crate) fn order(
+        &self,
+        page: Option<&str>,
+        method: &str,
+        params: serde_json::Value,
+    ) -> Option<serde_json::Value> {
+        let taken = |id| lock(&self.pending).contains_key(&id);
+        self.asker
+            .command(&self.to_browser, page, method, params, &taken)
+    }
+
+    /// The same without waiting.
+    pub(crate) fn tell(&self, page: Option<&str>, method: &str, params: serde_json::Value) {
+        let taken = |id| lock(&self.pending).contains_key(&id);
+        let _ = self
+            .asker
+            .tell(&self.to_browser, page, method, params, &taken);
+    }
+
+    /// The cookies each open page's browser context holds, or `None` for a page that did not
+    /// answer. The driver does not hear of it.
+    pub(crate) fn cookies(&self) -> Vec<Option<Vec<serde_json::Value>>> {
+        self.on_every_page(|page| self.order(page, "Network.getAllCookies", serde_json::json!({})))
+            .into_iter()
+            .map(|answer| match answer?["cookies"].take() {
                 serde_json::Value::Array(cookies) => Some(cookies),
                 _ => None,
             })
-            .flatten()
             .collect()
     }
 
@@ -164,18 +199,12 @@ impl Link {
     pub(crate) fn show(&self, site: Option<&str>) {
         let pages = lock(&self.tracker).pages_to_show(site);
         for session in pages {
-            let taken = |id| lock(&self.pending).contains_key(&id);
-            let _ = self.asker.tell(
-                &self.to_browser,
-                session.as_deref(),
-                "Page.bringToFront",
-                serde_json::json!({}),
-                &taken,
-            );
+            let raised = serde_json::json!({});
+            self.tell(session.as_deref(), "Page.bringToFront", raised);
         }
     }
 
-    fn ask(&self, session: Option<&str>, expression: &str) -> Option<String> {
+    pub(crate) fn ask(&self, session: Option<&str>, expression: &str) -> Option<String> {
         let taken = |id| lock(&self.pending).contains_key(&id);
         self.asker
             .ask(&self.to_browser, session, expression, &taken)
@@ -184,6 +213,7 @@ impl Link {
     /// Sends the driver one message of the browser, unless it is the person's turn.
     fn tell_driver(&self, text: String, answers: Option<u64>) -> io::Result<()> {
         let now = self.turn.read();
+        self.catch_up(*now)?;
         let heard = self.side.hear(*now, &text, answers);
         let text = match heard {
             Heard::Pass => text,
@@ -203,12 +233,7 @@ impl Link {
             }
             Heard::TooMuch => return Err(io::Error::other("too much happened in one turn")),
         };
-        // The page chose what it says, so it may hold a saved secret.
-        let cleaned = self
-            .fills
-            .as_ref()
-            .and_then(|fills| fills.clean_message(&text));
-        self.to_client.send(&Message::Text(cleaned.unwrap_or(text)))
+        self.to_client.send(&Message::Text(self.clean(text)))
     }
 
     /// Decides one command, then sends it to the browser or answers it.
@@ -284,7 +309,12 @@ impl Link {
                 .and_then(|downloads| downloads.rewrite(command))
                 .unwrap_or(text),
         };
+        // Both sides take an id before they look for the other's, so one of them always sees it.
         *lock(&self.pending).entry(command.id).or_insert(0) += 1;
+        if self.asker.awaits(command.id) {
+            release(&self.pending, command.id);
+            return answer(ID_IN_USE);
+        }
         self.to_browser.send(&Message::Text(text))
     }
 }

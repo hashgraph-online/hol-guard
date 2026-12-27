@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HiMiniPause, HiMiniPlay, HiMiniSignal, HiMiniStop } from "react-icons/hi2";
 
-import { BrowserProtectionApiError } from "./browser-area-api";
+import { codeOf } from "./browser-area-api";
 import type { ChangeRequest } from "./browser-area-change";
 import {
   controlLive,
@@ -62,10 +62,6 @@ export function browserKindLabel(browser: string): string {
   return BROWSER_LABEL[browser] ?? "Browser not known";
 }
 
-function codeOf(error: unknown): string {
-  return error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed";
-}
-
 export function doneText(control: BrowserLiveControl, grantsLeft: number): string {
   if (control.action === "continue") return "The session can use the browser again.";
   if (control.action === "pause") return "The session is paused. Guard refuses its browser steps until you continue it.";
@@ -74,6 +70,11 @@ export function doneText(control: BrowserLiveControl, grantsLeft: number): strin
   if (control.action === "no-keep") return "Guard does not keep the sign-in.";
   const stopped = "all" in control ? "Every browser session is stopped." : "The session is stopped. It cannot use the browser again.";
   return grantsLeft === 0 ? stopped : `${stopped} Some of its grants could not be removed, but a stopped session cannot use them.`;
+}
+
+/** Whether Guard could not store a sign-in the person wants to keep. */
+export function keepFailed(sessions: BrowserLiveSession[]): boolean {
+  return sessions.some((live) => live.offer?.state === "failed");
 }
 
 /** Whether Guard still stores a sign-in the person wants to keep. */
@@ -108,8 +109,13 @@ export function useLiveStrip(onChanged: () => void): LiveStripState {
       if (started !== generation.current) return;
       setSessions(next);
       setLoadError(null);
-      if (awaitsKeep.current && !isKeeping(next)) {
+      if (isKeeping(next)) {
+        // Also after the page was loaded again while Guard stores one.
+        awaitsKeep.current = true;
+      } else if (awaitsKeep.current) {
         awaitsKeep.current = false;
+        // The offer's card says that it failed, so the promise above it goes.
+        if (keepFailed(next)) setMessage(null);
         onChanged();
       }
     } catch (error: unknown) {
@@ -267,10 +273,10 @@ function OfferCard(props: Controls & { live: BrowserLiveSession; offer: BrowserS
       <p className="text-sm font-medium text-brand-dark">Stay signed in on {site}?</p>
       <p className="mt-1 text-sm text-brand-dark/80">Your agents start signed in there next time. You can end it under Signed-in sites.</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className={ACTION} disabled={busy} onClick={() => props.onControl({ action: "keep", session })}>
+        <button type="button" className={ACTION} disabled={busy} onClick={() => props.onControl({ action: "keep", session, offer: offer.id })}>
           Stay signed in here
         </button>
-        <button type="button" className={ACTION} disabled={busy} onClick={() => props.onControl({ action: "no-keep", session })}>
+        <button type="button" className={ACTION} disabled={busy} onClick={() => props.onControl({ action: "no-keep", session, offer: offer.id })}>
           Not now
         </button>
       </div>

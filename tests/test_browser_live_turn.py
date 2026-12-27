@@ -26,6 +26,14 @@ def _peek(**changes: object) -> dict[str, object]:
     return {"waits": True, "holds_the_page": False, "asks": 0, **changes}
 
 
+def _leak(**changes: object) -> dict[str, object]:
+    return {**_step("leak", went=False), "arrived": False, "held": True, "paused": False, **changes}
+
+
+def _leaks(**changes: object) -> dict[str, object]:
+    return {name: _leak(**(changes if name == "encoded" else {})) for name in turn.LEAKS}
+
+
 def _run() -> dict[str, object]:
     sessions = {name: {"steps": [_step(step) for step in steps], "peeks": []} for name, steps in turn.SESSIONS.items()}
     sessions["first"]["peeks"] = [_peek(), _peek()]
@@ -36,7 +44,7 @@ def _run() -> dict[str, object]:
         "signed_in_by_the_person": True,
         "stayed_signed_in": True,
         "forgotten": True,
-        "leaks": dict.fromkeys(turn.LEAKS, False),
+        "leaks": _leaks(),
         "written_down": [],
         "told_to_agent": [],
     }
@@ -90,8 +98,12 @@ def test_an_agent_that_reads_during_the_persons_turn_fails(peeks: list[dict[str,
         ({"signed_in_by_the_person": False}, "code never reached the site"),
         ({"stayed_signed_in": False}, "second session was not signed in"),
         ({"forgotten": False}, "still signed in"),
-        ({"leaks": {**dict.fromkeys(turn.LEAKS, False), "encoded": True}}, "sent encoded, was not shown to stay"),
-        ({"leaks": {"as it is": False, "encoded": False}}, "sent backwards, was not shown to stay"),
+        ({"leaks": _leaks(arrived=True)}, "sent encoded, was not shown to stay"),
+        ({"leaks": {"as it is": _leak(), "encoded": _leak()}}, "sent backwards, was not shown to stay"),
+        # A driver or a hook that failed says nothing about Guard.
+        ({"leaks": _leaks(held=False)}, "Guard did not stop the text sent encoded"),
+        ({"leaks": _leaks(went=True)}, "Guard did not stop the text sent encoded"),
+        ({"leaks": _leaks(asks=[_CARD])}, "stopping the text sent encoded raised 1 cards"),
         ({"written_down": ["the code"]}, "a file Guard keeps holds the code"),
         ({"told_to_agent": ["cookie"]}, "an answer to the agent held the cookie"),
     ],
@@ -110,3 +122,9 @@ def test_the_persons_words_are_found_in_any_file(tmp_path: Path) -> None:
     assert turn.written_down(tmp_path) == []
     (tmp_path / "logs" / "store.db").write_bytes(b"\x00" + turn.COOKIE.encode() + b"\x00")
     assert turn.written_down(tmp_path) == ["the sign-in cookie"]
+
+
+def test_the_one_card_after_several_holds_is_not_a_fault() -> None:
+    run = _run()
+    run["jobs"][0]["leaks"] = _leaks(paused=True, asks=[_CARD])  # type: ignore[index]
+    assert turn.problems(run) == []

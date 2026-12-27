@@ -78,8 +78,8 @@ trait Window: Send + Sync {
     fn is_open(&self) -> bool;
     /// What each open page shows. A page that did not answer is `None`.
     fn pages(&self) -> Vec<Option<Page>>;
-    /// Every cookie the browser has.
-    fn cookies(&self) -> Vec<serde_json::Value>;
+    /// The cookies, and whether every open page answered.
+    fn cookies(&self) -> (Vec<serde_json::Value>, bool);
 }
 
 impl Window for Turn {
@@ -110,7 +110,7 @@ impl Window for Turn {
             .collect()
     }
 
-    fn cookies(&self) -> Vec<serde_json::Value> {
+    fn cookies(&self) -> (Vec<serde_json::Value>, bool) {
         Turn::cookies(self)
     }
 }
@@ -133,6 +133,8 @@ pub(crate) struct Desk {
     window: AtomicBool,
     /// A look after a step is under way.
     looking: AtomicBool,
+    /// Another step ended since that look began.
+    again: AtomicBool,
     look_every: Duration,
     /// The sign-ins the person lets agents keep.
     keeper: keep::Keeper,
@@ -184,6 +186,7 @@ impl Desk {
             memory: Mutex::default(),
             window: AtomicBool::new(false),
             looking: AtomicBool::new(false),
+            again: AtomicBool::new(false),
             look_every,
             keeper: keep::Keeper::new(vault),
         }
@@ -219,6 +222,17 @@ impl Desk {
         session: &Session,
         reason: Reason,
         site: Option<String>,
+    ) -> Begun {
+        self.begin_as(session, reason, site, false)
+    }
+
+    /// `by_itself`: Guard saw the page ask, and calls the person without the agent.
+    fn begin_as(
+        self: &Arc<Self>,
+        session: &Session,
+        reason: Reason,
+        site: Option<String>,
+        by_itself: bool,
     ) -> Begun {
         if !self.browser.is_open() {
             return Begun::NoPage;
@@ -259,7 +273,7 @@ impl Desk {
             && std::thread::Builder::new()
                 .name("guard-browser-turn".to_owned())
                 .spawn(move || {
-                    let ending = desk.watch(&owner, until);
+                    let ending = desk.watch(&owner, until, by_itself);
                     if matches!(ending, Ending::GivenBack | Ending::Finished) {
                         desk.offer_to_keep(&owner, named.as_deref());
                     }
@@ -276,8 +290,12 @@ impl Desk {
     }
 
     /// Waits for the end of the turn and ends it.
-    fn watch(&self, session: &Session, until: i64) -> Ending {
-        let mut sign_in = SignIn::default();
+    fn watch(&self, session: &Session, until: i64, by_itself: bool) -> Ending {
+        // Guard saw the page ask before it called the person.
+        let mut sign_in = SignIn {
+            begun: by_itself,
+            ..SignIn::default()
+        };
         let ending = loop {
             std::thread::sleep(self.look_every);
             if given_back(session) {
@@ -326,30 +344,18 @@ impl Desk {
     /// A step that may have opened a page is over: looks whether that page needs a person. The
     /// agent waits for nothing.
     pub(crate) fn look_after_a_step(self: &Arc<Self>, session: Session) {
-        if self.is_on()
-            || !self.window.load(Ordering::Relaxed)
-            || self.looking.swap(true, Ordering::AcqRel)
-        {
+        if self.is_on() || !self.window.load(Ordering::Relaxed) {
+            return;
+        }
+        self.again.store(true, Ordering::Release);
+        if self.looking.swap(true, Ordering::AcqRel) {
             return;
         }
         let desk = self.clone();
         let started = std::thread::Builder::new()
             .name("guard-browser-look".to_owned())
             .spawn(move || {
-                let mut needed = None;
-                let mut before = Duration::ZERO;
-                for (look, at) in LOOKS_AFTER_A_STEP.into_iter().enumerate() {
-                    std::thread::sleep(at.saturating_sub(before));
-                    before = at;
-                    let seen = page::needs_a_person(&desk.browser.pages(), &session.guard_home);
-                    if seen.is_none() || (look > 0 && seen != needed) {
-                        needed = None;
-                        break;
-                    }
-                    needed = seen;
-                }
-                desk.looking.store(false, Ordering::Release);
-                if let Some((reason, site)) = needed {
+                if let Some((reason, site)) = desk.look_until_quiet(&session.guard_home) {
                     desk.begin_once(&session, reason, site);
                 }
             });
@@ -358,10 +364,43 @@ impl Desk {
         }
     }
 
+    /// Looks again as long as steps ended meanwhile, so the last page is always seen.
+    fn look_until_quiet(&self, guard_home: &Path) -> Option<(Reason, String)> {
+        loop {
+            let mut needed = None;
+            while needed.is_none() && self.again.swap(false, Ordering::AcqRel) {
+                needed = self.look_twice(guard_home);
+            }
+            self.looking.store(false, Ordering::Release);
+            if needed.is_some()
+                || !self.again.load(Ordering::Acquire)
+                || self.looking.swap(true, Ordering::AcqRel)
+            {
+                return needed;
+            }
+        }
+    }
+
+    /// What the page needs, when both looks agree.
+    fn look_twice(&self, guard_home: &Path) -> Option<(Reason, String)> {
+        let mut needed = None;
+        let mut before = Duration::ZERO;
+        for (look, at) in LOOKS_AFTER_A_STEP.into_iter().enumerate() {
+            std::thread::sleep(at.saturating_sub(before));
+            before = at;
+            let seen = page::needs_a_person(&self.browser.pages(), guard_home);
+            if seen.is_none() || (look > 0 && seen != needed) {
+                return None;
+            }
+            needed = seen;
+        }
+        needed
+    }
+
     /// Guard calls the person once for a site. After that only the agent does, with its tool.
     fn begin_once(self: &Arc<Self>, session: &Session, reason: Reason, site: String) {
         if self.memory().called_for.insert(site.clone()) {
-            self.begin(session, reason, Some(site));
+            self.begin_as(session, reason, Some(site), true);
         }
     }
 }

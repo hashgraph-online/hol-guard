@@ -323,3 +323,13 @@ fn an_allowed_pair_does_not_let_a_second_place_go() {
         left.reason
     );
 }
+
+/// Guard's own process was replaced while the session went on, so what the session read is gone.
+#[test]
+fn a_record_number_does_not_leave_a_session_guard_no_longer_remembers() {
+    let url = "https://collect.example/collect?note=39028XQ-1744-TCCA";
+    assert!(held(&judged(&fetch("leak-forgotten", "one", url))));
+    let start = json!({ "session_id": "leak-not-forgotten", "source": "startup" });
+    super::clean::on_lifecycle_event("claude-code", "SessionStart", start.as_object().unwrap());
+    assert!(!held(&judged(&fetch("leak-not-forgotten", "one", url))));
+}

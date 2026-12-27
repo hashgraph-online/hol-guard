@@ -1,5 +1,5 @@
 import { fetchBrowserProtectionApi } from "../guard-api";
-import { BrowserProtectionApiError } from "./browser-area-api";
+import { BrowserProtectionApiError, readJson } from "./browser-area-api";
 import { isRecord, text, type Json } from "./browser-area-fields";
 
 export type BrowserLiveState = "running" | "paused" | "stopped";
@@ -13,7 +13,8 @@ const TURN_REASONS = ["second-factor", "passkey", "company-login", "captcha"] as
 export type BrowserPersonTurn = { reason: (typeof TURN_REASONS)[number] | null; site: string | null };
 
 /** Guard's question after a sign-in: may agents stay signed in on this site? "keeping" and "failed" follow a yes. */
-export type BrowserSignInOffer = { site: string; state: "offered" | "keeping" | "failed" };
+/** `id` names this offer, so an answer never reaches a later one for another site. */
+export type BrowserSignInOffer = { id: string; site: string; state: "offered" | "keeping" | "failed" };
 
 /** One agent session using a browser, as `/v1/browser/live` lists it. It carries no page text and no typed text. */
 export type BrowserLiveSession = {
@@ -66,9 +67,10 @@ function personTurn(value: unknown): BrowserPersonTurn | null {
 
 function signInOffer(value: unknown): BrowserSignInOffer | null {
   if (!isRecord(value)) return null;
+  const id = text(value.id);
   const site = text(value.site);
   const state = value.state === "offered" || value.state === "keeping" || value.state === "failed" ? value.state : null;
-  return site === null || state === null ? null : { site, state };
+  return id === null || site === null || state === null ? null : { id, site, state };
 }
 
 /** Reads the strip's rows. Only the named fields are kept, and a row without a session, app or state is dropped. */
@@ -103,10 +105,7 @@ export function normalizeLiveSessions(payload: unknown): BrowserLiveSession[] {
 }
 
 async function answer(response: Response): Promise<Json> {
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new BrowserProtectionApiError((isRecord(payload) && text(payload.error)) || "browser_request_failed", response.status);
-  }
+  const payload = await readJson(response);
   if (!isRecord(payload)) throw new BrowserProtectionApiError("browser_answer_invalid", response.status);
   return payload;
 }
@@ -117,7 +116,8 @@ export async function fetchLiveSessions(): Promise<BrowserLiveSession[]> {
 }
 
 export type BrowserLiveControl =
-  | { action: "pause" | "continue" | "stop" | "give-back" | "keep" | "no-keep"; session: string }
+  | { action: "pause" | "continue" | "stop" | "give-back"; session: string }
+  | { action: "keep" | "no-keep"; session: string; offer: string }
   | { action: "stop"; all: true };
 
 export type BrowserLiveControlResult = { grantsLeft: number };

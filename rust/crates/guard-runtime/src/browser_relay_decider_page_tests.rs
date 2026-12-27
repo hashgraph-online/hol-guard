@@ -20,6 +20,7 @@ fn load(url: &str) -> PageLoad {
         source: None,
         redirected: false,
         context: String::new(),
+        body: Default::default(),
     }
 }
 

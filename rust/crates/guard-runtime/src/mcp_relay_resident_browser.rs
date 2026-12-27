@@ -6,6 +6,7 @@ use guard_command::browser_mcp_intent::classify_operation;
 use guard_contracts::BrowserIntentV1;
 
 use super::*;
+use crate::browser_live::turn;
 use crate::browser_turn::{desk, tool, Session};
 
 impl ResidentRelayAuthority {
@@ -33,8 +34,16 @@ impl ResidentRelayAuthority {
 
     /// Adds Guard's own tool to the driver's list.
     pub(super) fn offer_turns(&self, listing: &mut Value) {
-        if self.page.started_package().is_some() {
-            tool::offer(listing);
+        if self.page.started_package().is_none() {
+            return;
+        }
+        tool::offer(listing);
+        // The hook leaves the call to this relay only on this record.
+        if let Some(session) = self.turn_session() {
+            if let Some(store) = crate::browser_live::open(&session.guard_home) {
+                let now = crate::browser_live::now_unix();
+                let _ = turn::offer_tool(&store.connection, &session.key, now);
+            }
         }
     }
 
@@ -48,12 +57,29 @@ impl ResidentRelayAuthority {
         let site = self.page.current().and_then(site_of);
         let session = self.turn_session();
         let answer = tool::answer(desk(), session.as_ref(), site, id, params);
-        if answer.is_none() && self.first_click.handed_over(desk().turns()) {
-            // The person may have signed in, and may have left the page Guard knew.
+        self.person_had_it();
+        answer
+    }
+
+    /// After a turn nothing Guard knew about the page holds: the person may have signed in, and
+    /// may have left it.
+    pub(super) fn person_had_it(&mut self) {
+        let over = self.page.started_package().is_some() && !desk().is_on();
+        if over && self.first_click.handed_over(desk().turns()) {
             self.clean.end();
             self.page.moved_by_the_person();
         }
-        answer
+    }
+
+    /// What the agent gets instead of an answer that came while the person had the browser: the
+    /// step began before, and its answer may show what the person did.
+    pub(super) fn kept_from_the_agent(&mut self, response: &Value) -> Option<Value> {
+        self.page.started_package()?;
+        if !desk().is_on() && self.first_click.knows(desk().turns()) {
+            return None;
+        }
+        self.person_had_it();
+        Some(tool::still(response.get("id")))
     }
 
     /// The step `message` is over. The page it led to may need a person.

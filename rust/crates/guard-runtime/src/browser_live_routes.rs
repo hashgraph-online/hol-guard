@@ -80,8 +80,12 @@ fn list(context: &BrowserContext<'_>) -> Result<RouteAnswer, RouteAnswer> {
 enum Asked {
     One(String, Change<'static>),
     GiveBack(String),
-    /// Whether agents stay signed in where the person just signed in.
-    Keep(String, bool),
+    /// Whether agents stay signed in where the person just signed in, as the answer to one offer.
+    Keep {
+        session: String,
+        offer: String,
+        keep: bool,
+    },
     StopAll,
 }
 
@@ -89,7 +93,8 @@ fn asked(body: &[u8]) -> Result<Asked, RouteAnswer> {
     let invalid = || error(400, INVALID_REQUEST);
     let fields: Map<String, Value> = read_body(body)?;
     let action = fields.get("action").and_then(Value::as_str);
-    if fields.len() != 2 {
+    let is_answer = matches!(action, Some("keep" | "no-keep"));
+    if fields.len() != if is_answer { 3 } else { 2 } {
         return Err(invalid());
     }
     if fields.get("all") == Some(&Value::Bool(true)) {
@@ -98,16 +103,17 @@ fn asked(body: &[u8]) -> Result<Asked, RouteAnswer> {
             _ => Err(invalid()),
         };
     }
-    let session = fields
-        .get("session")
-        .and_then(Value::as_str)
-        .filter(|session| {
-            (1..=MAX_SESSION_CHARS).contains(&session.len())
-                && session
+    let name = |field: &str| {
+        let name = fields.get(field).and_then(Value::as_str);
+        name.filter(|name| {
+            (1..=MAX_SESSION_CHARS).contains(&name.len())
+                && name
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'-' | b'_'))
         })
-        .ok_or_else(invalid)?;
+        .ok_or_else(invalid)
+    };
+    let session = name("session")?;
     let change = match action {
         Some("pause") => Change::Pause {
             cause: Cause::User,
@@ -116,8 +122,13 @@ fn asked(body: &[u8]) -> Result<Asked, RouteAnswer> {
         Some("continue") => Change::Continue,
         Some("stop") => Change::Stop,
         Some("give-back") => return Ok(Asked::GiveBack(session.to_owned())),
-        Some("keep") => return Ok(Asked::Keep(session.to_owned(), true)),
-        Some("no-keep") => return Ok(Asked::Keep(session.to_owned(), false)),
+        Some(answer @ ("keep" | "no-keep")) => {
+            return Ok(Asked::Keep {
+                session: session.to_owned(),
+                offer: name("offer")?.to_owned(),
+                keep: answer == "keep",
+            })
+        }
         _ => return Err(invalid()),
     };
     Ok(Asked::One(session.to_owned(), change))
@@ -156,10 +167,14 @@ fn change(context: &BrowserContext<'_>, body: &[u8]) -> Result<Step, RouteAnswer
             transaction.commit().map_err(unavailable)?;
             return Ok(Step::Done(ok(json!({ "turn": Value::Null }))));
         }
-        Asked::Keep(session, keep) => {
+        Asked::Keep {
+            session,
+            offer: id,
+            keep,
+        } => {
             let live = listed.iter().find(|live| live.names.contains(&session));
             let live = live.ok_or_else(|| error(404, SESSION_NOT_FOUND))?;
-            if !offer::answer(&transaction, &live.names, keep, now).map_err(unavailable)? {
+            if !offer::answer(&transaction, &live.names, &id, keep, now).map_err(unavailable)? {
                 return Err(error(409, NO_OFFER));
             }
             transaction.commit().map_err(unavailable)?;

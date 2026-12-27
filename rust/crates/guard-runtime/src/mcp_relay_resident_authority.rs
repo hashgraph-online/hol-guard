@@ -234,6 +234,9 @@ impl RelayAuthority for ResidentRelayAuthority {
         crate::browser_fill_relay::clean(self.page.started_package(), &mut response);
         self.commits.due.extend(ticket.evidence);
         self.page.uncover(&ticket.message);
+        if let Some(waiting) = self.kept_from_the_agent(&response) {
+            return waiting;
+        }
         self.page.answered(&response);
         self.feed_answer(&ticket.message, &response);
         self.look_for_the_person(&ticket.message);
@@ -268,6 +271,8 @@ impl RelayAuthority for ResidentRelayAuthority {
         // `_request_inline_approval` answers an unanswered prompt with a
         // cancel, which falls through to the approval queue.
         self.inline_answer = Some(answer.map_or(InlineReply::Fallthrough, InlineReply::classify));
+        // A turn may have run while the question was open.
+        self.person_had_it();
     }
 
     fn page_probed(&mut self, response: Option<&Value>) {

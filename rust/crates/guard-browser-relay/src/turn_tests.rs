@@ -3,6 +3,7 @@
 
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -24,6 +25,8 @@ const CODE: &str = "481-planted-552";
 struct Page {
     sent: Arc<Mutex<Vec<Value>>>,
     socket: Arc<Mutex<Option<TcpStream>>>,
+    /// No page answers what it is asked.
+    mute: Arc<AtomicBool>,
 }
 
 impl Page {
@@ -51,6 +54,10 @@ impl Page {
             self.sent.lock().unwrap().push(command.clone());
             // This one waits, as a script that waits for the person's typing does.
             if command["params"]["expression"] == "slow" {
+                continue;
+            }
+            if self.mute.load(Ordering::SeqCst) {
+                self.say(json!({"id": command["id"], "error": {"message": "no"}}));
                 continue;
             }
             let result = if command["method"] == "Network.getAllCookies" {
@@ -235,6 +242,43 @@ fn a_turn_that_ends_first_empties_the_fields_the_person_filled() {
     assert!(cleared);
 }
 
+/// A page that does not say its fields are empty may still show the code.
+#[test]
+fn a_page_that_cannot_be_emptied_is_left_for_an_empty_one() {
+    let mut bench = bench();
+    let ready = json!({"expression": "text"});
+    bench.driver.ask(1, "Runtime.evaluate", ready);
+    bench.page.mute.store(true, Ordering::SeqCst);
+    assert!(bench.turn.begin());
+    bench.turn.end();
+    let sent = bench.page.sent.lock().unwrap();
+    let left = sent.iter().any(|command| {
+        command["method"] == "Page.navigate" && command["params"]["url"] == "about:blank"
+    });
+    assert!(left);
+}
+
+/// Events that come right after a turn wait until the driver heard what it missed.
+#[test]
+fn the_driver_hears_what_it_missed_first_and_in_order() {
+    let mut bench = bench();
+    let ready = json!({"expression": "text"});
+    bench.driver.ask(1, "Runtime.evaluate", ready);
+    assert!(bench.turn.begin());
+    let created = |id: u64| json!({"method": "Runtime.executionContextDestroyed", "params": {"executionContextId": id}});
+    for id in 0..200 {
+        bench.page.say(created(id));
+    }
+    bench.turn.ask_pages("ready");
+    let page = bench.page.clone();
+    let live = std::thread::spawn(move || (200..400).for_each(|id| page.say(created(id))));
+    assert!(bench.turn.end());
+    for id in 0..400 {
+        assert_eq!(bench.driver.next()["params"]["executionContextId"], id);
+    }
+    live.join().unwrap();
+}
+
 #[test]
 fn a_page_does_not_wait_for_a_driver_that_hears_nothing() {
     let bench = bench();
@@ -256,7 +300,8 @@ fn guard_reads_the_sign_in_and_the_driver_does_not_hear_of_it() {
     bench.driver.ask(1, "Page.enable", json!({}));
     bench.driver.read.clear();
     assert!(bench.turn.begin());
-    let cookies = bench.turn.cookies();
+    let (cookies, is_whole) = bench.turn.cookies();
+    assert!(is_whole);
     assert_eq!(cookies.len(), 1);
     assert_eq!(cookies[0]["value"], CODE);
     assert!(held(&bench.driver.ask(2, "Page.enable", json!({}))));

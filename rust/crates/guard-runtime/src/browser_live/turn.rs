@@ -19,8 +19,54 @@ pub(super) const CREATE: &str = "create table if not exists browser_person_turns
     expires_unix integer not null
 )";
 const TABLE: &str = "browser_person_turns";
+
+pub(super) const CREATE_OFFERS: &str = "create table if not exists browser_turn_offers (
+    session_key text primary key,
+    offered_unix integer not null
+)";
+pub(super) const OFFERS: &str = "browser_turn_offers";
+const PAIRS: &str = "guard_relay_session_pairs";
+/// Longer than any relay is paired. Only cleans up.
+const OFFER_SECONDS: i64 = 7 * 24 * 60 * 60;
 const PERSON: &str = "person";
 const GIVEN_BACK: &str = "given-back";
+
+/// The relay `key` started its browser itself and lists Guard's tool that calls the person.
+pub(crate) fn offer_tool(connection: &Connection, key: &str, now: i64) -> rusqlite::Result<()> {
+    connection.execute(
+        "delete from browser_turn_offers where offered_unix < ?1",
+        params![now - OFFER_SECONDS],
+    )?;
+    connection.execute(
+        "insert into browser_turn_offers (session_key, offered_unix) values (?1, ?2)
+         on conflict (session_key) do update set offered_unix = excluded.offered_unix",
+        params![key, now],
+    )?;
+    Ok(())
+}
+
+/// Whether a relay that lists the tool answered this harness session for `server`.
+pub(crate) fn offered(
+    connection: &Connection,
+    hook_session: &str,
+    server: &str,
+    now: i64,
+) -> rusqlite::Result<bool> {
+    if !super::has_table(connection, OFFERS)? || !super::has_table(connection, PAIRS)? {
+        return Ok(false);
+    }
+    connection
+        .query_row(
+            "select 1 from guard_relay_session_pairs p
+             join browser_turn_offers o on o.session_key = p.relay_session
+             where p.session_ref_digest = ?1 and p.server_identity_hash = ?2
+               and p.expires_unix > ?3 limit 1",
+            params![hook_session, server, now],
+            |_| Ok(()),
+        )
+        .optional()
+        .map(|found| found.is_some())
+}
 
 /// Why the person is needed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
