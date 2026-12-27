@@ -117,7 +117,8 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
         timer = window.setTimeout(refresh, next);
         for (const project of all) {
           const fresh = (canStart && project.app === "codex") || (canStartOmp && project.app === "omp");
-          if (fresh && !ids.has(project.scope_id)) {
+          // An existing terminal session need not be listening for work.
+          if (fresh && (project.app === "omp" || !ids.has(project.scope_id))) {
             ids.set(project.scope_id, `start:${project.app}`);
           }
         }

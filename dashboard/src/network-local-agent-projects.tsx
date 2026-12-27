@@ -33,9 +33,7 @@ function confirmsLocalApp(roster: AgentNetworkAgent[] | undefined, network: stri
 export function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, localPair, openConversation, manageApp, onManageOpened }: LocalSelection & {
   network: string; device: string; detected?: string[]; nativeSetup?: boolean; localPair?: boolean;
 }) {
-  const [localOnly, setLocalOnly] = useState(false);
-  const starterApps = localOnly ? localTeam : cloudTeam;
-  const starterNames = localOnly ? "Oh My Pi and Codex" : "Grok Bot, Muse and Codex";
+  const [preferLocal, setPreferLocal] = useState<boolean>();
   const [connecting, setConnecting] = useState<string>();
   const [connectionPending, setConnectionPending] = useState(false);
   // Keep only review references while the person connects a second app.
@@ -55,6 +53,12 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
   useEffect(() => { if (roster) lastReady.current = roster; }, [roster]);
   const attached = new Set((roster ?? lastReady.current)
     .filter(a => a.network_id === network && a.state === "local").map(a => a.provider));
+  const localOnly = localPair && (preferLocal ?? (attached.has("omp") && !attached.has("grok-bot") && !attached.has("muse-cloud")));
+  const starterApps = localOnly ? localTeam : cloudTeam;
+  const starterNames = localOnly ? "Oh My Pi and Codex" : "Grok Bot, Muse and Codex";
+  const missing = starterApps.filter(app => !attached.has(app));
+  const addLabel = localOnly ? "Add both apps" : "Add all three";
+  const nextLabel = missing.length === 1 ? "Add " + localName(missing[0], harnessDisplayName(missing[0])) + " to this team" : addLabel;
   const confirmed = receipt?.id ? confirmsLocalApp(roster, network, { ...receipt, id: receipt.id }) : false;
   const waiting = [...confirming.values()].filter(saved => !confirmsLocalApp(roster, network, saved));
   useEffect(() => {
@@ -204,15 +208,21 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
             }}/>
         </Suspense> :
         <ActionButton disabled={!roster || checking || !!pending || !!waiting.length}
-          onClick={()=>void add(starterApps.filter(app=>!attached.has(app)))}>
-          {pending==="team" ? "Adding…" : localOnly ? "Add both apps" : "Add all three"}
+          onClick={()=>void add(missing)}>
+          {pending ? "Adding…" : nextLabel}
         </ActionButton>}
-      {localPair && !localOnly && !attached.size && (
+      {localPair && !localOnly && (
         <ActionButton variant="outline" disabled={!roster || checking || !!pending || !!waiting.length}
-          onClick={() => { setLocalOnly(true); void add(localTeam); }}>
-          Add Oh My Pi and Codex instead
+          onClick={() => {
+            setPreferLocal(true);
+            const remaining = localTeam.filter(app => !attached.has(app));
+            if (remaining.length) void add(remaining);
+          }}>
+          {attached.size ? "Use Oh My Pi and Codex" : "Add Oh My Pi and Codex instead"}
         </ActionButton>
       )}
+      {localOnly && <ActionButton variant="quiet" disabled={!!pending || !!waiting.length}
+        onClick={() => setPreferLocal(false)}>Use Grok Bot, Muse and Codex</ActionButton>}
     </div>}
     <p>Add an app even if it’s closed. You choose what to share next.</p>
     {failed ? <div role="status">

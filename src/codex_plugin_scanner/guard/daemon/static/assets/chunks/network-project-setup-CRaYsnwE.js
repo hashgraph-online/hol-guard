@@ -1,6 +1,6 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, G as fetchSettings, l as listContextWorkspaces, a5 as controlContextAssistance, cf as manageContextWorkspace, ce as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-DzBZ2D3Y.js";
-import { c as canEnableNotes, s as setupClusterTeam } from "./network-workspace-CI7mlDNN.js";
+import { c as canEnableNotes, s as setupClusterTeam } from "./network-workspace-CcPHjSjM.js";
 import { C as CloudConnector } from "./network-cloud-connector-Dml5c8_7.js";
 import "./index-CESzA_6P.js";
 import "./workspace-model-BB4u2Iu2.js";
@@ -481,12 +481,13 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     }
     setStep("unknown");
   }
+  const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : "Choose one folder for all three";
   const label = team ? "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
   function canExpand(status) {
     return status.preferences.resource_profile === "balanced" && status.preferences.limits.max_active_workspaces === 2;
   }
   if (prior) {
-    const extra = "Make room for three apps and Guard. This raises the limit from two to four active projects and can use more memory.";
+    const extra = "Make room for more apps. This raises the limit from two to four active projects and can use more memory.";
     const addingRoom = sending || prior.effective_enabled && prior.effective_preferences.features.agent_context && prior.effective_preferences.features.shared_agents && prior.effective_preferences.storage.mode === "sqlite";
     const action = addingRoom ? "Make room for " + name : "Turn on project notes";
     const detail2 = "This turns on CIGAR for supported apps on this device. Paired sessions of the same app can share project context. Guard saves evidence locally for " + prior.preferences.storage.retention_hours + " hours. Existing connections may need to reconnect.";
@@ -722,7 +723,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
           const sameFolder = reviewedFolder.current === (previousFolder || suggestedFolder || shortcut);
           (sameFolder && reviewButton.current ? reviewButton.current : node).focus();
         },
-        children: team ? "Choose one folder for all three" : setupLabel
+        children: team ? folderLabel : setupLabel
       }
     ),
     additional && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: step !== "idle", onClick: () => setExpanded(void 0), children: "Cancel" }),

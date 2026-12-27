@@ -24,14 +24,28 @@ pub(crate) fn cluster_launcher(app: &str) -> Option<std::path::PathBuf> {
             [".bun/bin/omp", ".local/bin/omp"]
                 .into_iter()
                 .map(|path| home.join(path))
-                .find(|path| {
-                    path.is_absolute()
-                        && path.canonicalize().as_ref().ok() == Some(path)
-                        && crate::grok_executable_paths::security_error(path, path).is_ok()
+                .find_map(|path| {
+                    let target = path.canonicalize().ok()?;
+                    if !matches!(target.file_name()?.to_str()?, "omp" | "omp.js") {
+                        return None;
+                    }
+                    crate::grok_executable_paths::security_error(&path, &target).ok()?;
+                    if target.ends_with("omp.js") {
+                        cluster_bun(&home)?;
+                    }
+                    Some(target)
                 })
         }
         _ => None,
     }
+}
+
+#[cfg(all(unix, feature = "agent_network_mls"))]
+pub(crate) fn cluster_bun(home: &std::path::Path) -> Option<std::path::PathBuf> {
+    let path = home.join(".bun/bin/bun");
+    let target = path.canonicalize().ok()?;
+    crate::grok_executable_paths::security_error(&path, &target).ok()?;
+    Some(target)
 }
 
 #[cfg(all(unix, feature = "agent_network_mls"))]

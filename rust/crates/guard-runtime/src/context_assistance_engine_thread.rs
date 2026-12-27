@@ -39,13 +39,20 @@ pub(super) struct Conversation {
     requested: bool,
     #[cfg(unix)]
     pending_turns: BTreeMap<String, local::Turn>,
+    #[cfg(unix)]
+    stopped: local::Stop,
 }
 impl Conversation {
-    fn wake(&mut self, _home: &std::path::Path) {
+    fn wake(
+        &mut self,
+        _home: &std::path::Path,
+        _sessions: &mut crate::context_assistance_agents::Sessions,
+    ) {
         #[cfg(unix)]
         if let Some((session, _)) = self.participants.get(self.replies.len()) {
             if let Some(turn) = self.pending_turns.remove(session) {
-                turn.start(_home.to_owned(), self.id.clone());
+                _sessions.start_turn(session);
+                turn.start(_home.to_owned(), self.id.clone(), self.stopped.clone());
             }
         }
     }
@@ -305,6 +312,8 @@ impl Engine {
                 requested: false,
                 #[cfg(unix)]
                 pending_turns: local,
+                #[cfg(unix)]
+                stopped: Default::default(),
             },
         );
         let result = self.check_thread(runtime, &network).and_then(|()| {
@@ -313,7 +322,7 @@ impl Engine {
                 .get_mut(&network)
                 .ok_or(RuntimeError::ScopeDenied)?;
             t.save(&self.home, &network)?;
-            t.wake(&self.home);
+            t.wake(&self.home, &mut self.agents);
             Ok(json!({"thread":t.dashboard_view()}))
         });
         if result.is_err() {
@@ -328,10 +337,16 @@ impl Engine {
         let Some(_thread) = self.threads.remove(network) else {
             return;
         };
-        // A deferred local turn has no running worker to close its session.
         #[cfg(unix)]
-        for id in _thread.pending_turns.keys() {
-            let _ = self.revoke_agent(_runtime, id);
+        {
+            _thread
+                .stopped
+                .store(true, std::sync::atomic::Ordering::Release);
+            for (id, _) in &_thread.participants {
+                if self.agents.single_turn(id) {
+                    let _ = self.revoke_agent(_runtime, id);
+                }
+            }
         }
     }
     fn retire_threads(&mut self, runtime: &mut VerifiedRuntime, starting: bool) {
@@ -457,7 +472,7 @@ impl Engine {
                     t.replies.pop();
                     return Err(error);
                 }
-                t.wake(&self.home);
+                t.wake(&self.home, &mut self.agents);
             } else if t.replies[pos] != arguments.text {
                 return Err(RuntimeError::ScopeDenied);
             }

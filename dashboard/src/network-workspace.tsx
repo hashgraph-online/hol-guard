@@ -178,7 +178,6 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     }
     props.onNavigate("/clusters");
   }
-
   async function createNetwork() {
     if (creating || !name.trim() || !status?.enabled || statusUnavailable || status.recovery_required) return;
     setCreating(true);

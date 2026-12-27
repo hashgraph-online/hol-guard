@@ -172,6 +172,16 @@ impl Sessions {
     pub(crate) fn single_turn(&self, id: &str) -> bool {
         self.sessions.get(id).is_some_and(|s| s.single_turn)
     }
+    #[cfg(all(unix, feature = "agent_network_mls"))]
+    pub(crate) fn start_turn(&mut self, id: &str) {
+        let now = Instant::now();
+        if let Some(session) = self.sessions.get_mut(id) {
+            // Only the resident can start a live reserved turn, once at dispatch.
+            if session.single_turn && session.expires > now {
+                session.expires = now + PENDING_TTL;
+            }
+        }
+    }
     fn create(&mut self, now: Instant, single_turn: bool) -> Result<Value, RuntimeError> {
         self.sessions.retain(|_, session| session.expires > now);
         if self.sessions.len() >= CAPACITY {

@@ -358,7 +358,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     }
     setStep("unknown");
   }
-
+  const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : "Choose one folder for all three";
   const label = team ? "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
   function canExpand(status: ContextAssistanceStatus) {
     return status.preferences.resource_profile === "balanced"
@@ -491,7 +491,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         const sameFolder = reviewedFolder.current === (previousFolder || suggestedFolder || shortcut);
         (sameFolder && reviewButton.current ? reviewButton.current : node).focus();
       }}>
-      {team ? (team.apps.length === 2 ? "Choose one folder for both apps" : "Choose one folder for all three") : setupLabel}
+      {team ? folderLabel : setupLabel}
     </ActionButton>
     {additional && <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setExpanded(undefined)}>Cancel</ActionButton>}
     <FolderPickerDialog forCluster open={step === "pick"} initialPath={null} onCancel={cancel}
