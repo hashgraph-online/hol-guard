@@ -682,7 +682,7 @@ function badgeToneClass(tone: "default" | "success" | "warning" | "info" | "dest
   if (tone === "warning") return "border-transparent bg-brand-blue/10 text-brand-blue border-brand-blue/20";
   if (tone === "info") return "border-transparent bg-blue-500/10 text-blue-700 border-blue-500/20";
   if (tone === "destructive") return "border-transparent bg-brand-purple/10 text-brand-purple border-brand-purple/20";
-  if (tone === "attention") return "border-transparent bg-brand-attention-bg text-brand-attention border-brand-attention/20";
+  if (tone === "attention") return "border-transparent bg-brand-attention-bg text-brand-attention-text border-brand-attention/20";
   return "border-transparent bg-gray-100 text-gray-600 border-gray-200";
 }
 
@@ -695,7 +695,7 @@ function tagToneClass(tone: TagTone | undefined): string {
   if (tone === "warning") return "border-transparent bg-amber-50 text-amber-700";
   if (tone === "info") return "border-transparent bg-blue-500/10 text-blue-700";
   if (tone === "default") return "border-gray-200 bg-gray-100 text-gray-500";
-  if (tone === "slate") return "border-gray-200 bg-gray-100 text-gray-500";
+  if (tone === "slate") return "border-gray-200 bg-gray-100 text-gray-600";
   if (tone === "attention") return "border-transparent bg-brand-attention-bg text-brand-attention-text";
   return "border-transparent bg-blue-500/10 text-blue-700";
 }

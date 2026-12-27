@@ -50,6 +50,7 @@ mod entry_node;
 mod entry_stdin;
 #[path = "entry_harm_late_import.rs"]
 mod late_import;
+pub(in crate::pretool) use late_import::runs_what_it_changed;
 #[path = "entry_lent_reads.rs"]
 mod lent_reads;
 #[path = "entry_harm_renamed.rs"]
