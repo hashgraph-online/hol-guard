@@ -1027,11 +1027,11 @@
    "body": "ae9fd63f8ba3"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "The hard-link count is not read off Unix, so every existing file a command would replace counts as having a second name and the command keeps its review. Fails closed.",
+   "verdict": "other-platform",
+   "note": "Neither Unix nor Windows. Windows reads the hard-link count in its own `cfg(windows)` arm. Here every existing file a command would replace counts as having a second name and the command keeps its review. Fails closed.",
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry_harm_losses.rs",
    "item": "pub(super) fn has_another_name(_path: &Path) -> bool",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "c4be5c8d14f4"
   },
   {
