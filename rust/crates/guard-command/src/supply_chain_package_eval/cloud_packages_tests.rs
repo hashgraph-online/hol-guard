@@ -419,13 +419,10 @@ fn uv_fix_accepts_only_the_serialized_clause_separator() {
 
 #[test]
 fn uv_fix_uses_the_shared_windows_executable_name() {
+    assert_uv_example_fix(r"'C:\Program Files\uv.exe' pip install example", None);
     for (command, expected) in [
         ("uv.exe add example", "uv add"),
         ("UV.EXE pip install example", "uv pip install"),
-        (
-            r"'C:\Program Files\uv.exe' pip install example",
-            "uv pip install",
-        ),
     ] {
         assert_uv_example_fix(command, Some(expected));
     }
@@ -436,6 +433,14 @@ fn uv_fix_does_not_offer_a_default_target_on_newly_recognized_copy_shapes() {
     for command in [
         "uv.exe pip install example --target output",
         "uv --project other add example --cache-dir ';'",
+        "uv pip install -- example-1.0-py3-none-any.whl",
+        "uv pip install -- example-1.0.tar.gz",
+        "uv pip install -- example-1.0.zip",
+        "uv pip install example-1.0-py3-none-any.whl -- other",
+        "uv pip install -- example other.whl",
+        "uv pip install -- example other.ZIP",
+        "uv pip install -- example other.tar.bz2",
+        "uv pip install -- example other.tar.xz",
     ] {
         assert_uv_example_fix(command, None);
     }

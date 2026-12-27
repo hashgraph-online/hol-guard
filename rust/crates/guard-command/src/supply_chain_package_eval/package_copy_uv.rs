@@ -38,6 +38,7 @@ impl UvPrefix {
 struct UvInstall {
     prefix: UvPrefix,
     names: Vec<String>,
+    exact_name_only: bool,
 }
 
 enum UvClause {
@@ -89,6 +90,7 @@ pub(super) fn uv_fix_prefix(package: &Map<String, Value>) -> Option<String> {
     let first = &installs.first()?.prefix;
     if no_named_install
         || !first.flags.is_empty()
+        || installs.iter().any(|install| install.exact_name_only)
         || !installs
             .iter()
             .all(|install| first.same_constraints(&install.prefix))
@@ -138,9 +140,38 @@ fn uv_copy_verb_index(tokens: &[String]) -> Option<(usize, Vec<&'static str>)> {
     None
 }
 
-/// Reject missing known option values or unbound trailing copy constraints.
-/// Other inherited post-verb handling remains unchanged.
-fn known_install_values_complete(args: &[String], values: &[&str]) -> Option<()> {
+/// Finite registry operand only, excluding local distribution spellings.
+fn separator_operand(token: &str) -> bool {
+    let name_end = token.find(['=', '<', '>', '!', '~']).unwrap_or(token.len());
+    let (name, suffix) = token.split_at(name_end);
+    let lower_name = name.to_ascii_lowercase();
+    if [".whl", ".zip", ".tar.gz", ".tar.bz2", ".tar.xz"]
+        .iter()
+        .any(|suffix| lower_name.ends_with(*suffix))
+        || python_target(token, false, None, Vec::new()).source_url.is_some()
+        || !name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        || !name.ends_with(|c: char| c.is_ascii_alphanumeric())
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return false;
+    }
+    if suffix.is_empty() {
+        return true;
+    }
+    ["==", ">=", "<=", "~=", "!=", ">", "<"].iter().any(|op| {
+        suffix.strip_prefix(*op).is_some_and(|version| {
+            version.starts_with(|c: char| c.is_ascii_digit())
+                && version.bytes().all(|b| {
+                    b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'+' | b'!')
+                })
+        })
+    })
+}
+
+/// Reject unbound effects. True requires an exact named separator target.
+fn known_install_values_complete(args: &[String], values: &[&str]) -> Option<bool> {
     const COMMON: &[&str] = &[
         "-r",
         "--extra-index-url",
@@ -156,15 +187,26 @@ fn known_install_values_complete(args: &[String], values: &[&str]) -> Option<()>
     }
     let mut words = args.iter();
     while let Some(token) = words.next() {
+        if token == "--" {
+            let operands = words.as_slice();
+            return (!operands.is_empty() && operands.iter().all(|word| separator_operand(word)))
+                .then_some(true);
+        }
         let (key, inline) = token
             .split_once('=')
             .map_or((token.as_str(), None), |(key, value)| (key, Some(value)));
-        // Only leading flags have a checked binding to the command prefix.
-        // Do not emit a generic command that could drop a trailing constraint.
+        // Reject trailing constraints and possible short dev clusters rather
+        // than emit a generic command with different effects.
         if unbound_target_option(key)
+            || (key.starts_with('-') && !key.starts_with("--") && key.contains('D'))
             || matches!(
                 key,
-                "--" | "--offline" | "--no-cache" | "--no-cache-dir" | "-n"
+                "--offline"
+                    | "--no-cache"
+                    | "--no-cache-dir"
+                    | "-n"
+                    | "--no-sync"
+                    | "--no-deps"
             )
         {
             return None;
@@ -182,7 +224,7 @@ fn known_install_values_complete(args: &[String], values: &[&str]) -> Option<()>
             }
         }
     }
-    Some(())
+    Some(false)
 }
 
 /// uv sync and a bare direct program run can resolve project dependencies.
@@ -233,19 +275,36 @@ fn unbound_target_option(token: &str) -> bool {
 
 /// Read one uv clause for advisory copy, omitting known unbound cases.
 fn uv_install(tokens: &[String]) -> Result<UvClause, ()> {
-    if tokens
-        .first()
-        .is_none_or(|command| command_name(command) != "uv")
-    {
+    let Some(command) = tokens.first() else {
         return Ok(UvClause::Unrelated);
+    };
+    if command_name(command) != "uv" {
+        return Ok(UvClause::Unrelated);
+    }
+    // Redacted executable paths and shims are not bound to bare uv.
+    if !command.eq_ignore_ascii_case("uv") && !command.eq_ignore_ascii_case("uv.exe") {
+        return Err(());
     }
     // Redaction can shorten an operand or replace an entire inline option.
     // Never turn an unbound target into a default-project/environment fix.
     if tokens.iter().any(|token| token == "[REDACTED_URL]") {
         return Err(());
     }
-    let words = strip_package_manager_global_options(tokens);
     let (verb, flags) = uv_copy_verb_index(tokens).ok_or(())?;
+    // Normalize only finite bare .exe presentation spellings for comparison.
+    let mut normalized = tokens.to_vec();
+    if command.eq_ignore_ascii_case("uv.exe") {
+        if !tokens[1..verb].iter().all(|word| {
+            matches!(
+                word.as_str(),
+                "--no-progress" | "--quiet" | "--verbose" | "-q" | "-v"
+            )
+        }) {
+            return Err(());
+        }
+        normalized[0] = "uv".to_owned();
+    }
+    let words = strip_package_manager_global_options(&normalized);
     if words.get(1..) != tokens.get(verb..) {
         return Err(());
     }
@@ -259,8 +318,12 @@ fn uv_install(tokens: &[String]) -> Result<UvClause, ()> {
         }
         _ => return Err(()),
     };
-    known_install_values_complete(args, values).ok_or(())?;
-    let names = collect_package_specs_with(args, values)
+    let exact_name_only = known_install_values_complete(args, values).ok_or(())?;
+    let specs = collect_package_specs_with(args, values);
+    if exact_name_only && specs.iter().any(|word| !separator_operand(word)) {
+        return Err(());
+    }
+    let names = specs
         .iter()
         .filter_map(|spec| python_target(spec, false, None, Vec::new()).package_name)
         .map(|name| normalize_python_name(&name))
@@ -268,6 +331,7 @@ fn uv_install(tokens: &[String]) -> Result<UvClause, ()> {
     Ok(UvClause::Install(UvInstall {
         prefix: UvPrefix { environment, flags },
         names,
+        exact_name_only,
     }))
 }
 
@@ -325,6 +389,90 @@ mod tests {
             "uv.exe pip install example --target output",
             "uv --project other add example --cache-dir ';'",
             "uv pip install example ; uv --project other add example",
+        ] {
+            assert_eq!(prefix(command, "example"), None, "{command}");
+        }
+    }
+
+    #[test]
+    fn copy_omits_unbound_effects_and_executable_paths() {
+        for command in [
+            "uv.exe add -D example",
+            "uv add example -qD",
+            "uv add -Dv example",
+            "uv.exe add --no-sync example",
+            "uv add example --no-sync=true",
+            "uv pip install example --no-deps",
+            r"'C:\Program Files\uv.exe' pip install example",
+            "/usr/local/bin/uv pip install example",
+            "./uv add example",
+            "uv.cmd add example",
+            "uv.ps1 add example",
+            "uv.bat add example",
+            "uv pip install example ; uv.exe --directory app pip install other",
+            "uv pip install example ; uv --directory app pip install --no-deps other",
+        ] {
+            assert_eq!(prefix(command, "example"), None, "{command}");
+        }
+        // Redaction cannot prove --no-deps was a real raw flag.
+        let argv = [
+            "uv",
+            "--directory",
+            "app",
+            "pip",
+            "install",
+            "--no-deps#https://example.invalid/x",
+            "other",
+        ]
+        .map(String::from);
+        let redacted = crate::package_intent_common::redacted_command(&argv);
+        assert_eq!(redacted, "uv --directory app pip install --no-deps other");
+        let chain = format!("uv pip install example ; {redacted}");
+        assert_eq!(prefix(&chain, "example"), None);
+    }
+
+    #[test]
+    fn bare_windows_reporting_options_share_the_finite_copy_grammar() {
+        for command in [
+            "uv.exe --quiet pip install example",
+            "UV.EXE -q pip install example",
+            "uv pip install example ; uv.exe --quiet pip install other",
+        ] {
+            assert_eq!(
+                prefix(command, "example").as_deref(),
+                Some("uv pip install"),
+                "{command}"
+            );
+        }
+        assert_eq!(
+            prefix("uv.exe --unknown pip install example", "example"),
+            None
+        );
+    }
+
+    #[test]
+    fn only_finite_named_positionals_follow_the_option_separator() {
+        for (command, expected) in [
+            ("uv pip install -- example", "uv pip install"),
+            ("uv add -- example", "uv add"),
+            ("uv add -- example>=1 other", "uv add"),
+            ("uv.exe --quiet pip install -- example==1.0", "uv pip install"),
+        ] {
+            assert_eq!(
+                prefix(command, "example").as_deref(),
+                Some(expected),
+                "{command}"
+            );
+        }
+        for command in [
+            "uv pip install example -- --directory app",
+            "uv add -- --no-sync example",
+            "uv add example --",
+            "uv add -- example --",
+            "uv add -- example -D",
+            "uv add -- ./example",
+            "uv add -- other",
+            "uv add -- example@https://example.invalid/a",
         ] {
             assert_eq!(prefix(command, "example"), None, "{command}");
         }
