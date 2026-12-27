@@ -60,6 +60,7 @@ function CloudConnector({
 }) {
   const [link, setLink] = reactExports.useState();
   const [busy, setBusy] = reactExports.useState(false);
+  const [sharing, setSharing] = reactExports.useState(false);
   const [proof, setProof] = reactExports.useState();
   const [answer, setAnswer] = reactExports.useState();
   const [now, setNow] = reactExports.useState(0);
@@ -193,6 +194,7 @@ function CloudConnector({
       );
       if (!response.ok) throw new Error();
       if (action === "share" && result.state === "sharing") {
+        setSharing(true);
         setAnswer(void 0);
         return;
       }
@@ -244,16 +246,23 @@ function CloudConnector({
     }
   );
   if (reviewThread) {
-    if (busy) return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
-      "Sharing ",
-      name,
-      "’s reply…"
-    ] });
+    if (busy || sharing && progress === "matched" && !retrying) {
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+        "Sharing ",
+        name,
+        "’s reply…"
+      ] });
+    }
     if (retrying) return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
       "Checking for a reply from ",
       name,
       "…"
     ] });
+    if (sharing && progress === "answered") return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+      name,
+      " replied."
+    ] });
+    if (sharing) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: chatStatus(progress, name) });
     if (answer && !remaining || progress === "expired") {
       return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: chatStatus("expired", name) });
     }

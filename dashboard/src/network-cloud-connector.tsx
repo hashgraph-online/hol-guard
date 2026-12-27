@@ -96,6 +96,7 @@ export function CloudConnector({
 }) {
   const [link, setLink] = useState<Connection>();
   const [busy, setBusy] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [proof, setProof] = useState<"open" | "personal" | "stop" | "share" | { session: string }>();
   const [answer, setAnswer] = useState<{ text: string; deadline: number }>();
   const [now, setNow] = useState(0);
@@ -232,6 +233,7 @@ export function CloudConnector({
       );
       if (!response.ok) throw new Error();
       if (action === "share" && result.state === "sharing") {
+        setSharing(true);
         setAnswer(undefined);
         return;
       }
@@ -289,8 +291,12 @@ export function CloudConnector({
     />
   );
   if (reviewThread) {
-    if (busy) return <p role="status">Sharing {name}’s reply…</p>;
+    if (busy || (sharing && progress === "matched" && !retrying)) {
+      return <p role="status">Sharing {name}’s reply…</p>;
+    }
     if (retrying) return <p role="status">Checking for a reply from {name}…</p>;
+    if (sharing && progress === "answered") return <p role="status">{name} replied.</p>;
+    if (sharing) return <p role="status">{chatStatus(progress, name)}</p>;
     if ((answer && !remaining) || progress === "expired") {
       return <p role="status">{chatStatus("expired", name)}</p>;
     }

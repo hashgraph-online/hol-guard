@@ -77,9 +77,20 @@ impl Chat<'_> {
         }
         let start = Instant::now();
         let mut candidate = None;
+        let mut retried_read = false;
         while start.elapsed() < Duration::from_secs(100) {
             std::thread::sleep(Duration::from_secs(2));
-            let output = self.interact("read", prefix, "")?;
+            let output = match self.interact("read", prefix, "") {
+                // A streaming chat can briefly stop responding to Accessibility.
+                // Read the same marked reply again. Never repeat the send.
+                Err("access") if !retried_read => {
+                    self.check()?;
+                    retried_read = true;
+                    candidate = None;
+                    continue;
+                }
+                result => result?,
+            };
             let previous = candidate.take();
             if let Some(reply) = output
                 .strip_prefix("answer ")
