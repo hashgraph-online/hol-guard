@@ -422,7 +422,9 @@ fn evaluate_mode(
                     name,
                 );
             }
-            delegated.with_response(payload, &request.guard_home)
+            let compact = effect.is_some()
+                && request.args.get("hook_reply").and_then(Value::as_str) == Some("v1");
+            delegated.store_response(payload, &request.guard_home, compact)
         }
         None => payload,
     };

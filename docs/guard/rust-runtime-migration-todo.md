@@ -4,6 +4,8 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
+- [ ] Verify the compact resident queue reply for interactive review and bound script consent. Check the stored request ID, a folded retry, a missing reply and the previous resident on the same installed build.
+
 Use one branch and one PR for all remaining work. Batch review fixes together. The detailed entries below track individual cases within these four checks.
 
 1. Trace worker, CLI, control-plane and evidence entry points in source and packaged artifacts. Retire remaining Python implementations.

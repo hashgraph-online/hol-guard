@@ -4,6 +4,8 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 ## Objective
 
+For a queued hook, Rust must return the rendered answer or the bound script consent link from the committed request. Keep dashboard data out of that reply. Preserve older residents and read-only recovery after a failed row read. Never repeat a queue write to recover its answer.
+
 Deliver the remaining hook migration in one pull request. Keep the worker, CLI, control plane, evidence, compatibility changes and Python removals on one branch. Exercise the installed build locally before pushing the combined candidate. Batch review fixes on that same PR and repeat affected workflows on the new build.
 
 Keep all remaining changes in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Test related fixes together against one installed build before updating the branch. A passing intermediate build does not close the source inventory or qualify another platform.
