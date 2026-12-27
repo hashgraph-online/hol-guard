@@ -20,6 +20,7 @@ from .native_policy_snapshot_constants import (
     NativePolicySnapshotError,
 )
 from .native_policy_snapshot_direct_lane import NativePolicySnapshotDirectLaneAck
+from .native_policy_snapshot_reconcile import store_gave_no_answer
 
 RESIDENT_SCOPE_PREFIX = "resident-v3-"
 # Stands in for the mtime and size of a scope that belongs to another runtime.
@@ -393,9 +394,9 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
                 self._source_control_fingerprint(self._compiled_command_extensions(), source),
             )
         except NativePolicySnapshotError as error:
-            if isinstance(error.__cause__, sqlite3.Error):
-                # The store did not answer. The caller may ask it again before
-                # it withdraws the policy.
+            if error.__cause__ is not None and store_gave_no_answer(error.__cause__):
+                # The caller may ask the store again before it withdraws the
+                # policy.
                 raise error.__cause__ from None
             # A missing composer cannot prove the database write left the
             # effective policy unchanged. Record unavailable and withdraw.

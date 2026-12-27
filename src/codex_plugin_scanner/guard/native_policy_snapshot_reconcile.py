@@ -84,22 +84,28 @@ def reconcile_policy_inputs(publisher: NativePolicySnapshotPublisher) -> None:
         _treat_inputs_as_changed(publisher)
 
 
+def store_gave_no_answer(error: BaseException | None) -> bool:
+    """Whether a read failed without an answer, so asking again may succeed."""
+
+    if isinstance(error, NativeGuardStoreUnavailable):
+        return error.reason == "native_guard_store_unavailable"
+    return error is not None and sqlite_error_is_busy_locked(error)
+
+
 def _may_read_again(
     publisher: NativePolicySnapshotPublisher, before: tuple[Any, Any] | None, error: BaseException
 ) -> bool:
     """Whether the pass only missed an answer, with nothing seen to change.
 
     A detected policy change has already withdrawn the acknowledgement, and a
-    different resident needs a republish of its own. Neither may wait.
+    different resident needs a republish of its own. Neither may wait. A
+    queued renewal compiles every input itself, so a repeat only delays it.
     """
 
-    unanswered = (
-        error.reason == "native_guard_store_unavailable"
-        if isinstance(error, NativeGuardStoreUnavailable)
-        else sqlite_error_is_busy_locked(error)
-    )
     current = publisher._input_fingerprint
-    if not unanswered or before is None or current is None:
+    if not store_gave_no_answer(error) or before is None or current is None:
+        return False
+    if publisher._renewal_after_generation is not None:
         return False
     # A moved input may hold a tighter policy that nobody could read, so it is
     # never kept. Ordinary hook traffic touches the resident's files; only a
@@ -115,7 +121,14 @@ def _read_again(publisher: NativePolicySnapshotPublisher, before: tuple[Any, Any
     """
 
     deadline = time.monotonic() + _REREAD_BUDGET_SECONDS
-    expiry = threading.Timer(_REREAD_BUDGET_SECONDS, _treat_inputs_as_changed, (publisher,))
+    epoch = publisher._epoch
+
+    def expire() -> None:
+        # A publish requested since then has already withdrawn this policy.
+        if publisher._epoch == epoch:
+            _treat_inputs_as_changed(publisher)
+
+    expiry = threading.Timer(_REREAD_BUDGET_SECONDS, expire)
     expiry.daemon = True
     expiry.start()
     try:

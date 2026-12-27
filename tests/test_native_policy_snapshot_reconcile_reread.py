@@ -151,18 +151,22 @@ def test_a_replaced_resident_is_not_kept_while_the_store_is_silent(publisher, mo
     assert deadlines == []
 
 
-def test_an_unanswered_read_while_compiling_the_policy_is_repeated(publisher, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("cause", "reads"),
+    [(_unanswered(), 3), (_busy(), 3), (sqlite3.DatabaseError("database disk image is malformed"), 1)],
+)
+def test_only_an_unanswered_read_while_compiling_the_policy_is_repeated(publisher, monkeypatch, cause, reads) -> None:
     compiles: list[None] = []
 
     def compile_policy(**_kwargs: object) -> object:
         compiles.append(None)
-        raise NativePolicySnapshotError("native_policy_snapshot_policy_unavailable") from _unanswered()
+        raise NativePolicySnapshotError("native_policy_snapshot_policy_unavailable") from cause
 
     monkeypatch.setattr(publisher, "_compiled_effective_policy", compile_policy)
 
     reconcile.reconcile_policy_inputs(publisher)
 
-    assert len(compiles) == 3
+    assert len(compiles) == reads
     assert not publisher.is_ready()
 
 
@@ -179,6 +183,16 @@ def test_a_moved_input_is_not_kept_while_the_store_is_silent(publisher, monkeypa
 
     assert not publisher.is_ready()
     assert len(deadlines) == 1
+
+
+def test_a_queued_renewal_is_not_delayed_by_a_repeated_read(publisher, monkeypatch) -> None:
+    publisher._renewal_after_generation = 7
+    deadlines = _answers(publisher, monkeypatch, _raises(_unanswered()), lambda: False)
+
+    reconcile.reconcile_policy_inputs(publisher)
+
+    assert len(deadlines) == 1
+    assert publisher._renewal_after_generation == 7
 
 
 def test_hook_traffic_on_the_same_resident_does_not_prevent_the_repeated_read(publisher, monkeypatch) -> None:
@@ -215,7 +229,7 @@ def test_a_repeated_read_that_overruns_withdraws_the_policy_while_it_runs(publis
 
     def slow_compile() -> bool:
         with publisher._condition:
-            withdrawn_during_read.append(publisher._condition.wait_for(lambda: not publisher._acked, timeout=10.0))
+            withdrawn_during_read.append(publisher._condition.wait_for(lambda: not publisher._acked, timeout=3.0))
         return False
 
     _answers(publisher, monkeypatch, _raises(_unanswered()), slow_compile)
