@@ -113,6 +113,12 @@ The check needs what the saved sign-in check needs, and also an X display and `x
 this machine, where Guard never starts a turn by itself, so the agent asks for each turn. Rust tests cover
 the turns Guard starts.
 
+## Windows
+
+These checks do not run on Windows yet. The harness starts its stand-in agent through a POSIX script, reads
+hook commands with POSIX quoting and expects a POSIX virtual environment. The Rust and Python tests for the
+same rules do run on Windows in CI.
+
 ## Held jobs with a live model
 
 ```bash
