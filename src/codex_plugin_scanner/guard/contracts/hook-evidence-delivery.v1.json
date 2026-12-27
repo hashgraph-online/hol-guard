@@ -243,8 +243,22 @@
   },
   "writer": {
     "post_event": "PostToolUse",
-    "pre_activity": ["harness", "payload", "response", "settled"],
+    "facts": {
+      "pre": ["receipt", "activity", "settled"],
+      "post": ["receipt", "payload", "discovery_recorded"]
+    },
     "worker_fields": {
+      "activity": {
+        "order": ["harness", "payload", "response", "settled"],
+        "clear_if": {},
+        "omit_false": []
+      },
+      "linked_activity": {
+        "order": ["harness", "payload", "response", "settled", "receipt_id"],
+        "links": {"receipt_id": ["receipt", "decision_id"]},
+        "clear_if": {},
+        "omit_false": []
+      },
       "edge": {
         "order": ["receipt", "receipt_recorded", "activity", "activity_recorded"],
         "clear_if": {},

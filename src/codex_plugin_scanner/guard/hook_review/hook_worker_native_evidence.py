@@ -70,7 +70,7 @@ def _handoff(
         return
     settled = activity is not None and activity.get("settled") is True
     split = worker_fields("split", **fields)
-    if not writer_steps("pre", (split["receipt"] is not None, split["activity"] is not None, settled)):
+    if not writer_steps("pre", {**split, "settled": settled}):
         return
     dispatch_writer(host.activity_writer, "pre", fields)
 
@@ -101,7 +101,7 @@ def submit_post_tool_edge(
     )
     if frame_edge_facts("post", fields):
         return
-    steps = writer_steps("post", (fields["receipt"] is not None, fields["payload"] is not None, discovery_recorded))
+    steps = writer_steps("post", fields)
     if not steps:
         return
     if dispatch_writer(host.activity_writer, "post", fields):
@@ -131,12 +131,7 @@ def _record_native_pre_activity(
         receipt=receipt,
         receipt_recorded=receipt_recorded,
         activity_recorded=recorded,
-        activity={
-            "harness": harness,
-            "payload": payload,
-            "response": response,
-            "settled": settled,
-        },
+        activity=worker_fields("activity", harness=harness, payload=payload, response=response, settled=settled),
     )
     return response
 

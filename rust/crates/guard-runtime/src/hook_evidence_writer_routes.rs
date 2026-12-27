@@ -159,6 +159,17 @@ fn recovery_plan() -> Value {
 // activity, whereas the post-tool writer must see only outstanding values.
 fn worker_fields() -> Value {
     json!({
+        "activity": {
+            "order": ["harness", "payload", "response", "settled"],
+            "clear_if": {},
+            "omit_false": []
+        },
+        "linked_activity": {
+            "order": ["harness", "payload", "response", "settled", "receipt_id"],
+            "links": {"receipt_id": ["receipt", "decision_id"]},
+            "clear_if": {},
+            "omit_false": []
+        },
         "edge": {
             "order": ["receipt", "receipt_recorded", "activity", "activity_recorded"],
             "clear_if": {},
@@ -185,7 +196,10 @@ fn worker_fields() -> Value {
 pub(super) fn project() -> Value {
     json!({
         "post_event": "PostToolUse",
-        "pre_activity": ["harness", "payload", "response", "settled"],
+        "facts": {
+            "pre": ["receipt", "activity", "settled"],
+            "post": ["receipt", "payload", "discovery_recorded"]
+        },
         "worker_fields": worker_fields(),
         "recovery": recovery_plan(),
         "transport": transport(),

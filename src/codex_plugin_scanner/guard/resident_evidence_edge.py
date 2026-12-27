@@ -82,11 +82,17 @@ def post_tool_edge_request_too_large(
     return len(json.dumps(envelope).encode("utf-8")) > max_request_bytes
 
 
-def writer_steps(phase: str, facts: tuple[bool, bool, bool]) -> list[str]:
+def writer_steps(phase: str, fields: Mapping[str, object]) -> list[str]:
     """Use the packaged writer order even when only split submissions are available."""
     from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
 
-    return next(steps for flags, steps in EVIDENCE_DELIVERY["writer"][phase] if tuple(flags) == facts)
+    plan = EVIDENCE_DELIVERY["writer"]
+    receipt, activity, flag = plan["facts"][phase]
+    value = fields.get(flag, False)
+    if not isinstance(value, bool):
+        raise TypeError(f"Expected a boolean for {flag}.")
+    facts = [fields[receipt] is not None, fields[activity] is not None, value]
+    return next(steps for flags, steps in plan[phase] if flags == facts)
 
 
 def submit_writer_frames(
@@ -143,7 +149,6 @@ def submit_hook_edge_evidence(
     activity: Mapping[str, object] | None,
     activity_recorded: bool,
 ) -> bool:
-    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
     from .resident_evidence_dispatch import worker_fields
 
     settled = False
@@ -157,8 +162,7 @@ def submit_hook_edge_evidence(
             raise TypeError("A hook activity requires a response mapping and settled flag.")
         settled = settled_value
         activity = {**activity, "response": activity_response(response)}
-        fields = {key: activity[key] for key in EVIDENCE_DELIVERY["writer"]["pre_activity"]}
-        fields["receipt_id"] = receipt.get("decision_id") if receipt is not None else None
+        fields = worker_fields("linked_activity", **{**activity, "receipt": receipt})
     edge = worker_fields(
         "edge",
         receipt=receipt,
@@ -169,7 +173,7 @@ def submit_hook_edge_evidence(
     split = worker_fields("split", **edge)
     return submit_writer_frames(
         client,
-        writer_steps("pre", (split["receipt"] is not None, split["activity"] is not None, settled)),
+        writer_steps("pre", {**split, "settled": settled}),
         {"receipt": {"receipt": split["receipt"]}, "activity": fields, "edge": edge},
     )
 
@@ -185,7 +189,7 @@ def submit_post_tool_edge_evidence(
     from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
     from .resident_evidence_client import native_runtime_status
 
-    steps = writer_steps("post", (receipt is not None, payload is not None, discovery_recorded))
+    steps = writer_steps("post", {"receipt": receipt, "payload": payload, "discovery_recorded": discovery_recorded})
     if not steps:
         return False
     event = EVIDENCE_DELIVERY["writer"]["post_event"]
