@@ -19,7 +19,8 @@ use guard_contracts::{LocalCliHookRequestV1, LOCAL_CLI_HOOK_REQUEST_SCHEMA};
 
 use super::*;
 use crate::contained_workspace_grant_plan::ExpectedGrant;
-use crate::local_cli_hook_contained::{grant_capabilities, ALLOW_CONTAINED_WITH_GRANT};
+use crate::local_cli_hook_contained::ALLOW_CONTAINED_WITH_GRANT;
+use crate::local_cli_hook_grant_plan;
 
 use crate::local_cli_hook_contained::{GRANT_BLOCKED, GRANT_CHANGED};
 const STORE_BUSY_MILLISECONDS: u64 = 2_000;
@@ -79,27 +80,7 @@ pub(super) fn prepare_input(grant: &Value) -> Value {
 /// What the plan must carry for `grant`; the state directory is the one the
 /// command crate derives, `<canonical home>/.<name>`.
 pub(super) fn expected(grant: &Value, home: &str) -> Outcome<ExpectedGrant> {
-    let invalid = || Failure::invalid(INVALID_PLAN);
-    let identity_hash = grant["identity_hash"]
-        .as_str()
-        .ok_or_else(invalid)?
-        .to_owned();
-    let capabilities = grant_capabilities(&grant["capabilities"]).map_err(|()| invalid())?;
-    let stateful = capabilities
-        .iter()
-        .any(|name| name.starts_with("state-dir-"));
-    let state_dir = match (stateful, grant["name"].as_str()) {
-        (false, _) => None,
-        (true, Some(name)) => std::fs::canonicalize(home)
-            .ok()
-            .and_then(|home| home.join(format!(".{name}")).to_str().map(str::to_owned)),
-        (true, None) => return Err(invalid()),
-    };
-    Ok(ExpectedGrant {
-        identity_hash,
-        capabilities,
-        state_dir,
-    })
+    local_cli_hook_grant_plan::expected(grant, home).ok_or_else(|| Failure::invalid(INVALID_PLAN))
 }
 
 /// Make the CLI's state directory reachable where it looks for it, under the
@@ -200,7 +181,7 @@ fn keep_loopback_cause(
 /// Fails unless the store still decides `first` for the command.
 pub(super) fn unchanged(first: &Option<Value>, now: Outcome<Option<Value>>) -> Outcome<()> {
     match now {
-        Ok(now) if now == *first => Ok(()),
+        Ok(now) if local_cli_hook_grant_plan::unchanged(first.as_ref(), now.as_ref()) => Ok(()),
         _ => Err(Failure::invalid(GRANT_CHANGED)),
     }
 }

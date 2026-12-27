@@ -4,6 +4,8 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
+- [ ] Verify the shared Rust grant planner in this PR with both runtime selections. Exercise a normal state grant, a redirected home, a replaced directory, a shared credentials directory and revocation between receipts. Check that an unavailable planner cannot widen the sandbox.
+
 - [x] Verify launch manifest selection on the installed macOS arm64 wheel at `144c4627fa`. All 1,266 Guard Python modules matched the archive and the wheel omitted all 31 retired modules. The native adapter and 3.62.0 explicit path protocol preserved launch arguments in both home modes with ordinary and symlinked configuration paths. The installed integrity check passed.
 - [x] On that build, verify the normal 3.62.0 upgrade and uninstall, 14 repair and 14 recovery cases, backup preservation on removal and snapshot observations on both runtimes. SessionStart replaced four stale routes and preserved the user's hook. The stopped observer and four invalid configurations failed closed. The current resident passed the queue retry, lost reply and one-time Bash consent checks.
 

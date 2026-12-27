@@ -16,6 +16,7 @@ import sqlite3
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
+from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -115,26 +116,54 @@ def granted_denial_note(grant: ContainedGrant | None) -> Callable[[Iterable[byte
     return note
 
 
+def _grant_plan(operation: str, **fields: object) -> dict[str, object]:
+    from ..mdm.runtime_request import runtime_answer
+
+    result = runtime_answer(
+        _WIRE["plan_feature"],
+        _WIRE["plan_command"],
+        {"operation": operation, **fields},
+        output_limit=64 * 1024,
+        timeout_seconds=2.0,
+        allow_bundled_helper=True,
+    )
+    if result is None:
+        raise RestrictedPytestError(PYTEST_INVALID_COMMAND_REASON_CODE, GRANT_CHANGED)
+    return result
+
+
 def expected_grant(grant: ContainedGrant, home: Path) -> ExpectedGrant:
-    """What the plan must carry: the state directory is `<canonical home>/.<name>`."""
-    state_dir = None
-    if _STATE_CAPABILITIES.intersection(grant.capabilities):
-        state_dir = str(home.resolve() / f".{grant.name}")
-    return ExpectedGrant(grant.identity_hash, grant.capabilities, state_dir)
+    """Bind the native plan to the grant returned by the store."""
+    result = _grant_plan("expected", first=asdict(grant), home=str(home.absolute()))
+    state = result.get("state_dir")
+    if (
+        set(result) != {"identity_hash", "capabilities", "state_dir"}
+        or result["identity_hash"] != grant.identity_hash
+        or result["capabilities"] != list(grant.capabilities)
+        or (state is not None and not isinstance(state, str))
+    ):
+        raise RestrictedPytestError(PYTEST_INVALID_COMMAND_REASON_CODE, GRANT_CHANGED)
+    return ExpectedGrant(grant.identity_hash, grant.capabilities, state)
 
 
-def require_unchanged(first: ContainedGrant | None, command: str, *, workspace: Path, home: Path) -> None:
-    """Fail unless the store still decides `first` for the command.
-
-    A run that decided no grant has nothing to lose when the store cannot
-    answer again. One that decided a grant needs the store to confirm it.
-    """
+def require_unchanged(
+    first: ContainedGrant | None, command: str, *, workspace: Path, home: Path, expected: ExpectedGrant | None = None
+) -> None:
+    """Ask the store again after the second receipt and bind every grant field."""
     try:
         now = decided_grant(command, workspace=workspace, home=home)
     except RestrictedPytestError:
-        # Blocked since the plan was prepared.
         raise RestrictedPytestError(PYTEST_INVALID_COMMAND_REASON_CODE, GRANT_CHANGED) from None
-    if now != first:
+    if first is None and now is None:
+        return
+    result = _grant_plan(
+        "recheck",
+        home=str(home.absolute()),
+        state_dir=None if expected is None else expected.state_dir,
+        first=None if first is None else asdict(first),
+        now=None if now is None else asdict(now),
+    )
+    if result.get("unchanged") is not True:
         raise RestrictedPytestError(PYTEST_INVALID_COMMAND_REASON_CODE, GRANT_CHANGED)
 
 

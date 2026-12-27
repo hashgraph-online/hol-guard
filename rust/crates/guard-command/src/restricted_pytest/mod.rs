@@ -252,6 +252,7 @@ pub mod venv_record;
 mod workspace;
 mod workspace_fit;
 mod workspace_grant;
+pub use workspace_grant::state_dir as workspace_grant_state_dir;
 mod workspace_grant_launch;
 mod workspace_linked;
 mod workspace_linux;

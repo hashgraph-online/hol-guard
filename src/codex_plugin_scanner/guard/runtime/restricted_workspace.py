@@ -269,7 +269,7 @@ def run_workspace_contained(
     if result != "same":
         raise _reject("The command evidence changed before launch.")
     if not publish:
-        require_unchanged(grant, command, workspace=workspace, home=home)
+        require_unchanged(grant, command, workspace=workspace, home=home, expected=expected)
     sandbox_command = plan["command"]
     prefix = plan["prefix_command"]
     if not isinstance(sandbox_command, list):

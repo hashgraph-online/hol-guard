@@ -170,6 +170,8 @@ pub(crate) fn reply_contract() -> Value {
     }
     json!({
         "feature": guard_contracts::LOCAL_CLI_HOOK_FEATURE,
+        "plan_feature": crate::local_cli_hook_grant_plan::FEATURE,
+        "plan_command": crate::local_cli_hook_grant_plan::COMMAND,
         "request": guard_contracts::LOCAL_CLI_HOOK_REQUEST_SCHEMA,
         "result": guard_contracts::LOCAL_CLI_HOOK_RESULT_SCHEMA,
         "failures": {"changed": GRANT_CHANGED, "blocked": GRANT_BLOCKED},

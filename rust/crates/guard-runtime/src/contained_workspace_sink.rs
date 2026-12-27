@@ -517,7 +517,17 @@ fn run_in_box(
     }
     if !publish {
         clock::time(grants, || {
-            grant::unchanged(&decided, grant::decided(&store))
+            grant::unchanged(&decided, grant::decided(&store))?;
+            let confirmed = decided
+                .as_ref()
+                .map(|first| grant::expected(first, &home))
+                .transpose()?;
+            if confirmed != expected {
+                return Err(Failure::invalid(
+                    crate::local_cli_hook_contained::GRANT_CHANGED,
+                ));
+            }
+            Ok(())
         })?;
     }
     let authorized = Path::new(&authority.workspace);

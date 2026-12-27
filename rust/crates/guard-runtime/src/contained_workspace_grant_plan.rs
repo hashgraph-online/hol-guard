@@ -17,13 +17,7 @@ use crate::contained_workspace_sink::WORKSPACE_PROFILE as BASE_PROFILE;
 pub(crate) const GRANT_PROFILE: &str = "workspace-contained-grant-v1";
 const GRANT_CAPABILITIES: [&str; 3] = ["loopback-network", "state-dir-read", "state-dir-write"];
 
-/// The grant the resident decided for the command the plan runs.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ExpectedGrant {
-    pub(crate) identity_hash: String,
-    pub(crate) capabilities: Vec<String>,
-    pub(crate) state_dir: Option<String>,
-}
+pub(crate) use crate::local_cli_hook_grant_plan::ExpectedGrant;
 
 fn canonical(items: &[Value]) -> Option<Vec<&str>> {
     let names: Vec<&str> = items

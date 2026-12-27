@@ -642,6 +642,8 @@
         "changed": "The local CLI grant changed before launch.",
         "blocked": "This device blocked the local CLI this command launches."
       },
+      "plan_feature": "local-cli-hook-grant-plan-v1",
+      "plan_command": "local-cli-hook-grant-plan",
       "grant_fields": ["cli_id", "identity_hash", "name", "capabilities"],
       "payload_fields": ["action", "connector", "contained_grant", "contained_route"],
       "contained": "allow-contained-with-grant",

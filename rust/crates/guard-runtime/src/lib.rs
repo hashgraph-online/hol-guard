@@ -1171,6 +1171,7 @@ mod local_cli_grant_op;
 mod local_cli_help;
 mod local_cli_help_probe;
 mod local_cli_hook_contained;
+mod local_cli_hook_grant_plan;
 mod local_cli_hook_op;
 mod local_cli_identify;
 mod local_cli_observer;

@@ -79,6 +79,12 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
                 .and_then(|bytes| write_json(&hook_payload_facts_op::cli_admission(&bytes)?)),
         );
     }
+    if command == crate::local_cli_hook_grant_plan::COMMAND {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&crate::local_cli_hook_grant_plan::plan(&bytes)?)),
+        );
+    }
     if command == hook_payload_facts_op::CLI_AVAILABILITY_COMMAND {
         return Some(
             read_stdin_bounded()
