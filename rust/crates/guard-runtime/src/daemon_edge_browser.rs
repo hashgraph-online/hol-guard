@@ -32,6 +32,7 @@ use crate::browser_routes::{
 use crate::browser_secrets::SystemKeychain;
 use crate::browser_secrets_routes as secrets_routes;
 use crate::browser_session_store::ensure_browser_session_schema;
+use crate::browser_signed_in_routes as signed_in_routes;
 use crate::browser_site_block_routes as site_block;
 use crate::browser_sites_routes as sites;
 use crate::browser_unlisted_tools as unlisted;
@@ -41,6 +42,7 @@ pub(super) fn owns(method: &str, path: &str) -> bool {
     routes::owns(method, path)
         || connect_routes::owns(method, path)
         || secrets_routes::owns(method, path)
+        || signed_in_routes::owns(method, path)
 }
 
 /// The driver connect routes read the AI tools' settings, not the store, so
@@ -186,8 +188,13 @@ pub(super) fn serve(
     if unlisted::owns(method, path) {
         return read_unlisted(config, now_ms);
     }
-    // Saved passwords are in the system keychain, not the store, and a keychain may wait for the
+    // Saved passwords and kept sign-ins are in the system keychain, not the store, and a keychain may wait for the
     // person, so they are answered without the storage gate.
+    if signed_in_routes::owns(method, path) {
+        let guard_home = Path::new(&config.guard_home);
+        let vault = &crate::browser_kept_sites::SystemVault;
+        return signed_in_routes::answer(guard_home, vault, method, path, body);
+    }
     if secrets_routes::owns(method, path) {
         let guard_home = Path::new(&config.guard_home);
         return secrets_routes::answer(guard_home, &SystemKeychain, method, path, body);

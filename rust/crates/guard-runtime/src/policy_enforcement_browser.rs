@@ -37,6 +37,7 @@ use super::AdmittedPolicySnapshot;
 use crate::browser_delegated_task::{DELEGATION_CATEGORY, TRANSFER_CATEGORY};
 use crate::browser_fill::hook_types_saved_secret;
 use crate::browser_grant_eligibility::grant_tier;
+use crate::browser_turn::tool::hook_calls;
 use guard_command::local_supply_chain::{posture_risk_actions, security_level_risk_actions};
 use guard_contracts::{NativeHookRequestV1, PreToolResultV1};
 use guard_policy_snapshot::EffectiveNativePolicyV3;
@@ -336,6 +337,7 @@ fn site_grantable(harness: &str, payload: &Value) -> bool {
     match hook_browser_decision(&call) {
         Some(HookBrowserDecision::Routine) => true,
         Some(HookBrowserDecision::Review(_)) if hook_types_saved_secret(&call) => true,
+        Some(HookBrowserDecision::Review(_)) if hook_calls(&call) => true,
         Some(HookBrowserDecision::Review(risks)) => {
             let delegated = call.delegates_task();
             [

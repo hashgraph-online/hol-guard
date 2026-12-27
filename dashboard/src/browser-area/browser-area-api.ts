@@ -231,7 +231,12 @@ export function normalizeExpiredAsks(payload: unknown): BrowserExpiredAsk[] {
   });
 }
 
-async function readJson(response: Response): Promise<unknown> {
+/** The code a failed request is named by. */
+export function codeOf(error: unknown): string {
+  return error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed";
+}
+
+export async function readJson(response: Response): Promise<unknown> {
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const code = isRecord(payload) && typeof payload.error === "string" ? payload.error : "browser_request_failed";

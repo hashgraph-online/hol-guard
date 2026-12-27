@@ -9,6 +9,8 @@
 
 use std::path::Path;
 
+use serde_json::{Map, Value};
+
 use crate::desktop_review_link::with_desktop_link;
 use crate::native_review_link::{
     approval_browser_url, native_review_reason, now_micros, APPROVAL_CENTER_SURFACE, OPEN_GUARD,
@@ -40,6 +42,29 @@ pub(super) fn agent_review(
         request_id,
         review_url,
     )
+}
+
+/// The review of the tool call `request`, filed as `row`.
+pub(super) fn call_review(
+    request: &super::McpRelayDecideRequestV1,
+    row: &Map<String, Value>,
+    request_id: &str,
+    review_url: &str,
+) -> AgentReview {
+    let build = &request.build;
+    let stopped = format!(
+        "HOL Guard stopped tool call {} from {}",
+        build.tool_name, build.server_name
+    );
+    let mut agent = agent_review(&request.guard_home, &stopped, request_id, review_url);
+    agent.message = crate::browser_own_last::with_relay_advice(
+        agent.message,
+        row,
+        &build.harness,
+        Path::new(&request.guard_home),
+        Path::new(&request.hash_workspace),
+    );
+    agent
 }
 
 pub(super) fn agent_review_with(

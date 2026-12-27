@@ -215,6 +215,16 @@ impl Fills {
         });
     }
 
+    /// Whether Guard typed a secret somewhere, but not on the site `own_site` accepts.
+    pub fn typed_for_another(&self, own_site: impl Fn(&str) -> bool) -> bool {
+        let state = self.lock();
+        let own = |index| {
+            let here = |(typed, site): &(usize, String)| *typed == index && own_site(site);
+            state.sites.iter().any(here)
+        };
+        (0..state.scrubs.len()).any(|index| !own(index))
+    }
+
     /// `address` with the typed secrets it carries written as their placeholders. `None` when it
     /// carries none, or only secrets that were typed on the site it leads to (`own_site`).
     pub fn carried(&self, address: &str, own_site: impl Fn(&str) -> bool) -> Option<String> {

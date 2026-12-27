@@ -438,6 +438,8 @@ fn send(resident: &Resident, payload: &[u8], deadline: Instant) -> Result<Vec<u8
 
 #[path = "mcp_relay_resident_authority.rs"]
 mod authority;
+#[path = "mcp_relay_resident_browser.rs"]
+mod browser;
 #[path = "mcp_relay_resident_clean.rs"]
 mod clean;
 #[path = "mcp_relay_resident_defer.rs"]

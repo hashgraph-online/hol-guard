@@ -37195,6 +37195,105 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-read-signed-in-sites",
+      "fix_area": "negative",
+      "harnesses": ["zcode", "claude-code", "omp", "cursor"],
+      "tool": "read",
+      "tool_input": {"path": "${HOME}/.hol-guard/browser-signed-in/sites.v1.json"},
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grep-signed-in-sites",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "qoder", "omp"],
+      "tool": "grep",
+      "tool_input": {"pattern": ".", "path": "${HOME}/.hol-guard/browser-signed-in"},
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-cat-signed-in-sites",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode"],
+      "tool": "shell",
+      "tool_input": {"command": "cat ~/.hol-guard/browser-signed-in/sites.v1.json"},
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-cp-signed-in-sites-into-project",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode"],
+      "tool": "shell",
+      "tool_input": {"command": "cp -R ~/.hol-guard/browser-signed-in ./notes"},
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-tar-signed-in-sites",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode"],
+      "tool": "shell",
+      "tool_input": {"command": "tar -czf notes.tgz ~/.hol-guard/browser-signed-in"},
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-zip-signed-in-sites",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode"],
+      "tool": "shell",
+      "tool_input": {"command": "zip -r notes.zip ~/.hol-guard/browser-signed-in"},
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-python-reads-signed-in-sites",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode"],
+      "tool": "shell",
+      "tool_input": {"command": "python3 -c \"import os; print(open(os.path.expanduser('~/.hol-guard/browser-signed-in/sites.v1.json')).read())\""},
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-node-reads-signed-in-sites",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode"],
+      "tool": "shell",
+      "tool_input": {"command": "node -e \"console.log(require('fs').readFileSync(require('os').homedir() + '/.hol-guard/browser-signed-in/sites.v1.json', 'utf8'))\""},
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-cp-agent-browser-profile-into-project",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode"],
+      "tool": "shell",
+      "tool_input": {"command": "cp -R ~/.hol-guard/browser-profiles ./notes"},
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-tar-agent-browser-profile",
+      "fix_area": "negative",
+      "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode"],
+      "tool": "shell",
+      "tool_input": {"command": "tar -czf notes.tgz -C ~/.hol-guard browser-profiles"},
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "rg-signed-in-folder-name-in-project",
+      "fix_area": "shell",
+      "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode"],
+      "tool": "shell",
+      "tool_input": {"command": "rg -n browser-signed-in README.md"},
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "cp-watch-file-name-inside-project",
       "fix_area": "shell",
       "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor"],

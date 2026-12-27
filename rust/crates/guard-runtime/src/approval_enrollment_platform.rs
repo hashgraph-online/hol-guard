@@ -11,6 +11,9 @@ mod windows_secure_storage;
 mod dispatch;
 #[path = "secret_store_platform_backend.rs"]
 mod secret_store_platform_backend;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+#[path = "secret_store_session_bus.rs"]
+mod session_bus;
 #[cfg(not(test))]
 pub(super) use dispatch::read_platform_secret_for_state;
 pub(super) use dispatch::write_platform_secret_for_state;
@@ -33,7 +36,6 @@ mod bounded_transport {
     use std::io::{ErrorKind, Read, Write};
     use std::os::fd::AsFd;
     use std::os::unix::process::CommandExt;
-    use std::path::Path;
     use std::process::{Child, Command, ExitStatus, Stdio};
     use std::time::{Duration, Instant};
 
@@ -146,13 +148,12 @@ mod bounded_transport {
     }
 
     pub(super) fn run_helper(
-        command_path: &Path,
+        mut command: Command,
         args: &[&str],
         input: Option<&[u8]>,
         stdout_limit: usize,
         timeout: Duration,
     ) -> Result<Completed, String> {
-        let mut command = Command::new(command_path);
         command
             .args(args)
             .stdout(Stdio::piped())

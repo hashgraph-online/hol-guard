@@ -22,11 +22,12 @@ use crate::frame::{decode, encode, new_mask, Sender};
 use crate::handshake::{parse_request, upgrade_response, Request};
 use crate::http::read_head;
 use crate::message::{to_frame, Message, Reassembler};
-use crate::pump::{observe, Pending, Writer};
+use crate::pump::{observe, Pending};
 use crate::serve::{DeciderFactory, Relay, RelayConfig};
 use crate::serve_tests::{open, read_message, send};
 use crate::targets::Tracker;
 use crate::upstream::Upstream;
+use crate::wire::Writer;
 
 const GRANTED: &str = "https://docs.example.com";
 const SOAK_COMMANDS: u64 = 5_000;

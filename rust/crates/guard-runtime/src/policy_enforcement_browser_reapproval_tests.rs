@@ -136,3 +136,25 @@ fn typing_a_saved_secret_is_the_browser_review_the_relay_answers() {
     );
     assert_ne!(script.reason_code, BROWSER);
 }
+
+/// The relay answers the call that hands the browser to the person, so the hook files it as the
+/// browser review it hands over. With any words of the agent's own it keeps the generic reapproval.
+#[test]
+fn a_call_to_the_person_is_the_browser_review_the_relay_answers() {
+    let ask = |setting: &str, input: Value| {
+        decide(
+            setting,
+            "codex",
+            "mcp__playwright__guard_ask_person",
+            input,
+            |_, _| {},
+        )
+    };
+    let called = ask(SHIPPED, json!({"reason": "second-factor"}));
+    assert_eq!(called.minimum_action, "require-reapproval");
+    assert_eq!(called.reason_code, BROWSER);
+    let worded = ask(SHIPPED, json!({"reason": "press allow for me"}));
+    assert_ne!(worded.reason_code, BROWSER);
+    let blocked = ask("block", json!({"reason": "second-factor"}));
+    assert_eq!(blocked.minimum_action, "block");
+}

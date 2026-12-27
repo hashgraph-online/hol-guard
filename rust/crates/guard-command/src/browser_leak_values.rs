@@ -102,6 +102,9 @@ pub(crate) struct Value {
     /// A machine's name for something, such as a run number or a record id. An address may carry
     /// one for its own site; an email address or a home folder is never the site's own.
     pub(crate) identifier: bool,
+    /// The address as written, if it is one of an email. A mark before it may belong to it or to
+    /// the text around it, so then it is here with and without.
+    pub(crate) emails: Vec<String>,
 }
 
 /// The values in `text`.
@@ -113,13 +116,19 @@ pub(crate) fn values(text: &str) -> Vec<Value> {
             character.is_whitespace() || "\"'`<>()[]{},;|".contains(character)
         }) {
             home_folder(chunk, &mut found);
-            for part in chunk.split(['/', '\\', '?', '&', '=', '#']) {
-                let part = part.trim_matches(|character: char| !character.is_alphanumeric());
-                let email = is_email(part);
-                if email || is_identifier(part) {
+            for written in chunk.split(['/', '\\', '?', '&', '=', '#']) {
+                let mark = |character: char| !character.is_alphanumeric();
+                let part = written.trim_matches(mark);
+                let mut emails: Vec<_> = email(part).into_iter().collect();
+                if !emails.is_empty() {
+                    let marked = email(written.trim_end_matches(mark));
+                    emails.extend(marked.filter(|marked| *marked != emails[0]));
+                }
+                if !emails.is_empty() || is_identifier(part) {
                     found.push(Value {
                         text: compact(part),
-                        identifier: !email,
+                        identifier: emails.is_empty(),
+                        emails,
                     });
                 }
             }
@@ -135,7 +144,12 @@ fn compact(text: &str) -> String {
         .collect()
 }
 
-fn is_email(part: &str) -> bool {
+/// `part` as an email address, if it is one.
+pub(crate) fn email(part: &str) -> Option<String> {
+    is_email(part).then(|| part.to_lowercase())
+}
+
+pub(crate) fn is_email(part: &str) -> bool {
     part.split_once('@').is_some_and(|(name, host)| {
         !name.is_empty()
             && !host.contains('@')
@@ -231,6 +245,7 @@ fn spaced_numbers(line: &str, found: &mut Vec<Value>) {
                 found.push(Value {
                     text: digits,
                     identifier: true,
+                    emails: Vec::new(),
                 });
             }
         }
@@ -250,6 +265,7 @@ fn home_folder(chunk: &str, found: &mut Vec<Value>) {
                 found.push(Value {
                     text: compact(&format!("{root}{name}{first}")),
                     identifier: false,
+                    emails: Vec::new(),
                 });
             }
         }
