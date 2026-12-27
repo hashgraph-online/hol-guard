@@ -35,8 +35,21 @@ fn a_turn_cannot_end_while_a_new_page_is_written_down() {
     // The relay may still hold the turn for the answer that `ready` just read.
     drop(bench.turn.now.write().unwrap());
     let link = bench.turn.links().pop().unwrap();
+    // Receiving a reply does not mean the relay has released the turn read
+    // lock around its send. Establish that the preceding traffic is idle
+    // before blocking the tracker, in the same lock order as the relay.
+    let initial = (0..200)
+        .find_map(|_| match bench.turn.now.try_write() {
+            Ok(now) => Some(now),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                std::thread::sleep(Duration::from_millis(10));
+                None
+            }
+            Err(std::sync::TryLockError::Poisoned(error)) => panic!("turn lock poisoned: {error}"),
+        })
+        .expect("the preceding reply still holds the turn lock");
     let tracker = link.tracker.lock().unwrap();
-    assert!(bench.turn.now.try_write().is_ok());
+    drop(initial);
     bench
         .page
         .say(json!({"method": "Target.attachedToTarget", "params": {
