@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ThreadRecipients, useRecipients, type Recipient } from "./network-thread-recipients";
+import { ThreadRecipients, useConfirmedTeam, type Recipient } from "./network-thread-recipients";
 import { ActionButton } from "./approval-center-primitives";
 import { CloudConnector, WakeInstructions } from "./network-cloud-connector";
 import { ContextAssistanceApiError } from "./context-assistance/api";
@@ -23,9 +23,9 @@ export default function OverviewConversation({
   rosterReady: boolean;
   team?: Recipient[];
 }) {
-  const { projects: all, sessions, connection, failed, retry } = useProjects(nativeSetup, canStart, apps.length >= 2);
+  const { projects: all, sessions, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2);
   const projects = all.filter((p) => apps.includes(p.app));
-  const [choices, setChoices] = useRecipients(team);
+  const [choices, setChoices] = useState<Recipient[]>([]);
   const order = choices.map((p) => p.scope_id);
   const [message, setMessage] = useState("");
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -49,10 +49,10 @@ export default function OverviewConversation({
   const selected = choices.map(({ scope_id, app }) => projects.find((p) => p.scope_id === scope_id && p.app === app));
   const chats = selected.filter(cloud);
   const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
-  const { missing, disconnected, retrying, checking, snapshots } = useWaitingBots(network, device, selected, sessions);
+  const { missing, disconnected, retrying, checking, snapshots, next } = useWaitingBots(network, device, selected, sessions);
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
-  const readyToConnect = order.length >= 2 && selected.every(Boolean) && !failed && !writing && !readFailed && thread !== undefined;
+  const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !writing && !readFailed && thread !== undefined;
   const valid =
     readyToConnect && rosterReady &&
     new Set(selected.map((p) => p?.app)).size === selected.length &&
@@ -231,9 +231,10 @@ export default function OverviewConversation({
     setNoteError("");
     setChoices(next);
   }
+  useConfirmedTeam(team, choose);
   const enough = new Set(projects.map((p) => p.app)).size >= 2;
   const composing = nativeSetup || enough || !!message || !!order.length || !!brief;
-  const nextChat = readyToConnect ? disconnected[0] : undefined;
+  const nextChat = readyToConnect ? next : undefined;
   const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
   const tooLong = new TextEncoder().encode(message).length > 4096;
   if (!composing && !thread && !(failed && apps.length >= 2)) return null;
@@ -280,7 +281,7 @@ export default function OverviewConversation({
               }}>Discard brief</ActionButton>
             </div>
           )}
-          {rosterReady && selected.includes(undefined) && !(writing && !localProject) && (
+          {rosterReady && loaded && selected.includes(undefined) && !(writing && !localProject) && (
             <ActionButton
               variant="outline"
               onClick={() => {
@@ -418,13 +419,9 @@ export default function OverviewConversation({
                   gate={connection.approval ?? null}
                   disabled={!rosterReady || connection.approval === undefined}
                   onChange={connection.refresh}
+                  skip={order.length > 2 ? () => choose(choices.filter((p) => p.app !== nextChat.app)) : undefined}
                   inline={snapshots?.get(nextChat.scope_id) ?? null}
                 />
-                {order.length > 2 && snapshots?.get(nextChat.scope_id)?.status.state === "closed" && (
-                  <ActionButton variant="quiet" onClick={() => choose(choices.filter((p) => p.app !== nextChat.app))}>
-                    Continue without {name(nextChat.app)}
-                  </ActionButton>
-                )}
               </div>
             )}
             {!connection && nextChat && <p>Reconnect {name(nextChat.app)} in Manage.</p>}

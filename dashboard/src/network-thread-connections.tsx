@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect } from "react";
 import {
   listContextAgentSessions,
   listContextWorkspaces,
@@ -20,7 +20,7 @@ export function useWaitingBots(
 ) {
   const bots = selected.filter(cloud);
   const key = JSON.stringify([network, device, ...bots.map((p) => [p.scope_id, sessions.get(p.scope_id)])]);
-  const [checkResult, setCheckResult] = useState<{ key: string; states: string[]; chats: Map<string, ChatSnapshot> }>();
+  const [checkResult, setCheckResult] = useState<{ key: string; states: string[]; next?: number; chats: Map<string, ChatSnapshot> }>();
   useEffect(() => {
     if (!bots.length) {
       setCheckResult(undefined);
@@ -58,7 +58,13 @@ export function useWaitingBots(
         }),
       );
       if (controller.signal.aborted) return;
-      setCheckResult({ key, states: active, chats });
+      setCheckResult((previous) => {
+        // A missed poll must not replace a pending approval with a different chat.
+        const prior = previous?.key === key ? previous.next : undefined;
+        const next = prior !== undefined && ["unknown", "disconnected"].includes(active[prior])
+          ? prior : active.findIndex((state) => state === "disconnected");
+        return { key, states: active, chats, next: next < 0 ? undefined : next };
+      });
       timer = window.setTimeout(check, 2000);
     }
     void check();
@@ -74,6 +80,7 @@ export function useWaitingBots(
     checking: (bots.length > 0 && !states.length) || states.includes("starting"),
     missing: bots.filter((_, i) => states[i] === "idle"),
     disconnected: bots.filter((_, i) => states[i] === "disconnected"),
+    next: checkResult?.key === key && checkResult.next !== undefined ? bots[checkResult.next] : undefined,
     retrying: bots.filter((_, i) => states[i] === "unknown"),
   };
 }
@@ -83,6 +90,8 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
   const [revision, reload] = useState(0);
   const [approval, setApproval] = useState<GuardApprovalGatePublicConfig | null>();
   const [sessions, setSessions] = useState(new Map<string, string>());
+  const [loaded, setLoaded] = useState(false);
+  useLayoutEffect(() => { setLoaded(false); }, [enabled]);
   const [projects, setProjects] = useState<ContextWorkspaceScope[]>([]);
   useEffect(() => {
     if (!enabled) return;
@@ -101,6 +110,7 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
           nativeSetup ? fetchSettings() : undefined,
         ]);
         if (signal.aborted || current !== request) return;
+        setLoaded(true);
         setApproval(settings?.settings.approval_gate ?? null);
         setFailed(false);
         const { ids, next } = projectSessions(active, started);
@@ -139,6 +149,7 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
 
   return {
     projects,
+    loaded: enabled && loaded && !failed,
     failed,
     retry: () => reload((v) => v + 1),
     sessions,

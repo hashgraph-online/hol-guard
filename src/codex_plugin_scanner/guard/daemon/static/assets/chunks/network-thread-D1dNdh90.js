@@ -1,6 +1,6 @@
 import { r as reactExports, n as harnessDisplayName, j as jsxRuntimeExports, A as ActionButton, s as ask, S as SettingsSaveProofModal, G as fetchSettings, l as listContextWorkspaces, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, p as projectSessions } from "./network-workspace-DXSza-dn.js";
-import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-BvTOGJe5.js";
+import { l as localName, p as projectSessions } from "./network-workspace-B7JD0C0t.js";
+import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-h-DiZnwk.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CESzA_6P.js";
@@ -178,12 +178,14 @@ function SaveReply({
     )
   ] });
 }
-function useRecipients(team) {
-  const [choices, setChoices] = reactExports.useState([]);
-  reactExports.useEffect(() => {
-    if (team) setChoices((current) => current.length ? current : team);
-  }, [team]);
-  return [choices, setChoices];
+function useConfirmedTeam(team, choose) {
+  const applied = reactExports.useRef(void 0);
+  reactExports.useLayoutEffect(() => {
+    if (team && applied.current !== team) {
+      applied.current = team;
+      choose(team);
+    }
+  }, [team, choose]);
 }
 function ThreadRecipients({ projects, sessions, recipients, change }) {
   const apps = [...new Set(projects.map((p) => p.app))];
@@ -213,7 +215,10 @@ function ThreadRecipients({ projects, sessions, recipients, change }) {
       const label = project && sessions.get(project.scope_id) === "start:codex" ? "Start Codex" : name(app);
       return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `flex min-w-0 max-w-full flex-wrap items-center rounded-xl border text-sm focus-within:ring-2 focus-within:ring-blue-700 ${chosen ? "border-blue-400 bg-blue-50 text-blue-900" : "border-slate-200"}`, children: [
         project ? /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 min-w-0 cursor-pointer items-center gap-2 px-3 py-2", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: !!chosen, onChange: () => choose(app, chosen ? void 0 : project) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: !!chosen, onChange: (event) => {
+            if (chosen && options.length > 1) event.currentTarget.closest("label")?.parentElement?.querySelector("select")?.focus();
+            choose(app, chosen ? void 0 : project);
+          } }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "min-w-0 break-words", children: [
             chosen && index + 1 + ". ",
             label,
@@ -283,7 +288,11 @@ function useWaitingBots(network, device, selected, sessions) {
         })
       );
       if (controller.signal.aborted) return;
-      setCheckResult({ key, states: active, chats });
+      setCheckResult((previous) => {
+        const prior = previous?.key === key ? previous.next : void 0;
+        const next = prior !== void 0 && ["unknown", "disconnected"].includes(active[prior]) ? prior : active.findIndex((state) => state === "disconnected");
+        return { key, states: active, chats, next: next < 0 ? void 0 : next };
+      });
       timer = window.setTimeout(check, 2e3);
     }
     void check();
@@ -299,6 +308,7 @@ function useWaitingBots(network, device, selected, sessions) {
     checking: bots.length > 0 && !states.length || states.includes("starting"),
     missing: bots.filter((_, i) => states[i] === "idle"),
     disconnected: bots.filter((_, i) => states[i] === "disconnected"),
+    next: checkResult?.key === key && checkResult.next !== void 0 ? bots[checkResult.next] : void 0,
     retrying: bots.filter((_, i) => states[i] === "unknown")
   };
 }
@@ -307,6 +317,10 @@ function useProjects(nativeSetup, canStart, enabled) {
   const [revision, reload] = reactExports.useState(0);
   const [approval, setApproval] = reactExports.useState();
   const [sessions, setSessions] = reactExports.useState(/* @__PURE__ */ new Map());
+  const [loaded, setLoaded] = reactExports.useState(false);
+  reactExports.useLayoutEffect(() => {
+    setLoaded(false);
+  }, [enabled]);
   const [projects, setProjects] = reactExports.useState([]);
   reactExports.useEffect(() => {
     if (!enabled) return;
@@ -325,6 +339,7 @@ function useProjects(nativeSetup, canStart, enabled) {
           nativeSetup ? fetchSettings() : void 0
         ]);
         if (signal.aborted || current !== request) return;
+        setLoaded(true);
         setApproval(settings?.settings.approval_gate ?? null);
         setFailed(false);
         const { ids, next } = projectSessions(active, started);
@@ -358,6 +373,7 @@ function useProjects(nativeSetup, canStart, enabled) {
   }, [revision, nativeSetup, canStart, enabled]);
   return {
     projects,
+    loaded: enabled && loaded && !failed,
     failed,
     retry: () => reload((v) => v + 1),
     sessions,
@@ -373,9 +389,9 @@ function OverviewConversation({
   rosterReady,
   team
 }) {
-  const { projects: all, sessions, connection, failed, retry } = useProjects(nativeSetup, canStart, apps.length >= 2);
+  const { projects: all, sessions, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2);
   const projects = all.filter((p) => apps.includes(p.app));
-  const [choices, setChoices] = useRecipients(team);
+  const [choices, setChoices] = reactExports.useState([]);
   const order = choices.map((p) => p.scope_id);
   const [message, setMessage] = reactExports.useState("");
   const composer = reactExports.useRef(null);
@@ -399,10 +415,10 @@ function OverviewConversation({
   const selected = choices.map(({ scope_id, app }) => projects.find((p) => p.scope_id === scope_id && p.app === app));
   const chats = selected.filter(cloud);
   const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
-  const { missing, disconnected, retrying, checking, snapshots } = useWaitingBots(network, device, selected, sessions);
+  const { missing, disconnected, retrying, checking, snapshots, next } = useWaitingBots(network, device, selected, sessions);
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
-  const readyToConnect = order.length >= 2 && selected.every(Boolean) && !failed && !writing && !readFailed && thread !== void 0;
+  const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !writing && !readFailed && thread !== void 0;
   const valid = readyToConnect && rosterReady && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !loadingNote && (!attachment || !!source);
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map(
@@ -541,13 +557,13 @@ function OverviewConversation({
       setBusy(false);
     }
   }
-  function choose(next) {
-    const changed = next.find((p) => p.app === "codex")?.scope_id !== choices.find((p) => p.app === "codex")?.scope_id;
+  function choose(next2) {
+    const changed = next2.find((p) => p.app === "codex")?.scope_id !== choices.find((p) => p.app === "codex")?.scope_id;
     if (writing && changed && brief.trim()) {
       if (localProject) setNoteError("Save or cancel your brief before changing its project.");
       return;
     }
-    if (attachment && !next.some((p) => p.scope_id === attachment.scope_id)) {
+    if (attachment && !next2.some((p) => p.scope_id === attachment.scope_id)) {
       setAttachment(void 0);
       setNotes([]);
     }
@@ -556,11 +572,12 @@ function OverviewConversation({
       setBrief("");
     }
     setNoteError("");
-    setChoices(next);
+    setChoices(next2);
   }
+  useConfirmedTeam(team, choose);
   const enough = new Set(projects.map((p) => p.app)).size >= 2;
   const composing = nativeSetup || enough || !!message || !!order.length || !!brief;
-  const nextChat = readyToConnect ? disconnected[0] : void 0;
+  const nextChat = readyToConnect ? next : void 0;
   const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
   const tooLong = new TextEncoder().encode(message).length > 4096;
   if (!composing && !thread && !(failed && apps.length >= 2)) return null;
@@ -601,7 +618,7 @@ function OverviewConversation({
           setNoteError("");
         }, children: "Discard brief" })
       ] }),
-      rosterReady && selected.includes(void 0) && !(writing && !localProject) && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      rosterReady && loaded && selected.includes(void 0) && !(writing && !localProject) && /* @__PURE__ */ jsxRuntimeExports.jsx(
         ActionButton,
         {
           variant: "outline",
@@ -737,14 +754,11 @@ function OverviewConversation({
               gate: connection.approval ?? null,
               disabled: !rosterReady || connection.approval === void 0,
               onChange: connection.refresh,
+              skip: order.length > 2 ? () => choose(choices.filter((p) => p.app !== nextChat.app)) : void 0,
               inline: snapshots?.get(nextChat.scope_id) ?? null
             },
             nextChat.scope_id
-          ),
-          order.length > 2 && snapshots?.get(nextChat.scope_id)?.status.state === "closed" && /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "quiet", onClick: () => choose(choices.filter((p) => p.app !== nextChat.app)), children: [
-            "Continue without ",
-            name(nextChat.app)
-          ] })
+          )
         ] }),
         !connection && nextChat && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
           "Reconnect ",

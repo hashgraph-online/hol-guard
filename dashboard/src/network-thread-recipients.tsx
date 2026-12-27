@@ -1,17 +1,18 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import type { ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { name } from "./network-thread-transcript";
 
 export type Recipient = Pick<ContextWorkspaceScope, "app" | "scope_id">;
 
-export function useRecipients(team?: Recipient[]) {
-  const [choices, setChoices] = useState<Recipient[]>([]);
-  useEffect(() => {
-    // A project grant can finish while an earlier draft already has recipients.
-    if (team) setChoices((current) => current.length ? current : team);
-  }, [team]);
-  return [choices, setChoices] as const;
+export function useConfirmedTeam(team: Recipient[] | undefined, choose: (team: Recipient[]) => void) {
+  const applied = useRef<Recipient[] | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (team && applied.current !== team) {
+      applied.current = team;
+      choose(team);
+    }
+  }, [team, choose]);
 }
 
 export function ThreadRecipients({ projects, sessions, recipients, change }: {
@@ -60,7 +61,10 @@ export function ThreadRecipients({ projects, sessions, recipients, change }: {
             }`}>
               {project ? (
                 <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2 px-3 py-2">
-                  <input type="checkbox" checked={!!chosen} onChange={() => choose(app, chosen ? undefined : project)} />
+                  <input type="checkbox" checked={!!chosen} onChange={event => {
+                    if (chosen && options.length > 1) event.currentTarget.closest("label")?.parentElement?.querySelector("select")?.focus();
+                    choose(app, chosen ? undefined : project);
+                  }} />
                   <span className="min-w-0 break-words">
                     {chosen && index + 1 + ". "}{label}
                     <span className={folders.length === 1 || options.length > 1 ? "sr-only" : "break-all"}>

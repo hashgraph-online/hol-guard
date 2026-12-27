@@ -92,8 +92,10 @@ export function CloudConnector({
   onChange,
   reviewThread,
   inline: snapshot,
+  skip,
 }: {
   inline?: ChatSnapshot | null;
+  skip?: () => void;
   reviewThread?: string;
   onChange?: () => void;
   scope: ContextWorkspaceScope;
@@ -362,6 +364,11 @@ export function CloudConnector({
           <ActionButton disabled={disabled || busy || open === undefined || snapshot === null} onClick={() => start("personal")}>
             {pairTitle}
           </ActionButton>
+          {skip && open === false && snapshot?.status.state === "closed" && (
+            <ActionButton variant="quiet" disabled={disabled || busy || !!proof} onClick={skip}>
+              Continue without {name}
+            </ActionButton>
+          )}
         </>
       )}
       {retrying && <p role="status">Guard couldn’t check the connection. Trying again…</p>}
