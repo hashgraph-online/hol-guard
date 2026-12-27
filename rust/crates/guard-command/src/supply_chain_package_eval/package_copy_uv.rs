@@ -3,7 +3,8 @@
 use super::super::uv_sync_install_set::normalize_python_name;
 use super::{optional_string, Map, Value};
 use crate::package_intent_common::{
-    collect_package_specs_with, python_target, UV_ADD_VALUE_OPTIONS, UV_PIP_INSTALL_VALUE_OPTIONS,
+    collect_package_specs_with, command_name, python_target, UV_ADD_VALUE_OPTIONS,
+    UV_PIP_INSTALL_VALUE_OPTIONS,
 };
 use crate::package_manager_command::strip_package_manager_global_options;
 
@@ -45,17 +46,32 @@ enum UvClause {
     Install(UvInstall),
 }
 
-/// Preserve the independent named install's mode and finite copy flags.
-/// The unnamed requirements fallback remains only for direct install chains
-/// without these flags or clauses which may resolve additional packages.
+/// Preserve the independent named install's mode and finite copy constraints.
+/// Unnamed dependencies must not be assigned to a project or environment
+/// when the original install clauses disagree.
 pub(super) fn uv_fix_prefix(package: &Map<String, Value>) -> Option<String> {
     let command = optional_string(package.get("redactedCommand")).unwrap_or_default();
     let name = normalize_python_name(&optional_string(package.get("name")).unwrap_or_default());
-    let tokens = crate::command_launcher_floors::shlex_split(&command).ok()?;
+    if command.len() > crate::command_model::MAX_COMMAND_BYTES {
+        return None;
+    }
     let mut installs = Vec::new();
     let mut no_named_install = false;
-    for clause in tokens.split(|token| token == ";") {
-        match uv_install(clause).ok()? {
+    // The combined redacted command joins quoted argv with bare separators.
+    // Split the original text before decoding argv so a quoted ";" stays a value.
+    let clauses = crate::data_flow::extract_command_segments(&command);
+    if clauses.len() > crate::command_model::MAX_COMMAND_SEGMENTS
+        || clauses.join(" ; ") != command
+        || clauses.iter().any(|clause| {
+            crate::data_flow::split_top_level_pipes(clause).as_slice()
+                != std::slice::from_ref(clause)
+        })
+    {
+        return None;
+    }
+    for clause in clauses {
+        let tokens = crate::command_launcher_floors::shlex_split(&clause).ok()?;
+        match uv_install(&tokens).ok()? {
             UvClause::Install(install) => installs.push(install),
             UvClause::NoNamedInstall => no_named_install = true,
             UvClause::Unrelated => {}
@@ -70,39 +86,29 @@ pub(super) fn uv_fix_prefix(package: &Map<String, Value>) -> Option<String> {
             .all(|other| prefix.same_constraints(other))
             .then(|| prefix.render());
     }
+    let first = &installs.first()?.prefix;
     if no_named_install
-        || installs
+        || !first.flags.is_empty()
+        || !installs
             .iter()
-            .any(|install| !install.prefix.flags.is_empty())
+            .all(|install| first.same_constraints(&install.prefix))
     {
         return None;
     }
-    // Existing unnamed requirements heuristic, without a flag to lose.
-    (!installs.is_empty()).then(|| {
-        let environment = installs.iter().any(|install| install.prefix.environment);
-        UvPrefix {
-            environment,
-            flags: Vec::new(),
-        }
-        .render()
-    })
+    Some(first.render())
 }
 
 /// Finite copy-only reading of leading uv options. Disagreement with the
-/// shared parser or unknown grammar omits the suggestion, never a decision.
+/// shared parser or unknown leading grammar omits the suggestion.
 fn uv_copy_verb_index(tokens: &[String]) -> Option<(usize, Vec<&'static str>)> {
-    const VALUES: &[&str] = &[
-        "--cache-dir",
-        "--config-file",
-        "--directory",
-        "--index",
-        "--python",
-        "--project",
-    ];
+    const VALUES: &[&str] = &["--cache-dir", "--config-file", "--index"];
     let mut flags = Vec::new();
     let mut options = tokens.iter().enumerate().skip(1);
     while let Some((index, token)) = options.next() {
         let word = token.as_str();
+        if unbound_target_option(word) {
+            return None;
+        }
         if VALUES.contains(&word) {
             let (_, value) = options.next()?;
             if value.is_empty() || value.starts_with('-') {
@@ -133,8 +139,8 @@ fn uv_copy_verb_index(tokens: &[String]) -> Option<(usize, Vec<&'static str>)> {
 }
 
 /// Reject missing known option values or unbound trailing copy constraints.
-/// Other post-verb grammar and workspace option forwarding remain unchanged.
-fn known_install_values_complete(args: &[String], values: &[&str]) -> bool {
+/// Other inherited post-verb handling remains unchanged.
+fn known_install_values_complete(args: &[String], values: &[&str]) -> Option<()> {
     const COMMON: &[&str] = &[
         "-r",
         "--extra-index-url",
@@ -146,7 +152,7 @@ fn known_install_values_complete(args: &[String], values: &[&str]) -> bool {
         "--editable",
     ];
     if args.is_empty() {
-        return false;
+        return None;
     }
     let mut words = args.iter();
     while let Some(token) = words.next() {
@@ -155,19 +161,25 @@ fn known_install_values_complete(args: &[String], values: &[&str]) -> bool {
             .map_or((token.as_str(), None), |(key, value)| (key, Some(value)));
         // Only leading flags have a checked binding to the command prefix.
         // Do not emit a generic command that could drop a trailing constraint.
-        if matches!(key, "--offline" | "--no-cache" | "--no-cache-dir" | "-n") {
-            return false;
+        if unbound_target_option(key)
+            || matches!(key, "--" | "--offline" | "--no-cache" | "--no-cache-dir" | "-n")
+        {
+            return None;
         }
         if COMMON.contains(&key) || values.contains(&key) {
-            let Some(value) = inline.or_else(|| words.next().map(String::as_str)) else {
-                return false;
-            };
+            let value = inline.or_else(|| words.next().map(String::as_str))?;
             if value.is_empty() || value.starts_with('-') {
-                return false;
+                return None;
+            }
+            // Build config requires a key=value, not a bare punctuation value.
+            if matches!(key, "--config-setting" | "-C")
+                && value.split_once('=').is_none_or(|(key, _)| key.is_empty())
+            {
+                return None;
             }
         }
     }
-    true
+    Some(())
 }
 
 /// uv sync and a bare direct program run can resolve project dependencies.
@@ -176,6 +188,7 @@ fn known_install_values_complete(args: &[String], values: &[&str]) -> bool {
 fn no_named_install(words: &[String]) -> bool {
     match words {
         [_, command] => command == "sync",
+        [_, command, arg] if command == "sync" => arg == "--locked",
         [_, command, arg] if command == "run" => !arg.is_empty() && !arg.starts_with('-'),
         [_, command, arg] if command == "pip" => {
             matches!(arg.as_str(), "list" | "freeze" | "check")
@@ -184,15 +197,49 @@ fn no_named_install(words: &[String]) -> bool {
     }
 }
 
-/// Parse one uv clause for advisory copy; reject ambiguous uv grammar.
+/// These exact options can select a different environment, project, script,
+/// interpreter, package or dependency group. Advisory copy cannot bind that
+/// target from redacted text; suppress the suggestion rather than drop it.
+/// Call only at option positions, not on already-consumed option values.
+fn unbound_target_option(token: &str) -> bool {
+    const TARGET_OPTIONS: &[&str] = &[
+        "--active",
+        "--dev",
+        "--directory",
+        "--group",
+        "--no-dev",
+        "--no-project",
+        "--only-dev",
+        "--optional",
+        "--package",
+        "--prefix",
+        "--project",
+        "--python",
+        "--python-platform",
+        "--python-version",
+        "--script",
+        "--system",
+        "--target",
+        "--user",
+        "-p",
+    ];
+    let key = token.split_once('=').map_or(token, |(key, _)| key);
+    // uv's short -p takes a Python selector, including attached values.
+    TARGET_OPTIONS.contains(&key) || key.starts_with("-p")
+}
+
+/// Read one uv clause for advisory copy, omitting known unbound cases.
 fn uv_install(tokens: &[String]) -> Result<UvClause, ()> {
-    if !tokens.first().is_some_and(|command| {
-        command
-            .rsplit('/')
-            .next()
-            .is_some_and(|name| name.eq_ignore_ascii_case("uv"))
-    }) {
+    if !tokens
+        .first()
+        .is_some_and(|command| command_name(command) == "uv")
+    {
         return Ok(UvClause::Unrelated);
+    }
+    // Redaction can shorten an operand or replace an entire inline option.
+    // Never turn an unbound target into a default-project/environment fix.
+    if tokens.iter().any(|token| token == "[REDACTED_URL]") {
+        return Err(());
     }
     let words = strip_package_manager_global_options(tokens);
     let (verb, flags) = uv_copy_verb_index(tokens).ok_or(())?;
@@ -209,9 +256,7 @@ fn uv_install(tokens: &[String]) -> Result<UvClause, ()> {
         }
         _ => return Err(()),
     };
-    if !known_install_values_complete(args, values) {
-        return Err(());
-    }
+    known_install_values_complete(args, values).ok_or(())?;
     let names = collect_package_specs_with(args, values)
         .iter()
         .filter_map(|spec| python_target(spec, false, None, Vec::new()).package_name)
@@ -221,4 +266,83 @@ fn uv_install(tokens: &[String]) -> Result<UvClause, ()> {
         prefix: UvPrefix { environment, flags },
         names,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn prefix(command: &str, name: &str) -> Option<String> {
+        let package = json!({"name": name, "redactedCommand": command});
+        uv_fix_prefix(package.as_object().unwrap())
+    }
+
+    #[test]
+    fn explicit_unbound_uv_targets_do_not_get_a_default_prefix() {
+        for option in [
+            "--project",
+            "--target",
+            "--python",
+            "--prefix",
+            "--script",
+            "--package",
+            "--group",
+            "--optional",
+            "--python-version",
+            "--python-platform",
+            "-p",
+        ] {
+            for command in [
+                format!("uv {option} other pip install example"),
+                format!("uv pip install example {option}=other"),
+                format!("uv.exe pip install example {option} other"),
+            ] {
+                assert_eq!(prefix(&command, "example"), None, "{command}");
+            }
+        }
+        for option in [
+            "--system",
+            "--active",
+            "--user",
+            "--no-project",
+            "--dev",
+            "--no-dev",
+            "--only-dev",
+        ] {
+            for command in [
+                format!("uv add example {option}"),
+                format!("uv.exe pip install example {option}=true"),
+            ] {
+                assert_eq!(prefix(&command, "example"), None, "{command}");
+            }
+        }
+        for command in [
+            "uv pip install example -p3.12",
+            "uv.exe pip install example --target output",
+            "uv --project other add example --cache-dir ';'",
+            "uv pip install example ; uv --project other add example",
+        ] {
+            assert_eq!(prefix(command, "example"), None, "{command}");
+        }
+    }
+
+    #[test]
+    fn uv_target_option_checks_do_not_read_consumed_values_as_options() {
+        for command in [
+            "uv --cache-dir=--project pip install example",
+            "uv pip install example --config-setting 'key=--target=out'",
+            "uv --cache-dir project pip install example",
+        ] {
+            assert_eq!(
+                prefix(command, "example").as_deref(),
+                Some("uv pip install"),
+                "{command}"
+            );
+        }
+        assert_eq!(
+            prefix("uv pip install project", "project").as_deref(),
+            Some("uv pip install")
+        );
+    }
 }

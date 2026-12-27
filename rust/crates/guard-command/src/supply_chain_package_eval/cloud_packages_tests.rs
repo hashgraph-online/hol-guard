@@ -105,12 +105,11 @@ fn the_uv_fix_follows_the_command_that_named_the_package() {
     let package = json!({"ecosystem": "pypi", "name": "example", "recommendedFixVersion": "2.0"});
     for (command, expected) in [
         ("uv --quiet pip install example", "uv pip install"),
-        ("uv --directory app pip install example", "uv pip install"),
         ("uv add safe ; uv pip install example", "uv pip install"),
         ("uv pip install safe ; uv add Example>=1", "uv add"),
         ("uv pip install -r requirements.txt", "uv pip install"),
         (
-            "uv add other ; uv pip install -r requirements.txt",
+            "uv pip install other ; uv pip install -r requirements.txt",
             "uv pip install",
         ),
         (
@@ -195,6 +194,14 @@ fn a_separate_named_install_survives_finite_uv_clauses() {
     let package = json!({"ecosystem": "pypi", "name": "example", "recommendedFixVersion": "2.0"});
     for (command, expected) in [
         ("uv sync ; uv pip install example", "uv pip install"),
+        (
+            "uv pip install example ; uv sync --locked",
+            "uv pip install",
+        ),
+        (
+            "uv sync --locked ; uv pip install example",
+            "uv pip install",
+        ),
         ("uv pip install example ; uv run pytest", "uv pip install"),
         ("uv pip list ; uv add example", "uv add"),
         ("uv pip freeze ; uv pip install example", "uv pip install"),
@@ -213,6 +220,7 @@ fn a_separate_named_install_survives_finite_uv_clauses() {
     }
     for command in [
         "uv sync ; uv pip install -r requirements.txt",
+        "uv sync --locked ; uv pip install -r requirements.txt",
         "uv run pytest ; uv add other",
         "uv pip list ; uv pip install -r requirements.txt",
         "uv pip install example ; uv run",
@@ -286,5 +294,195 @@ fn uv_fix_keeps_the_named_installs_cache_and_network_flags() {
     ] {
         let request = json!({"packageManager": "uv", "redactedCommand": command});
         assert_eq!(fix(request, package.clone()), None, "{command}");
+    }
+}
+
+fn assert_uv_example_fix(command: &str, expected_prefix: Option<&str>) {
+    let package = json!({"ecosystem": "pypi", "name": "example", "recommendedFixVersion": "2.0"});
+    let request = json!({"packageManager": "uv", "redactedCommand": command});
+    assert_eq!(
+        fix(request, package),
+        expected_prefix.map(|prefix| format!("{prefix} example==2.0")),
+        "{command}"
+    );
+}
+
+#[test]
+fn uv_fix_does_not_guess_the_origin_of_an_unnamed_dependency() {
+    for command in [
+        "uv add parent ; uv pip install unrelated",
+        "uv pip install unrelated ; uv add parent",
+        "uv add other ; uv pip install -r requirements.txt",
+    ] {
+        assert_uv_example_fix(command, None);
+    }
+    for (command, expected) in [
+        ("uv add parent ; uv add other", "uv add"),
+        ("uv pip install parent ; uv pip install other", "uv pip install"),
+    ] {
+        assert_uv_example_fix(command, Some(expected));
+    }
+}
+
+#[test]
+fn uv_fix_keeps_quoted_values_when_splitting_clauses() {
+    let argv = ["uv", "pip", "install", "example", "--cache-dir", ";"].map(String::from);
+    let serialized = crate::package_intent_common::redacted_command(&argv);
+    assert_eq!(serialized, "uv pip install example --cache-dir ';'");
+    for command in [
+        serialized.as_str(),
+        "uv --cache-dir ';' pip install example",
+        "uv add unrelated ; uv pip install example --cache-dir ';'",
+    ] {
+        assert_uv_example_fix(command, Some("uv pip install"));
+    }
+    // Do not reconstruct a value absent from the serialized command.
+    assert_uv_example_fix("uv pip install example --cache-dir", None);
+}
+
+#[test]
+fn uv_fix_omits_unbound_directory_targets() {
+    for command in [
+        "uv --directory app pip install example",
+        "uv --directory=app pip install example",
+        "uv pip install example --directory app",
+        "uv pip install example --directory=app",
+        "uv --offline --directory 'app space' --no-cache add example",
+        "uv --directory app pip install example ; uv --directory=app pip install example",
+        "uv --directory app pip install example ; uv --directory other pip install example",
+        "uv --directory app pip install example ; uv pip install example",
+        "uv --directory app pip install example --directory other",
+        "uv --directory ../app pip install example",
+        "uv --directory /app pip install example",
+        "uv --directory '[REDACTED_URL]' pip install example",
+        "uv --directory '' pip install example",
+        "uv --directory app pip install -r requirements.txt",
+        "uv pip install example -- --directory app",
+        "uv --directory '.. ' pip install example",
+        "uv --directory 'app/.. ' pip install example",
+        "uv --directory 'app.' pip install example",
+        "uv --directory 'app ' pip install example",
+        "uv --directory CON pip install example",
+        "uv --directory aux.txt pip install example",
+        "uv --directory 'app/LPT1.txt' pip install example",
+        "uv --directory 'app/COM1 .txt' pip install example",
+        "uv --project project --directory app add example",
+        "uv --directory app --python interpreter pip install example",
+        "uv --directory app pip install example --target output",
+        "uv --directory app pip install example --prefix prefix",
+        "uv --directory app add example --script app.py",
+        "uv --directory app add example --package other",
+        "uv --directory app pip install example --system",
+        "uv pip install example '[REDACTED_URL]'",
+        "uv pip install example ; uv '[REDACTED_URL]' add other",
+    ] {
+        assert_uv_example_fix(command, None);
+    }
+
+    // A value that looks like a harmless relative directory can be a
+    // truncated operand; advisory copy cannot recover its original identity.
+    let argv = [
+        "uv",
+        "--directory=app#https://example.invalid/x",
+        "pip",
+        "install",
+        "example",
+    ]
+    .map(String::from);
+    let serialized = crate::package_intent_common::redacted_command(&argv);
+    assert_eq!(serialized, "uv --directory=app pip install example");
+    assert_uv_example_fix(&serialized, None);
+}
+
+#[test]
+fn uv_fix_accepts_only_the_serialized_clause_separator() {
+    for command in [
+        "uv add other && uv pip install example",
+        "uv add other || uv pip install example",
+        "uv add other & uv pip install example",
+        "uv add other\nuv pip install example",
+        "uv add other;uv pip install example",
+        "uv add other ; ; uv pip install example",
+        "uv pip install example | other",
+        "uv pip install example |",
+    ] {
+        assert_uv_example_fix(command, None);
+    }
+    assert_uv_example_fix("uv add other ; uv pip install example", Some("uv pip install"));
+}
+
+#[test]
+fn uv_fix_uses_the_shared_windows_executable_name() {
+    for (command, expected) in [
+        ("uv.exe add example", "uv add"),
+        ("UV.EXE pip install example", "uv pip install"),
+        (
+            r"'C:\Program Files\uv.exe' pip install example",
+            "uv pip install",
+        ),
+    ] {
+        assert_uv_example_fix(command, Some(expected));
+    }
+}
+
+#[test]
+fn uv_fix_does_not_offer_a_default_target_on_newly_recognized_copy_shapes() {
+    for command in [
+        "uv.exe pip install example --target output",
+        "uv --project other add example --cache-dir ';'",
+    ] {
+        assert_uv_example_fix(command, None);
+    }
+    assert_uv_example_fix("uv.exe pip install example", Some("uv pip install"));
+    assert_uv_example_fix(
+        "uv pip install example --cache-dir ';'",
+        Some("uv pip install"),
+    );
+}
+
+#[test]
+fn uv_fix_respects_the_intent_producers_serialized_copy_input() {
+    use crate::package_intent_common::build_package_request_artifact;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let environment = std::collections::BTreeMap::new();
+    let package = json!({"ecosystem": "pypi", "name": "example", "recommendedFixVersion": "2.0"});
+    for (command, redacted, expected) in [
+        // The producer currently loses a standalone quoted punctuation token.
+        // Do not reconstruct missing data or change its security grammar here.
+        (
+            "uv pip install example --cache-dir ';'",
+            "uv pip install example --cache-dir",
+            None,
+        ),
+        // A whole directory option may be replaced before quote serialization.
+        (
+            "uv pip install example '--directory=app#https://example.invalid/x'",
+            "uv pip install example '[REDACTED_URL]'",
+            None,
+        ),
+        (
+            "uv add other && uv pip install example",
+            "uv add other ; uv pip install example",
+            Some("uv pip install example==2.0"),
+        ),
+    ] {
+        let intent = crate::package_intent_parser::parse_package_intent(
+            command,
+            Some(workspace.path()),
+            Some(workspace.path()),
+            None,
+            Some(&environment),
+        )
+        .expect("synthetic package intent");
+        assert_eq!(intent.redacted_command, redacted, "{command}");
+        let artifact = build_package_request_artifact("codex", &intent, "", "workspace");
+        let request = request_fix_context(&artifact);
+        assert_eq!(request["redactedCommand"], redacted, "{command}");
+        assert_eq!(
+            fix_command_in(&request, package.as_object().unwrap()).as_deref(),
+            expected,
+            "{command}"
+        );
     }
 }
