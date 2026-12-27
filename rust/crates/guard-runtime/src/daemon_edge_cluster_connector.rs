@@ -104,6 +104,15 @@ pub(super) fn setup(
         pending.approved = true;
         return Some((200, json!({"state":"sharing"})));
     }
+    // Two tabs can start setup from the same closed status. Only an explicit
+    // disconnect may replace a live connection.
+    if action != "close_connector"
+        && links
+            .iter()
+            .any(|l| l.key == key && Arc::strong_count(l) > 1)
+    {
+        return Some((409, json!({"state":"open"})));
+    }
     links.retain(|l| {
         if l.key == key {
             l.stop.store(true, std::sync::atomic::Ordering::Release);

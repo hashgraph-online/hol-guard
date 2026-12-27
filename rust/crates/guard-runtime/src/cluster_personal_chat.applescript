@@ -1,5 +1,5 @@
 -- Fixed program. The task and the one-time chat marker arrive via stdin only.
-use framework "Foundation"
+use framework "AppKit"
 use scripting additions
 
 -- A long draft wraps the same prompt in an extra group as the editor grows.
@@ -18,37 +18,51 @@ set raw to current application's NSFileHandle's fileHandleWithStandardInput()'s 
 set payload to (current application's NSString's alloc()'s initWithData:raw encoding:4) as text
 set targetApp to paragraph 1 of payload
 set guardMarker to paragraph 2 of payload
-set modeName to paragraph 3 of payload
+set operation to paragraph 3 of payload
+set modeName to word 1 of operation
 set draftText to ""
-set firstChar to (length of targetApp) + (length of guardMarker) + (length of modeName) + 4
+set firstChar to (length of targetApp) + (length of guardMarker) + (length of operation) + 4
 if firstChar ≤ (length of payload) then set draftText to text firstChar thru -1 of payload
 set grok to targetApp is "Grok Bot"
+set findingEditor to false
 with timeout of 10 seconds
 try
 tell application "System Events"
-    if not (exists application process targetApp) then return "open"
+    if not (exists application process targetApp) then return "closedApp"
     set proc to application process targetApp
     set originalPID to unix id of proc
     if POSIX path of (application file of proc as alias) is not "/Applications/" & targetApp & ".app" then return "open"
+    set runningApp to current application's NSRunningApplication's runningApplicationWithProcessIdentifier:originalPID
+    set launchedAt to runningApp's launchDate()
+    if launchedAt is missing value then return "changed"
+    set stamp to (current application's NSNumber's numberWithDouble:(launchedAt's timeIntervalSince1970()))'s stringValue()
+    set instance to (originalPID as text) & " " & (stamp as text)
+    if modeName is not "prepare" and operation is not (modeName & " " & instance) then return "changed"
     if (count windows of proc) is 0 then
         if modeName is "read" then return "waiting"
-        if modeName is not "pair" then return "open"
-        -- A running app can sit on another desktop with no accessible window.
-        tell process "Dock" to perform action "AXPress" of UI element targetApp of list 1
-        repeat 12 times
-            delay 0.25
-            if (count windows of proc) is not 0 then exit repeat
-        end repeat
+        return "closedApp"
     end if
     if (count windows of proc) is not 1 or unix id of proc is not originalPID then return "open"
+    -- Preparation identifies only the process. Select the chat for the first
+    -- time in the same invocation that stages the non-sensitive pairing code.
+    if modeName is "prepare" then return "ready " & instance
+    set findingEditor to (modeName is "pair")
+    -- During launch the app can expose navigation before its chat is selected.
+    -- Wait only before the first edit. A missing chat later ends the operation.
+    set chatUnavailable to "open"
+    if findingEditor then set chatUnavailable to "loading"
     if grok then
         if bundle identifier of proc is not "com.anysphere.sand" then return "open"
+        -- Electron can start with only the window exposed to System Events.
+        if findingEditor and (exists attribute "AXManualAccessibility" of proc) then
+            set value of attribute "AXManualAccessibility" of proc to true
+        end if
         set base to group 1 of UI element 1 of group 1 of group 1 of group 1 of group 1 of group 1 of group 1 of window 1 of proc
         repeat 4 times
             if (count groups of base) is not 1 then exit repeat
             set base to group 1 of base
         end repeat
-        if description of UI element 1 of group 1 of group 1 of group 2 of base is not "Grok Bot" then return "open"
+        if description of UI element 1 of group 1 of group 1 of group 2 of base is not "Grok Bot" then return chatUnavailable
         set main to group 2 of group 2 of base
         set composer to group 1 of group 1 of group 1 of group 2 of main
         set editor to my promptEditor(composer)
@@ -56,12 +70,13 @@ tell application "System Events"
         if bundle identifier of proc is not "com.meta.endo" then return "open"
         set base to group 1 of UI element 1 of scroll area 1 of group 1 of group 1 of group 1 of group 1 of group 1 of window 1 of proc
         set chatLink to UI element 2 of group 3 of base
-        if name of chatLink is not "Chat" or value of attribute "AXARIACurrent" of chatLink is not "page" then return "open"
+        if name of chatLink is not "Chat" or value of attribute "AXARIACurrent" of chatLink is not "page" then return chatUnavailable
         set editor to text area 1 of base
         set threadUI to group 6 of group 4 of base
-        if name of editor is not "Message" or name of threadUI is not "Chat thread" then return "open"
+        if name of editor is not "Message" or name of threadUI is not "Chat thread" then return chatUnavailable
     end if
-    if modeName is not "pair" and not (modeName is "discard" and guardMarker is "") then
+    set findingEditor to false
+    if guardMarker is not "" then
         if grok then
             set tailRow to group -2 of last group of group 1 of group 1 of group 1 of main
         else
@@ -105,12 +120,30 @@ tell application "System Events"
         else
             set value of editor to ""
         end if
+        if grok then set editor to my promptEditor(composer)
+        set remainingText to value of editor as text
+        if remainingText is not "" and not (grok and remainingText is linefeed) then return "changed"
         return "discarded"
+    end if
+    if modeName is "commit" then
+        if draftText is "" or not ((current application's NSString's stringWithString:previous)'s isEqualToString:draftText) then return "changed"
+        if grok then
+            set submit to first button of group 2 of composer whose description is "Send message"
+        else
+            set submit to first button of last group of base whose name is "Send"
+        end if
+        if (runningApp's isTerminated() as boolean) or unix id of proc is not originalPID or (count windows of proc) is not 1 then return "changed"
+        if not ((current application's NSString's stringWithString:(value of editor as text))'s isEqualToString:draftText) then return "changed"
+        if not (enabled of submit) then return "changed"
+        perform action "AXPress" of submit
+        return "sent"
     end if
     if previous is not "" and not (grok and previous is linefeed) then return "draft"
     if modeName is "check" then return "ready"
     if modeName is not "pair" and modeName is not "send" then return "changed"
     if draftText is "" then return "empty"
+    if (runningApp's isTerminated() as boolean) or unix id of proc is not originalPID or (count windows of proc) is not 1 then return "changed"
+    if not ((current application's NSString's stringWithString:(value of editor as text))'s isEqualToString:previous) then return "changed"
     set value of editor to draftText
     -- Both apps rebuild the composer when a draft appears. Resolve the button anew.
     repeat 12 times
@@ -132,13 +165,14 @@ tell application "System Events"
             considering case
                 if (value of editor as text) is not draftText then return "changed"
             end considering
-            perform action "AXPress" of submit
-            return "sent"
+            return "staged"
         end if
     end repeat
     return "changed"
 end tell
 on error errMessage number errNumber
+    -- Only an absent editor before the first edit can be probed again.
+    if findingEditor and (errNumber is -1728 or errNumber is -1719 or errMessage is "Prompt unavailable") then return "loading"
     -- A streaming reply may replace the row while it is read. Never retry a send.
     if modeName is "read" and (errNumber is -1728 or errNumber is -1719) then return "waiting"
     if errNumber is -1728 or errNumber is -1719 or errMessage is "Prompt unavailable" then return "changed"

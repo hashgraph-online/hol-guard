@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { fetchWithGuardAuth, withLocalProtectionDeadline } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import {
   authorizeContextAgentSession,
   listContextAgentSessions,
+  type ContextAgentSession,
   type ContextWorkspaceScope,
 } from "./context-assistance/workspaces-api";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
@@ -75,6 +76,12 @@ export function WakeInstructions({ app }: { app: string }) {
   );
 }
 
+export type ChatSnapshot = {
+  observedAt: number;
+  status: Awaited<ReturnType<typeof connectorStatus>>;
+  session?: ContextAgentSession;
+};
+
 export function CloudConnector({
   scope,
   name,
@@ -84,7 +91,9 @@ export function CloudConnector({
   disabled,
   onChange,
   reviewThread,
+  inline: snapshot,
 }: {
+  inline?: ChatSnapshot | null;
   reviewThread?: string;
   onChange?: () => void;
   scope: ContextWorkspaceScope;
@@ -94,8 +103,10 @@ export function CloudConnector({
   gate: GuardApprovalGatePublicConfig | null;
   disabled: boolean;
 }) {
+  const inline = snapshot !== undefined;
   const [link, setLink] = useState<Connection>();
   const [busy, setBusy] = useState(false);
+  const lastAction = useRef(-1);
   const [sharing, setSharing] = useState(false);
   const [proof, setProof] = useState<"open" | "personal" | "stop" | "share" | { session: string }>();
   const [answer, setAnswer] = useState<{ text: string; deadline: number }>();
@@ -110,6 +121,7 @@ export function CloudConnector({
   const [retrying, setRetrying] = useState(false);
   const [message, setMessage] = useState("");
   const title = open ? "Stop connection" : "Create private connection";
+  const disconnectTitle = inline ? "Disconnect " + name : title;
   const pairTitle = "Send a code to " + name;
   let actionTitle = title;
   if (typeof proof === "object") actionTitle = "Connect " + name;
@@ -128,8 +140,23 @@ export function CloudConnector({
     }, 500);
     return () => window.clearInterval(tick);
   }, [answer]);
+  function showConnection({ status: result, session }: ChatSnapshot) {
+    setRetrying(false);
+    setPersonal(result.personal === true);
+    setProgress(result.progress ?? "");
+    setWaiting(result.waiting === true);
+    setOpen(result.state === "open");
+    setPending(result.state === "open" && session?.phase === "pending" ? session.session_id : undefined);
+    setPaired(result.state === "open" && session?.phase === "authorized" && session.scope_id === scope.scope_id);
+    if (result.state === "closed" || result.session_id) setLink(undefined);
+  }
+  // The composer already checks the whole team together before enabling Send.
   useEffect(() => {
-    if (busy || proof) return;
+    if (!snapshot || busy || proof || snapshot.observedAt <= lastAction.current) return;
+    showConnection(snapshot);
+  }, [snapshot]);
+  useEffect(() => {
+    if (inline || busy || proof) return;
     const controller = new AbortController();
     let timer: number;
     async function check() {
@@ -157,14 +184,7 @@ export function CloudConnector({
             )
           : undefined;
         if (controller.signal.aborted) return;
-        setRetrying(false);
-        setPersonal(result.personal === true);
-        setProgress(result.progress ?? "");
-        setWaiting(result.waiting === true);
-        setOpen(result.state === "open");
-        setPending(result.state === "open" && session?.phase === "pending" ? session.session_id : undefined);
-        setPaired(result.state === "open" && session?.phase === "authorized" && session.scope_id === scope.scope_id);
-        if (result.state === "closed" || result.session_id) setLink(undefined);
+        showConnection({ status: result, session, observedAt: started });
         if (result.state === "closed") return;
         timer = window.setTimeout(check, 2000);
       } catch {
@@ -180,7 +200,7 @@ export function CloudConnector({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [busy, proof, network, device, scope.app, scope.scope_id, reviewThread]);
+  }, [busy, proof, network, device, scope.app, scope.scope_id, reviewThread, inline]);
   function start(action: NonNullable<typeof proof>) {
     if (gate?.enabled) setProof(action);
     else void change(action);
@@ -231,6 +251,10 @@ export function CloudConnector({
         20000,
         "Guard couldn’t confirm the connection.",
       );
+      if (response.status === 409 && result.state === "open") {
+        setOpen(true);
+        return;
+      }
       if (!response.ok) throw new Error();
       if (action === "share" && result.state === "sharing") {
         setSharing(true);
@@ -264,6 +288,7 @@ export function CloudConnector({
         ? "Guard couldn’t confirm sharing. Check the conversation before trying again."
         : "Guard couldn’t confirm this change. Check your project access and try again.");
     } finally {
+      lastAction.current = performance.now();
       setBusy(false);
       setProof(undefined);
     }
@@ -317,29 +342,38 @@ export function CloudConnector({
     );
   }
   return (
-    <div className="grid gap-3 rounded-xl border border-blue-200 bg-white p-4 text-sm">
-      <h4 className="font-semibold">{name} · Memory on this Mac</h4>
+    <div
+      className={inline
+        ? "grid min-w-0 content-start gap-2 break-words text-sm"
+        : "grid gap-3 rounded-xl border border-blue-200 bg-white p-4 text-sm"}
+    >
+      {!inline && <h4 className="font-semibold">{name} · Memory on this Mac</h4>}
       {!open && (
         <>
           {personal && progress && (
             <p role="status">{chatStatus(progress, name)}</p>
           )}
-          <p>
-            Leave {name} open with an empty message box. Guard uses Mac Accessibility to send a code and read the reply for one task.
-          </p>
-          <ActionButton disabled={disabled || busy || open === undefined} onClick={() => start("personal")}>
+          {!inline && (
+            <p>
+              Guard opens {name} if needed and uses Mac Accessibility to send a code and read the reply.
+              Your task stays here until you confirm the chat and press Send.
+            </p>
+          )}
+          <ActionButton disabled={disabled || busy || open === undefined || snapshot === null} onClick={() => start("personal")}>
             {pairTitle}
           </ActionButton>
         </>
       )}
       {retrying && <p role="status">Guard couldn’t check the connection. Trying again…</p>}
-      {paired && (
+      {snapshot === null ? (
+        <p role="status">Checking the connection to {name}…</p>
+      ) : paired && (
         <p role="status">
           {waiting ? name + " is ready." : "Waiting for " + name + " to check in."}
         </p>
       )}
-      {paired && !waiting && !personal && <WakeInstructions app={scope.app} />}
-      {pending && (
+      {snapshot !== null && paired && !waiting && !personal && <WakeInstructions app={scope.app} />}
+      {snapshot !== null && pending && (
         <div className="space-y-2">
           <p>
             Check that the code in your private {name} chat ends in{" "}
@@ -348,15 +382,15 @@ export function CloudConnector({
           <p>{personal
             ? "This chat receives your request, selected note and earlier answers. It can use its history and tools. You’ll review its reply before sharing."
             : "This connector can read the project’s shared notes and any selected files. Other bots with access to the connector may be able to use it."}</p>
-          <ActionButton disabled={disabled || busy} onClick={() => start({ session: pending })}>
+          <ActionButton disabled={disabled || busy || snapshot === null} onClick={() => start({ session: pending })}>
             Code matches · Connect {name}
           </ActionButton>
         </div>
       )}
-      {open && !pending && !paired && !link && personal && (
-        <p role="status">Waiting for {name} to reply with the code…</p>
+      {snapshot !== null && open && !pending && !paired && !link && personal && (
+        <p role="status">{progress === "starting" ? "Opening " + name + "…" : "Waiting for " + name + " to reply with the code…"}</p>
       )}
-      {open && !pending && !paired && !link && !personal && (
+      {snapshot !== null && open && !pending && !paired && !link && !personal && (
         <p role="status">Send the test message in {name}. If you lost the setup details, stop this connection and create a new one.</p>
       )}
       {link && (
@@ -390,11 +424,12 @@ export function CloudConnector({
           </li>
         </ol>
       )}
-      {open ? (
+      {open && (
         <ActionButton type="button" variant="outline" disabled={disabled || busy} onClick={() => start("stop")}>
-          {busy ? "Working…" : title}
+          {busy ? "Working…" : disconnectTitle}
         </ActionButton>
-      ) : (
+      )}
+      {!open && !inline && (
         <details>
           <summary className="cursor-pointer py-2">Advanced · Use a local connector</summary>
           <p>Only for a local client that can identify the conversation and wait for a task.</p>
@@ -413,7 +448,9 @@ function chatStatus(progress: string, name: string) {
   switch (progress) {
     case "answered": return name + " replied. Pair again for another task.";
     case "draft": return "You have an unsent message. Finish it in " + name + " first.";
-    case "open": return "Open one window of the signed " + name + " app from Applications.";
+    case "uncertain": return "Check " + name + " for a sent message or an unfinished draft before trying again.";
+    case "discarded": return "Guard removed its draft. Check the chat before trying again.";
+    case "open": return "Guard couldn’t reach " + name + ". Check for a Mac sign-in or Keychain prompt, then leave one chat window open and try again.";
     case "access": return "Check Accessibility and Automation in Mac System Settings → Privacy & Security.";
     case "changed": return "The chat changed. Check the message box before trying again.";
     case "long": return "The answer was too long to share. Try a shorter request.";
