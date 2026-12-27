@@ -32,9 +32,6 @@ unmaintained = "all"
 # advisory-not-detected warnings fail the supply-chain gate.
 ignore = [
     { id = "RUSTSEC-2023-0071", reason = "the Marvin attack recovers a key from the timing of RSA private-key operations; Guard only ever verifies signatures with rsa, so no private key and no decryption reaches the crate outside its own tests, and the advisory has no fixed release" },
-    { id = "RUSTSEC-2026-0370", reason = "zvariant is marked unmaintained because zbus 6 absorbed it as its wire module, with no known vulnerability. It reaches Guard only through secret-service 5, the Linux Secret Service client the policy-integrity key mint uses, which still depends on zbus 5. Remove this entry once secret-service moves to zbus 6" },
-    { id = "RUSTSEC-2026-0371", reason = "zbus_names is marked unmaintained because zbus 6 absorbed it as its names module, with no known vulnerability. It reaches Guard only through secret-service 5 and zbus 5, the Linux Secret Service client the policy-integrity key mint uses. Remove this entry once secret-service moves to zbus 6" },
-    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is marked unmaintained because zbus 6 provides its derive macros, with no known vulnerability. It is a build-time proc macro reached only through secret-service 5 and zbus 5, the Linux Secret Service client the policy-integrity key mint uses. Remove this entry once secret-service moves to zbus 6" },
     { id = "RUSTSEC-2026-0543", reason = "chrono is marked unmaintained, with no known vulnerability. oauth2 5 needs it for the timestamps in its token responses, and no oauth2 release drops it yet. guard-runtime also uses it directly, for the local calendar day the usage meter files each model request under, since the standard library cannot read the local time zone. Remove this entry once oauth2 moves to jiff or time and the usage meter moves with it" },
     { id = "RUSTSEC-2026-0387", reason = "The OpenMLS 0.5 backend resolves hpke-rs 0.6.1, whose optional P-256 implementation pins crypto-bigint 0.5.5. Agent Clusters select the X25519 and Ed25519 MLS suite and never execute the P-256 HPKE path. Remove when the OpenMLS backend can move to hpke-rs 0.8" },
     { id = "RUSTSEC-2026-0620", reason = "The selected Agent Clusters X25519 and Ed25519 suite does not enable the curve25519-dalek AVX-512 backend. Guard does not set the AVX-512 backend configuration. Remove when the OpenMLS backend updates curve25519-dalek" },
@@ -121,10 +118,10 @@ skip = [
     { crate = "thiserror-impl@1.0.69", reason = "paired with thiserror 1.x" },
     { crate = "toml@0.8.23", reason = "transitive, pending a dependent upgrade" },
     { crate = "toml_datetime@0.6.11", reason = "transitive through the toml 0.8 line" },
-    { crate = "toml_datetime@0.7.5+spec-1.1.0", reason = "the toml 0.9 line guard-command-build reads its manifests with; proc-macro-crate, a build dependency of the Linux keyring client's zbus macros, uses the 1.x line" },
-    { crate = "toml_edit@0.22.27", reason = "the line guard-runtime edits harness configs with; proc-macro-crate, a build dependency of the Linux keyring client's zbus macros, uses 0.25" },
     { crate = "windows-link@0.1.3", reason = "transitive through the older windows-sys line" },
+    { crate = "windows-link@=0.101.0", reason = "windows-sys 0.101 requires this link version in the cross-target graph for the Linux keyring client" },
     { crate = "windows-sys@0.52.0", reason = "transitive, dependents still on the 0.52 API" },
+    { crate = "windows-sys@=0.101.0", reason = "zbus 6.9 requires 0.101 on Windows while other dependencies require 0.61. Guard uses zbus only on Linux" },
     { crate = "winnow@0.7.15", reason = "transitive through the toml 0.8 line" },
 ]
 
