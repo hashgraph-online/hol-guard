@@ -13,7 +13,13 @@ export function ThreadRecipients({ projects, sessions, order, change }: {
     return index < 0 ? order.length : index;
   };
   const team = ["grok-bot", "muse-cloud", "codex"].flatMap((app) => projects.filter((p) => p.app === app));
-  const sharedFolder = projects.every((p) => p.workspace === projects[0].workspace) && projects[0]?.workspace;
+  const folders = [...new Set(projects.map((p) => p.workspace))];
+  const folderName = (path: string) =>
+    path.split(path.startsWith("/") ? "/" : /[\\/]/).filter(Boolean).pop() || path;
+  function projectLabel(path: string) {
+    const label = folderName(path);
+    return folders.some((other) => other !== path && folderName(other) === label) ? path : label;
+  }
   const multiple = new Set(projects.map((p) => p.app)).size < projects.length;
 
   function toggle(project: ContextWorkspaceScope) {
@@ -30,12 +36,12 @@ export function ThreadRecipients({ projects, sessions, order, change }: {
           Ask Grok Bot, Muse and Codex
         </ActionButton>
       )}
-      {sharedFolder && (
+      {folders.length > 0 && (
         <details className="text-sm text-slate-600">
           <summary className="cursor-pointer break-all py-1">
-            Project · <bdi>{sharedFolder.split(sharedFolder.startsWith("/") ? "/" : /[\\/]/).filter(Boolean).pop() || sharedFolder}</bdi>
+            {folders.length === 1 ? <>Project · <bdi>{folderName(folders[0])}</bdi></> : "Show project folders"}
           </summary>
-          <bdi className="break-all">{sharedFolder}</bdi>
+          {folders.map((folder) => <bdi key={folder} className="block break-all">{folder}</bdi>)}
         </details>
       )}
       {multiple && <p className="text-sm">Choose one project per app. Picking another switches projects.</p>}
@@ -58,7 +64,7 @@ export function ThreadRecipients({ projects, sessions, order, change }: {
               <span className="min-w-0 break-words">
                 {index >= 0 && index + 1 + ". "}
                 {sessions.get(id) === "start:codex" ? "Start Codex" : name(p.app)}
-                <span className={sharedFolder ? "sr-only" : "break-all"}> · <bdi>{p.workspace}</bdi></span>
+                <span className={folders.length === 1 ? "sr-only" : "break-all"}> · <bdi>{projectLabel(p.workspace)}</bdi></span>
               </span>
             </label>
           );
