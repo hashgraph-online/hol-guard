@@ -367,3 +367,95 @@ def test_a_later_contained_receipt_waits_for_the_resident(tmp_path: Path, monkey
         "/usr/bin/node --test tests/test.mjs",
     ]
     assert queued == []
+
+
+@pytest.mark.parametrize(
+    ("project", "fresh"), [("same", False), ("nested", False), ("sibling", False), ("nested", True), ("sibling", True)]
+)
+def test_a_wrapped_retry_stays_in_the_original_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, project: str, fresh: bool
+) -> None:
+    """Only an unchanged project may ask for the original wrapped receipt again."""
+    from contextlib import nullcontext
+
+    workspace = tmp_path / "workspace"
+    directory = (tmp_path if project == "sibling" else workspace) / "target"
+    directory.mkdir(parents=True)
+    workspace.mkdir(exist_ok=True)
+    workspace = workspace.resolve(strict=True)
+    directory = directory.resolve(strict=True)
+    chosen = workspace if project == "same" else directory
+    original, core = "wrapped request", "planned request"
+    original_receipt = {"fixture": "original"}
+    planned_receipt = {"fixture": "planned"}
+    asked: list[tuple[object, object]] = []
+    prepared: list[tuple[Path, Path]] = []
+    entered: list[tuple[Path, Path]] = []
+
+    def authorize(payload: dict[str, object]) -> object:
+        tool_input = payload["tool_input"]
+        assert isinstance(tool_input, dict)
+        command = tool_input["command"]
+        asked.append((command, payload["cwd"]))
+        if command == original:
+            return original_receipt
+        assert command == core
+        return planned_receipt
+
+    def prepare(_command, *, workspace, cwd, **_kwargs):
+        prepared.append((workspace, cwd))
+
+    def execute(_command, *, workspace, cwd, **_kwargs):
+        entered.append((workspace, cwd))
+        return 0
+
+    def check(_kind, _profile, _command, response, *, role):
+        assert role == "planned"
+        if response is original_receipt:
+            return "accept"
+        assert response is planned_receipt
+        return "accept" if fresh else "retry_wrapped"
+
+    monkeypatch.setattr(sink, "runs_from_workspace", lambda *_args: False)
+    monkeypatch.setattr(sink, "contained_target", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        sink,
+        "peel_contained_wrapper",
+        lambda command, **_kwargs: (core, directory, None) if command == original else None,
+    )
+    monkeypatch.setattr(
+        sink, "nested_project_root", lambda *_args, **_kwargs: directory if project == "nested" else None
+    )
+    monkeypatch.setattr(
+        sink, "sibling_project_root", lambda *_args, **_kwargs: directory if project == "sibling" else None
+    )
+    monkeypatch.setattr(sink, "bounded_output", lambda _output: nullcontext())
+    monkeypatch.setattr(sink, "anchored_sibling_root", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(sink, "receipt_route", lambda _receipt: "contained")
+    monkeypatch.setattr(sink, "receipt_matches", lambda _receipt: False)
+    monkeypatch.setattr(sink, "run_workspace_contained", lambda *_args, **_kwargs: pytest.fail("wrong sink"))
+    monkeypatch.setattr(sink, "command_words", lambda _command: [core])
+    monkeypatch.setattr(sink, "_peel_for_receipt", lambda words: (words, {}, False))
+    monkeypatch.setattr(sink, "read_program_preflight", lambda words: (words, None, None))
+    monkeypatch.setattr(sink, "read_program_kind", lambda *_args: "pytest")
+    monkeypatch.setattr(sink, "prepare_restricted_pytest", prepare)
+    monkeypatch.setattr(sink, "carried_receipt", lambda receipt, _issued: receipt)
+    monkeypatch.setattr(sink, "check_receipt", check)
+    monkeypatch.setattr(sink, "run_restricted_pytest", execute)
+
+    payload = {"cwd": str(workspace), "tool_input": {"command": original}}
+    kwargs = {"workspace": workspace, "authorize": authorize, "timeout_seconds": 30}
+    if project == "same" or fresh:
+        assert sink.run_authorized_contained_test(payload, **kwargs) == 0
+        assert entered == [(chosen, directory)]
+        expected = [(original, str(workspace)), (core, str(directory))]
+        if project == "same":
+            expected.append((original, str(workspace)))
+        assert asked == expected
+    else:
+        with pytest.raises(RestrictedPytestError) as failure:
+            sink.run_authorized_contained_test(payload, **kwargs)
+        assert failure.value.reason_code == "contained_run_authorization_failed"
+        assert entered == []
+        assert asked == [(original, str(workspace)), (core, str(directory))]
+    assert prepared == [(chosen, directory)]

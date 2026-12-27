@@ -41,6 +41,7 @@ enum StoreCall {
     ActivityLookup(String),
     Transition(Map<String, Value>),
     ObservationConflict(String),
+    McpDiscovery(String, String, bool),
     GuardEvent {
         event_name: String,
         payload: Map<String, Value>,
@@ -195,11 +196,12 @@ impl EvidenceStoreApi for StubStore {
     fn record_composio_discovery(
         &self,
         _source: &ObservedMcpTool,
-        _actions: &[ComposioActionSchema],
-        _seen_at: &str,
+        actions: &[ComposioActionSchema],
+        seen_at: &str,
         _proposals: &[ComposioWorkflowProposal],
+        retrying: bool,
     ) -> Result<(), io::Error> {
-        Ok(())
+        batch_tests::record_discovery(self, actions, seen_at, retrying)
     }
 
     fn record_native_decision_receipt(

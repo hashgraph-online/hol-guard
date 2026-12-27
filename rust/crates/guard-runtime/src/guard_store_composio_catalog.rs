@@ -17,6 +17,8 @@ use sha2::{Digest, Sha256};
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, int, query_all, query_one, text, value_error, StoreResult};
 use crate::guard_store_json::dumps_sorted;
+use crate::guard_store_local_cli::parse_utc;
+use crate::guard_store_local_mcp_observation::later_timestamp;
 
 /// `_MAX_ACTIONS` / `_MAX_BYTES`.
 const MAX_ACTIONS: i64 = 10_000;
@@ -115,6 +117,10 @@ pub(crate) fn record_composio_discovery(
     let cli_id = args.str("cli_id")?;
     let identity_hash = args.str("identity_hash")?;
     let seen_at = args.str("seen_at")?;
+    let Some(seen) = parse_utc(&Value::from(seen_at)) else {
+        return value_error("invalid provider discovery timestamp");
+    };
+    let retrying = args.flag("retrying_discovery")?;
     let source_tool = args.str("source_tool")?;
     let actions = actions(args, "actions")?;
     require_matching_observation(
@@ -134,9 +140,25 @@ pub(crate) fn record_composio_discovery(
     let mut staged: HashMap<&str, StoredAction> = HashMap::new();
     for action in &actions {
         let authority_hash = action.authority_hash()?;
+        let schema_text = action.schema_text()?;
         let previous = match staged.get(action.tool_slug) {
             Some(staged) => Some(staged.clone()),
-            None => previous_revision(connection, cli_id, identity_hash, action.tool_slug)?,
+            None => {
+                let stored =
+                    previous_revision(connection, cli_id, identity_hash, action.tool_slug)?;
+                // A delayed or recovered record can no longer order an equal
+                // timestamp against an already committed row. Fresh/direct
+                // equal-time writes and copies in this batch keep their order.
+                // A malformed stored timestamp cannot prove a safe overwrite.
+                if stored.as_ref().is_some_and(|stored| {
+                    stored.updated_at.is_none_or(|updated| {
+                        seen < updated || (seen == updated && retrying)
+                    })
+                }) {
+                    continue;
+                }
+                stored
+            }
         };
         let revision = match &previous {
             None => 1,
@@ -155,9 +177,10 @@ pub(crate) fn record_composio_discovery(
                 revision,
                 authority_hash: authority_hash.clone(),
                 full_schema: action.full_schema,
+                updated_at: Some(seen),
             },
         );
-        prepared.push((action, action.schema_text()?, authority_hash, revision));
+        prepared.push((action, schema_text, authority_hash, revision));
     }
     if authority_changed && !args.flag("barrier_closed")? {
         return Ok(json!({ "need_barrier": true }));
@@ -226,6 +249,7 @@ struct StoredAction {
     revision: i64,
     authority_hash: String,
     full_schema: bool,
+    updated_at: Option<i64>,
 }
 
 fn previous_revision(
@@ -236,7 +260,7 @@ fn previous_revision(
 ) -> StoreResult<Option<StoredAction>> {
     let row = query_one(
         connection,
-        "select revision, authority_hash, full_schema from local_mcp_provider_action \
+        "select revision, authority_hash, full_schema, updated_at from local_mcp_provider_action \
          where cli_id = ? and identity_hash = ? and provider = 'composio' and tool_slug = ?",
         &[
             Value::from(cli_id),
@@ -248,6 +272,7 @@ fn previous_revision(
         revision: int(&row, "revision"),
         authority_hash: text(&row, "authority_hash").to_owned(),
         full_schema: int(&row, "full_schema") != 0,
+        updated_at: row.get("updated_at").and_then(parse_utc),
     }))
 }
 
@@ -346,6 +371,18 @@ fn write_workflow_proposals(
         // The id is the proposal's content under this connection, so the same
         // advice seen again refreshes `seen_at` rather than adding a row.
         let proposal_id = hex_sha256(format!("{identity_hash}\n{serialized}").as_bytes());
+        let previous = query_one(
+            connection,
+            "select seen_at from local_mcp_workflow_proposal \
+             where cli_id = ? and identity_hash = ? and proposal_id = ?",
+            &[
+                Value::from(cli_id),
+                Value::from(identity_hash),
+                Value::from(proposal_id.as_str()),
+            ],
+        )?;
+        let refreshed_at =
+            later_timestamp(previous.as_ref().and_then(|row| row.get("seen_at")), seen_at);
         exec(
             connection,
             "insert into local_mcp_workflow_proposal values (?, ?, ?, ?, ?) \
@@ -355,7 +392,7 @@ fn write_workflow_proposals(
                 Value::from(identity_hash),
                 Value::from(proposal_id),
                 Value::from(serialized),
-                Value::from(seen_at),
+                refreshed_at,
             ],
         )?;
     }

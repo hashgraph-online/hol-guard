@@ -594,6 +594,7 @@
     "rust/crates/guard-command/src/hook_evidence_journal_batch.rs",
     "src/codex_plugin_scanner/guard/resident_evidence_client.py",
     "src/codex_plugin_scanner/guard/resident_evidence_drain.py",
+    "src/codex_plugin_scanner/guard/resident_evidence_drain_transport.py",
     "src/codex_plugin_scanner/guard/resident_evidence_dispatch.py",
     "rust/crates/guard-runtime/src/binding_capture_*.rs",
     "rust/crates/guard-runtime/src/mcp_relay_receipt.rs",

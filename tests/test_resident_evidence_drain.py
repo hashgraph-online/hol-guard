@@ -439,3 +439,10 @@ def test_resident_scheduled_observation_skips_background_rpc_only_while_confirme
         assert requests[1]["wait_for_quiescence"] is True
     else:
         assert "wait_for_quiescence" not in requests[1]
+
+
+def test_drain_keeps_the_existing_decoder_and_host_type_imports() -> None:
+    from codex_plugin_scanner.guard import resident_evidence_drain_transport
+
+    assert _decode_batch is resident_evidence_drain_transport._decode_batch
+    assert resident_evidence_drain._DrainHost is resident_evidence_drain_transport._DrainHost

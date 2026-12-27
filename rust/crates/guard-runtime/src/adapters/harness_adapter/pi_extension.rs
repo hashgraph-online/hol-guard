@@ -115,7 +115,14 @@ fn stable_cli(ctx: &Ctx, runtime: &Runtime) -> Step<String> {
     Ok("hol-guard".to_owned())
 }
 
-/// Historic form is used only for byte comparisons by the combined uninstaller.
+/// Historic forms are used only for exact source comparisons by the combined uninstaller.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LauncherFormat {
+    Current,
+    HistoricHolder,
+    HistoricEntry,
+}
+
 fn holder_script(mode: JobBootstrap, historic: bool) -> String {
     let current = job_bootstrap(mode);
     if !historic {
@@ -136,17 +143,26 @@ fn windows_compatibility_cli_bootstrap(
     package_root: &str,
     guard_home: &str,
     harness: &str,
-    historic: bool,
+    launcher: LauncherFormat,
 ) -> String {
+    let (import, invoke) = if launcher == LauncherFormat::HistoricEntry {
+        (
+            "from codex_plugin_scanner.guard.bounded_cli_hook_bridge import main_from_argv;",
+            "raise SystemExit(main_from_argv([json.dumps(config)]))",
+        )
+    } else {
+        (
+            "from codex_plugin_scanner.guard.cli.runtime_forward import run_stored_command;",
+            "raise SystemExit(run_stored_command(['__guard-bounded-hook',json.dumps(config)]))",
+        )
+    };
     format!(
         "import json,os,sys;sys.path.insert(0,{root});\
-         {holder}from pathlib import Path;\
-         from codex_plugin_scanner.guard.cli.runtime_forward import run_stored_command;\
+         {holder}from pathlib import Path;{import}\
          argv=json.loads(sys.argv[1]);config={{'python_executable':sys.executable,\
          'package_root':{root},'guard_home':{home},\
-         'cli_args':argv,'harness':{harness},'timeout_seconds':0.75}};\
-         raise SystemExit(run_stored_command(['__guard-bounded-hook',json.dumps(config)]))",
-        holder = holder_script(JobBootstrap::Bounded, historic),
+         'cli_args':argv,'harness':{harness},'timeout_seconds':0.75}};{invoke}",
+        holder = holder_script(JobBootstrap::Bounded, launcher != LauncherFormat::Current),
         root = py_repr_str(package_root),
         home = py_repr_str(guard_home),
         harness = py_repr_str(harness),
@@ -191,7 +207,7 @@ fn render_request(
     harness: &str,
     display_name: &str,
     settings: &Path,
-    historic: bool,
+    launcher: LauncherFormat,
 ) -> Step<Value> {
     let guard_home = path_text(&ctx.guard_home);
     let hook_args = guard_args(ctx, harness);
@@ -223,7 +239,7 @@ fn render_request(
             json!([
                 "-I",
                 "-c",
-                windows_compatibility_cli_bootstrap(root, &guard_home, harness, historic)
+                windows_compatibility_cli_bootstrap(root, &guard_home, harness, launcher)
             ])
         } else {
             json!([])
@@ -241,7 +257,7 @@ fn render_request(
                 &guard_home,
                 &path_text(&ctx.home),
                 request.get("native_live_recovery").is_some(),
-                historic,
+                launcher != LauncherFormat::Current,
             ),
         ]);
         request["taskkill_path"] = windows.get("taskkill").cloned().unwrap_or(Value::Null);
@@ -333,7 +349,7 @@ pub(super) fn render_source(
         harness,
         display_name,
         settings,
-        false,
+        LauncherFormat::Current,
     )?;
     render(&request)
 }
@@ -353,8 +369,31 @@ pub(super) fn matches_combined(
     if !ctx.windows {
         return Ok(false);
     }
-    let historical = render_request(ctx, runtime, variant, "pi", "Pi", settings, true)?;
-    Ok(render(&historical)? == source)
+    let historical = render_request(
+        ctx,
+        runtime,
+        variant,
+        "pi",
+        "Pi",
+        settings,
+        LauncherFormat::HistoricHolder,
+    )?;
+    if render(&historical)? == source {
+        return Ok(true);
+    }
+    if variant != "previous" {
+        return Ok(false);
+    }
+    let previous = render_request(
+        ctx,
+        runtime,
+        variant,
+        "pi",
+        "Pi",
+        settings,
+        LauncherFormat::HistoricEntry,
+    )?;
+    Ok(render(&previous)? == source)
 }
 
 fn render(request: &Value) -> Step<String> {
@@ -449,41 +488,5 @@ pub(super) fn names_extension(ctx: &Ctx, value: &str, settings: &Path, extension
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn windows_hook_bootstrap_is_only_rendered_for_the_previous_extension() {
-        let mut ctx = Ctx::parse(Some(&json!({
-            "home": "C:\\example\\home",
-            "guard_home": "C:\\example\\guard",
-            "user_home": "C:\\example\\home",
-            "caller": {
-                "executable": "C:\\example\\python.exe",
-                "package_root": "C:\\example\\site-packages",
-                "frozen": false,
-                "windows_base_prefix": "C:\\example",
-            },
-        })))
-        .unwrap();
-        ctx.windows = true;
-        let runtime = json!({
-            "installing_cli": [],
-            "windows": {"sink_command": [], "request_root": "C:\\example\\requests"},
-        });
-        let runtime = Runtime(runtime.as_object().unwrap());
-        let settings = Path::new("C:\\example\\settings.json");
-        for harness in ["omp", "pi"] {
-            let active =
-                render_source(&ctx, &runtime, "active", harness, harness, settings).unwrap();
-            assert!(!active.contains("bounded_cli_hook_bridge"));
-            assert!(active.contains("recover_guard_daemon_after_hook_failure"));
-            assert!(active.contains("GUARD_CLI_WRAPPER_ACCEPTS_JSON_ARGS = true"));
-            let previous =
-                render_source(&ctx, &runtime, "previous", harness, harness, settings).unwrap();
-            assert!(previous.contains("cli.runtime_forward import run_stored_command"));
-            assert!(previous.contains("recover_guard_daemon_after_hook_failure"));
-            assert!(previous.contains("GUARD_CLI_WRAPPER_ACCEPTS_JSON_ARGS = true"));
-        }
-    }
-}
+#[path = "pi_extension_tests.rs"]
+mod tests;

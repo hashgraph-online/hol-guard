@@ -106,6 +106,7 @@ pub trait EvidenceStoreApi {
         actions: &[ComposioActionSchema],
         seen_at: &str,
         proposals: &[ComposioWorkflowProposal],
+        retrying: bool,
     ) -> Result<(), io::Error>;
     /// `store.add_event(event_name, payload, now)` — `Err` = persistence
     /// failure.
@@ -1313,7 +1314,7 @@ impl RuntimeHookEvidenceWriter {
             state.failures += invalid_records;
         }
         for raw in raw_records {
-            let Some(record) =
+            let Some(mut record) =
                 EvidenceRecord::from_json(&raw, &*self.deps.receipts, &*self.deps.composio)
             else {
                 state.degraded = true;
@@ -1337,6 +1338,7 @@ impl RuntimeHookEvidenceWriter {
                 state.receipt_seen.insert(receipt_id.clone());
                 state.receipt_seen_order.push_back(receipt_id);
             }
+            record.mark_discovery_retry();
             state.durable.insert(record.record_id(), record.clone());
             state.queued_bytes += record.payload_bytes();
             state.records.push_back(record);
@@ -1614,7 +1616,7 @@ impl EvidenceWorker {
                                 .retry_at
                                 .insert(record_id, Instant::now() + retry_backoff(attempt));
                             state.queued_bytes += record.payload_bytes();
-                            state.records.push_back(record.clone());
+                            state.records.push_back(record.discovery_retry());
                         }
                     }
                 }
@@ -1812,6 +1814,7 @@ impl EvidenceWorker {
             &record.actions,
             &record.occurred_at,
             &record.proposals,
+            record.attempts != 0,
         ) {
             Ok(()) => PersistOutcome::Done,
             Err(error) => store_refused(&error),

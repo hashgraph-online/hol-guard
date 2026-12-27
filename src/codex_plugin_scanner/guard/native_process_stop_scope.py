@@ -99,6 +99,40 @@ def _lease_executable(feature: str, deadline: float, probe: float | None) -> Pat
     )
 
 
+def _close_lease_streams(process: subprocess.Popen[bytes]) -> None:
+    for stream in (process.stdin, process.stdout):
+        if stream is not None:
+            with suppress(OSError, ValueError):
+                stream.close()
+
+
+def _abandon_lease(
+    process: subprocess.Popen[bytes],
+    worker: threading.Thread | None,
+    gate: threading.Event,
+    transferred: bool,
+    close_on_caller: bool,
+    settled: threading.Event,
+    deadline: float,
+) -> None:
+    """Stop only the owned helper before waiting on its exchange thread."""
+    try:
+        with suppress(OSError):
+            process.kill()
+    finally:
+        settled.set()
+        gate.set()
+    if not transferred or close_on_caller:
+        _close_lease_streams(process)
+    # A worker still reading or writing owns its streams until it stops.
+    # Never block here on a buffered stream lock or extend the request wait.
+    with suppress(OSError, subprocess.TimeoutExpired):
+        process.wait(timeout=min(0.2, max(0.0, deadline - time.monotonic())))
+    if worker is not None and worker.ident is not None:
+        with suppress(RuntimeError):
+            worker.join(timeout=min(0.1, max(0.0, deadline - time.monotonic())))
+
+
 def _start_lease(
     executable: Path, args: tuple[str, ...], deadline: float, limit: int, request: bytes = b""
 ) -> tuple[subprocess.Popen[bytes], bytes] | None:
@@ -107,34 +141,63 @@ def _start_lease(
 
     if native_process_stop_requested() or time.monotonic() >= deadline:
         return None
-    try:
-        process = subprocess.Popen(
-            (str(executable), *args),
-            cwd=executable.parent,
-            env=_isolated_environment_with(()),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except OSError:
-        return None
     response: Queue[bytes] = Queue(maxsize=1)
-
-    def exchange() -> None:
-        assert process.stdin is not None and process.stdout is not None
-        try:
-            with process.stdout as reader:
-                if request:
-                    process.stdin.write(request)
-                    process.stdin.flush()
-                line = reader.readline(limit + 1)
-        except (OSError, ValueError):
-            line = b""
-        response.put_nowait(line)
-
+    gate = threading.Event()
+    transferred = False
+    completed = threading.Event()
+    close_on_caller = False
+    settled = threading.Event()
+    accepted = False
+    interrupted = False
+    worker: threading.Thread | None = None
+    process: subprocess.Popen[bytes] | None = None
     try:
-        threading.Thread(target=exchange, name="hol-guard-stdio-lease", daemon=True).start()
+        try:
+            process = subprocess.Popen(
+                (str(executable), *args),
+                cwd=executable.parent,
+                env=_isolated_environment_with(()),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except OSError:
+            return None
+        owned = process
+
+        def exchange() -> None:
+            gate.wait()
+            if not transferred:
+                return
+            try:
+                if settled.is_set():
+                    return
+                assert owned.stdin is not None and owned.stdout is not None
+                try:
+                    with owned.stdout as reader:
+                        if request:
+                            owned.stdin.write(request)
+                            owned.stdin.flush()
+                        line = reader.readline(limit + 1)
+                    completed.set()
+                except (OSError, ValueError):
+                    line = b""
+                response.put_nowait(line)
+            finally:
+                # A completed read is not a handed-off lease. The caller decides
+                # whether the acknowledgement arrived in time, or was abandoned.
+                settled.wait()
+                if not accepted:
+                    if not close_on_caller:
+                        _close_lease_streams(owned)
+                    with suppress(OSError, subprocess.TimeoutExpired):
+                        owned.wait(timeout=0.1)
+
+        worker = threading.Thread(target=exchange, name="hol-guard-stdio-lease", daemon=True)
+        worker.start()
+        transferred = True
+        gate.set()
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise Empty
@@ -146,15 +209,28 @@ def _start_lease(
             and not native_process_stop_requested()
             and process.poll() is None
         ):
+            accepted = True
+            settled.set()
             return process, line
-    except RuntimeError:
-        assert process.stdout is not None
-        process.stdout.close()
-    except (Empty, OSError):
-        pass
-    with suppress(OSError):
-        process.kill()
-    _close_pipe(process, deadline)
+    except (RuntimeError, Empty, OSError):
+        if process is None:
+            raise
+        accepted = False
+    except BaseException:
+        accepted = False
+        interrupted = True
+        raise
+    finally:
+        if process is not None and not accepted:
+            try:
+                # Successful exchange means the writer flushed and stdout is
+                # closed; no buffered I/O remains. Even an interrupt at the
+                # handoff can now close the empty input on the caller thread.
+                close_on_caller = completed.is_set()
+                _abandon_lease(process, worker, gate, transferred, close_on_caller, settled, deadline)
+            except BaseException:
+                if not interrupted:
+                    raise
     return None
 
 

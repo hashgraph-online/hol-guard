@@ -236,6 +236,21 @@ def _check_combined_extension(tmp_path: Path, variant: str) -> None:
                 "windows_process_lease", "assign_current_process_to_windows_hook_job"
             )
         )
+        if variant == "previous":
+            # The actual 3.62/3.63 previous launcher used the old import and
+            # positional JSON config, not merely the old Job Object helper.
+            historical = sources[-1]
+            assert "guard.cli.runtime_forward import run_stored_command" in historical
+            assert "run_stored_command(['__guard-bounded-hook',json.dumps(config)])" in historical
+            sources.append(
+                historical.replace(
+                    "guard.cli.runtime_forward import run_stored_command",
+                    "guard.bounded_cli_hook_bridge import main_from_argv",
+                ).replace(
+                    "run_stored_command(['__guard-bounded-hook',json.dumps(config)])",
+                    "main_from_argv([json.dumps(config)])",
+                )
+            )
     for candidate in sources:
         extension.write_bytes(candidate.encode())
         assert legacy_omp_extension_is_verified(context, installed)

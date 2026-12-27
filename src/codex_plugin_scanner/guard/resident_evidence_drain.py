@@ -8,11 +8,12 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
-from typing import Protocol, cast
+from typing import cast
 
 from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
 from .native_execution import _matches_variant
 from .native_hook_availability import projected_route
+from .resident_evidence_drain_transport import _DrainHost, _decode_batch
 
 _WIRE = EVIDENCE_DELIVERY["wire"]
 
@@ -34,29 +35,6 @@ _IDLE_MULTIPLIER = int(EVIDENCE_DELIVERY["idle_multiplier"])
 _SCHEDULING = EVIDENCE_DELIVERY["scheduling"]
 _RETIREMENT = _SCHEDULING["retirement"]
 _DRAIN_TIMEOUT_SECONDS = _BUDGET["timeout_ms"] / 1_000
-
-
-def _decode_batch(output: bytes | None) -> tuple[int, int, bool, bool, dict[str, object]] | None:
-    if not output:
-        return None
-    try:
-        page = json.loads(output)
-    except (TypeError, ValueError, RecursionError):
-        return None
-    if not isinstance(page, dict) or not _matches_variant(page, _WIRE["page"], extensible=True):
-        return None
-    return page["pages"], page["record_count"], page["more"], page["failed"], page
-
-
-class _DrainHost(Protocol):
-    @property
-    def guard_home(self) -> Path: ...
-
-    @property
-    def policy_snapshot_publisher(self) -> object: ...
-
-    @property
-    def activity_writer(self) -> object | None: ...
 
 
 class ResidentEvidenceDrain:

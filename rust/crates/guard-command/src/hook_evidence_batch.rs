@@ -6,6 +6,20 @@ impl EvidenceRecord {
     pub(super) fn retry_append(&self) -> bool {
         matches!(self, Self::CommandActivity(_) | Self::McpDiscovery(_))
     }
+
+    // This flag is not journal data. A recovered discovery is ambiguous too,
+    // so it is marked when the next writer admits it.
+    pub(super) fn mark_discovery_retry(&mut self) {
+        if let Self::McpDiscovery(record) = self {
+            record.attempts = record.attempts.saturating_add(1);
+        }
+    }
+
+    pub(super) fn discovery_retry(&self) -> Self {
+        let mut record = self.clone();
+        record.mark_discovery_retry();
+        record
+    }
 }
 
 impl EvidenceState {
@@ -33,7 +47,7 @@ impl EvidenceState {
         *attempts = attempts.saturating_add(1);
         self.retry_at.insert(id, now + retry_backoff(*attempts));
         self.queued_bytes += record.payload_bytes();
-        self.records.push_back(record.clone());
+        self.records.push_back(record.discovery_retry());
         true
     }
 }

@@ -6,6 +6,7 @@ struct BatchJournal {
     journal: Arc<RecordingJournal>,
     appended: Mutex<Vec<Vec<String>>>,
     settled: Mutex<Vec<Vec<String>>>,
+    discovery_attempts: Mutex<Vec<(String, String)>>,
     refuse_second: bool,
     rewrite_gate: Option<Arc<Gate>>,
 }
@@ -16,6 +17,7 @@ impl BatchJournal {
             journal: RecordingJournal::new(),
             appended: Mutex::new(Vec::new()),
             settled: Mutex::new(Vec::new()),
+            discovery_attempts: Mutex::new(Vec::new()),
             refuse_second,
             rewrite_gate,
         })
@@ -36,6 +38,14 @@ impl EvidenceJournalApi for Arc<BatchJournal> {
             .lock()
             .unwrap()
             .push(records.iter().map(|r| r.record_id()).collect());
+        for record in records {
+            if let EvidenceRecord::McpDiscovery(record) = record {
+                self.discovery_attempts.lock().unwrap().push((
+                    record.actions[0].description.clone(),
+                    record.occurred_at.clone(),
+                ));
+            }
+        }
         records
             .iter()
             .enumerate()
@@ -216,3 +226,211 @@ fn an_expired_stop_journals_every_queued_batch_for_the_next_writer() {
     assert_eq!(recovered.stats().receipt_processed, 24);
     assert!(journal.journal.records().is_empty());
 }
+
+// The real worker and journal seam, with no provider or live database calls.
+struct DiscoveryComposio;
+
+impl crate::hook_evidence_writer::ComposioApi for DiscoveryComposio {
+    fn observed_mcp_tool(&self, harness: &str, tool_name: &str) -> Option<ObservedMcpTool> {
+        use crate::hook_evidence_writer::{ObservedCliIdentity, ObservedMcpServerIdentity};
+        if harness != "codex" || tool_name != "mcp__synthetic__discover" {
+            return None;
+        }
+        Some(ObservedMcpTool {
+            harness: harness.to_owned(),
+            qualified_name: tool_name.to_owned(),
+            identity: ObservedCliIdentity {
+                cli_id: "local-cli.mcp-synthetic".into(),
+                name: "synthetic".into(),
+                kind: "executable".into(),
+                identity_hash: "a".repeat(64),
+                example_label: "synthetic".into(),
+                interpreter_name: None,
+            },
+            server: ObservedMcpServerIdentity {
+                identity_hash: "a".repeat(64),
+                command: Some("synthetic".into()),
+                args_hash: "b".repeat(64),
+            },
+        })
+    }
+
+    fn composio_discovered_actions(
+        &self,
+        _tool_name: &str,
+        response: &Value,
+    ) -> Option<Vec<ComposioActionSchema>> {
+        let description = response["data"]["tool_schemas"]["ACTION"]["description"].as_str()?;
+        Some(vec![discovery_action(description)])
+    }
+
+    fn composio_workflow_proposals(
+        &self,
+        _tool_name: &str,
+        _response: &Value,
+    ) -> Option<Vec<ComposioWorkflowProposal>> {
+        Some(Vec::new())
+    }
+}
+
+fn discovery_action(description: &str) -> ComposioActionSchema {
+    ComposioActionSchema {
+        toolkit: "synthetic".into(),
+        tool_slug: "ACTION".into(),
+        description: description.to_owned(),
+        input_schema: Map::new(),
+        full_schema: true,
+    }
+}
+
+fn discovery_record(description: &str, stamp: &str) -> EvidenceRecord {
+    use crate::hook_evidence_writer::McpDiscoveryRecord;
+    let mut record = McpDiscoveryRecord {
+        record_id: description.to_owned(),
+        harness: "codex".into(),
+        tool_name: "mcp__synthetic__discover".into(),
+        occurred_at: stamp.to_owned(),
+        actions: vec![discovery_action(description)],
+        proposals: Vec::new(),
+        payload_bytes: 0,
+        attempts: 0,
+    };
+    record.payload_bytes = record.serialized().len();
+    EvidenceRecord::McpDiscovery(record)
+}
+
+pub(super) fn record_discovery(
+    store: &StubStore,
+    actions: &[ComposioActionSchema],
+    seen_at: &str,
+    retrying: bool,
+) -> Result<(), io::Error> {
+    let description = actions
+        .first()
+        .map(|action| action.description.as_str())
+        .unwrap_or("");
+    store.push(StoreCall::McpDiscovery(
+        description.to_owned(),
+        seen_at.to_owned(),
+        retrying,
+    ));
+    if description == "retry-store" && !retrying {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "injected discovery wait",
+        ));
+    }
+    Ok(())
+}
+
+fn discovery_calls(store: &StubStore) -> Vec<(String, String, bool)> {
+    store
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            StoreCall::McpDiscovery(name, stamp, retrying) => Some((name, stamp, retrying)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn discovery_append_and_store_retries_keep_the_original_timestamp_and_retry_provenance() {
+    let gate = Gate::new();
+    let journal = BatchJournal::new(true, None);
+    let store = StubStore::gated(queue_home(), Arc::clone(&gate));
+    let mut deps = deps_with_journal(Arc::clone(&journal.journal));
+    deps.journal = Box::new(Arc::clone(&journal));
+    deps.composio = Arc::new(DiscoveryComposio);
+    let evidence_store = Arc::clone(&store);
+    let writer = RuntimeHookEvidenceWriter::new(
+        evidence_store,
+        deps,
+        64,
+        1 << 20,
+        8,
+        0.0,
+        Some(queue_home().join("discovery-batch.jsonl")),
+    )
+    .unwrap();
+    assert!(writer.submit_native_decision_receipt(&receipt("first")));
+    gate.wait_for_entry();
+    for name in ["first-discovery", "retry-append", "later-discovery", "retry-store"] {
+        let payload = json!({"tool_response":{"data":{"tool_schemas":{"ACTION":{
+            "description":name
+        }}}}});
+        assert!(writer.submit_composio_discovery(
+            "codex",
+            "mcp__synthetic__discover",
+            payload.as_object().unwrap(),
+        ));
+    }
+    gate.release();
+    assert!(writer.stop(DRAIN_BUDGET_SECONDS));
+    let calls = discovery_calls(&store);
+    let names: Vec<(&str, bool)> = calls
+        .iter()
+        .map(|(name, _, retrying)| (name.as_str(), *retrying))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("first-discovery", false),
+            ("later-discovery", false),
+            ("retry-store", false),
+            ("retry-append", true),
+            ("retry-store", true),
+        ]
+    );
+    let appends = journal.discovery_attempts.lock().unwrap();
+    let delayed: Vec<&str> = appends
+        .iter()
+        .filter(|(name, _)| name == "retry-append")
+        .map(|(_, stamp)| stamp.as_str())
+        .collect();
+    assert_eq!(delayed.len(), 2);
+    assert_eq!(delayed[0], delayed[1]);
+    assert_eq!(calls[3].1, delayed[0]);
+    assert_eq!(calls[2].1, calls[4].1);
+    assert!(journal.journal.records().is_empty());
+    let stats = writer.stats();
+    assert_eq!(stats.processed, 5);
+    assert_eq!(stats.durable_pending, 0);
+    assert_eq!(stats.dropped, 0);
+}
+
+#[test]
+fn recovered_discovery_is_ambiguous_even_when_its_old_journal_has_no_retry_field() {
+    let stamp = "2026-09-27T12:00:00.123456+00:00";
+    let record = discovery_record("recovered", stamp);
+    let raw: Map<String, Value> = serde_json::from_slice(&record.serialized()).unwrap();
+    assert!(!raw.contains_key("attempts"));
+    let journal = RecordingJournal::holding(vec![raw]);
+    let store = StubStore::new(queue_home(), false);
+    let mut deps = deps_with_journal(Arc::clone(&journal));
+    deps.composio = Arc::new(DiscoveryComposio);
+    let evidence_store = Arc::clone(&store);
+    let writer = RuntimeHookEvidenceWriter::new(
+        evidence_store,
+        deps,
+        64,
+        1 << 20,
+        8,
+        0.0,
+        Some(queue_home().join("discovery-recovery.jsonl")),
+    )
+    .unwrap();
+    assert!(writer.stop(DRAIN_BUDGET_SECONDS));
+    assert_eq!(
+        discovery_calls(&store),
+        vec![("recovered".to_owned(), stamp.to_owned(), true)]
+    );
+    assert!(journal.records().is_empty());
+    let stats = writer.stats();
+    assert_eq!(stats.recovered, 1);
+    assert_eq!(stats.processed, 1);
+    assert_eq!(stats.durable_pending, 0);
+    assert_eq!(stats.dropped, 0);
+}
+

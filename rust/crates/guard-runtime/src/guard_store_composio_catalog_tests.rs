@@ -15,6 +15,9 @@ const COMPOSIO_VECTORS: &str =
     include_str!("../testdata/guard_store/composio_catalog_vectors.json");
 const SCHEMA: &str = "guard-store-composio-catalog-vectors.v1";
 
+#[path = "guard_store_composio_catalog_order_tests.rs"]
+mod ordering;
+
 struct Fixture {
     vectors: Value,
     home: std::path::PathBuf,

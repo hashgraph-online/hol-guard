@@ -204,6 +204,8 @@ def run_authorized_contained_test(
         if nested is not None:
             workspace = nested
             root = nested.resolve(strict=True)
+            # The original workspace receipt cannot authorize this project on retry.
+            inside = False
         elif not inside:
             sibling = sibling_project_root(directory, home=home_dir)
             if sibling is None:

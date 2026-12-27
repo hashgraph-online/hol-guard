@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 
 import pytest
 
@@ -98,6 +98,266 @@ def test_process_lease_keeps_only_the_acknowledged_holder(monkeypatch: pytest.Mo
         with pytest.raises(OSError, match="could not contain"):
             scope.windows_process_lease(allow_breakaway=True)
         assert children[0].poll() is not None
+
+
+class _AckPipe:
+    def __init__(self, owner: _CancelledLease, *, input_pipe: bool) -> None:
+        self.owner = owner
+        self.input_pipe = input_pipe
+        self.closed = threading.Event()
+
+    def __enter__(self) -> _AckPipe:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.close()
+
+    def write(self, data: bytes) -> int:
+        assert self.input_pipe and not self.closed.is_set()
+        self.owner.writing.set()
+        try:
+            self.owner.write_entered.set()
+            if self.owner.block_write:
+                assert self.owner.released.wait(2)
+                raise OSError("cancelled synthetic write")
+            return len(data)
+        finally:
+            self.owner.writing.clear()
+
+    def flush(self) -> None:
+        assert not self.closed.is_set()
+
+    def readline(self, _limit: int) -> bytes:
+        assert not self.input_pipe
+        self.owner.read_entered.set()
+        if self.owner.ack is not None:
+            return self.owner.ack
+        assert self.owner.released.wait(2)
+        return b""
+
+    def close(self) -> None:
+        # Closing a writer under its active buffer lock can block forever.
+        if self.input_pipe:
+            assert not self.owner.writing.is_set()
+            self.owner.exited.set()
+            self.owner.released.set()
+        self.closed.set()
+
+
+class _CancelledLease:
+    """No OS process/handle: a worker owns a synthetic blocked pipe."""
+
+    def __init__(self, *, block_write: bool = False, kill_error: bool = False, ack: bytes | None = None) -> None:
+        self.block_write = block_write
+        self.kill_error = kill_error
+        self.ack = ack
+        self.writing = threading.Event()
+        self.write_entered = threading.Event()
+        self.read_entered = threading.Event()
+        self.released = threading.Event()
+        self.exited = threading.Event()
+        self.stdin = _AckPipe(self, input_pipe=True)
+        self.stdout = _AckPipe(self, input_pipe=False)
+        self.kill_calls = 0
+        self.wait_calls = 0
+
+    def kill(self) -> None:
+        self.kill_calls += 1
+        if self.kill_error:
+            raise OSError("synthetic kill failure")
+        self.exited.set()
+        self.released.set()
+
+    def poll(self) -> int | None:
+        return 0 if self.exited.is_set() else None
+
+    def wait(self, *, timeout: float) -> int:
+        self.wait_calls += 1
+        if not self.exited.wait(timeout):
+            raise subprocess.TimeoutExpired("fixture", timeout)
+        return 0
+
+
+@pytest.mark.parametrize(
+    ("failure", "block_write", "kill_error"),
+    [
+        (KeyboardInterrupt("fixture interrupt"), False, False),
+        (KeyboardInterrupt("fixture interrupt"), True, False),
+        (SystemExit(7), False, False),
+        (Empty(), False, False),
+    ],
+)
+def test_unaccepted_lease_settles_owned_helper_and_preserves_interrupt(
+    monkeypatch: pytest.MonkeyPatch, failure: BaseException, block_write: bool, kill_error: bool
+) -> None:
+    from codex_plugin_scanner.guard import native_process_stop_scope as scope
+    from codex_plugin_scanner.guard import native_runtime
+
+    process = _CancelledLease(block_write=block_write, kill_error=kill_error)
+    monkeypatch.setattr(scope.subprocess, "Popen", lambda *_args, **_kwargs: process)
+    monkeypatch.setattr(native_runtime, "_isolated_environment_with", lambda _keys: {})
+
+    def interrupted(_queue: Queue[bytes], _timeout: float) -> bytes:
+        entered = process.write_entered if block_write else process.read_entered
+        assert entered.wait(2)
+        raise failure
+
+    monkeypatch.setattr(scope, "get_unless_stopped", interrupted)
+    args = (Path(sys.executable), ("fixture",), time.monotonic() + 3, 16, b"request\n")
+    if isinstance(failure, Empty):
+        assert scope._start_lease(*args) is None
+    else:
+        with pytest.raises(type(failure)) as raised:
+            scope._start_lease(*args)
+        assert raised.value is failure
+    assert process.kill_calls == 1
+    assert process.exited.is_set()
+    assert process.stdin.closed.wait(2) and process.stdout.closed.wait(2)
+    assert process.wait_calls >= 1
+
+
+def test_unstarted_lease_worker_closes_both_owned_pipes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import native_process_stop_scope as scope
+    from codex_plugin_scanner.guard import native_runtime
+
+    process = _CancelledLease()
+    monkeypatch.setattr(scope.subprocess, "Popen", lambda *_args, **_kwargs: process)
+    monkeypatch.setattr(native_runtime, "_isolated_environment_with", lambda _keys: {})
+
+    def cannot_start() -> None:
+        raise RuntimeError("synthetic thread-start failure")
+
+    monkeypatch.setattr(
+        scope,
+        "threading",
+        SimpleNamespace(
+            Event=threading.Event, Thread=lambda **_kwargs: SimpleNamespace(start=cannot_start, ident=None)
+        ),
+    )
+    assert scope._start_lease(Path(sys.executable), ("fixture",), time.monotonic() + 3, 16) is None
+    assert process.kill_calls == 1 and process.exited.is_set()
+    assert process.stdin.closed.is_set() and process.stdout.closed.is_set()
+
+
+@pytest.mark.parametrize("started", [False, True])
+def test_interrupted_worker_start_never_transfers_pipe(
+    monkeypatch: pytest.MonkeyPatch, started: bool
+) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import native_process_stop_scope as scope
+    from codex_plugin_scanner.guard import native_runtime
+
+    process = _CancelledLease()
+    workers: list[threading.Thread] = []
+    failure = KeyboardInterrupt("interrupted start")
+
+    class InterruptedStart(threading.Thread):
+        def start(self) -> None:
+            workers.append(self)
+            if started:
+                super().start()
+            raise failure
+
+    monkeypatch.setattr(scope.subprocess, "Popen", lambda *_args, **_kwargs: process)
+    monkeypatch.setattr(native_runtime, "_isolated_environment_with", lambda _keys: {})
+    monkeypatch.setattr(scope, "threading", SimpleNamespace(Event=threading.Event, Thread=InterruptedStart))
+    with pytest.raises(KeyboardInterrupt) as raised:
+        scope._start_lease(Path(sys.executable), ("fixture",), time.monotonic() + 3, 16, b"request\n")
+    assert raised.value is failure
+    assert process.kill_calls == 1 and process.exited.is_set()
+    assert process.stdin.closed.is_set() and process.stdout.closed.is_set()
+    if started:
+        workers[0].join(timeout=2)
+        assert not workers[0].is_alive()
+    assert not process.read_entered.is_set() and not process.write_entered.is_set()
+
+
+def test_failed_kill_does_not_wait_on_buffered_pipe(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import native_process_stop_scope as scope
+    from codex_plugin_scanner.guard import native_runtime
+
+    process = _CancelledLease(kill_error=True)
+    failure = KeyboardInterrupt("synthetic kill failure")
+    monkeypatch.setattr(scope.subprocess, "Popen", lambda *_args, **_kwargs: process)
+    monkeypatch.setattr(native_runtime, "_isolated_environment_with", lambda _keys: {})
+
+    def interrupted(_queue: Queue[bytes], _timeout: float) -> bytes:
+        assert process.read_entered.wait(2)
+        raise failure
+
+    monkeypatch.setattr(scope, "get_unless_stopped", interrupted)
+    try:
+        with pytest.raises(KeyboardInterrupt) as raised:
+            scope._start_lease(Path(sys.executable), ("fixture",), time.monotonic() + 3, 16)
+        assert raised.value is failure and process.kill_calls == 1
+        assert not process.stdin.closed.is_set() and not process.stdout.closed.is_set()
+    finally:
+        # Settle only the synthetic blocked reader. OS kill refusal cannot mean
+        # that the real worker or its buffered pipe has already settled.
+        process.released.set()
+    assert process.stdin.closed.wait(2) and process.stdout.closed.wait(2)
+
+
+def test_interrupt_at_ack_handoff_closes_completed_input(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import native_process_stop_scope as scope
+    from codex_plugin_scanner.guard import native_runtime
+
+    ack = b'{"held":true}\n'
+    process = _CancelledLease(ack=ack)
+    failure = KeyboardInterrupt("interrupted handoff")
+    worker_finished = threading.Event()
+    events = 0
+
+    class InterruptedSettlement(threading.Event):
+        def set(self) -> None:
+            first = not self.is_set()
+            super().set()
+            if first:
+                assert worker_finished.wait(2)
+                raise failure
+
+    def event() -> threading.Event:
+        nonlocal events
+        events += 1
+        return InterruptedSettlement() if events == 3 else threading.Event()
+
+    class ObservedThread(threading.Thread):
+        def run(self) -> None:
+            try:
+                super().run()
+            finally:
+                worker_finished.set()
+
+    monkeypatch.setattr(scope.subprocess, "Popen", lambda *_args, **_kwargs: process)
+    monkeypatch.setattr(native_runtime, "_isolated_environment_with", lambda _keys: {})
+    monkeypatch.setattr(scope, "threading", SimpleNamespace(Event=event, Thread=ObservedThread))
+    with pytest.raises(KeyboardInterrupt) as raised:
+        scope._start_lease(Path(sys.executable), ("fixture",), time.monotonic() + 3, len(ack))
+    assert raised.value is failure and process.kill_calls == 1
+    assert worker_finished.is_set() and process.exited.is_set()
+    assert process.stdin.closed.is_set() and process.stdout.closed.is_set()
+
+
+def test_acknowledged_lease_transfers_live_input_pipe(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import native_process_stop_scope as scope
+    from codex_plugin_scanner.guard import native_runtime
+
+    ack = b'{"held":true}\n'
+    process = _CancelledLease(ack=ack)
+    monkeypatch.setattr(scope.subprocess, "Popen", lambda *_args, **_kwargs: process)
+    monkeypatch.setattr(native_runtime, "_isolated_environment_with", lambda _keys: {})
+    result = scope._start_lease(Path(sys.executable), ("fixture",), time.monotonic() + 3, len(ack))
+    assert result is not None and result == (process, ack)
+    assert process.stdout.closed.is_set() and not process.stdin.closed.is_set()
+    assert process.kill_calls == 0 and process.poll() is None
+    scope._close_pipe(result[0], None)
+    assert process.stdin.closed.is_set() and process.exited.is_set()
+    assert process.kill_calls == 0
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX lock identity")

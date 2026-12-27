@@ -385,7 +385,11 @@ impl EvidenceStoreApi for NativeEvidenceStore {
         actions: &[ComposioActionSchema],
         seen_at: &str,
         proposals: &[ComposioWorkflowProposal],
+        retrying: bool,
     ) -> Result<(), io::Error> {
+        if crate::guard_store_local_cli::parse_utc(&Value::from(seen_at)).is_none() {
+            return Err(io::Error::other("invalid provider discovery timestamp"));
+        }
         let cli_id = self.ensure_local_mcp_observation(source, seen_at)?;
         let mut args = Map::new();
         args.insert("cli_id".to_owned(), Value::String(cli_id));
@@ -405,6 +409,7 @@ impl EvidenceStoreApi for NativeEvidenceStore {
             Value::String(source.qualified_name.clone()),
         );
         args.insert("seen_at".to_owned(), Value::String(seen_at.to_owned()));
+        args.insert("retrying_discovery".to_owned(), Value::Bool(retrying));
         args.insert(
             "actions".to_owned(),
             Value::Array(
@@ -616,6 +621,7 @@ impl NativeEvidenceStore {
         );
         args.insert("connection_identity_hash".to_owned(), Value::Null);
         args.insert("replayed".to_owned(), Value::Bool(false));
+        args.insert("preserve_seen_at".to_owned(), Value::Bool(true));
         args.insert("replay_now".to_owned(), Value::Null);
         args.insert("clock".to_owned(), Value::String(utc_now_iso()));
         let mut answer = self.call(
