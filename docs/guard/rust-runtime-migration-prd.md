@@ -6,9 +6,9 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 For a queued hook, Rust must return the rendered answer or the bound script consent link from the committed request. Keep dashboard data out of that reply. Preserve older residents and read-only recovery after a failed row read. Never repeat a queue write to recover its answer.
 
-Deliver the remaining hook migration in one pull request. Keep the worker, CLI, control plane, evidence, compatibility changes and Python removals on one branch. Exercise the installed build locally before pushing the combined candidate. Batch review fixes on that same PR and repeat affected workflows on the new build.
+The native adapter must derive the launch manifest from the same configuration target used for installation. A symlink and its target must select the same manifest. Preserve the explicit path protocol for earlier residents and compare the full launch arguments in both home modes.
 
-Keep all remaining changes in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Test related fixes together against one installed build before updating the branch. A passing intermediate build does not close the source inventory or qualify another platform.
+Deliver the worker, CLI, control plane, evidence, compatibility changes and Python removals together in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Batch review fixes on the same branch. Exercise affected workflows together on one installed build before each push. A passing intermediate build does not close the source inventory or qualify another platform.
 
 Completion requires an inventory of both source and installed artifacts. Follow entry points through delegated calls, including upgrades with older residents. No Python implementation may select a hook verdict, manage a hook lifecycle or own hook evidence. Record each platform result against the candidate that produced it.
 

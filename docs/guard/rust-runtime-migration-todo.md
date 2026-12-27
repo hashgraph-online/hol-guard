@@ -4,10 +4,12 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
-- [ ] Verify native manifest path derivation for current launchers and the explicit path protocol for prior residents. Check the installed archive for the retired integrity module and compare the launch arguments across both routes.
+- [x] Verify launch manifest selection on the installed macOS arm64 wheel at `144c4627fa`. All 1,266 Guard Python modules matched the archive and the wheel omitted all 31 retired modules. The native adapter and 3.62.0 explicit path protocol preserved launch arguments in both home modes with ordinary and symlinked configuration paths. The installed integrity check passed.
+- [x] On that build, verify the normal 3.62.0 upgrade and uninstall, 14 repair and 14 recovery cases, backup preservation on removal and snapshot observations on both runtimes. SessionStart replaced four stale routes and preserved the user's hook. The stopped observer and four invalid configurations failed closed. The current resident passed the queue retry, lost reply and one-time Bash consent checks.
 
 - [x] Verify the installed queue at `d27acdb07c`. The current resident returned the request ID and rendered answer without a dashboard row. A retry reused the same request. Losing the committed reply blocked the command without repeating the write. The preceding candidate resident returned its original row to the new package. The installed Bash sink also passed the one-time consent and replay check.
-- [ ] Repeat the queue checks on the final build with the last released resident. The preceding candidate used the same command program as the new package.
+- [ ] Verify queue compatibility with the last release. At `144c4627fa`, forcing the 3.62.0 resident with the new package blocked three commands before queue submission. Repeating the first with approval prompts enabled and a 45-second deadline returned `native_pre_tool_unavailable` with no request stored. The previous candidate shared the new command program, so its successful queue check cannot qualify this pairing.
+- [x] Confirm grant revocation after resident restart and run nine installed evidence cases on the same wheel. The grant recheck and subsequent lookup both refused the revoked grant.
 
 Use one branch and one PR for all remaining work. Batch review fixes together. The detailed entries below track individual cases within these four checks.
 
@@ -43,7 +45,7 @@ Use one branch and one PR for all remaining work. Batch review fixes together. T
 - [x] Remove blocking writes from the older launcher path. Rust defines launcher arguments, output limits and timing defaults. All 24 Rust and 57 selected source tests passed, including cancellation before the closing byte in both modes. Six source cases were deselected. The Python process supervisor remains in scope.
 
 - [x] Remove the separate SessionStart transport and derive launch eligibility and response handling from the Rust contract. All 54 Rust and 35 selected source tests passed, including reentrant sessions. Fifteen source cases were deselected. Type, capability, I/O and ownership checks passed.
-- [ ] Verify installed SessionStart refresh and frozen launchers in the combined PR. The Python entry point still supplies local facts and handles older runtimes.
+- [ ] Verify frozen launchers in the combined PR. The Python entry point still supplies local facts and handles older runtimes.
 
 - [ ] Before publishing, check the full branch against current main, verify the final packaged candidate and include the remaining host-specific results in the same PR. Keep review fixes together and rerun the affected checks before each push.
 - [x] Share Rust's allowed evidence methods, response fields and standalone activity routing with the compatibility transport. All 95 Rust and 264 source tests passed, including rejection of unrelated writer methods, failed tool events on both protocols and oversized submissions.
