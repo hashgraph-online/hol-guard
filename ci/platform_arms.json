@@ -2859,6 +2859,14 @@
    "body": "e293f077ce22"
   },
   {
+   "file": "rust/crates/guard-runtime/src/local_cli_hook_grant_plan.rs",
+   "item": "fn expected -- non-Unix block",
+   "verdict": "windows-unsupported",
+   "note": "The workspace sandbox grants access to a CLI state directory only on macOS. Windows has no equivalent grant backend, so the launcher receives no state path and cannot link a directory into the private home.",
+   "cfg": "not(unix)",
+   "body": "39ac9315610e"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/local_cli_script_source.rs",
    "item": "fn open_no_follow(path: &Path) -> std::io::Result<File>",
    "verdict": "windows-equivalent",
