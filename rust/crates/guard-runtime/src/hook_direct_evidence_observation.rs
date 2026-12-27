@@ -204,7 +204,11 @@ fn shutdown_status(
             .store_fatal_ack
             .as_ref()
             .is_none_or(|ack| ack_cleared(ack, page));
-    if complete && batch.consumer.is_none() && batch.consumer_candidates.is_none() {
+    if complete
+        && !consumer.is_object()
+        && batch.consumer.is_none()
+        && batch.consumer_candidates.is_none()
+    {
         None
     } else {
         Some(complete)

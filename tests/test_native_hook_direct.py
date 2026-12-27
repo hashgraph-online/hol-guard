@@ -8,22 +8,7 @@ import pytest
 from codex_plugin_scanner.guard import native_execution
 from codex_plugin_scanner.guard import native_hook_direct as direct
 from codex_plugin_scanner.guard.resident_evidence_edge import PostToolEvidenceAttempt
-
-_EDGE: dict[str, object] = {
-    "schema": "guard-hook-edge-result.v2",
-    "authority": "rust",
-    "harness": "codex",
-    "event_name": "PreToolUse",
-    "payload_kind": "inline",
-    "requires_approval": False,
-    "recording_only_response": False,
-    "result": {"decision": "allow", "minimum_action": "allow", "policy_action": "allow"},
-    "receipt": {"request_id": "req-1", "decision_id": "a" * 64},
-    "harness_response": {"policy_action": "allow"},
-    "containment_route": "none",
-}
-
-_LIFECYCLE_EDGE = {"harness_response": {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}}
+from tests.native_hook_direct_fixtures import _EDGE, _LIFECYCLE_EDGE
 
 
 @pytest.mark.parametrize(
