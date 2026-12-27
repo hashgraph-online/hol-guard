@@ -32,7 +32,7 @@ def _refuse(message: str) -> int:
     return 2
 
 
-def run_stored_command(argv: Sequence[str]) -> int:
+def run_stored_command(argv: Sequence[str], *, retained_entry: bool = False) -> int:
     """Borrow the verified executable and pass the original argv and stdin once."""
     started = time.monotonic_ns()
     missing = "Guard could not load the native launcher. Run `hol-guard repair`."
@@ -42,6 +42,8 @@ def run_stored_command(argv: Sequence[str]) -> int:
 
         missing = CLI_FAILURE_DELIVERY["runtime_missing"]
         plan = CLI_FAILURE_DELIVERY["stored_commands"][argv[0]]
+        if retained_entry and argv[0] != "__guard-bounded-hook":
+            return _refuse(missing)
         for argument in argv:
             argument.encode("utf-8")
         config = json.loads(argv[1])
@@ -53,10 +55,32 @@ def run_stored_command(argv: Sequence[str]) -> int:
         if not math.isfinite(timeout) or timeout <= 0:
             return _refuse(missing)
 
-        selection = runtime_for_call(plan["feature"], deadline_monotonic=started / 1e9 + timeout)
+        feature = "bounded-hook-bridge-v1" if retained_entry else plan["feature"]
+        selection = runtime_for_call(feature, deadline_monotonic=started / 1e9 + timeout)
         if selection is None:
             return _refuse(missing)
         identity, features = selection
+        if retained_entry and plan["feature"] not in features:
+            # The 3.62 source launcher carried a positional config, without an
+            # elapsed-time flag. Do not select another runtime or translate a
+            # newer OpenCode wire; only its own advertised positional bridge.
+            if getattr(sys, "frozen", False) or (
+                len(argv) != 2 and tuple(argv[2:]) != ("#", "HOL_GUARD_MANAGED_ZCODE")
+            ):
+                return _refuse(missing)
+            if config.get("harness") == "muse" and "bounded-hook-bridge-muse-v1" not in features:
+                return _refuse(missing)
+            return _forward(
+                identity.path,
+                plan["command"],
+                None,
+                argv[1:],
+                timeout,
+                plan["grace_ms"],
+                started,
+                missing,
+                positional_config=config,
+            )
         for candidate in plan["frozen" if getattr(sys, "frozen", False) else "source"]:
             if candidate[0] is None or candidate[0] in features:
                 _, flag, absolute = candidate
@@ -82,13 +106,25 @@ def run_stored_command(argv: Sequence[str]) -> int:
         return _refuse(missing)
 
 
-def forward_native(argv: Sequence[str], feature: str, command: str, flag: str, timeout: float) -> int:
+def forward_native(
+    argv: Sequence[str],
+    feature: str,
+    command: str,
+    flag: str,
+    timeout: float,
+    *,
+    retained_entry: bool = False,
+) -> int:
     """Forward inherited streams to a verified, synchronous native command."""
     started = time.monotonic_ns()
     missing = "Guard could not load the native launcher. Run `hol-guard repair`."
     try:
         from ..native_runtime import runtime_for_call
 
+        if retained_entry:
+            from ..hook_review.hook_fail_closed import CLI_FAILURE_DELIVERY
+
+            missing = CLI_FAILURE_DELIVERY["runtime_missing"]
         selection = runtime_for_call(feature, deadline_monotonic=started / 1e9 + timeout)
         if selection is None:
             return _refuse(missing)
@@ -205,15 +241,37 @@ def _envelope_tail(forward_command: str, forwarded: list[str]) -> tuple[list[str
 
 
 def _forward(
-    path: Path, command: str, flag: str, argv: Sequence[str], timeout: float, grace_ms: int, started: int, missing: str
+    path: Path,
+    command: str,
+    flag: str | None,
+    argv: Sequence[str],
+    timeout: float,
+    grace_ms: int,
+    started: int,
+    missing: str,
+    *,
+    positional_config: dict[str, object] | None = None,
 ) -> int:
     sys.stdout.flush()
     elapsed = time.monotonic_ns() - started
     remaining = timeout - elapsed / 1e9
     if remaining <= 0:
         return _refuse(missing)
+    if positional_config is not None:
+        if flag is not None:
+            return _refuse(missing)
+        # Historical 3.62 positional wire charged the time spent selecting
+        # the runtime in timeout_seconds, before passing inherited stdin once.
+        budgeted = json.dumps(
+            {**positional_config, "timeout_seconds": remaining}, ensure_ascii=True, separators=(",", ":")
+        )
+        arguments = [budgeted, *argv[1:]]
+    elif flag is not None:
+        arguments = [flag, str(elapsed), *argv]
+    else:
+        return _refuse(missing)
     return subprocess.run(
-        [str(path), command, flag, str(elapsed), *argv], timeout=remaining + grace_ms / 1000, check=False
+        [str(path), command, *arguments], timeout=remaining + grace_ms / 1000, check=False
     ).returncode
 
 

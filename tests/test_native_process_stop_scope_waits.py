@@ -66,10 +66,14 @@ def test_binding_pipe_holds_only_a_complete_reply(
 
 @pytest.mark.parametrize("reply", ['{"held":true}', '{"held":1}', '{"held":true,"held":false}', "x" * 256])
 def test_process_lease_keeps_only_the_acknowledged_holder(monkeypatch: pytest.MonkeyPatch, reply: str) -> None:
-    from codex_plugin_scanner.guard import native_process_stop_scope as scope
-    from codex_plugin_scanner.guard.native_hook_availability import offline_availability
+    from types import SimpleNamespace
 
-    plan = offline_availability()["job_lease"]
+    from codex_plugin_scanner.guard import codex_hook_launch_runtime, native_process_stop_scope as scope
+
+    # Exercise the same real acknowledgement reader on every CI platform,
+    # without changing global os.name or invoking a real Windows Job Object.
+    monkeypatch.setattr(scope, "os", SimpleNamespace(name="nt", getpid=os.getpid))
+    monkeypatch.setattr(codex_hook_launch_runtime, "native_launcher_path", lambda: sys.executable)
     popen = subprocess.Popen
     children = []
     script = (
@@ -86,12 +90,12 @@ def test_process_lease_keeps_only_the_acknowledged_holder(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(scope.subprocess, "Popen", start)
     if reply == '{"held":true}':
-        with scope.native_process_lease(Path(sys.executable), plan, True) as process:
+        with scope.windows_process_lease(allow_breakaway=True) as process:
             assert process.poll() is None
         assert process.returncode == 0
     else:
         with pytest.raises(OSError, match="could not contain"):
-            scope.native_process_lease(Path(sys.executable), plan, True)
+            scope.windows_process_lease(allow_breakaway=True)
         assert children[0].poll() is not None
 
 

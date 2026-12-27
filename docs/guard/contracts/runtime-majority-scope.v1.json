@@ -41,6 +41,10 @@
         "surface": "hook_http_and_cli_events"
       },
       {
+        "module": "codex_plugin_scanner.guard.bounded_cli_hook_bridge",
+        "surface": "hook_http_and_cli_events"
+      },
+      {
         "module": "codex_plugin_scanner.guard.cli.runtime_forward",
         "surface": "hook_http_and_cli_events"
       },
@@ -568,6 +572,7 @@
           "src/codex_plugin_scanner/guard/daemon/runtime_hook_*.py",
           "src/codex_plugin_scanner/guard/cli/commands_hook*.py",
           "src/codex_plugin_scanner/guard/cli/commands_support_hook*.py",
+          "src/codex_plugin_scanner/guard/bounded_cli_hook_bridge.py",
           "src/codex_plugin_scanner/guard/native_*.py",
           "src/codex_plugin_scanner/guard/proxy/*",
           "src/codex_plugin_scanner/guard/runtime/restricted_*.py",
