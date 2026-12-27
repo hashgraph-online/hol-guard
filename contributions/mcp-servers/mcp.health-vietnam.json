@@ -3,7 +3,7 @@
   "id": "mcp.health-vietnam",
   "version": "1.2.0",
   "name": "Health Vietnam MCP",
-  "description": "Read-only, unauthenticated MCP server with 12 informational tools for multilingual medical guides, ICD-10 and WHO ATC, clinical and nutrition calculators, health quizzes, Vietnam medical and BHYT facilities, salary and tax calculations, and healthcare jobs. Public lookups inherit Guard policy. Parameterized calculators and unknown tools require review. For informational use only. Do not send identifiable health data. Off until enabled.",
+  "description": "Read-only MCP server with 12 informational tools for multilingual medical guides, ICD-10 and WHO ATC, calculators, health quizzes, Vietnam medical and BHYT facilities, and healthcare jobs. Directory queries, calculator inputs, and unknown tools require review. For informational use only. Do not send identifiable health data. Off until enabled.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -68,7 +68,7 @@
     },
     {
       "name": "search_medical_directory",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "search_healthcare_jobs",
@@ -89,6 +89,6 @@
   ],
   "saferAlternatives": [
     "Use only the 12 documented read-only Health Vietnam tools and never send identifiable personal health information.",
-    "Keep parameterized calculators and unlisted future tools on review before permitting calls."
+    "Review calculator inputs, directory queries, and unlisted future tools before permitting calls."
   ]
 }

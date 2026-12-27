@@ -1,4 +1,4 @@
-"""The Health Vietnam MCP contribution stays opt-in and reviews calculators and unknown tools."""
+"""The Health Vietnam MCP contribution stays opt-in and reviews sensitive inputs."""
 
 from __future__ import annotations
 
@@ -31,13 +31,13 @@ _CATALOG_LOOKUPS = (
     "recommend_clinical_tools",
     "get_clinical_methodology",
     "get_health_quiz_methodology",
-    "search_medical_directory",
     "search_healthcare_jobs",
     "get_career_knowledge_graph",
 )
-_PARAMETERIZED_CALCULATORS = (
+_REVIEWED_TOOLS = (
     "calculate_health_metric",
     "calculate_vn_salary_benefits",
+    "search_medical_directory",
 )
 
 
@@ -62,7 +62,7 @@ def test_health_vietnam_mcp_profile_schema_and_policy() -> None:
     for tool_name in _CATALOG_LOOKUPS:
         assert declared[tool_name] == "inherit"
         assert mcp_tool_state(payload, tool_name) == "inherit"
-    for tool_name in _PARAMETERIZED_CALCULATORS:
+    for tool_name in _REVIEWED_TOOLS:
         assert declared[tool_name] == "review"
         assert mcp_tool_state(payload, tool_name) == "review"
     assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
@@ -88,19 +88,13 @@ def test_health_vietnam_review_and_unknown_tools_require_local_enable() -> None:
         )
 
     static_lookup = _artifact("search_medical_guides")
-    health_calc = _artifact("calculate_health_metric")
-    salary_calc = _artifact("calculate_vn_salary_benefits")
-    unlisted = _artifact("unlisted_future_tool")
-
-    assert apply_contributed_mcp_decision(_AuthorityStore(), health_calc, "allow") is None
-    assert apply_contributed_mcp_decision(_AuthorityStore(), unlisted, "allow") is None
+    reviewed_tools = tuple(_artifact(tool_name) for tool_name in (*_REVIEWED_TOOLS, "unlisted_future_tool"))
     cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, _CATALOG_ID, ControlState.ENABLED),))
-    assert apply_contributed_mcp_decision(cloud_only, health_calc, "allow") is None
-    assert apply_contributed_mcp_decision(cloud_only, unlisted, "allow") is None
-
     enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, _CATALOG_ID, ControlState.ENABLED),))
     assert apply_contributed_mcp_decision(enabled, static_lookup, "allow") is None
-    for reviewed in (health_calc, salary_calc, unlisted):
+    for reviewed in reviewed_tools:
+        assert apply_contributed_mcp_decision(_AuthorityStore(), reviewed, "allow") is None
+        assert apply_contributed_mcp_decision(cloud_only, reviewed, "allow") is None
         decision = apply_contributed_mcp_decision(enabled, reviewed, "allow")
         assert decision is not None
         assert decision[:2] == ("review", "catalog-mcp-extension")
