@@ -46,7 +46,7 @@ tell application "System Events"
     -- Preparation identifies only the process. Select the chat for the first
     -- time in the same invocation that stages the non-sensitive pairing code.
     if modeName is "prepare" then return "ready " & instance
-    set findingEditor to (modeName is "pair")
+    set findingEditor to (modeName is "pair" or modeName is "selected")
     -- During launch the app can expose navigation before its chat is selected.
     -- Wait only before the first edit. A missing chat later ends the operation.
     set chatUnavailable to "open"
@@ -62,7 +62,22 @@ tell application "System Events"
             if (count groups of base) is not 1 then exit repeat
             set base to group 1 of base
         end repeat
-        if description of UI element 1 of group 1 of group 1 of group 2 of base is not "Grok Bot" then return chatUnavailable
+        if description of UI element 1 of group 1 of group 1 of group 2 of base is not "Grok Bot" then
+            if modeName is not "pair" then return chatUnavailable
+            -- Use only the dedicated Main Bot control, never a named conversation.
+            set currentComposer to group 1 of group 1 of group 1 of group 2 of group 2 of group 2 of base
+            set currentPrompt to my promptEditor(currentComposer)
+            set existingText to value of currentPrompt as text
+            if existingText is not "" and existingText is not linefeed then return "draft"
+            if not (exists (first button of group 2 of currentComposer whose description is "Start voice input")) then return "loading"
+            set mainBot to button 1 of group 1 of group 1 of group 1 of group 1 of base
+            if description of mainBot is not "Grok Bot, Main Bot" then return "open"
+            if (runningApp's isTerminated() as boolean) or unix id of proc is not originalPID or (count windows of proc) is not 1 then return "changed"
+            if (value of currentPrompt as text) is not existingText then return "draft"
+            perform action "AXPress" of mainBot
+            return "selected"
+        end if
+        if modeName is "selected" then set modeName to "pair"
         set main to group 2 of group 2 of base
         set composer to group 1 of group 1 of group 1 of group 2 of main
         set editor to my promptEditor(composer)

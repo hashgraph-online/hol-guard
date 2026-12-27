@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ThreadRecipients } from "./network-thread-recipients";
+import { ThreadRecipients, type Recipient } from "./network-thread-recipients";
 import { ActionButton } from "./approval-center-primitives";
 import { CloudConnector, WakeInstructions } from "./network-cloud-connector";
 import { ContextAssistanceApiError } from "./context-assistance/api";
@@ -28,7 +28,8 @@ export default function OverviewConversation({
 }) {
   const { projects: all, sessions, connection, failed, retry } = useProjects(nativeSetup, canStart);
   const projects = all.filter((p) => apps.includes(p.app));
-  const [order, setOrder] = useState<string[]>([]);
+  const [choices, setChoices] = useState<Recipient[]>([]);
+  const order = choices.map((p) => p.scope_id);
   const [message, setMessage] = useState("");
   const composer = useRef<HTMLTextAreaElement>(null);
   const [attachment, setAttachment] = useState<Attachment>();
@@ -42,7 +43,7 @@ export default function OverviewConversation({
   const [error, setError] = useState("");
   const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
   const [gate, setGate] = useState<{ config: GuardApprovalGatePublicConfig; recipients: string }>();
-  const selected = order.map((id) => projects.find((p) => p.scope_id === id));
+  const selected = choices.map(({ scope_id, app }) => projects.find((p) => p.scope_id === scope_id && p.app === app));
   const chats = selected.filter(cloud);
   const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
   const { missing, disconnected, retrying, checking, snapshots } = useWaitingBots(network, device, selected, sessions);
@@ -61,10 +62,9 @@ export default function OverviewConversation({
     !loadingNote &&
     (!attachment || !!source);
   const localProject = selected.find((p) => p?.app === "codex");
-  const previous = thread?.participants?.map((app, i) => {
-    const matches = projects.filter((p) => p.app === app && p.workspace === thread.folders?.[i]);
-    return matches.length === 1 ? matches[0] : undefined;
-  });
+  const previous = thread?.participants?.map((app, i) =>
+    projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]),
+  );
   const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length &&
     !loadingNote && !writing && !attachment && !message && !brief &&
     previous && previous.length >= 2 && previous.every((p) => p !== undefined)
@@ -131,7 +131,7 @@ export default function OverviewConversation({
       const chosen = expected ? choices.find((note) => note.text === expected) : choices[0];
       if (!chosen) throw new Error();
       if (reply) {
-        setOrder(reply.projects.map((p) => p.scope_id));
+        setChoices(reply.projects);
         requestAnimationFrame(() => composer.current?.focus());
       }
       setNotes(choices);
@@ -140,13 +140,9 @@ export default function OverviewConversation({
       setBrief("");
       setWriting(false);
     } catch {
-      setNoteError(
-        reply
-          ? "Couldn’t find that reply in the original project. Check the project’s notes and try again."
-          : draft
-            ? "Guard couldn’t confirm the saved brief. Your draft is still here."
-            : "No current approved note is available. Check the project’s notes and refresh.",
-      );
+      if (reply) setNoteError("Save that reply in its original project first, then try again.");
+      else if (draft) setNoteError("Guard couldn’t confirm the saved brief. Your draft is still here.");
+      else setNoteError("No current approved note is available. Check the project’s notes and refresh.");
     } finally {
       if (proof) setBriefGate(undefined);
       setLoadingNote(false);
@@ -208,7 +204,7 @@ export default function OverviewConversation({
       setAttachment(undefined);
       setNotes([]);
       setNoteError("");
-      setOrder([]);
+      setChoices([]);
     } catch (cause) {
       if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
         setNoteError("The saved notes changed. Remove the note and choose it again. Your draft is still here.");
@@ -253,36 +249,48 @@ export default function OverviewConversation({
       {composing && thread !== undefined && (!thread?.next || thread.ended) && (
         <fieldset disabled={busy || !!gate || loadingNote} className="space-y-2">
           <legend>Choose who replies, in order</legend>
-          {selected.includes(undefined) && (
+          {writing && !localProject && (
+            <div role="alert">
+              The project for this brief is unavailable. Reconnect it or copy your draft before discarding it.
+              <textarea className="w-full" aria-label="Unsent brief" value={brief} readOnly />
+              <ActionButton variant="outline" onClick={() => {
+                setWriting(false);
+                setBrief("");
+                setNoteError("");
+              }}>Discard brief</ActionButton>
+            </div>
+          )}
+          {selected.includes(undefined) && !(writing && !localProject) && (
             <ActionButton
               variant="outline"
               onClick={() => {
-                setOrder(order.filter((_, i) => selected[i]));
+                setChoices(choices.filter((_, i) => selected[i]));
                 if (!source) {
                   setAttachment(undefined);
                   setNotes([]);
                 }
-                if (!localProject) setWriting(false);
+                setNoteError("");
               }}
             >
               Remove unavailable agents
             </ActionButton>
           )}
-          <ThreadRecipients projects={projects} sessions={sessions} order={order} change={(next) => {
-            if (writing && localProject && !next.includes(localProject.scope_id) && brief.trim()) {
-              setNoteError("Save or cancel your brief before changing its project.");
+          <ThreadRecipients projects={projects} sessions={sessions} recipients={choices} change={(next) => {
+            const changed = next.find((p) => p.app === "codex")?.scope_id !== choices.find((p) => p.app === "codex")?.scope_id;
+            if (writing && changed && brief.trim()) {
+              if (localProject) setNoteError("Save or cancel your brief before changing its project.");
               return;
             }
-            if (attachment && !next.includes(attachment.scope_id)) {
+            if (attachment && !next.some((p) => p.scope_id === attachment.scope_id)) {
               setAttachment(undefined);
               setNotes([]);
-              setNoteError("");
             }
-            if (localProject && !next.includes(localProject.scope_id)) {
+            if (changed) {
               setWriting(false);
               setBrief("");
             }
-            setOrder(next);
+            setNoteError("");
+            setChoices(next);
           }} />
           {localProject &&
             !attachment &&
@@ -320,6 +328,7 @@ export default function OverviewConversation({
                   variant="quiet"
                   onClick={() => {
                     setWriting(false);
+                    setBrief("");
                     setNoteError("");
                   }}
                 >
@@ -398,8 +407,9 @@ export default function OverviewConversation({
             <div className="grid gap-2 sm:grid-cols-2">
               {chats.some((p) => !sessions.has(p.scope_id) || disconnected.includes(p)) && (
                 <p className="text-sm sm:col-span-2">
-                  Confirm each chat for this task. Guard opens the app and uses Mac Accessibility to send a
-                  code and read the reply. Your request stays here until you press Send.
+                  Guard uses Mac Accessibility to open each chat, send a code and read the reply.{" "}
+                  {chats.some((p) => p.app === "grok-bot") && "Grok Bot opens Main Bot. "}
+                  Your request stays here until you press Send.
                 </p>
               )}
               {chats.map((p) => (

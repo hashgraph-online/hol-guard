@@ -161,10 +161,14 @@ impl Chat<'_> {
         mut confirm: impl FnMut() -> Outcome<()>,
     ) -> Outcome<String> {
         let deadline = deadline.min(Instant::now() + Duration::from_secs(18));
+        let mut stage = mode;
         let staged = loop {
-            let result = self.run_script(mode, marker, draft, deadline);
-            if mode != "pair" || result.as_deref() != Ok("loading") {
-                break result;
+            let result = self.run_script(stage, marker, draft, deadline);
+            match result.as_deref() {
+                // The dedicated Main Bot control can be pressed once, only before pairing.
+                Ok("selected") if stage == "pair" => stage = "selected",
+                Ok("loading") if mode == "pair" => {}
+                _ => break result,
             }
             // No editor was found and nothing was written. Never retry an edit.
             if deadline.saturating_duration_since(Instant::now()) < Duration::from_secs(1) {

@@ -2,12 +2,15 @@ import { ActionButton } from "./approval-center-primitives";
 import type { ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { name } from "./network-thread-transcript";
 
-export function ThreadRecipients({ projects, sessions, order, change }: {
+export type Recipient = Pick<ContextWorkspaceScope, "app" | "scope_id">;
+
+export function ThreadRecipients({ projects, sessions, recipients, change }: {
   projects: ContextWorkspaceScope[];
   sessions: Map<string, string>;
-  order: string[];
-  change: (order: string[]) => void;
+  recipients: Recipient[];
+  change: (next: Recipient[]) => void;
 }) {
+  const order = recipients.map((p) => p.scope_id);
   const replyOrder = (p: ContextWorkspaceScope) => {
     const index = order.indexOf(p.scope_id);
     return index < 0 ? order.length : index;
@@ -22,17 +25,19 @@ export function ThreadRecipients({ projects, sessions, order, change }: {
   }
   const multiple = new Set(projects.map((p) => p.app)).size < projects.length;
 
-  function toggle(project: ContextWorkspaceScope) {
-    const id = project.scope_id;
-    if (order.includes(id)) return change(order.filter((other) => other !== id));
-    const previous = projects.find((p) => p.app === project.app && order.includes(p.scope_id));
-    change(previous ? order.map((other) => other === previous.scope_id ? id : other) : [...order, id]);
+  function toggle({ app, scope_id }: Recipient) {
+    const next = recipients.slice();
+    const index = next.findIndex((p) => p.app === app);
+    if (index < 0) next.push({ app, scope_id });
+    else if (next[index].scope_id === scope_id) next.splice(index, 1);
+    else next[index] = { app, scope_id };
+    change(next);
   }
 
   return (
     <>
       {team.length === 3 && new Set(team.map((p) => p.app)).size === 3 && !order.length && (
-        <ActionButton variant="outline" onClick={() => change(team.map((p) => p.scope_id))}>
+        <ActionButton variant="outline" onClick={() => change(team)}>
           Ask Grok Bot, Muse and Codex
         </ActionButton>
       )}

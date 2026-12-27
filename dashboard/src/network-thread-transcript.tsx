@@ -47,6 +47,7 @@ export function useTranscript(network: string, busy: boolean) {
 export type Thread = {
   thread_id: string;
   folders?: string[];
+  follow_up_scopes?: string[];
   message: string;
   note?: { from: string; text: string };
   participants: string[];
@@ -164,18 +165,19 @@ function SaveReply({
       if (proof) setGate(undefined);
     }
   }
+  if (new TextEncoder().encode(replyNote(app, text)).length > 4096)
+    return <p>This reply is too long to save as one note.</p>;
+  const reuse = followUp && fitsSharedNote(app, replyNote(app, text)) && (
+    <ActionButton variant="outline" disabled={state === "saving" || !!gate} onClick={() => followUp(app, text)}>
+      Follow up on {name(app)}’s reply
+    </ActionButton>
+  );
   if (state === "saved") return (
     <div className="flex flex-wrap items-center gap-2">
       <p role="status">Saved to {name(app)}’s memory</p>
-      {followUp && fitsSharedNote(app, replyNote(app, text)) && (
-        <ActionButton variant="outline" onClick={() => followUp(app, text)}>
-          Follow up on {name(app)}’s reply
-        </ActionButton>
-      )}
+      {reuse}
     </div>
   );
-  if (new TextEncoder().encode(replyNote(app, text)).length > 4096)
-    return <p>This reply is too long to save as one note.</p>;
   return (
     <>
       <details>
@@ -188,6 +190,7 @@ function SaveReply({
           {state === "saving" ? "Saving…" : "Save reply"}
         </ActionButton>
       </details>
+      {reuse}
       {state === "failed" && (
         <p role="alert">Couldn’t save this reply. Check access to the original project and try again.</p>
       )}
