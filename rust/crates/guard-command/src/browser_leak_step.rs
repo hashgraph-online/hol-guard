@@ -169,15 +169,21 @@ pub fn web_steps(tool: &str, arguments: &Value) -> Option<Vec<LeakStep>> {
 /// What a call of a tool the page offers sends: all of it but the tab. The page gets every name and
 /// text as written, so no key only points at something here.
 fn page_tool_steps(arguments: &Value) -> Vec<LeakStep> {
-    let mut steps = Vec::new();
-    for (key, value) in arguments.as_object().into_iter().flatten() {
-        // A number that names the tab is the driver's own. The page never gets it.
-        if value.is_number() && crate::browser_page_tool::TAB_KEYS.contains(&key.as_str()) {
-            continue;
-        }
-        if key == "name" || !POINTER_KEYS.contains(&plain(key).as_str()) {
-            page_texts(value, &mut steps);
-        }
+    let sent = || {
+        let fields = arguments.as_object().into_iter().flatten();
+        fields.filter_map(|(key, value)| {
+            // A number that names the tab is the driver's own. The page never gets it.
+            let tab =
+                value.is_number() && crate::browser_page_tool::TAB_KEYS.contains(&key.as_str());
+            let reaches = key == "name" || !POINTER_KEYS.contains(&plain(key).as_str());
+            (reaches && !tab).then_some(value)
+        })
+    };
+    // First, so the texts as written are the last ones the session remembers.
+    let pieces = crate::browser_leak_pieces::joined_pieces(sent());
+    let mut steps: Vec<LeakStep> = pieces.map(LeakStep::Text).into_iter().collect();
+    for value in sent() {
+        page_texts(value, &mut steps);
     }
     steps
 }

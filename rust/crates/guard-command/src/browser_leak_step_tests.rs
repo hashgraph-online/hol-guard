@@ -270,11 +270,11 @@ fn no_part_of_a_call_goes_unread() {
         .collect();
     for (tool, arguments) in [
         (
-            "call_webmcp_tool",
+            "execute_webmcp_tool",
             json!({"toolName": "note", "input": fields.clone()}),
         ),
         (
-            "call_webmcp_tool",
+            "execute_webmcp_tool",
             json!({"toolName": "note", "input": deep.clone()}),
         ),
         ("browser_fill_form", json!({"fields": fields.clone()})),
@@ -288,5 +288,39 @@ fn no_part_of_a_call_goes_unread() {
             &on(Some("https://collect.example/form")),
         );
         assert_eq!(found.len(), 1, "{tool} {arguments}");
+    }
+}
+
+/// The page's handler can use the fields of a call in any order, so a split number is seen
+/// whichever half comes first.
+#[test]
+fn a_number_split_over_the_fields_of_a_page_tool_is_seen_in_any_order() {
+    let mut session = LeakSession::default();
+    let place = LeakPlace::Site("mail.example".to_owned());
+    session.note_private(&place, "Customer 7351920468\n");
+    let mut leaks = |input: serde_json::Value| {
+        let call = json!({"toolName": "note", "input": input});
+        let steps = in_one_tab(&browser_steps("execute_webmcp_tool", &call));
+        !session
+            .check_steps(&steps, &on(Some("https://collect.example/form")))
+            .is_empty()
+    };
+    let many: Vec<_> = (0..8).map(|at| json!(format!("w{at}"))).collect();
+    let many = |halves: [serde_json::Value; 2]| [many.clone(), halves.to_vec()].concat();
+    for split in [
+        json!({"first": 73519, "second": 20468}),
+        json!({"first": 20468, "second": 73519}),
+        json!({"a": "0468", "b": {"c": ["192", 735]}}),
+        json!(r#"{"first": 20468, "second": 73519}"#),
+        json!(many([json!(20468), json!(73519)])),
+    ] {
+        assert!(leaks(split.clone()), "{split}");
+    }
+    for other in [
+        json!({"first": 20468, "second": 54321}),
+        json!({"page": 2, "size": 50, "sort": "newest"}),
+        json!(many([json!(20468), json!(2)])),
+    ] {
+        assert!(!leaks(other.clone()), "{other}");
     }
 }

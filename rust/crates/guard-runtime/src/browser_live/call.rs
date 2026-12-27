@@ -127,8 +127,8 @@ impl Record {
                     _ => {}
                 }
             }
-            Self::Filled(call) if kept => call.filled_in(&write)?,
-            Self::Filled(_) => {}
+            Self::Filled(_) if since(history::device_forgotten_ms(&write), at_ms) => {}
+            Self::Filled(call) => call.filled_in(&write)?,
             Self::Refused(call) if kept => call.refused_in(&write, at)?,
             Self::Refused(_) => {}
             Self::Used(_) if since(history::device_forgotten_ms(&write), at_ms) => {}

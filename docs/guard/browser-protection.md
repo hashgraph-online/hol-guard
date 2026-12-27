@@ -84,6 +84,9 @@ This check has limits:
 - A picture of a page has no text Guard can compare.
 - Text sent to a local service (`localhost` or another loopback address) is not compared. A service on this
   computer can pass it on, so do not rely on this check there.
+- For a tool the page itself offers, Guard also joins the short values of one call, in every order for up to
+  five values and in every pair for more. A value cut into three or more pieces, sent out of order among more
+  than five short values, is not put back together.
 - For an upload named by its path, Guard compares the file's name, not what is in the file. The upload itself
   still gets its own review, as described above.
 - A page inside a company network that is reached over a proxy or has a public address looks public to Guard.

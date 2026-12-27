@@ -162,11 +162,29 @@ fn the_same_ask_later_is_another_one_and_the_other_route_adds_none() {
     };
     ask("hook", START);
     ask("mcp", START + 5);
-    assert_eq!(super::asked(connection, START).expect("count"), 1);
+    assert_eq!(super::asked(connection, START, 0).expect("count"), 1);
     ask("hook", START + 86_400);
     ask("mcp", START + 86_403);
     ask("mcp", START + 2 * 86_400);
-    assert_eq!(super::asked(connection, START).expect("count"), 3);
+    assert_eq!(super::asked(connection, START, 0).expect("count"), 3);
+}
+
+/// An ask in the second a week ends belongs to that week only. One written later in that second
+/// belongs to the next.
+#[test]
+fn an_ask_is_counted_in_one_week() {
+    let home = guard_home();
+    let store = browser_live::open(home.path()).expect("open");
+    let connection = &store.connection;
+    let end = START + WEEK_SECONDS;
+    tick(connection, START).expect("start");
+    asked(connection, end);
+    tick(connection, end).expect("week");
+    assert_eq!(note(home.path())["asked"], 1);
+    asked(connection, end);
+    asked(connection, end);
+    tick(connection, end + WEEK_SECONDS).expect("next week");
+    assert_eq!(note(home.path())["asked"], 2);
 }
 
 #[test]

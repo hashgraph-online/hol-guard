@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Mutex;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use crate::browser_driver_connect::Environment;
 use crate::browser_live;
@@ -142,10 +142,12 @@ fn owed(connection: &Connection, now_unix: i64) -> rusqlite::Result<Option<i64>>
 
 /// The person has heard of the pause at `at`. A later one stays owed.
 fn settle(connection: &Connection, at: i64) -> rusqlite::Result<()> {
-    if state::read::<Option<i64>>(connection, PAUSED)? == Some(at) {
-        state::write(connection, PAUSED, &None::<i64>)?;
+    // One step, so a pause that a hook writes down meanwhile is not lost.
+    let write = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+    if state::read::<Option<i64>>(&write, PAUSED)? == Some(at) {
+        state::write(&write, PAUSED, &None::<i64>)?;
     }
-    Ok(())
+    write.commit()
 }
 
 /// Shows the notice of a pause that is still owed, off the daemon's heartbeat.

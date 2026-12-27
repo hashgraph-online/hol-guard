@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use guard_command::browser_hook_route::hook_browser_route;
 use guard_contracts::GuardHookEnvelopeV2;
@@ -65,6 +66,9 @@ pub(crate) struct Renamed {
     pub(super) home: PathBuf,
     /// The settings variables of the process that relayed the call. `None` when nothing said them.
     pub(super) variables: Option<HashMap<String, String>>,
+    /// The driver the first look found. Every record of one call names the same one, also when the
+    /// settings change between two of them.
+    pub(super) found: Arc<OnceLock<Option<&'static str>>>,
 }
 
 impl Renamed {
@@ -77,11 +81,16 @@ impl Renamed {
             server,
             home,
             variables: None,
+            found: Arc::default(),
         })
     }
 
     /// The first-party driver the settings of `harness` start under this name.
     fn driver(&self, harness: &str) -> Option<&'static str> {
+        *self.found.get_or_init(|| self.look_up(harness))
+    }
+
+    fn look_up(&self, harness: &str) -> Option<&'static str> {
         let environment = Environment {
             home: self.home.clone(),
             variables: self.variables.clone().unwrap_or_else(|| {
@@ -146,6 +155,7 @@ pub(crate) fn note_hook_answer(
             server,
             home: PathBuf::from(&source.home_dir),
             variables: None,
+            found: Arc::default(),
         }),
         lane: HOOK_ROUTE,
         session: envelope
@@ -193,12 +203,15 @@ impl Answer {
         }
     }
 
-    /// Counts the call, which its route already lists, as made safe.
+    /// Counts the call, which its route already lists, as made safe. When the history was cleared
+    /// since, the call is in the row without a session.
     pub(super) fn made_safe_in(&self, connection: &Connection) -> rusqlite::Result<()> {
         connection
             .execute(
                 "update browser_route_answers set made_safe = made_safe + 1 \
-                 where harness = ?1 and driver = ?2 and lane = ?3 and session_key = ?4",
+                 where harness = ?1 and driver = ?2 and lane = ?3 and session_key = \
+                 (select max(session_key) from browser_route_answers where harness = ?1 \
+                 and driver = ?2 and lane = ?3 and session_key in (?4, ''))",
                 params![
                     self.harness,
                     self.driver,

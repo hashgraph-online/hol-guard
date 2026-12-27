@@ -133675,6 +133675,30 @@
       "page": "docs-article"
     },
     {
+      "id": "neg-browser-chrome-devtools-page-tool-carries-seen-text-swapped",
+      "server": "chrome-devtools",
+      "tool": "execute_webmcp_tool",
+      "arguments": {
+        "toolName": "search_docs",
+        "input": "{\"after\": \"-marigold-2284\", \"before\": \"kestrel-7391\"}"
+      },
+      "expect": "block",
+      "state": "act-page-tool-private-text-seen",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-page-tool-short-fields-after-private-page",
+      "server": "chrome-devtools",
+      "tool": "execute_webmcp_tool",
+      "arguments": {
+        "toolName": "search_docs",
+        "input": "{\"page\": 2, \"query\": \"retry\", \"section\": \"limits\"}"
+      },
+      "expect": "allow",
+      "state": "act-page-tool-private-text-seen",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-chrome-devtools-fill",
       "server": "chrome-devtools",
       "tool": "fill",

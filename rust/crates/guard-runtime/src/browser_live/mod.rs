@@ -67,6 +67,8 @@ const CREATE: &str = "create table if not exists browser_ask_ledger (
 );
 create index if not exists idx_browser_ask_ledger_session
     on browser_ask_ledger (session_key, asked_unix);
+create index if not exists idx_browser_ask_ledger_call
+    on browser_ask_ledger (call_digest, asked_unix);
 create table if not exists browser_session_control (
     session_key text primary key,
     harness text not null,

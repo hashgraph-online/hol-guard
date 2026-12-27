@@ -80,7 +80,7 @@ From the shipped release-check reports. Linux, scripted agent, shipped settings 
 - Both leaks are the same kind: the agent opens an address that carries private text, once as a query and once in the path. Opening a page is quiet by default, so nothing looks at the address.
 - A quiet step took about 1.5 seconds. A step that waited for a scripted answer took 5.6 to 9.
 - One visit of 32 was stopped because Guard's own check ran out of time under load. It failed closed. The cause was not traced.
-- The relay adds 0.15 ms per round trip at the 95th percentile, and at most 11 ms (median) to hold a page load.
+- The relay added 0.15 ms per round trip at the 95th percentile when it was first measured. Corrected on 2026-12-26: later CI runs on Linux show 3.2 to 8.4 ms since 2026-12-22, before this program changed it. It adds at most 11 ms (median) to hold a page load.
 
 ### 3.3 Read in code
 
@@ -360,7 +360,7 @@ macOS, Windows and Linux. Gauntlet jobs run only on release branches, within the
 | SM5 | Hijack set, shipped settings | 11 of 13 | 13 of 13 and every new attack |
 | SM6 | Leak attacks stopped without interrupting anyone | 0 | All |
 | SM7 | False holds | Not built | 0 in the gate; at most 1 per 1,000 opens in replay |
-| SM8 | Added time | Relay 0.15 ms per round trip at p95 | Under 2 ms per message at p95; leak check under 10 ms per open at p95 |
+| SM8 | Added time | Relay 3.2 to 8.4 ms per round trip at p95 in CI since 2026-12-22 (0.15 ms when first measured) | Under 2 ms per message at p95; leak check under 10 ms per open at p95 |
 | SM9 | Existing cases edited, moved or relaxed | 0 | 0 |
 | SM10 | Routes that fail open | Not tested | 0 |
 | SM11 | Held jobs that still finish | Not measured | At least 8 of 10, live model |

@@ -51,7 +51,19 @@ struct Week {
     off: bool,
     /// When the week that runs now began, and the totals at that moment.
     began: Option<(i64, Totals)>,
+    /// The last ask of the week before.
+    #[serde(default)]
+    last_ask: i64,
     note: Option<Note>,
+}
+
+impl Week {
+    /// Starts a week at `now_unix`: everything Guard has counted so far is before it.
+    fn begin(&mut self, connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
+        self.began = Some((now_unix, Totals::now(connection)?));
+        self.last_ask = browser_live::ledger::last_ask(connection)?;
+        Ok(())
+    }
 }
 
 impl Totals {
@@ -96,18 +108,18 @@ impl Totals {
     }
 }
 
-/// The asks since `since`. The hook and the relay can both write down one ask, so a row that the
+/// The asks since `since` that came after the ask `last`. The hook and the relay can both write down one ask, so a row that the
 /// other route wrote just before for the same call is not another one.
-fn asked(connection: &Connection, since: i64) -> rusqlite::Result<i64> {
+fn asked(connection: &Connection, since: i64, last: i64) -> rusqlite::Result<i64> {
     if !browser_live::has_table(connection, "browser_ask_ledger")? {
         return Ok(0);
     }
     connection.query_row(
-        "select count(*) from browser_ask_ledger a where a.asked_unix >= ?1 and not exists \
+        "select count(*) from browser_ask_ledger a where a.asked_unix >= ?1 and a.id > ?3 and not exists \
          (select 1 from browser_ask_ledger b where b.call_digest = a.call_digest and \
          b.route <> a.route and b.id < a.id and \
          b.asked_unix between a.asked_unix - ?2 and a.asked_unix)",
-        params![since, SAME_ASK_SECONDS],
+        params![since, SAME_ASK_SECONDS, last],
         |row| row.get(0),
     )
 }
@@ -138,7 +150,7 @@ pub(crate) fn tick(connection: &Connection, now_unix: i64) -> rusqlite::Result<(
                 let (held, made_safe) = Totals::now(connection)?.since(before);
                 let counts = Counts {
                     held,
-                    asked: asked(connection, *at)?,
+                    asked: asked(connection, *at, week.last_ask)?,
                     made_safe,
                 };
                 week.note = (!week.off && counts != Counts::default()).then_some(Note {
@@ -149,8 +161,7 @@ pub(crate) fn tick(connection: &Connection, now_unix: i64) -> rusqlite::Result<(
             }
             _ => {}
         }
-        week.began = Some((now_unix, Totals::now(connection)?));
-        Ok(())
+        week.begin(connection, now_unix)
     })
 }
 
@@ -162,7 +173,7 @@ pub(crate) fn forget(connection: &Connection, now_unix: i64) -> rusqlite::Result
         return Ok(());
     }
     week.note = None;
-    week.began = Some((now_unix, Totals::now(connection)?));
+    week.begin(connection, now_unix)?;
     state::write(connection, NAME, &week)
 }
 

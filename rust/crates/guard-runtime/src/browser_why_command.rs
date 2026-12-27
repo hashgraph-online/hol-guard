@@ -194,8 +194,9 @@ fn held(summary: &str, row: &StoredRow) -> Value {
         }
         "allowed" => "You allowed this step. Ask the agent to do it again if it did not run.",
         "blocked" => {
-            "You blocked this step. If that was wrong, remove the block in the dashboard and ask \
-             the agent to do the step again."
+            "You blocked this step. If that was wrong, ask the agent to do it again, then answer \
+             the new step in the Browser area of the dashboard. If you saved a block for it, \
+             remove that block first."
         }
         _ => {
             "This step is too old to allow. Ask the agent to do it again, then answer the new \
