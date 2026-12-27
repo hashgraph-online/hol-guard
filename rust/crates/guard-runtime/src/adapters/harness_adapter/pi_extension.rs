@@ -115,10 +115,28 @@ fn stable_cli(ctx: &Ctx, runtime: &Runtime) -> Step<String> {
     Ok("hol-guard".to_owned())
 }
 
+/// Historic form is used only for byte comparisons by the combined uninstaller.
+fn holder_script(mode: JobBootstrap, historic: bool) -> String {
+    let current = job_bootstrap(mode);
+    if !historic {
+        return current;
+    }
+    current
+        .replace(
+            "guard.native_process_stop_scope",
+            "guard.codex_hook_windows_job",
+        )
+        .replace(
+            "windows_process_lease",
+            "assign_current_process_to_windows_hook_job",
+        )
+}
+
 fn windows_compatibility_cli_bootstrap(
     package_root: &str,
     guard_home: &str,
     harness: &str,
+    historic: bool,
 ) -> String {
     format!(
         "import json,os,sys;sys.path.insert(0,{root});\
@@ -128,7 +146,7 @@ fn windows_compatibility_cli_bootstrap(
          'package_root':{root},'guard_home':{home},\
          'cli_args':argv,'harness':{harness},'timeout_seconds':0.75}};\
          raise SystemExit(run_stored_command(['__guard-bounded-hook',json.dumps(config)]))",
-        holder = job_bootstrap(JobBootstrap::Bounded),
+        holder = holder_script(JobBootstrap::Bounded, historic),
         root = py_repr_str(package_root),
         home = py_repr_str(guard_home),
         harness = py_repr_str(harness),
@@ -140,6 +158,7 @@ fn windows_recovery_bootstrap(
     guard_home: &str,
     home: &str,
     native_live_recovery: bool,
+    historic: bool,
 ) -> String {
     let (check_upgrade, mode) = if native_live_recovery {
         (
@@ -151,7 +170,7 @@ fn windows_recovery_bootstrap(
     } else {
         ("", JobBootstrap::Recovery)
     };
-    let holder = job_bootstrap(mode);
+    let holder = holder_script(mode, historic);
     format!(
         "import os,sys;sys.path.insert(0,{root});{check_upgrade}\
          {holder}from pathlib import Path;\
@@ -172,6 +191,7 @@ fn render_request(
     harness: &str,
     display_name: &str,
     settings: &Path,
+    historic: bool,
 ) -> Step<Value> {
     let guard_home = path_text(&ctx.guard_home);
     let hook_args = guard_args(ctx, harness);
@@ -203,7 +223,7 @@ fn render_request(
             json!([
                 "-I",
                 "-c",
-                windows_compatibility_cli_bootstrap(root, &guard_home, harness)
+                windows_compatibility_cli_bootstrap(root, &guard_home, harness, historic)
             ])
         } else {
             json!([])
@@ -221,6 +241,7 @@ fn render_request(
                 &guard_home,
                 &path_text(&ctx.home),
                 request.get("native_live_recovery").is_some(),
+                historic,
             ),
         ]);
         request["taskkill_path"] = windows.get("taskkill").cloned().unwrap_or(Value::Null);
@@ -305,8 +326,39 @@ pub(super) fn render_source(
     display_name: &str,
     settings: &Path,
 ) -> Step<String> {
-    let request = render_request(ctx, runtime, variant, harness, display_name, settings)?;
-    let answer = crate::pi_extension_render::render(&request)
+    let request = render_request(
+        ctx,
+        runtime,
+        variant,
+        harness,
+        display_name,
+        settings,
+        false,
+    )?;
+    render(&request)
+}
+
+/// Only the former combined install can authorize removal of the other
+/// harness's extension. Compare the whole source, including its old job import.
+pub(super) fn matches_combined(
+    ctx: &Ctx,
+    runtime: &Runtime,
+    variant: &str,
+    settings: &Path,
+    source: &str,
+) -> Step<bool> {
+    if render_source(ctx, runtime, variant, "pi", "Pi", settings)? == source {
+        return Ok(true);
+    }
+    if !ctx.windows {
+        return Ok(false);
+    }
+    let historical = render_request(ctx, runtime, variant, "pi", "Pi", settings, true)?;
+    Ok(render(&historical)? == source)
+}
+
+fn render(request: &Value) -> Step<String> {
+    let answer = crate::pi_extension_render::render(request)
         .map_err(|error| Failure::Refusal(format!("Pi extension render failed: {error}")))?;
     answer
         .get("source")

@@ -209,6 +209,40 @@ def test_installed_hook_observations_match_real_current_and_previous_push(tmp_pa
     assert helper_calls and all(path == pinned for path in helper_calls)
 
 
+def test_installed_combined_extension_requires_exact_source(tmp_path: Path) -> None:
+    for variant in ("active", "previous"):
+        _check_combined_extension(tmp_path / variant, variant)
+
+
+def _check_combined_extension(tmp_path: Path, variant: str) -> None:
+    from codex_plugin_scanner.guard.harness_context import HarnessContext
+    from codex_plugin_scanner.guard.native_extension import extension_source, legacy_omp_extension_is_verified
+
+    context = HarnessContext(home_dir=tmp_path, guard_home=tmp_path / ".hol-guard", workspace_dir=None)
+    settings = tmp_path / ".omp" / "agent" / "settings.json"
+    extension = settings.parent / "extensions" / "hol-guard.ts"
+    extension.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"extensions": [str(extension)]}), encoding="utf-8")
+    installed: dict[str, object] = {
+        "active": True,
+        "manifest": {"config_path": str(tmp_path / ".pi" / "agent" / "extensions" / extension.name)},
+    }
+    source = extension_source("pi", context, variant=variant, config_path=settings)
+    sources = [source]
+    if sys.platform == "win32" and os.environ["HOL_GUARD_MCP_RUNTIME_KIND"] == "current":
+        assert "windows_process_lease" in source
+        sources.append(
+            source.replace("guard.native_process_stop_scope", "guard.codex_hook_windows_job").replace(
+                "windows_process_lease", "assign_current_process_to_windows_hook_job"
+            )
+        )
+    for candidate in sources:
+        extension.write_bytes(candidate.encode())
+        assert legacy_omp_extension_is_verified(context, installed)
+        extension.write_bytes(candidate.encode() + b" ")
+        assert not legacy_omp_extension_is_verified(context, installed)
+
+
 def test_installed_hook_job_retires_descendant_on_owner_loss(tmp_path: Path) -> None:
     """Observe the live holder and child through the same handles before and after owner loss."""
     if sys.platform != "win32":

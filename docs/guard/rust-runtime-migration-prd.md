@@ -54,6 +54,8 @@ Ship runner reauthorization and worker routing together. Rust selects the execut
 
 When a resident cannot answer, report a degraded writer and omit private recovery signals. If a receipt was committed before the resident stopped, the replacement must link the activity to that receipt without accepting or deduplicating a second copy.
 
+Generate the Windows bootstrap for Pi, Oh My Pi and OpenCode in Rust. Only daemon recovery may request breakaway. Bind the shared process transport in the source installation manifest. Check that a changed transport invalidates the installation and that restoring the recorded bytes restores trust. Preserve imports used by saved launchers until the upgrade path has replaced them.
+
 Use the same candidate to test the Windows bootstrap and resident evidence writer. A verified bootstrap must be able to start its job holder before probing runtime capabilities. Require the native acknowledgement within the startup budget and keep the private pipe open for the owning process. Rust defines each writer route, size check and missing-feature failure for the upgrade path.
 
 Ship the frozen command forwarder and workspace grants together with the remaining migration. Rust selects compatible launch modes and the workspace route. Preserve the pre-input refusal for older launchers with a relative Guard home. A legacy grant may widen a review only for an executable outside the workspace roots. It must never clear an independent review reason.
