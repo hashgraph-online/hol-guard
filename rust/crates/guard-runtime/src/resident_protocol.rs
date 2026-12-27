@@ -488,11 +488,11 @@ pub(crate) fn safe_error_response(code: &str, retryable: bool) -> Vec<u8> {
         }))
         .unwrap_or_else(|_| error_response("native_response_encode_failed", false));
     }
-    serde_json::to_vec(&serde_json::json!({
-        "error": "native_request_invalid_json",
-        "retryable": retryable,
-    }))
-    .unwrap_or_else(|_| error_response("native_request_invalid_json", retryable))
+    invalid_request_response(retryable)
+}
+
+pub(crate) fn invalid_request_response(retryable: bool) -> Vec<u8> {
+    error_response("native_request_invalid_json", retryable)
 }
 
 #[cfg(test)]

@@ -363,7 +363,9 @@ pub(super) fn among_steps(
         .find_map(|step| match &step.action {
             Action::Enter { directory, .. } => Some(directory.clone()),
             _ => None,
-        })?;
+        })
+        // Without a `cd` this is the session's folder, as checked above.
+        .or_else(|| (reading == Reading::Boxed).then(|| root.clone()))?;
     // The steps after the program were planned from the files as they are
     // now. A `cd`, a walk or a failure read from a missing file could be
     // another one once the program has run.

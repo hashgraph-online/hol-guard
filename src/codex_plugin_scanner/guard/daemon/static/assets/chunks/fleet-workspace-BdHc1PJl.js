@@ -287,7 +287,7 @@ function actionForCheck(check, repairHarness) {
 function ProtectionGapReason({ check }) {
   const reasonText = protectionReasonText(check.reason_code);
   if (reasonText === null) {
-    return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-0.5 block font-mono text-[10px] text-slate-400", children: [
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-0.5 block font-mono text-xs text-slate-600", children: [
       "Reason code: ",
       check.reason_code
     ] });
@@ -315,7 +315,7 @@ function ProtectionGapItem({
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold text-brand-dark", children: action.label }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ml-1 text-[10px] font-medium uppercase tracking-wide text-slate-400", children: statusLabel }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ml-1 text-xs font-medium text-slate-600", children: statusLabel }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 block", children: action.detail }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ProtectionGapReason, { check })
     ] })
@@ -357,7 +357,7 @@ function HarnessSettingsLink({
     {
       type: "button",
       onClick: handleOpen,
-      className: "min-h-8 text-sm font-medium text-brand-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
+      className: "min-h-11 text-sm font-medium text-brand-dark hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
       children: [
         "Open ",
         harnessDisplayName(harness),
@@ -608,7 +608,7 @@ function FleetProtectionRecovery(props) {
             type: "button",
             onClick: handleDetailsToggle,
             "aria-expanded": detailsOpen,
-            className: "mt-3 inline-flex items-center gap-1 text-xs font-medium text-brand-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
+            className: "mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand-dark hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
             children: [
               hasRepairableGaps ? "View repair details" : "View protection details",
               /* @__PURE__ */ jsxRuntimeExports.jsx(

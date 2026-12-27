@@ -116,7 +116,7 @@ function QuietSteps({ steps, label }: { steps: GuardRepairStep[]; label: string 
   if (steps.length === 0) return null;
   return (
     <details className="py-1">
-      <summary className="cursor-pointer text-xs font-medium text-brand-primary">
+      <summary className="cursor-pointer py-3 text-sm font-medium text-brand-dark">
         {steps.length} {label}
       </summary>
       <RepairStepItems steps={steps} />
@@ -232,7 +232,7 @@ export function GuardRepairControl({
           </div>
         ) : null}
         {phase.kind === "error" ? (
-          <p role="alert" className="text-sm text-brand-attention">{phase.message}</p>
+          <p role="alert" className="text-sm text-brand-attention-text">{phase.message}</p>
         ) : null}
       </div>
       {phase.kind === "proof" ? (

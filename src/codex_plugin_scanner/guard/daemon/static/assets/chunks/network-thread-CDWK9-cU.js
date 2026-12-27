@@ -1,6 +1,6 @@
-import { r as reactExports, l as listContextWorkspaces, x as listContextAgentSessions, G as fetchSettings, n as harnessDisplayName, j as jsxRuntimeExports, A as ActionButton, s as ask, S as SettingsSaveProofModal } from "../guard-dashboard.js";
+import { r as reactExports, l as listContextWorkspaces, x as listContextAgentSessions, G as fetchSettings, n as harnessDisplayName, j as jsxRuntimeExports, A as ActionButton, s as ask, S as SettingsSaveProofModal, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-BWYdChuC.js";
-import { p as projectSessions, l as localName } from "./network-workspace-CJtLhqf7.js";
+import { p as projectSessions, l as localName } from "./network-workspace-DCPPZcAb.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CESzA_6P.js";
@@ -418,8 +418,12 @@ function OverviewConversation({
       setNoteError("");
       setOrder([]);
       setConnecting({});
-    } catch {
-      setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
+    } catch (cause) {
+      if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
+        setNoteError("The saved notes changed. Remove the note and choose it again. Your draft is still here.");
+      } else {
+        setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
+      }
     } finally {
       setBusy(false);
     }
@@ -564,6 +568,7 @@ function OverviewConversation({
             onClick: () => {
               setAttachment(void 0);
               setNotes([]);
+              setNoteError("");
             },
             children: "Remove note"
           }

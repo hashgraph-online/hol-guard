@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { CloudConnector, WakeInstructions } from "./network-cloud-connector";
+import { ContextAssistanceApiError } from "./context-assistance/api";
 import { requestContextWorkspace, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
@@ -186,8 +187,12 @@ export default function OverviewConversation({
       setNoteError("");
       setOrder([]);
       setConnecting({});
-    } catch {
-      setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
+    } catch (cause) {
+      if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
+        setNoteError("The saved notes changed. Remove the note and choose it again. Your draft is still here.");
+      } else {
+        setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
+      }
     } finally {
       setBusy(false);
     }
@@ -356,6 +361,7 @@ export default function OverviewConversation({
                 onClick={() => {
                   setAttachment(undefined);
                   setNotes([]);
+                  setNoteError("");
                 }}
               >
                 Remove note
