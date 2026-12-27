@@ -8,7 +8,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -194,37 +194,19 @@ fn a_terminated_daemon_records_why_and_a_killed_one_is_named_by_the_next() {
 }
 
 fn start_with_interrupt_disposition(home: &Path, ignored: bool) -> Daemon {
-    use nix::libc;
-
-    let mut command = Command::new(runtime_binary());
-    // SAFETY: prepare initialized signal storage before the child exists;
-    // sigemptyset/sigaddset only modify these local values.
-    let (action, signals) = unsafe {
-        let mut action: libc::sigaction = std::mem::zeroed();
-        let mut signals: libc::sigset_t = std::mem::zeroed();
-        action.sa_sigaction = if ignored {
-            libc::SIG_IGN
-        } else {
-            libc::SIG_DFL
-        };
-        assert_eq!(libc::sigemptyset(&mut action.sa_mask), 0);
-        assert_eq!(libc::sigemptyset(&mut signals), 0);
-        assert_eq!(libc::sigaddset(&mut signals, libc::SIGINT), 0);
-        (action, signals)
+    // Match the existing isolated shell fixture: exec keeps the synthetic
+    // child's PID and changes no signal disposition in the test runner.
+    // A shell that inherited an ignored INT may not reset it to default;
+    // the default-exit assertion then fails rather than claiming success.
+    let trap = if ignored {
+        "trap '' INT; exec \"$@\""
+    } else {
+        "trap - INT; exec \"$@\""
     };
-    // SAFETY: only the synthetic child, before exec, calls async-signal-safe
-    // sigaction/sigprocmask with prepared storage. The test runner's signal
-    // disposition and mask are untouched.
-    unsafe {
-        command.pre_exec(move || {
-            if libc::sigaction(libc::SIGINT, &action, std::ptr::null_mut()) != 0
-                || libc::sigprocmask(libc::SIG_UNBLOCK, &signals, std::ptr::null_mut()) != 0
-            {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", trap, "interrupt-fixture"])
+        .arg(runtime_binary());
     launch_daemon(home, command)
 }
 
