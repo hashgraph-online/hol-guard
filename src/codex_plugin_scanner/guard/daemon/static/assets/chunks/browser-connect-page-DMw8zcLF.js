@@ -1,5 +1,5 @@
-import { r as reactExports, gK as previewBrowserConnect, gL as confirmBrowserConnect, j as jsxRuntimeExports, gM as BrowserConnectError, gN as dashboardSessionScope, gO as readGuardToken, fm as CONNECT_HARNESSES, fl as browserConnectPath, aj as HiMiniCheckCircle, aT as HiMiniExclamationTriangle, aG as HiMiniShieldCheck } from "../guard-dashboard.js";
-import { P as PinDriverLink } from "./pin-driver-link-DBJfgPi5.js";
+import { r as reactExports, gK as previewBrowserConnect, gL as confirmBrowserConnect, j as jsxRuntimeExports, gM as BrowserConnectError, gN as dashboardSessionScope, gO as readGuardToken, fn as CONNECT_HARNESSES, fm as browserConnectPath, aj as HiMiniCheckCircle, aT as HiMiniExclamationTriangle, aG as HiMiniShieldCheck } from "../guard-dashboard.js";
+import { P as PinDriverLink } from "./pin-driver-link-CAkwIc_C.js";
 function connectLinkBound() {
   return dashboardSessionScope(readGuardToken())?.kind === "connect";
 }

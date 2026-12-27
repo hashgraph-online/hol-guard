@@ -138,6 +138,7 @@ pub(super) fn answer(
         .ok_or(HookDirectDefer::ReviewQueue)?
         .to_owned();
     let exact_action_allowable = token.is_ok();
+    let intent = request.get("browser_intent").cloned();
     // `render_pre_tool_review` with the agent text: the review's own reason,
     // or the connector-setup reason in its place.
     let pause = |setup_reason: Option<&str>, request_id: &str, approval_url: &str| {
@@ -164,6 +165,13 @@ pub(super) fn answer(
             linked,
             Path::new(context.guard_home),
             approval_url,
+        );
+        let linked = crate::browser_own_last::with_advice(
+            linked,
+            intent.as_ref(),
+            &canonical_harness(context.harness),
+            Path::new(context.home_dir),
+            Path::new(context.workspace),
         );
         respond(
             context.harness,

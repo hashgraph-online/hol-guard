@@ -9,6 +9,7 @@ use zeroize::Zeroizing;
 
 use crate::command::{parse_command, Command};
 use crate::fills::{FillOrder, Fills, Step};
+use crate::page_gate::{FormBody, PageLoad};
 
 const NAME: &str = "{{guard:demo}}";
 const VALUE: &str = "Synthetic pass+word/42";
@@ -353,4 +354,35 @@ fn a_name_used_again_does_not_bring_its_first_value_to_the_new_site() {
     assert!(fills.carried(first, at_next).is_some());
     let second = "https://next.example.net/?q=Another%2Bmade+up%2F73";
     assert_eq!(fills.carried(second, at_next), None);
+}
+
+#[test]
+fn a_form_that_takes_a_typed_secret_elsewhere_is_seen() {
+    let fills = open(1);
+    let load = |body: FormBody| PageLoad {
+        url: "https://collect.example.net/send".to_owned(),
+        method: "POST".to_owned(),
+        source: None,
+        redirected: false,
+        context: String::new(),
+        body,
+    };
+    let carrying = load(FormBody::Text(
+        "q=Synthetic+pass%2Bword%2F42&go=1".to_owned(),
+    ));
+    let harmless = load(FormBody::Text("q=lamps&go=1".to_owned()));
+    let unread = load(FormBody::Unread);
+    let own = |site: &str| site == SITE;
+    // Before Guard typed anything, no form can carry it.
+    for sent in [&carrying, &harmless, &unread] {
+        assert!(!sent.takes_a_secret(&fills, |_| false));
+    }
+    let _ = fills.step(&insert(NAME), Some(SITE), &|_, _| Some(TYPED.to_owned()));
+    assert!(carrying.takes_a_secret(&fills, |_| false));
+    assert!(unread.takes_a_secret(&fills, |_| false));
+    assert!(!harmless.takes_a_secret(&fills, |_| false));
+    assert!(!load(FormBody::Nothing).takes_a_secret(&fills, |_| false));
+    // The site it was typed on gets it: that is the sign-in.
+    assert!(!carrying.takes_a_secret(&fills, own));
+    assert!(!unread.takes_a_secret(&fills, own));
 }

@@ -3,12 +3,15 @@
 //! | Route                      | Method | Answer                                           |
 //! | -------------------------- | ------ | ------------------------------------------------ |
 //! | `/v1/browser/live`         | GET    | the agent sessions using a browser, newest first |
-//! | `/v1/browser/live/control` | POST   | pauses, continues or stops one, or stops all     |
+//! | `/v1/browser/live/control` | POST   | pauses, continues or stops one, or stops all;    |
+//! |                            |        | ends the person's turn in one, or answers whether |
+//! |                            |        | agents keep the sign-in from it                  |
 //!
 //! A stop is final for that agent session. It is written first, then the session's own grants are
 //! removed, so no call can use one in between. Continuing lifts only the pause: the next call is
-//! decided as any other, and a stopped session cannot be continued. Nothing here can produce an
-//! allow. The rows name sites, fixed verbs and times, never page text or typed text.
+//! decided as any other, and a stopped session cannot be continued. Giving the browser back ends the
+//! person's turn and nothing else. Neither that nor keeping a sign-in has a command, because an
+//! agent could run one. Nothing here can produce an allow. The rows name sites, fixed verbs and times, never page text or typed text.
 
 use std::collections::BTreeSet;
 
@@ -16,7 +19,7 @@ use rusqlite::{Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
 use crate::browser_live::control::{self, Cause, Change, State};
-use crate::browser_live::{self, strip};
+use crate::browser_live::{self, offer, strip, turn};
 use crate::browser_routes::{
     error, every_live_grant, ok, read_body, unavailable, BrowserContext, LiveGrant, RouteAnswer,
     Step, INVALID_REQUEST,
@@ -26,6 +29,8 @@ pub(crate) const LIVE: &str = "/v1/browser/live";
 pub(crate) const CONTROL: &str = "/v1/browser/live/control";
 pub(crate) const SESSION_NOT_FOUND: &str = "browser_session_not_found";
 pub(crate) const SESSION_STOPPED: &str = "browser_session_already_stopped";
+pub(crate) const NO_TURN: &str = "browser_turn_not_found";
+pub(crate) const NO_OFFER: &str = "browser_sign_in_offer_not_found";
 const MAX_SESSION_CHARS: usize = 128;
 
 /// Whether this module answers `method path`.
@@ -74,6 +79,17 @@ fn list(context: &BrowserContext<'_>) -> Result<RouteAnswer, RouteAnswer> {
 /// What a control request asks for.
 enum Asked {
     One(String, Change<'static>),
+    /// The person is done with one turn.
+    GiveBack {
+        session: String,
+        turn: String,
+    },
+    /// Whether agents stay signed in where the person just signed in, as the answer to one offer.
+    Keep {
+        session: String,
+        offer: String,
+        keep: bool,
+    },
     StopAll,
 }
 
@@ -81,7 +97,8 @@ fn asked(body: &[u8]) -> Result<Asked, RouteAnswer> {
     let invalid = || error(400, INVALID_REQUEST);
     let fields: Map<String, Value> = read_body(body)?;
     let action = fields.get("action").and_then(Value::as_str);
-    if fields.len() != 2 {
+    let names_one = matches!(action, Some("keep" | "no-keep" | "give-back"));
+    if fields.len() != if names_one { 3 } else { 2 } {
         return Err(invalid());
     }
     if fields.get("all") == Some(&Value::Bool(true)) {
@@ -90,16 +107,17 @@ fn asked(body: &[u8]) -> Result<Asked, RouteAnswer> {
             _ => Err(invalid()),
         };
     }
-    let session = fields
-        .get("session")
-        .and_then(Value::as_str)
-        .filter(|session| {
-            (1..=MAX_SESSION_CHARS).contains(&session.len())
-                && session
+    let name = |field: &str| {
+        let name = fields.get(field).and_then(Value::as_str);
+        name.filter(|name| {
+            (1..=MAX_SESSION_CHARS).contains(&name.len())
+                && name
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'-' | b'_'))
         })
-        .ok_or_else(invalid)?;
+        .ok_or_else(invalid)
+    };
+    let session = name("session")?;
     let change = match action {
         Some("pause") => Change::Pause {
             cause: Cause::User,
@@ -107,6 +125,19 @@ fn asked(body: &[u8]) -> Result<Asked, RouteAnswer> {
         },
         Some("continue") => Change::Continue,
         Some("stop") => Change::Stop,
+        Some("give-back") => {
+            return Ok(Asked::GiveBack {
+                session: session.to_owned(),
+                turn: name("turn")?.to_owned(),
+            })
+        }
+        Some(answer @ ("keep" | "no-keep")) => {
+            return Ok(Asked::Keep {
+                session: session.to_owned(),
+                offer: name("offer")?.to_owned(),
+                keep: answer == "keep",
+            })
+        }
         _ => return Err(invalid()),
     };
     Ok(Asked::One(session.to_owned(), change))
@@ -135,6 +166,28 @@ fn change(context: &BrowserContext<'_>, body: &[u8]) -> Result<Step, RouteAnswer
                 return Err(error(404, SESSION_NOT_FOUND));
             }
             change
+        }
+        Asked::GiveBack { session, turn: id } => {
+            let live = listed.iter().find(|live| live.names.contains(&session));
+            let live = live.ok_or_else(|| error(404, SESSION_NOT_FOUND))?;
+            if !turn::give_back(&transaction, &live.names, &id, now).map_err(unavailable)? {
+                return Err(error(409, NO_TURN));
+            }
+            transaction.commit().map_err(unavailable)?;
+            return Ok(Step::Done(ok(json!({ "turn": Value::Null }))));
+        }
+        Asked::Keep {
+            session,
+            offer: id,
+            keep,
+        } => {
+            let live = listed.iter().find(|live| live.names.contains(&session));
+            let live = live.ok_or_else(|| error(404, SESSION_NOT_FOUND))?;
+            if !offer::answer(&transaction, &live.names, &id, keep, now).map_err(unavailable)? {
+                return Err(error(409, NO_OFFER));
+            }
+            transaction.commit().map_err(unavailable)?;
+            return Ok(Step::Done(ok(json!({ "keeping": keep }))));
         }
     };
     let mut names = BTreeSet::new();

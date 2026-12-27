@@ -15,6 +15,11 @@ use serde_json::{Map, Value};
 
 use crate::browser_secrets::mentions_placeholder;
 
+#[path = "mcp_relay_resident_snapshot.rs"]
+mod snapshot;
+
+use snapshot::{controls_in, devtools_page, Control};
+
 /// The request field, sent only when it is true.
 const FIELD: &str = "browser_first_click";
 /// The tools whose answer is the page's own list of controls.
@@ -37,20 +42,6 @@ const PLAIN_ARGUMENTS: [&str; 8] = [
     "element", "ref", "target", "uid", "text", "value", "submit", "pageId",
 ];
 const REFERENCES: [&str; 3] = ["ref", "target", "uid"];
-/// The roles of a control a person clicks on. A picture inside a button is not one: the button's
-/// own name would be missing.
-const CONTROLS: [&str; 10] = [
-    "button",
-    "link",
-    "tab",
-    "menuitem",
-    "checkbox",
-    "radio",
-    "switch",
-    "option",
-    "searchbox",
-    "textbox",
-];
 /// Words on a control that sends, keeps or starts something, next to the strict steps every
 /// site grant leaves out.
 const COMMITS: [&str; 24] = [
@@ -98,15 +89,13 @@ const SECRET_FIELDS: [&str; 10] = [
 #[derive(Clone, Debug, PartialEq)]
 enum Throwaway {
     Clean,
-    /// Guard filled a saved password in on this site. Other sites are over.
+    /// Guard filled a saved password in on this site, or the person signed in on it. Other sites
+    /// are over.
     SignedIn(String),
+    /// The person had the browser and gave it back. The page it shows next is the one they signed
+    /// in on, if it is on the site named here.
+    Handed(Option<String>),
     Over,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Control {
-    role: String,
-    name: String,
 }
 
 pub(super) struct FirstClick {
@@ -118,6 +107,10 @@ pub(super) struct FirstClick {
     /// know. It is kept until the browser is over. A page can give itself another path and keep its
     /// fields, an opened address may only start a download, and going back brings the fields back.
     typed: HashSet<String>,
+    /// How often the person had the browser before the last step.
+    turns: u32,
+    /// How many kept sign-ins Guard had put back before the last step.
+    restored: usize,
 }
 
 impl FirstClick {
@@ -132,12 +125,54 @@ impl FirstClick {
             controls: HashMap::new(),
             shown_on: None,
             typed: HashSet::new(),
+            turns: 0,
+            restored: 0,
         }
+    }
+
+    /// Whether no turn began since the last step.
+    pub(super) fn knows(&self, turns: u32) -> bool {
+        self.turns == turns
+    }
+
+    /// Whether the person had the browser since the last step. `turns` counts all of them.
+    pub(super) fn handed_over(&mut self, turns: u32) -> bool {
+        if self.turns == turns {
+            return false;
+        }
+        self.turns = turns;
+        self.state = match std::mem::replace(&mut self.state, Throwaway::Over) {
+            Throwaway::Clean => Throwaway::Handed(None),
+            Throwaway::SignedIn(site) => Throwaway::Handed(Some(site)),
+            state => state,
+        };
+        self.leave_page();
+        true
+    }
+
+    /// Guard put kept sign-ins back on `sites`, in this order. Whether one of them is new.
+    pub(super) fn restored(&mut self, sites: &[String]) -> bool {
+        let new = sites.get(self.restored..).unwrap_or_default();
+        for site in new {
+            self.state = match std::mem::replace(&mut self.state, Throwaway::Over) {
+                Throwaway::Clean => Throwaway::SignedIn(site.clone()),
+                Throwaway::SignedIn(held) if held == *site => Throwaway::SignedIn(held),
+                Throwaway::Handed(held) if held.as_ref().is_none_or(|held| held == site) => {
+                    Throwaway::Handed(Some(site.clone()))
+                }
+                _ => Throwaway::Over,
+            };
+        }
+        if self.state == Throwaway::Over {
+            self.controls.clear();
+        }
+        self.restored = sites.len();
+        !new.is_empty()
     }
 
     /// Whether nothing of the person's is in the browser, a saved password aside.
     pub(super) fn throwaway(&self) -> bool {
-        self.state != Throwaway::Over
+        matches!(self.state, Throwaway::Clean | Throwaway::SignedIn(_))
     }
 
     /// The site Guard filled a saved password in on.
@@ -240,6 +275,8 @@ impl FirstClick {
         };
         match intent {
             BrowserIntentV1::Inspect => {}
+            // The page the person left is not read yet, and this step may lead to another one.
+            _ if matches!(self.state, Throwaway::Handed(_)) => self.end(),
             BrowserIntentV1::Navigation => {
                 self.leave_page();
                 // A link with a random part may sign the browser in.
@@ -342,6 +379,18 @@ impl FirstClick {
         if !SNAPSHOTS.contains(&tool) {
             return;
         }
+        if let Throwaway::Handed(before) = &self.state {
+            // A page Guard cannot name says nothing yet: the next one decides.
+            let Some(page) = page else {
+                return;
+            };
+            self.state = match site_of(page) {
+                Some(site) if before.as_ref().is_none_or(|before| *before == site) => {
+                    Throwaway::SignedIn(site)
+                }
+                _ => Throwaway::Over,
+            };
+        }
         self.controls = if cut || !self.throwaway() {
             HashMap::new()
         } else {
@@ -358,88 +407,6 @@ fn origin(address: &str) -> String {
         .find(['/', '?', '#', '\\'])
         .map_or(address.len(), |at| host + at);
     address[..end].to_ascii_lowercase()
-}
-
-/// The controls a snapshot names, by their reference. A reference the text holds twice is left
-/// out: page text could have written the second one.
-fn controls_in(text: &str) -> HashMap<String, Control> {
-    let mut controls = HashMap::new();
-    let mut seen = HashSet::new();
-    let mut twice = HashSet::new();
-    for line in text.lines() {
-        for reference in references(line) {
-            if !seen.insert(reference.to_owned()) {
-                twice.insert(reference.to_owned());
-            }
-        }
-        if let Some((reference, control)) = playwright_line(line).or_else(|| devtools_line(line)) {
-            controls.insert(reference.to_owned(), control);
-        }
-    }
-    controls.retain(|reference, _| !twice.contains(reference));
-    controls
-}
-
-fn references(line: &str) -> impl Iterator<Item = &str> {
-    let bracketed = line
-        .split("[ref=")
-        .skip(1)
-        .filter_map(|rest| rest.split_once(']').map(|(reference, _)| reference));
-    let plain = line
-        .split("uid=")
-        .skip(1)
-        .filter_map(|rest| rest.split_whitespace().next());
-    bracketed.chain(plain)
-}
-
-/// `- button "Continue" [ref=e5] [cursor=pointer]:`, which YAML may put in single quotes.
-fn playwright_line(line: &str) -> Option<(&str, Control)> {
-    let item = line.trim_start().strip_prefix("- ")?;
-    let item = item.strip_prefix('\'').unwrap_or(item);
-    let (control, rest) = role_and_name(item)?;
-    let (attributes, _) = rest.rsplit_once(']')?;
-    let reference = attributes.split("[ref=").nth(1)?.split(']').next()?;
-    Some((reference, control))
-}
-
-/// `uid=1_2 button "Continue"`.
-fn devtools_line(line: &str) -> Option<(&str, Control)> {
-    let (reference, item) = line.trim_start().strip_prefix("uid=")?.split_once(' ')?;
-    Some((reference, role_and_name(item)?.0))
-}
-
-/// The address in the line a DevTools snapshot opens with, which the driver writes:
-/// `uid=1_0 RootWebArea "Shop" url="https://shop.example/"`. A title that could pass for the
-/// address names no page. The address only counts once the browser itself confirms the same one.
-fn devtools_page(text: &str) -> Option<&str> {
-    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
-    let line = lines.find(|line| !line.starts_with("## "))?;
-    let (_, item) = line.strip_prefix("uid=")?.split_once(' ')?;
-    let mut parts = item.strip_prefix("RootWebArea ")?.split("url=\"");
-    let (_, address, None) = (parts.next()?, parts.next()?, parts.next()) else {
-        return None;
-    };
-    let address = address.strip_suffix('"')?;
-    (!address.contains(['"', ' '])).then_some(address)
-}
-
-fn role_and_name(item: &str) -> Option<(Control, &str)> {
-    let (role, quoted) = item.split_once(' ')?;
-    if !CONTROLS.contains(&role) || !quoted.starts_with('"') {
-        return None;
-    }
-    let mut escaped = false;
-    let end = quoted.char_indices().skip(1).find_map(|(index, letter)| {
-        let closes = letter == '"' && !escaped;
-        escaped = letter == '\\' && !escaped;
-        closes.then_some(index)
-    })?;
-    let name = quoted[1..end].trim();
-    let control = Control {
-        role: role.to_owned(),
-        name: name.to_owned(),
-    };
-    (!name.is_empty()).then_some((control, &quoted[end + 1..]))
 }
 
 /// What the agent itself calls the control.

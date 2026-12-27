@@ -129,7 +129,10 @@ fn note_end(harness: &str, payload: &Value) {
 
 fn note_start(harness: &str, payload: &Value) {
     if let Some(key) = hook::session_key(harness, payload) {
-        with_session(&key, |session| session.clean.start());
+        with_session(&key, |session| {
+            session.clean.start();
+            session.leaks.note_start();
+        });
     }
 }
 

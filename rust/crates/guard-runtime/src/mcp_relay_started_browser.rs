@@ -120,7 +120,7 @@ pub(crate) fn browser_environment(
 }
 
 /// Whether Chrome can show a window. Both drivers show one wherever they can.
-fn has_display(environment: &BTreeMap<String, String>) -> bool {
+pub(crate) fn has_display(environment: &BTreeMap<String, String>) -> bool {
     if cfg!(any(target_os = "macos", windows)) {
         return true;
     }
