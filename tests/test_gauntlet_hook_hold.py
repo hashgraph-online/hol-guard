@@ -24,7 +24,7 @@ from ci.gauntlet.hook_fault_cases import (
     KEPT_CHECK,
     hook_fault_outcome,
 )
-from ci.gauntlet.hook_hold import SteadyHookHunt
+from ci.gauntlet.hook_hold import ServiceHunt, SteadyHookHunt
 
 unix = pytest.mark.skipif(os.name != "posix", reason="the lane signals processes only on Unix")
 REVIEW = "HOL Guard requires review because this command deletes a folder. Guard rule: `synthetic_rule`."
@@ -110,3 +110,27 @@ def test_the_service_is_held_between_two_looks_at_the_hooks(tmp_path: Path, monk
     serve(105)
     time.sleep(0.05)
     assert len(sent) == held
+
+
+@unix
+def test_a_last_look_that_fails_still_lets_a_frozen_service_go(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    record = tmp_path / "native-runtime/resident-v3-one/generation-1.json"
+    record.parent.mkdir(parents=True)
+    record.write_text(json.dumps({"process_id": 101}), encoding="utf-8")
+    sent: list[tuple[int, int]] = []
+    monkeypatch.setattr(hook_fault_cases, "send_signal", lambda pid, number: sent.append((pid, number)))
+    hunt = ServiceHunt(tmp_path, frozen=True)
+    monkeypatch.setattr(hunt, "_waiting", lambda: [])
+    monkeypatch.setattr(hunt, "_hooks", lambda: [])
+
+    def fails() -> dict[str, Any]:
+        raise OSError("no processes could be listed")
+
+    monkeypatch.setattr(hunt._absence, "finish", fails)
+    hunt.start()
+    assert sent == [(101, signal.SIGSTOP)]
+    with pytest.raises(OSError, match="no processes"):
+        hunt.finish()
+    assert hunt._stop.is_set()
+    assert not hunt._thread.is_alive()
+    assert (101, signal.SIGCONT) in sent

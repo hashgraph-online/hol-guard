@@ -1,12 +1,9 @@
-//! Node packages the read-only profiles cannot open.
+//! Test-only characterization of Node package hard links on Linux.
 //!
-//! pnpm and Bun install a package on Linux as hard links into one store all
-//! projects share. The read-only profiles there open a file only when its name
-//! is the one it has, since a second name may be a protected file's, so in such
-//! a project every package is hidden and `pnpm test` ends before it starts.
-//! The workspace sandbox looks for the protected files themselves and hides
-//! those under each of their names, so it can read these packages. Such a call
-//! is left to it, with the review it had where that sandbox does not take it.
+//! pnpm and Bun may install files as hard links into a shared store. The
+//! read-only profiles withhold files with another name because that name may
+//! be protected. This detector is not a trust or provenance proof and must
+//! not choose a profile with greater write authority.
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::fs::{metadata, read_dir};

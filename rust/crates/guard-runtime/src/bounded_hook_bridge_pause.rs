@@ -83,3 +83,56 @@ pub(super) fn emergency_safe_response(
         exit_code: rendered.exit_code,
     })
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::bounded_hook_bridge::{restarted_route, DAEMON_BUDGET};
+    use crate::bounded_hook_bridge_render::failure_output;
+    use crate::claude_hook_bridge_fixture::GuardHome;
+    use crate::codex_hook_bridge_direct_resident::DirectMiss;
+
+    #[test]
+    fn a_deferred_containment_timeout_still_denies_when_no_daemon_answers() {
+        let home = GuardHome::new("bounded-deferred-containment-timeout");
+        let config = BridgeConfig {
+            harness: "copilot".to_owned(),
+            guard_home: home.home.clone(),
+            timeout: Duration::from_secs(20),
+            start_command: Vec::new(),
+        };
+        let command = "trap 'cat package.json' EXIT; \
+                       python3 -m json.tool package.json >/dev/null";
+        let prepared = Prepared {
+            data: serde_json::json!({
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "tool_input": {
+                    "command": command
+                },
+            })
+            .to_string(),
+            event_name: "PreToolUse".to_owned(),
+            mapped: false,
+            collision: false,
+        };
+        // A typed resident timeout returns DirectMiss::Defer. Neither a
+        // daemon nor a resident is available in this isolated Guard home.
+        let route = restarted_route(
+            &config,
+            prepared,
+            Instant::now() + config.timeout,
+            DAEMON_BUDGET,
+            None,
+            DirectMiss::Defer,
+        );
+        let Route::Fail { event_name, unmap } = &route else {
+            panic!("unavailable daemon returned a runnable route: {route:?}");
+        };
+        let (stdout, exit_code) = failure_output(&config.harness, event_name, *unmap);
+        let answer: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(exit_code, 0);
+        assert_eq!(answer["permissionDecision"], "deny");
+        assert!(answer.get("approval_request_id").is_none());
+    }
+}

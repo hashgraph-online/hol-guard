@@ -7,6 +7,10 @@
 //! | `ledger`  | one row per browser ask, on the MCP route and the hook route                |
 //! | `control` | whether a session is running, paused or stopped                             |
 //! | `strip`   | the browser kind, the read list and the last actions of a session           |
+//! | `history` | what each session did, for 30 days after it ends                             |
+//! | `routes`  | which browser routes Guard has answered a call from, and how often         |
+//! | `words`   | the fixed words a call is recorded under                                    |
+//! | `queue`   | the one thread that writes them, and when                                 |
 //! | `call`    | the facts of one browser call the other modules record                      |
 //! | `hook`    | the stop, the cap and the records for calls the agent's hook reports         |
 //!
@@ -32,10 +36,16 @@ use crate::local_store_read::STORE_FILE_NAME;
 
 pub(crate) mod call;
 pub(crate) mod control;
+pub(crate) mod ended;
+pub(crate) mod grant_uses;
+pub(crate) mod history;
 pub(crate) mod hook;
 pub(crate) mod ledger;
+pub(crate) mod queue;
 pub(crate) mod relay;
+pub(crate) mod routes;
 pub(crate) mod strip;
+pub(crate) mod words;
 
 /// How long a session nobody used stays listed, so `stop --all` still reaches an idle relay.
 pub(crate) const SESSION_SECONDS: i64 = 7 * 24 * 60 * 60;
@@ -115,10 +125,23 @@ pub(crate) fn open(guard_home: &Path) -> Option<Store> {
 
 /// Puts this module's tables in place.
 pub(crate) fn prepare(connection: &Connection) -> rusqlite::Result<()> {
-    if has_table(connection, "browser_live_sites")? {
-        return Ok(());
+    if !has_table(connection, "browser_live_sites")? {
+        connection.execute_batch(CREATE)?;
     }
-    connection.execute_batch(CREATE)
+    if !has_table(connection, "browser_memory_reset")? {
+        connection.execute_batch(history::CREATE)?;
+    }
+    if !has_table(connection, "browser_grant_uses")? {
+        connection.execute_batch(grant_uses::CREATE)?;
+    }
+    if !has_table(connection, "browser_route_answers")? {
+        connection.execute_batch(routes::CREATE)?;
+    }
+    // On its own, so a start that failed once is noted by the next caller.
+    if !grant_uses::started(connection)? {
+        grant_uses::start(connection, now_unix())?;
+    }
+    Ok(())
 }
 
 pub(crate) fn has_table(connection: &Connection, name: &str) -> rusqlite::Result<bool> {
@@ -183,6 +206,23 @@ fn pairs(connection: &Connection, now_unix: i64) -> rusqlite::Result<Vec<(String
         }
     }
     Ok(pairs)
+}
+
+/// The wall clock in milliseconds.
+pub(crate) fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+        })
+}
+
+/// Drops the history that has expired from the store of `guard_home`, for the daemon's sweep.
+pub(crate) fn drop_expired_history(guard_home: &Path) {
+    if let Some(store) = open(guard_home) {
+        let _ = history::drop_expired(&store.connection, now_unix());
+        let _ = routes::drop_expired(&store.connection, now_unix());
+    }
 }
 
 pub(crate) fn now_unix() -> i64 {

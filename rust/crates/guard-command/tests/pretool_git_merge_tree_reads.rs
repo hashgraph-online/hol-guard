@@ -1,8 +1,10 @@
-//! `git merge-tree --write-tree` runs Git's merge in memory and prints the
+//! `git merge-tree` runs Git's merge in memory and prints the
 //! tree it would produce with any conflicts. Agents run it to ask whether two
 //! branches merge cleanly, and it was held for review in every spelling. The
-//! conflict check of two commits is now a read; a configured merge driver,
-//! `--stdin`, strategy options and the other spellings keep their review.
+//! conflict check of two commits is a read, with or without `--write-tree`
+//! and in the older form that names the base first. A configured merge driver
+//! that is a program, `--stdin`, strategy options and the other spellings keep
+//! their review.
 
 use crate::git_helper_fixture as fixture;
 use fixture::*;
@@ -65,9 +67,15 @@ fn a_write_tree_conflict_check_is_a_read_and_other_spellings_stay_reviewed() {
             "git merge-tree --write-tree --merge-base=main~3 main feature/checkout",
             "allow",
         ),
-        // The old three-commit form, `--stdin` and strategy options are
-        // outside the grammar.
-        ("git merge-tree main~3 main feature/checkout", "review"),
+        ("git merge-tree HEAD origin/main", "allow"),
+        ("git merge-tree main~3 main feature/checkout", "allow"),
+        (
+            "git merge-tree $(git merge-base HEAD origin/main) HEAD origin/main | head -40",
+            "allow",
+        ),
+        // `--stdin`, strategy options and a mix of the two forms are outside
+        // the grammar.
+        ("git merge-tree --name-only main~3 main topic", "review"),
         ("git merge-tree --write-tree --stdin", "review"),
         ("git merge-tree --write-tree -X ours HEAD main", "review"),
         ("git merge-tree --write-tree HEAD", "review"),
@@ -149,8 +157,25 @@ fn a_write_tree_conflict_check_is_a_read_and_other_spellings_stay_reviewed() {
         let (decision, reason_code) = decide(harness, command, &home, &repository);
         assert_eq!(decision, "allow", "{harness}: no submodules: {reason_code}");
     }
-    // A configured merge driver is a program the merge can start, so the
+    // The driver Git's documentation gives for keeping the current side of a
+    // file starts no program worth a review.
+    fixture::git(&home, &repository, &["config", "merge.ours.driver", "true"]);
+    for harness in HARNESSES {
+        for command in [command, "git merge-tree main~3 main feature/checkout"] {
+            let (decision, reason_code) = decide(harness, command, &home, &repository);
+            assert_eq!(decision, "allow", "{harness}: {command}: {reason_code}");
+        }
+    }
+    // Any other configured driver is a program the merge can start, so the
     // check keeps its review once one is defined.
+    for driver in ["true; id", "true %A", "./true"] {
+        fixture::git(&home, &repository, &["config", "merge.ours.driver", driver]);
+        for harness in HARNESSES {
+            let (decision, reason_code) = decide(harness, command, &home, &repository);
+            assert_ne!(decision, "allow", "{harness}: {driver}: {reason_code}");
+        }
+    }
+    fixture::git(&home, &repository, &["config", "merge.ours.driver", "true"]);
     fixture::git(
         &home,
         &repository,
@@ -235,6 +260,9 @@ fn a_merge_whose_operand_changed_a_gitlink_keeps_its_review() {
             "git merge-tree --write-tree --merge-base=main feature/vendor main",
             "review",
         ),
+        ("git merge-tree main main feature/docs", "allow"),
+        ("git merge-tree main feature/vendor feature/docs", "review"),
+        ("git merge-tree feature/vendor main feature/docs", "review"),
     ];
     for (command, expected) in cases {
         for harness in HARNESSES {

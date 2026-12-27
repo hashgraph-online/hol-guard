@@ -8,6 +8,7 @@ import { navigateFromAnchor, shellHref } from "./shell-navigation-link";
 import { ReceiptsWorkspace } from "./receipts-workspace";
 import { ReviewWorkspace } from "./review-workspace";
 import { QueueConnectionError } from "./queue-connection-error";
+import { GuardAwayNotice, inboxShowsRecoveryCard } from "./guard-away-notice";
 import { ErrorBoundary } from "./error-boundary";
 import { lazyWorkspace } from "./lazy-workspace";
 import type { BulkGateCredentials } from "./approval-gate-utils";
@@ -94,7 +95,7 @@ type LayoutProps = {
   onGoHome: () => void;
   onNavigate: (pathname: string) => void;
   onOpenRequest: (requestId: string) => void;
-  onRetry?: () => void;
+  onRetry?: () => void | Promise<void>;
   onResolve: (payload: {
     requestId: string;
     action: "allow" | "block";
@@ -113,6 +114,10 @@ type LayoutProps = {
   onClearEvidence?: () => void;
   onRetryResume?: () => void;
   onGuardReconnected?: () => void;
+  /** Changes each time Guard comes back after an outage. */
+  guardReturns?: number;
+  onReconnectSession?: () => Promise<void> | void;
+  onRefreshRuntime?: () => Promise<void> | void;
 };
 
 function InboxWatchBanner(props: {
@@ -143,16 +148,17 @@ function renderInboxContent(props: LayoutProps): ReactNode {
       </div>
     );
   }
-  if (props.requests.kind === "error") {
-    return (
-      <QueueConnectionError
-        message={props.requests.message}
-        approvalUrl={props.runtime.kind === "ready" ? props.runtime.snapshot.approval_center_url : null}
-        requestId={props.activeRequestId}
-        onRetry={props.onRetry}
-        onRepair={props.onRepair}
-      />
-    );
+  const connectionError = (message: string) => (
+    <QueueConnectionError
+      message={message}
+      requestId={props.activeRequestId}
+      onRetry={props.onRetry}
+      onRepair={props.onRepair}
+    />
+  );
+  if (props.requests.kind === "error") return connectionError(props.requests.message);
+  if (props.runtime.kind === "error" && inboxShowsRecoveryCard(props)) {
+    return connectionError(props.runtime.message);
   }
   if (props.detail.kind === "mcp-policy") {
     return (
@@ -402,7 +408,16 @@ export function ApprovalCenterLayout(props: LayoutProps) {
               <NetworkScope view={props.view} onNavigate={props.onNavigate} />
             )}
             <ErrorBoundary key={props.view} onReset={props.onGoHome}>
-              {renderViewContent(props)}
+              <GuardAwayNotice
+                view={props.view}
+                runtime={props.runtime}
+                inbox={props}
+                guardReturns={props.guardReturns}
+                onReconnectSession={props.onReconnectSession}
+                onRefreshRuntime={props.onRefreshRuntime}
+              >
+                {renderViewContent(props)}
+              </GuardAwayNotice>
             </ErrorBoundary>
           </div>
         </main>

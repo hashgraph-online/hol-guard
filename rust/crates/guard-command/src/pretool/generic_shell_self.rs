@@ -460,7 +460,7 @@ fn guard_surface(address: &str, homes: &[PathBuf]) -> bool {
 fn file_in_guard_home(address: &str, homes: &[PathBuf]) -> bool {
     let Some(path) = url::Url::parse(address)
         .ok()
-        .and_then(|url| url.to_file_path().ok())
+        .and_then(|url| crate::runtime_read_paths::file_url_path(&url))
     else {
         return false;
     };

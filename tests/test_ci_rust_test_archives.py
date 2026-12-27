@@ -20,7 +20,7 @@ PARTITION = (
 
 COMMAND_SHARDS = 2
 COMMAND_PROGRAM_SHARDS = 2
-RUNTIME_SHARDS = 4
+RUNTIME_SHARDS = 6
 
 
 def workflow(name):
@@ -123,9 +123,10 @@ def test_workspace_composite_preserves_every_existing_step_and_shell():
     }
     assert callers == {"native-workspace", "native-workspace-runtime"}
     for name in callers:
-        checkout, invocation = raw["jobs"][name]["steps"]
-        assert checkout["uses"].startswith("actions/checkout@")
-        assert checkout["with"] == {"persist-credentials": False}
+        checkout, again, invocation = raw["jobs"][name]["steps"]
+        for step in (checkout, again):
+            assert step["uses"].startswith("actions/checkout@")
+            assert step["with"] == {"persist-credentials": False}
         assert invocation == {"uses": action_path, "with": {"check": "${{ matrix.check }}"}}
 
     action = yaml.safe_load((ROOT / action_path[2:] / "action.yml").read_text())
@@ -141,10 +142,29 @@ def test_workspace_composite_preserves_every_existing_step_and_shell():
                 assert step.pop("shell") == "bash -e {0}"
             else:
                 assert "shell" not in step
+        # The source-cache guard is the one reviewed change to this recipe.
+        # Require the entire new condition before restoring its prior form
+        # for the full historical recipe pin below. No other step or shell
+        # can be changed by this normalization.
+        restore = named(steps, "Restore main's compiler state for this check")
+        before_target = "steps.runtime-archive.outputs.cache-hit != 'true' && github.event_name == 'pull_request' && "
+        release_head = "!startsWith(github.head_ref, 'release-please--')"
+        assert restore["if"] == before_target + "github.base_ref == 'main' && " + release_head
+        restore["if"] = before_target + release_head
+        assert restore["with"].pop("dependency-cache") == "true"
+        # A checkout gives up on a slow download, and a last one waits for it.
+        # tests/test_ci_checkout_history.py holds the limits.
+        again = steps.pop(1)
+        assert again.pop("name") == "Check out again, however slow the download"
+        assert again.pop("if") == "steps.checkout.outcome == 'failure'"
+        assert steps[0].pop("id") == "checkout"
+        assert steps[0].pop("continue-on-error") is True
+        assert steps[0].pop("env") != again.pop("env")
+        assert steps[0] == again
         # Exact matrix recipe, after input substitution.
         # A real change to the test recipe must update this reviewed contract.
         assert hashlib.sha256(json.dumps(steps, sort_keys=True).encode()).hexdigest() == (
-            "9b7213845e6d58e9f1b8b3850a3773a21c86fdf3c0a074b3d82a4fc355c658ab"
+            "789e56fd65653ca211d1732a88da86afab94d36c8c3e2881a1a6511ace66a6df"
         )
 
 
@@ -301,7 +321,7 @@ def test_archive_recipe_builds_all_selected_targets_and_replaces_only_its_stagin
 
 
 @pytest.mark.parametrize(
-    "part", ["clippy", "unknown", "test-command", "test-command-3", "test-command-programs-3", "test-runtime-5"]
+    "part", ["clippy", "unknown", "test-command", "test-command-3", "test-command-programs-3", "test-runtime-7"]
 )
 def test_archive_recipe_rejects_unsupported_selections_before_running_tools(recipe, part):
     temporary, run = recipe

@@ -76,11 +76,26 @@ try {
     assert.deepEqual(page.unlistedTools, expected === "partial" ? rows : []);
   }
   assert.equal(seen, 4);
+  // Every required list has answered and one optional list hangs until the page gives up on it.
+  const answerAll = globalThis.fetch;
+  globalThis.fetch = (input, init) => (String(input).endsWith("/v1/browser/routes")
+    ? new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)))
+    : Promise.resolve(Response.json({ sessions: [], grants: [], sites: [], drivers: [], connections: [], prompt_counts: [], asks: [], tools: [], sampled: 0, partial: false })));
+  const request = new AbortController();
+  const cancelled = fetchBrowserArea(request.signal);
+  setTimeout(() => request.abort(), 20);
+  await assert.rejects(cancelled, { name: "AbortError" }, "a cancelled read is not shown as a page with a list missing");
+  globalThis.fetch = answerAll;
   for (const path of ["/v1/browser/drivers/unlisted/extra", "/v1/browser/drivers/unlisted?x=1"]) {
     await assert.rejects(fetchBrowserProtectionApi(path), /Invalid browser protection API path/);
   }
   await assert.rejects(fetchBrowserProtectionApi("/v1/browser/drivers/unlisted", { method: "POST" }), /Invalid browser protection API path/);
   assert.equal(seen, 4);
+  // Every route the history and "forget this device" controls call must pass the page's own allowlist.
+  globalThis.fetch = async () => Response.json({});
+  for (const path of ["history", "history/forget", "forget-device", "forget-device/preview"]) {
+    assert.equal((await fetchBrowserProtectionApi(`/v1/browser/${path}`, { method: "POST", body: "{}" })).status, 200, path);
+  }
 } finally {
   globalThis.fetch = originalFetch;
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);

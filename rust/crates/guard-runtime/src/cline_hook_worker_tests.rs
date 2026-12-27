@@ -256,8 +256,8 @@ fn reads_only_its_own_config() {
         "schema": "cline-hook-worker.v1",
         "event": "PreToolUse",
         "guard": ["guard"],
-        "proof": "/home/proof.json",
-        "adapter_state": "/home/state.json",
+        "proof": crate::test_paths::absolute("/home/proof.json"),
+        "adapter_state": crate::test_paths::absolute("/home/state.json"),
     });
     assert!(parse_config(base.to_string().as_bytes()).is_some());
     for (key, value) in [

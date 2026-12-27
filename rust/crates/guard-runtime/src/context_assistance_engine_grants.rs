@@ -1,6 +1,66 @@
 use super::*;
 
 impl Engine {
+    // One folder selection, one notes-only grant per app. Do not replace
+    // existing projects or pair any processes during project setup.
+    #[cfg(feature = "agent_network_mls")]
+    pub(super) fn grant_cluster_projects(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: &str,
+        device: &str,
+        workspace: PathBuf,
+        apps: Vec<String>,
+    ) -> Result<Value, RuntimeError> {
+        let names: Vec<_> = apps.iter().map(String::as_str).collect();
+        if !(2..=4).contains(&apps.len())
+            || names.iter().collect::<BTreeSet<_>>().len() != apps.len()
+            || crate::agent_network_local::local_app_ids(&self.home, network, device, &names)
+                .is_none()
+        {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        let root = SourceRoot::inspect(&workspace)?;
+        if root.path() != workspace
+            || self
+                .scopes
+                .values()
+                .any(|s| s.root.path() == root.path() && apps.contains(&s.app))
+        {
+            return Err(RuntimeError::ContextConflict);
+        }
+        if self.scopes.len() + apps.len() > self.limits.max_active_workspaces as usize {
+            return Err(RuntimeError::ResourceLimit);
+        }
+        let mut created = Vec::new();
+        for app in apps {
+            match self.grant(
+                runtime,
+                workspace.clone(),
+                app,
+                vec![],
+                NotesAccess {
+                    read: true,
+                    propose: true,
+                },
+            ) {
+                Ok(grant) => created.push(grant),
+                Err(error) => {
+                    for grant in created {
+                        if let Some(mut scope) = grant["scope_id"]
+                            .as_str()
+                            .and_then(|id| self.scopes.remove(id))
+                        {
+                            scope.graph.close(runtime)?;
+                        }
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        Ok(json!({"scopes":created}))
+    }
+
     pub(super) fn grant(
         &mut self,
         runtime: &mut VerifiedRuntime,
@@ -18,6 +78,8 @@ impl Engine {
             return Err(RuntimeError::PathLimit);
         }
         if app != "dashboard"
+            && !(matches!(app.as_str(), "grok-bot" | "muse-cloud")
+                && crate::guard_config_load::agent_networks_enabled(&self.home))
             && crate::guard_config_harness::canonical_harness_id(&app) != Some(app.as_str())
         {
             return Err(RuntimeError::ScopeDenied);

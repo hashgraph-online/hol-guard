@@ -141,6 +141,14 @@ It sits beside the exact-action choices and does not replace them: the card
 still offers Allow once and the exact-action Always allow, and the scope
 contract is unchanged.
 
+A browser step that Guard holds because text would leave for another site
+offers Allow once and Always allow like every other review, whether or not a
+card interrupted the person. Always allow saves the exact call and, beside it,
+a key for what the review named: text from that place to that site, or the
+agent's own addresses on that site. The key is a digest of the two places and
+never of the text. A step whose page Guard could not name saves the exact call
+only. A block from the person or a team still wins over either.
+
 In the person's own browser (a `shared` or `remote-debugging` profile) the first
 card also offers two choices that let the agent use that browser: for this
 session (`own-browser-session`, at most 8 hours) or for good (`own-browser`).
@@ -249,6 +257,7 @@ Changing any of these produces a new command, and Guard asks again.
 | PostToolUse output of a call admitted on an approval (the PreToolUse that lets a reviewed call through on Allow once or Always allow records a witness keyed by the harness's own call id and the tool name; the PostToolUse with the same call id and tool reads it back, even when the host presents the executed input differently, and only then does a policy floor that already sent the call to review, such as `subprocess_action: review`, stop holding the output. A secret or sensitive-output verdict and a block floor are never lowered; a harness with no proven call id gets no witness) | `rust/crates/guard-runtime/src/native_admitted_call.rs` (`accepted`, `record_for_hook`, `admitted_for_post`), written by the direct hook or from the daemon’s final delivered review after its binding check and any claimed approval spend, read in `rust/crates/guard-runtime/src/policy_enforcement_post.rs` (`apply_post_tool_policy_with_witness`) |
 | Guard's own wait for a review (`hol-guard approvals wait`, `approvals retry-hint` or a listing, on the hook's own Guard home) is not held by the subprocess floor, so the instruction a review card gives can be followed under `subprocess_action: review` | `rust/crates/guard-command/src/pretool/guard_home_option.rs` (`guard_approval_inspection_command`), applied in `rust/crates/guard-runtime/src/policy_enforcement.rs` (`apply_pre_tool_policy_with_inspection`) |
 | Review card choices | `dashboard/src/approval-retry-guidance.ts`, `dashboard/src/review-decision-card.tsx` |
+| Always allow on held browser text (the exact call, and the pair of places it named) | `rust/crates/guard-runtime/src/browser_leak_key.rs` (`decision`), read by `hook_direct_leaving.rs` at the hook and `mcp_relay_decide_saved.rs` at the relay |
 | Durable "Always allow <verb> on <site>" for a routine browser call (offered for a routine verb in an own profile with a clean surface, saved with no expiry, and covering only the same driver identity, site, category, verb and profile mode) | `rust/crates/guard-runtime/src/browser_site_grant.rs` (`site_selector`, `site_covers`), offered and picked in `rust/crates/guard-runtime/src/temporary_mcp_grant.rs`, tried by `rust/crates/guard-runtime/src/browser_grant_scope.rs` (`site_grant_selectors`), shown in `dashboard/src/temporary-mcp-approval.ts` |
 | Effect key and effect digest | `rust/crates/guard-contracts/src/effect_model.rs` (`compute_effect_key`, `compute_effect_digest`); the review and its two choices in `rust/crates/guard-contracts/src/effect_review.rs` (`EffectReviewV1`, `EffectDecisionV1::covers`) |
 | Effect-bound Allow once and Always allow for a held crossing, with presence proof | the broker consults the session's releaser before it holds: `rust/crates/guard-egress-broker/src/effect_release.rs` (`check`), at the outbox hold and on the unchanged retry of a held push (`outbox_effect.rs`) and the held credential route in `lend.rs`; the saved answers, signed with the local authority key, in `rust/crates/guard-runtime/src/guard_store_effect_reviews.rs` (`release`, `answer`); the answer itself in `rust/crates/guard-runtime/src/guard_store_effect_ops.rs`, reached only through the dashboard's high-risk gate |

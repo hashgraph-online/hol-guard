@@ -1,0 +1,24 @@
+[package]
+name = "guard-folder-read"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Lists a macOS folder together with the identity and link count of each file in it."
+
+[lib]
+name = "guard_folder_read"
+path = "src/lib.rs"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+
+# Deliberately does not inherit the workspace `unsafe_code = "forbid"` lint:
+# the one system call in `src/macos.rs` has no safe wrapper. Every crate that
+# uses this one keeps the lint.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = "deny"

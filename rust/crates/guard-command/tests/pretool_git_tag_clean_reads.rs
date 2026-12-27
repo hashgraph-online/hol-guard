@@ -23,11 +23,14 @@ fn decide(
 }
 
 fn repository_fixture(name: &str) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
-    let root = std::env::temp_dir().join(format!("guard-git-{name}-{}", std::process::id()));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/git-clean-read-fixtures")
+        .join(format!("guard-git-{name}-{}", std::process::id()));
     let home = root.join("home");
     let repository = root.join("repository");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&repository).unwrap();
+    let [root, home, repository] = [root, home, repository].map(canonical_spelling);
     assert!(std::process::Command::new("git")
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")

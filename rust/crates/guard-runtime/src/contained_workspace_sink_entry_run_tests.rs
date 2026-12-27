@@ -476,3 +476,6 @@ mod tmpdir;
 #[cfg(target_os = "linux")]
 #[path = "contained_workspace_sink_entry_bash_tests.rs"]
 mod bash;
+
+#[path = "contained_workspace_sink_entry_written_tests.rs"]
+mod written;

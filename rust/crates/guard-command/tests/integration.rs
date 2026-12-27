@@ -14,12 +14,16 @@ pub(crate) mod git_helper_fixture;
 #[path = "support/business_properties.rs"]
 pub(crate) mod business_properties;
 
+#[path = "support/plain_paths.rs"]
+pub(crate) mod plain_paths;
+
 #[path = "support/worktree_chain_fixture.rs"]
 pub(crate) mod worktree_chain_fixture;
 
 #[path = "../../../test_support/unique_nanos.rs"]
 pub(crate) mod unique_nanos;
 
+pub mod box_layer_paths;
 pub mod browser_launch_gate_rows;
 pub mod business_command_properties;
 pub mod business_gmail_plain;
@@ -172,6 +176,7 @@ pub mod pretool_for_loop_conditionals;
 pub mod pretool_for_loop_guarded_subshell;
 pub mod pretool_for_loop_home_words;
 pub mod pretool_for_loop_in_list;
+pub mod pretool_for_loop_kept_values;
 pub mod pretool_for_loop_long_body;
 pub mod pretool_for_loop_quoted_builtin;
 pub mod pretool_forged_worktree;
@@ -212,6 +217,7 @@ pub mod pretool_git_library_path_session_calls;
 pub mod pretool_git_listing_reads;
 pub mod pretool_git_merge_file_reads;
 pub mod pretool_git_merge_integration;
+pub mod pretool_git_merge_kept_side;
 pub mod pretool_git_merge_tree_reads;
 pub mod pretool_git_mkdir_chain;
 pub mod pretool_git_nested_cd_split;
@@ -317,6 +323,7 @@ pub mod pretool_jq_command_bindings;
 pub mod pretool_jq_fallback_chains;
 pub mod pretool_jq_filter_credential_words;
 pub mod pretool_jq_sibling_filters;
+pub mod pretool_kept_folder;
 pub mod pretool_kubectl_output_templates;
 pub mod pretool_later_command_input_redirect;
 pub mod pretool_leaf_glob_directories;
@@ -517,7 +524,11 @@ pub mod pretool_wait_loop_chain;
 pub mod pretool_wait_loop_tails;
 pub mod pretool_windows_agent_root_listing;
 pub mod pretool_windows_compound_shapes;
+pub mod pretool_windows_compound_shapes_git_bash;
 pub mod pretool_windows_compound_shapes_home_globs;
+pub mod pretool_windows_contained_entry;
+pub mod pretool_windows_contained_entry_wide;
+pub mod pretool_windows_container_probe;
 pub mod pretool_windows_digest_check_list;
 pub mod pretool_windows_drive_cwd;
 pub mod pretool_windows_git_quiet_steps;
@@ -531,6 +542,7 @@ pub mod pretool_windows_npm_ls_beside_git_read;
 pub mod pretool_windows_profile_temp_probes;
 pub mod pretool_windows_project_scripts;
 pub mod pretool_windows_sibling_checkout_reads;
+pub mod pretool_windows_user_python_base;
 pub mod pretool_word_count;
 pub mod pretool_workspace_harness_config_writes;
 pub mod pretool_workspace_rg_grep_search;
@@ -547,6 +559,9 @@ pub mod sfrs_conformance;
 pub mod supply_chain_bundle_loading;
 pub mod supply_chain_bundle_offline_decisions;
 pub mod supply_chain_bundle_producer_vector;
+/// Shared by the Windows workspace sandbox tests above.
+#[cfg(windows)]
+mod windows_chains;
 pub mod workspace_sandbox_tool_path;
 pub mod workspace_write_boundaries;
 
@@ -582,6 +597,7 @@ fn every_test_file_is_compiled() {
 pub mod pretool_cd_gh_read_chain;
 pub mod pretool_empty_command_and_widened_rg_listing;
 pub mod pretool_exit_status_variable;
+pub mod pretool_file_steps_beside_reads;
 pub mod pretool_for_loop_arithmetic;
 pub mod pretool_grok_session_outputs;
 pub mod pretool_reads_of_listed_names;

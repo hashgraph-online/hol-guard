@@ -360,3 +360,59 @@ fn a_package_review_carries_only_its_own_package_key() {
         assert!(built(bad, exact.clone()).get("package_approval").is_none());
     }
 }
+
+/// A review of a leak names what always allowing it covers only next to an exact call. A held one
+/// is marked either way, so nothing announces it.
+#[cfg(unix)]
+#[test]
+fn a_leak_review_names_its_pair_and_says_when_it_was_held() {
+    let document: Value = serde_json::from_str(DAEMON_REQUESTS).unwrap();
+    let vector = document["vectors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|vector| vector["exact"]["token"].is_string())
+        .expect("an exact-action review vector");
+    let mut envelope = vector["query"].clone();
+    envelope["payload"] = tagged(&vector["payload"]);
+    let pair =
+        "This would send text from a page on ledger.example-bank.com to collect.example.net.";
+    let built = |code: &str, reason: String, exact: &Value| {
+        let mut result = vector["result"].clone();
+        result["reason_code"] = json!(code);
+        result["reason"] = json!(reason);
+        request(json!({
+            "kind": "review_request",
+            "envelope": envelope,
+            "result": result,
+            "native_receipt": vector["receipt"],
+            "request_id": vector["request_id"],
+            "approval_center_url": vector["approval_center_url"],
+            "guard_home": "/home/agent/.hol-guard",
+            "review_binding": vector["review_binding"],
+            "exact_token": exact,
+            "once_only_reason": vector["exact"]["once_only"],
+            "queue_group_id": null,
+            "bound_bash": null,
+            "package_approval": null,
+        }))["action_envelope_json"]
+            .clone()
+    };
+    let exact = &vector["exact"]["token"];
+    let held = format!("Guard did not run this step. {pair}");
+    let review = built("browser_text_leaving", held.clone(), exact);
+    assert!(review["browser_leaving"].is_string());
+    assert_eq!(review["browser_held"], true);
+    let shown = built("browser_text_leaving", pair.to_owned(), exact);
+    assert_eq!(shown["browser_leaving"], review["browser_leaving"]);
+    assert!(shown.get("browser_held").is_none());
+    let once = built("browser_text_leaving", held.clone(), &Value::Null);
+    assert!(once.get("browser_leaving").is_none());
+    assert_eq!(once["browser_held"], true);
+    // A browser review that names a safe way is held too, and has no pair.
+    let routed = built("native_mcp_tool_review", held.clone(), exact);
+    assert!(routed.get("browser_leaving").is_none());
+    assert_eq!(routed["browser_held"], true);
+    let other = built("native_tool_action_review", held, exact);
+    assert!(other.get("browser_leaving").is_none() && other.get("browser_held").is_none());
+}

@@ -87,11 +87,13 @@ fn a_literal_no_other_word_names_only_binds() {
         "rc=$?; python3 src/a.py",
         "LABEL='a>b'; python3 src/a.py",
         "LABEL=\"a > \\\"b\\\" | c\"; python3 src/a.py",
-        "LABEL=a\\>b; python3 src/a.py",
         "SEP=$'\\''; python3 src/a.py",
     ] {
         assert!(first_step_only_binds(command), "{command}");
     }
+    // On Windows an unquoted `\` may be part of a path.
+    let escaped = "LABEL=a\\>b; python3 src/a.py";
+    assert_eq!(first_step_only_binds(escaped), cfg!(unix));
 }
 
 #[test]

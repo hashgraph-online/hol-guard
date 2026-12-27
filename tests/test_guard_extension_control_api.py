@@ -144,6 +144,7 @@ def test_inspect_command_uses_existing_guard_home_and_runtime_snapshot(
         home_dir=tmp_path,
         guard_home=store.guard_home,
         extension_control_snapshot=snapshot,
+        registry=service._registry,
     )
 
 

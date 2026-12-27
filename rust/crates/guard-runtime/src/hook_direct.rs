@@ -35,8 +35,8 @@
 
 use crate::policy_store::PolicySnapshotStore;
 use edge::{
-    budget_bound_review, direct_event, post_tool_answer, pre_tool_answer, prompt_answer,
-    reviewed_edge, shell_action,
+    budget_bound_reason, budget_bound_review, direct_event, post_tool_answer, pre_tool_answer,
+    prompt_answer, reviewed_edge, shell_action,
 };
 use guard_contracts::{
     GuardExecutionEnvironmentV1, GuardHookEnvelopeV2, GuardHookSourceMetadataV2,
@@ -423,19 +423,31 @@ fn answer(
             &guard_home,
             &edge,
         );
-    }
-    if let Some(scope) = cursor_probe {
-        return Ok(cursor::probe_answer(&edge, &evidence_payload, &scope));
+        let launch = saved_decision::review_request::browser::HookLaunch {
+            workspace: Some(&workspace),
+            home_dir: Some(&request_home),
+        };
+        saved_decision::site_grant::hand_over_allowed(
+            &request.harness,
+            &saved_decision_payload,
+            &guard_home,
+            launch,
+            &edge,
+        );
     }
     // The bridge gives the resident about a second. A Git read probe or an
     // extension check that runs out of it holds the command for review. The
     // daemon reaches the same review when the checkout really runs a helper,
     // but with several times the budget it settles what a busy host only made
-    // slow.
+    // slow. Cursor's route probe is held the same way, and its plain allow
+    // would be final: the shell check after it cannot rewrite the call.
     if event == PRE_TOOL_USE && !recording_only {
         if let Some(defer) = budget_bound_review(&edge) {
             return Err(defer);
         }
+    }
+    if let Some(scope) = cursor_probe {
+        return Ok(cursor::probe_answer(&edge, &evidence_payload, &scope));
     }
     let exact_command_response = if exact_command_block && shell_action(&edge) {
         let edge_answer = reviewed_edge(&edge, PRE_TOOL_USE)?;

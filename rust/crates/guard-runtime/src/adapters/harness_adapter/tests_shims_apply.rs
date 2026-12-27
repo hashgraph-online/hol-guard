@@ -46,9 +46,10 @@ fn both_cursor_launchers_publish_in_one_call() {
     for shim in shims {
         let manifest: Value = serde_json::from_str(shim.as_str().unwrap()).unwrap();
         let path = manifest["shim_path"].as_str().unwrap();
-        assert!(fs::read_to_string(path)
-            .unwrap()
-            .starts_with("#!/opt/python/bin/python3\n"));
+        assert!(super::runs_with(
+            &fs::read_to_string(path).unwrap(),
+            "/opt/python/bin/python3"
+        ));
     }
 }
 
@@ -82,7 +83,7 @@ fn a_plan_publishes_through_apply_plan() {
     assert_eq!(answer["publish"]["ok"], json!(true), "{answer}");
     assert!(answer["manifest"].is_string(), "{answer}");
     let config = fs::read_to_string(home.home().join(".kimi-code/config.toml")).unwrap();
-    assert!(config.contains("'guard hook'"), "{config}");
+    assert!(config.contains(super::QUOTED_HOOK), "{config}");
 }
 
 #[test]

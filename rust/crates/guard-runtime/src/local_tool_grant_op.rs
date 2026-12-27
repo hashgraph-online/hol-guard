@@ -142,6 +142,11 @@ fn eligibility(scanner_evidence: &Value) -> Option<Eligibility> {
     None
 }
 
+/// What the approval card may offer for a request's filed evidence.
+pub(crate) fn approval(scanner_evidence: &Value) -> Option<Value> {
+    eligibility(scanner_evidence).as_ref().map(approval_payload)
+}
+
 /// `LocalToolApprovalEligibility.to_payload` — the card's evidence plus what
 /// it may offer. An indefinite grant is a package-profile tool's alone, and
 /// the whole-version target is never a package profile's.

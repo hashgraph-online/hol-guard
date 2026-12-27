@@ -56,6 +56,8 @@ export type RecoveryInstructions = {
 
 type UnknownRecord = Record<string, unknown>;
 
+export const CLI_RESTART_COMMAND = "hol-guard daemon recovery restart";
+
 const RECOVERY_CAPABILITY_NAMES = new Set([
   SERVICE_RECOVERY_BRIDGE_CAPABILITY,
   "recovery_view",
@@ -186,9 +188,6 @@ export function getRecoveryCapabilities(options?: {
   return { kind: "fallback", installMode: resolvedInstallMode, reason };
 }
 
-export const DESKTOP_WINDOW_RECOVERY_MESSAGE =
-  "The HOL Guard recovery screen is not reachable from this page. Use the HOL Guard icon instead.";
-
 /**
  * The page carries the `desktop_embed` hint, so it is most likely the HOL
  * Guard Desktop window, and Desktop did not inject its recovery bridge. The
@@ -217,13 +216,19 @@ export function resolveDesktopWindowRecoveryInstructions(): RecoveryInstructions
     body: "Guard cannot be restarted from this page. The HOL Guard icon in the system tray or menu bar can restart it.",
     steps: [
       "Open the HOL Guard icon in the system tray or menu bar and choose Troubleshoot Guard.",
-      "Choose Restart Guard, then return here and choose Retry connection.",
+      "Choose Restart Guard, then return here. This page reconnects on its own.",
       "If the restart does not help, quit HOL Guard from the icon, then open it again from your applications menu.",
       "If there is no HOL Guard icon, HOL Guard is not running. Open it from your applications menu.",
     ],
     command: null,
   };
 }
+
+/** The page cannot tell how Guard was installed, so each step names the install it is for. */
+const BROWSER_RESTART_STEPS: readonly string[] = [
+  "If you use HOL Guard Desktop, open it and choose Troubleshoot Guard, then Restart Guard.",
+  `If you installed Guard from a terminal, run ${CLI_RESTART_COMMAND}. Add --guard-home <folder> if you chose your own Guard folder.`,
+];
 
 export function resolveRecoveryInstructions(installMode: RecoveryInstallMode): RecoveryInstructions {
   switch (installMode) {
@@ -235,9 +240,9 @@ export function resolveRecoveryInstructions(installMode: RecoveryInstallMode): R
         steps: [
           "Open a terminal on the same device where Guard is installed.",
           "Run the recovery command shipped with that Guard installation.",
-          "Return here and choose Retry connection after the command finishes.",
+          "Return here. This page reconnects on its own once the command finishes.",
         ],
-        command: "hol-guard daemon recovery restart",
+        command: CLI_RESTART_COMMAND,
       };
     case "desktop-bundled":
       return {
@@ -247,7 +252,7 @@ export function resolveRecoveryInstructions(installMode: RecoveryInstallMode): R
         steps: [
           "Open HOL Guard Desktop from the installed application.",
           "Choose Troubleshoot Guard.",
-          "Choose Restart Guard in the native recovery screen, then return here and retry the connection.",
+          "Choose Restart Guard in the native recovery screen, then return here. This page reconnects on its own.",
         ],
         command: null,
       };
@@ -259,33 +264,25 @@ export function resolveRecoveryInstructions(installMode: RecoveryInstallMode): R
         steps: [
           "Open the installed HOL Guard Desktop application.",
           "Choose Troubleshoot Guard, then Restart Guard.",
-          "Return here and choose Retry connection after recovery completes.",
+          "Return here. This page reconnects on its own once Guard is back.",
         ],
         command: null,
       };
     case "browser-only":
       return {
         installMode,
-        title: "Use a local recovery path",
+        title: "Restart Guard",
         body: "A browser tab cannot restart Guard through a service that is not responding.",
-        steps: [
-          "Open HOL Guard Desktop on this device if it is installed, then choose Troubleshoot Guard.",
-          "If this device uses the Guard CLI, use the command shipped with that installation rather than a different runtime.",
-          "Return here and choose Retry connection after the local recovery finishes.",
-        ],
+        steps: BROWSER_RESTART_STEPS,
         command: null,
       };
     case "unknown":
     default:
       return {
         installMode: "unknown",
-        title: "Use the supported local recovery path",
-        body: "This browser tab cannot safely identify an installed local recovery path.",
-        steps: [
-          "Open the Guard Desktop or Guard CLI installation that owns this device.",
-          "Use its supported Troubleshoot Guard or recovery action.",
-          "Return here and choose Retry connection after recovery completes.",
-        ],
+        title: "Restart Guard",
+        body: "This browser tab cannot tell how Guard was installed.",
+        steps: BROWSER_RESTART_STEPS,
         command: null,
       };
   }

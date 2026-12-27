@@ -44,7 +44,7 @@ pub(crate) fn parent_process_id() -> Option<u32> {
 }
 
 /// Return the current parent of any process, if it is still running.
-fn process_parent_id(process_id: u32) -> Option<u32> {
+pub(crate) fn process_parent_id(process_id: u32) -> Option<u32> {
     let pid = Pid::from_u32(process_id);
     let mut system = System::new();
     system.refresh_processes_specifics(
@@ -57,6 +57,46 @@ fn process_parent_id(process_id: u32) -> Option<u32> {
         .and_then(|process| process.parent())
         .map(|parent| parent.as_u32())
         .filter(|parent| *parent > 0)
+}
+
+/// Whether a process has ended and only waits for its parent to collect it. It
+/// holds no lock and no file any more, but Linux keeps its id and start time.
+#[cfg(target_os = "linux")]
+pub(crate) fn process_awaits_collection(process_id: u32) -> bool {
+    fs::read_to_string(format!("/proc/{process_id}/stat"))
+        .is_ok_and(|contents| stat_shows_ended_process(&contents))
+}
+
+/// Whether a `/proc/<pid>/stat` line describes a process that has ended with
+/// every thread. A main thread that ended alone is listed as `Z` as well while
+/// its other threads run, so the thread count must not name another one.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn stat_shows_ended_process(contents: &str) -> bool {
+    /// Where the thread count stands, counted from the state.
+    const THREAD_COUNT: usize = 17;
+    let Some((_, suffix)) = contents.rsplit_once(')') else {
+        return false;
+    };
+    let mut fields = suffix.split_whitespace();
+    fields.next() == Some("Z")
+        && fields
+            .nth(THREAD_COUNT - 1)
+            .and_then(|count| count.parse::<u32>().ok())
+            .is_some_and(|count| count <= 1)
+}
+
+/// The first argument a running process was started with, which names the mode
+/// a runtime process runs in.
+pub(crate) fn process_mode(process_id: u32) -> Option<String> {
+    let pid = Pid::from_u32(process_id);
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing().with_cmd(sysinfo::UpdateKind::Always),
+    );
+    let argument = system.process(pid)?.cmd().get(1)?;
+    argument.to_str().map(str::to_owned)
 }
 
 #[cfg(not(windows))]

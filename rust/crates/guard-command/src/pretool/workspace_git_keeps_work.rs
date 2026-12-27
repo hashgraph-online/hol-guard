@@ -55,9 +55,70 @@ pub(super) fn keeps_work(
     observation: &NativeCommandObservationV1,
     model: &CanonicalCommandV1,
 ) -> bool {
-    let Some(keeping) = keeping_form(&observation.rule_id) else {
+    keeping_form(&observation.rule_id)
+        .is_some_and(|keeping| every_segment_is(observation, model, keeping))
+}
+
+/// Whether the unsafe-read rule matched only for a history read told to print
+/// into a file (`git diff --output=fresh.patch`), the same write as a
+/// redirect. This does not look at the file, so only a caller that also holds
+/// a write over an existing file may ask. A command that is Git alone, with
+/// or without a `cd`, keeps Guard's question: no other step needs the sandbox.
+pub(super) fn only_prints_to_a_file(
+    observation: &NativeCommandObservationV1,
+    model: &CanonicalCommandV1,
+) -> bool {
+    observation.rule_id == "command.git.unsafe-read"
+        && model
+            .segments
+            .iter()
+            .any(|segment| !matches!(segment.executable.as_deref(), Some("git" | "cd")))
+        && every_segment_is(observation, model, prints_to_a_file)
+}
+
+/// `diff`, `log` or `show` with `--output` written out in full, into a file
+/// named as plain text. A name another step could load as code, a file host
+/// tools act on, one inside `.git`, a quoted or computed name, an option that
+/// names a helper program and a leading Git option are all refused.
+fn prints_to_a_file(arguments: &[String]) -> bool {
+    let Some((verb @ ("diff" | "log" | "show"), rest)) = arguments
+        .split_first()
+        .map(|(first, rest)| (first.as_str(), rest))
+    else {
         return false;
     };
+    let mut words = rest.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        let file = match word.strip_prefix("--output=") {
+            Some(file) => file,
+            None if word == "--output" => words.next().unwrap_or_default(),
+            None if crate::contained_git::names_helper_or_output(word, verb, "") => return false,
+            // Git starts a program of the user's to check a signature.
+            None if word == "--show-signature" || word.replace(['"', '\''], "").contains("%G") => {
+                return false
+            }
+            None => continue,
+        };
+        let unread = file.contains(['$', '`', '\'', '"', '\\']);
+        let records = file
+            .split('/')
+            .any(|part| part.eq_ignore_ascii_case(".git"));
+        let plain_text = std::path::Path::new(file)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| matches!(extension, "patch" | "diff" | "txt" | "log"));
+        if !plain_text || unread || records || super::host_triggers::is_host_trigger(file) {
+            return false;
+        }
+    }
+    true
+}
+
+fn every_segment_is(
+    observation: &NativeCommandObservationV1,
+    model: &CanonicalCommandV1,
+    keeping: fn(&[String]) -> bool,
+) -> bool {
     let mut indexes = observation
         .matcher_evidence
         .iter()

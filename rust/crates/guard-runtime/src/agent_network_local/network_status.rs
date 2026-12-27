@@ -123,6 +123,7 @@ pub(crate) fn status(home: &Path, local_dashboard: bool) -> (u16, Value) {
                     #[cfg(target_os = "macos")]
                     {
                         item["local_app_setup"] = json!(true);
+                        item["can_start_codex"] = json!(crate::swarm_op::desktop_launcher("codex").is_some());
                     }
                 }
             }

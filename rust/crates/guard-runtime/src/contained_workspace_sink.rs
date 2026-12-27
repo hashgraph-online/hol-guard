@@ -97,6 +97,8 @@ mod vitest;
 mod worktree;
 #[path = "contained_workspace_sink_wrapper.rs"]
 mod wrapper;
+#[path = "contained_workspace_sink_written.rs"]
+mod written;
 
 use paths::{expand_user, py_normal, search_path, wire_path};
 use plan_check::{plan_paths, sibling_root, validated_plan};
@@ -420,6 +422,9 @@ fn run_in_box(
     let chain = workspace_chain(first_receipt);
     if chain == Some("worktree") {
         return worktree::run(payload, workspace, authority, first_receipt, signals);
+    }
+    if chain == Some("written") {
+        return written::run(payload, workspace, authority, first_receipt, signals);
     }
     // The session workspace, or the sibling repository the call is anchored
     // in; authority is still asked from the session workspace.

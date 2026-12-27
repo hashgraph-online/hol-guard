@@ -7,6 +7,7 @@ import {
   repairHeadline,
   repairStepLabel,
   repairStepTone,
+  withApprovalLinkStep,
 } from "./guard-repair-control";
 import {
   describeAffectedHarness,
@@ -102,6 +103,29 @@ assert.equal(mixedReport.steps[1].budget_exhausted, false);
 assert.match(repairHeadline(mixedReport), /Run Repair Guard again to continue the cleanup/);
 assert.doesNotMatch(repairHeadline(mixedReport), /reaches the same answer/);
 assert.match(repairHeadline(mixedReport), /Harness hooks/);
+
+assert.equal(repairStepLabel(mixedReport.steps[0]), "Not finished");
+
+// A skipped step was not verified, so it is never counted among the healthy ones.
+const skippedMarkup = renderToStaticMarkup(
+  <GuardRepairStepList
+    steps={[report.steps[0], { ...report.steps[0], step: "shims", title: "Package shims", status: "skipped" }]}
+  />,
+);
+assert.match(skippedMarkup, /1 check needed no repair/);
+assert.match(skippedMarkup, /1 check was skipped/);
+
+assert.match(
+  repairHeadline({ ...report, steps: [{ ...report.steps[0], status: "skipped" }] }),
+  /could not confirm every step/,
+);
+
+const healthy = { ...report, status: "healthy" as const, steps: [report.steps[0]] };
+assert.equal(withApprovalLinkStep(healthy, ["locator"]).status, "healthy", "dropping the saved link location is no repair");
+assert.equal(withApprovalLinkStep(healthy, ["locator", "daemon_state"]).status, "repaired");
+const unchecked = withApprovalLinkStep(healthy, null);
+assert.equal(unchecked.status, "partial");
+assert.equal(unchecked.steps[1].status, "error");
 
 const idleRepair = renderToStaticMarkup(<GuardRepairControl description="Hooks timing out?" />);
 assert.match(idleRepair, /Repair Guard/);

@@ -49,7 +49,7 @@ def add_guard_parser(
 
 def add_guard_root_parser(parser: argparse.ArgumentParser) -> None:
     parser.description = _GUARD_HELP_GROUPS
-    if parser.formatter_class is argparse.HelpFormatter:
+    if parser.formatter_class == argparse.HelpFormatter:
         parser.formatter_class = argparse.RawDescriptionHelpFormatter
     _configure_guard_parser(parser)
 

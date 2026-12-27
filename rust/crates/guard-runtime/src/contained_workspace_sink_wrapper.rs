@@ -41,6 +41,10 @@ pub(super) fn contained(
     if input.is_some_and(|input| input.contains_key("cwd")) {
         return directory::contained(payload, workspace, authority, receipt, signals);
     }
+    // The write runs before anything is peeled off the text that follows it.
+    if workspace_chain(receipt) == Some("written") {
+        return written::run(payload, workspace, authority, receipt, signals);
+    }
     if let Some(projected) = projected(payload, workspace, &authority.arguments.home) {
         // A trailing group runs the list inside it, and a virtualenv
         // activation hands its verdict to the command after it, so the

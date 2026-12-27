@@ -21,6 +21,13 @@ that Guard's scanner matches as credential-shaped, that comes from a sensitive
 path, or that it could not scan in full stays hidden from the agent in Watch
 too; the action has already run, so hiding the text stops nothing.
 
+In Watch, a Claude Code or Codex tool call also goes on when Guard could not
+review it yet, for example while its service is starting or when a check ran out
+of time. The app's own permission rules still apply. Browser calls wait for
+their review, because a Stop or a Pause holds in Watch. A failure that waiting
+does not clear is still refused, so that its reason reaches you. Every other
+mode keeps refusing a call that Guard could not review.
+
 The device setting is `blocked_request_mode = "safe-alternative"` (default) or
 `blocked_request_mode = "ask"` in the local Guard configuration. Workspace
 configuration cannot opt the user into prompts. Existing installations with no

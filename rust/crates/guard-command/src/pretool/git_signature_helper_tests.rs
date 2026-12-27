@@ -1,4 +1,20 @@
-use super::{search_path, user_programs};
+use super::search_path;
+
+/// The programs Git's answer names, with a full path in it spelled for the
+/// machine that runs the test: a path without a drive is relative on Windows.
+fn user_programs(reply: &[u8]) -> Option<Vec<String>> {
+    if !cfg!(windows) {
+        return super::user_programs(reply);
+    }
+    let reply = std::str::from_utf8(reply).unwrap().replace("\n/", "\nC:/");
+    let programs = super::user_programs(reply.as_bytes())?;
+    Some(
+        programs
+            .into_iter()
+            .map(|program| program.trim_start_matches("C:").to_owned())
+            .collect(),
+    )
+}
 
 #[test]
 fn user_and_system_settings_name_the_programs_a_check_can_start() {
@@ -92,6 +108,7 @@ fn a_program_path_the_kernel_resolves_per_process_is_never_trusted() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_search_path_with_a_per_process_entry_proves_nothing() {
     let environment = |path: &str| guard_contracts::GuardExecutionEnvironmentV1 {

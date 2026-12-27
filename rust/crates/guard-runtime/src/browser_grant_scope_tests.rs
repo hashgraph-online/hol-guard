@@ -441,7 +441,7 @@ fn filed_session_grant_is_the_one_the_policy_flow_tries() {
         &home.path().to_string_lossy(),
         &element_arguments(),
         "codex",
-        (None, Some(session)),
+        (None, Some(session), None),
     );
     let filed = projection.browser_intent.expect("filed intent");
     let risks = ["browser_interaction"];

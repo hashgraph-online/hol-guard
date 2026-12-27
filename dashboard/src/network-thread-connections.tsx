@@ -1,0 +1,138 @@
+import { useState, useEffect } from "react";
+import {
+  listContextAgentSessions,
+  listContextWorkspaces,
+  type ContextWorkspaceScope,
+} from "./context-assistance/workspaces-api";
+import { connectorStatus } from "./network-cloud-connector";
+import { projectSessions } from "./network-project-sessions";
+import type { GuardApprovalGatePublicConfig } from "./guard-types";
+import { fetchSettings } from "./guard-api";
+
+export const cloud = (p: ContextWorkspaceScope | undefined): p is ContextWorkspaceScope =>
+  p?.app === "grok-bot" || p?.app === "muse-cloud";
+
+export function useWaitingBots(
+  network: string,
+  device: string,
+  selected: (ContextWorkspaceScope | undefined)[],
+  sessions: Map<string, string>,
+) {
+  const bots = selected.filter(cloud);
+  const key = JSON.stringify([network, device, ...bots.map((p) => [p.scope_id, sessions.get(p.scope_id)])]);
+  const [checkResult, setCheckResult] = useState<{ key: string; states: string[] }>();
+  useEffect(() => {
+    if (!bots.length) {
+      setCheckResult(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    let timer: number;
+    async function check() {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
+      const live = await listContextAgentSessions(signal)
+        .then((rows) => projectSessions(rows, Date.now()).ids)
+        .catch(() => null);
+      const active = await Promise.all(
+        bots.map(async (p) => {
+          if (!live) return "unknown";
+          try {
+            const status = await connectorStatus(network, device, p, signal);
+            if (
+              status.state !== "open" ||
+              !status.session_id ||
+              live.get(p.scope_id) !== status.session_id ||
+              status.session_id !== sessions.get(p.scope_id)
+            )
+              return "disconnected";
+            return status.waiting ? "ready" : "idle";
+          } catch {
+            return "unknown";
+          }
+        }),
+      );
+      if (controller.signal.aborted) return;
+      setCheckResult({ key, states: active });
+      timer = window.setTimeout(check, 2000);
+    }
+    void check();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [network, device, key]);
+  const states = checkResult?.key === key ? checkResult.states : [];
+  return {
+    checking: bots.length > 0 && !states.length,
+    missing: bots.filter((_, i) => states[i] === "idle"),
+    disconnected: bots.filter((_, i) => states[i] === "disconnected"),
+    retrying: bots.filter((_, i) => states[i] === "unknown"),
+  };
+}
+
+export function useProjects(nativeSetup: boolean, canStart: boolean) {
+  const [failed, setFailed] = useState(false);
+  const [revision, reload] = useState(0);
+  const [approval, setApproval] = useState<GuardApprovalGatePublicConfig | null>();
+  const [sessions, setSessions] = useState(new Map<string, string>());
+  const [projects, setProjects] = useState<ContextWorkspaceScope[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let request = 0;
+    let timer: number;
+    async function refresh() {
+      window.clearTimeout(timer);
+      const started = Date.now();
+      const current = ++request;
+      try {
+        const [all, active, settings] = await Promise.all([
+          listContextWorkspaces(signal),
+          listContextAgentSessions(signal),
+          nativeSetup ? fetchSettings() : undefined,
+        ]);
+        if (signal.aborted || current !== request) return;
+        setApproval(settings?.settings.approval_gate ?? null);
+        setFailed(false);
+        const { ids, next } = projectSessions(active, started);
+        timer = window.setTimeout(refresh, next);
+        for (const project of all) {
+          if (canStart && project.app === "codex" && !ids.has(project.scope_id)) {
+            ids.set(project.scope_id, "start:codex");
+          }
+        }
+        setSessions(ids);
+        setProjects(
+          all.filter(
+            (p) =>
+              !p.revoked &&
+              p.network_context_admission &&
+              p.sharing?.notes.propose &&
+              (ids.get(p.scope_id) || (nativeSetup && cloud(p))),
+          ),
+        );
+      } catch {
+        if (!signal.aborted && current === request) {
+          setFailed(true);
+          setApproval(undefined);
+          timer = window.setTimeout(refresh, 5000);
+        }
+      }
+    }
+    void refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", refresh);
+      window.clearTimeout(timer);
+    };
+  }, [revision, nativeSetup, canStart]);
+
+  return {
+    projects,
+    failed,
+    retry: () => reload((v) => v + 1),
+    sessions,
+    connection: nativeSetup ? { approval, refresh: () => reload((v) => v + 1) } : undefined,
+  };
+}

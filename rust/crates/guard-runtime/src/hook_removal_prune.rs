@@ -31,6 +31,8 @@ const GUARD_MARKERS: [&str; 14] = [
     "bounded_cli_hook_bridge",
     "managed/bounded-hooks/",
 ];
+/// The subcommand of Guard's runtime that answers Cursor's hooks.
+const CURSOR_BRIDGE: &str = "cursor-hook-bridge";
 /// A TOML datetime has no JSON form; this tag keeps it distinct from any
 /// string while payloads are compared.
 const DATETIME_TAG: &str = "\u{0}datetime:";
@@ -58,6 +60,10 @@ fn tokens_are_guard(tokens: &[String]) -> bool {
     let rest: Vec<String> = rest.iter().map(|token| token.to_lowercase()).collect();
     let has = |word: &str| rest.iter().any(|token| token == word);
     if GUARD_EXECUTABLES.contains(&first.as_str()) && has("hook") {
+        return true;
+    }
+    // A whole word: another program's `cursor-hook-bridge-audit.py` is not Guard's hook.
+    if has(CURSOR_BRIDGE) {
         return true;
     }
     let joined = rest.join(" ");
@@ -400,4 +406,29 @@ pub(crate) fn write_indented(value: &PyVal, depth: usize, out: &mut Vec<u8>) -> 
         }
     }
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_bridge_subcommand_is_guards() {
+        for (command, guard) in [
+            (
+                "/opt/guard/hol-guard-runtime cursor-hook-bridge --descriptor /home/x.json",
+                true,
+            ),
+            ("python /opt/team/cursor-hook-bridge-audit.py", false),
+            ("/opt/team/my-cursor-hook-bridge --all", false),
+        ] {
+            assert_eq!(text_is_guard(command), guard, "{command}");
+            let mut words = command.split(' ').map(|word| PyVal::Str(word.to_owned()));
+            let split = PyVal::Dict(vec![
+                ("command".to_owned(), words.next().unwrap()),
+                ("args".to_owned(), PyVal::List(words.collect())),
+            ]);
+            assert_eq!(handler_is_guard(&split), guard, "{command}, as a list");
+        }
+    }
 }

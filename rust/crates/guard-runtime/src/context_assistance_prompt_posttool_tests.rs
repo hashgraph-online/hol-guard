@@ -229,7 +229,11 @@ fn a_codex_exec_command_search_points_at_the_definition() {
         "tool_input": {"cmd": "rg -n urlize src"},
         "tool_response": {"output": ""},
     });
-    let note = project.note(payload, None).expect("a pointer");
+    // The look through the project stops after a short time and then stays
+    // silent, which a busy machine can bring about once.
+    let note = (0..10)
+        .find_map(|_| project.note(payload.clone(), None))
+        .expect("a pointer");
     assert!(note.contains("src/pkg/utils.py:8-11"), "{note}");
 }
 

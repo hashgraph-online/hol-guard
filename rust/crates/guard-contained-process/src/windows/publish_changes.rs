@@ -39,6 +39,9 @@ pub struct WorkspaceWrites {
     pub max_entries: usize,
     /// Bytes of file content the snapshot may hold and a publish may write.
     pub max_bytes: usize,
+    /// Refuse the whole publish when the run left a withheld name, instead of
+    /// dropping that name (`withheld_left`).
+    pub refuse_withheld: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -90,7 +93,7 @@ fn survey(
     Ok(walk.nodes)
 }
 
-fn linked(metadata: &std::fs::Metadata) -> bool {
+pub(super) fn linked(metadata: &std::fs::Metadata) -> bool {
     metadata.file_type().is_symlink() || metadata.file_attributes() & REPARSE_POINT != 0
 }
 
@@ -105,7 +108,7 @@ fn exceeded() -> io::Error {
 /// alternate data stream, a short `~1` alias such as `GIT~1`, or a trailing
 /// dot or space that the Win32 layer drops. Writing one into the live
 /// workspace could land on a withheld name, so a copy holding one is refused.
-fn aliased(name: &std::ffi::OsStr) -> bool {
+pub(super) fn aliased(name: &std::ffi::OsStr) -> bool {
     let name = name.to_string_lossy();
     if name.contains(':') || name.ends_with('.') || name.ends_with(' ') {
         return true;

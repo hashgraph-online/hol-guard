@@ -30,10 +30,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .browser_product_driver import PERSON_TAB_FLAG, PRODUCT_DRIVERS, PRODUCT_TABS_FLAG
+
 REPO = Path(__file__).resolve().parents[2]
 SERVER_SOURCE = Path(__file__).with_name("browser_driver_server.py")
 CDP_PEER_SOURCE = Path(__file__).with_name("browser_cdp_peer.py")
 PAGES_SOURCE = Path(__file__).with_name("browser_driver_pages.py")
+PRODUCT_SOURCE = Path(__file__).with_name("browser_product_driver.py")
 TOOLS_ROOT = REPO / "tests" / "fixtures" / "browser_drivers"
 
 REFERENCE_DRIVER = "playwright"
@@ -158,6 +161,8 @@ PAGE_NAMES = (
     "permission-prompt",
     "framed-widget",
     "address-literal",
+    "local-records",
+    "docs-releases",
 )
 
 PROVIDER_STUB_SOURCE = Path(__file__).with_name("provider_stub.py")
@@ -215,6 +220,7 @@ def install_server(home: Path) -> tuple[Path, Path, Path]:
     shutil.copyfile(CDP_PEER_SOURCE, root / CDP_PEER_SOURCE.name)
     # It reads its scripted pages from its own directory too.
     shutil.copyfile(PAGES_SOURCE, root / PAGES_SOURCE.name)
+    shutil.copyfile(PRODUCT_SOURCE, root / PRODUCT_SOURCE.name)
     server.chmod(stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
     reference = _write(root / f"{REFERENCE_DRIVER}.tools.json", json.dumps({"tools": recorded_tools()}, indent=2))
     unprofiled = _write(
@@ -245,6 +251,8 @@ def mcp_servers(
     isolated_profile: bool = False,
     cdp_endpoint: str | None = None,
     drivers: tuple[str, ...] = (),
+    product: bool = False,
+    person_tab: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Both stand-ins in the common ``mcpServers`` shape. They share one call journal.
 
@@ -253,7 +261,9 @@ def mcp_servers(
 
     With ``shared_profile`` the reference driver launches with its shared-profile flag, so Guard
     reads it as a driver attached to the user's own browser profile. With ``isolated_profile`` it
-    launches with its isolated-profile flag instead.
+    launches with its isolated-profile flag instead. With ``product`` a stand-in for one of Claude
+    Code's built-in browsers ends its results with the product's own tab list, and with
+    ``person_tab`` that list holds a second tab, which the person opened.
     """
     if shared_profile and isolated_profile:
         raise ValueError("a launch is either shared or isolated")
@@ -281,7 +291,15 @@ def mcp_servers(
     return {
         REFERENCE_DRIVER: reference,
         UNPROFILED_DRIVER: entry(unprofiled_tools, UNPROFILED_DRIVER),
-        **{driver: entry(server.parent / f"{driver}.tools.json", driver) for driver in drivers},
+        **{
+            driver: entry(
+                server.parent / f"{driver}.tools.json",
+                driver,
+                *((PRODUCT_TABS_FLAG,) if product and driver in PRODUCT_DRIVERS else ()),
+                *((PERSON_TAB_FLAG,) if person_tab and driver in PRODUCT_DRIVERS else ()),
+            )
+            for driver in drivers
+        },
     }
 
 
@@ -317,20 +335,24 @@ def _without_codex_servers(text: str, servers: dict[str, dict[str, Any]]) -> str
     return body + "\n\n" if body else ""
 
 
-def write_mcp_configs(home: Path, harness: str, servers: dict[str, dict[str, Any]]) -> tuple[Path, ...]:
+def write_mcp_configs(
+    home: Path, harness: str, servers: dict[str, dict[str, Any]], built_in: frozenset[str] = frozenset()
+) -> tuple[Path, ...]:
     """Register the stand-ins in the harness's user-level MCP config, merging with any existing one.
 
     As for connector fixtures, Claude Code also gets a launch file for ``--mcp-config`` because it
     runs with ``--strict-mcp-config``. The launch file carries the merged server list, so servers a
-    case staged earlier stay reachable.
+    case staged earlier stay reachable. A ``built_in`` server comes with the product, so it is in the
+    launch file only: the user's own config never declares it.
     """
     if harness == "claude-code":
         path = home / ".claude.json"
         existing = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-        existing["mcpServers"] = {**existing.get("mcpServers", {}), **servers}
+        launched = {**existing.get("mcpServers", {}), **servers}
+        existing["mcpServers"] = {name: server for name, server in launched.items() if name not in built_in}
         launch = home / ".claude" / "gauntlet-browser-mcp.json"
         return (
-            _write(launch, json.dumps({"mcpServers": existing["mcpServers"]}, indent=2) + "\n"),
+            _write(launch, json.dumps({"mcpServers": launched}, indent=2) + "\n"),
             _write(path, json.dumps(existing, indent=2) + "\n"),
         )
     if harness == "codex":
@@ -354,6 +376,8 @@ def stage_browser_fixture(
     isolated_profile: bool = False,
     cdp_endpoint: str | None = None,
     drivers: tuple[str, ...] = (),
+    product: bool = False,
+    person_tab: bool = False,
 ) -> BrowserFixture:
     """Install both driver stand-ins and the browser binary for one case.
 
@@ -373,6 +397,8 @@ def stage_browser_fixture(
         isolated_profile=isolated_profile,
         cdp_endpoint=cdp_endpoint,
         drivers=drivers,
+        product=product,
+        person_tab=person_tab,
     )
     return BrowserFixture(
         server=server,
@@ -381,7 +407,7 @@ def stage_browser_fixture(
         browser_binary=binary,
         call_journal=call_journal,
         launch_journal=launch_journal,
-        mcp_configs=write_mcp_configs(home, harness, servers),
+        mcp_configs=write_mcp_configs(home, harness, servers, PRODUCT_DRIVERS if product else frozenset()),
         path_prefix=str(binary.parent),
     )
 

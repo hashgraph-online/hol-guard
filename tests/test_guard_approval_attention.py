@@ -14,6 +14,7 @@ from codex_plugin_scanner.guard.runtime.approval_attention import (
 )
 from codex_plugin_scanner.guard.runtime.surface_server import GuardSurfaceRuntime
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.surface_session_fixtures import seed_session
 
 
 def _write_attention_config(guard_home: Path, *, delay: int = 20, immediate_severity: str = "critical") -> None:
@@ -45,7 +46,8 @@ def _queue_operation(
     _write_attention_config(guard_home)
     store = GuardStore(guard_home)
     runtime = GuardSurfaceRuntime(store)
-    session = runtime.start_session(
+    session = seed_session(
+        store,
         harness=harness,
         surface="harness-adapter",
         workspace=str(workspace),
@@ -169,7 +171,19 @@ def test_attention_policy_cancels_resolved_operation(tmp_path: Path) -> None:
     operation = result["operation"]
     assert isinstance(operation, dict)
 
-    runtime.mark_operation_outcome(str(operation["operation_id"]), "completed")
+    # Stage the resolved row directly; this test exercises attention cancellation,
+    # not the native HTTP status transition.
+    store.upsert_guard_operation(
+        operation_id=str(operation["operation_id"]),
+        session_id=str(operation["session_id"]),
+        harness=str(operation["harness"]),
+        operation_type=str(operation["operation_type"]),
+        status="completed",
+        approval_request_ids=list(operation["approval_request_ids"]),
+        resume_token=str(operation["resume_token"]),
+        metadata=dict(operation["metadata"]),
+        now=str(operation["updated_at"]),
+    )
     now[0] += 20
     coordinator.process_due()
 

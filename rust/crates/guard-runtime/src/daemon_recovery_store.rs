@@ -150,7 +150,7 @@ fn read_state(home: &Path, name: &str, maximum: u64) -> Stored<Option<Vec<u8>>> 
 
 fn write_state(home: &Path, name: &str, content: &[u8], maximum: u64) -> Stored<()> {
     let directory = state_directory(home);
-    crate::resident_state::ensure_private_directory_under(&directory, home, false)
+    crate::resident_state::ensure_private_directory_under(&directory, home, true)
         .map_err(|_| storage())?;
     let private_root =
         crate::resident_state::private_root_for_state_base(&directory).map_err(|_| storage())?;

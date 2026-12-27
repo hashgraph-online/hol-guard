@@ -170,10 +170,6 @@ pub(crate) fn execute_authorized(
             context = store
                 .context_assistance()
                 .prepare_execution(facts, began + Duration::from_millis(100));
-            #[cfg(test)]
-            if context.is_some() {
-                store.context_assistance().run_execution_test_hook(store);
-            }
             // The short optional wait does not consume the native command's
             // own execution allowance; existing transport headroom covers it.
             deadline += began.elapsed().min(Duration::from_millis(100));

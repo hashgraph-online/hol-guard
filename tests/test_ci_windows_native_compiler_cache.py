@@ -58,6 +58,7 @@ def test_only_trusted_main_pushes_write_windows_compiler_cache() -> None:
 
     saved = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save@"))
     assert saved["if"] == (
+        "steps.runtime-platform.outputs.sources-reusable == 'true' && "
         f"steps.runtime-cache.outputs.cache-hit != 'true' && {OPTIMIZED} && "
         "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') "
         "&& github.ref == 'refs/heads/main'"
@@ -112,4 +113,4 @@ def test_split_windows_tests_keep_all_calls_and_the_trusted_cache_fallback() -> 
     assert "RUSTC_WRAPPER" not in build["env"]
     assert "if" not in run
     assert "windows_native_tests.py run" in run["run"]
-    assert sum(len(target.runs) for targets in SUITES.values() for target in targets) == 13
+    assert sum(len(target.runs) for targets in SUITES.values() for target in targets) == 24

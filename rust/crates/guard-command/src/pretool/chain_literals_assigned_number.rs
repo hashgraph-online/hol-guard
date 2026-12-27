@@ -138,7 +138,9 @@ fn inline(
 ) -> Option<Inlined> {
     let from = assignment.value_end;
     let name = &assignment.name;
-    if occurrences(masked, name).len() != occurrences(chars, name).len() {
+    if occurrences(masked, name).len() != occurrences(chars, name).len()
+        || super::word::stored_by_joined_option(chars, name)
+    {
         return None;
     }
     let scope_end = if assignment.before.is_some_and(|(_, and)| and) {
@@ -158,6 +160,10 @@ fn inline(
     let begins = command_begins(masked, written);
     let mut edits: Vec<Range> = Vec::new();
     for at in occurrences(masked, name) {
+        // `echo "n=$n"` prints the name beside the number.
+        if super::word::printed_text(chars, spans, begins[at], at) {
+            continue;
+        }
         // The lookup runs in a subshell, so its own text reads no such name.
         if at < from {
             if at == assignment.name_start
@@ -224,7 +230,7 @@ fn inline(
         return None;
     }
     if name.bytes().any(|byte| byte.is_ascii_uppercase())
-        && !exported_name_unread(&place.flat, spans, from)
+        && !exported_name_unread(&place.flat, spans, from, false)
     {
         return None;
     }

@@ -39,9 +39,11 @@ mod lifecycle;
 mod managed;
 #[path = "daemon_edge_hook_readiness.rs"]
 mod readiness;
+#[path = "daemon_edge_hook_watch.rs"]
+mod watch;
 use envelopes::{
-    capacity_reason, envelope, fail_safe, policy_wait_outlived_deadline, prepare_refusal, refusal,
-    startup_reason,
+    capacity_reason, envelope, fail_safe, has_recovery_answer, policy_wait_outlived_deadline,
+    prepare_refusal, refusal, startup_reason,
 };
 #[cfg(test)]
 use envelopes::{event_kind, fill, ENVELOPES, STARTING_REASON};
@@ -361,27 +363,30 @@ impl Hook<'_> {
         // A start in progress names itself on every refusal that reached no
         // verdict, so the user retries instead of repairing a healthy daemon.
         let starting = self.reads.starting();
+        let own_home = Path::new(&self.config.guard_home);
+        let unless_watched = |code: &str, refused: Value| {
+            watch::unless_watched(own_home, &reply_harness, &payload, (code, refused))
+        };
         let fail = |reason: &str, code: &str| {
             let reason = startup_reason(starting, reason, code);
-            fail_safe(&reply_harness, &reply_event, reason, code)
+            let refused = fail_safe(&reply_harness, &reply_event, reason, code);
+            unless_watched(code, refused)
         };
         let unavailable = || fail(WORKER_UNAVAILABLE_REASON, WORKER_UNAVAILABLE_CODE);
+        let over_capacity = |code: &str| fail(&capacity_reason(code, own_home, &self.home()), code);
         // A step the worker left unanswered because the hook's own deadline
         // ran out names the deadline, so the agent retries the same action
         // instead of reading a worker fault it cannot act on.
         let unanswered = || match unanswered_code(budget_left(expires)) {
             WORKER_UNAVAILABLE_CODE => unavailable(),
-            code => fail(
-                &capacity_reason(code, Path::new(&self.config.guard_home), &self.home()),
-                code,
-            ),
+            code => over_capacity(code),
         };
 
         // The daemon's direct lane (`direct_hook`) already asked the resident
         // before this route ran; what reaches here is the daemon's own review.
         let guard_home_query = self.param("guard-home");
         counters::note_received(
-            Path::new(&self.config.guard_home),
+            own_home,
             runtime_harness.as_deref().unwrap_or(self.harness),
             direct_miss,
         );
@@ -466,6 +471,9 @@ impl Hook<'_> {
             Err(()) => return fail(REFERENCE_REASON, REFERENCE_CODE),
         };
 
+        // Before a slot is taken, so a waiting result holds no capacity.
+        library::wait_for_evidence(self.config, &event, remaining());
+
         let client = client_key(&payload, workspace.as_deref());
         let admitted = scheduler
             .reserve_bytes(bytes, expires)
@@ -482,10 +490,7 @@ impl Hook<'_> {
             Ok(permit) => permit,
             Err(code) => {
                 scheduler.record_harness_rejection(capacity_harness);
-                return fail(
-                    &capacity_reason(code, Path::new(&self.config.guard_home), &self.home()),
-                    code,
-                );
+                return over_capacity(code);
             }
         };
         // The policy barrier runs inside the admitted slot: it can hold a
@@ -495,15 +500,14 @@ impl Hook<'_> {
             return unanswered();
         };
         if let Some(refused) = prepared.reply.get("fail_safe") {
-            if policy_wait_outlived_deadline(refused, remaining()) {
-                let code = hook_scheduler::DEADLINE_EXHAUSTED;
-                return fail(
-                    &capacity_reason(code, Path::new(&self.config.guard_home), &self.home()),
-                    code,
-                );
+            if policy_wait_outlived_deadline(refused, remaining())
+                && !has_recovery_answer(&reply_harness, &reply_event, refused, &payload)
+            {
+                return over_capacity(hook_scheduler::DEADLINE_EXHAUSTED);
             }
-            return prepare_refusal(&reply_harness, &reply_event, refused, &payload, starting)
-                .unwrap_or_else(unavailable);
+            let reply = prepare_refusal(&reply_harness, &reply_event, refused, &payload, starting);
+            let code = watch::passing_code(refused);
+            return reply.map_or_else(unavailable, |reply| unless_watched(code, reply));
         }
         if let Some(answer) = self.lifecycle(&reply_harness, &event, &payload, expires) {
             permit.release();

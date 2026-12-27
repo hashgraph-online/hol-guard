@@ -1,6 +1,5 @@
 import { useCallback } from "react";
 import { HiMiniExclamationCircle } from "react-icons/hi2";
-import { ActionButton } from "./approval-center-primitives";
 import { harnessDisplayName } from "./approval-center-utils";
 import type { GuardProtectionCheck } from "./guard-types";
 import { isUnsupportedPlatformCheck } from "./protection-health";
@@ -178,17 +177,21 @@ export function StalledRepairPanel({
   );
 }
 
-export function TargetedRepairButton({
+export function HarnessSettingsLink({
   harness,
-  onRepair,
+  onOpen,
 }: {
   harness: string;
-  onRepair: (harness: string) => void;
+  onOpen: (harness: string) => void;
 }) {
-  const handleRepair = useCallback(() => onRepair(harness), [harness, onRepair]);
+  const handleOpen = useCallback(() => onOpen(harness), [harness, onOpen]);
   return (
-    <ActionButton onClick={handleRepair} variant="outline">
-      Open {harnessDisplayName(harness)} repair
-    </ActionButton>
+    <button
+      type="button"
+      onClick={handleOpen}
+      className="min-h-8 text-sm font-medium text-brand-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+    >
+      Open {harnessDisplayName(harness)} settings
+    </button>
   );
 }

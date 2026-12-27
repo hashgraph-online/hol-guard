@@ -20,7 +20,7 @@ from tests.codex_hook_registration_support import (
     require_codex_hook_owner,
 )
 
-MANAGED_CODEX_HOOK_EVENTS = ("PreToolUse", "PermissionRequest", "UserPromptSubmit", "PostToolUse")
+MANAGED_CODEX_HOOK_EVENTS = ("PreToolUse", "PermissionRequest", "UserPromptSubmit", "PostToolUse", "SessionStart")
 _PYTHON = r"C:\Users\tester\.venv\Scripts\python.exe"
 _SPACED_PYTHON = r"C:\Program Files\HOL Guard's\.venv\Scripts\python.exe"
 _BRIDGE = r"C:\Users\tester\site-packages\codex_plugin_scanner\guard\adapters\codex_daemon_hook_bridge.py"
@@ -227,6 +227,7 @@ def test_installed_posix_hook_command_is_byte_identical(tmp_path: Path) -> None:
     ]
     groups = json.loads(json.dumps(codex_adapter._managed_hook_groups(context)))
     assert {event: group["hooks"][0]["command"] for event, group in groups.items()} == {
+        "SessionStart": shlex.join(parts),
         "PreToolUse": shlex.join([*guard, *parts]),
         "PermissionRequest": shlex.join([*guard, *parts]),
         "UserPromptSubmit": shlex.join(parts),

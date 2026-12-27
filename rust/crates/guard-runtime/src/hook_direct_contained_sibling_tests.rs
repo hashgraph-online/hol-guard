@@ -136,7 +136,7 @@ fn a_cwd_argument_is_decided_as_the_directory_change_the_sink_runs() {
 fn no_admitted_form_reaches_a_launcher_that_refuses_it() {
     // The default prefix would make a hidden folder, which the box refuses.
     let fixture = tempfile::Builder::new()
-        .prefix("relay-")
+        .prefix("relay_")
         .tempdir_in("/tmp")
         .unwrap();
     let root = fs::canonicalize(fixture.path()).unwrap();
@@ -212,7 +212,7 @@ fn no_admitted_form_reaches_a_launcher_that_refuses_it() {
 #[test]
 fn a_script_or_data_file_outside_the_workspace_takes_the_runtime_sink() {
     let fixture = tempfile::Builder::new()
-        .prefix("outside-reads-")
+        .prefix("outside-reads_")
         .tempdir_in("/tmp")
         .unwrap();
     let root = fs::canonicalize(fixture.path()).unwrap();
@@ -255,4 +255,42 @@ fn a_script_or_data_file_outside_the_workspace_takes_the_runtime_sink() {
         assert!(runtime_only(&command), "{command}");
     }
     assert!(!runtime_only("pytest -q"));
+}
+
+/// Guard's own sink never writes a script and then judges its run again, so
+/// the chain must reach the runtime's.
+#[test]
+fn a_script_written_and_then_run_takes_the_runtime_sink() {
+    let fixture = tempfile::Builder::new()
+        .prefix("written-script_")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let root = fs::canonicalize(fixture.path()).unwrap();
+    let [workspace, scratch, home] = ["workspace", "scratch", "home"].map(|name| {
+        fs::create_dir(root.join(name)).unwrap();
+        root.join(name)
+    });
+    fs::create_dir(workspace.join("docs")).unwrap();
+    let denial = json!({
+        "decision": "deny",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_workspace_containment_required",
+        "required_execution_profile": WORKSPACE_PROFILE,
+        "reason": guard_command::pretool::CONTAINED_WRITTEN_SCRIPT_REASON,
+    });
+    let script = scratch.join("rows.py");
+    let script = script.display();
+    let chain = format!("cat > {script} <<'PY'\nprint(1)\nPY\npython3 {script} | tail -5");
+    for command in [chain.clone(), format!("cd docs && {chain}")] {
+        let input = json!({ "command": command }).as_object().unwrap().clone();
+        assert!(
+            super::only_the_runtime_sink_launches(
+                &denial,
+                &input,
+                workspace.to_str().unwrap(),
+                home.to_str().unwrap(),
+            ),
+            "{command}"
+        );
+    }
 }

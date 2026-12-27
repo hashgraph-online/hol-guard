@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci.compiler_state import remove_state
-from scripts.ci.fast_native_runtime import MANIFEST, build_from_state
+from scripts.ci.fast_native_runtime import CODEGEN_UNITS, MANIFEST, build_from_state
 from scripts.ci.rust_test_selection import PACKAGES, selection
 
 DEBUG = Path("rust/target/debug")
@@ -33,7 +33,9 @@ def build_commands(check: str) -> list[list[str]]:
 
 def build(check: str, root: Path, environment: Mapping[str, str]) -> tuple[int, dict[str, str]]:
     """Compile the tests; return the exit code and settings for the job's later steps."""
-    settings = {"CARGO_INCREMENTAL": "1", "HOL_GUARD_CI_SCCACHE": "off"}
+    fallback = {"CARGO_INCREMENTAL": "0", "HOL_GUARD_CI_SCCACHE": "off"}
+    # The job's later steps need the same settings, or Cargo compiles again.
+    settings = {**fallback, "CARGO_INCREMENTAL": "1", "CARGO_PROFILE_TEST_CODEGEN_UNITS": CODEGEN_UNITS}
     # Each command compiles at most one of the runtime's two largest crates at a
     # time, which leaves the memory that parallel type checking needs. A later
     # build from nothing may compile both together, so it is not told to.
@@ -48,7 +50,7 @@ def build(check: str, root: Path, environment: Mapping[str, str]) -> tuple[int, 
         return outcome.code, {}
     print("::warning::Compiling from saved state failed; the job compiles from nothing.", flush=True)
     remove_state(root / DEBUG)
-    return 0, {**settings, "CARGO_INCREMENTAL": "0"}
+    return 0, fallback
 
 
 def main(argv: Sequence[str] | None = None) -> int:

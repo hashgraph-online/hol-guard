@@ -67,8 +67,13 @@ impl Desk {
             .insert("mcp_dangerous_tool".into(), "require-reapproval".into());
         let admitted = AdmittedPolicySnapshot::new(snapshot(policy)).expect("admitted snapshot");
         let mut envelope = self.envelope(session, command);
-        evaluate_pre_tool_chain(&mut envelope, "claude-code", "PreToolUse", Some(&admitted))
-            .expect("verdict")
+        let verdict =
+            evaluate_pre_tool_chain(&mut envelope, "claude-code", "PreToolUse", Some(&admitted))
+                .expect("verdict");
+        // The history of the call is written behind it. On a slow disk that write can outlast the
+        // wait of the next command, which Guard then refuses because it cannot record its browser.
+        crate::browser_live::call::flush_records_for_test();
+        verdict
     }
 
     fn action(&self, session: &str, command: &str) -> String {
@@ -339,7 +344,8 @@ fn an_allow_for_a_started_browser_never_names_the_persons_own() {
     let desk = Desk::new();
     desk.judge("s1", "playwright-cli open https://example.com");
     let started = desk.intent("s1", "playwright-cli click e3");
-    desk.judge("s1", "playwright-cli attach --extension");
+    let takeover = desk.judge("s1", "playwright-cli attach --extension");
+    assert_ne!(takeover.reason_code, super::UNRECORDED_REASON);
     let own = desk.intent("s1", "playwright-cli click e3");
     let hash = |intent: &Value| {
         intent["mcp_server_identity_hash"]

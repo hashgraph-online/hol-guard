@@ -193,28 +193,51 @@ class GuardMCPServer:
 
     def run_stdio(self) -> int:
         """Run the MCP server over stdio transport."""
+        import asyncio
+
+        from anyio import BrokenResourceError, ClosedResourceError
         from mcp.server.fastmcp import FastMCP
 
         owner = self
 
         class ScopedFastMCP(FastMCP):
-            async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
-                import asyncio
+            last_tool_names: frozenset[str] | None = None
+            tool_watch: asyncio.Task[None] | None = None
 
+            async def watch_tools(self, session: ServerSession) -> None:
+                while True:
+                    keep_watching, names = await asyncio.to_thread(owner._native.watch_tool_names)
+                    if names is not None and names != self.last_tool_names:
+                        self.last_tool_names = names
+                        try:
+                            await session.send_tool_list_changed()
+                        except (BrokenResourceError, ClosedResourceError):
+                            return
+                    if not keep_watching:
+                        return
+                    await asyncio.sleep(0.5)
+
+            async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
                 if get_tool_definition(name) is None and name in await asyncio.to_thread(owner._native.names):
                     from mcp import types
 
                     # The runtime validates every caller argument itself.
                     result = await asyncio.to_thread(owner._native.call, name, arguments)
+                    if name == "get_context_status" and (self.tool_watch is None or self.tool_watch.done()):
+                        self.tool_watch = asyncio.create_task(self.watch_tools(self.get_context().session))
                     with contextlib.suppress(Exception):
                         await self.get_context().session.send_tool_list_changed()
                     return [types.TextContent(type="text", text=result)]
                 return await super().call_tool(name, arguments)
 
             async def list_tools(self) -> list[Any]:
-                import asyncio
-
                 native = await asyncio.to_thread(owner._native.allowed)
+                # Track what the client actually receives, not just the last
+                # watch notification. A temporarily refused relist cannot be
+                # mistaken for a delivered new roster.
+                self.last_tool_names = frozenset(str(tool["name"]) for tool in native if "name" in tool)
+                if native and (self.tool_watch is None or self.tool_watch.done()):
+                    self.tool_watch = asyncio.create_task(self.watch_tools(self.get_context().session))
                 return [*await super().list_tools(), *(_native_tool(tool) for tool in native)]
 
             async def run_stdio_async(self) -> None:
@@ -222,13 +245,19 @@ class GuardMCPServer:
                 from mcp.server.stdio import stdio_server
 
                 async with stdio_server() as (read_stream, write_stream):
-                    await self._mcp_server.run(
-                        read_stream,
-                        write_stream,
-                        self._mcp_server.create_initialization_options(
-                            notification_options=NotificationOptions(tools_changed=True)
-                        ),
-                    )
+                    try:
+                        await self._mcp_server.run(
+                            read_stream,
+                            write_stream,
+                            self._mcp_server.create_initialization_options(
+                                notification_options=NotificationOptions(tools_changed=True)
+                            ),
+                        )
+                    finally:
+                        if self.tool_watch is not None:
+                            self.tool_watch.cancel()
+                            with contextlib.suppress(asyncio.CancelledError):
+                                await self.tool_watch
 
         mcp = ScopedFastMCP("hol-guard")
 

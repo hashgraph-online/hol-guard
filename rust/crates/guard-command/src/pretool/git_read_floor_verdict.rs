@@ -1,7 +1,7 @@
 //! Evaluate Git read configuration and execution-context proofs in command order.
 
 use super::{
-    git_after_later_cd, patch_check, shell_local_assignment, shifted_past_cd, split, Inspection,
+    git_after_later_cd, patch_check, settings_step, shifted_past_cd, split, Inspection,
     ReviewCause, Verdict,
 };
 use crate::CanonicalCommandV1;
@@ -250,7 +250,7 @@ pub(super) fn verdict(
     };
     let settled = |prior: usize, later: &crate::CommandSegmentV1| {
         let segment = segments[prior];
-        if shell_local_assignment(segment) {
+        if settings_step(segment) {
             return true;
         }
         // A step that changes shell state (an assignment, `export`, `source`,

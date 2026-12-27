@@ -1,0 +1,331 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.dockside",
+  "version": "1.0.0",
+  "name": "Dockside MCP",
+  "description": "Inspect and drive React Native and Expo apps through Dockside in a local IDE. Review device actions, app data, network traffic, code execution, storage changes, composite calls and unlisted tools. Connection status and tool documentation inherit Guard policy. External and off until locally enabled.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.sbaiahmed1",
+    "displayName": "Ahmed Sbai",
+    "url": "https://github.com/sbaiahmed1"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://github.com/sbaiahmed1/dockside",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "dockside-mcp@0.5.0"
+  },
+  "riskClasses": [
+    "local-data-access",
+    "local-file-read",
+    "local-file-write",
+    "local-sqlite-write",
+    "local-data-deletion",
+    "local-secret-read",
+    "external-device-control",
+    "external-command-execution",
+    "external-network-read",
+    "external-shared-state-write"
+  ],
+  "tools": [
+    {
+      "name": "dockside_status",
+      "state": "inherit"
+    },
+    {
+      "name": "rn_accessibility_audit",
+      "state": "review"
+    },
+    {
+      "name": "rn_alert",
+      "state": "review"
+    },
+    {
+      "name": "rn_app_command",
+      "state": "review"
+    },
+    {
+      "name": "rn_app_files",
+      "state": "review"
+    },
+    {
+      "name": "rn_app_panel",
+      "state": "review"
+    },
+    {
+      "name": "rn_app_size",
+      "state": "review"
+    },
+    {
+      "name": "rn_app_tools",
+      "state": "review"
+    },
+    {
+      "name": "rn_await_element",
+      "state": "review"
+    },
+    {
+      "name": "rn_await_idle",
+      "state": "review"
+    },
+    {
+      "name": "rn_await_request",
+      "state": "review"
+    },
+    {
+      "name": "rn_clear_app_data",
+      "state": "review"
+    },
+    {
+      "name": "rn_component_details",
+      "state": "review"
+    },
+    {
+      "name": "rn_component_edit",
+      "state": "review"
+    },
+    {
+      "name": "rn_component_tree",
+      "state": "review"
+    },
+    {
+      "name": "rn_cpu_profile",
+      "state": "review"
+    },
+    {
+      "name": "rn_crashes",
+      "state": "review"
+    },
+    {
+      "name": "rn_current_route",
+      "state": "review"
+    },
+    {
+      "name": "rn_device_clipboard",
+      "state": "review"
+    },
+    {
+      "name": "rn_device_settings",
+      "state": "review"
+    },
+    {
+      "name": "rn_evaluate_js",
+      "state": "review"
+    },
+    {
+      "name": "rn_flavors",
+      "state": "review"
+    },
+    {
+      "name": "rn_flow_record",
+      "state": "review"
+    },
+    {
+      "name": "rn_flow_run",
+      "state": "review"
+    },
+    {
+      "name": "rn_fold",
+      "state": "review"
+    },
+    {
+      "name": "rn_inspect_at",
+      "state": "review"
+    },
+    {
+      "name": "rn_inspect_mode",
+      "state": "review"
+    },
+    {
+      "name": "rn_list_devices",
+      "state": "review"
+    },
+    {
+      "name": "rn_logs",
+      "state": "review"
+    },
+    {
+      "name": "rn_memory",
+      "state": "review"
+    },
+    {
+      "name": "rn_more_tools",
+      "state": "inherit"
+    },
+    {
+      "name": "rn_native_logs",
+      "state": "review"
+    },
+    {
+      "name": "rn_navigate",
+      "state": "review"
+    },
+    {
+      "name": "rn_network_conditions",
+      "state": "review"
+    },
+    {
+      "name": "rn_network_mocks",
+      "state": "review"
+    },
+    {
+      "name": "rn_network_release",
+      "state": "review"
+    },
+    {
+      "name": "rn_network_request_details",
+      "state": "review"
+    },
+    {
+      "name": "rn_network_requests",
+      "state": "review"
+    },
+    {
+      "name": "rn_network_resend",
+      "state": "review"
+    },
+    {
+      "name": "rn_performance",
+      "state": "review"
+    },
+    {
+      "name": "rn_phone",
+      "state": "review"
+    },
+    {
+      "name": "rn_press_button",
+      "state": "review"
+    },
+    {
+      "name": "rn_press_key",
+      "state": "review"
+    },
+    {
+      "name": "rn_preview_close",
+      "state": "review"
+    },
+    {
+      "name": "rn_preview_show",
+      "state": "review"
+    },
+    {
+      "name": "rn_previews",
+      "state": "review"
+    },
+    {
+      "name": "rn_record",
+      "state": "review"
+    },
+    {
+      "name": "rn_release_checks",
+      "state": "review"
+    },
+    {
+      "name": "rn_reload",
+      "state": "review"
+    },
+    {
+      "name": "rn_rotate",
+      "state": "review"
+    },
+    {
+      "name": "rn_run_app",
+      "state": "review"
+    },
+    {
+      "name": "rn_screen",
+      "state": "review"
+    },
+    {
+      "name": "rn_screen_compare",
+      "state": "review"
+    },
+    {
+      "name": "rn_screenshot",
+      "state": "review"
+    },
+    {
+      "name": "rn_select_device",
+      "state": "review"
+    },
+    {
+      "name": "rn_send_file",
+      "state": "review"
+    },
+    {
+      "name": "rn_send_push",
+      "state": "review"
+    },
+    {
+      "name": "rn_sequence",
+      "state": "review"
+    },
+    {
+      "name": "rn_set_appearance",
+      "state": "review"
+    },
+    {
+      "name": "rn_sqlite",
+      "state": "review"
+    },
+    {
+      "name": "rn_state",
+      "state": "review"
+    },
+    {
+      "name": "rn_state_jump",
+      "state": "review"
+    },
+    {
+      "name": "rn_status",
+      "state": "review"
+    },
+    {
+      "name": "rn_storage",
+      "state": "review"
+    },
+    {
+      "name": "rn_swipe",
+      "state": "review"
+    },
+    {
+      "name": "rn_tap",
+      "state": "review"
+    },
+    {
+      "name": "rn_timeline",
+      "state": "review"
+    },
+    {
+      "name": "rn_translations",
+      "state": "review"
+    },
+    {
+      "name": "rn_type_text",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/sbaiahmed1/dockside",
+    "https://www.npmjs.com/package/dockside-mcp/v/0.5.0",
+    "https://github.com/sbaiahmed1/dockside/blob/dockside-mcp%400.5.0/packages/mcp/tools.json",
+    "https://github.com/sbaiahmed1/dockside/blob/dockside-mcp%400.5.0/packages/mcp/README.md"
+  ],
+  "saferAlternatives": [
+    "Use a developer-owned simulator or emulator and synthetic data before driving a real app or device.",
+    "Check connection status and tool descriptions first. Keep screenshots, logs, network details, clipboard, component state and storage under review because they can contain sensitive data.",
+    "Review each step of rn_sequence and each recorded or replayed flow; do not assume nested actions are independently reviewed.",
+    "Confirm device mutations, JavaScript evaluation, registered app commands, SQL, app-data deletion and request replay before execution. Use read-only alternatives where possible.",
+    "Prefer the reviewed package version. Unlisted tools require review; keep the external contribution disabled unless needed."
+  ]
+}

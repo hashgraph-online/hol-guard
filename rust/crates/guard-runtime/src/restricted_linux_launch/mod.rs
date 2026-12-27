@@ -38,6 +38,8 @@ mod mapping_copy;
 #[cfg(target_os = "linux")]
 mod mappings;
 #[cfg(unix)]
+mod node_option;
+#[cfg(unix)]
 mod paths;
 #[cfg(target_os = "linux")]
 mod pipeline;
@@ -46,9 +48,13 @@ mod prepare;
 #[cfg(target_os = "linux")]
 mod read;
 #[cfg(unix)]
+mod sealed_folders;
+#[cfg(unix)]
 mod subtree_size;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
+#[cfg(unix)]
+mod walk_units;
 
 /// The step a launch preparation was in when its budget ran out.
 #[cfg(target_os = "linux")]
@@ -130,6 +136,17 @@ pub(crate) fn evaluate(
                 .ok_or("Invalid Linux executable.")
                 .and_then(|path| elf::resolve(std::path::Path::new(path)))
                 .map(|v| serde_json::json!(v)),
+        );
+    }
+    #[cfg(unix)]
+    if operation == "linux_node_option" {
+        return reply(
+            input["executable"]
+                .as_str()
+                .ok_or("Invalid Linux executable.")
+                .map(|path| {
+                    serde_json::json!(node_option::answer(std::path::Path::new(path), deadline))
+                }),
         );
     }
     #[cfg(target_os = "linux")]

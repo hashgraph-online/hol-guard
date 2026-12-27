@@ -109,7 +109,7 @@ fn reads_the_interpreter_names_an_environment_creates() {
 fn refuses_a_directory_that_is_not_an_environment() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let root = directory.path().to_path_buf();
-    let failure = base_interpreter(&root).expect_err("no pyvenv.cfg");
+    let failure = base_interpreter(&root, &root).expect_err("no pyvenv.cfg");
     assert_eq!(failure.reason_code, UNAVAILABLE);
     std::fs::write(
         root.join("pyvenv.cfg"),
@@ -117,7 +117,9 @@ fn refuses_a_directory_that_is_not_an_environment() {
     )
     .expect("a configuration without a home");
     assert_eq!(
-        base_interpreter(&root).expect_err("no home").reason_code,
+        base_interpreter(&root, &root)
+            .expect_err("no home")
+            .reason_code,
         UNAVAILABLE
     );
 }

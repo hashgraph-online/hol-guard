@@ -178,7 +178,7 @@ fn install(
     let directory = match moved {
         None => shell_directory.clone(),
         Some(target) if !leading_cd => {
-            super::directory_targets::verified_cwd_target(&target, context)?
+            super::directory_targets::verified_option_target(&target, context)?
         }
         Some(_) => return None,
     };

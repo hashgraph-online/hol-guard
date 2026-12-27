@@ -23,6 +23,7 @@ fn command(method: &str) -> CommandFacts {
         page_site: Some(SITE.to_owned()),
         input_release: false,
         error_page: false,
+        moving: None,
     }
 }
 
@@ -81,7 +82,7 @@ fn a_call_covers_its_commands_from_its_write_to_its_answer() {
         calls.answer(&command("Network.getAllCookies"), now),
         CallAnswer::Ask
     );
-    calls.close("1");
+    calls.close("1", Instant::now());
     assert_eq!(calls.answer(&press, now), CallAnswer::Idle);
     // Following a page needs no call.
     assert_eq!(

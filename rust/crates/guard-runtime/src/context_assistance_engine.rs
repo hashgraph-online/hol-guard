@@ -60,6 +60,9 @@ pub(crate) use request::Request;
 #[cfg(feature = "agent_network_mls")]
 #[path = "context_assistance_engine_network_work.rs"]
 mod network_work;
+#[cfg(feature = "agent_network_mls")]
+#[path = "context_assistance_engine_thread.rs"]
+mod thread;
 
 struct Scope {
     root: SourceRoot,
@@ -112,13 +115,7 @@ impl Scope {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
-#[path = "context_assistance_engine_cleanup_test.rs"]
-mod cleanup_test;
-
 pub(crate) struct Engine {
-    #[cfg(all(test, target_os = "macos"))]
-    pub(crate) cleanup_test: cleanup_test::Hook,
     home: PathBuf,
     runtime_id: String,
     storage_mode: guard_context_assistance::StorageMode,
@@ -129,6 +126,8 @@ pub(crate) struct Engine {
     notifications: Option<Arc<Notifications>>,
     receipt_epoch: Epoch,
     agents: crate::context_assistance_agents::Sessions,
+    #[cfg(feature = "agent_network_mls")]
+    threads: BTreeMap<String, thread::Conversation>,
     #[cfg(target_os = "macos")]
     execution_lane: Option<execution::Lane>,
     cache: Option<guard_context_assistance::EvidenceCache>,
@@ -188,8 +187,6 @@ impl Engine {
         notifications: Option<Arc<Notifications>>,
     ) -> Self {
         Self {
-            #[cfg(all(test, target_os = "macos"))]
-            cleanup_test: Default::default(),
             home,
             runtime_id: config.runtime_id.clone(),
             storage_mode: config.storage.mode,
@@ -200,6 +197,8 @@ impl Engine {
             notifications,
             receipt_epoch: Epoch::default(),
             agents: Default::default(),
+            #[cfg(feature = "agent_network_mls")]
+            threads: Default::default(),
             #[cfg(target_os = "macos")]
             execution_lane: None,
             cache: None,
@@ -242,6 +241,51 @@ impl Engine {
             self.drain_receipts(runtime)?;
         }
         let result = match request {
+            #[cfg(feature = "agent_network_mls")]
+            Request::GrantClusterProjects {
+                network_id,
+                device_ref,
+                workspace,
+                apps,
+            } => self.grant_cluster_projects(runtime, &network_id, &device_ref, workspace, apps),
+            #[cfg(feature = "agent_network_mls")]
+            Request::StartClusterThread {
+                network_id,
+                device_ref,
+                participants,
+                message,
+                attachment,
+            } => self.start_thread(
+                runtime,
+                network_id,
+                device_ref,
+                participants,
+                message,
+                attachment,
+            ),
+            #[cfg(feature = "agent_network_mls")]
+            Request::ClusterThread { network_id } => self.thread_status(runtime, &network_id),
+            #[cfg(feature = "agent_network_mls")]
+            Request::StopClusterThread {
+                network_id,
+                thread_id,
+            } => self.stop_thread(runtime, &network_id, &thread_id),
+            #[cfg(feature = "agent_network_mls")]
+            Request::SaveClusterBrief {
+                network_id,
+                device_ref,
+                scope_id,
+                text,
+            } => self.save_cluster_brief(runtime, &network_id, &device_ref, &scope_id, &text),
+            #[cfg(feature = "agent_network_mls")]
+            Request::SaveClusterReply {
+                network_id,
+                thread_id,
+                app,
+                text,
+            } => self.save_cluster_reply(runtime, &network_id, &thread_id, &app, &text),
+            #[cfg(feature = "agent_network_mls")]
+            Request::ClusterNotes { scope_id } => self.cluster_notes(runtime, &scope_id),
             Request::ListAgents => {
                 Ok(json!({"agent_sessions":self.agents.metadata(std::time::Instant::now())}))
             }
@@ -331,6 +375,8 @@ impl Engine {
                 #[cfg(target_os = "macos")]
                 self.close_execution_lane(runtime)?;
                 self.scopes.clear();
+                #[cfg(feature = "agent_network_mls")]
+                self.threads.clear();
                 self.forget_saved(removal)?;
                 self.forget_picks();
                 self.agents = Default::default();

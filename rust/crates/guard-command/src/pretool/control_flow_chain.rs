@@ -15,6 +15,7 @@
 //! or a background job anywhere in the command. Anything else this does not
 //! fully understand returns `None` and keeps the existing review.
 
+use super::control_flow_flatten::watch::spliced_watch;
 use super::control_flow_flatten::{
     command_head, command_word_changes_shell_state, conditional_parts, keyword, rendered_separator,
     unnegated_part, MAX_FLATTENED_BYTES,
@@ -34,6 +35,7 @@ pub(super) fn spliced(command: &str, home_dir: Option<&str>) -> Option<String> {
         .or_else(|| loops::spliced_loops(command, home_dir))
         .or_else(|| spliced_wait(command))
         .or_else(|| spliced_counted_poll(command))
+        .or_else(|| spliced_watch(command))
 }
 
 /// A `while` or `until` loop written after a plain list, as in
@@ -77,7 +79,9 @@ pub(super) fn spliced_wait(command: &str) -> Option<String> {
 /// proofs open one: the loop at the start of the text, or a counted poll
 /// written after a plain list (see [`spliced_counted_poll`]).
 pub(crate) fn flattened_poll(command: &str) -> Option<String> {
-    super::control_flow_flatten::flatten(command).or_else(|| spliced_counted_poll(command))
+    super::control_flow_flatten::flatten(command)
+        .or_else(|| spliced_counted_poll(command))
+        .or_else(|| spliced_watch(command))
 }
 
 /// A counted poll written after a plain list, as in

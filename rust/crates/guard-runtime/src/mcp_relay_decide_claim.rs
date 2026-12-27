@@ -80,7 +80,7 @@ const CLAIM_BUSY: Duration = Duration::from_millis(500);
 pub(crate) const CLAIM_BUDGET: Duration = Duration::from_millis(1_500);
 
 const CLAIM_UNKNOWN: &str = "mcp_relay_claim_unknown";
-const CLAIM_AUTHORITY_CHANGED: &str = "mcp_relay_claim_authority_changed";
+pub(crate) const CLAIM_AUTHORITY_CHANGED: &str = "mcp_relay_claim_authority_changed";
 const CLAIM_BUNDLE: &str = "mcp_relay_claim_policy_bundle";
 const CLAIM_DECLINED: &str = "mcp_relay_claim_declined";
 const CLAIM_STORE: &str = "mcp_relay_claim_store_failed";
@@ -93,6 +93,8 @@ pub(crate) fn claim(
     policy_store: &PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
     let _producer = policy_store.direct_evidence().track_producer();
+    let _guard_home =
+        guard_command::browser_guard_origin::scope_call_guard_home(Some(&request.guard_home));
     let started = Instant::now();
     let answer = policy_store
         .mcp_relay_claims()

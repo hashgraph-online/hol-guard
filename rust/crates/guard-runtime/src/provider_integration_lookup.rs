@@ -148,6 +148,7 @@ pub fn fact_id(fact: ProviderShareableFactV1) -> &'static str {
         ProviderShareableFactV1::PageScriptHashes => "page.script_hashes",
         ProviderShareableFactV1::DownloadSha256 => "download.sha256",
         ProviderShareableFactV1::GuardVersion => "guard.version",
+        ProviderShareableFactV1::AskedLine => "asked.line",
     }
 }
 
@@ -171,7 +172,8 @@ fn shared_facts(
 ) -> Result<BTreeMap<String, Value>, ProviderShareableFactV1> {
     let mut shared = BTreeMap::new();
     for (_, fact) in &capability.request.body {
-        if fact.opt_in_only() && !opt_in.contains(fact) {
+        let withheld = fact.opt_in_only() && !opt_in.contains(fact);
+        if withheld || !capability.capability.may_receive(*fact) {
             return Err(*fact);
         }
         let Some(value) = facts.get(fact) else {

@@ -11,7 +11,7 @@ import zlib
 from pathlib import Path
 
 from .backfill_archives import release_archive, token_stream_archive
-from .backfill_source_fixtures import typed_parameter_files
+from .backfill_source_fixtures import credential_code_files, typed_parameter_files
 
 # `grep -rln` over a folder of screenshots, one of them full window size.
 SCREENS_SEARCH_CASE = "omp-native-grep-recursive-screens-folder-with-capture"
@@ -50,6 +50,8 @@ AUTH_CODES_CASE = "omp-native-prints-route-auth-codes-and-a-link-redaction-check
 # Printed sign-in helpers whose parameters and fields are typed `token: string`,
 # `secret: &[u8]` or `api_key: Optional[str] = None`: names and types, no value.
 TYPED_PARAMETER_CASE = "omp-native-prints-helpers-with-typed-credential-parameters"
+# Printed code that matches on, joins and passes along credentials by name.
+CREDENTIAL_CODE_CASE = "omp-native-prints-code-that-names-credentials"
 # Removing an untracked scratch note in a checkout that keeps per-worktree
 # settings, so Git reads `config.worktree` beside the repository's `config`.
 WORKTREE_CONFIG_CASE = "omp-native-rm-scratch-note-with-worktree-config"
@@ -349,6 +351,8 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
         }
     if scenario_id == TYPED_PARAMETER_CASE:
         return typed_parameter_files()
+    if scenario_id == CREDENTIAL_CODE_CASE:
+        return credential_code_files()
     if scenario_id == WORKTREE_CONFIG_CASE:
         return {"docs/pull_request_template.md": b"## Summary\n\nWhat changed and why.\n"}
     if scenario_id == GITHUB_FOLDER_CASE:

@@ -20,7 +20,11 @@ def test_shards_are_disjoint_and_cover_every_case(count: int) -> None:
     cases = [f"tests/test_gate.py::test_case[{index}]" for index in range(500)]
     shards = [shard.select(cases, index, count, str) for index in range(count)]
     assert sorted(case for selected in shards for case in selected) == sorted(cases)
-    assert max(map(len, shards)) - min(map(len, shards)) <= 1
+    others = [len(selected) for index, selected in enumerate(shards) if index != shard.HALF_SHARE]
+    assert max(others) - min(others) <= 2
+    if count > 1:
+        # The shard that also starts the Linux box replays about half as many.
+        assert abs(len(shards[shard.HALF_SHARE]) - max(others) / 2) <= 1
     # Workers may collect in any order and must still agree on the shard.
     assert shard.select(cases[::-1], 0, count, str) == shards[0]
 
@@ -69,15 +73,19 @@ def test_workers_run_exactly_the_listed_shard(tmp_path: Path) -> None:
     rows, count = shard.MINIMUM_ENTRY_ON_ROWS + 1, 40
     result = _run(tmp_path, rows, 0, count)
     listed = (tmp_path / shard.SHARD_LISTING).read_text(encoding="utf-8").splitlines()
-    start = shard.rotated(f"{ENTRY_ON}::test_row", 0, count)
-    kept = shard.select([str(row) for row in range(rows)], start, count, str)
+    start = shard.first_turn(f"{ENTRY_ON}::test_row")
+    kept = shard.select([str(row) for row in range(rows)], 0, count, str, start)
     assert listed == sorted(f"{ENTRY_ON}::test_row[{row}]" for row in kept)
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"{len(listed)} passed" in result.stdout
 
 
 # With one test of 1001 cases, a shard of 2000 that this test's cases do not reach.
-EMPTY = next(index for index in range(2000) if shard.rotated(f"{ENTRY_ON}::test_row", index, 2000) >= 1001)
+EMPTY = next(
+    index
+    for index in range(2000)
+    if not shard.select(range(1001), index, 2000, str, shard.first_turn(f"{ENTRY_ON}::test_row"))
+)
 
 
 @pytest.mark.parametrize(("rows", "index", "count"), [(5, 0, 1), (1001, EMPTY, 2000), (1001, 3, 3)])

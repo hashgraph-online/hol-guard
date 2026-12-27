@@ -7,7 +7,8 @@
 //! - The list is keyed by the relay's random session id (`noise_session`) and the harness. A call
 //!   with no session, such as one only the hook saw, has no list and adds to none.
 //! - It lives in the resident's memory. A restart, [`READ_TTL`] or more than [`MAX_SESSIONS`]
-//!   newer sessions drop it, which can only add reviews.
+//!   newer sessions drop it, which can only add reviews. So does forgetting the browser history or
+//!   this device ([`forgotten`]).
 //! - It answers a review that a time-bounded session grant for the site could answer, and nothing
 //!   else. The same risk tiers and clean-surface rule apply (`browser_grant_eligibility.rs`), so a
 //!   cookie read, a password field or a private surface still asks, and a site deny comes first.
@@ -35,7 +36,7 @@ use crate::provider_noise_session::valid_session;
 /// What the decision says when the list answered it.
 pub(crate) const SUMMARY: &str = "This site was already opened with your approval in this session.";
 /// The steps a listed site allows.
-const READING_VERBS: [&str; 4] = ["navigate", "read", "screenshot", "scroll"];
+pub(crate) const READING_VERBS: [&str; 4] = ["navigate", "read", "screenshot", "scroll"];
 const MAX_SESSIONS: usize = 256;
 const MAX_SITES_PER_SESSION: usize = 128;
 /// As long as the longest session grant.
@@ -95,6 +96,8 @@ struct Sessions {
     /// Sessions that opened a public site. Unlike the read list this does not age out with
     /// `READ_TTL` or the per-session site limit; it leaves only with its session (BPN-T066).
     public: BTreeSet<Key>,
+    /// How many forgets the lists are newer than, as the store counts them.
+    forgets: Option<i64>,
 }
 
 impl Sessions {
@@ -118,6 +121,28 @@ impl Sessions {
         }
     }
 
+    /// Drops every read list when the user forgot the history since the last call. That a session
+    /// opened a public site stays known, because it only tightens what comes next.
+    fn forget_since(&mut self, forgets: Option<i64>) {
+        if self.forgets != forgets {
+            self.forgets = forgets;
+            self.sites.clear();
+        }
+    }
+
+    /// Adds a site a call opened. One the user forgot since the call was decided is not listed for
+    /// reading, but a public one still marks its session.
+    fn remember(&mut self, opened: &OpenedSite, now: Instant) {
+        let listed = self.sites.get(&opened.key).cloned();
+        self.add(&opened.key, opened.site.clone(), now);
+        if self.forgets != opened.forgets {
+            match listed {
+                Some(listed) => self.sites.insert(opened.key.clone(), listed),
+                None => self.sites.remove(&opened.key),
+            };
+        }
+    }
+
     fn opened_public(&self, key: &Key) -> bool {
         self.public.contains(key)
     }
@@ -133,11 +158,23 @@ impl Sessions {
 
 static SESSIONS: Mutex<Option<Sessions>> = Mutex::new(None);
 
+/// Tells the lists how often the user forgot the history. The relay's decider calls this for each
+/// call it decides, before a list can answer one.
+pub(crate) fn forgotten(forgets: Option<i64>) {
+    if let Ok(mut sessions) = SESSIONS.lock() {
+        sessions
+            .get_or_insert_with(Sessions::default)
+            .forget_since(forgets);
+    }
+}
+
 /// The site a forwarded navigation adds to its session's list.
 #[derive(Debug, Clone)]
 pub(crate) struct OpenedSite {
     key: Key,
     site: Site,
+    /// How many forgets the call was decided after.
+    forgets: Option<i64>,
 }
 
 impl OpenedSite {
@@ -151,17 +188,16 @@ impl OpenedSite {
         Some(Self {
             key: key(subject)?,
             site: Site::of(intent.target_url.as_deref()?)?,
+            forgets: SESSIONS.lock().ok()?.as_ref().and_then(|held| held.forgets),
         })
     }
 
     /// Adds the site, once the call is let through.
     pub(crate) fn remember(&self) {
         if let Ok(mut sessions) = SESSIONS.lock() {
-            sessions.get_or_insert_with(Sessions::default).add(
-                &self.key,
-                self.site.clone(),
-                Instant::now(),
-            );
+            sessions
+                .get_or_insert_with(Sessions::default)
+                .remember(self, Instant::now());
         }
     }
 }

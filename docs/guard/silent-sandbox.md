@@ -115,9 +115,10 @@ where the box refuses ordinary work.
 - A Python kept outside the project by a tool such as `uv`, and some system Pythons reached through
   a link, cannot start in the box.
 - On Linux the box needs bubblewrap, and on Ubuntu 24.04 an administrator has to allow it first
-  ([What Linux needs](contained-entry.md#what-linux-needs)). Where the box cannot start, a test or
-  type check in a project whose packages are hard links into a shared store, as pnpm and Bun install
-  them, asks first: the stricter read-only box cannot open those files.
+  ([What Linux needs](contained-entry.md#what-linux-needs)). Tests and type checks in projects whose
+  packages are hard links into a shared store, as pnpm and Bun may install them, can fail in the
+  stricter read-only box because those aliases are withheld. Guard does not grant workspace writes
+  to work around this; linked packages need verified read-only staging.
 
 **Where the hook cannot answer**
 

@@ -2,9 +2,10 @@
 //! relay (`mcp_tool_policy_flow::apply_temporary_grant`).
 //!
 //! - Only the plain browser MCP review (`native_mcp_tool_review` at `review`) that an approval may
-//!   override is answered. A re-approval, a block, and a review another layer raised (a provider,
-//!   the network or debug-port overlays, a runtime finding) keep asking, as the relay applies the
-//!   grant before those floors.
+//!   override is answered, or the same review when the shipped unreviewed-MCP-tool setting alone
+//!   raised it to a reapproval (`native_browser_reapproval_required`). Any other re-approval, a
+//!   block, and a review another layer raised (a provider, the network or debug-port overlays, a
+//!   runtime finding) keep asking, as the relay applies the grant before those floors.
 //! - The call's intent is the one its review row files ([`browser_intent`]): scoped to the driver
 //!   identity and the target origin. A tool the driver profile does not map has no driver hash, so
 //!   no site grant covers it.
@@ -19,12 +20,24 @@ use super::store::StoreShape;
 use super::{lookup, render, Context, HookDirectDefer};
 use crate::browser_grant_scope::site_grant_selectors;
 use crate::browser_site_deny::call_deny_selectors;
+use crate::policy_enforcement::BROWSER_REAPPROVAL_REASON;
 use guard_command::hook_responses::Object;
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
+use std::path::Path;
 
 /// The edge's review of a browser MCP call no other layer has raised.
 const BROWSER_REVIEW_CODE: &str = "native_mcp_tool_review";
+/// Whether `result`'s code and action are the browser review a site grant may answer: that review,
+/// or the same one the shipped unreviewed-MCP-tool setting alone raised to a reapproval.
+fn browser_review(result: &Object) -> bool {
+    let text = |key| result.get(key).and_then(Value::as_str);
+    match text("reason_code") {
+        Some(BROWSER_REVIEW_CODE) => text("minimum_action") == Some("review"),
+        Some(BROWSER_REAPPROVAL_REASON) => text("minimum_action") == Some("require-reapproval"),
+        _ => false,
+    }
+}
 const GRANT_REASON_CODE: &str = "temporary-mcp-grant";
 const GRANT_REASON: &str = "A site approval you gave covers this routine browser action.";
 
@@ -38,6 +51,8 @@ pub(crate) struct SiteSelectors {
     /// The call names no page, and Guard's own relay decides it with the page it confirms
     /// ([`relay::relay_decides`]).
     pub(crate) relay: bool,
+    /// A settings list names the call's site, so it needs no grant (`browser_team_policy.rs`).
+    pub(crate) listed: bool,
     /// The page a navigation opens, remembered once a site grant allows it ([`page`]).
     pub(crate) page: Option<page::Page>,
     /// The harness session handed to Guard's relay once a site grant allows the call
@@ -98,10 +113,34 @@ pub(crate) fn forget_unless_browser_review(
     edge: &[u8],
 ) {
     let reviewed = serde_json::from_slice::<Value>(edge).is_ok_and(|edge| {
-        edge.pointer("/result/reason_code").and_then(Value::as_str) == Some(BROWSER_REVIEW_CODE)
+        matches!(
+            edge.pointer("/result/reason_code").and_then(Value::as_str),
+            Some(BROWSER_REVIEW_CODE | BROWSER_REAPPROVAL_REASON)
+        )
     });
     if !reviewed {
         page::forget(harness, payload, guard_home);
+    }
+}
+
+/// Hands the session of a browser call the policy allowed with no review to Guard's relay, until a
+/// relay is paired with it ([`relay::allowed_handoff`]).
+pub(crate) fn hand_over_allowed(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: super::review_request::browser::HookLaunch<'_>,
+    edge: &[u8],
+) {
+    let allowed = serde_json::from_slice::<Value>(edge).is_ok_and(|edge| {
+        let action = edge.pointer("/result/minimum_action");
+        matches!(action.and_then(Value::as_str), Some("allow" | "warn"))
+    });
+    if !allowed {
+        return;
+    }
+    if let Some(handoff) = relay::allowed_handoff(harness, payload, guard_home, launch) {
+        handoff.record();
     }
 }
 
@@ -113,9 +152,7 @@ pub(crate) fn site_selectors(
     launch: super::review_request::browser::HookLaunch<'_>,
     result: &Object,
 ) -> SiteSelectors {
-    let reviewed = result.get("minimum_action").and_then(Value::as_str) == Some("review")
-        && result.get("reason_code").and_then(Value::as_str) == Some(BROWSER_REVIEW_CODE)
-        && super::overridable(result);
+    let reviewed = browser_review(result) && super::overridable(result);
     // A provider answer that upheld the review keeps the reason code, so the review it
     // held for this call is what says another layer asked.
     if !reviewed || provider_held(harness, payload) {
@@ -128,17 +165,7 @@ pub(crate) fn site_selectors(
         page::forget(harness, payload, guard_home);
         return SiteSelectors::default();
     };
-    let risks: Vec<String> = intent
-        .get("risk_categories")
-        .and_then(Value::as_array)
-        .map(|risks| {
-            risks
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default();
+    let risks = relay::risks(&intent);
     let read = relay::untargeted_read(&intent, &risks).is_some();
     if !read {
         page::forget(harness, payload, guard_home);
@@ -151,6 +178,14 @@ pub(crate) fn site_selectors(
         grant = site_grant_selectors(scoped, &risks);
     }
     let target = scoped.as_ref().unwrap_or(&intent);
+    // The page the session opened may be on a site the settings block since then. No grant answers
+    // that call: it keeps its review, or the relay refuses it.
+    if target
+        .as_object()
+        .is_some_and(|target| crate::browser_team_hook::site_blocked(guard_home, target))
+    {
+        grant.clear();
+    }
     let text = |key| target.get(key).and_then(Value::as_str);
     let deny = if grant.is_empty() {
         Vec::new()
@@ -174,10 +209,15 @@ pub(crate) fn site_selectors(
     } else {
         (None, None)
     };
+    let listed = !grant.is_empty()
+        && target
+            .as_object()
+            .is_some_and(|target| crate::browser_team_hook::listed(guard_home, target, &risks));
     SiteSelectors {
         deny,
         grant,
         relay,
+        listed,
         page,
         handoff,
     }
@@ -202,6 +242,14 @@ pub(crate) fn granted(result: &Object) -> Object {
     allowed
 }
 
+/// `result` allowed by a list in the settings.
+pub(crate) fn granted_by_list(result: &Object) -> Object {
+    let mut allowed = granted(result);
+    let reason = crate::browser_team_policy::LISTED;
+    allowed.insert("reason".to_owned(), json!(reason));
+    allowed
+}
+
 /// The accepted response when a site grant covers the call, or `None`.
 pub(super) fn answer(
     context: &Context<'_>,
@@ -218,10 +266,17 @@ pub(super) fn answer(
     if denied(context, connection, &selectors.deny)? {
         return Ok(None);
     }
+    if selectors.listed {
+        selectors.remember_grant();
+        return render(context.harness, &granted_by_list(result), "accepted")
+            .map(Some)
+            .ok_or(HookDirectDefer::SavedDecision);
+    }
     // A grant the same agent was given for this site on another route counts too (BPN-T059).
     let elsewhere =
         crate::browser_agent_site_grants::elsewhere(connection, context.harness, &selectors.grant);
     let mut gate = crate::browser_own_gate::Gate::default();
+    let mut used = Vec::new();
     for selector in selectors.grant.iter().chain(&elsewhere) {
         if !gate.reads(selector) {
             continue;
@@ -236,7 +291,11 @@ pub(super) fn answer(
             continue;
         }
         let found = lookup::policy_lookup(context, connection, selector, None)?;
-        if !covers(&found, selector) || !gate.answered_by(selector) {
+        if !covers(&found, selector) {
+            continue;
+        }
+        used.push(selector);
+        if !gate.answered_by(selector) {
             continue;
         }
         // A block saved while the grant was read still outranks it.
@@ -244,6 +303,8 @@ pub(super) fn answer(
             return Ok(None);
         }
         selectors.remember_grant();
+        let home = Path::new(context.guard_home);
+        crate::browser_live::grant_uses::used_soon(home, context.harness, used);
         return render(context.harness, &granted(result), "accepted")
             .map(Some)
             .ok_or(HookDirectDefer::SavedDecision);

@@ -117,12 +117,58 @@ pub(crate) fn run_command(bytes: &[u8]) -> Value {
     report(first_party_browser_drivers(), &stored)
 }
 
+/// The stored call as a row for the benign gate, with every value masked, or `None` when no
+/// approval has that id. It is for a person who says that Guard was wrong to hold the call, so the
+/// row expects an allow.
+pub(crate) fn gate_row(
+    connection: &rusqlite::Connection,
+    request_id: &str,
+) -> Result<Option<Value>, ()> {
+    let Some(stored) = approval_in(connection, request_id)? else {
+        return Ok(None);
+    };
+    let answer = report(first_party_browser_drivers(), &stored);
+    let mut row = Map::new();
+    if let Some(skeleton) = answer.get("skeleton") {
+        row.insert("server".to_owned(), skeleton["driver"].clone());
+        row.insert("tool".to_owned(), skeleton["tool"].clone());
+        row.insert("arguments".to_owned(), skeleton["arguments"].clone());
+    } else {
+        // An agent's own web tool has no driver. Only the names Guard knows are kept.
+        let envelope = stored.envelope.as_object().cloned().unwrap_or_default();
+        let name = envelope.get("tool_name").and_then(Value::as_str);
+        let tool = name.filter(|name| ["WebFetch", "WebSearch"].contains(name));
+        let keys = COMMON_ARGUMENT_KEYS.iter().map(|key| (*key).to_owned());
+        let arguments = placeholder(
+            &Value::Object(tool_input(&envelope)),
+            &keys.collect(),
+            &mut Sites::default(),
+            0,
+        );
+        row.insert("server".to_owned(), Value::Null);
+        row.insert("tool".to_owned(), json!(tool.unwrap_or("<tool>")));
+        row.insert("arguments".to_owned(), arguments);
+    }
+    row.insert("expect".to_owned(), json!("allow"));
+    row.insert("state".to_owned(), json!("private-text-seen"));
+    row.insert("harness".to_owned(), json!(stored.harness));
+    row.insert("reason_codes".to_owned(), json!(stored.reason_codes));
+    Ok(Some(Value::Object(row)))
+}
+
 fn read_approval(guard_home: &Path, request_id: &str) -> Result<Option<StoredApproval>, ()> {
     let Some(connection) = open_read_only(&guard_home.join(STORE_FILE_NAME)).map_err(|_| ())?
     else {
         return Ok(None);
     };
-    if !table_exists(&connection, "approval_requests").map_err(|_| ())? {
+    approval_in(&connection, request_id)
+}
+
+fn approval_in(
+    connection: &rusqlite::Connection,
+    request_id: &str,
+) -> Result<Option<StoredApproval>, ()> {
+    if !table_exists(connection, "approval_requests").map_err(|_| ())? {
         return Ok(None);
     }
     let row = connection

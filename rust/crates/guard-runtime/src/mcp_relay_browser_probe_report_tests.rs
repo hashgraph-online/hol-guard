@@ -158,3 +158,60 @@ fn a_page_line_after_another_heading_must_name_the_reported_page() {
     let agreeing = format!("### Page state\n- Page URL: {PAGE}\n### Console\n- Page URL: {PAGE}");
     assert_eq!(probed(&agreeing).as_deref(), Some(PAGE));
 }
+
+fn tabs(entries: &[&str]) -> Option<String> {
+    probed(&format!("### Result\n{}", entries.join("\n")))
+}
+
+#[test]
+fn a_tab_list_reports_its_current_tab() {
+    let current = format!("- 0: (current) [Guide]({PAGE})");
+    assert_eq!(tabs(&[&current]).as_deref(), Some(PAGE));
+    let second = format!("- 1: (current) [Guide]({PAGE})");
+    let other = "- 0: [Other](https://other.example.test/)";
+    assert_eq!(tabs(&[other, &second]).as_deref(), Some(PAGE));
+    let untitled = format!("- 0: (current) []({PAGE})");
+    assert_eq!(tabs(&[&untitled]).as_deref(), Some(PAGE));
+    // Only a probe's answer is read this way.
+    let text = format!("### Result\n{current}");
+    assert_eq!(reported_page_url(&text_response(&text)), None);
+}
+
+#[test]
+fn a_tab_title_or_address_cannot_name_another_page() {
+    let evil = "https://evil.example.test/";
+    for entries in [
+        // A title that closes the link early, or an address that opens a second one.
+        vec![format!("- 0: (current) [x]({PAGE}) [y]({evil})")],
+        vec![format!("- 0: (current) [Guide]({evil}?a=]({PAGE})")],
+        vec![format!("- 0: (current) [Guide]({PAGE}?a=(b))")],
+        // A line break carried into a title.
+        vec![
+            "- 0: (current) [x".to_owned(),
+            format!("- 1: (current) [Guide]({PAGE})"),
+            format!("]({evil})"),
+        ],
+        // No current tab, or two.
+        vec![format!("- 0: [Guide]({PAGE})")],
+        vec![format!("- 0: [(current) Guide]({PAGE})")],
+        vec![
+            format!("- 0: (current) [Guide]({PAGE})"),
+            format!("- 1: (current) [Other]({evil})"),
+        ],
+        // Entries out of order, or text around the list.
+        vec![format!("- 3: (current) [Guide]({PAGE})")],
+        vec![
+            format!("- 0: (current) [Guide]({PAGE})"),
+            "Done.".to_owned(),
+        ],
+        vec!["- 0: (current) [Blank](about:blank)".to_owned()],
+    ] {
+        let lines: Vec<&str> = entries.iter().map(String::as_str).collect();
+        assert_eq!(tabs(&lines), None, "{entries:?}");
+    }
+    assert_eq!(probed(&format!("- 0: (current) [Guide]({PAGE})")), None);
+    assert_eq!(
+        probed(&format!("### Page\n- 0: (current) [Guide]({PAGE})")),
+        None
+    );
+}

@@ -10,6 +10,7 @@ import {
   type BrowserConnectPreview,
   type BrowserConnectTarget,
 } from "./browser-connect-api";
+import { PinDriverLink } from "./pin-driver-link";
 import { readGuardToken } from "../guard-api";
 import { dashboardSessionScope } from "../dashboard-session-scope";
 
@@ -107,14 +108,14 @@ function ChangeFacts(props: { preview: BrowserConnectPreview }) {
       </Fact>
       <Fact label="Server name"><code className="font-mono text-[0.8125rem]">{preview.serverName}</code></Fact>
       {preview.pin ? <Fact label="Version"><PinFact pin={preview.pin} /></Fact> : null}
-      <Fact label="Browser profile">
+      {preview.pinnedEntry ? null : <Fact label="Browser profile">
         {preview.isolatedProfile ? (
           <span className="inline-flex items-start gap-1.5">
             <HiMiniShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-brand-green-text" />
             <span>Isolated. Each session starts a fresh browser, so the agent never reaches your signed-in profile.</span>
           </span>
         ) : "Uses the driver's default profile."}
-      </Fact>
+      </Fact>}
     </dl>
   );
 }
@@ -154,6 +155,30 @@ function PinWarnings(props: { preview: BrowserConnectPreview }) {
       <p className="font-semibold">Check this version before you connect it.</p>
       {warnings.map((warning) => <p key={warning}>{warning}</p>)}
     </Notice>
+  );
+}
+
+/** The one word that changes in the person's own entry. The rest of the entry is not repeated. */
+function changeSentence(preview: BrowserConnectPreview): string {
+  const settings = `${preview.harnessLabel}'s settings`;
+  if (preview.pinnedEntry) {
+    return `Guard changes only the package version in your ${preview.pinnedEntry.name} entry in ${settings}, and records that version.`;
+  }
+  if (preview.action === "repin") {
+    return `Guard changes the version its ${preview.driverLabel} entry starts in ${settings}, and records the new version.`;
+  }
+  return `Guard adds one MCP server entry to ${settings}.`;
+}
+
+function PinnedChange(props: { entry: NonNullable<BrowserConnectPreview["pinnedEntry"]> }) {
+  const { name, from, to } = props.entry;
+  return (
+    <figure className="mt-6">
+      <figcaption className="text-sm font-medium text-brand-dark">The one change in {name}</figcaption>
+      <pre className="mt-2 overflow-x-auto rounded-xl bg-slate-950 p-4 font-mono text-[0.8125rem] leading-6 text-slate-100">
+        {`- ${from}\n+ ${to}`}
+      </pre>
+    </figure>
   );
 }
 
@@ -306,7 +331,17 @@ export function ReadyBody(props: {
     return (
       <Notice tone="attention" role="status">
         <p className="font-semibold">Connected as {preview.floatingEntries.join(", ")}, but not on the version Guard connects.</p>
-        {preview.pinNote ? <p>{preview.pinNote}</p> : null}
+        {preview.pinNote && !preview.pinOffer ? <p>{preview.pinNote}</p> : null}
+        {preview.pinOffer ? (
+          <>
+            <p>The {preview.pinOffer.entry} entry can start any newer version. Pinning changes only the version in it.</p>
+            <p className="my-3">
+              <PinDriverLink className={PRIMARY} driver={preview.driverId} harness={preview.harness} version={preview.pinOffer.version}>
+                Pin this driver
+              </PinDriverLink>
+            </p>
+          </>
+        ) : null}
         {preview.unrecordedNote ? <p>{preview.unrecordedNote}</p> : null}
         <p>Settings file: {preview.settingsPath}</p>
         <p>{preview.restartNote}</p>
@@ -366,18 +401,18 @@ export function ReadyBody(props: {
     );
   }
   const repin = preview.action === "repin";
+  const pinned = preview.pinnedEntry;
   return (
     <>
       <p className="mt-6 max-w-prose text-base leading-7 text-brand-dark/80">
-        {repin
-          ? `Guard changes the version its ${preview.driverLabel} entry starts in ${preview.harnessLabel}'s settings, and records the new version.`
-          : `Guard adds one MCP server entry to ${preview.harnessLabel}'s settings.`}{" "}
+        {changeSentence(preview)}{" "}
         Other settings stay as they are, and Guard keeps a copy of the old file.
       </p>
       <ChangeFacts preview={preview} />
       <PinWarnings preview={preview} />
       <OtherEntries preview={preview} />
-      <EntryPreview preview={preview} caption={repin ? "Entry after the change" : "Entry to add"} />
+      {pinned ? <PinnedChange entry={pinned} /> : null}
+      {pinned ? null : <EntryPreview preview={preview} caption={repin ? "Entry after the change" : "Entry to add"} />}
       <p className="mt-6 text-sm leading-6 text-brand-dark/75">{preview.restartNote}</p>
       {props.error ? <Notice tone="attention" role="alert">{props.error}</Notice> : null}
       <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row">

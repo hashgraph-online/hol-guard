@@ -235,7 +235,10 @@ impl Walk<'_> {
             (Some(_), _) => return Err(Unseen),
             (None, _) => self.cwd.join(target),
         };
-        let path = std::fs::canonicalize(&spelled).unwrap_or_else(|_| lexical(&spelled));
+        // Windows answers in its long form, which no other folder here is in.
+        let path = std::fs::canonicalize(&spelled)
+            .map(crate::runtime_read_paths::strip_verbatim_prefix)
+            .unwrap_or_else(|_| lexical(&spelled));
         let within =
             |root: &Option<PathBuf>| root.as_deref().is_some_and(|root| path.starts_with(root));
         let known =
@@ -361,8 +364,10 @@ pub(in crate::pretool) fn in_temporary(path: &Path) -> bool {
 }
 
 /// Whether every folder from the temporary directory down to `folder` is this
-/// user's and closed to others' writes.
-pub(super) fn own_steps(folder: &Path) -> bool {
+/// user's and closed to others' writes. The two levels macOS makes for every
+/// account above a user's own temporary folder are passed over, but never
+/// `folder` itself, which may be another account's.
+pub(in crate::pretool) fn own_steps(folder: &Path) -> bool {
     let Some(temporary) = temporary_roots()
         .into_iter()
         .find(|temporary| folder.starts_with(temporary))
@@ -373,7 +378,7 @@ pub(super) fn own_steps(folder: &Path) -> bool {
     let steps = folder.components().count() - temporary.components().count();
     folder
         .ancestors()
-        .take(steps.saturating_sub(shared))
+        .take(steps.saturating_sub(shared).max(steps.min(1)))
         .all(|step| std::fs::symlink_metadata(step).is_ok_and(|metadata| owned(&metadata)))
 }
 
@@ -397,7 +402,7 @@ fn clear_of(root: &Path, guard_home: Option<&Path>) -> bool {
 
 /// Every entry is this user's and closed to others' writes, every link stays
 /// inside and every file has one name.
-fn holds_only_own_files(root: &Path) -> bool {
+pub(super) fn holds_only_own_files(root: &Path) -> bool {
     let mut pending = vec![(root.to_path_buf(), 0usize)];
     let mut seen = 0usize;
     while let Some((directory, depth)) = pending.pop() {

@@ -39,15 +39,20 @@ pub enum ProviderCapabilityV1 {
     DownloadReputation,
     #[serde(rename = "browser.site-policy")]
     SitePolicy,
+    /// The checker slot: whether an action fits what the person asked for. It sees action facts
+    /// and the "You asked" line, never page content (`may_receive`).
+    #[serde(rename = "browser.action-check")]
+    ActionCheck,
 }
 
 impl ProviderCapabilityV1 {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::OriginReputation,
         Self::ScriptIntegrity,
         Self::PageDataRisk,
         Self::DownloadReputation,
         Self::SitePolicy,
+        Self::ActionCheck,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -57,6 +62,25 @@ impl ProviderCapabilityV1 {
             Self::PageDataRisk => "browser.page-data-risk",
             Self::DownloadReputation => "browser.download-reputation",
             Self::SitePolicy => "browser.site-policy",
+            Self::ActionCheck => "browser.action-check",
+        }
+    }
+
+    /// Whether a provider may be sent `fact` when it answers this capability. A checker gets no
+    /// fact read from a page or a file, so a page cannot write what it reads. Only a checker gets
+    /// the "You asked" line, so no provider learns what the person asked for while it answers
+    /// about a site.
+    pub const fn may_receive(self, fact: ProviderShareableFactV1) -> bool {
+        use ProviderShareableFactV1 as Fact;
+        match fact {
+            Fact::AskedLine => matches!(self, Self::ActionCheck),
+            Fact::PageScriptHashes | Fact::DownloadSha256 => !matches!(self, Self::ActionCheck),
+            Fact::TargetOrigin
+            | Fact::TargetSiteGroup
+            | Fact::TargetPathPrefix
+            | Fact::ActionVerb
+            | Fact::ActionIntent
+            | Fact::GuardVersion => true,
         }
     }
 }
@@ -80,10 +104,13 @@ pub enum ProviderShareableFactV1 {
     DownloadSha256,
     #[serde(rename = "guard.version")]
     GuardVersion,
+    /// The "You asked" line of the card, as Guard shows it.
+    #[serde(rename = "asked.line")]
+    AskedLine,
 }
 
 impl ProviderShareableFactV1 {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::TargetOrigin,
         Self::TargetSiteGroup,
         Self::TargetPathPrefix,
@@ -92,11 +119,12 @@ impl ProviderShareableFactV1 {
         Self::PageScriptHashes,
         Self::DownloadSha256,
         Self::GuardVersion,
+        Self::AskedLine,
     ];
 
     /// Facts that are off until the user turns them on at connect.
     pub const fn opt_in_only(self) -> bool {
-        matches!(self, Self::TargetPathPrefix)
+        matches!(self, Self::TargetPathPrefix | Self::AskedLine)
     }
 }
 
@@ -173,6 +201,8 @@ pub enum ProviderSubjectKindV1 {
     PathPrefix,
     ScriptSet,
     File,
+    /// One action and the line it is checked against.
+    Action,
 }
 
 /// What a signal is about. Holds a lowercase hex SHA-256 digest so the cache never stores the

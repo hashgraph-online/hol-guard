@@ -1,4 +1,4 @@
-//! Closes a driver's connection once the user stops its browser session (BPN-T070).
+//! Closes a driver's connection once its browser session is stopped (BPN-T070) or over (BPN-T098).
 
 use std::io;
 use std::net::TcpStream;
@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use crate::hang_up::hang_up;
 
-/// Whether the user stopped the session. It is asked on the watch's own thread.
+/// Whether the session was stopped or has ended. It is asked on the watch's own thread.
 pub type StopCheck = dyn Fn() -> bool + Send + Sync;
 
 /// How often an open connection asks.

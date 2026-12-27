@@ -30,6 +30,7 @@ use guard_browser_relay::page_gate::PageLoad;
 use guard_browser_relay::targets::origin;
 use guard_command::browser_download_ledger::DownloadRecord;
 use guard_command::browser_guard_origin::is_guard_origin;
+use guard_command::browser_leak_address::is_local;
 use guard_command::browser_relay_action::{
     relay_action, relay_verdict, RelayCommand, RelayContext, RelayVerdict, RELAY_TOOL,
 };
@@ -38,9 +39,11 @@ use guard_contracts::McpCatalogCursorV1;
 use serde_json::{json, Map, Value};
 
 use crate::browser_driver_page_load::PageLoads;
+use crate::browser_fill_relay::shared as fills;
 use crate::browser_live::relay::SessionHold;
 use crate::browser_read_sites::same_site;
 use crate::browser_relay_call_cover::{self as call_cover, CallAnswer, CallLedger, Coverage};
+use crate::browser_relay_download;
 use crate::mcp_relay_authority::{RelayAuthority, ToolCallVerdict};
 use crate::mcp_relay_catalog::RelayCatalog;
 
@@ -56,6 +59,10 @@ const NEEDS_APPROVAL: &str = "Guard needs an approval for this command; review i
 /// The hold reason for a command no browser tool call asked for.
 const NO_CALL: &str =
     "Guard allows this browser command only while an allowed browser tool call is running";
+
+/// The hold reason for a page load that would send private text away.
+const LEAVES: &str = "Guard stopped this page: its address would carry private text to another \
+     site. Open the site's front page instead";
 
 /// The hold reason for a page load before the driver listed the tool that opens pages.
 const NO_TOOLS: &str = "Guard has not seen this browser driver's tools yet";
@@ -368,9 +375,13 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
         if download.mismatch {
             return hold(MISMATCH);
         }
-        let facts = crate::browser_relay_download::download_facts(download);
+        let facts = browser_relay_download::download_facts(download);
         if let Some(refused) = self.refused(&facts) {
             return refused;
+        }
+        let home = self.download_ledger.as_deref();
+        if browser_relay_download::is_quiet(download, self.calls.as_ref(), home) {
+            return RelayDecision::Forward;
         }
         // The card names the kind of file. Its name and size stay off the call: the approval
         // binds the call, and Always allow covers one kind of file from one site.
@@ -387,6 +398,7 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
     }
 
     fn downloaded(&mut self, download: &Download, path: &Path) {
+        browser_relay_download::saved(path);
         let Some(guard_home) = self.download_ledger.as_deref() else {
             return;
         };
@@ -409,6 +421,30 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
         if let Some(refused) = self.refused(facts) {
             return refused;
         }
+        // The relay alone knows the value of a secret it typed. The question names the secret.
+        let secret = fills().carried(&load.url, |site| same_site(site, &load.url));
+        let leaves = if secret.is_some() {
+            Some(true)
+        } else if is_local(&load.url) {
+            Some(false)
+        } else {
+            self.authority.load_leaves(&load.url, load.redirected)
+        };
+        match leaves {
+            Some(false) => {}
+            // Asked as the driver's own call to open the page, so the person can let it through.
+            Some(true) => match self.ask_page(secret.as_deref().unwrap_or(&load.url), LEAVES) {
+                // The answer was for opening this very page, so nothing is left to ask.
+                RelayDecision::Forward
+                    if load.method == "GET" && facts.destination.as_ref() == Some(&load.url) =>
+                {
+                    return RelayDecision::Forward;
+                }
+                RelayDecision::Forward => {}
+                held => return held,
+            },
+            None => return hold(LEAVES),
+        }
         // A form send is an action on the site it goes to. Within one site it reads like any page
         // of it only while an allowed action on the page that sent it is in flight; a page that
         // sends one on its own, or a read-only grant, is asked about as an action.
@@ -429,9 +465,14 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
         let Some(url) = facts.destination.as_deref() else {
             return hold(HELD);
         };
+        self.ask_page(url, HELD)
+    }
+
+    /// Asks about the driver's own call to open `url`. Without one, the load is held for `held`.
+    fn ask_page(&mut self, url: &str, held: &str) -> RelayDecision {
         self.next_id += 1;
         let Some(pages) = self.pages.as_mut() else {
-            return hold(HELD);
+            return hold(held);
         };
         let params = pages.call_params(url);
         let Some((authority, catalog)) = pages.authority() else {

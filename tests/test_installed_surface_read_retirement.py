@@ -1,4 +1,4 @@
-"""Installed initialization and session resume use the selected native daemon."""
+"""Installed local read views and surface-session HTTP contracts use the selected native runtime."""
 
 from __future__ import annotations
 
@@ -9,15 +9,22 @@ import sqlite3
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 from zipfile import ZipFile
 
 import pytest
 
 import codex_plugin_scanner
 from ci.native_daemon_harness import NativeGuardDaemon
+from codex_plugin_scanner.cli import main
+from codex_plugin_scanner.guard.cli import cloud_status
+from codex_plugin_scanner.guard.local_dashboard_session import build_local_dashboard_session_token
+from codex_plugin_scanner.guard.native_guard_store import CLOUD_CLI_STATUS_FEATURE
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
+from codex_plugin_scanner.guard.routes import request_handler
 from codex_plugin_scanner.guard.runtime import surface_server as surface
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -40,9 +47,16 @@ def _selected_identity(kind: str):
         assert (package / "guard/runtime/surface_server.py").read_bytes() == archive.read(
             "codex_plugin_scanner/guard/runtime/surface_server.py"
         )
+        assert Path(request_handler.__file__).read_bytes() == archive.read(
+            "codex_plugin_scanner/guard/routes/request_handler.py"
+        )
         bundled = json.loads(archive.read("codex_plugin_scanner/_native/runtime-manifest.json"))
     assert not hasattr(surface.GuardSurfaceRuntime, "initialize_client")
     assert not hasattr(surface.GuardSurfaceRuntime, "resume_session")
+    for name in ("start_session", "update_operation_status", "mark_operation_outcome"):
+        assert not hasattr(surface.GuardSurfaceRuntime, name)
+    for name in ("_is_public_static_path", "_dashboard_session_signature", "_decode_dashboard_session_payload"):
+        assert not hasattr(request_handler, name)
 
     status = native_runtime_status()
     assert status.available and status.compatible and status.identity and status.capabilities
@@ -75,9 +89,18 @@ def _selected_identity(kind: str):
     return identity.path.resolve(), identity.sha256, caps.build_sha
 
 
-def _read(daemon: NativeGuardDaemon, path: str, payload: dict[str, object] | None = None, *, authenticated=True):
+def _read(
+    daemon: NativeGuardDaemon,
+    path: str,
+    payload: dict[str, object] | None = None,
+    *,
+    authenticated=True,
+    dashboard_token: str | None = None,
+):
     headers = {"Content-Type": "application/json"}
-    if authenticated:
+    if dashboard_token is not None:
+        headers["X-Guard-Dashboard-Session"] = dashboard_token
+    elif authenticated:
         headers["X-Guard-Token"] = daemon.auth_token
     request = urllib.request.Request(
         daemon.base_url + path,
@@ -87,6 +110,15 @@ def _read(daemon: NativeGuardDaemon, path: str, payload: dict[str, object] | Non
     )
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.loads(response.read())
+
+
+def test_installed_plugin_release_evidence_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_native_plugin_release_evidence import _assert_installed_plugin_release_evidence
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    _assert_installed_plugin_release_evidence(tmp_path, monkeypatch, kind=kind, selected=selected)
+    assert _selected_identity(kind) == selected
 
 
 def _state(store: GuardStore):
@@ -178,4 +210,213 @@ def test_installed_surface_reads_match_legacy_without_switching_runtime(tmp_path
     finally:
         daemon.stop()
     assert _state(store) == before
+    assert _selected_identity(kind) == selected
+
+
+def _lifecycle_contract(store: GuardStore, daemon: NativeGuardDaemon, workspace: str) -> None:
+    token = build_local_dashboard_session_token(auth_token=daemon.auth_token, surface="approval-center")
+    prefix, payload, signature = token.split(".")
+    tampered = f"{prefix}.{payload}.{'B' if signature[0] == 'A' else 'A'}{signature[1:]}"
+    session_payload = {
+        "harness": "codex",
+        "surface": "cli",
+        "client_name": "synthetic adapter",
+        "workspace": workspace,
+        "capabilities": ["approvals"],
+    }
+    before = _state(store)
+    for invalid in (tampered, build_local_dashboard_session_token(auth_token="wrong-key", surface="approval-center")):
+        with pytest.raises(urllib.error.HTTPError) as error:
+            _read(daemon, "/v1/sessions/start", session_payload, dashboard_token=invalid)
+        assert error.value.code == 401
+    assert _state(store) == before
+
+    session = _read(daemon, "/v1/sessions/start", session_payload, dashboard_token=token)
+    assert all(session[key] == value for key, value in session_payload.items())
+    assert session["status"] == "active"
+    assert store.get_guard_session(session["session_id"]) == session
+    operation = _read(
+        daemon,
+        "/v1/operations/start",
+        {
+            "session_id": session["session_id"],
+            "operation_type": "run",
+            "harness": "codex",
+            "metadata": {"note": "r\u00e9sum\u00e9"},
+        },
+    )
+    assert operation["status"] == "started"
+    operation_id = operation["operation_id"]
+    route = f"/v1/operations/{operation_id}/status"
+    waiting = _read(
+        daemon, route, {"status": "waiting_on_approval", "approval_request_ids": ["request-a", "request-b"]}
+    )["operation"]
+    assert waiting["status"] == "waiting_on_approval" and len(waiting["resume_token"]) == 32
+    assert waiting["approval_request_ids"] == ["request-a", "request-b"]
+    completed = _read(daemon, route, {"status": "completed"}, dashboard_token=token)["operation"]
+    assert completed["status"] == "completed"
+    assert completed["resume_token"] == waiting["resume_token"]
+    assert completed["approval_request_ids"] == waiting["approval_request_ids"]
+    assert completed["metadata"] == waiting["metadata"] == operation["metadata"] == {"note": "r\u00e9sum\u00e9"}
+    assert store.get_guard_operation(operation_id) == completed
+    after_complete = _state(store)
+    with pytest.raises(urllib.error.HTTPError) as error:
+        _read(daemon, "/v1/operations/not-present/status", {"status": "completed"})
+    assert error.value.code == 400 and json.loads(error.value.read()) == {
+        "error": "Unknown guard operation: not-present"
+    }
+    with pytest.raises(urllib.error.HTTPError) as error:
+        _read(daemon, route, {"status": "started"}, dashboard_token=tampered)
+    assert error.value.code == 401
+    assert _state(store) == after_complete
+    with closing(sqlite3.connect(store.path)) as connection:
+        event_rows = connection.execute(
+            "select event_name, payload_json from guard_events where event_name in "
+            "('session/started','operation/started','operation/waitingApproval','operation/completed') "
+            "order by event_id"
+        ).fetchall()
+    assert [(name, json.loads(payload)) for name, payload in event_rows] == [
+        ("session/started", {"session": session}),
+        ("operation/started", {"operation": operation}),
+        ("operation/waitingApproval", {"operation": waiting}),
+        ("operation/completed", {"operation": completed}),
+    ]
+
+
+def _dashboard_contract(daemon: NativeGuardDaemon) -> None:
+    package = Path(codex_plugin_scanner.__file__).resolve().parent
+    with urllib.request.urlopen(daemon.base_url + "/settings", timeout=10) as response:
+        body = response.read()
+        assert response.status == 200
+        assert response.headers["Content-Security-Policy"] == (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; "
+            "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        )
+        assert response.headers["Referrer-Policy"] == "no-referrer"
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert daemon.auth_token.encode() not in body and b"guard-token" not in body
+    asset = "assets/guard-dashboard.js"
+    # A cross-site static tag does not need a dashboard session or auth token.
+    with urllib.request.urlopen(daemon.base_url + "/" + asset, timeout=10) as response:
+        assert response.status == 200 and response.headers["Cache-Control"] == "no-store, max-age=0"
+        assert response.read() == (package / "guard/daemon/static" / asset).read_bytes()
+
+
+def test_installed_surface_writes_and_dashboard_use_selected_runtime(tmp_path: Path) -> None:
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    store = GuardStore(tmp_path / "surface-write-guard")
+    daemon = NativeGuardDaemon(store, host="127.0.0.1", port=0)
+    try:
+        daemon.start()
+        assert daemon._process is not None and Path(daemon._process.args[0]).resolve() == selected[0]
+        _dashboard_contract(daemon)
+        _lifecycle_contract(store, daemon, str(tmp_path / "r\u00e9play"))
+    finally:
+        daemon.stop()
+    assert _selected_identity(kind) == selected
+
+
+def _sync_state(store: GuardStore) -> tuple[tuple[object, ...], ...]:
+    with closing(sqlite3.connect(store.path)) as connection:
+        connection.execute("pragma query_only=ON")
+        return tuple(connection.execute("select * from sync_state order by state_key").fetchall())
+
+
+def test_installed_cloud_cli_status_selects_one_current_snapshot_or_prior_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    package = Path(codex_plugin_scanner.__file__).resolve().parent
+    assert Path(cloud_status.__file__).resolve().is_relative_to(package)
+    with ZipFile(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]) as archive:
+        assert Path(cloud_status.__file__).read_bytes() == archive.read(
+            "codex_plugin_scanner/guard/cli/cloud_status.py"
+        )
+    status = native_runtime_status()
+    assert status.capabilities is not None
+    assert (CLOUD_CLI_STATUS_FEATURE in status.capabilities.features) == (kind == "current")
+
+    guard_home = tmp_path / "cloud-guard"
+    store = GuardStore(guard_home)
+    store.set_fleet_posture_reporting(enabled=False, now=_STAMP)
+    store.request_full_fleet_inventory(source="fixture", now=_STAMP)
+    store.commit_fleet_posture_sent(
+        next_state={
+            "sentAt": _STAMP,
+            "mode": "full",
+            "inventoryDigest": "example",
+            "inventoryItemsTracked": 1,
+            "payloadBytes": 42,
+            "items": {"fixture": "do-not-project"},
+            "tools": {"pi": True, "codex": "protected"},
+            "summary": {"client": {"version": "3.62.0"}, "policy": {"status": "active", "appliedBundleVersion": 7}},
+        },
+        advanced_inventory=False,
+        now=_STAMP,
+    )
+    store.set_sync_payload("sync_summary", {"synced_at": _STAMP, "private": "do-not-project"}, _STAMP)
+    before = _sync_state(store)
+    calls: list[tuple[str, dict[str, object]]] = []
+    real_call = store._native_store_call
+
+    def observe(method: str, args: Mapping[str, object], **kwargs: Any) -> Any:
+        calls.append((method, dict(args)))
+        return real_call(method, args, **kwargs)
+
+    with monkeypatch.context() as patches:
+        patches.setattr(store, "_native_store_call", observe)
+        payload = cloud_status.build_cloud_status_payload(store, guard_config=None, now=_STAMP, fetch_cloud=False)
+    if kind == "current":
+        assert calls == [("cloud_cli_status", {"managed": False, "generated_at": _STAMP})]
+    else:
+        assert calls == [
+            ("fleet_posture_state", {"status_projection": True}),
+            ("cloud_status_rows", {}),
+        ]
+    assert payload == {
+        "generated_at": _STAMP,
+        "last_sync_at": _STAMP,
+        "fleet_posture": {
+            "reporting": "minimal",
+            "managed": False,
+            "opt_out_ignored": False,
+            "full_inventory_requested": True,
+            "last_sent": {
+                "sent_at": _STAMP,
+                "inventory_mode": "full",
+                "inventory_digest": "example",
+                "inventory_items_tracked": 1,
+                "payload_bytes": 42,
+                "client_version": "3.62.0",
+                "tools": {"codex": "protected", "pi": "True"},
+                "policy_status": "active",
+                "policy_bundle_version": 7,
+            },
+        },
+    }
+    assert "do-not-project" not in cloud_status.render_cloud_status_text(payload)
+    assert _sync_state(store) == before
+    args = [
+        "guard",
+        "cloud",
+        "status",
+        "--offline",
+        "--home",
+        str(tmp_path / "home"),
+        "--guard-home",
+        str(guard_home),
+        "--workspace",
+        str(tmp_path / "workspace"),
+    ]
+    assert main([*args, "--json"]) == 0
+    installed = json.loads(capsys.readouterr().out)
+    assert installed["last_sync_at"] == payload["last_sync_at"]
+    assert installed["fleet_posture"] == payload["fleet_posture"]
+    assert "cloud_sees" not in installed and "do-not-project" not in json.dumps(installed)
+    assert main(args) == 0
+    assert capsys.readouterr().out.rstrip("\n") == cloud_status.render_cloud_status_text(payload)
+    assert _sync_state(store) == before
     assert _selected_identity(kind) == selected

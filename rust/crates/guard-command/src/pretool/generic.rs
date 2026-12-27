@@ -105,6 +105,8 @@ pub fn omp_bash_execution_directory(
 mod git_output_redirect;
 #[path = "looked_up_program.rs"]
 mod looked_up_program;
+#[path = "generic_nested_spelling.rs"]
+mod nested_spelling;
 #[cfg(all(test, unix))]
 #[path = "generic_omp_bash_cwd_tests.rs"]
 mod omp_bash_cwd_tests;
@@ -117,6 +119,8 @@ mod open_quote;
 mod process_substitution;
 #[path = "generic_pure_eval.rs"]
 mod pure_eval;
+#[path = "quoted_targets.rs"]
+mod quoted_targets;
 #[path = "generic_read_note.rs"]
 mod read_note;
 #[path = "redirect_projection.rs"]
@@ -168,9 +172,9 @@ pub fn contained_target(command: &str, context: super::PathContext<'_>) -> Optio
 }
 
 /// Each text [`contained_target`] passes through on the way to its answer:
-/// the ungrouped list, the activation's command, then the home-resolved
-/// spelling, for whichever of those steps apply. Empty when the call is its
-/// own answer.
+/// the ungrouped list, the activation's command, the home-resolved spelling,
+/// then a project spelled in full, for whichever of those steps apply. Empty
+/// when the call is its own answer.
 pub(super) fn contained_target_steps(
     command: &str,
     context: super::PathContext<'_>,
@@ -186,6 +190,10 @@ pub(super) fn contained_target_steps(
     let text = steps.last().map_or(command, String::as_str);
     if let Some(resolved) = super::workspace_contained::home_cd::sink_target(text, context) {
         steps.push(resolved);
+    }
+    let text = steps.last().map_or(command, String::as_str);
+    if let Some(full) = nested_spelling::in_full(text, context) {
+        steps.push(full);
     }
     steps
 }
@@ -409,6 +417,7 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
         )
     };
     let _entry = super::workspace_contained::entry::budget::open_call();
+    let _refused = super::workspace_contained::entry::windows::open_call(context, harness, payload);
     let expired = || deadline.is_some_and(|limit| Instant::now() >= limit);
     redirect_free::keep_blocks(evaluate(payload), payload, expired, |payload| {
         let _block = super::workspace_contained::entry::budget::read_for_block();
@@ -535,7 +544,14 @@ fn evaluate_as_written(
                 omp_bash_session_run_review(harness, event)
             });
     }
-    named_evaluation_failure(result, payload)
+    let mut result = named_evaluation_failure(result, payload);
+    // The reading that would have settled an unmatched text can be the one
+    // that ran out of time.
+    crate::native_command_controls::explain_expired_block(
+        &mut result,
+        super::git_probe::probe_budget_spent(deadline),
+    );
+    result
 }
 
 /// The verdict for a call run in the directory `context` names.
@@ -564,7 +580,8 @@ fn judged_in_directory(
             };
             let judge = |payload: &Value| {
                 let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
-                let judged = contained_publish::rejudge(judged, payload, context, evaluate);
+                let call = (harness, event);
+                let judged = contained_publish::rejudge(judged, payload, context, call, evaluate);
                 windows_host_steps::rejudge(judged, payload, context, evaluate)
             };
             let settle = |payload: &Value| {
@@ -575,12 +592,17 @@ fn judged_in_directory(
             };
             // A setting fixed above a loop, a heredoc or a substitution is
             // read as the text it holds, by the same judges.
-            let fixed =
-                |payload: &Value| chain_literals::fixed::rejudge(quoted(payload), payload, quoted);
+            let fixed = |payload: &Value| {
+                let home = context.home_dir.filter(|_| context.shell_home_matches);
+                chain_literals::fixed::rejudge(quoted(payload), payload, home, quoted)
+            };
             let closed =
                 |payload: &Value| closed_input::rejudge(fixed(payload), payload, context, fixed);
             let restated = |payload: &Value| {
                 restated_input::rejudge(closed(payload), payload, context, closed)
+            };
+            let restated = |payload: &Value| {
+                quoted_targets::rejudge(restated(payload), payload, context, restated)
             };
             let named = |payload: &Value| {
                 looked_up_program::rejudge(restated(payload), payload, context, deadline, restated)
@@ -600,6 +622,13 @@ fn judged_in_directory(
         super::venv_links::review_result(&mut result, command.as_deref(), context);
         super::git_data_folder::review_result(&mut result, command.as_deref(), context);
     }
+    // The review of the text as written can stand because a later reading of
+    // it ran out of time, which that review's own check could not know.
+    crate::native_command_controls::explain_expired_proof(
+        &mut result,
+        super::git_probe::probe_budget_spent(deadline),
+        super::search_scope_late::take_search_ran_late(),
+    );
     result
 }
 
@@ -1740,8 +1769,9 @@ fn evaluate_envelope(
                     | "native_node_test_readonly_containment_required"
             )
         ) && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
-            // The AppContainer runs only a Program Files Python; a virtual
-            // environment of a per-user one keeps its review.
+            // The AppContainer runs a Program Files Python, or a copy of a
+            // complete per-user one; a virtual environment of any other base
+            // keeps its review.
             && !(contained_test_reason == Some("native_pytest_readonly_containment_required")
                 && command_model.is_some_and(|model| {
                     super::windows_pytest_base::base_outside_program_files(
@@ -1752,7 +1782,8 @@ fn evaluate_envelope(
                             ..context
                         },
                     )
-                }));
+                }))
+            && super::windows_container::available();
     // Linux runs the same read-only profiles under a bubblewrap mount, from
     // the same POSIX sink command, so no harness is narrowed out here the way
     // Windows narrows the shells whose quoting the sink command is written
@@ -1857,6 +1888,16 @@ fn evaluate_envelope(
                 },
             )
         })
+        && !signals.command.as_deref().is_some_and(|command| {
+            heredoc_inline_route::timed_program_needs_withheld(
+                command,
+                super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+            )
+        })
         // A program that adds a worktree starts the hook a typed add is held
         // for.
         && !command_model.is_some_and(|model| {
@@ -1940,12 +1981,38 @@ fn evaluate_envelope(
         payload,
         execution_environment,
     );
+    // A project named from the session folder: the launch runs the command
+    // with that folder spelled in full, so that spelling decides whether the
+    // sandbox takes it.
+    let spelled = nested_spelling::settle(
+        &mut result,
+        signals.command.as_deref(),
+        payload,
+        super::PathContext {
+            home_dir,
+            cwd,
+            ..context
+        },
+        controls,
+        |payload| {
+            evaluate_envelope(
+                harness,
+                event,
+                payload,
+                controls,
+                deadline,
+                caller_context,
+                execution_environment,
+                project_redirects,
+            )
+        },
+    );
     // The reading that decided the command has closed its submission, so
     // the walks containment asks for, such as whether a search glob brings
     // back what ignore rules hide, would run with no clock and could outlive
     // the hook. They answer inside the same deadline instead; a walk the
     // clock stops keeps the review.
-    {
+    if !spelled {
         let _containment_budget = super::search_scope_budget::begin_submission_budget(deadline);
         // A launch that refused this folder left a note: review, do not box.
         #[cfg(unix)]
@@ -1962,7 +2029,7 @@ fn evaluate_envelope(
                 _ => cwd.to_path_buf(),
             };
             let guard_home = context.guard_home.map(std::path::Path::new);
-            let refused = crate::contained_box_fit::refused(guard_home, &root);
+            let refused = crate::contained_box_refusal::refused(guard_home, &root);
             // A command that needs no box is not worth another search.
             if refused && result.minimum_action != "allow" {
                 let home = context.home_dir.map(std::path::Path::new);
@@ -1971,7 +2038,15 @@ fn evaluate_envelope(
             refused
         });
         #[cfg(not(unix))]
-        let refused = false;
+        let refused = super::workspace_contained::entry::windows::launch_refused(
+            super::PathContext {
+                home_dir,
+                cwd,
+                ..context
+            },
+            harness,
+            payload,
+        );
         if !refused {
             super::workspace_contained::convert(
                 &mut result,
@@ -2020,7 +2095,7 @@ fn evaluate_envelope(
     // Last of the settles, so every proof that can allow a command has had
     // its turn; what is still a generic review runs in the sandbox as issued
     // when the user turned contained entry on for this harness.
-    if super::workspace_contained::entry::budget::screens_answer() {
+    if !spelled && super::workspace_contained::entry::budget::screens_answer() {
         let _entry_budget = super::search_scope_budget::begin_submission_budget(
             super::workspace_contained::entry::screen_deadline(&result, deadline),
         );
@@ -2040,12 +2115,14 @@ fn evaluate_envelope(
                 payload,
                 command_text: signals.command.as_deref(),
                 deadline,
+                before_git_floor: (&pre_floor.0, &pre_floor.1),
             },
         );
     }
     crate::native_command_controls::explain_expired_proof(
         &mut result,
         super::git_probe::probe_budget_spent(deadline),
+        super::search_scope_late::search_ran_late(),
     );
     result
 }

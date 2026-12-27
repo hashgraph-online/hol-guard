@@ -17,6 +17,7 @@ pub(crate) fn evaluate(
             | "linux_elf_loader"
             | "linux_socket_filter"
             | "linux_mount_targets"
+            | "linux_node_option"
             | "linux_validate_records"
     ) {
         let result = crate::restricted_linux_launch::evaluate(operation, input, budget.deadline());

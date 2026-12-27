@@ -3,7 +3,7 @@
 //! sandboxed command cannot plant code a later, unsandboxed Git would run.
 use super::workspace_git_environment::{global_config_paths, GitVariables};
 pub(super) use config_entries::entries;
-use config_entries::names_data;
+use config_entries::{is_relative, names_data};
 pub(crate) use repository::{repository_config, repository_configs};
 use std::fs;
 use std::io::Read;
@@ -177,7 +177,7 @@ fn denials_within(
             if section.starts_with("include") && key == "path" {
                 pending.push((expand(&directory, home, value)?, depth + 1));
             } else if key == "hookspath" {
-                let relative = !value.trim_matches('"').starts_with(['~', '/']);
+                let relative = is_relative(value);
                 let path = expand(base, home, value)?;
                 if relative && !path.starts_with(base) {
                     return None;
@@ -362,7 +362,7 @@ fn helper_denials(
             if super::git_hook_files::names_no_hooks(value) {
                 continue;
             }
-            let relative = !value.trim().trim_matches('"').starts_with(['~', '/']);
+            let relative = is_relative(value);
             let path = expand(root, home, value)?;
             let below_home = home.is_some_and(|home| path.starts_with(home) && path != home);
             if !path.starts_with(root) && (relative || !below_home) {

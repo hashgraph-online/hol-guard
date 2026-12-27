@@ -91,3 +91,27 @@ fn input_past_the_hard_cap_keeps_the_size_block() {
         Value::String("x".repeat(MAX_RAW_HOOK_INPUT_BYTES + 1));
     assert!(read(&payload, true).1);
 }
+
+#[test]
+fn a_qoder_edit_of_a_large_file_fits_and_nothing_else_does() {
+    let bytes = |payload: &Value| serde_json::to_vec(payload).unwrap();
+    for tool in ["Edit", "Write"] {
+        let edited = fitted_edit(bytes(&edit_result("PostToolUse", tool, "originalFile")));
+        assert!(edited.len() <= MAX_HOOK_INPUT_BYTES, "{tool}");
+        let parsed: Value = serde_json::from_slice(&edited).unwrap();
+        assert!(parsed["tool_response"].get("originalFile").is_none());
+        assert_eq!(parsed["tool_response"]["newString"], "b");
+    }
+    let mut shown = edit_result("PostToolUse", "Edit", "originalFile");
+    shown["tool_response"]["newString"] = Value::String(big_file());
+    for payload in [
+        shown,
+        edit_result("PreToolUse", "Edit", "originalFile"),
+        edit_result("PostToolUse", "Bash", "originalFile"),
+    ] {
+        let raw = bytes(&payload);
+        assert_eq!(fitted_edit(raw.clone()), raw);
+    }
+    let small = b"{\"tool_name\":\"Edit\"}".to_vec();
+    assert_eq!(fitted_edit(small.clone()), small);
+}

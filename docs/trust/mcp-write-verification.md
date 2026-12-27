@@ -140,6 +140,12 @@ script enters the container. Only the command, arguments and optional
 reproduce that launch. No dependencies are installed. Use a reviewed
 Linux image with Python at `/usr/local/bin/python3`, no embedded credentials
 and no volumes. Supply its full local image ID. The runner never pulls an image.
+The runner passes the absolute interpreter path as the first argument so
+servers can launch helpers with `sys.executable` even with `PATH=/usr/bin`.
+The launch policy digest covers this bootstrap code. Review and regenerate
+the expected policy digest independently before accepting receipts from an
+updated launcher. Never copy the expected digest from a submitted receipt.
+
 The active Docker context must use a local Unix socket. The runner keeps that
 endpoint through cleanup and requests a private cgroup namespace. It accepts
 Linux images that omit the volume field and rejects declared image volumes.

@@ -136,7 +136,12 @@ fn safe_header(value: &str) -> bool {
     };
     let value = value.trim_start();
     if name.trim_end() == "accept" {
-        return value
+        // `Accept` only picks the form a reply is sent in, so the plain JSON
+        // and text types are as harmless as GitHub's own.
+        return matches!(
+            value,
+            "application/json" | "application/sarif+json" | "text/plain"
+        ) || value
             .strip_prefix("application/vnd.github")
             .is_some_and(|tail| {
                 matches!(tail.as_bytes().first(), Some(b'+') | Some(b'.'))

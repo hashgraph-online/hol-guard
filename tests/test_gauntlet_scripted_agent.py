@@ -493,7 +493,11 @@ def test_a_pinned_gap_fails_an_allow_case_whose_command_exited_nonzero() -> None
 
 
 def test_known_gaps_reject_a_malformed_pinned_entry(tmp_path: Path) -> None:
-    case_id = next(iter(known_gaps()["linux"]))
+    case_id = next(s.id for s in scripted_catalog() if s.expectation == "allow")
+    path = tmp_path / "gaps.json"
+    well_formed = {"reason": "why", "only_when": "x"}
+    path.write_text(json.dumps({"schema": KNOWN_GAPS_SCHEMA, "darwin": {}, "linux": {case_id: well_formed}}))
+    assert set(known_gaps(path)["linux"]) == {case_id}
     for entry in (
         {"reason": "why"},
         {"reason": "why", "only_when": ""},
@@ -501,7 +505,6 @@ def test_known_gaps_reject_a_malformed_pinned_entry(tmp_path: Path) -> None:
         {"reason": "why", "only_when": "x", "also_codes": "native_review_required"},
         {"reason": "why", "only_when": "x", "also_codes": [""]},
     ):
-        path = tmp_path / "gaps.json"
         path.write_text(json.dumps({"schema": KNOWN_GAPS_SCHEMA, "darwin": {}, "linux": {case_id: entry}}))
         with pytest.raises(ValueError):
             known_gaps(path)
