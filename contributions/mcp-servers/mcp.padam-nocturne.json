@@ -3,7 +3,7 @@
   "id": "mcp.padam-nocturne",
   "version": "1.0.4",
   "name": "PADAM NOCTURNE",
-  "description": "Local memory for AI agents in one SQLite file on the user's machine: masks secrets, holds orders it recognises (pattern-based, not a guarantee) for the owner and fences search results as data. Search, history and stats keep Guard's usual handling; every tool that changes memory or exports all of it is gated on review. Off until you turn it on. PADAM License 1.3 applies to releases from v0.9.7 onward: free for personal use, study and non-commercial research, any commercial use is paid. Earlier releases keep their own terms.",
+  "description": "Local AI-agent memory in one SQLite file: masks secrets, holds recognised orders for owner review (pattern-based, not guaranteed), and fences search results as data. Search, history and stats keep Guard's usual handling; memory-changing and full-export tools require review. Off by default. PADAM License 1.3 applies from v0.9.7: personal use, study and non-commercial research are free; commercial use is paid. Earlier releases keep their own terms.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
