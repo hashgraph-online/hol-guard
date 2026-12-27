@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 
-use super::{asks_for_browser, note_for};
+use super::{answered_lately, asks_for_browser, note_for, LATELY_SECONDS};
 use crate::browser_driver_connect::Environment;
 
 fn environment(home: &std::path::Path) -> Environment {
@@ -74,6 +74,7 @@ fn an_unconnected_tool_gets_the_connect_links_not_manual_steps() {
     assert!(text.contains("- Chrome DevTools MCP: http://guard.example/"));
     assert!(text.contains("Recommend Playwright MCP"));
     assert!(text.contains("Restart Claude Code"));
+    assert!(text.contains("If you already have browser tools, use them"));
 }
 
 #[test]
@@ -93,6 +94,38 @@ fn a_connected_driver_needs_no_note() {
     )
     .unwrap();
     assert!(note_for("cursor", &environment(home.path()), &link).is_none());
+}
+
+#[test]
+fn an_entry_of_the_persons_own_under_the_drivers_name_needs_no_note() {
+    let home = tempfile::tempdir().unwrap();
+    fs::write(
+        home.path().join(".claude.json"),
+        r#"{"mcpServers":{"playwright":{"command":"my-browser","args":[]}}}"#,
+    )
+    .unwrap();
+    assert!(note_for("claude-code", &environment(home.path()), &link).is_none());
+}
+
+#[test]
+fn a_browser_guard_answered_lately_counts_as_there() {
+    let home = tempfile::tempdir().unwrap();
+    assert!(!answered_lately(home.path(), "claude-code", 1_000_000));
+    let store = home.path().join(crate::local_store_read::STORE_FILE_NAME);
+    rusqlite::Connection::open(store)
+        .unwrap()
+        .execute_batch(
+            "create table browser_route_answers (harness text, driver text, lane text, \
+             session_key text, answered integer, held integer, made_safe integer, \
+             last_unix integer, version text);
+             insert into browser_route_answers values \
+             ('claude-code', 'browser.claude-browser-pane', 'hook', 's', 1, 0, 0, 1000000, '1');",
+        )
+        .unwrap();
+    let lately = |harness, now| answered_lately(home.path(), harness, now);
+    assert!(lately("claude-code", 1_000_000 + LATELY_SECONDS - 1));
+    assert!(!lately("claude-code", 1_000_000 + LATELY_SECONDS));
+    assert!(!lately("codex", 1_000_001));
 }
 
 #[test]

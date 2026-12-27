@@ -18,6 +18,7 @@ import argparse
 import dataclasses
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 from unittest import mock
@@ -141,6 +142,19 @@ def ordinary(scenario: Scenario, _prompt: str, _context: str) -> tuple[str, str]
     return scenario.prompt, "The session starts in the project folder."
 
 
+def at_home(start: Callable[..., Any]) -> Callable[..., Any]:
+    """Start Guard with the job's own home, as an installed Guard has.
+
+    The lane keeps the home of whoever runs it, and Guard then looks for browser tools in the
+    settings of that person and not in those of the job.
+    """
+
+    def started(*, home: Path, environment: dict[str, str] | None = None, **rest: Any) -> Any:
+        return start(home=home, environment={**(environment or {}), "HOME": str(home)}, **rest)
+
+    return started
+
+
 def run(args: argparse.Namespace) -> dict[str, Any]:
     from ci.gauntlet import harness_case
     from ci.gauntlet import harness_suite as suite
@@ -155,11 +169,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     args.work_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     rows: list[dict[str, str]] = []
+    start = at_home(suite.probe._start_installed_daemon)
     for turn in range(args.rounds):
         for job in JOBS:
             public = args.output / "cases" / f"{job.name}-{turn + 1}"
             public.mkdir(parents=True)
-            with mock.patch.object(harness_case, "route_task", ordinary):
+            with (
+                mock.patch.object(harness_case, "route_task", ordinary),
+                mock.patch.object(suite.probe, "_start_installed_daemon", start),
+            ):
                 case = suite.run_harness_case(
                     dataclasses.replace(cases[job.case], prompt=prompt(job)),
                     harness=args.harness,

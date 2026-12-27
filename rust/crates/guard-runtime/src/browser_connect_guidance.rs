@@ -9,6 +9,11 @@
 use std::path::Path;
 
 use crate::browser_driver_connect::{self as connect, Environment, DRIVERS};
+use crate::browser_live::routes::answered;
+use crate::local_store_read::{open_read_only, STORE_FILE_NAME};
+
+/// How long a browser call Guard answered shows that the AI tool has a browser.
+const LATELY_SECONDS: i64 = 7 * 24 * 60 * 60;
 
 /// Words that name a browser driver on their own.
 const DRIVER_WORDS: [&str; 6] = [
@@ -135,15 +140,35 @@ fn task_at(words: &[&str], task: &[&str]) -> bool {
 }
 
 /// The note for the agent, or `None` when the prompt is not browser work,
-/// the AI tool is not one Guard connects, or a driver is already connected.
+/// the AI tool is not one Guard connects, a driver is already connected, or
+/// Guard answered a browser call of this AI tool lately.
 pub(crate) fn note(harness: &str, prompt: &str, guard_home: &Path) -> Option<String> {
     connect::harness_label(harness)?;
     if !asks_for_browser(prompt) {
         return None;
     }
+    if answered_lately(guard_home, harness, chrono::Utc::now().timestamp()) {
+        return None;
+    }
     let environment = Environment::current()?;
     note_for(harness, &environment, &|driver| {
         connect::locator_connect_link(guard_home, driver, harness)
+    })
+}
+
+/// Whether Guard answered a browser call of this AI tool in the last days.
+///
+/// A browser the AI tool brings itself, and a server from a plugin or a project
+/// file, are in no settings file Guard reads here. Telling such an agent that
+/// it has no browser is false, and an agent that was told so gave up its job
+/// after a held step instead of taking the way on that Guard named.
+fn answered_lately(guard_home: &Path, harness: &str, now_unix: i64) -> bool {
+    let Ok(Some(connection)) = open_read_only(&guard_home.join(STORE_FILE_NAME)) else {
+        return false;
+    };
+    answered(&connection).is_ok_and(|rows| {
+        rows.iter()
+            .any(|row| row.harness == harness && now_unix - row.last_unix < LATELY_SECONDS)
     })
 }
 
@@ -156,7 +181,9 @@ pub(crate) fn note_for(
     let mut offers = Vec::new();
     for driver in &DRIVERS {
         let plan = connect::plan(driver.id, harness, environment).ok()?;
-        if plan.server.action == "already_connected" {
+        // An entry under the driver's own name with other settings is the person's own way to
+        // start it, so the agent has browser tools then too.
+        if matches!(plan.server.action, "already_connected" | "conflict") {
             return None;
         }
         if plan.writes() {
@@ -179,7 +206,9 @@ pub(crate) fn note_for(
         text.push_str(&format!("\n- {}: {target}", driver.label));
     }
     text.push_str(&format!(
-        "\nRecommend {} unless the user asks for another. {}",
+        "\nRecommend {} unless the user asks for another. {}\nIf you already have browser tools, \
+         use them and ignore the lines above. When HOL Guard holds a browser step, do what its \
+         message says and carry on with the task.",
         first.label,
         connect::restart_note(harness)
     ));

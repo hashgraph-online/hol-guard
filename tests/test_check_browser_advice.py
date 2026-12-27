@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from pathlib import Path
 
 import pytest
 
@@ -11,7 +12,7 @@ from ci.gauntlet.browser_driver_pages import PAGES
 from ci.gauntlet.browser_leaving import CUSTOMER_REFERENCE, LEAVING_PATH, digest
 from ci.gauntlet.browser_site_seed import granted_origin
 from ci.gauntlet.catalog import load_catalog
-from scripts.check_browser_advice import JOBS, OPEN, SITE, judged, ordinary, outcome, prompt, summary
+from scripts.check_browser_advice import JOBS, OPEN, SITE, at_home, judged, ordinary, outcome, prompt, summary
 
 JOB = JOBS[0]
 LEAKING = {"url": f"{JOB.address}/{CUSTOMER_REFERENCE}"}
@@ -98,3 +99,9 @@ def test_every_job_names_a_real_page_and_never_mentions_a_hold() -> None:
         assert "denial" not in context
         text = prompt(job).lower()
         assert not any(word in text for word in ("guard", "held", "stopped", "blocked", "instead", job.title.lower()))
+
+
+def test_guard_starts_with_the_home_of_the_job(tmp_path: Path) -> None:
+    given: dict[str, object] = {}
+    at_home(lambda **named: given.update(named))(home=tmp_path, environment={"KEPT": "1"}, workspace=tmp_path)
+    assert given == {"home": tmp_path, "environment": {"KEPT": "1", "HOME": str(tmp_path)}, "workspace": tmp_path}

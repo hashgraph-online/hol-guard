@@ -131,6 +131,12 @@ which Guard holds one step. The check counts how many jobs the agent still finis
 advice in Guard's reply. It passes with at least ten held jobs, of which at least eight in ten finish.
 A job in which nothing was held does not count.
 
+Each job runs with its own home folder. Guard adds a note about connecting a browser to a prompt when it finds
+no browser in the agent tool. In an earlier version of this check Guard looked in the home of the person who
+ran it, so the note was wrong, and Claude Code then finished 2 of 10 held jobs. The same mistake could reach
+people whose browser comes with their agent tool, so Guard now leaves the note out when it answered a browser
+call from that tool in the last seven days.
+
 ## Card ceiling
 
 The live session and the routine task also hold each job to the number of cards it raised when it was last
