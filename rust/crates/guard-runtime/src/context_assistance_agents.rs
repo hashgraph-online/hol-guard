@@ -59,6 +59,14 @@ pub(crate) struct ProposalArguments {
 #[serde(deny_unknown_fields)]
 pub(crate) struct EmptyArguments {}
 
+#[cfg(feature = "agent_network_mls")]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ThreadRead {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) thread_id: Option<String>,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Input {
@@ -66,7 +74,7 @@ pub(crate) enum Input {
     #[cfg(feature = "agent_network_mls")]
     ReadClusterThread {
         credential: Credential,
-        arguments: EmptyArguments,
+        arguments: ThreadRead,
     },
     #[cfg(feature = "agent_network_mls")]
     ReplyClusterThread {
@@ -326,6 +334,35 @@ impl Sessions {
         json!(self.sessions.iter().filter(|(_, session)| !session.single_turn && session.expires > now).map(|(id, session)|
             json!({"session_id":id,"scope_id":session.scope_id,"phase":if session.scope_id.is_some() {"authorized"} else {"pending"},
                 "expires_in_seconds":session.expires.saturating_duration_since(now).as_secs()})).collect::<Vec<_>>())
+    }
+}
+
+#[cfg(feature = "agent_network_mls")]
+pub(crate) fn valid_thread_text(text: &str) -> bool {
+    !text.trim().is_empty() && text.len() <= 4096 && !text.contains('\0')
+}
+
+#[cfg(feature = "agent_network_mls")]
+impl Input {
+    pub(crate) fn check_turn(&self, thread: &str, due: bool) -> Result<(), RuntimeError> {
+        match self {
+            Self::ReadClusterThread { arguments, .. } => {
+                if arguments
+                    .thread_id
+                    .as_deref()
+                    .is_some_and(|id| id != thread || !due)
+                {
+                    return Err(RuntimeError::ScopeDenied);
+                }
+            }
+            Self::ReplyClusterThread { arguments, .. } => {
+                if arguments.thread_id != thread || !valid_thread_text(&arguments.text) {
+                    return Err(RuntimeError::RequestInvalid);
+                }
+            }
+            _ => return Err(RuntimeError::RequestInvalid),
+        }
+        Ok(())
     }
 }
 
