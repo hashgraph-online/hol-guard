@@ -117,6 +117,8 @@ mod soak_tests;
 #[cfg(test)]
 mod stop_tests;
 #[cfg(test)]
+mod targets_shown_tests;
+#[cfg(test)]
 mod targets_tests;
 #[cfg(test)]
 mod turn_tests;
