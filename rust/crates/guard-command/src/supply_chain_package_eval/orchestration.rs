@@ -187,9 +187,9 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         .unwrap_or(false);
     let bundle_decision = bundle_evaluation.as_ref().map(|b| b.decision.as_str());
 
-    // Cloud evaluation (:549-570) — returns `(Option<PackageEvalResult>,
-    // Option<cloud_fallback_reason>)`.
-    let (mut cloud_result, mut cloud_fallback_reason) = evaluate_with_cloud(
+    // Cloud evaluation returns a separately typed local transport reason when
+    // one exists, even if the locally generated fail-closed result can defer.
+    let (mut cloud_result, local_reason) = evaluate_with_cloud(
         deps,
         store,
         artifact,
@@ -201,8 +201,11 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         bundle_defer_eligible,
         bundle_decision,
     );
-    // Only a transport fallback, not a projected Cloud reason, has local provenance.
-    let local_fallback = cloud_result.is_none() && cloud_fallback_reason.is_some();
+    // Only the producer can mint local provenance; equal Cloud payload reason
+    // bytes remain projected and cannot authorize a copied upgrade command.
+    let local_fallback = local_reason.is_some();
+    let mut cloud_fallback_reason =
+        local_reason.map(super::cloud_failures::LocalCloudFallbackReason::into_map);
     if let Some(ref cloud) = cloud_result {
         if let Some(ref bundle_draft) = bundle_evaluation {
             if bundle_defer_eligible
