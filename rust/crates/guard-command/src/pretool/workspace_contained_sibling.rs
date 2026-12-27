@@ -221,7 +221,7 @@ fn sequenced_separators(model: &CanonicalCommandV1) -> bool {
             .skip(pair[0].span.end)
             .take(length)
             .collect();
-        let separator = separator.trim();
+        let separator = super::super::safe_reads::joiner(&separator);
         if index == 0 {
             matches!(separator, "&&" | ";")
         } else {
@@ -230,8 +230,8 @@ fn sequenced_separators(model: &CanonicalCommandV1) -> bool {
     })
 }
 
-/// The one plain command after `cd <dir>;`, with no other list, pipe or
-/// redirect.
+/// The one plain command after `cd <dir>;` or a `cd` on a line of its own, with
+/// no other list, pipe or redirect.
 fn sequenced_core(model: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
     let [cd, core] = model.segments.as_slice() else {
         return None;
@@ -240,7 +240,8 @@ fn sequenced_core(model: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
     if model.confidence != "exact"
         || core.pipeline_index != 0
         || core.executable.as_deref() == Some("cd")
-        || rest.matches(';').count() != 1
+        || !sequenced_separators(model)
+        || rest.matches(';').count() > 1
         || rest.contains(['<', '>', '|', '&'])
     {
         return None;

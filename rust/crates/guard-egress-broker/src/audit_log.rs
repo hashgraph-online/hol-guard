@@ -29,8 +29,7 @@
 //! The comparison and the write are two steps, so a log removed between them
 //! can still take that one record with it; the next record names the loss.
 //! Bytes changed without changing the length show only when the chain is
-//! verified. Without device and inode numbers (Windows), the creation time
-//! stands in, so a replacement of the same length and time is not seen.
+//! verified.
 
 use std::fs::{File, Metadata};
 use std::io::{Seek, SeekFrom, Write};
@@ -260,21 +259,28 @@ fn holds(path: &Path, open: &File) -> std::io::Result<Option<u64>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
-    let same = named.is_file() && same_file(&named, &open.metadata()?);
+    let same = named.is_file() && same_file(path, &named, open)?;
     Ok(same.then_some(named.len()))
 }
 
-/// Whether two readings name one file. Without a device and inode number the
-/// creation time stands in.
+/// Whether the file named `path`, read as `named`, is the `open` one.
 #[cfg(unix)]
-fn same_file(named: &Metadata, open: &Metadata) -> bool {
+fn same_file(_path: &Path, named: &Metadata, open: &File) -> std::io::Result<bool> {
     use std::os::unix::fs::MetadataExt;
-    named.dev() == open.dev() && named.ino() == open.ino()
+    let open = open.metadata()?;
+    Ok(named.dev() == open.dev() && named.ino() == open.ino())
 }
 
-#[cfg(not(unix))]
-fn same_file(named: &Metadata, open: &Metadata) -> bool {
-    matches!((named.created(), open.created()), (Ok(named), Ok(open)) if named == open)
+/// Windows hands a file made under a name just freed the creation time of the
+/// one before it, so only the volume and file ID tell the two apart.
+#[cfg(windows)]
+fn same_file(path: &Path, _named: &Metadata, open: &File) -> std::io::Result<bool> {
+    use guard_runtime_windows_process::{handle_file_id, regular_file_id};
+    match regular_file_id(path, false) {
+        Ok((named, _)) => Ok(named == handle_file_id(open)?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 impl Audit for FileAudit {

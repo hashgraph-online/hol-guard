@@ -28,7 +28,7 @@ use super::{assemble, collect};
 use std::borrow::Cow;
 
 #[path = "control_flow_flatten_poll_case.rs"]
-mod case;
+pub(super) mod case;
 
 /// Words that start a construct or leave one. A step or a body item spelled
 /// with one is a shape this reading does not follow.
@@ -202,7 +202,7 @@ fn poll_body(
 /// Whether `word` leaves the poll: `break`, or `exit` with no status or a
 /// plain decimal one after spaces or tabs. Any other status is an expansion
 /// or text the shell would read for itself.
-fn leaves_poll(word: &str) -> bool {
+pub(super) fn leaves_poll(word: &str) -> bool {
     match word.strip_prefix("exit") {
         Some("") => true,
         Some(status) => {
@@ -261,7 +261,7 @@ fn case_exit_parts(
 
 /// The question a pass asks: one command that opens no file, changes no shell
 /// state and reads only names this pass bound.
-fn asks(test: &str, bound: &[String]) -> bool {
+pub(super) fn asks(test: &str, bound: &[String]) -> bool {
     let test = test.trim();
     !test.is_empty()
         && !starts_with_control(test)
@@ -275,12 +275,12 @@ fn asks(test: &str, bound: &[String]) -> bool {
 
 /// The step the exiting pass takes. It runs once, so it is any plain command
 /// the ordinary proofs read, as long as it reads only names this pass bound.
-fn plain_step(step: &str, bound: &[String]) -> bool {
+pub(super) fn plain_step(step: &str, bound: &[String]) -> bool {
     !step.is_empty() && !starts_with_control(step) && reads_only(step, bound, true)
 }
 
 /// Whether `text` expands `name`, as `$name` or `${name...}`.
-fn reads_name(text: &str, name: &str) -> bool {
+pub(super) fn reads_name(text: &str, name: &str) -> bool {
     text.match_indices('$').any(|(at, _)| {
         let rest = &text[at + 1..];
         let rest = rest.strip_prefix('{').unwrap_or(rest);
@@ -291,7 +291,7 @@ fn reads_name(text: &str, name: &str) -> bool {
 }
 
 /// Whether any stage of `step` binds a name or changes the shell's state.
-fn changes_state(step: &str) -> bool {
+pub(super) fn changes_state(step: &str) -> bool {
     step.split('|')
         .any(|stage| super::command_word_changes_shell_state(stage.trim()))
 }
@@ -312,6 +312,11 @@ fn binding(text: &str) -> Option<String> {
     if !valid_identifier(name) || !ordinary_loop_name(name) {
         return None;
     }
+    bound_value(value).then(|| name.to_owned())
+}
+
+/// Whether `value` is a literal word or one whole command substitution.
+pub(super) fn bound_value(value: &str) -> bool {
     let quoted = value
         .strip_prefix("\"$(")
         .and_then(|rest| rest.strip_suffix(")\""))
@@ -320,7 +325,7 @@ fn binding(text: &str) -> Option<String> {
                 .strip_prefix("$(")
                 .and_then(|rest| rest.strip_suffix(')'))
         });
-    let plain = match quoted {
+    match quoted {
         Some(inner) => expands_nothing(&without_error_handling(inner)),
         None => {
             !value.is_empty()
@@ -328,8 +333,7 @@ fn binding(text: &str) -> Option<String> {
                     c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '+' | '/')
                 })
         }
-    };
-    plain.then(|| name.to_owned())
+    }
 }
 
 /// A capture's command without the `2>/dev/null` or `2>&1` a poll writes
@@ -394,7 +398,7 @@ fn lone_pipe(chars: &[char], index: usize) -> bool {
     index > 0 && chars[index - 1] != '|' && !matches!(chars.get(index + 1), Some('|' | '&'))
 }
 
-fn starts_with_control(text: &str) -> bool {
+pub(super) fn starts_with_control(text: &str) -> bool {
     text.split_whitespace()
         .next()
         .is_some_and(|word| CONTROL.contains(&word) || word.starts_with(['(', '{']))
@@ -403,7 +407,7 @@ fn starts_with_control(text: &str) -> bool {
 /// Whether every `$` in `text` reads a name in `bound`, spelled `$name` or
 /// `${name}`, and no backtick appears. `substitutions` also lets a whole
 /// `$(...)` through, which the ordinary proofs read in the flat list.
-fn reads_only(text: &str, bound: &[String], substitutions: bool) -> bool {
+pub(super) fn reads_only(text: &str, bound: &[String], substitutions: bool) -> bool {
     if text.contains('`') {
         return false;
     }

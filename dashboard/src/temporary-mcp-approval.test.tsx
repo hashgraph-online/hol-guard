@@ -269,6 +269,11 @@ assert(
 assert(durableSiteGrantFields(temporaryMcpApprovalOptions(siteRequest)) === null, "no durable offer, no site grant");
 assert(durableSiteGrantFields(null) === null, "no options, no site grant");
 assert(temporaryMcpTargetLabel("site-verb", durableOptions) === "Click on docs.example.test, always", "site-verb names verb and site");
+assert(
+  temporaryMcpTargetLabel("site-verb", { ...durableOptions, verb: "upload" }) ===
+    "Upload ordinary files on docs.example.test, always",
+  "a standing upload answer says that it covers ordinary files",
+);
 assert(temporaryMcpAllowButtonLabel("always") === "Always allow", "durable CTA says Always allow");
 assert(temporaryMcpExpiryLabel("always") === null, "a durable allow has no expiry preview");
 assert(
@@ -328,6 +333,27 @@ assert(siteGrant.allowLabel === null, "an untouched card keeps the scope's own a
   assert(Object.keys(steps[1]?.fields ?? { filed: true }).length === 0, "the refresh files nothing");
   assert(steps[2]?.duration === "session", "a duration picked after the refresh is kept");
   assert(steps[2]?.fields.mcp_grant_target === steps[1]?.target, "it is filed for the target on screen");
+}
+{
+  // Work handed to the browser tool's own agent: this site, this session, and nothing wider.
+  const handed = { ...sharedOptions, category: "browser_privileged" };
+  assert(!temporaryMcpTargetLabel("session-site", handed).includes("Routine"), "handed work is not called routine");
+  assert(
+    temporaryMcpSummary(handed, "session-site", "session").includes("Hand over work"),
+    "the summary says work is handed over",
+  );
+  const handedHtml = renderToStaticMarkup(
+    <TemporaryMcpApprovalControls
+      options={handed}
+      target="session-site"
+      duration="session"
+      onTargetChange={() => undefined}
+      onDurationChange={() => undefined}
+    />,
+  );
+  assert(handedHtml.includes("own agent, in this browser session only"), "the choice says who does the work");
+  assert(!handedHtml.includes("Privileged browser access"), "the card does not rule out what it offers");
+  assert(handedHtml.includes("Scripts in the page"), "scripts still ask");
 }
 const suppressedGrant = probeGrant(siteRequest, true);
 assert(Object.keys(suppressedGrant.fields).length === 0, "a remembered or broader allow carries no grant");

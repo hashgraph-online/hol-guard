@@ -233,6 +233,11 @@ fn selectors_in(
         &subject.harness,
         ctx.page_url,
     );
+    crate::browser_site_upload::mark(
+        &mut scoped,
+        &arguments,
+        subject.workspace.as_deref().map(std::path::Path::new),
+    );
     match session {
         Session::Noise(noise) => with_session(&mut scoped, noise),
         Session::Handed(digest) => {

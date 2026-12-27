@@ -1,17 +1,26 @@
-//! A value glued together from literal text and bound names reaches review.
+//! A value glued together from literal text and bound names is read or reviewed.
 use super::super::super::tests::{controls, decision, github};
 
 const FAILED: &str = "native_command_extension_evaluation_failed";
 
 #[test]
-fn a_value_built_from_bound_names_reaches_review() {
+fn a_value_built_from_bound_names_is_read_or_reviewed() {
     let controls = controls(github("enabled", None), false);
+    // Every word is spelled here, so each pass is judged as the plain command
+    // it runs.
     for command in [
         "for f in one two; do g=src/$f.ts; wc -l $g; done",
         "for f in one two; do g=src/$f.ts && wc -l $g; done",
         "for f in one two; do g=\"src/$f.ts\"; wc -l \"$g\"; done",
-        "for f in one two; do g=src/${f}.ts; [ -f $g ] && wc -l $g; done",
         "for f in one two; do g=${f}.ts; wc -l $g; done",
+        "for l in a b; do d=src/$l; g=$d/one.ts; wc -l $g; done",
+        "for l in a b\ndo\nd=src/$l\ng=$d/one.ts\nwc -l $g\ndone",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_eq!(action, "allow", "{command}: {code}");
+    }
+    for command in [
+        "for f in one two; do g=src/${f}.ts; [ -f $g ] && wc -l $g; done",
         "for d in a b; do for f in one two; do g=${d}/${f}_x.ts; wc -l $g; done; done",
         "for f in one two; do g=src/$f.ts; if [ -f $g ]; then wc -l $g; fi; done",
         "for f in one two; do G=src/$f.ts; wc -l $G; done",
@@ -19,10 +28,7 @@ fn a_value_built_from_bound_names_reaches_review() {
         "for f in src/*.ts; do g=$f.bak; ls $g; done",
         "while read -r f; do g=src/$f; wc -l $g; done < list.txt",
         "for d in a b; do for f in one two; do g=$d/$f.ts; wc -l $g; done; done",
-        // A name an earlier statement of the same body sets.
         "for l in a b; do d=src/$l; f=$(ls -t $d | head -1); wc -l $d/$f; done",
-        "for l in a b; do d=src/$l; g=$d/one.ts; wc -l $g; done",
-        "for l in a b\ndo\nd=src/$l\ng=$d/one.ts\nwc -l $g\ndone",
     ] {
         let (action, code) = decision(&controls, command);
         assert_ne!(code, FAILED, "{command}");

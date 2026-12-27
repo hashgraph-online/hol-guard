@@ -168,6 +168,7 @@ fn a_server_from_before_connect_under_the_tool_is_stale() {
 
 fn environment(home: &std::path::Path) -> Environment {
     Environment {
+        claude_commands: false,
         home: home.to_path_buf(),
         variables: HashMap::new(),
     }

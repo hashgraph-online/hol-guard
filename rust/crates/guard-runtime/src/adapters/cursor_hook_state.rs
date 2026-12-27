@@ -23,14 +23,16 @@ use super::runner_authority_detector::args_object;
 use super::runner_authority_op::{KindResult, ERR_INVALID};
 
 /// `_MANAGED_HOOK_EVENTS`, in the order the original checked them.
-const MANAGED_EVENTS: [&str; 6] = [
+const MANAGED_EVENTS: [&str; 7] = [
     "beforeShellExecution",
     "beforeMCPExecution",
     "beforeReadFile",
     "preToolUse",
     "afterShellExecution",
     "afterMCPExecution",
+    "sessionStart",
 ];
+const SESSION_START: &str = "sessionStart";
 const KEYS: [&str; 6] = [
     "source",
     "identity",
@@ -204,6 +206,12 @@ fn registration(document: &Map<String, Value>, entries: &[Option<&Value>]) -> Va
             .get(*event)
             .and_then(Value::as_array)
             .map(|list| list.iter().filter(|entry| py_eq(entry, expected)).count());
+        // An install from before Guard watched a session's start names no such hook, and may hold the
+        // person's own. It protects what it always did: without the event Guard only asks more. The
+        // next install adds the entry.
+        if *event == SESSION_START && matching.is_none_or(|count| count == 0) {
+            continue;
+        }
         if matching != Some(1) {
             return mismatch();
         }

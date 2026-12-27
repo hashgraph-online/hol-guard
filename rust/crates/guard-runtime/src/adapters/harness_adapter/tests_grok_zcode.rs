@@ -51,10 +51,10 @@ fn grok_install_writes_both_hooks_and_uninstall_removes_them() {
     let files = answer["files"].as_array().unwrap();
     assert_eq!(files.len(), 8);
     let pretool = after(&files[4]);
-    assert!(files[4]["path"]
-        .as_str()
-        .unwrap()
-        .ends_with(".grok/hooks/hol-guard-pretooluse.json"));
+    assert!(super::ends_with(
+        &files[4]["path"],
+        ".grok/hooks/hol-guard-pretooluse.json"
+    ));
     assert!(pretool.contains("/py hook") && pretool.contains("\"timeout\": 90"));
     let notes = manifest(&answer)["notes"].clone();
     assert_eq!(notes.as_array().unwrap().last().unwrap(), "shim note");
@@ -130,10 +130,10 @@ fn zcode_install_writes_the_desktop_surface_only_until_the_cli_migrates() {
     );
     let files = answer["files"].as_array().unwrap();
     assert_eq!(files.len(), 3);
-    assert!(files[1]["path"]
-        .as_str()
-        .unwrap()
-        .ends_with(".zcode/cli/config.json"));
+    assert!(super::ends_with(
+        &files[1]["path"],
+        ".zcode/cli/config.json"
+    ));
     assert!(after(&files[1]).contains("\"events\""));
     let state: Value = serde_json::from_str(&after(&files[2])).unwrap();
     assert_eq!(state["hooks_enabled_before"].as_object().unwrap().len(), 2);
@@ -203,10 +203,10 @@ fn zcode_desktop_state_counts_as_the_command() {
 fn grok_protection_names_the_hook_files_and_their_timeouts() {
     let home = Home::new();
     let answer = home.ask("grok", "protection", json!({}));
-    assert!(answer["prompt_hook_path"]
-        .as_str()
-        .unwrap()
-        .ends_with(".grok/hooks/hol-guard-prompt.json"));
+    assert!(super::ends_with(
+        &answer["prompt_hook_path"],
+        ".grok/hooks/hol-guard-prompt.json"
+    ));
     assert_eq!(answer["pretool_timeout_seconds"], 90);
     assert_eq!(answer["hook_internal_timeout_seconds"], 85);
     assert!(!answer["managed_deny_rules"].as_array().unwrap().is_empty());
@@ -290,7 +290,7 @@ fn zcode_uninstall_drops_added_objects_when_the_hooks_are_already_gone() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|write| write["path"].as_str().unwrap().ends_with("cli/config.json"))
+        .find(|write| super::ends_with(&write["path"], "cli/config.json"))
         .expect("uninstall left the added objects");
     let restored: Value = serde_json::from_str(&after_text(write)).unwrap();
     assert_eq!(restored, json!({"theme": "dark"}));

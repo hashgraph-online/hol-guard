@@ -190,6 +190,7 @@ pub(crate) const KNOWN_SUBCOMMANDS: &[&str] = &[
     "codex-sandbox-check",
     "command-model",
     "compile-business-policy",
+    "contained-box-windows",
     "contained-readonly-windows",
     "contained-workspace-launch",
     "contained-workspace-sink",

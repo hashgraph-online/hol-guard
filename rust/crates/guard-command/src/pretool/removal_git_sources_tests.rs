@@ -19,7 +19,7 @@ fn scratch(name: &str) -> Scratch {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("home")).unwrap();
     std::fs::create_dir_all(root.join("git")).unwrap();
-    Scratch(std::fs::canonicalize(root).unwrap())
+    Scratch(crate::runtime_read_paths::canonicalize_text(&root).unwrap())
 }
 
 /// No system files and no user configuration directory, so only the
@@ -30,6 +30,12 @@ fn isolated() -> SourceRoots {
         system_attributes: Vec::new(),
         xdg: None,
     }
+}
+
+/// A fixture file as the product names it: resolved, with the prefix Windows
+/// puts on a resolved path.
+fn resolved(scratch: &Scratch, name: &str) -> PathBuf {
+    std::fs::canonicalize(scratch.0.join(name)).unwrap()
 }
 
 fn sources(scratch: &Scratch, roots: &SourceRoots) -> Option<Vec<PathBuf>> {
@@ -64,17 +70,17 @@ fn configured_and_included_attributes_files_are_sources() {
         scratch.0.join("extra.conf"),
         format!(
             "[core]\n\tattributesfile = \"{}\"\n",
-            scratch.0.join("included.attrs").display()
+            crate::test_shell_paths::shell_word(&scratch.0.join("included.attrs"))
         ),
     )
     .unwrap();
     let sources = sources(&scratch, &isolated()).unwrap();
     assert!(
-        sources.contains(&scratch.0.join("global.attrs")),
+        sources.contains(&resolved(&scratch, "global.attrs")),
         "{sources:?}"
     );
     assert!(
-        sources.contains(&scratch.0.join("included.attrs")),
+        sources.contains(&resolved(&scratch, "included.attrs")),
         "{sources:?}"
     );
 }
@@ -85,7 +91,7 @@ fn settings_git_reads_past_comments_headers_and_continuations_are_sources() {
     for name in ["a.attrs", "b.attrs", "c.attrs", "d.attrs"] {
         std::fs::write(scratch.0.join(name), "*.txt quiet\n").unwrap();
     }
-    let root = scratch.0.display();
+    let root = crate::test_shell_paths::shell_word(&scratch.0);
     std::fs::write(
         scratch.0.join("git/config"),
         format!(
@@ -122,7 +128,7 @@ fn settings_git_reads_past_comments_headers_and_continuations_are_sources() {
     let sources = sources(&scratch, &roots).unwrap();
     for name in ["a.attrs", "b.attrs", "c.attrs", "d.attrs"] {
         assert!(
-            sources.contains(&scratch.0.join(name)),
+            sources.contains(&resolved(&scratch, name)),
             "{name}: {sources:?}"
         );
     }
@@ -139,7 +145,7 @@ fn a_path_outside_an_include_section_is_not_followed() {
         scratch.0.join("git/config"),
         format!(
             "[mergetool \"vimdiff\"]\n\tpath = {}\n[core]\n\tpath = relative-tool\n",
-            tool.display()
+            crate::test_shell_paths::shell_word(&tool)
         ),
     )
     .unwrap();

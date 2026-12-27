@@ -75,8 +75,6 @@ def test_fast_paths_require_an_ordinary_main_target(event: str, base: str, head:
     for name in FAST_JOBS:
         expression = jobs[name]["env"][FLAG].removeprefix("${{ ").removesuffix(" }}")
         assert selected(expression) is expected, name
-    runtime = jobs["native-workspace-runtime"]["env"]["HOL_GUARD_CI_BUILD_JOBS"]
-    assert selected(runtime.removeprefix("${{ ").removesuffix(" && '4' || '1' }}")) is expected
     runner = jobs["macos-native-runtime"]["runs-on"]
     runner_expression = runner.removeprefix("${{ (").removesuffix(") && 'ubuntu-24.04' || 'macos-latest' }}")
     assert selected(runner_expression) is expected
@@ -86,7 +84,7 @@ def test_fast_paths_require_an_ordinary_main_target(event: str, base: str, head:
         if step.get("uses") == "./.github/actions/restore-compiler-state"
     )
     restore_expression = " ".join(restore["if"].split())
-    prefix = "inputs.check != 'clippy' && steps.runtime-archive.outputs.cache-hit != 'true' && "
+    prefix = "steps.runtime-archive.outputs.cache-hit != 'true' && "
     assert restore_expression.startswith(prefix)
     assert selected(restore_expression.removeprefix(prefix)) is expected
 
@@ -146,11 +144,12 @@ def test_main_saves_the_state_that_pull_requests_restore() -> None:
         for name in ("restore", "save")
     )
     ((condition, inputs),) = restored
-    assert condition == "inputs.save-state != 'true'"
+    # Main starts from its last state too, unless it is told to start over.
+    assert condition == "inputs.from-nothing != 'true'"
     first = {name: inputs[name] for name in ("family", "directory")}
     assert first == {name: f"${{{{ steps.tools.outputs.{name} }}}}" for name in first}
     second = {name: inputs[f"second-{name}"] for name in first}
-    assert saved[0] == (condition.replace("!=", "=="), first)
+    assert saved[0] == ("inputs.save-state == 'true'", first)
     assert saved[1][0] == "inputs.save-state == 'true' && inputs.darwin == 'true'"
     assert second == {
         name: f"${{{{ inputs.darwin == 'true' && '{value}' || '' }}}}" for name, value in saved[1][1].items()
@@ -309,6 +308,18 @@ def test_the_downloaded_file_mark_is_tested_on_a_mac_whoever_builds_the_runtime(
     assert "fn a_copy_keeps_the_quarantine_mark()" in tests
 
 
+def test_the_folder_reader_is_tested_on_a_mac_whoever_builds_the_runtime() -> None:
+    steps = composite_action_steps("ci-job-macos-native-runtime")
+    ordinary = next(step for step in steps if "-p guard-folder-read" in step.get("run", ""))
+    assert ordinary["if"] == f"steps.runtime-cache.outputs.cache-hit != 'true' && env.{FLAG} != 'true'"
+    consumer = composite_action_steps("ci-job-macos-skill-identity")
+    link = next(step for step in consumer if "darwin_cross.py link" in step.get("run", ""))
+    assert '"$runtime/folder-read-tests"' in link["run"]
+    assert "a_batch_says_what_reading_each_entry_says ... ok" in link["run"]
+    tests = (ROOT / "rust/crates/guard-folder-read/src/macos_tests.rs").read_text(encoding="utf-8")
+    assert "fn a_batch_says_what_reading_each_entry_says()" in tests
+
+
 @pytest.mark.parametrize(
     ("script", "flags"),
     [("rust_test_compiler.sh", " -C opt-level=0")],
@@ -366,7 +377,7 @@ def test_an_unoptimized_platform_runtime_stays_in_its_own_run(name: str) -> None
         f"steps.runtime-platform.outputs.sources-reusable == 'true' && {miss} && env.{FLAG} != 'true' && {TRUSTED_MAIN}"
     ]
     # A pull request reads the saved compiler state and can never write it.
-    assert "save-state" not in fast.get("with", {})
+    assert not {"save-state", "from-nothing"} & set(fast.get("with", {}))
     states = [
         step
         for step in composite_action_steps("fast-native-runtime")
@@ -399,7 +410,14 @@ def test_only_an_unpublished_wheel_is_compressed_less(tmp_path: Path) -> None:
     assert "9 if max_runtime_bytes <= _MAX_RUNTIME_BYTES else 1)" in source
 
 
-def test_optimized_runtime_tests_build_one_crate_at_a_time() -> None:
+def test_optimized_runtime_builds_never_compile_the_two_largest_crates_together() -> None:
     environment = load_ci_workflow()["jobs"]["native-workspace-runtime"]["env"]
-    fast = environment[FLAG].removeprefix("${{ ").removesuffix(" }}")
-    assert environment["HOL_GUARD_CI_BUILD_JOBS"] == f"${{{{ {fast} && '4' || '1' }}}}"
+    assert environment["HOL_GUARD_CI_BUILD_JOBS"] == "4"
+    steps = composite_action_steps("ci-job-rust-workspace")
+    names = [step.get("name") for step in steps]
+    # tests/test_ci_rust_test_compiler.py proves that the compiler wrapper takes turns.
+    swap = names.index("Add swap space for the optimized runtime build")
+    assert steps[swap]["run"] == "bash scripts/ci/add_build_swap.sh"
+    script = (ROOT / "scripts/ci/add_build_swap.sh").read_text(encoding="utf-8")
+    assert f'"${{{FLAG}:-false}}" == true' in script
+    assert swap < names.index("Archive the complete runtime test build")

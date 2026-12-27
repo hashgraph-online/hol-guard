@@ -28,6 +28,12 @@ use serde_json::Value;
 #[path = "chain_literals_fixed_scan.rs"]
 mod scan;
 use scan::{binds, ends_statement, name_char, Kind, Scan};
+#[path = "chain_literals_plain_checks.rs"]
+mod plain_checks;
+#[path = "chain_literals_plain_names.rs"]
+mod plain_names;
+#[path = "chain_literals_plain_steps.rs"]
+mod plain_steps;
 #[path = "chain_literals_spelled.rs"]
 mod spelled;
 
@@ -51,6 +57,7 @@ struct Setting {
 pub(in crate::pretool) fn rejudge(
     raw: PreToolResultV1,
     payload: &Value,
+    home: Option<&str>,
     judge: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
     let failed = raw.reason_code == EVALUATION_FAILED;
@@ -66,17 +73,25 @@ pub(in crate::pretool) fn rejudge(
     };
     let spelled = spelled::plainly(&command);
     let text = spelled.as_deref().unwrap_or(&command);
-    let Some(written) = written_out(text).or_else(|| spelled.clone()) else {
+    // A command that already asks changes its answer only for a danger found.
+    let counts = |judged: &PreToolResultV1| failed || names_a_danger(judged);
+    // The second reader follows settings past constructs the first stops at.
+    let judged = written_out(text)
+        .or_else(|| spelled.clone())
+        .and_then(|written| judged_as(payload, &command, &written, &judge))
+        .filter(counts)
+        .or_else(|| {
+            let written = plain_names::written_out(text, home)?;
+            let judged = judged_as(payload, &command, &written, &judge)?;
+            // Credentials and Guard's own settings keep the stop they had.
+            (judged.minimum_action == "block"
+                || !crate::native_command_controls::writes_out_a_protected_path(text, &written))
+            .then_some(judged)
+            .filter(counts)
+        });
+    let Some(judged) = judged else {
         return raw;
     };
-    let projected = crate::pretool::generic::payload_with_command(payload, &command, &written);
-    if projected == *payload {
-        return raw;
-    }
-    let judged = judge(&projected);
-    if judged.reason_code == EVALUATION_FAILED || (asks && !names_a_danger(&judged)) {
-        return raw;
-    }
     // The launch reader declined the text for a protected path in a variable.
     // Written out, only a block may answer for it.
     if judged.minimum_action != "block"
@@ -89,6 +104,22 @@ pub(in crate::pretool) fn rejudge(
         "allow" | "warn" | "sandbox-required" => reviewed(judged),
         _ => raw,
     }
+}
+
+/// The verdict for `written` in place of `command`, or `None` when that text
+/// could not be evaluated either.
+fn judged_as(
+    payload: &Value,
+    command: &str,
+    written: &str,
+    judge: impl Fn(&Value) -> PreToolResultV1,
+) -> Option<PreToolResultV1> {
+    let projected = crate::pretool::generic::payload_with_command(payload, command, written);
+    if projected == *payload {
+        return None;
+    }
+    let judged = judge(&projected);
+    (judged.reason_code != EVALUATION_FAILED).then_some(judged)
 }
 
 /// Whether `judged` stops the command for something it found. A block that

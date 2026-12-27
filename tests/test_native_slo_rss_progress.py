@@ -31,7 +31,7 @@ def test_rss_failure_retains_stage_and_request_accounting(failure: str) -> None:
         return Observation("codex", "PreToolUse", "1k", 1.0, "native_resident", True)
 
     def stats() -> dict[str, int]:
-        return {"active_limit": 1, "active": 0}
+        return {"limit": 1, "active": 0}
 
     session = SimpleNamespace(
         observe=observe,

@@ -115,6 +115,72 @@ fn a_mocked_dev_server_is_quiet_and_its_twins_ask() {
 }
 
 #[test]
+fn a_step_that_names_no_address_is_quiet_on_the_dev_page_the_relay_knows() {
+    let click = json!({"element": "Save", "ref": "e4"});
+    let placed = |tool: &str, args: &[&str], arguments: &Value, page: Option<&str>| {
+        let mut artifact = call("playwright", tool, LOCAL, args);
+        artifact.metadata.remove("browser_current_page_url");
+        quiet_on(&artifact, arguments, page)
+    };
+    // An address long enough to carry a secret.
+    let carried = format!("{LOCAL}?key={}", "ab12".repeat(12));
+    for (page, expected) in [
+        (None, false),
+        (Some(LOCAL), true),
+        (Some(REMOTE), false),
+        // Guard's own local page.
+        (Some("http://127.0.0.1:51234/"), false),
+        (Some(carried.as_str()), false),
+    ] {
+        let quiet = placed("browser_click", &["--isolated"], &click, page);
+        assert_eq!(quiet, expected, "{page:?}");
+    }
+    // The page is the top one, so a call aimed at a frame in it may land on another site.
+    for framed in [
+        json!({"element": "Save", "ref": "f1e4"}),
+        json!({"element": "Save", "ref": "e4", "frame": "checkout"}),
+        json!({"fields": [{"name": "Note", "ref": "f2e1", "value": "x"}]}),
+    ] {
+        let tool = "browser_click";
+        assert!(
+            !placed(tool, &["--isolated"], &framed, Some(LOCAL)),
+            "{framed}"
+        );
+        let on_page = call("playwright", tool, LOCAL, &["--isolated"]);
+        assert!(!quiet(&on_page, &framed), "{framed}");
+    }
+    // A script or the network log there still asks. Reading the console is inspection.
+    for (tool, arguments, expected) in [
+        (
+            "browser_evaluate",
+            json!({"function": "() => document.title"}),
+            false,
+        ),
+        ("browser_console_messages", json!({}), true),
+        ("browser_network_requests", json!({}), false),
+    ] {
+        let quiet = placed(tool, &["--isolated"], &arguments, Some(LOCAL));
+        assert_eq!(quiet, expected, "{tool}");
+        // The same reads ask when the page is not a development page.
+        assert!(!placed(tool, &["--isolated"], &arguments, Some(REMOTE)));
+        assert!(!placed(tool, &[], &arguments, Some(LOCAL)), "{tool}");
+    }
+    // The person's own browser asks there as well.
+    assert!(!placed("browser_click", &[], &click, Some(LOCAL)));
+    // A call that names an address is judged by it, and going back leaves the page.
+    let away = json!({"url": REMOTE});
+    let isolated = &["--isolated"][..];
+    assert!(!placed("browser_navigate", isolated, &away, Some(LOCAL)));
+    let back = json!({});
+    assert!(!placed(
+        "browser_navigate_back",
+        isolated,
+        &back,
+        Some(LOCAL)
+    ));
+}
+
+#[test]
 fn a_sign_in_file_and_a_strict_permission_carry_their_own_category() {
     let sign_in = crate::browser_sign_in_state::SIGN_IN_STATE_CATEGORY;
     for tool in ["browser_storage_state", "browser_set_storage_state"] {

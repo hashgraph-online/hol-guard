@@ -353,18 +353,18 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
           repairHarness={props.repairHarness}
         />
       ) : null}
-      <button
+      {working && !detailsOpen ? null : <button
         type="button"
         onClick={handleDetailsToggle}
         aria-expanded={detailsOpen}
-        className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-brand-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+        className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand-dark hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         {hasRepairableGaps ? "View repair details" : "View protection details"}
         <HiMiniChevronDown
           className={`h-4 w-4 transition-transform ${detailsOpen ? "rotate-180" : ""}`}
           aria-hidden="true"
         />
-      </button>
+      </button>}
       {detailsUsed ? (
         <div className="mt-2" hidden={!detailsOpen}>
           <ul className="border-t border-brand-attention/10">
@@ -383,7 +383,8 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
               ))}
             </div>
           ) : null}
-          <CloudPolicyRecovery cloudPolicy={props.cloudPolicy} />
+          {/* Hidden, not removed, so a sign-in under way survives the repair. */}
+          <div hidden={working}><CloudPolicyRecovery cloudPolicy={props.cloudPolicy} /></div>
         </div>
       ) : null}
       {proofRequest ? (

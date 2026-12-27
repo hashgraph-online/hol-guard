@@ -110,6 +110,8 @@ fn a_damaged_record_is_replaced() {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     }
+    #[cfg(windows)]
+    crate::resident_state::protect_windows_private_path(&path, false, &scope).unwrap();
 
     record_in_scope(&scope, &ours, &digest('b'), Retirement::Orphaned).unwrap();
 

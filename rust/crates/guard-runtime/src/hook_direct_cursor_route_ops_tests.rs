@@ -7,6 +7,8 @@ fn route_of(payload: Value) -> &'static str {
 }
 
 const ALLOW: fn() -> Value = || json!({"policy_action": "allow"});
+const UNANSWERED: fn() -> Value =
+    || json!({"policy_action": "allow", "reason_code": "native_pre_tool_unavailable"});
 
 fn shell(extra: Value) -> Value {
     let mut payload = json!({
@@ -43,7 +45,7 @@ fn native_route_requests_the_binding_only_for_a_scoped_probe() {
     };
     assert_eq!(
         review(&params).unwrap(),
-        json!({"value": ALLOW(), "needs": "probe_binding"})
+        json!({"value": UNANSWERED(), "needs": "probe_binding"})
     );
     params["snapshot"] = json!({"generation": 1});
     params["probe_budget_ms"] = json!(500);
@@ -51,6 +53,14 @@ fn native_route_requests_the_binding_only_for_a_scoped_probe() {
         review(&params).unwrap(),
         json!({"value": ALLOW(), "needs": null})
     );
+    // Asked in full, the edge refuses a policy it never admitted.
+    params["sink_command"] = json!(["guard"]);
+    params["snapshot"] = json!({"generation": 1, "policy_digest": "0", "runtime_identity": "0"});
+    assert_eq!(
+        review(&params).unwrap(),
+        json!({"value": UNANSWERED(), "needs": null})
+    );
+    params.as_object_mut().unwrap().remove("sink_command");
     params["payload"] = shell(json!({}));
     assert_eq!(
         review(&params).unwrap(),
@@ -218,6 +228,64 @@ fn a_probe_the_edge_does_not_route_to_the_sink_is_a_plain_allow() {
         assert_eq!(probe_response(Some(&edge)), ALLOW());
     }
     assert_eq!(probe_response(Some(&json!({}))), ALLOW());
+}
+
+/// A probe held for want of time was never settled. A plain allow for it is
+/// final: the shell check after it cannot rewrite the call, so the user was
+/// asked about a command that runs in the sandbox on a quieter machine.
+#[test]
+fn a_probe_that_ran_out_of_time_names_the_hold() {
+    for reason in [
+        "native_command_extension_evaluation_timed_out",
+        "native_git_execution_context_review",
+        "native_git_helper_context_review",
+    ] {
+        let edge = json!({
+            "containment_route": "none",
+            "result": {"decision": "deny", "minimum_action": "review", "reason_code": reason},
+            "harness_response": {"policy_action": "review", "reason_code": reason},
+        });
+        assert_eq!(
+            probe_response(Some(&edge)),
+            json!({"policy_action": "allow", "reason_code": reason})
+        );
+    }
+    // The other spellings of a check that ran out of time carry the one name.
+    for result in [
+        json!({
+            "decision": "deny",
+            "minimum_action": "review",
+            "reason_code": "native_command_extension_evaluation_failed",
+            "command_extensions": {"deadline_expired": true},
+        }),
+        json!({
+            "decision": "deny",
+            "minimum_action": "block",
+            "policy_action": "block",
+            "explicitly_benign": false,
+            "reason_code": "native_shell_deferred_text_containment_timed_out",
+        }),
+    ] {
+        let edge = json!({ "containment_route": "none", "result": result });
+        assert_eq!(
+            probe_response(Some(&edge)),
+            json!({
+                "policy_action": "allow",
+                "reason_code": "native_command_extension_evaluation_timed_out",
+            })
+        );
+    }
+    // A review that is Guard's answer stays a plain allow.
+    for reason in [
+        "native_command_review_required",
+        "native_command_extension_evaluation_failed",
+    ] {
+        let edge = json!({
+            "containment_route": "none",
+            "result": {"decision": "deny", "minimum_action": "review", "reason_code": reason},
+        });
+        assert_eq!(probe_response(Some(&edge)), ALLOW(), "{reason}");
+    }
 }
 
 #[test]

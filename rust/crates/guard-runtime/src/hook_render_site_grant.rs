@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::browser_live::grant_uses::used_soon;
 use crate::hook_direct::saved_decision::review_request::browser::HookLaunch;
 use crate::hook_direct::saved_decision::site_grant::{
-    blocks, covers, granted, relay, site_selectors, SiteSelectors,
+    blocks, covers, granted, granted_by_list, relay, site_selectors, SiteSelectors,
 };
 use crate::local_store_read::open_read_only_cached;
 
@@ -71,7 +71,7 @@ pub(super) fn launch_home(bound: Option<String>, inputs: &Object) -> Option<Stri
 /// Whether a grant is saved under any of `selectors`, or the relay decides the call. An
 /// unreadable store reads as none, so the review stands.
 pub(super) fn saved(store: &Path, harness: &str, selectors: &SiteSelectors) -> bool {
-    if selectors.relay {
+    if selectors.relay || selectors.listed {
         return true;
     }
     let Ok(Some(connection)) = open_read_only_cached(store) else {
@@ -106,6 +106,10 @@ pub(super) fn answer(
     }
     if !unblocked(lookup, &selectors.deny, &evaluate) {
         return None;
+    }
+    if selectors.listed {
+        selectors.remember_grant();
+        return Some((granted_by_list(verdict), "accepted"));
     }
     let mut gate = crate::browser_own_gate::Gate::default();
     let mut used = Vec::new();

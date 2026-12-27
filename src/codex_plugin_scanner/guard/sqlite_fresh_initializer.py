@@ -14,7 +14,7 @@ from .native_runtime import native_bundled_helper_status
 
 # SHA-256 of the exact concatenated generated recovery manifest, not a
 # database or schema version supplied by the request.
-_SCHEMA_SHA256 = "18b6ac331be5f0c4931274ae51764bc6b5c6a64e84bbeb7c6bcab7087428c168"
+_SCHEMA_SHA256 = "5f8a194175fd39d203fadeb477373c8f42ca35f239ec7f51663d06dff6013515"
 
 
 def _missing_entry(path: Path) -> bool:

@@ -18,6 +18,10 @@ const READ_DIR: u64 = 1 << 3;
 const HANDLED: u64 = (1 << 15) - 1;
 const WRITE_DIRECTORY: u64 = HANDLED & !(EXECUTE | READ_FILE | READ_DIR | (1 << 6) | (1 << 11));
 
+/// How many threads add the rules of single files, and how few files are not worth another one.
+const RULE_THREADS: usize = 4;
+const MINIMUM_RULES: usize = 2_000;
+
 struct Boundary {
     ruleset: Option<RulesetCreated>,
 }
@@ -66,6 +70,52 @@ impl Boundary {
         self.ruleset = Some(ruleset);
         Ok(())
     }
+
+    /// Another handle on the same rules, which a second thread can add to.
+    fn share(&self) -> Result<Self> {
+        let ruleset = self
+            .ruleset
+            .as_ref()
+            .and_then(|ruleset| ruleset.try_clone().ok())
+            .ok_or("Could not install the Linux access boundary.")?;
+        Ok(Self {
+            ruleset: Some(ruleset),
+        })
+    }
+
+    /// Grants every read file, each checked against its own identity. A plan can hold a rule for
+    /// more than a hundred thousand files, so several threads add them. All of them are done
+    /// before the boundary closes, and the first refusal in plan order stops the launch.
+    fn grant_files(&mut self, plan: &Plan) -> Result<()> {
+        let files: Vec<_> = plan.read_identities.iter().collect();
+        let grant = |boundary: &mut Self, files: &[(&PathBuf, &(u64, u64))]| {
+            files.iter().try_for_each(|(path, identity)| {
+                // Only a file the launch hashed against its package record may have other names.
+                let verified = plan.linked_files.contains(*path);
+                let identity = Some(**identity);
+                boundary.grant(path, READ_FILE, Some(false), identity, false, verified)
+            })
+        };
+        let mut parts = files.chunks(files.len().div_ceil(RULE_THREADS).max(MINIMUM_RULES));
+        let first = parts.next().unwrap_or_default();
+        std::thread::scope(|scope| {
+            let mut helpers = Vec::new();
+            for part in parts {
+                let mut boundary = self.share()?;
+                let work = move || grant(&mut boundary, part);
+                let started = std::thread::Builder::new().spawn_scoped(scope, work);
+                helpers.push(started.map_err(|_| "Could not install the Linux access boundary.")?);
+            }
+            let mut done = grant(self, first);
+            for helper in helpers {
+                let result = helper
+                    .join()
+                    .unwrap_or(Err("Could not install the Linux access boundary."));
+                done = done.and(result);
+            }
+            done
+        })
+    }
 }
 
 /// Whether `shared_memory` is still the directory the launcher mounted for this
@@ -95,26 +145,23 @@ pub(super) fn enforce(plan: &Plan) -> Result<()> {
     let mut boundary = Boundary {
         ruleset: Some(ruleset),
     };
-    for path in &plan.read_roots {
-        boundary.grant(path, READ_FILE | READ_DIR, Some(true), None, false, false)?;
+    for root in &plan.read_roots {
+        let access = READ_FILE | READ_DIR;
+        boundary.grant(
+            &root.path,
+            access,
+            Some(true),
+            Some(root.identity),
+            false,
+            false,
+        )?;
     }
     // The plan holds one identity for each read file and none for another path,
     // so the identities name every grant without a lookup for each file.
     if plan.read_identities.len() != plan.read_files.len() {
         return Err("Linux read target changed after discovery.");
     }
-    for (path, identity) in &plan.read_identities {
-        // Only a file the launch hashed against its package record may have other names.
-        let verified = plan.linked_files.contains(path);
-        boundary.grant(
-            path,
-            READ_FILE,
-            Some(false),
-            Some(*identity),
-            false,
-            verified,
-        )?;
-    }
+    boundary.grant_files(plan)?;
     for path in &plan.list_roots {
         boundary.grant(path, READ_DIR, Some(true), None, false, false)?;
     }
@@ -181,6 +228,7 @@ pub(super) fn enforce(plan: &Plan) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::plan::ReadRoot;
     use super::{enforce, is_run_shared_memory, own_maps, Plan};
     use ::landlock::{AccessFs, LandlockStatus, Ruleset, RulesetAttr, ABI};
     use std::fs::File;
@@ -324,5 +372,119 @@ mod tests {
             assert_eq!(answer, Err(Some(libc::EACCES)), "{path:?}");
         }
         assert!(!listed, "the process list stays closed");
+    }
+
+    fn plan(read_roots: Vec<ReadRoot>, files: &[PathBuf]) -> Plan {
+        let identity = |path: &PathBuf| {
+            let metadata = std::fs::symlink_metadata(path).expect("metadata");
+            (path.clone(), (metadata.dev(), metadata.ino()))
+        };
+        Plan {
+            command: vec![],
+            read_roots,
+            read_files: files.to_vec(),
+            list_roots: vec![],
+            write_roots: vec![],
+            executables: vec![],
+            device_files: vec![],
+            read_identities: files.iter().map(identity).collect(),
+            write_identities: Default::default(),
+            mapping_records: serde_json::json!([]),
+            linked_files: Default::default(),
+            shared_memory: None,
+        }
+    }
+
+    fn no_boundary_here() -> bool {
+        excused(
+            kernel_landlock(),
+            std::env::var_os("GUARD_REQUIRE_BOX").is_some(),
+        )
+    }
+
+    /// Enough files that several threads add the rules.
+    #[test]
+    fn each_file_of_a_large_plan_is_granted_and_checked_alone() {
+        if no_boundary_here() {
+            eprintln!("skipped: this kernel has no Landlock ABI 3");
+            return;
+        }
+        let directory = tempfile::tempdir().expect("temp root");
+        let root = directory.path().canonicalize().expect("canonical");
+        let files: Vec<_> = (0..super::MINIMUM_RULES * super::RULE_THREADS + 9)
+            .map(|index| root.join(format!("{index:06}")))
+            .collect();
+        let neighbor = root.join("neighbor");
+        for file in files.iter().chain([&neighbor]) {
+            std::fs::write(file, "synthetic").expect("file");
+        }
+        // One replaced file stops the launch, whichever thread meets it.
+        for changed in [0, files.len() / 2, files.len() - 1] {
+            let mut plan = plan(vec![], &files);
+            if let Some(identity) = plan.read_identities.get_mut(&files[changed]) {
+                identity.1 += 1_000_000;
+            }
+            let result = std::thread::spawn(move || enforce(&plan)).join();
+            assert!(result.expect("boxed thread").is_err(), "{changed}");
+        }
+        let plan = plan(vec![], &files);
+        std::thread::spawn(move || {
+            enforce(&plan).expect("boundary");
+            assert!(files.iter().all(|path| File::open(path).is_ok()));
+            assert!(File::open(&neighbor).is_err(), "never granted");
+        })
+        .join()
+        .expect("boxed thread");
+    }
+
+    /// The rule for a folder reads what is in that folder, and nothing beside it.
+    #[test]
+    fn a_folder_rule_ends_at_its_folder() {
+        if no_boundary_here() {
+            eprintln!("skipped: this kernel has no Landlock ABI 3");
+            return;
+        }
+        // Two folders of the system, each with a file that anyone can read without a box.
+        let mut found = Vec::new();
+        let mut folders: Vec<_> = std::fs::read_dir("/usr/share")
+            .expect("system folder")
+            .filter_map(|entry| Some(entry.ok()?.path()))
+            .filter(|path| {
+                std::fs::symlink_metadata(path)
+                    .is_ok_and(|m| m.is_dir() && m.mode() & 0o7777 == 0o755)
+            })
+            .collect();
+        folders.sort();
+        for folder in folders {
+            let file = std::fs::read_dir(&folder)
+                .expect("system folder")
+                .filter_map(|entry| Some(entry.ok()?.path()))
+                .find(|path| {
+                    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+                        && File::open(path).is_ok()
+                });
+            found.extend(file.map(|file| (folder, file)));
+        }
+        let [(folder, inside), (_, beside), ..] = found.as_slice() else {
+            eprintln!("skipped: /usr/share has too few folders");
+            return;
+        };
+        let (folder, inside, beside) = (folder.clone(), inside.clone(), beside.clone());
+        let metadata = std::fs::symlink_metadata(&folder).expect("metadata");
+        let root = |inode| ReadRoot {
+            path: folder.clone(),
+            identity: (metadata.dev(), inode),
+        };
+        let replaced = plan(vec![root(metadata.ino() + 1)], &[]);
+        let result = std::thread::spawn(move || enforce(&replaced)).join();
+        assert!(result.expect("boxed thread").is_err(), "replaced");
+        let plan = plan(vec![root(metadata.ino())], &[]);
+        std::thread::spawn(move || {
+            enforce(&plan).expect("boundary");
+            File::open(&inside).expect("a file of the folder");
+            assert!(File::open(&beside).is_err(), "a file beside the folder");
+        })
+        .join()
+        .expect("boxed thread");
     }
 }

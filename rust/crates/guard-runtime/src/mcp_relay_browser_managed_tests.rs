@@ -218,7 +218,7 @@ fn a_relay_that_cannot_start_refuses_the_launch() {
 fn managed_mode_refuses_what_it_cannot_relay() {
     let secure = server_args(&["--cdp-endpoint=https://localhost:9222"]);
     let mut other = server_args(&["--cdp-endpoint=http://localhost:9222"]);
-    other.harness = "claude-code";
+    other.harness = "zcode";
     for args in [&secure, &other] {
         let mut launch = launch_for(args);
         let before = launch.clone();
@@ -295,7 +295,7 @@ fn a_throwaway_browser_falls_back_to_the_driver_when_the_relay_cannot_start() {
     assert!(!start_for_driver(&DRIVERS[0], &args, &mut launch, failed));
     assert_eq!(launch, before);
     let mut elsewhere = connected(&DRIVERS[0]);
-    elsewhere.harness = "claude-code";
+    elsewhere.harness = "zcode";
     let unused = |_| -> Result<String, String> { panic!("no relay for this agent") };
     assert!(!start_for_driver(
         &DRIVERS[0],
@@ -327,19 +327,17 @@ fn off_leaves_a_connected_driver_as_it_was() {
     }
 }
 
-/// C17, a clean end: with the session over, the browser Guard started has exited, so its debugging
-/// port is closed, its profile folder is gone, and nothing listens on the relay's port.
+/// C17, a clean end: with the session over, the browser Guard started has exited, its profile
+/// folder is gone, and nothing listens on the relay's port.
 #[cfg(unix)]
 #[test]
 fn an_ended_session_leaves_nothing_running_or_listening() {
     use std::os::unix::fs::PermissionsExt;
 
     const STAND_IN: &str = r#"#!/bin/sh
-for word in "$@"; do
-  case "$word" in --user-data-dir=*) profile="${word#--user-data-dir=}" ;; esac
-done
 echo $$ > "${0%/*}/pid"
-printf '41234\n/devtools/browser/stand-in\n' > "$profile/DevToolsActivePort"
+/bin/dd bs=4096 count=1 <&3 >/dev/null 2>&1
+printf '{"id":1,"result":{}}\000' >&4
 read -r line <&3
 "#;
 

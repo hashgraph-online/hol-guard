@@ -135,7 +135,7 @@ fn candidate_paths(
         .map(|home| Path::new(home).join("AppData").join("Local").join("Temp"));
     let inherited = ["TEMP", "TMP"]
         .iter()
-        .filter_map(|name| std::env::var_os(name))
+        .filter_map(std::env::var_os)
         .map(PathBuf::from);
     tmp_candidates(cwd, path, rest, profile.into_iter().chain(inherited))
 }

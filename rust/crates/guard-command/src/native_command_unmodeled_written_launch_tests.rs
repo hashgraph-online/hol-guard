@@ -68,6 +68,8 @@ fn a_step_that_changes_nothing_may_stand_in_between() {
         "python3 {d}/g.py --check | tail -2",
         "for i in 1 2; do python3 {d}/g.py $i; done",
         "n=3",
+        "[ -s {d}/g.py ] && test ! -L {d}/g.py",
+        "if [ \"$n\" = 3 ]; then echo ready; fi",
     ] {
         let text = after_the_write(&format!("{between}\npython3 {DIR}/g.py").replace("{d}", DIR));
         assert!(accepted(&text), "{text:?}");
@@ -93,6 +95,11 @@ fn a_step_that_changes_nothing_may_stand_in_between() {
         "printf '%n' PATH",
         "printf 'a %5ln' PATH",
         "for o in -v; do printf $o PATH /tmp/other; done",
+        // These evaluate an operand as arithmetic, which can set a name.
+        "test -v 'a[PATH=1]'",
+        "[ -v 'a[PATH=1]' ]",
+        "test -t 'PATH=1'",
+        "for o in -v; do test $o 'a[PATH=1]'; done",
         "date 01010000",
         "for PATH in /tmp/other; do ls; done",
         "PATH=/tmp/other",

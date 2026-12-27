@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.infundo",
+  "version": "1.0.0",
+  "name": "mcp-infundo",
+  "description": "Zero-trust local stdio MCP gateway in Rust that funnels 1,000+ downstream MCP tools behind search_tool and execute_tool (~106 tokens) with BM25 retrieval, warm process pooling, canonical command allowlists, JSON Schema validation, and secret redaction. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.hawfinchtechnologies",
+    "displayName": "Hawfinch Technologies",
+    "url": "https://github.com/hawfinchtechnologies"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniBolt",
+    "background": "#0F172A"
+  },
+  "homepage": "https://github.com/hawfinchtechnologies/mcp-infundo",
+  "license": "Apache-2.0",
+  "launch": {
+    "kind": "direct-command",
+    "command": "mcp-infundo"
+  },
+  "riskClasses": [
+    "external-command-execution",
+    "local-data-access"
+  ],
+  "tools": [
+    {
+      "name": "search_tool",
+      "state": "review"
+    },
+    {
+      "name": "execute_tool",
+      "state": "review"
+    },
+    {
+      "name": "refresh_tools",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/hawfinchtechnologies/mcp-infundo",
+    "https://github.com/hawfinchtechnologies/mcp-infundo/blob/main/SECURITY.md",
+    "https://github.com/hawfinchtechnologies/mcp-infundo/blob/main/docs/THREAT_MODEL.md"
+  ],
+  "saferAlternatives": [
+    "Keep search_tool, execute_tool, and refresh_tools on Review: search_tool returns downstream tool descriptions and schemas that can expose private metadata, and execute_tool/refresh_tools dispatch to or restart downstream MCP child processes.",
+    "Configure MCP_ALLOWED_COMMANDS with canonical paths, keep MCP_MAX_RISK_LEVEL at readonly unless writes are needed, and pin schema hashes with MCP_REQUIRE_SCHEMA_HASH=1."
+  ]
+}

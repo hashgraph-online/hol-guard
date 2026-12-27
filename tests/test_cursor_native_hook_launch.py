@@ -160,6 +160,7 @@ def test_frozen_cursor_timeout_returns_one_complete_event_response(
         (True, 45.0, "beforeReadFile", False, 2),
         (True, 44.0, "beforeReadFile", False, 2),
         (True, 44.0, "afterMCPExecution", False, 0),
+        (True, 44.0, "sessionStart", False, 0),
         (True, 44.0, "beforeReadFile", True, 2),
         (False, 45.0, "beforeReadFile", False, 3),
     ],

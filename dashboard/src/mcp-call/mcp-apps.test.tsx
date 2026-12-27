@@ -256,6 +256,7 @@ const call = (server: string, tool: string, input: unknown) => request(envelope(
   assert(uncarded?.effect !== "act-as-you" && uncarded?.title !== "Open a web page", "T-APP-36: without a card a browser-named tool reads as an ordinary tool");
   const malformed = explainMcpCall({ ...call("playwright", "browser_click", {}), browser_card: { headline: "x", verb: "fly" } as unknown as GuardBrowserCardV1 });
   assert(malformed !== null && !malformed.effectBasis.includes("browser driver profile") && malformed.title !== "Click on the page", "T-APP-37: a malformed card falls back to the generic card");
+  assert(malformed.whyAsked.includes("it has not reviewed this"), "T-APP-37b: and gives the reason of an ordinary tool");
 }
 
 // Technical pointer fields and raw dates are made readable.

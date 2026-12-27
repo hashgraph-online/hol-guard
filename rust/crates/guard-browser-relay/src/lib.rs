@@ -23,10 +23,20 @@ mod http;
 pub mod message;
 pub mod page_gate;
 pub mod peer;
+pub mod pipe;
+mod pipe_message;
+mod pipe_socket;
+mod pipe_writer;
+mod plain_file;
+mod plain_office;
+mod plain_pdf;
+mod plain_picture;
+pub use plain_picture::is_whole as is_whole_picture;
 mod pump;
 mod scrub;
 mod scrub_escape;
 pub mod serve;
+pub mod sign_in;
 pub mod stop;
 pub mod targets;
 pub mod upstream;
@@ -85,6 +95,12 @@ mod page_gate_tests;
 #[cfg(test)]
 mod peer_tests;
 #[cfg(test)]
+mod pipe_tests;
+#[cfg(test)]
+mod plain_file_tests;
+#[cfg(test)]
+mod plain_picture_tests;
+#[cfg(test)]
 mod scripts_tests;
 #[cfg(test)]
 mod scrub_tests;
@@ -92,6 +108,8 @@ mod scrub_tests;
 mod serve_started_tests;
 #[cfg(test)]
 mod serve_tests;
+#[cfg(test)]
+mod sign_in_tests;
 #[cfg(test)]
 mod soak_tests;
 #[cfg(test)]

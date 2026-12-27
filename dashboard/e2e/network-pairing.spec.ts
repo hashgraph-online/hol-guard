@@ -393,8 +393,10 @@ test("a full relay queue permits a separately verified manual invite", async ({ 
       return route.fulfill({ status: 429, json: { error: "network_membership_outbox_full" } });
     }
     return route.fulfill({ json: {
-      invite: { expires_at: "2099-01-01T00:00:00Z", owner_fingerprint_sha256: "d".repeat(64) },
-      welcome: "manual", ratchet_tree: "tree", mls_material_signature: "signed", commit: "commit",
+      network_id: "team",
+      invite: { network_id: "team", expires_at: "2099-01-01T00:00:00Z", owner_fingerprint_sha256: "d".repeat(64) },
+      welcome: "manual", ratchet_tree: "tree", mls_material_signature: "signed",
+      commit: "commit", mls_commit_signature: "signed",
     } });
   });
   await page.getByText("Browse Clusters", { exact: true }).click();

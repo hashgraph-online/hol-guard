@@ -313,9 +313,13 @@ pub fn risk_category_names() -> &'static [&'static str] {
     &NAMES
 }
 
-pub fn evaluate_tool_risk(
+pub use crate::browser_batch::evaluate_tool_risk;
+
+/// The risks of one call, given what is known of it as a browser step.
+pub(crate) fn evaluate_step_risk(
     artifact: &BrowserMcpArtifactV1,
     arguments: &Value,
+    browser: Option<crate::browser_mcp_intent::BrowserRiskFacts>,
 ) -> Result<Vec<String>, &'static str> {
     let p = patterns();
     let mut serialized = Vec::new();
@@ -364,7 +368,6 @@ pub fn evaluate_tool_risk(
                     ),
             )
         });
-    let browser = crate::browser_mcp_intent::browser_risk_facts(artifact, arguments);
     let element = browser
         .as_ref()
         .is_some_and(|browser| element_target::names_element(browser.intent, arguments));

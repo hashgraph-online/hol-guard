@@ -6,7 +6,7 @@ import { AgentNetworkContextApprovalStaleError, fetchWithGuardAuth, prepareAgent
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
-import { deviceProfiles, type DeviceProfilePage } from "./network-enrollment-api";
+import { deviceProfiles, NetworkAccessError, type DeviceProfilePage } from "./network-enrollment-api";
 import { profileLabels } from "./network-choice-labels";
 import { noteByteLimit, noteSize } from "./network-note-draft";
 import { LocalClusterNoteDraft } from "./network-local-note-draft";
@@ -63,8 +63,10 @@ export function NetworkContextComposer({ replyRef, fromApp, networkId, epoch, re
       else if (sender) setError("Names refreshed. Choose a work name again or send with your device only.");
       setProfiles({ ...page, profiles: local });
       setSender(undefined);
-    } catch {
-      setError("Guard couldn’t refresh work names. Check your Cloud connection and try again.");
+    } catch (error) {
+      setError(error instanceof NetworkAccessError
+        ? error.message + " A work name is optional."
+        : "Guard couldn’t refresh work names. Check your Cloud connection and try again.");
     } finally {
       setLoadingNames(false);
     }

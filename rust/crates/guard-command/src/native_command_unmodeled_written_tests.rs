@@ -4,7 +4,11 @@ use super::super::tests::{controls, decision, github};
 use super::*;
 
 const FAILED: &str = "native_command_extension_evaluation_failed";
+#[cfg(unix)]
 const DIR: &str = "/tmp/hg-written-script-absent";
+/// `/tmp` names no fixed folder on Windows.
+#[cfg(windows)]
+const DIR: &str = "C:/hg-written-script-absent";
 
 fn context(cwd: &Path) -> PathContext<'_> {
     PathContext {
@@ -273,7 +277,7 @@ fn a_launch_that_may_load_another_file_than_its_operand_keeps_the_failure() {
 fn a_leading_cd_into_the_project_does_not_hide_the_written_script() {
     let controls = controls(serde_json::json!([]), false);
     let project = tempfile::tempdir().unwrap();
-    let project = project.path().to_str().unwrap();
+    let project = crate::test_shell_paths::real_shell_word(project.path());
     let command = format!(
         "cd {project} && cat > {DIR}/g.py <<'PY'\nimport json\nprint(1)\nPY\n\npython3 {DIR}/g.py"
     );
@@ -305,6 +309,17 @@ fn a_leading_cd_into_the_project_does_not_hide_the_written_script() {
             .to_owned(),
     ] {
         assert!(!runs_only_scripts_it_wrote(&text, context), "{text:?}");
+    }
+    // A Windows folder that is only named like one of them is ordinary.
+    for (path, ordinary) in [
+        ("C:/dev/project/g.py", cfg!(windows)),
+        ("/dev/project/g.py", false),
+        ("/proc/self/cwd/g.py", false),
+    ] {
+        let path = std::path::Path::new(path);
+        if path.has_root() {
+            assert_eq!(super::is_ordinary_file_path(path), ordinary, "{path:?}");
+        }
     }
     // So is a symbolic link on the way that points into `/proc`.
     #[cfg(unix)]

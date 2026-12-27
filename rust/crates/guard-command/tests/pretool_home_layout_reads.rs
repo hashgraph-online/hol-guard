@@ -3,6 +3,7 @@
 //! searches and Git inspection that name a child or sibling repository by its
 //! absolute or `~` path are ordinary work and must not ask for review, while
 //! hidden, linked-away, sensitive and helper-configured targets still do.
+use crate::plain_paths;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -242,7 +243,7 @@ fn git_inspection_of_linked_worktree_below_home_is_allowed_unless_forged() {
 fn git_inspection_of_owned_sibling_below_tmp_is_allowed_unless_shared() {
     use std::os::unix::fs::PermissionsExt;
     let layout = layout("git-tmp");
-    let scratch = std::fs::canonicalize("/tmp")
+    let scratch = plain_paths::canonicalize("/tmp")
         .unwrap()
         .join(format!("guard-tmp-siblings-{}", std::process::id()));
     let _cleanup = fixture::FixtureCleanup(scratch.clone());
@@ -291,21 +292,16 @@ fn git_inspection_of_owned_sibling_below_tmp_is_allowed_unless_shared() {
 fn quoted_home_or_variable_roots_are_reviewed_and_rootless_fd_matches_dot() {
     let layout = layout("quoted-roots");
     let cwd = layout.org.join("app-portal");
-    let escaped_tilde = "rg -n fixture \\~/Code/org/app-portal";
-    let mut literal_home = vec![
+    let literal_home = [
         "rg -n fixture '~/Code/org/app-portal'",
         "fd -e rs main '~/Code/org/app-portal'",
+        // A POSIX shell reads `\~` as a literal tilde. PowerShell and cmd
+        // keep the backslash, so there the word names `\~\Code\...` at the
+        // root of the current drive: also nothing, and never the home folder.
+        "rg -n fixture \\~/Code/org/app-portal",
     ];
-    // A POSIX shell reads `\~` as a literal tilde. PowerShell and cmd keep
-    // the backslash, so on Windows the word names `\~\Code\...` at the root
-    // of the current drive, never the home folder, and is not proven.
-    if cfg!(windows) {
-        assert_decision(&cwd, &layout.home, escaped_tilde, false);
-    } else {
-        literal_home.push(escaped_tilde);
-    }
     // With no `~` entry in the cwd the literal path names nothing.
-    for &command in &literal_home {
+    for command in literal_home {
         assert_decision(&cwd, &layout.home, command, true);
     }
     for command in [
@@ -335,7 +331,7 @@ fn quoted_home_or_variable_roots_are_reviewed_and_rootless_fd_matches_dot() {
     }
     // Once the cwd holds a `~` entry, the literal path reads something else.
     std::fs::create_dir(cwd.join("~")).unwrap();
-    for &command in &literal_home {
+    for command in literal_home {
         assert_decision(&cwd, &layout.home, command, false);
         // The same cwd spelled from home still sees its `~` entry.
         let spelled = Path::new("~/Code/org/app-portal");

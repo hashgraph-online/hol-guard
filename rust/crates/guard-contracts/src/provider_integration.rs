@@ -125,6 +125,28 @@ pub struct ProviderDetailV1 {
     /// about (BP-T177). Accepting one goes through `quiet/preview` and `quiet`.
     #[serde(default)]
     pub quiet_offers: Vec<String>,
+    /// The capabilities that only record findings now, with how their answers compare with
+    /// Guard's own decisions (BPN-T100). Left out when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comparisons: Vec<ProviderComparisonV1>,
+}
+
+/// How a provider's answers for one capability compare with Guard's own decisions while the
+/// capability only records findings. Counts only, one per subject.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderComparisonV1 {
+    pub capability: ProviderCapabilityV1,
+    /// Subjects compared.
+    pub compared: u64,
+    /// Both warned, or neither did.
+    pub agreed: u64,
+    /// The provider warned where Guard let the action through: the asks it would add.
+    pub provider_only: u64,
+    /// Guard stopped the action and the provider had no warning.
+    pub guard_only: u64,
+    /// Subjects to compare before a person can let the capability ask or block.
+    pub needed: u64,
 }
 
 /// The noise view of one provider (BP-T182): counts only, never a URL, path or page text.

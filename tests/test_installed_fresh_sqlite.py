@@ -31,6 +31,7 @@ def test_installed_fresh_sqlite(tmp_path: Path) -> None:
         for relative in (
             "guard/sqlite_fresh_initializer.py",
             "guard/store_connection_schema.py",
+            "guard/store_workspace_assessment_schema.py",
             "guard/mdm/runtime_request.py",
             "_native/runtime-manifest.json",
         ):

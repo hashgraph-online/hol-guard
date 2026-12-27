@@ -264,7 +264,7 @@ pub(crate) fn relayed_launch(command: &str, args: &[String]) -> Relayed {
 }
 
 /// Whether `command` resolves to the executable this process runs from.
-fn own_executable(command: &str) -> bool {
+pub(crate) fn own_executable(command: &str) -> bool {
     let command = Path::new(command);
     if !command.is_absolute() {
         return false;

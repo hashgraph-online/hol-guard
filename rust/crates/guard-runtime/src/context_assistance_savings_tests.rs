@@ -293,16 +293,45 @@ fn whole_path_matching_ignores_longer_names() {
 }
 
 #[test]
-fn the_estimate_uses_the_benchmark_share_for_each_app() {
+fn the_estimate_uses_the_lowest_measured_saving_for_each_app() {
     assert_eq!(
-        (rate("codex"), rate("claude-code"), rate("omp")),
-        (52, 61, 52)
+        (rate("codex"), rate("claude-code"), rate("qoder")),
+        (23, 21, 0)
     );
-    // Saving 52% means 48 tokens used would have been 100: 52 saved.
-    assert_eq!(saved(48, 52), 52);
-    assert_eq!(saved(39, 61), 61);
-    assert_eq!(saved(0, 61), 0);
-    assert_eq!(saved(u64::MAX, 99), u64::MAX / 10);
+    // Saving 23% means 77 tokens used would have been 100: 23 saved.
+    assert_eq!(saved("codex", 77, 1, 1), 23);
+    assert_eq!(saved("claude-code", 79, 1, 1), 21);
+    // 50 requests of 1,000 tokens after one prompt: only the first few count.
+    assert_eq!(saved("codex", 50_000, 50, 1), 2_000);
+    assert_eq!(saved("claude-code", 50_000, 50, 1), 4_000);
+    assert_eq!(saved("codex", 50_000, 50, 0), 0);
+    // 1.5 tokens a request: the fraction counts.
+    assert_eq!(saved("codex", 150, 100, 1), 3);
+    assert_eq!(saved("qoder", 50_000, 50, 10), 0);
+    assert_eq!(saved("codex", u64::MAX, 0, u64::MAX), u64::MAX / 77);
+}
+
+#[test]
+fn the_estimate_stays_at_or_below_every_measured_saving() {
+    // Guard's own test sets where the same work ran with and without Guard:
+    // thousands of tokens without and with it, requests with it, prompts.
+    for (app, without, with, requests, prompts) in [
+        ("codex", 166_240, 96_290, 1_053, 252),
+        ("codex", 13_330, 8_030, 122, 26),
+        ("codex", 3_760, 2_860, 219, 40),
+        ("codex", 2_410, 1_360, 75, 8),
+        ("codex", 1_880, 1_160, 68, 8),
+        ("claude-code", 107_180, 77_870, 806, 72),
+        ("claude-code", 53_900, 42_100, 425, 26),
+        ("claude-code", 22_010, 16_070, 530, 40),
+        ("claude-code", 10_830, 6_460, 160, 8),
+        ("claude-code", 11_880, 8_400, 183, 8),
+        ("claude-code", 10_240, 6_480, 188, 8),
+    ] {
+        let estimate = saved(app, with * 1_000, requests, prompts);
+        let measured = (without - with) * 1_000;
+        assert!(estimate > 0 && estimate <= measured, "{app} {without}");
+    }
 }
 
 #[test]
@@ -320,6 +349,7 @@ fn report_counts_only_recent_sessions_that_were_shown_code() {
         ),
         NOW,
     );
+    // A prompt that got only a hint does not count as helped.
     record_at(
         &homes.guard,
         added("codex", "c1", Some(&codex), &[]),
@@ -348,7 +378,7 @@ fn report_counts_only_recent_sessions_that_were_shown_code() {
     let total = &report.total;
     assert_eq!(
         (total.sessions, total.prompts, total.measured_sessions),
-        (3, 4, 2)
+        (3, 3, 2)
     );
     assert_eq!(
         (
@@ -362,14 +392,14 @@ fn report_counts_only_recent_sessions_that_were_shown_code() {
     assert_eq!(total.used_tokens, 32_000 + 20_000);
     assert_eq!(
         total.estimated_saved_tokens,
-        saved(32_000, 52) + saved(20_000, 61)
+        saved("codex", 32_000, 2, 1) + saved("claude-code", 20_000, 2, 1)
     );
     // Biggest saver first.
     assert_eq!(report.apps[0].app, "codex");
     assert_eq!(report.apps[0].totals.sessions, 2);
     assert_eq!(
         (report.apps[1].app.as_str(), report.apps[1].rate_percent),
-        ("claude-code", 61)
+        ("claude-code", 21)
     );
     let later = report_at(&homes.guard, &homes.home, no_env, NOW + 8 * DAY);
     assert_eq!(later.total, report::Totals::default());

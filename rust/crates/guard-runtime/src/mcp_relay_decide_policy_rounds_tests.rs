@@ -60,7 +60,7 @@ fn settle_with_deny(
     deny_selector: Option<&str>,
 ) -> (usize, guard_command::effect_decision::GuardAction) {
     let mut observations: Vec<McpToolPolicyObservationV1> = Vec::new();
-    for round in 1..=64 {
+    for round in 1..=2 * super::MAX_POLICY_ROUNDS {
         let ctx = Ctx {
             observations: &observations,
             lookup: None,
@@ -178,6 +178,31 @@ fn a_site_opened_in_this_session_opens_again_without_a_review() {
     assert_eq!(GuardAction::Allow, settle(&subject, home.path()).1);
     let other = navigate(Some(&"b".repeat(32)));
     assert_eq!(reviewed, settle(&other, home.path()).1, "another session");
+}
+
+/// The longest batch, every step to a site of its own, still reaches a decision.
+#[test]
+fn a_full_batch_to_as_many_sites_settles_within_the_round_bound() {
+    let steps: Vec<Value> = (0..guard_command::browser_batch::MAX_PARTS)
+        .map(|at| {
+            let url = format!("https://docs.site-{at}.test/start");
+            json!({"name": "navigate", "input": {"url": url}})
+        })
+        .collect();
+    let mut subject = navigate(Some(&"a".repeat(32)));
+    subject.artifact.name = "claude-in-chrome:browser_batch".to_owned();
+    subject.artifact.command = Some("browser_batch".to_owned());
+    subject.artifact_id = "codex:project:claude-in-chrome:browser_batch".to_owned();
+    subject
+        .artifact
+        .metadata
+        .insert("server_name".into(), json!("claude-in-chrome"));
+    subject.arguments = McpToolArgumentsV1::Mapping {
+        entries: [("actions".to_owned(), json!(steps))].into_iter().collect(),
+    };
+    let needed = rounds(&subject);
+    assert!(needed > guard_command::browser_batch::MAX_PARTS, "{needed}");
+    assert!(needed <= super::MAX_POLICY_ROUNDS, "{needed}");
 }
 
 #[test]

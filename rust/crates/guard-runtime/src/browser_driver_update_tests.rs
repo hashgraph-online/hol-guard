@@ -147,3 +147,27 @@ fn a_version_without_a_publish_time_or_integrity_is_not_offered() {
     );
     assert_eq!(answer, UpdateCheck::Current);
 }
+
+#[test]
+fn an_exact_version_may_be_a_pre_release_but_never_a_range_or_a_tag() {
+    for exact in [
+        "1.2.3",
+        "1.2.3-alpha.1",
+        "1.2.3-alpha-2026-01-02",
+        "1.2.3+build.7",
+    ] {
+        assert!(exact_version(exact), "{exact}");
+    }
+    for loose in [
+        "latest",
+        "^1.2.3",
+        "~1.2.3",
+        "1.2",
+        "1.x",
+        "1.2.3-",
+        "1.2.3 - 2.0.0",
+        "",
+    ] {
+        assert!(!exact_version(loose), "{loose}");
+    }
+}

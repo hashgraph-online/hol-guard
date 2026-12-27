@@ -40,7 +40,7 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const REPARSE_POINT: u32 = 0x400;
 const MAX_ACTIVATION_ENTRIES: usize = 20_000;
@@ -72,7 +72,9 @@ pub struct ReadonlySnapshotRun<'a> {
     pub max_entries: usize,
     pub max_bytes: usize,
     pub output_cap: usize,
-    pub deadline: Instant,
+    /// How long the program may run. The clock starts with the program:
+    /// making its private copy takes longer than a short limit allows.
+    pub time_limit: Duration,
     pub cancel: &'a AtomicBool,
     pub job_limits: guard_runtime_windows_process::ResourceLimits,
     pub build: Option<BuildRun<'a>>,
@@ -82,6 +84,9 @@ pub struct ReadonlySnapshotRun<'a> {
     /// A virtual environment outside the workspace that the run imports from,
     /// copied beside the snapshot as `environment` (`STAGED_ENVIRONMENT`).
     pub staged_environment: Option<StagedEnvironment<'a>>,
+    /// A per-user Python the run starts from a copy beside the snapshot,
+    /// instead of `executable`.
+    pub python: Option<StagedPython<'a>>,
     /// Repository metadata copied into the snapshot's `.git`, so that Git
     /// started by the run reads the repository's state. `None` leaves `.git`
     /// out, as the workspace copy always does.
@@ -90,6 +95,18 @@ pub struct ReadonlySnapshotRun<'a> {
     /// does on import). It keeps the restricted token and has no network
     /// capability; see the module notes.
     pub winsock: bool,
+    /// What the staged Node.js, and every Node.js it starts with the run's
+    /// environment, loads before its program.
+    pub node_preload: Option<NodePreload<'a>>,
+}
+
+/// A CommonJS text kept beside the executable, where the run can only read it.
+pub struct NodePreload<'a> {
+    /// [`REFUSAL_FILE`] stands for the file the text adds to, to refuse the
+    /// run, inside a double-quoted JavaScript string.
+    pub text: &'a str,
+    /// Set when the text refused the run. Its changes are then left behind.
+    pub refused: &'a std::cell::Cell<bool>,
 }
 
 /// The part of the workspace's `.git` directory a run that reads repository
@@ -114,8 +131,11 @@ pub const STAGED_ENVIRONMENT: &str = "environment";
 /// Stands in an environment value for the staged environment folder, which
 /// only exists once the run has begun.
 pub const ENVIRONMENT_FOLDER: &str = "{hol-guard-environment}";
+/// Stands in a preload's text for the file that says it refused the run.
+pub const REFUSAL_FILE: &str = "{hol-guard-refusal}";
 /// Stands in an environment value for the run's private temporary folder.
 pub const TEMPORARY_FOLDER: &str = "{hol-guard-temp}";
+const NODE_PRELOAD: &str = "guard-preload.cjs";
 
 /// A virtual environment the run imports from that does not sit in the
 /// workspace. It is copied whole, links included: it is an installed tree, not
@@ -149,10 +169,10 @@ pub struct BuildRun<'a> {
     /// snapshot is copied back afterwards, through `publish_changes`, not only
     /// the declared outputs.
     pub workspace_writes: Option<super::publish_changes::WorkspaceWrites>,
-    /// Run the executable where it is installed instead of a private copy of
-    /// its image: an all-users interpreter the container can already read,
-    /// whose libraries sit beside it. A copy of the image alone could not
-    /// load them.
+    /// Do not copy the executable's image alone: an all-users interpreter the
+    /// container can already read runs where it is installed, and a per-user
+    /// one is copied with the libraries beside it (`python`). A copy of the
+    /// image alone could not load them.
     pub executable_in_place: bool,
 }
 
@@ -186,6 +206,28 @@ struct Budget {
 }
 
 pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<CapturedOutput> {
+    run_readonly_snapshot_noted(run, &std::cell::Cell::new(false))
+}
+
+/// The temporary folder by its long name, in the plain `C:\\...` spelling; the
+/// folder as the system names it when that spelling does not exist.
+fn long_temporary_folder() -> PathBuf {
+    let named = std::env::temp_dir();
+    fs::canonicalize(&named)
+        .ok()
+        .and_then(|path| {
+            let plain = path.to_str()?.strip_prefix(r"\\?\")?.to_owned();
+            (plain.as_bytes().get(1) == Some(&b':')).then(|| PathBuf::from(plain))
+        })
+        .unwrap_or(named)
+}
+
+/// [`run_readonly_snapshot`], which also sets `started` once the program may
+/// have run, so a caller can tell a launch that failed from a run that did.
+pub fn run_readonly_snapshot_noted(
+    run: ReadonlySnapshotRun<'_>,
+    started: &std::cell::Cell<bool>,
+) -> io::Result<CapturedOutput> {
     let workspace = Directory::open(run.workspace)?;
     let cwd = run
         .cwd
@@ -195,9 +237,11 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     if !cwd.as_os_str().is_empty() {
         bound_fs::relative_components(&cwd)?;
     }
+    // The long name of the temporary folder: a program inside the container
+    // may not look up a short (8.3) one, and Cargo then cannot start rustc.
     let staging = tempfile::Builder::new()
         .prefix("hol-guard-readonly-")
-        .tempdir()?;
+        .tempdir_in(long_temporary_folder())?;
     let snapshot = staging.path().join("workspace");
     let home = staging.path().join("home");
     let temp = staging.path().join("tmp");
@@ -242,6 +286,10 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     // A relative executable is one the snapshot itself holds: a virtual
     // environment's own interpreter, which the caller could not name
     // absolutely because the snapshot root is created here.
+    let mut preload = None;
+    // Beside the folders the run may write to, so nothing it clears away takes
+    // the refusal with it.
+    let refusal = staging.path().join("refusal");
     let mut executable = if run.executable.is_relative() {
         bound_fs::relative_components(run.executable)?;
         snapshot.join(run.executable)
@@ -280,10 +328,20 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
             },
             &mut Budget::default(),
         )?;
+        if run.python.is_some() {
+            python::rehome(&target, staging.path())?;
+        }
         grant_snapshot(&container, &target)?;
         if let Some(program) = environment.executable {
             bound_fs::relative_components(program)?;
             executable = target.join(program);
+        }
+    }
+    if let Some(installed) = &run.python {
+        executable = python::stage(installed, staging.path(), &container)?;
+        if let Some(environment) = installed.environment {
+            bound_fs::relative_components(environment)?;
+            python::rehome(&snapshot.join(environment), staging.path())?;
         }
     }
     if run.stage_executable
@@ -293,6 +351,13 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
             .is_some_and(|build| !build.executable_in_place)
     {
         executable = stage_executable(run.executable, &staging.path().join("bin"))?;
+        if let Some(node) = &run.node_preload {
+            let file = executable.with_file_name(NODE_PRELOAD);
+            fs::write(&file, node.text.replace(REFUSAL_FILE, &quotable(&refusal)?))?;
+            preload = Some(quotable(&file)?);
+            fs::write(&refusal, "")?;
+            container.grant_append(&refusal)?;
+        }
         grant_snapshot(&container, executable.parent().unwrap_or(staging.path()))?;
     }
     // Each tree gets its own budget: a large base installation must not
@@ -327,8 +392,11 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     let mut caller_environment = run.environment.to_vec();
     anchor_folders(
         &mut caller_environment,
-        &staging.path().join(STAGED_ENVIRONMENT),
-        &temp,
+        &[
+            (ENVIRONMENT_FOLDER, &staging.path().join(STAGED_ENVIRONMENT)),
+            (PYTHON_FOLDER, &python::folder(staging.path())),
+            (TEMPORARY_FOLDER, &temp),
+        ],
     );
     let mut environment = private_environment(&caller_environment, &home, &temp);
     // Git looks for a repository in every folder above the run's directory.
@@ -355,6 +423,9 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
         staged_search_path(&mut environment, &executable);
     }
     anchored_launcher(&mut environment, &snapshot.join(&cwd));
+    if let Some(file) = &preload {
+        require_first(&mut environment, file);
+    }
     let arguments: Vec<&OsStr> = run.arguments.iter().map(OsString::as_os_str).collect();
     // Taken last, so the activation contexts built above are part of the
     // starting state and are never mistaken for the run's own writes.
@@ -371,10 +442,11 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
         None => None,
     };
     let command = PinnedCommand::new(&executable, &arguments, &snapshot.join(&cwd), &environment)?;
-    let output = command.capture(
+    let output = crate::windows::capture_noted(
+        command,
         &[],
         run.output_cap,
-        run.deadline,
+        Instant::now() + run.time_limit,
         run.cancel,
         Isolation {
             app_container: Some(container),
@@ -382,11 +454,27 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
             output_per_stream: true,
             ..Isolation::default()
         },
+        started,
     )?;
+    if let Some(node) = &run.node_preload {
+        node.refused.set(preload.is_some() && !untouched(&refusal));
+        if node.refused.get() {
+            return Ok(output);
+        }
+    }
     if let Some(build) = &run.build {
         if let (Some(writes), Some(manifest)) = (&build.workspace_writes, &manifest) {
             // A failing run keeps the writes it made, as it does on Unix, so
             // they are copied back whatever the exit status.
+            if writes.refuse_withheld {
+                super::withheld_left::refuse_all(
+                    &snapshot,
+                    run.withhold,
+                    build.withhold_dependency,
+                    build.dependencies,
+                    build.max_dependency_entries,
+                )?;
+            }
             super::publish_changes::publish_changes(
                 run.workspace,
                 &snapshot,
@@ -568,6 +656,33 @@ fn grant_snapshot(container: &AppContainer, directory: &Path) -> io::Result<()> 
     container.grant(directory, false, true)
 }
 
+/// `path` as it is written between double quotes, both in JavaScript and in
+/// `NODE_OPTIONS`.
+fn quotable(path: &Path) -> io::Result<String> {
+    let text = path.to_str().ok_or_else(bound_fs::changed)?;
+    Ok(text.replace('\\', "\\\\"))
+}
+
+/// Whether no program of the run refused it. A file that is gone, or that a
+/// program closed to others, may have held a refusal.
+fn untouched(refusal: &Path) -> bool {
+    fs::metadata(refusal).is_ok_and(|file| file.len() == 0 && !file.permissions().readonly())
+}
+
+/// Has every Node.js the run starts load `file` before anything else. A run
+/// may not read the folders above its own, so none of them resolves links.
+fn require_first(environment: &mut Vec<(OsString, OsString)>, file: &str) {
+    let mut options = OsString::from(format!(
+        "--preserve-symlinks --preserve-symlinks-main --require \"{file}\""
+    ));
+    let given = |(name, _): &(OsString, OsString)| name.eq_ignore_ascii_case("NODE_OPTIONS");
+    if let Some(at) = environment.iter().position(given) {
+        options.push(" ");
+        options.push(environment.remove(at).1);
+    }
+    environment.push(("NODE_OPTIONS".into(), options));
+}
+
 fn private_environment(
     source: &[(OsString, OsString)],
     home: &Path,
@@ -596,17 +711,16 @@ fn private_environment(
 /// text Windows keeps, so a value that is not valid Unicode still gets its
 /// markers filled and keeps every other unit as it was, and one pass over the
 /// caller's text never rescans what it has just written.
-fn anchor_folders(environment: &mut [(OsString, OsString)], staged: &Path, temp: &Path) {
-    let markers: [(Vec<u16>, Vec<u16>); 2] = [
-        (
-            ENVIRONMENT_FOLDER.encode_utf16().collect(),
-            staged.as_os_str().encode_wide().collect(),
-        ),
-        (
-            TEMPORARY_FOLDER.encode_utf16().collect(),
-            temp.as_os_str().encode_wide().collect(),
-        ),
-    ];
+fn anchor_folders(environment: &mut [(OsString, OsString)], folders: &[(&str, &Path)]) {
+    let markers: Vec<(Vec<u16>, Vec<u16>)> = folders
+        .iter()
+        .map(|(marker, folder)| {
+            (
+                marker.encode_utf16().collect(),
+                folder.as_os_str().encode_wide().collect(),
+            )
+        })
+        .collect();
     for (_, value) in environment.iter_mut() {
         let wide: Vec<u16> = value.encode_wide().collect();
         let mut anchored = Vec::with_capacity(wide.len());
@@ -645,9 +759,15 @@ mod git;
 #[cfg(test)]
 #[path = "readonly_git_tests.rs"]
 mod git_tests;
+#[path = "readonly_python.rs"]
+mod python;
+pub use python::{StagedPython, PYTHON_FOLDER};
 #[cfg(test)]
 #[path = "readonly_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "readonly_time_limit_tests.rs"]
+mod time_limit_tests;
 #[cfg(test)]
 #[path = "readonly_winsock_tests.rs"]
 mod winsock_tests;

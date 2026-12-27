@@ -277,3 +277,34 @@ fn a_quoted_escape_before_a_letter_is_written_out_per_word() {
         assert_eq!(unroll(looped).as_deref(), Some(unrolled), "{looped}");
     }
 }
+
+/// `HEAD~$n` names a parent wherever the mark follows a letter, a digit or
+/// another mark. A `~` that starts a word or a value is the home shortcut.
+#[test]
+fn a_parent_mark_in_a_substitution_is_written_back() {
+    for (looped, unrolled) in [
+        (
+            "for n in 1 2; do h=$(git rev-parse HEAD~$n); echo $h; done",
+            "h=$(git rev-parse HEAD~1); echo $h; h=$(git rev-parse HEAD~2); echo $h",
+        ),
+        (
+            "for n in 1 2; do echo \"$n $(git log -1 --format=%h HEAD~$n)\"; done",
+            "echo \"1 $(git log -1 --format=%h HEAD~1)\"; echo \"2 $(git log -1 --format=%h HEAD~2)\"",
+        ),
+        (
+            "for n in 1 2; do echo \"$n $(git log -$n --format=%h HEAD^)\"; done",
+            "echo \"1 $(git log -1 --format=%h HEAD^)\"; echo \"2 $(git log -2 --format=%h HEAD^)\"",
+        ),
+    ] {
+        assert_eq!(unroll(looped).as_deref(), Some(unrolled), "{looped}");
+    }
+    for looped in [
+        "for n in 1 2; do echo \"$n $(cat ~/notes$n)\"; done",
+        "for n in 1 2; do echo \"$n $(tail -$n --file=~/x)\"; done",
+        "for n in 1 2; do echo \"$n $(tail -$n a:~/x)\"; done",
+        "for n in 1 2; do echo \"$n $(cat <~/x$n)\"; done",
+        "for n in 1 2; do echo \"$n $(git~x log -$n)\"; done",
+    ] {
+        assert_eq!(unroll(looped), None, "{looped}");
+    }
+}

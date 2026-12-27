@@ -3,9 +3,11 @@
 //! Measured, for the days in the window only: how many sessions and prompts
 //! CIGAR helped, how much context it handed over, which files it showed,
 //! which of those the agent opened anyway after seeing them, and the tokens
-//! each helped session used. Estimated: the tokens the same
-//! work would have used without CIGAR, from the share CIGAR saved on Guard's
-//! own benchmark for that app. Saved = used x rate / (1 - rate).
+//! each helped session used. Estimated: the tokens the same work would have
+//! used without CIGAR, from the lowest saving Guard's own tests of ordinary
+//! work measured for that app. A prompt CIGAR helped saves a few model
+//! requests, however long the agent goes on afterwards, so the estimate never
+//! counts more than that for each prompt.
 use super::read;
 use super::Shown;
 use super::{load, now, record_roots, window_start, Helped, DAY_SECS, KEEP_DAYS};
@@ -13,11 +15,30 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 pub(crate) const SCHEMA: &str = "guard-cigar-savings.v1";
-/// Share of tokens CIGAR saved on Guard's benchmark, rounded down. Apps not
-/// benchmarked use the lowest measured share.
-const RATES: &[(&str, u32)] = &[("codex", 52), ("claude-code", 61)];
-const DEFAULT_RATE: u32 = 52;
 const CHARS_PER_TOKEN: u64 = 4;
+
+/// The lowest saving measured for an app on ordinary work, rounded down.
+struct Measured {
+    app: &'static str,
+    /// Share of all tokens.
+    percent: u32,
+    /// Model requests of average size, for each prompt CIGAR helped.
+    requests: u64,
+}
+
+/// An app that was not measured gets no estimate.
+const MEASURED: &[Measured] = &[
+    Measured {
+        app: "codex",
+        percent: 23,
+        requests: 2,
+    },
+    Measured {
+        app: "claude-code",
+        percent: 21,
+        requests: 4,
+    },
+];
 
 #[derive(Debug, Default, Serialize, PartialEq, Eq)]
 pub(crate) struct Totals {
@@ -38,7 +59,7 @@ pub(crate) struct Totals {
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub(crate) struct App {
     pub(crate) app: String,
-    /// Benchmark share used for the estimate, in percent.
+    /// Measured share used for the estimate, in percent. 0: not measured.
     pub(crate) rate_percent: u32,
     #[serde(flatten)]
     pub(crate) totals: Totals,
@@ -53,16 +74,25 @@ pub(crate) struct Report {
     pub(crate) apps: Vec<App>,
 }
 
-pub(crate) fn rate(app: &str) -> u32 {
-    RATES
-        .iter()
-        .find(|(name, _)| *name == app)
-        .map_or(DEFAULT_RATE, |(_, rate)| *rate)
+fn measured(app: &str) -> Option<&'static Measured> {
+    MEASURED.iter().find(|measured| measured.app == app)
 }
 
-pub(crate) fn saved(used: u64, rate_percent: u32) -> u64 {
-    let rate = u64::from(rate_percent.min(90));
-    used.saturating_mul(rate) / (100 - rate)
+pub(crate) fn rate(app: &str) -> u32 {
+    measured(app).map_or(0, |measured| measured.percent)
+}
+
+/// The tokens saved in a session that used `used` tokens over `requests`
+/// model requests and had `helped` prompts with code from CIGAR.
+pub(crate) fn saved(app: &str, used: u64, requests: u64, helped: u64) -> u64 {
+    let Some(measured) = measured(app) else {
+        return 0;
+    };
+    let percent = u64::from(measured.percent);
+    let by_share = used.saturating_mul(percent) / (100 - percent);
+    let by_prompt = u128::from(helped.saturating_mul(measured.requests)) * u128::from(used)
+        / u128::from(requests.max(1));
+    by_share.min(u64::try_from(by_prompt).unwrap_or(u64::MAX))
 }
 
 impl Totals {
@@ -79,7 +109,7 @@ impl Totals {
     }
 }
 
-fn session(helped: &Helped, roots: &[PathBuf], start: u64, rate_percent: u32) -> Totals {
+fn session(helped: &Helped, roots: &[PathBuf], start: u64) -> Totals {
     let first_day = start / DAY_SECS;
     let days = helped.days.iter().filter(|day| day.day >= first_day);
     let files: Vec<Shown> = helped
@@ -88,9 +118,19 @@ fn session(helped: &Helped, roots: &[PathBuf], start: u64, rate_percent: u32) ->
         .filter(|file| file.last.max(file.at) >= start)
         .cloned()
         .collect();
+    let coded: u64 = days.clone().filter_map(|day| day.coded).sum();
+    // Days an older Guard wrote also count prompts that got a hint and no
+    // code. The files shown on those days are the best limit there is.
+    let older = days.clone().filter(|day| day.coded.is_none());
+    let unsorted: u64 = older.clone().map(|day| day.prompts).sum();
+    let on_older = |at: u64| older.clone().any(|day| day.day == at / DAY_SECS);
+    let evidence = files
+        .iter()
+        .filter(|file| on_older(file.at) || on_older(file.last))
+        .count() as u64;
     let mut totals = Totals {
         sessions: 1,
-        prompts: days.clone().map(|day| day.prompts).sum(),
+        prompts: coded + unsorted.min(evidence),
         context_tokens: days.map(|day| day.chars).sum::<u64>() / CHARS_PER_TOKEN,
         files_shown: files.len() as u64,
         ..Totals::default()
@@ -124,7 +164,8 @@ fn session(helped: &Helped, roots: &[PathBuf], start: u64, rate_percent: u32) ->
         };
         totals.files_opened_anyway = usage.opened.len() as u64;
         totals.used_tokens = usage.tokens;
-        totals.estimated_saved_tokens = saved(usage.tokens, rate_percent);
+        totals.estimated_saved_tokens =
+            saved(&helped.app, usage.tokens, usage.sized, totals.prompts);
     }
     totals
 }
@@ -157,13 +198,12 @@ pub(crate) fn report_at(
                 .iter()
                 .any(|file| file.last.max(file.at) >= start)
     }) {
-        let rate_percent = rate(&item.app);
-        let totals = session(item, &roots, start, rate_percent);
+        let totals = session(item, &roots, start);
         match apps.iter_mut().find(|app| app.app == item.app) {
             Some(app) => app.totals.add(&totals),
             None => apps.push(App {
                 app: item.app.clone(),
-                rate_percent,
+                rate_percent: rate(&item.app),
                 totals,
             }),
         }

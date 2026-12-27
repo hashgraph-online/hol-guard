@@ -53,23 +53,25 @@ enum Browser {
     Started(Arc<dyn StartedBrowser>),
 }
 
-impl Browser {
-    /// Where the browser answers now, starting it when it is the relay's to start.
-    fn upstream(&self) -> io::Result<Upstream> {
-        match self {
-            Self::Running(config) => Ok(config.upstream.clone()),
-            Self::Started(browser) => browser.start(),
-        }
-    }
-
+impl RelayConfig {
     /// A header the browser requires on the upgrade.
     fn header(&self) -> Option<(&str, &str)> {
+        self.upstream_header
+            .as_ref()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+    }
+}
+
+impl Browser {
+    /// The browser's own answer at a discovery address, starting it when it is the relay's to
+    /// start.
+    fn discovery(&self, kind: DiscoveryKind, path: &str) -> io::Result<Vec<u8>> {
         match self {
-            Self::Running(config) => config
-                .upstream_header
-                .as_ref()
-                .map(|(name, value)| (name.as_str(), value.as_str())),
-            Self::Started(_) => None,
+            Self::Running(config) => {
+                let mut browser = connect(&config.upstream)?;
+                http::fetch(&mut browser, config.upstream.host(), path)
+            }
+            Self::Started(browser) => browser.start()?.discovery(kind),
         }
     }
 
@@ -285,11 +287,7 @@ fn browser_socket_allowed(upstream: &Upstream, path: &str) -> bool {
 fn discovery(shared: &Shared, stream: &mut TcpStream, kind: DiscoveryKind, path: &str) {
     let answer = shared
         .browser
-        .upstream()
-        .and_then(|upstream| {
-            let mut browser = connect(&upstream)?;
-            http::fetch(&mut browser, upstream.host(), path)
-        })
+        .discovery(kind, path)
         .ok()
         .and_then(|body| rewrite(&body, kind, &shared.listen, &shared.capability).ok());
     match answer {
@@ -313,26 +311,14 @@ fn relay(
         // A driver may not send frames before it has the upgrade answer.
         return http::status(&mut client, 400, "Bad Request");
     }
-    let opened = shared.browser.upstream().ok().and_then(|browser| {
-        let driver = open_upstream(&shared.browser, &browser, path)?;
-        match shared.browser {
-            Browser::Running(_) => Some((driver, None, None)),
-            // Page loads are paused, and downloads sent to the holding folder, before the driver
-            // can cause either.
-            Browser::Started(ref started) => {
-                let (socket, leftover) =
-                    open_upstream(&shared.browser, &browser, STARTED_BROWSER_PATH)?;
-                let downloads = started
-                    .holding_folder()
-                    .map(|holding| Arc::new(Downloads::new(holding, deciders.clone())));
-                let behavior = downloads.as_ref().map(|downloads| downloads.behavior(None));
-                let gate =
-                    PageGate::attach(socket, leftover, behavior)?.with_downloads(downloads.clone());
-                Some((driver, Some(gate), downloads))
-            }
+    let opened = match &shared.browser {
+        Browser::Running(config) => {
+            open_upstream(config, path).map(|(socket, leftover)| (socket, leftover, None, None))
         }
-    });
-    let Some(((upstream, upstream_leftover), gate, downloads)) = opened else {
+        Browser::Started(browser) => open_started(browser.as_ref(), path, deciders)
+            .map(|(socket, gate, downloads)| (socket, Vec::new(), Some(gate), downloads)),
+    };
+    let Some((upstream, upstream_leftover, gate, downloads)) = opened else {
         return http::status(&mut client, 502, "Bad Gateway");
     };
     if std::io::Write::write_all(&mut client, &upgrade_response(client_key)).is_err()
@@ -402,16 +388,35 @@ impl Drop for CutOnEnd {
     }
 }
 
-/// Opens the socket at `path` of the browser answering at `upstream` and completes its upgrade.
-fn open_upstream(
-    browser: &Browser,
-    upstream: &Upstream,
+/// Connects a driver to the browser the relay started. Page loads are paused, and downloads sent
+/// to the holding folder, before the driver can cause either.
+fn open_started(
+    browser: &dyn StartedBrowser,
     path: &str,
-) -> Option<(TcpStream, Vec<u8>)> {
-    let path = started_path(browser, upstream, path)?;
+    deciders: &Arc<DeciderFactory>,
+) -> Option<(TcpStream, PageGate, Option<Arc<Downloads>>)> {
+    let pipe = browser.start().ok()?;
+    let open = |path: &str| {
+        let socket = pipe.connect(path).ok()?;
+        limit_waits(&socket).ok()?;
+        Some(socket)
+    };
+    let driver = open(path)?;
+    let downloads = browser
+        .holding_folder()
+        .map(|holding| Arc::new(Downloads::new(holding, deciders.clone())));
+    let behavior = downloads.as_ref().map(|downloads| downloads.behavior(None));
+    let gate = PageGate::attach(open(STARTED_BROWSER_PATH)?, Vec::new(), behavior)?
+        .with_downloads(downloads.clone());
+    Some((driver, gate, downloads))
+}
+
+/// Opens the socket at `path` of the browser `config` names and completes its upgrade.
+fn open_upstream(config: &RelayConfig, path: &str) -> Option<(TcpStream, Vec<u8>)> {
+    let upstream = &config.upstream;
     let mut stream = connect(upstream).ok()?;
     let key = new_client_key().ok()?;
-    let request = client_request(upstream.host(), path, &key, browser.header()).ok()?;
+    let request = client_request(upstream.host(), path, &key, config.header()).ok()?;
     std::io::Write::write_all(&mut stream, &request).ok()?;
     let checked = http::read_head(&mut stream, |buf| {
         check_upgrade_response(buf, &key).map(|done| done.map(|used| ((), used)))
@@ -420,13 +425,10 @@ fn open_upstream(
     Some((stream, leftover))
 }
 
-/// The socket path to open for the path the driver asked for. A browser the relay started serves
-/// its own browser socket, under its real path or [`STARTED_BROWSER_PATH`], and its page sockets.
-fn started_path<'a>(browser: &Browser, upstream: &'a Upstream, path: &'a str) -> Option<&'a str> {
-    if matches!(browser, Browser::Started(_)) && path == STARTED_BROWSER_PATH {
-        return upstream.browser_path();
-    }
-    browser_socket_allowed(upstream, path).then_some(path)
+/// How long the relay waits on the browser while a connection opens, and for any write.
+fn limit_waits(stream: &TcpStream) -> io::Result<()> {
+    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
+    stream.set_write_timeout(Some(WRITE_TIMEOUT))
 }
 
 fn connect(upstream: &Upstream) -> io::Result<TcpStream> {
@@ -434,8 +436,7 @@ fn connect(upstream: &Upstream) -> io::Result<TcpStream> {
     for address in upstream.host().to_socket_addrs()? {
         match TcpStream::connect_timeout(&address, HANDSHAKE_TIMEOUT) {
             Ok(stream) => {
-                stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
-                stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
+                limit_waits(&stream)?;
                 return Ok(stream);
             }
             Err(error) => last = error,

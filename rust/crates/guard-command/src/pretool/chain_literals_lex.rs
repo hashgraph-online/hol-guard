@@ -197,6 +197,17 @@ pub(super) fn items(tokens: &[Token]) -> Option<Vec<(Vec<Stage>, Token)>> {
     (!items.is_empty()).then_some(items)
 }
 
+/// Whether a step of a written-out loop may set a name of its own, as `n=11`
+/// does. The text is not read closely: a quoted match only costs one more
+/// evaluation of the same list.
+pub(super) fn sets_a_name(unrolled: &str) -> bool {
+    unrolled.split([';', '&', '|', '\n']).any(|step| {
+        step.trim_start()
+            .split_once('=')
+            .is_some_and(|(name, _)| identifier(name))
+    })
+}
+
 pub(super) fn identifier(name: &str) -> bool {
     let mut chars = name.chars();
     chars

@@ -388,6 +388,7 @@ pub fn run_isolated_hook_process_extended(
         quarantine_child(child, tree, readers_done);
     }
     // The liveness pipe closes now the child is done (or quarantined).
+    #[cfg_attr(not(unix), allow(dropping_copy_types))]
     drop(liveness);
     // Drain joinable handles (they're detached-safe; finishing is enough).
     for h in io_handles {

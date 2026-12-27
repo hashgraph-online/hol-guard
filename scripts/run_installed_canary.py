@@ -311,9 +311,7 @@ def _no_post_execution_proof_smoke() -> dict[str, object]:
 
 
 def _dashboard_smoke() -> dict[str, object]:
-    import codex_plugin_scanner.guard.routes.request_handler as server
-
-    static_root = Path(server.__file__).resolve().with_name("static")
+    static_root = Path(str(distribution("hol-guard").locate_file("codex_plugin_scanner/guard/daemon/static")))
     index = static_root / "index.html"
     script = static_root / "assets/guard-dashboard.js"
     stylesheet = static_root / "assets/index.css"

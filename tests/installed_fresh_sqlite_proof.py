@@ -17,6 +17,9 @@ from pathlib import Path
 
 from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard.store import GuardStore
+from codex_plugin_scanner.guard.store_workspace_assessment_schema import (
+    workspace_fix_verification_schema_is_current,
+)
 
 root = Path(sys.argv[1])
 expected_native = os.name == "posix" and sys.argv[2] == "current"
@@ -56,6 +59,7 @@ assert fresh._schema_is_current()
 with closing(sqlite3.connect(fresh.path)) as db:
     assert db.execute("pragma journal_mode").fetchone() == ("wal",)
     assert db.execute("pragma foreign_key_check").fetchall() == []
+    assert workspace_fix_verification_schema_is_current(db)
     objects = db.execute(
         "select type, name, tbl_name, sql from sqlite_schema where name not like 'sqlite_%' order by name"
     ).fetchall()
@@ -66,6 +70,7 @@ actual_fresh = GuardStore._initialize_fresh_schema_natively
 GuardStore._initialize_fresh_schema_natively = lambda self, deadline: False
 reference = GuardStore(root / "reference", prime_policy_integrity=False)
 with closing(sqlite3.connect(reference.path)) as db:
+    assert workspace_fix_verification_schema_is_current(db)
     assert objects == db.execute(
         "select type, name, tbl_name, sql from sqlite_schema where name not like 'sqlite_%' order by name"
     ).fetchall()

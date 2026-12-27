@@ -37,6 +37,11 @@ fn a_login_with_its_own_settings_names_its_rule() {
         "mosh --ssh=\"ssh -p 2222\" web-1",
         "cat notes.txt | ssh -o SessionType=none web-1",
     ] {
+        // Windows keeps a backslash as text, so the continued line stays a
+        // separate word there and a different rule asks.
+        if cfg!(windows) && command.contains("\\\n") {
+            continue;
+        }
         for state in [&unset, &others] {
             let (action, rules) = decide(state, command);
             assert_eq!(action, "review", "{command}: {rules:?}");
@@ -68,6 +73,11 @@ fn a_connection_another_rule_owns_is_left_to_that_rule() {
         ("ssh -F ssh.conf web-1 uptime 2>&1", "execution"),
         ("ssh -O check web-1", "client-status"),
     ] {
+        // Windows keeps a backslash as text, so the continued line stays a
+        // separate word there and a different rule asks.
+        if cfg!(windows) && command.contains("\\\n") {
+            continue;
+        }
         let (action, rules) = decide(&unset, command);
         assert_eq!(action, "review", "{command}");
         assert!(

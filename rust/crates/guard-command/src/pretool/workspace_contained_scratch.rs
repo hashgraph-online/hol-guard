@@ -235,7 +235,10 @@ impl Walk<'_> {
             (Some(_), _) => return Err(Unseen),
             (None, _) => self.cwd.join(target),
         };
-        let path = std::fs::canonicalize(&spelled).unwrap_or_else(|_| lexical(&spelled));
+        // Windows answers in its long form, which no other folder here is in.
+        let path = std::fs::canonicalize(&spelled)
+            .map(crate::runtime_read_paths::strip_verbatim_prefix)
+            .unwrap_or_else(|_| lexical(&spelled));
         let within =
             |root: &Option<PathBuf>| root.as_deref().is_some_and(|root| path.starts_with(root));
         let known =
@@ -399,7 +402,7 @@ fn clear_of(root: &Path, guard_home: Option<&Path>) -> bool {
 
 /// Every entry is this user's and closed to others' writes, every link stays
 /// inside and every file has one name.
-fn holds_only_own_files(root: &Path) -> bool {
+pub(super) fn holds_only_own_files(root: &Path) -> bool {
     let mut pending = vec![(root.to_path_buf(), 0usize)];
     let mut seen = 0usize;
     while let Some((directory, depth)) = pending.pop() {

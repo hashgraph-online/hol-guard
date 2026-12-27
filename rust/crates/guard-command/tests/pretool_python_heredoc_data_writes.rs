@@ -14,8 +14,6 @@ use fixture::FixtureCleanup;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
-const CONTAINED: (&str, &str) = ("sandbox-required", "native_workspace_containment_required");
-
 const CHECK: &str = "python3 - <<'PY'\nimport pkg\nfrom pathlib import Path\nprint(pkg.X, len(Path('notes/a.md').read_text()))\nPY";
 
 fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
@@ -65,7 +63,7 @@ fn a_check_after_a_data_write_runs_in_the_workspace_sandbox() {
         format!("cat > notes/a.json <<'EOF'\n{{\"owner\": \"Lee\", \"link\": \"https://example.com/a\", \"file\": \"docs/plan.md\"}}\nEOF\n{CHECK}"),
     ] {
         let (action, reason) = outcome(&root, &command);
-        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        assert!(fixture::contained_here(&action, &reason), "{command}: {action} {reason}");
     }
 }
 
@@ -153,7 +151,10 @@ fn a_check_whose_module_links_to_a_data_file_keeps_its_review() {
         &root,
         "cat > notes/a.md <<'EOF'\nhi\nEOF\npython3 - <<'PY'\nfrom pkg import part\nprint(part.X)\nPY",
     );
-    assert_eq!((action.as_str(), reason.as_str()), CONTAINED);
+    assert!(
+        fixture::contained_here(&action, &reason),
+        "{action} {reason}"
+    );
 }
 
 /// Python runs a `sitecustomize` package on the search path first, and its
@@ -186,7 +187,10 @@ fn a_check_whose_startup_module_imports_the_written_file_keeps_its_review() {
                 "{label}: {action}"
             );
         } else {
-            assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{label}");
+            assert!(
+                fixture::contained_here(&action, &reason),
+                "{label}: {action} {reason}"
+            );
         }
     }
 }

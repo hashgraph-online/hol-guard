@@ -17,19 +17,30 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
+from codex_plugin_scanner.guard import native_catalog_read
 from codex_plugin_scanner.guard.catalog_delivery import (
+    activation_store,
+    activation_transition,
     authority,
     current_refresh,
+    discovery,
     installed_bundle,
+    preparation,
+    preparation_authority,
     transport,
 )
 from codex_plugin_scanner.guard.catalog_delivery.installed_bundle import MANIFEST, descriptor
 from codex_plugin_scanner.guard.extension_builder import native_source_compiler as compiler
 from codex_plugin_scanner.guard.native_command_control_authority_io import _LOCKS
+from codex_plugin_scanner.guard.native_command_control_authority_store import _key
 from codex_plugin_scanner.guard.native_policy_snapshot import provision_native_policy_verifier_key
+from codex_plugin_scanner.guard.native_resident_client import close_native_residents
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.extension_builder_support import use_installed_native_source_compiler
 from tests.native_activation_support import BINARY, seed
+from tests.pack_activation_writer_support import write_in_transaction
 
 SOURCE = "a" * 40
 PUBLISHED_SOURCE = "b" * 40
@@ -224,3 +235,78 @@ def setup(tmp_path, monkeypatch):
     monkeypatch.setattr(authority, "_verify_attested_artifact", attest)
     monkeypatch.setattr(transport, "download", download)
     return state
+
+
+def _publication(tmp_path, monkeypatch, native_hook_force):
+    for field, value in dict(
+        _home=None, _worker=None, _handle=None, _retry_after=0.0, _refresh_worker=None, _refresh_after=0.0
+    ).items():
+        monkeypatch.setattr(discovery, field, value)
+    monkeypatch.setattr(discovery, "_cached", None)
+    state = setup(tmp_path, monkeypatch)
+    real_current = current_refresh.refresh
+
+    def capture(store):
+        try:
+            return real_current(store)
+        except Exception as error:
+            state.last_error = repr(error)
+            raise
+
+    monkeypatch.setattr(current_refresh, "refresh", capture)
+    real_refresh = discovery._refresh
+    monkeypatch.setattr(discovery, "_refresh", lambda home, store: real_refresh(home, store or state.store))
+    monkeypatch.setattr(preparation_authority, "load_installed_bundle", lambda: state.installed)
+    yield state
+    for field in ("_worker", "_refresh_worker"):
+        worker = getattr(discovery, field)
+        if worker is not None:
+            worker.join(60)
+            assert not worker.is_alive()
+    close_native_residents(guard_home=state.home)
+
+
+# Every test module that uses the fixture imports it by this name.
+publication = pytest.fixture(_publication, name="publication")
+
+
+def workers():
+    for field in ("_worker", "_refresh_worker"):
+        worker = getattr(discovery, field)
+        if worker is not None:
+            worker.join(60)
+            assert not worker.is_alive()
+
+
+def periodic(state):
+    from codex_plugin_scanner.guard.workers import ticks
+
+    discovery._refresh_after = 0
+    try:
+        ticks.extension_catalog(state.store, {})
+    finally:
+        workers()
+
+
+def read(state, query=""):
+    result = native_catalog_read.native_catalog_read(
+        guard_home=state.home,
+        route="index",
+        query=query,
+        if_none_match=None,
+        expected_catalog_digest="b" * 64,
+        timeout_seconds=60,
+    )
+    assert result.status == 200, result
+    return json.loads(result.body)
+
+
+def commit_initial(state):
+    store = state.store
+    prepared = preparation.prepare(
+        state.installed, [], activation_store.prepare_directory_for_store(store), engine=state.engine
+    )
+    draft = activation_transition.stage(None, prepared, verifier_key=_key(store), store=store)
+    with store._extension_control_authority_lock(), store._connect() as connection:
+        write_in_transaction(store, connection, draft, verifier_key=_key(store), recorded_at="fixture")
+    return activation_store.read(store)

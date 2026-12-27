@@ -18,6 +18,7 @@ still contend on the file lock.
 
 from __future__ import annotations
 
+import errno
 import os
 import threading
 import time
@@ -63,6 +64,14 @@ def _require_complete_quarantine(guard_home: Path) -> None:
     except FileNotFoundError:
         return
     raise StorageQuarantinePendingError("Guard storage quarantine is pending.")
+
+
+def _is_definite_lock_contention(error: OSError, *, windows: bool) -> bool:
+    # Windows LockFileEx exposes ERROR_LOCK_VIOLATION. POSIX flock reports
+    # EWOULDBLOCK/EAGAIN. Permission or unrelated I/O errors are not contention.
+    if windows:
+        return getattr(error, "winerror", None) == 33
+    return error.errno in {errno.EAGAIN, errno.EWOULDBLOCK}
 
 
 def _lock(handle: IO[bytes], *, exclusive: bool) -> None:
@@ -141,11 +150,12 @@ def hold_storage_gate(guard_home: Path, *, exclusive: bool) -> Iterator[None]:
 
 
 @contextmanager
-def try_hold_storage_gate(guard_home: Path, *, exclusive: bool) -> Iterator[bool]:
+def try_hold_storage_gate(guard_home: Path, *, exclusive: bool, strict_contention: bool = False) -> Iterator[bool]:
     """Attempt the gate once without blocking; yields whether it is held.
 
     Nesting under this thread's hold for the same home yields True, while
     upgrading a shared hold to exclusive yields False instead of raising.
+    Strict contention mode propagates open, quarantine and non-lock errors.
     """
 
     lock_path = guard_home / _LOCK_FILE_NAME
@@ -163,10 +173,16 @@ def try_hold_storage_gate(guard_home: Path, *, exclusive: bool) -> Iterator[bool
         acquired = False
         try:
             handle = lock_path.open("a+b")
-            _lock(handle, exclusive=exclusive)
-            acquired = True
         except OSError:
-            pass
+            if strict_contention:
+                raise
+        else:
+            try:
+                _lock(handle, exclusive=exclusive)
+                acquired = True
+            except OSError as error:
+                if strict_contention and not _is_definite_lock_contention(error, windows=os.name == "nt"):
+                    raise
         if not acquired or handle is None:
             yield False
             return
@@ -174,6 +190,8 @@ def try_hold_storage_gate(guard_home: Path, *, exclusive: bool) -> Iterator[bool
             try:
                 _require_complete_quarantine(guard_home)
             except OSError:
+                if strict_contention:
+                    raise
                 yield False
                 return
             with _owned(key, exclusive=exclusive):

@@ -3,15 +3,16 @@
 The vectors (schema, seed rows, results, post-step state) were produced by the
 original Python `GuardStore` implementation, never by Rust. These tests check
 that (1) the Python wrappers translate every recorded call to the recorded wire
-arguments, (2) the database schema written by origin/main is the schema the
-current store writes, and (3) a database written by origin/main is readable and
-writable through the real resident op with the recorded results.
+arguments, (2) the current schema differs from the origin/main schema only by
+explicitly approved additive objects, and (3) a database written by origin/main
+is readable and writable through the real resident op with the recorded results.
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -113,9 +114,30 @@ def _schema_sql(path: Path) -> list[str]:
         connection.close()
 
 
-def test_origin_main_schema_equals_current_store_schema(tmp_path: Path) -> None:
+def test_origin_main_schema_plus_verification_indexes_equals_current_store_schema(tmp_path: Path) -> None:
     store = GuardStore(tmp_path / "guard-home", source=VECTORS["source"])
-    assert _schema_sql(Path(store.path)) == VECTORS["schema_sql"]
+    # The frozen origin/main vector remains the exact old schema and replay
+    # input. Current startup adds exactly these two nonunique partial indexes.
+    expected = list(VECTORS["schema_sql"])
+    for anchor, addition in (
+        (
+            "CREATE INDEX workspace_assessment_recent\n"
+            "    ON workspace_assessment_runs (codebase_key, worktree_key, created_at_ms DESC)\n    ",
+            "CREATE INDEX workspace_assessment_verify_newest\n"
+            "    ON workspace_assessment_runs (codebase_key, worktree_key, finished_at_ms)\n"
+            "    WHERE state IN ('completed', 'partial')",
+        ),
+        (
+            "CREATE INDEX workspace_fix_proposals_recent\n"
+            "    ON workspace_fix_proposals (codebase_key, worktree_key, created_at_ms DESC)\n    ",
+            "CREATE INDEX workspace_fix_proposals_verify_eligible\n"
+            "    ON workspace_fix_proposals (codebase_key, worktree_key, proposal_id)\n"
+            "    WHERE state IN ('applied', 'still_present')",
+        ),
+    ):
+        assert expected.count(anchor) == 1 and addition not in expected
+        expected.insert(expected.index(anchor) + 1, addition)
+    assert _schema_sql(Path(store.path)) == expected
 
 
 def _rows(path: Path, table: str) -> list[dict[str, object]]:
@@ -153,6 +175,14 @@ def test_database_written_by_origin_main_replays_through_the_resident(
     home = tmp_path / "guard-home"
     _write_origin_main_database(home / "guard.db", scenario)
     store = GuardStore(home, source=VECTORS["source"])
+    # The original recorded schema did not contain the new indexes. Opening
+    # the old database must run the existing schema owner before replay.
+    from codex_plugin_scanner.guard.store_workspace_assessment_schema import (
+        workspace_fix_verification_schema_is_current,
+    )
+
+    with closing(sqlite3.connect(store.path)) as connection:
+        assert workspace_fix_verification_schema_is_current(connection)
     monkeypatch.setattr(store_review_event_outbox, "_now", lambda: FROZEN_NOW)
     expected: dict[str, list[dict[str, object]]] = dict(scenario["seed"])
     for index, step in enumerate(scenario["steps"]):

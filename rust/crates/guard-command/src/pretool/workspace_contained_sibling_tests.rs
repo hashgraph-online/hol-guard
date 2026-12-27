@@ -161,9 +161,12 @@ fn fixture() -> (PathBuf, PathBuf, PathBuf) {
     ] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    let home = root.join("home").canonicalize().unwrap();
-    let (main, tree) = (main.canonicalize().unwrap(), tree.canonicalize().unwrap());
-    let admin = admin.canonicalize().unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&root.join("home")).unwrap();
+    let (main, tree) = (
+        crate::runtime_read_paths::canonicalize_text(&main).unwrap(),
+        crate::runtime_read_paths::canonicalize_text(&tree).unwrap(),
+    );
+    let admin = crate::runtime_read_paths::canonicalize_text(&admin).unwrap();
     for config in [main.join(".git/config"), projects.join("other/.git/config")] {
         std::fs::write(config, "[core]\n\tbare = false\n").unwrap();
     }
@@ -183,6 +186,13 @@ fn fixture() -> (PathBuf, PathBuf, PathBuf) {
         std::fs::write(project.join("package.json"), "{}").unwrap();
     }
     (home, main, tree)
+}
+
+/// Whether a command that runs from the other root is contained where it
+/// should be. The Windows sandbox takes only the steps it can bound, which
+/// `on_windows` names; the others ask there.
+fn contained_from_root(reason: &str, on_windows: bool) -> bool {
+    contained(reason) == if cfg!(windows) { on_windows } else { host() }
 }
 
 fn contained(reason: &str) -> bool {
@@ -238,7 +248,10 @@ fn the_home_projection_answers_for_a_sibling_root() {
         .expect("a projected list");
     assert_eq!(
         projected.text,
-        format!("cd {} && ./tools/report 2>&1 | tail -15", tree.display()),
+        format!(
+            "cd {} && ./tools/report 2>&1 | tail -15",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
         "projected text"
     );
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
@@ -251,30 +264,46 @@ fn a_list_after_cd_into_a_sibling_root_runs_contained_there() {
     for command in [
         format!(
             "cd {} && node scripts/report.mjs && cat reports/weekly.md",
-            tree.display()
+            crate::test_shell_paths::shell_word(&tree)
         ),
-        format!("cd {} && npm run build && ls dist", tree.display()),
+        format!(
+            "cd {} && npm run build && ls dist",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
         // A removal is contained there exactly as it is in the session's own root.
-        format!("cd {} && ls && rm notes.txt", tree.display()),
+        format!(
+            "cd {} && ls && rm notes.txt",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
         // Git in a linked worktree is bounded as it is in the root itself: the
         // sink grants the shared Git directory the worktree's index lives in.
-        format!("cd {} && git add -A && git status", tree.display()),
+        format!(
+            "cd {} && git add -A && git status",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
         format!(
             "cd {} && npm run build && cat package.json",
-            other.display()
+            crate::test_shell_paths::shell_word(&other)
         ),
         // The sink resolves the root itself, so a failed `cd` never leaves
         // the rest running in the session directory; `;` peels like `&&`.
-        format!("cd {}; node scripts/report.mjs", tree.display()),
-        format!("cd {} ; npm run build && ls dist", tree.display()),
+        format!(
+            "cd {}; node scripts/report.mjs",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
+        format!(
+            "cd {} ; npm run build && ls dist",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
         // `..` into a linked worktree of the session's repository is that
         // worktree's root, as the checkout a chain creates beside it is.
         "cd ../app-report && node scripts/report.mjs && cat reports/weekly.md".to_owned(),
     ] {
-        assert_eq!(
-            contained(&reason("omp", &home, &main, &command)),
-            host(),
-            "{command}"
+        let reason = reason("omp", &home, &main, &command);
+        let on_windows = command.ends_with("&& ls && rm notes.txt");
+        assert!(
+            contained_from_root(&reason, on_windows),
+            "{command}: {reason}"
         );
     }
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
@@ -288,26 +317,41 @@ fn a_list_after_cd_into_a_sibling_root_runs_contained_there() {
 fn a_status_echo_after_a_sibling_cd_stays_contained() {
     let (home, main, tree) = fixture();
     for command in [
-        format!("cd {} && npm run build; echo \"build=$?\"", tree.display()),
+        format!(
+            "cd {} && npm run build; echo \"build=$?\"",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
         format!(
             "cd {} && node scripts/report.mjs 2>&1 | tail -3; echo \"rc=$?\"",
-            tree.display()
+            crate::test_shell_paths::shell_word(&tree)
         ),
-        format!("cd {}; npm run build; echo rc=$?", tree.display()),
+        format!(
+            "cd {}; npm run build; echo rc=$?",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
         // A report that names no status prints its own label however the run
         // ends, so it reads nothing either.
-        format!("cd {} && npm run build; echo done", tree.display()),
-        format!("cd {} && npm run build && echo PASS", tree.display()),
-        format!("cd {} && npm run build || echo FAIL", tree.display()),
+        format!(
+            "cd {} && npm run build; echo done",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
+        format!(
+            "cd {} && npm run build && echo PASS",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
+        format!(
+            "cd {} && npm run build || echo FAIL",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
         format!(
             "cd {} && npm run build && echo PASS || echo FAIL",
-            tree.display()
+            crate::test_shell_paths::shell_word(&tree)
         ),
         // Work after the echo is another step of the sequenced list, read
         // from the root like the steps before it.
         format!(
             "cd {} && npm run build; echo \"rc=$?\" && ls dist",
-            tree.display()
+            crate::test_shell_paths::shell_word(&tree)
         ),
     ] {
         assert_eq!(
@@ -317,7 +361,10 @@ fn a_status_echo_after_a_sibling_cd_stays_contained() {
         );
     }
     // Not the tail the sink peels: a quoting the sink cannot read.
-    let unreadable_quoting = format!("cd {} && npm run build; echo 'rc=$?'", tree.display());
+    let unreadable_quoting = format!(
+        "cd {} && npm run build; echo 'rc=$?'",
+        crate::test_shell_paths::shell_word(&tree)
+    );
     assert!(
         !contained(&reason("omp", &home, &main, &unreadable_quoting)),
         "{unreadable_quoting}"
@@ -336,24 +383,33 @@ fn a_sibling_cd_the_sink_would_not_rebase_keeps_its_review() {
         // No repository at all.
         format!(
             "cd {}/plain && npm run build && ls dist",
-            projects.display()
+            crate::test_shell_paths::shell_word(projects)
         ),
-        format!("cd {} && npm run build && ls dist", projects.display()),
+        format!(
+            "cd {} && npm run build && ls dist",
+            crate::test_shell_paths::shell_word(projects)
+        ),
         // `;` after a cd into a plain directory still has no root to rebase.
-        format!("cd {}/plain; npm run build", projects.display()),
-        format!("cd {}/plain 2>/dev/null; npm run build", projects.display()),
+        format!(
+            "cd {}/plain; npm run build",
+            crate::test_shell_paths::shell_word(projects)
+        ),
+        format!(
+            "cd {}/plain 2>/dev/null; npm run build",
+            crate::test_shell_paths::shell_word(projects)
+        ),
         // The rest still faces every check it would from that root.
         format!(
             "cd {}/app-report && npm run build && curl https://example.com",
-            projects.display()
+            crate::test_shell_paths::shell_word(projects)
         ),
         format!(
             "cd {}/app-report && npm run build && cat ../app/.git/config",
-            projects.display()
+            crate::test_shell_paths::shell_word(projects)
         ),
         format!(
             "cd {}/app-report && npm run build && rm -rf .",
-            projects.display()
+            crate::test_shell_paths::shell_word(projects)
         ),
     ] {
         assert!(
@@ -367,7 +423,7 @@ fn a_sibling_cd_the_sink_would_not_rebase_keeps_its_review() {
         &main,
         &format!(
             "cd {}/app-report && npm run build && ls dist",
-            projects.display()
+            crate::test_shell_paths::shell_word(projects)
         )
     )));
     // A climb into another repository beside the checkout names the same
@@ -376,7 +432,7 @@ fn a_sibling_cd_the_sink_would_not_rebase_keeps_its_review() {
         "cd ../other && npm run build && ls dist".to_owned(),
         format!(
             "cd {}/other && npm run build && ls dist",
-            projects.display()
+            crate::test_shell_paths::shell_word(projects)
         ),
     ] {
         assert_eq!(
@@ -442,20 +498,23 @@ fn a_home_spelled_sibling_root_runs_contained_from_that_root() {
     for (written, spelled) in [
         (
             "cd ~/projects/app-report && ./tools/report 2>&1 | tail -15",
-            format!("cd {} && ./tools/report 2>&1 | tail -15", tree.display()),
+            format!(
+                "cd {} && ./tools/report 2>&1 | tail -15",
+                crate::test_shell_paths::shell_word(&tree)
+            ),
         ),
         (
             "cd ~/projects/app-report/scripts && ./report.sh 2>&1 | tail -15",
             format!(
                 "cd {}/scripts && ./report.sh 2>&1 | tail -15",
-                tree.display()
+                crate::test_shell_paths::shell_word(&tree)
             ),
         ),
         (
             "cd ~/projects/app-report/web && ./node_modules/.bin/report build",
             format!(
                 "cd {}/web && ./node_modules/.bin/report build",
-                tree.display()
+                crate::test_shell_paths::shell_word(&tree)
             ),
         ),
     ] {
@@ -484,30 +543,45 @@ fn one_command_below_a_sibling_root_runs_contained_from_that_root() {
     let (home, main, tree) = fixture();
     worktree_packages(&main, &tree);
     for command in [
-        format!("cd {}/scripts && ./report.sh", tree.display()),
+        format!(
+            "cd {}/scripts && ./report.sh",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
         format!(
             "cd {}/scripts && ./report.sh 2>&1 | tail -15",
-            tree.display()
+            crate::test_shell_paths::shell_word(&tree)
         ),
         // The root itself with an output filter is not the `&&` list above.
-        format!("cd {} && ./tools/report 2>&1 | tail -15", tree.display()),
+        format!(
+            "cd {} && ./tools/report 2>&1 | tail -15",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
         // A worktree package reads its installs from the main checkout,
         // which the sandbox mounts read-only for a linked worktree.
         format!(
             "cd {}/web && ./node_modules/.bin/report build",
-            tree.display()
+            crate::test_shell_paths::shell_word(&tree)
         ),
         // The sink resolves the directory first, so `;` and a silenced `cd`
         // never run the command from the session directory.
-        format!("cd {}/scripts; ./report.sh", tree.display()),
-        format!("cd {}/scripts 2>/dev/null; ./report.sh", tree.display()),
+        format!(
+            "cd {}/scripts; ./report.sh",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
+        format!(
+            "cd {}/scripts 2>/dev/null; ./report.sh",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
         format!(
             "cd {0}/web 2>/dev/null; {0}/web/node_modules/.bin/vite build",
-            tree.display()
+            crate::test_shell_paths::shell_word(&tree)
         ),
         // A stage the sink peels is applied to the command's own output in
         // the root, so counting its lines is the same work as bounding them.
-        format!("cd {}/scripts && ./report.sh | wc -l", tree.display()),
+        format!(
+            "cd {}/scripts && ./report.sh | wc -l",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
     ] {
         assert_eq!(
             contained(&reason("omp", &home, &main, &command)),
@@ -528,16 +602,16 @@ fn a_command_below_a_sibling_root_reaching_outside_it_keeps_its_review() {
         // The link resolves outside the repository and its main checkout.
         format!(
             "cd {}/stray && ./node_modules/.bin/report build",
-            tree.display()
+            crate::test_shell_paths::shell_word(&tree)
         ),
         format!(
             "cd {}/web && ./node_modules/.bin/report build --config {}",
-            tree.display(),
+            crate::test_shell_paths::shell_word(&tree),
             config.display()
         ),
         format!(
             "cd {}/web && ./node_modules/.bin/report build --config={}",
-            tree.display(),
+            crate::test_shell_paths::shell_word(&tree),
             config.display()
         ),
         // The peel reads `cd <dir> 2>/dev/null; <core>` without a filter
@@ -545,13 +619,13 @@ fn a_command_below_a_sibling_root_reaching_outside_it_keeps_its_review() {
         // list the sink rejoins.
         format!(
             "cd {}/scripts 2>/dev/null; ./report.sh | wc -l",
-            tree.display()
+            crate::test_shell_paths::shell_word(&tree)
         ),
         // After `;` the command must also stay readable from the root, where
         // `../other` is the unrelated clone.
         format!(
             "cd {}/web; ./node_modules/.bin/report build ../other/package.json",
-            tree.display()
+            crate::test_shell_paths::shell_word(&tree)
         ),
         // Only an unquoted leading `~` expands to home. A quoted one is a
         // literal directory name, and `~+`, `~-` and `~N` name the stack.
@@ -571,12 +645,18 @@ fn a_command_below_a_sibling_root_reaching_outside_it_keeps_its_review() {
         "cursor",
         &home,
         &main,
-        &format!("cd {}/scripts && ./report.sh", tree.display())
+        &format!(
+            "cd {}/scripts && ./report.sh",
+            crate::test_shell_paths::shell_word(&tree)
+        )
     )));
     // A climb below a sibling root runs where its absolute spelling runs.
     for command in [
         "cd ../app-report/scripts && ./report.sh".to_owned(),
-        format!("cd {}/scripts && ./report.sh", tree.display()),
+        format!(
+            "cd {}/scripts && ./report.sh",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
     ] {
         assert_eq!(
             contained(&reason("omp", &home, &main, &command)),
@@ -589,7 +669,7 @@ fn a_command_below_a_sibling_root_reaching_outside_it_keeps_its_review() {
     if !host() {
         let command = format!(
             "cd {}/web && ./node_modules/.bin/vite build --config {}",
-            tree.display(),
+            crate::test_shell_paths::shell_word(&tree),
             config.display()
         );
         assert!(
@@ -626,24 +706,34 @@ fn a_script_in_a_sibling_repository_runs_contained_from_its_root() {
     sibling_scripts(&home, &tree);
     let other = tree.parent().unwrap().join("other");
     for command in [
-        format!("python3 {}/scripts/report.py --top 40", tree.display()),
+        format!(
+            "python3 {}/scripts/report.py --top 40",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
         // The compile writes `__pycache__` beside the module, in that root.
-        format!("python3 -m py_compile {}/scripts/report.py", tree.display()),
-        format!("bun {}/scripts/report.ts --help", tree.display()),
+        format!(
+            "python3 -m py_compile {}/scripts/report.py",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
+        format!(
+            "bun {}/scripts/report.ts --help",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
         format!(
             "bun {0}/node_modules/vite/bin/vite.js build --root {0}",
-            other.display()
+            crate::test_shell_paths::shell_word(&other)
         ),
         // A heap size ahead of the script leaves the script as the program.
         format!(
             "node --max-old-space-size=4096 {}/node_modules/vite/bin/vite.js build",
-            other.display()
+            crate::test_shell_paths::shell_word(&other)
         ),
     ] {
-        assert_eq!(
-            contained(&reason("omp", &home, &main, &command)),
-            host(),
-            "{command}"
+        let reason = reason("omp", &home, &main, &command);
+        let on_windows = command.contains("/node_modules/vite/bin/vite.js build");
+        assert!(
+            contained_from_root(&reason, on_windows),
+            "{command}: {reason}"
         );
     }
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
@@ -655,35 +745,64 @@ fn a_script_outside_a_sibling_repository_keeps_its_review() {
     let loose = sibling_scripts(&home, &tree);
     let script = tree.join("scripts/report.py");
     for command in [
-        format!("bun {}/probe.py", loose.display()),
+        format!(
+            "bun {}/probe.py",
+            crate::test_shell_paths::shell_word(&loose)
+        ),
         // An operand outside the trees the rooted sandbox can read.
-        format!("python3 {} {}/probe.py", script.display(), loose.display()),
+        format!(
+            "python3 {} {}/probe.py",
+            crate::test_shell_paths::shell_word(&script),
+            crate::test_shell_paths::shell_word(&loose)
+        ),
         // A sibling path that is only an operand runs nothing from there.
-        format!("rm {}", script.display()),
-        format!("cat {}", script.display()),
-        format!("jq . {}/package.json", tree.display()),
-        format!("rg -n report {}/scripts", tree.display()),
-        format!("python3 -c 1 {}", script.display()),
+        format!("rm {}", crate::test_shell_paths::shell_word(&script)),
+        format!("cat {}", crate::test_shell_paths::shell_word(&script)),
+        format!(
+            "jq . {}/package.json",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
+        format!(
+            "rg -n report {}/scripts",
+            crate::test_shell_paths::shell_word(&tree)
+        ),
+        format!(
+            "python3 -c 1 {}",
+            crate::test_shell_paths::shell_word(&script)
+        ),
         format!(
             "node --max-old-space-size=4096 {}/node_modules/vite/bin/vite.js {}/probe.py",
-            tree.parent().unwrap().join("other").display(),
-            loose.display()
+            crate::test_shell_paths::shell_word(&tree.parent().unwrap().join("other")),
+            crate::test_shell_paths::shell_word(&loose)
         ),
     ] {
-        assert!(
-            !contained(&reason("omp", &home, &main, &command)),
-            "{command}"
-        );
+        let reason = reason("omp", &home, &main, &command);
+        // The Windows sandbox reads only the folders it is given, so a build
+        // tool runs in it and cannot open an operand outside its repository.
+        let unreadable = cfg!(windows) && command.starts_with("node ");
+        assert_eq!(contained(&reason), unreadable, "{command}: {reason}");
     }
     // A relative operand names a file in the session's own checkout, which
     // the workspace sandbox already reads, so the clean script runs contained.
     // A setting, a pipe or a list around the clean script stays in the same
     // read-only sandbox, so it runs contained as well.
     for command in [
-        format!("python3 {} package.json", script.display()),
-        format!("REPORT=1 python3 {}", script.display()),
-        format!("python3 {} | wc -l", script.display()),
-        format!("python3 {} && ls", script.display()),
+        format!(
+            "python3 {} package.json",
+            crate::test_shell_paths::shell_word(&script)
+        ),
+        format!(
+            "REPORT=1 python3 {}",
+            crate::test_shell_paths::shell_word(&script)
+        ),
+        format!(
+            "python3 {} | wc -l",
+            crate::test_shell_paths::shell_word(&script)
+        ),
+        format!(
+            "python3 {} && ls",
+            crate::test_shell_paths::shell_word(&script)
+        ),
     ] {
         assert_eq!(
             contained(&reason("omp", &home, &main, &command)),
@@ -698,7 +817,10 @@ fn a_script_outside_a_sibling_repository_keeps_its_review() {
             "python3 {}/plain/probe.py",
             tree.parent().unwrap().display()
         ),
-        format!("python3 {}/probe.py", loose.display()),
+        format!(
+            "python3 {}/probe.py",
+            crate::test_shell_paths::shell_word(&loose)
+        ),
     ] {
         assert_eq!(
             contained(&reason("omp", &home, &main, &command)),
@@ -706,7 +828,7 @@ fn a_script_outside_a_sibling_repository_keeps_its_review() {
             "{command}"
         );
     }
-    let command = format!("python3 {}", script.display());
+    let command = format!("python3 {}", crate::test_shell_paths::shell_word(&script));
     assert!(!contained(&reason("cursor", &home, &main, &command)));
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
@@ -720,7 +842,7 @@ fn a_setting_after_a_sibling_cd_runs_contained_from_that_root() {
     // command without its setting is contained too.
     let command = format!(
         "cd {}/web && REPORT_DIR=/tmp/report ./node_modules/.bin/report build",
-        tree.display()
+        crate::test_shell_paths::shell_word(&tree)
     );
     assert_eq!(
         contained(&reason("omp", &home, &main, &command)),
@@ -730,11 +852,11 @@ fn a_setting_after_a_sibling_cd_runs_contained_from_that_root() {
     for command in [
         format!(
             "cd {}/web && NODE_OPTIONS=--require=./x.js ./node_modules/.bin/report build",
-            tree.display()
+            crate::test_shell_paths::shell_word(&tree)
         ),
         format!(
             "cd {}/stray && REPORT_DIR=/tmp/report ./node_modules/.bin/report build",
-            tree.display()
+            crate::test_shell_paths::shell_word(&tree)
         ),
     ] {
         assert!(
@@ -771,7 +893,7 @@ fn a_temporary_or_enclosing_repository_is_no_sibling_root() {
             "omp",
             &home,
             cwd,
-            &format!("python3 {}", script.display()),
+            &format!("python3 {}", crate::test_shell_paths::shell_word(&script)),
         ))
     };
     // Neither is a sibling root; a clean script still runs as a one-file read grant.
@@ -799,9 +921,13 @@ fn a_quoted_operator_in_a_peeled_stage_stays_contained() {
     let (home, main, _tree) = fixture();
     let projects = main.parent().unwrap();
     for stage in ["cut -d'|' -f2", "tr '|' x"] {
-        let command = format!("cd {}/other && npm run build | {stage}", projects.display());
-        assert!(
+        let command = format!(
+            "cd {}/other && npm run build | {stage}",
+            crate::test_shell_paths::shell_word(projects)
+        );
+        assert_eq!(
             contained(&reason("omp", &home, &main, &command)),
+            host(),
             "{command}"
         );
     }

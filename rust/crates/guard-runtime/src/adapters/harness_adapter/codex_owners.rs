@@ -30,11 +30,12 @@ use crate::cursor_hook_command::{py_space, Syntax};
 use crate::pyjson::{self, PyVal};
 
 /// `MANAGED_CODEX_HOOK_EVENTS`.
-pub(super) const EVENTS: [&str; 4] = [
+pub(super) const EVENTS: [&str; 5] = [
     "PreToolUse",
     "PermissionRequest",
     "UserPromptSubmit",
     "PostToolUse",
+    "SessionStart",
 ];
 const COMMON: [&str; 3] = ["op", "windows", "long_paths"];
 const LEGACY: [&str; 4] = ["expected", "argv", "legacy_argv", "statuses"];

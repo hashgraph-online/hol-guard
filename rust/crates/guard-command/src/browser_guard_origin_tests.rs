@@ -34,7 +34,13 @@ impl Drop for GuardHome {
 
 /// A Guard home whose daemon state file records `port`, or none when `port` is `None`.
 pub(crate) fn guard_home(name: &str, port: Option<u16>) -> GuardHome {
-    let root = std::env::temp_dir().join(format!("guard-origin-{name}-{}", std::process::id()));
+    // Tests run in parallel, and two of them may use the same name.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!(
+        "guard-origin-{name}-{}-{unique}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     if let Some(port) = port {
@@ -131,6 +137,29 @@ fn without_a_recorded_port_the_whole_candidate_window_counts() {
         guard_daemon_ports(Some(&recorded.0), None),
         vec![4781, 51234]
     );
+}
+
+/// `tests/gate_guard_home.py` works out the same window, so the native gates can keep their Guard
+/// home off the ports their own cases open. `tests/test_gate_guard_home.py` pins the same homes.
+#[test]
+fn the_candidate_window_is_the_one_the_gate_fixtures_avoid() {
+    for (home, start) in [
+        ("/synthetic/gate-14/guard-home", 5152),
+        ("/synthetic/gate-39/guard-home", 5776),
+        // How a network share reads once resolved.
+        (r"\\?\UNC\server\share\fixture-108\guard-home", 5172),
+    ] {
+        let expected: Vec<u16> = (0..25)
+            .map(|step| 4781 + (start - 4781 + step) % 1000)
+            .collect();
+        assert_eq!(candidate_window(Path::new(home)), expected);
+    }
+    let covered = Path::new("/synthetic/gate-14/guard-home");
+    assert!(is_guard_origin_in(
+        "http://localhost:5173/report",
+        Some(covered),
+        None
+    ));
 }
 
 fn artifact(tool: &str, page: Option<&str>) -> guard_contracts::BrowserMcpArtifactV1 {

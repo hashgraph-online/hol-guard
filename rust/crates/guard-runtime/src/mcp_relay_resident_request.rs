@@ -317,13 +317,22 @@ pub(super) fn decide_request(
         if let Some(stops) = stops {
             fields.insert("browser_stops".to_owned(), json!(stops));
         }
+        // The resident may run with other settings folders than the AI tool that started this
+        // relay, whose settings say what a server the user named themselves is (SBP-T002).
+        let folders: Map<String, Value> = crate::browser_driver_connect::SETTINGS_VARIABLES
+            .iter()
+            .filter_map(|name| Some(((*name).to_owned(), json!(std::env::var(name).ok()?))))
+            .collect();
+        if !folders.is_empty() {
+            fields.insert("environment".to_owned(), Value::Object(folders));
+        }
     }
     Some((request, expected))
 }
 
 /// Whether `name` on `server` is a browser call: a browser MCP tool, or the protocol relay's one
 /// tool.
-fn is_browser_call(name: &str, server: &str) -> bool {
+pub(super) fn is_browser_call(name: &str, server: &str) -> bool {
     classify_operation(name, server).is_some()
         || (server == RELAY_SERVER_NAME && name == RELAY_TOOL)
 }

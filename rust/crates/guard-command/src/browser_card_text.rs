@@ -222,3 +222,7 @@ pub fn card_text_problems(headline: &str, if_you_allow: &str, always_label: &str
 #[cfg(test)]
 #[path = "browser_card_text_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "browser_card_index_tests.rs"]
+mod index_tests;

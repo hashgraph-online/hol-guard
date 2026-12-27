@@ -13,10 +13,10 @@
       "recorded": "2026-12-21",
       "floor": "Stage medians on one hosted-runner shard (35 contained runs, measured with a cached-receipt prototype that was rejected; the receipt is asked again after planning, so the sink receipt stage costs about one decision round trip now): decision 99 ms, protected-name search 57, profile preparation 45, teardown 19, root and grant checks 12, spawn 5, cache seeding 0.1, sink receipt under 1 with the prototype, about 236 ms in all; added overhead over the host twin was 276 ms at p50 and 1215 ms at p95. The floor is above the 30 ms target. The decision stage is the resident's round trip and the protected-name search is not cached or shortened (ADR 0035).",
       "listed_launches": {
-        "p50_ms": 21500,
-        "p95_ms": 44800,
-        "recorded": "2026-12-22",
-        "reason": "The read-only test and evaluation launch names every file below the runtime folders before it starts, and a hosted runner keeps very large toolchains there. These commands failed in the box when the numbers above were recorded, so they were never timed; they now run. Each is named here as case:command, so any other command that becomes this slow still fails the limits above. Recorded as the highest of four lane runs. Remove an entry when its launch gets faster.",
+        "p50_ms": 4250,
+        "p95_ms": 14850,
+        "recorded": "2026-12-26",
+        "reason": "The read-only test and evaluation launch names every file below the runtime folders before it starts, and a hosted runner keeps very large toolchains there. These commands failed in the box when the numbers above were recorded, so they were never timed; they now run. Each is named here as case:command, so any other command that becomes this slow still fails the limits above. Recorded as the highest of three lane runs, after the lane began to read those folders once before its first case. Without that read the same launches took 21500 and 44800 ms, most of it waiting for a disk nothing had read yet. Remove an entry when its launch gets faster.",
         "commands": [
           "omp-native-shell-build-and-test:2",
           "omp-native-shell-byte-bounded-test-output:0",

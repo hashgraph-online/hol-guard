@@ -25,6 +25,7 @@ use super::{
     INVALID_REQUEST, NOT_FOUND, PROOF_INVALID,
 };
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
+use crate::provider_integration_compared::start_shadow_stage;
 use crate::provider_integration_secret::{
     check_key_format, delete_provider_key_runtime, load_provider_key_runtime,
     restore_provider_key_runtime, store_provider_key_runtime, ProviderKey,
@@ -247,6 +248,9 @@ pub fn finish_connect(
                 [&provider.id],
             )?;
         }
+        let is_new = stored
+            .as_ref()
+            .is_none_or(|stored| stored.state == ProviderConnectionStateV1::NotConnected);
         let connected_at_ms = stored
             .filter(|stored| stored.state != ProviderConnectionStateV1::NotConnected)
             .map_or(context.now_ms, |stored| stored.connected_at_ms);
@@ -261,7 +265,11 @@ pub fn finish_connect(
                 updated_at_ms: context.now_ms,
                 last_verified_at_ms: verified.then_some(context.now_ms),
             },
-        )
+        )?;
+        if is_new {
+            start_shadow_stage(context.connection, &provider.id)?;
+        }
+        Ok(())
     };
     if in_write_savepoint(context.connection, write).is_err() {
         let restored = previous.is_some_and(|key| {

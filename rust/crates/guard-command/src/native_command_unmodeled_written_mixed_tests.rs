@@ -26,14 +26,14 @@ impl Project {
         controls: &CompiledNativeCommandControls,
         command: &str,
     ) -> (String, String) {
-        let root = std::fs::canonicalize(self.0.path()).unwrap();
+        let root = crate::runtime_read_paths::canonicalize_text(self.0.path()).unwrap();
         decision_at(controls, &root, &root, command, &[])
     }
 
     /// The folder the commands write their own scripts to.
     fn scratch(&self) -> String {
-        let root = std::fs::canonicalize(self.0.path()).unwrap();
-        root.join("scratch").display().to_string()
+        let root = crate::runtime_read_paths::canonicalize_text(self.0.path()).unwrap();
+        crate::test_shell_paths::shell_word(&root.join("scratch"))
     }
 
     fn written(&self, name: &str) -> String {
@@ -311,7 +311,7 @@ fn a_script_nobody_can_name_keeps_the_block_of_a_rewrite() {
         format!("cp other.py {dir}/old.py\n{old}python3 {dir}/old.py"),
         format!("{old}cp other.py {dir}/old.py\npython3 {dir}/old.py"),
         // Where the shell stands by then is not known.
-        "cd scratch\ncat > old.py <<'PY'\nprint(1)\nPY\npython3 old.py".to_owned(),
+        "cd $W\ncat > old.py <<'PY'\nprint(1)\nPY\npython3 old.py".to_owned(),
         format!("cd ~/app\n{}python3 old.py", project.written("old.py")),
         format!("{old}cd \"$HOME/app\"; python3 old.py"),
         // The operand of the `cd` can write the file itself.

@@ -1,11 +1,14 @@
 //! What the bridge answers while the daemon is starting, and when no daemon
 //! answers at all: only a proven Watch posture lets the call through.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::{codex_home, config, STOP};
 use crate::claude_hook_bridge_fixture::Exchange;
 use crate::codex_hook_bridge::{route_hook, Route};
+
+/// What Guard writes as Codex's own limit for a tool hook.
+const CODEX_HOOK_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[test]
 fn a_daemon_that_is_still_starting_is_asked_again() {
@@ -24,6 +27,24 @@ fn a_daemon_that_is_still_starting_is_asked_again() {
     let (route, _) = route_hook(&config(&home), STOP, Instant::now());
     assert_eq!(route, Route::Respond(answer.to_owned()));
     assert_eq!(daemon.join().unwrap().len(), 2);
+}
+
+/// A daemon that takes the call and never answers is a refusal, given while
+/// Codex is still waiting for its hook.
+#[test]
+fn a_daemon_that_never_answers_stops_the_call_before_codex_gives_up() {
+    let call = r#"{"hook_event_name":"PreToolUse","tool_name":"mcp__browser__browser_navigate","tool_input":{"url":"https://shop.example/"}}"#;
+    let hold = Exchange::Held(CODEX_HOOK_TIMEOUT, 200, "{}".to_owned());
+    let (home, daemon) = codex_home("codex-stalled", vec![hold]);
+    let started = Instant::now();
+    let (route, _) = route_hook(&config(&home), call, started);
+    let took = started.elapsed();
+    drop(daemon);
+    let Route::Respond(text) = route else {
+        panic!("expected a response");
+    };
+    assert!(text.contains(r#""permissionDecision":"deny""#), "{text}");
+    assert!(took < CODEX_HOOK_TIMEOUT, "{took:?}");
 }
 
 /// What a PreToolUse hook answers when its daemon fails, after `prepare` set

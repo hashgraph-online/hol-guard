@@ -43,6 +43,9 @@ _TRANSPORT_REPLY_OPERATIONS: Final = frozenset(
         ("src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py", ("json", "loads")),
         ("src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py", ("line", "decode")),
         ("src/codex_plugin_scanner/guard/native_windows_hook_readiness.py", ("json", "loads")),
+        # The bounded launcher uncertainty reply is transport only, never approval authority.
+        ("src/codex_plugin_scanner/guard/native_resident_uncertainty.py", ("response", "decode")),
+        ("src/codex_plugin_scanner/guard/native_resident_uncertainty.py", ("json", "loads")),
     }
 )
 _EQUIVALENCE_FUNCTIONS: Final = frozenset({"output_equivalent", "parity_signature", "sha256_text"})
@@ -85,6 +88,8 @@ _TRANSPORT_IDENTITY_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/codex_hook_launch_runtime.py",
         # stat() only tells whether the launcher file changed; no decision.
         "src/codex_plugin_scanner/guard/hook_launch_trace.py",
+        # Exits a daemon child stuck on its own launches; no decision.
+        "src/codex_plugin_scanner/guard/hook_launch_refusals.py",
         # Thin adapter over `daemon-manage --stdin`: private auth read and lock handles only.
         "src/codex_plugin_scanner/guard/native_daemon_manage.py",
         # Interpreter bootstrap identity only; no policy or command decisions.

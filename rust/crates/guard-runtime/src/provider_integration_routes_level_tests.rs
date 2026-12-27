@@ -109,3 +109,81 @@ fn an_unlocked_managed_floor_refuses_a_lower_local_level_only() {
     }
     assert_eq!(stored_setting(&fixture), UNCHANGED);
 }
+
+#[test]
+fn a_capability_in_its_trial_leaves_observe_only_after_enough_answers() {
+    use crate::provider_integration_compared::{
+        record_compared_answer, start_shadow_stage, ComparedAnswer, COMPARED_ANSWERS_NEEDED,
+    };
+    let mut fixture = Fixture::connected();
+    start_shadow_stage(&fixture.connection, SHIELD).unwrap();
+    for subject in 1..=COMPARED_ANSWERS_NEEDED {
+        for effect in ["tighten", "enforce"] {
+            let refused = preview(&mut fixture, &change(effect));
+            assert_eq!((refused.status, code(&refused)), (409, STILL_COMPARING));
+        }
+        let answer = ComparedAnswer {
+            provider_id: SHIELD.to_owned(),
+            capability: Cap::OriginReputation,
+            subject_digest: format!("{subject:064x}"),
+            revision: 1,
+            warned: subject == 1,
+            guard_stopped: false,
+        };
+        assert!(record_compared_answer(&fixture.connection, &answer, 1_000).unwrap());
+    }
+    let detail = fixture.call("GET", &path(""), Value::Null);
+    let rows = detail.body["comparisons"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "only what Guard compares: {}", detail.body);
+    let comparison = &detail.body["comparisons"][0];
+    assert_eq!(comparison["compared"], 20, "{}", detail.body);
+    assert_eq!(comparison["agreed"], 19);
+    assert_eq!(comparison["provider_only"], 1);
+
+    let applied = apply(&mut fixture, &change("tighten"));
+    assert_eq!(applied.status, 200, "{}", applied.body);
+    let detail = fixture.call("GET", &path(""), Value::Null);
+    assert!(
+        detail.body["comparisons"].as_array().is_none_or(|rows| rows
+            .iter()
+            .all(|row| row["capability"] != "browser.origin-reputation")),
+        "its trial is over: {}",
+        detail.body
+    );
+
+    // Turning it down is no new trial, so it goes back up at once.
+    for effect in ["observe", "enforce"] {
+        let applied = apply(&mut fixture, &change(effect));
+        assert_eq!(applied.status, 200, "{effect}: {}", applied.body);
+    }
+}
+
+fn with_fresh_check(effect: &str) -> Value {
+    let mut change = change(effect);
+    change["settings"][0]["require_fresh_check"] = json!(true);
+    change
+}
+
+#[test]
+fn a_fresh_check_is_a_way_to_ask_during_the_trial() {
+    let mut fixture = Fixture::connected();
+    crate::provider_integration_compared::start_shadow_stage(&fixture.connection, SHIELD).unwrap();
+    let refused = preview(&mut fixture, &with_fresh_check("observe"));
+    assert_eq!((refused.status, code(&refused)), (409, STILL_COMPARING));
+}
+
+#[test]
+fn a_level_managed_policy_already_set_saves_during_the_trial_and_is_not_stored() {
+    let mut fixture = Fixture::connected();
+    crate::provider_integration_compared::start_shadow_stage(&fixture.connection, SHIELD).unwrap();
+    fixture.managed = floor("tighten");
+    let applied = apply(&mut fixture, &change("tighten"));
+    assert_eq!(applied.status, 200, "{}", applied.body);
+    assert_eq!(
+        stored_setting(&fixture).unwrap().effect_level,
+        Level::Observe,
+        "the trial goes on once the policy goes"
+    );
+    let refused = preview(&mut fixture, &change("enforce"));
+    assert_eq!((refused.status, code(&refused)), (409, STILL_COMPARING));
+}
