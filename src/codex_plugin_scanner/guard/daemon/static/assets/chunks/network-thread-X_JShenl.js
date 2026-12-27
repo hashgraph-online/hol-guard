@@ -1,6 +1,6 @@
 import { r as reactExports, l as listContextWorkspaces, x as listContextAgentSessions, G as fetchSettings, n as harnessDisplayName, j as jsxRuntimeExports, A as ActionButton, s as ask, S as SettingsSaveProofModal, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-Cc_-qDH9.js";
-import { p as projectSessions, l as localName } from "./network-workspace-JoDUqUbQ.js";
+import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-DLgJKXv8.js";
+import { p as projectSessions, l as localName } from "./network-workspace-RqXvaPox.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CESzA_6P.js";
@@ -19,6 +19,7 @@ function useWaitingBots(network, device, selected, sessions) {
     let timer;
     async function check() {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5e3)]);
+      const observedAt = performance.now();
       const started = Date.now();
       const rows = await listContextAgentSessions(signal).catch(() => null);
       const live = rows && projectSessions(rows, started).ids;
@@ -29,7 +30,7 @@ function useWaitingBots(network, device, selected, sessions) {
           try {
             const { review: _privateReview, ...status } = await connectorStatus(network, device, p, signal);
             const session = rows.find((s) => s.session_id === status.session_id && s.expires_in_seconds * 1e3 > Date.now() - started);
-            chats.set(p.scope_id, { status, session });
+            chats.set(p.scope_id, { status, session, observedAt });
             if (status.state !== "open" || !session || live.get(p.scope_id) !== status.session_id || status.session_id !== sessions.get(p.scope_id))
               return "disconnected";
             if (status.waiting) return "ready";

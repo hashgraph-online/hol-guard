@@ -158,10 +158,21 @@ impl Chat<'_> {
         draft: &str,
         prefix: &str,
         deadline: Instant,
-        confirm: impl FnOnce() -> Outcome<()>,
+        mut confirm: impl FnMut() -> Outcome<()>,
     ) -> Outcome<String> {
         let deadline = deadline.min(Instant::now() + Duration::from_secs(18));
-        let staged = self.run_script(mode, marker, draft, deadline);
+        let staged = loop {
+            let result = self.run_script(mode, marker, draft, deadline);
+            if mode != "pair" || result.as_deref() != Ok("loading") {
+                break result;
+            }
+            // No editor was found and nothing was written. Never retry an edit.
+            if deadline.saturating_duration_since(Instant::now()) < Duration::from_secs(1) {
+                return Err("open");
+            }
+            std::thread::sleep(Duration::from_millis(500));
+            confirm()?;
+        };
         if matches!(staged, Err("draft" | "open")) {
             return staged;
         }
@@ -175,13 +186,17 @@ impl Chat<'_> {
             self.run_script("commit", marker, draft, deadline)
         });
         if sent.as_deref() != Ok("sent") {
-            let _ = self.run_script(
+            let cleanup = self.run_script(
                 "discard",
                 marker,
                 draft,
                 Instant::now() + Duration::from_secs(18),
             );
-            return Err(sent.err().unwrap_or("changed"));
+            return Err(if cleanup.as_deref() == Ok("discarded") {
+                "discarded"
+            } else {
+                "uncertain"
+            });
         }
         let start = Instant::now();
         let mut candidate = None;

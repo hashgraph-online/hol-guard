@@ -62,6 +62,7 @@ function CloudConnector({
   const inline = snapshot !== void 0;
   const [link, setLink] = reactExports.useState();
   const [busy, setBusy] = reactExports.useState(false);
+  const lastAction = reactExports.useRef(-1);
   const [sharing, setSharing] = reactExports.useState(false);
   const [proof, setProof] = reactExports.useState();
   const [answer, setAnswer] = reactExports.useState();
@@ -105,7 +106,7 @@ function CloudConnector({
     if (result.state === "closed" || result.session_id) setLink(void 0);
   }
   reactExports.useEffect(() => {
-    if (!snapshot || busy || proof) return;
+    if (!snapshot || busy || proof || snapshot.observedAt <= lastAction.current) return;
     showConnection(snapshot);
   }, [snapshot]);
   reactExports.useEffect(() => {
@@ -135,7 +136,7 @@ function CloudConnector({
           (s) => s.session_id === result.session_id && s.expires_in_seconds > 0
         ) : void 0;
         if (controller.signal.aborted) return;
-        showConnection({ status: result, session });
+        showConnection({ status: result, session, observedAt: started });
         if (result.state === "closed") return;
         timer = window.setTimeout(check, 2e3);
       } catch {
@@ -232,6 +233,7 @@ function CloudConnector({
     } catch {
       setMessage(action === "share" ? "Guard couldn’t confirm sharing. Check the conversation before trying again." : "Guard couldn’t confirm this change. Check your project access and try again.");
     } finally {
+      lastAction.current = performance.now();
       setBusy(false);
       setProof(void 0);
     }
@@ -390,6 +392,10 @@ function chatStatus(progress, name) {
       return name + " replied. Pair again for another task.";
     case "draft":
       return "You have an unsent message. Finish it in " + name + " first.";
+    case "uncertain":
+      return "Check " + name + " for a sent message or an unfinished draft before trying again.";
+    case "discarded":
+      return "Guard removed its draft. Check the chat before trying again.";
     case "open":
       return "Guard couldn’t reach " + name + ". Check for a Mac sign-in or Keychain prompt, then leave one chat window open and try again.";
     case "access":

@@ -30,6 +30,7 @@ export function useWaitingBots(
     let timer: number;
     async function check() {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
+      const observedAt = performance.now();
       const started = Date.now();
       const rows = await listContextAgentSessions(signal).catch(() => null);
       const live = rows && projectSessions(rows, started).ids;
@@ -41,7 +42,7 @@ export function useWaitingBots(
             const { review: _privateReview, ...status } = await connectorStatus(network, device, p, signal);
             const session = rows.find((s) => s.session_id === status.session_id &&
               s.expires_in_seconds * 1000 > Date.now() - started);
-            chats.set(p.scope_id, { status, session });
+            chats.set(p.scope_id, { status, session, observedAt });
             if (
               status.state !== "open" ||
               !session ||

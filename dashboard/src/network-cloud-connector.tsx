@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { fetchWithGuardAuth, withLocalProtectionDeadline } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
@@ -77,6 +77,7 @@ export function WakeInstructions({ app }: { app: string }) {
 }
 
 export type ChatSnapshot = {
+  observedAt: number;
   status: Awaited<ReturnType<typeof connectorStatus>>;
   session?: ContextAgentSession;
 };
@@ -105,6 +106,7 @@ export function CloudConnector({
   const inline = snapshot !== undefined;
   const [link, setLink] = useState<Connection>();
   const [busy, setBusy] = useState(false);
+  const lastAction = useRef(-1);
   const [sharing, setSharing] = useState(false);
   const [proof, setProof] = useState<"open" | "personal" | "stop" | "share" | { session: string }>();
   const [answer, setAnswer] = useState<{ text: string; deadline: number }>();
@@ -150,7 +152,7 @@ export function CloudConnector({
   }
   // The composer already checks the whole team together before enabling Send.
   useEffect(() => {
-    if (!snapshot || busy || proof) return;
+    if (!snapshot || busy || proof || snapshot.observedAt <= lastAction.current) return;
     showConnection(snapshot);
   }, [snapshot]);
   useEffect(() => {
@@ -182,7 +184,7 @@ export function CloudConnector({
             )
           : undefined;
         if (controller.signal.aborted) return;
-        showConnection({ status: result, session });
+        showConnection({ status: result, session, observedAt: started });
         if (result.state === "closed") return;
         timer = window.setTimeout(check, 2000);
       } catch {
@@ -286,6 +288,7 @@ export function CloudConnector({
         ? "Guard couldn’t confirm sharing. Check the conversation before trying again."
         : "Guard couldn’t confirm this change. Check your project access and try again.");
     } finally {
+      lastAction.current = performance.now();
       setBusy(false);
       setProof(undefined);
     }
@@ -443,6 +446,8 @@ function chatStatus(progress: string, name: string) {
   switch (progress) {
     case "answered": return name + " replied. Pair again for another task.";
     case "draft": return "You have an unsent message. Finish it in " + name + " first.";
+    case "uncertain": return "Check " + name + " for a sent message or an unfinished draft before trying again.";
+    case "discarded": return "Guard removed its draft. Check the chat before trying again.";
     case "open": return "Guard couldn’t reach " + name + ". Check for a Mac sign-in or Keychain prompt, then leave one chat window open and try again.";
     case "access": return "Check Accessibility and Automation in Mac System Settings → Privacy & Security.";
     case "changed": return "The chat changed. Check the message box before trying again.";

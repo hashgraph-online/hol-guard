@@ -24,6 +24,7 @@ set draftText to ""
 set firstChar to (length of targetApp) + (length of guardMarker) + (length of operation) + 4
 if firstChar ≤ (length of payload) then set draftText to text firstChar thru -1 of payload
 set grok to targetApp is "Grok Bot"
+set findingEditor to false
 with timeout of 10 seconds
 try
 tell application "System Events"
@@ -42,10 +43,14 @@ tell application "System Events"
         return "closedApp"
     end if
     if (count windows of proc) is not 1 or unix id of proc is not originalPID then return "open"
+    -- Preparation identifies only the process. Select the chat for the first
+    -- time in the same invocation that stages the non-sensitive pairing code.
+    if modeName is "prepare" then return "ready " & instance
+    set findingEditor to (modeName is "pair")
     if grok then
         if bundle identifier of proc is not "com.anysphere.sand" then return "open"
         -- Electron can start with only the window exposed to System Events.
-        if modeName is "prepare" and (exists attribute "AXManualAccessibility" of proc) then
+        if findingEditor and (exists attribute "AXManualAccessibility" of proc) then
             set value of attribute "AXManualAccessibility" of proc to true
         end if
         set base to group 1 of UI element 1 of group 1 of group 1 of group 1 of group 1 of group 1 of group 1 of window 1 of proc
@@ -66,7 +71,7 @@ tell application "System Events"
         set threadUI to group 6 of group 4 of base
         if name of editor is not "Message" or name of threadUI is not "Chat thread" then return "open"
     end if
-    if modeName is "prepare" then return "ready " & instance
+    set findingEditor to false
     if guardMarker is not "" then
         if grok then
             set tailRow to group -2 of last group of group 1 of group 1 of group 1 of main
@@ -111,6 +116,9 @@ tell application "System Events"
         else
             set value of editor to ""
         end if
+        if grok then set editor to my promptEditor(composer)
+        set remainingText to value of editor as text
+        if remainingText is not "" and not (grok and remainingText is linefeed) then return "changed"
         return "discarded"
     end if
     if modeName is "commit" then
@@ -130,6 +138,8 @@ tell application "System Events"
     if modeName is "check" then return "ready"
     if modeName is not "pair" and modeName is not "send" then return "changed"
     if draftText is "" then return "empty"
+    if (runningApp's isTerminated() as boolean) or unix id of proc is not originalPID or (count windows of proc) is not 1 then return "changed"
+    if not ((current application's NSString's stringWithString:(value of editor as text))'s isEqualToString:previous) then return "changed"
     set value of editor to draftText
     -- Both apps rebuild the composer when a draft appears. Resolve the button anew.
     repeat 12 times
@@ -157,6 +167,8 @@ tell application "System Events"
     return "changed"
 end tell
 on error errMessage number errNumber
+    -- Only an absent editor before the first edit can be probed again.
+    if findingEditor and (errNumber is -1728 or errNumber is -1719 or errMessage is "Prompt unavailable") then return "loading"
     -- A streaming reply may replace the row while it is read. Never retry a send.
     if modeName is "read" and (errNumber is -1728 or errNumber is -1719) then return "waiting"
     if errNumber is -1728 or errNumber is -1719 or errMessage is "Prompt unavailable" then return "changed"
