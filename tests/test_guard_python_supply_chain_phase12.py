@@ -9,6 +9,7 @@ import pytest
 from codex_plugin_scanner.guard.local_supply_chain import evaluate_package_request_artifact
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_workspace import bind_workspace
+from tests.package_review_settings import review_package_signals
 
 from .guard_python_phase12_support import (
     WORKSPACE_ID,
@@ -369,3 +370,60 @@ def test_evaluate_package_request_artifact_uses_manager_specific_python_fix_comm
     assert result.decision == "block"
     assert result.user_copy.next_step == expected_next_step
     assert expected_next_step in result.user_copy.harness_message
+
+
+@pytest.mark.parametrize("raise_other", [False, True])
+def test_uv_fix_keeps_blocked_package_copy_when_other_policy_rule_matches(
+    tmp_path: Path,
+    raise_other: bool,
+) -> None:
+    home_dir = tmp_path / "home"
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+    write_text(workspace_dir / "pyproject.toml", "[project]\nname = 'demo'\nversion = '0.1.0'\n")
+    if raise_other:
+        review_package_signals(home_dir, "package_install")
+    store = GuardStore(home_dir)
+    bind_workspace(store, WORKSPACE_ID)
+    store.cache_supply_chain_bundle(
+        WORKSPACE_ID,
+        bundle_response_fixture(
+            packages=[
+                package_fixture(
+                    name="example",
+                    version="1.0.0",
+                    default_action="block",
+                    recommended_fix_version="2.0.0",
+                )
+            ],
+            policy_rules=[
+                {
+                    "action": "allow",
+                    "ruleId": "allow-other",
+                    "ecosystemSelector": "pypi",
+                    "enabled": True,
+                    "expiresAt": "2099-01-01T00:00:00Z",
+                    "harnessSelector": "codex",
+                    "packageSelector": "other",
+                    "priority": 1,
+                    "severityThreshold": None,
+                    "versionRangeSelector": "1.0.0",
+                }
+            ],
+        ),
+        "2026-05-19T00:00:00Z",
+    )
+    artifact = artifact_from_command_fixture("uv add example==1.0.0 other==1.0.0", workspace=workspace_dir)
+    result = evaluate_package_request_artifact(
+        artifact=artifact, store=store, workspace_dir=workspace_dir, now="2026-05-19T00:00:00Z"
+    )
+
+    assert result.decision == "block"
+    assert result.packages[0]["name"] == "example"
+    assert result.matched_rule_id is None
+    other = next(package for package in result.packages if package["name"] == "other")
+    assert other["ruleId"] == "allow-other"
+    assert other["decision"] == ("ask" if raise_other else "allow")
+    assert any(reason["code"] == "policy_override" for reason in other["reasons"])
+    assert result.user_copy.next_step == "uv add example==2.0.0"
+    assert result.user_copy.next_step in result.user_copy.harness_message

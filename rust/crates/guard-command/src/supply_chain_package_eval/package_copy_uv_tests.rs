@@ -164,7 +164,7 @@ fn only_finite_named_positionals_follow_the_option_separator() {
     for (command, expected) in [
         ("uv pip install -- example", "uv pip install"),
         ("uv add -- example", "uv add"),
-        ("uv add -- example>=1 other", "uv add"),
+        ("uv add -- example==1.0 other", "uv add"),
         ("uv pip install -- other ; uv add example", "uv add"),
         ("uv add other ; uv pip install -- example", "uv pip install"),
         (
@@ -184,6 +184,7 @@ fn only_finite_named_positionals_follow_the_option_separator() {
         "uv add example --",
         "uv add -- example --",
         "uv add -- example -D",
+        "uv add -- example>=1 other",
         "uv add -- ./example",
         "uv add -- other",
         "uv pip install -- other ; uv pip install third",
@@ -291,7 +292,7 @@ fn finite_copy_keeps_only_reporting_and_preserved_leading_flags() {
             "uv --no-cache add",
         ),
         ("uv add example==1.0rc1", "uv add"),
-        ("uv pip install Example>=1", "uv pip install"),
+        ("uv pip install Example~=1.2", "uv pip install"),
     ] {
         assert_eq!(
             prefix(command, "example").as_deref(),
@@ -313,6 +314,11 @@ fn finite_copy_keeps_only_reporting_and_preserved_leading_flags() {
         "example.tar.zst",
         "example==1.*",
         "example===arbitrary",
+        "Example>=1",
+        "example>1",
+        "example<2",
+        "example<=2",
+        "example!=1.0",
         "example>=1,<2",
         "example~=1",
         "example==not-a-version",

@@ -396,6 +396,8 @@ pub(super) fn refinalize(
     result
         .packages
         .sort_by_key(|package| std::cmp::Reverse(decision_rank(&decision_of(package))));
+    let retained_uv_copy =
+        super::finalization::UvCopyWitness::retained(&result, artifact, &decision);
     let mut top_reasons = result.reasons.clone();
     if decision_rank(&decision) < decision_rank("ask") {
         // A package already carries its own rewording of a tunable reason.
@@ -439,11 +441,13 @@ pub(super) fn refinalize(
         external_archive_source_hashes: result.external_archive_source_hashes.clone(),
         fix_context: super::package_copy::rebuilt_fix_context(artifact),
     };
-    let mut refreshed = finalize_evaluation(
+    let mut refreshed = super::finalization::finalize_evaluation_with_uv_copy(
         deps,
         &draft,
         &result.package_intent_hash,
         result.workspace_fingerprint.as_deref(),
+        retained_uv_copy,
+        false,
     );
     refreshed.external_archive_downloads = std::mem::take(&mut result.external_archive_downloads);
     refreshed

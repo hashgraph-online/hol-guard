@@ -342,7 +342,7 @@ fn uv_cloud_copy_refuses_source_and_unknown_raw_reason_rows() {
 }
 
 #[test]
-fn uv_cloud_copy_rebuild_omits_even_an_initially_safe_unwitnessed_hint() {
+fn uv_cloud_copy_rebuild_keeps_an_unchanged_primary_witness() {
     let command = "uv pip install example";
     let packages = json!([uv_package("other", "allow"), uv_package("example", "block"),]);
     let initial = answer("uv", command, packages.clone());
@@ -364,5 +364,111 @@ fn uv_cloud_copy_rebuild_omits_even_an_initially_safe_unwitnessed_hint() {
         .unwrap();
     assert_eq!(raised["decision"], "ask");
     assert_eq!(rebuilt["decision"], initial["decision"]);
+    assert_eq!(
+        rebuilt["user_copy"]["next_step"],
+        initial["user_copy"]["next_step"]
+    );
+    assert!(
+        rebuilt["user_copy"]["harness_message"]
+            .as_str()
+            .unwrap()
+            .contains("uv pip install example==2.0")
+    );
+    assert!(rebuilt.get("uv_copy_witness").is_none());
+}
+
+#[test]
+fn uv_cloud_copy_rebuild_refuses_a_changed_primary() {
+    let command = "uv pip install example";
+    let packages = json!([uv_package("other", "allow"), uv_package("example", "warn")]);
+    let initial = answer("uv", command, packages.clone());
+    assert_eq!(
+        initial["user_copy"]["next_step"],
+        "uv pip install example==2.0"
+    );
+    let rebuilt = answer_with_config(
+        "uv",
+        command,
+        packages,
+        json!("[risk_actions]\npackage_install = \"block\"\n"),
+    );
+    assert_eq!(rebuilt["decision"], "block");
+    assert_eq!(rebuilt["packages"][0]["name"], "example");
+    assert_eq!(rebuilt["packages"][0]["decision"], "block");
     assert!(rebuilt["user_copy"]["next_step"].is_null());
+}
+
+#[test]
+fn uv_cloud_copy_accepts_only_typed_policy_attribution() {
+    let command = "uv pip install example";
+    let mut raw = uv_package("example", "block");
+    let rule = json!({"code": "policy_rule_match", "policyRuleId": "default-pypi-high-block"});
+    raw["reasons"] = json!([
+        cloud_reason("upgrade_required"),
+        rule.clone(),
+        {"code": "package_signal_severity", "source": "package_signals", "severity": "high"}
+    ]);
+    let result = answer("uv", command, json!([raw.clone()]));
+    assert_eq!(result["decision"], "block");
+    assert_eq!(result["matched_rule_id"], "default-pypi-high-block");
+    assert_eq!(
+        result["user_copy"]["next_step"],
+        "uv pip install example==2.0"
+    );
+
+    let rebuilt = answer_with_config(
+        "uv",
+        command,
+        json!([uv_package("other", "allow"), raw]),
+        json!("[risk_actions]\npackage_install = \"require-reapproval\"\n"),
+    );
+    assert_eq!(rebuilt["matched_rule_id"], "default-pypi-high-block");
+    assert_eq!(
+        rebuilt["user_copy"]["next_step"],
+        "uv pip install example==2.0"
+    );
+    assert_eq!(rebuilt["packages"][1]["decision"], "ask");
+
+    let clean = uv_package("example", "block");
+    let top = answer_with_config_and_reasons(
+        "uv",
+        command,
+        json!([clean.clone()]),
+        Value::Null,
+        Some(json!([rule])),
+    );
+    assert_eq!(top["matched_rule_id"], "default-pypi-high-block");
+    assert_eq!(
+        top["user_copy"]["next_step"],
+        "uv pip install example==2.0"
+    );
+
+    for reason in [
+        json!({"code": "policy_rule_match", "policyRuleId": null}),
+        json!({"code": "policy_rule_match", "policyRuleId": ""}),
+        json!({"code": "policy_rule_match", "policyRuleId": 7}),
+        json!({"code": "policy_rule_match"}),
+        json!({"code": "known_advisory", "policyRuleId": "wrong-code"}),
+        json!({
+            "code": "policy_rule_match",
+            "policyRuleId": "rule",
+            "sourceUrl": "https://example.invalid"
+        }),
+        json!({"code": "package_signal_severity", "source": "unknown"}),
+    ] {
+        let mut package = clean.clone();
+        package["reasons"] = json!([reason.clone()]);
+        let result = answer("uv", command, json!([package]));
+        assert_eq!(result["decision"], "block");
+        assert!(result["user_copy"]["next_step"].is_null(), "{reason}");
+        let result = answer_with_config_and_reasons(
+            "uv",
+            command,
+            json!([clean.clone()]),
+            Value::Null,
+            Some(json!([reason.clone()])),
+        );
+        assert_eq!(result["decision"], "block");
+        assert!(result["user_copy"]["next_step"].is_null(), "{reason}");
+    }
 }

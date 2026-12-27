@@ -173,8 +173,8 @@ pub(super) fn uv_copy_reasons_are_ordinary(value: Option<&Value>, raw_cloud: boo
     uv_copy::ordinary_copy_reason_rows(value, raw_cloud)
 }
 
-pub(super) fn uv_copy_local_reason_is_ordinary(reason: &Map<String, Value>) -> bool {
-    uv_copy::ordinary_copy_reason(reason, false)
+pub(super) fn uv_copy_draft_reasons_are_ordinary(draft: &EvaluationDraft) -> bool {
+    uv_copy::draft_reasons_are_ordinary(draft)
 }
 
 /// Private fix-context entry, only set by the local cloud response merger.
@@ -227,7 +227,8 @@ pub(super) fn request_fix_context(artifact: &GuardArtifact) -> Map<String, Value
 }
 
 /// Refinalizing a projected package result has lost raw cloud provenance.
-/// Do not regenerate UV advice from that lossy copy, even if it had a hint.
+/// Do not generate a new UV hint from this projection. The finalizer may
+/// carry only a separately validated, locally minted copy witness.
 pub(super) fn rebuilt_fix_context(artifact: &GuardArtifact) -> Map<String, Value> {
     let mut context = request_fix_context(artifact);
     context.insert(UV_CLOUD_COPY_FACTS.to_owned(), Value::Null);

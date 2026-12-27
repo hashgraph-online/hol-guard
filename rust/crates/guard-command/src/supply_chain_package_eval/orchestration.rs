@@ -201,6 +201,8 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         bundle_defer_eligible,
         bundle_decision,
     );
+    // Only a transport fallback, not a projected Cloud reason, has local provenance.
+    let local_fallback = cloud_result.is_none() && cloud_fallback_reason.is_some();
     if let Some(ref cloud) = cloud_result {
         if let Some(ref bundle_draft) = bundle_evaluation {
             if bundle_defer_eligible
@@ -285,11 +287,13 @@ pub(super) fn evaluate_package_request_artifact_uncached(
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
         {
-            let fallback = finalize_evaluation(
+            let fallback = super::finalization::finalize_evaluation_for_fallback(
                 deps,
                 bundle_draft,
                 &package_intent_hash,
                 workspace_fingerprint,
+                cloud_fallback_reason.as_ref(),
+                local_fallback,
             );
             persist_evidence(deps, store, artifact, &fallback, &now_value);
             let mut event = Map::new();
@@ -316,14 +320,20 @@ pub(super) fn evaluate_package_request_artifact_uncached(
 
     // Bundle fallback (:622-662).
     if let Some(ref bundle_draft) = bundle_evaluation {
-        let mut fallback = finalize_evaluation(
+        let mut fallback = super::finalization::finalize_evaluation_for_fallback(
             deps,
             bundle_draft,
             &package_intent_hash,
             workspace_fingerprint,
+            cloud_fallback_reason.as_ref(),
+            local_fallback,
         );
         if let Some(reason) = cloud_fallback_reason.as_ref() {
-            fallback = with_additional_reason_result(fallback, reason.clone());
+            fallback = with_additional_reason_result(
+                fallback,
+                reason.clone(),
+                local_fallback,
+            );
             if cloud_fallback_requires_reconnect_copy(reason) {
                 fallback = with_cloud_auth_reconnect_copy_result(fallback);
             }
@@ -463,14 +473,20 @@ pub(super) fn evaluate_package_request_artifact_uncached(
             }
         }
     };
-    let mut result = finalize_evaluation(
+    let mut result = super::finalization::finalize_evaluation_for_fallback(
         deps,
         &heuristic,
         &package_intent_hash,
         workspace_fingerprint,
+        cloud_fallback_reason.as_ref(),
+        local_fallback,
     );
     if let Some(reason) = cloud_fallback_reason.as_ref() {
-        result = with_additional_reason_result(result, reason.clone());
+        result = with_additional_reason_result(
+            result,
+            reason.clone(),
+            local_fallback,
+        );
         if cloud_fallback_requires_reconnect_copy(reason) {
             result = with_cloud_auth_reconnect_copy_result(result);
         }

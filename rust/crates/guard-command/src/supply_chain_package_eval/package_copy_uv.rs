@@ -211,16 +211,28 @@ pub(super) fn ordinary_copy_reason(reason: &Map<String, Value>, raw_cloud: bool)
         "severity",
         "source",
         "ruleId",
+        "policyRuleId",
     ];
+    let code = reason.get("code").and_then(Value::as_str);
     if !reason.iter().all(|(key, value)| {
         FIELDS.contains(&key.as_str())
             && (!raw_cloud || key != "ruleId")
+            && (key != "policyRuleId" || code == Some("policy_rule_match"))
             && matches!(value, Value::String(_) | Value::Null)
     }) {
         return false;
     }
-    match reason.get("code").and_then(Value::as_str) {
+    match code {
         Some("known_advisory" | "upgrade_required") => true,
+        // Guard Cloud's selected-rule attribution is evidence, not a
+        // package source selector. It is typed in cloud_rule_ids.
+        Some("policy_rule_match") => reason
+            .get("policyRuleId")
+            .and_then(Value::as_str)
+            .is_some_and(|id| !id.trim().is_empty()),
+        Some("package_signal_severity") => {
+            reason.get("source").and_then(Value::as_str) == Some("package_signals")
+        }
         Some(code) if !raw_cloud => matches!(
             code,
             "known_malware"
@@ -256,6 +268,68 @@ pub(super) fn ordinary_copy_reason_rows(value: Option<&Value>, raw_cloud: bool) 
     }
 }
 
+/// Local bundle reasons are a concatenation of the package reasons. A
+/// policy_override row from a uniquely identified other package must not
+/// suppress the deciding package's safe hint. Never ignore an unbound row,
+/// a row on the primary package, or any source-risk/unknown reason.
+fn other_local_policy_reason(
+    draft: &super::super::EvaluationDraft,
+    reason: &Map<String, Value>,
+) -> bool {
+    if !matches!(
+        draft.enforcement.as_str(),
+        "offline_cached" | "policy_override"
+    ) || reason.len() != 4
+        || reason.get("code").and_then(Value::as_str) != Some("policy_override")
+        || reason.get("source").and_then(Value::as_str) != Some("policy")
+        || reason.get("severity").and_then(Value::as_str) != Some("low")
+    {
+        return false;
+    }
+    let Some(primary) = draft.packages.first() else {
+        return false;
+    };
+    let Some(primary_name) = primary.get("name").and_then(Value::as_str) else {
+        return false;
+    };
+    if primary.get("ecosystem").and_then(Value::as_str) != Some("pypi")
+        || !plain_registry_name(primary_name)
+    {
+        return false;
+    }
+    let row = Value::Object(reason.clone());
+    let mut matching = draft.packages.iter().filter(|package| {
+        package
+            .get("reasons")
+            .and_then(Value::as_array)
+            .is_some_and(|rows| rows.contains(&row))
+    });
+    let Some(other) = matching.next() else {
+        return false;
+    };
+    if std::ptr::eq(primary, other) || matching.next().is_some() {
+        return false;
+    }
+    let Some(other_name) = other.get("name").and_then(Value::as_str) else {
+        return false;
+    };
+    let Some(rule_id) = other.get("ruleId").and_then(Value::as_str) else {
+        return false;
+    };
+    let message = format!("Local synced policy rule {rule_id} matched this package request.");
+    other.get("ecosystem").and_then(Value::as_str) == Some("pypi")
+        && plain_registry_name(other_name)
+        && normalize_python_name(primary_name) != normalize_python_name(other_name)
+        && !rule_id.trim().is_empty()
+        && reason.get("message").and_then(Value::as_str) == Some(message.as_str())
+}
+
+pub(super) fn draft_reasons_are_ordinary(draft: &super::super::EvaluationDraft) -> bool {
+    draft.reasons.iter().all(|reason| {
+        ordinary_copy_reason(reason, false) || other_local_policy_reason(draft, reason)
+    })
+}
+
 /// A package result cannot substitute an alias, namespace or external source
 /// for the finite plain registry name that the fix renderer will print.
 fn renderable_package_name(package: &Map<String, Value>) -> Option<String> {
@@ -272,8 +346,10 @@ fn renderable_package_name(package: &Map<String, Value>) -> Option<String> {
     Some(normalize_python_name(name))
 }
 
-/// A single standard version constraint can name a registry dependency.
-/// No arbitrary equality, wildcard, marker, extras or composite specifier.
+/// Only shell-safe single constraints can name a registry dependency.
+/// The producer's quote-lossy shlex makes quoted and unquoted redirection
+/// spellings indistinguishable. Do not turn <, > or shell history ! into an
+/// install hint; no arbitrary equality, wildcard, marker or composite range.
 fn registry_operand(token: &str) -> Option<String> {
     let name_end = token.find(['=', '<', '>', '!', '~']).unwrap_or(token.len());
     let (name, suffix) = token.split_at(name_end);
@@ -281,7 +357,7 @@ fn registry_operand(token: &str) -> Option<String> {
         return None;
     }
     if !suffix.is_empty() {
-        let version = ["==", ">=", "<=", "~=", "!=", ">", "<"]
+        let version = ["==", "~="]
             .iter()
             .find_map(|op| suffix.strip_prefix(*op))?;
         if !advisory_version(version) || SpecifierSet::parse(suffix).is_err() {

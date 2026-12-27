@@ -311,6 +311,7 @@ pub(super) fn empty_evaluation(
         evidence_ids: Vec::new(),
         external_archive_downloads: Vec::new(),
         external_archive_source_hashes: Vec::new(),
+        uv_copy_witness: None,
     }
 }
 
@@ -354,6 +355,7 @@ pub(super) fn no_change_evaluation(
         evidence_ids: Vec::new(),
         external_archive_downloads: Vec::new(),
         external_archive_source_hashes: Vec::new(),
+        uv_copy_witness: None,
     }
 }
 

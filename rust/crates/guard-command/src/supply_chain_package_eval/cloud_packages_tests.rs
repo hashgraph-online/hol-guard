@@ -105,7 +105,7 @@ fn the_uv_fix_follows_the_command_that_named_the_package() {
     for (command, expected) in [
         ("uv --quiet pip install example", "uv pip install"),
         ("uv add safe ; uv pip install example", "uv pip install"),
-        ("uv pip install safe ; uv add Example>=1", "uv add"),
+        ("uv pip install safe ; uv add Example==1", "uv add"),
         ("uv add pip", "uv add"),
         ("uv add example", "uv add"),
     ] {
@@ -118,6 +118,7 @@ fn the_uv_fix_follows_the_command_that_named_the_package() {
         "uv pip install other ; uv pip install -r requirements.txt",
         "uv pip install example --config-setting 'key=a ; b'",
         "uv --cache-dir run pip install example",
+        "uv pip install safe ; uv add Example>=1",
     ] {
         assert_uv_example_fix(command, None);
     }
