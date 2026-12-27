@@ -428,6 +428,8 @@ pub mod windows_path_spelling;
 pub mod windows_script_ops;
 #[path = "../../guard-command/src/workspace_inventory.rs"]
 pub mod workspace_inventory;
+#[path = "../../guard-command/src/workspace_launch.rs"]
+pub mod workspace_launch;
 #[cfg(unix)]
 #[path = "../../guard-command/src/workspace_roots.rs"]
 pub mod workspace_roots;
