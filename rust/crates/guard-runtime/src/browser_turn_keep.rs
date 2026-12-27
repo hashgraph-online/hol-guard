@@ -121,8 +121,13 @@ impl Desk {
 
     /// Asks the person whether agents stay signed in where they just signed in, and keeps the
     /// sign-in if they say yes. Returns when that is settled.
-    pub(super) fn offer_to_keep(self: &Arc<Self>, session: &Session, named: Option<&str>) {
-        let turn = self.turns();
+    /// `turn` is the one that ended: a newer one makes its own offer.
+    pub(super) fn offer_to_keep(
+        self: &Arc<Self>,
+        session: &Session,
+        named: Option<&str>,
+        turn: u32,
+    ) {
         let Some(site) = self.signed_in_on(named) else {
             return;
         };
@@ -140,6 +145,7 @@ impl Desk {
             // No turn begins in between, so the offer of an older turn never covers a newer one.
             let memory = self.memory();
             memory.turns == turn
+                && !self.is_on()
                 && crate::browser_live::open(&session.guard_home).is_some_and(|store| {
                     offer::make(&store.connection, owner, (&id, &site), until).is_ok()
                 })

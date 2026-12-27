@@ -79,7 +79,7 @@ impl LeakSession {
         let may_go = |mark: u64, _: &LeakPlace| {
             self.sent.contains(&(mark, to)) || !(scripted || self.carried.contains(&mark))
         };
-        self.find(&fields_of(body), &site, may_go)
+        self.find(&self.fields_of(body), &site, may_go)
             .into_iter()
             .next()
     }
@@ -90,20 +90,28 @@ impl LeakSession {
             && (scripted || !self.carried.is_empty())
             && site_of(address).as_deref() != Some(from)
     }
+
+    /// The names and texts of a form, each as it was typed, and all of each in a row for a text
+    /// that was cut in pieces. Without the address someone signs in with, which many sites show
+    /// and ask for. Only an address read as a whole is one, so nothing hides beside an `@`.
+    fn fields_of(&self, body: &str) -> Vec<String> {
+        if body.contains(char::is_whitespace) || !body.contains('=') {
+            return vec![body.to_owned(), decoded(body)];
+        }
+        let read = |text: &str| decoded(&text.replace('+', " "));
+        let pairs = body
+            .split('&')
+            .map(|field| field.split_once('=').unwrap_or(("", field)));
+        let (names, mut fields): (Vec<_>, Vec<_>) =
+            pairs.map(|(name, value)| (read(name), read(value))).unzip();
+        fields.retain(|text| !self.index.is_known_email(text.trim()));
+        let rows = [fields.join(" "), names.join(" ")];
+        fields.extend(names);
+        fields.extend(rows);
+        fields
+    }
 }
 
-/// The texts of a form, each as it was typed, and all of them in a row for a text that was cut in
-/// pieces. Without the address someone signs in with, which many sites show and ask for.
-fn fields_of(body: &str) -> Vec<String> {
-    if body.contains(char::is_whitespace) || !body.contains('=') {
-        return vec![body.to_owned()];
-    }
-    let mut fields: Vec<String> = body
-        .split('&')
-        .map(|field| field.split_once('=').map_or(field, |(_, value)| value))
-        .map(|value| decoded(&value.replace('+', " ")))
-        .filter(|text| !text.contains('@') || text.trim().contains(char::is_whitespace))
-        .collect();
-    fields.push(fields.join(" "));
-    fields
-}
+#[cfg(test)]
+#[path = "browser_leak_note_tests.rs"]
+mod tests;

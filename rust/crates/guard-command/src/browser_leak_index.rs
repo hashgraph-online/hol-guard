@@ -232,6 +232,14 @@ impl PrivateTextIndex {
             })
     }
 
+    /// Whether `text` is an email address that was read somewhere as a whole.
+    pub(crate) fn is_known_email(&self, text: &str) -> bool {
+        crate::browser_leak_values::is_email(text)
+            && self
+                .marks
+                .contains_key(&self.key.hash_one(Compact::of(text).bytes()))
+    }
+
     /// The first place `text` carries private text from, other than the places `at_home` accepts.
     pub fn find(&self, text: &str, at_home: impl Fn(&LeakPlace) -> bool) -> Option<&LeakPlace> {
         let first = self.find_all(text, |_, place| at_home(place));

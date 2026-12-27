@@ -128,6 +128,21 @@ fn a_new_turn_takes_the_offer_of_the_last_one_back() {
     assert!(!say(&room, true));
 }
 
+/// A turn that ended just before another one began has no offer to make.
+#[test]
+fn an_older_turn_makes_no_offer_during_a_newer_one() {
+    let room = signed_in();
+    until("an offer", || offered(&room).is_some());
+    let older = room.desk.turns();
+    room.begin();
+    until("no offer", || offered(&room).is_none());
+    let (desk, session) = (Arc::clone(&room.desk), room.session());
+    let late = std::thread::spawn(move || desk.offer_to_keep(&session, None, older));
+    // One that made an offer would wait for its answer.
+    until("nothing to wait for", || late.is_finished());
+    assert!(offered(&room).is_none());
+}
+
 #[test]
 fn the_offer_is_about_the_site_the_person_signed_in_on() {
     let on = |pages: &[&str], named: Option<&str>| {

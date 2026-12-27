@@ -339,7 +339,7 @@ impl LeakSession {
         texts.push(text.to_owned());
         if found.is_empty() {
             // A site hands the address someone signs in with on to its sign-in service.
-            if !text.contains('@') || text.trim().contains(char::is_whitespace) {
+            if !self.index.is_known_email(text.trim()) {
                 self.note_carried(&texts);
             }
             self.streams.keep(site, vec![part]);

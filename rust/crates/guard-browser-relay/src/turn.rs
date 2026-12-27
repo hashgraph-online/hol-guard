@@ -16,7 +16,7 @@ use std::time::{Instant, SystemTime};
 use serde_json::{json, Value};
 
 use crate::pump::Link;
-use crate::turn_fields::EMPTY_WITHIN;
+use crate::turn_fields::{EMPTY_WITHIN, NOTE_WITHIN};
 use crate::turn_replay::{hide_passed_pages, kept_part};
 
 /// All the agent hears during a turn.
@@ -24,6 +24,9 @@ pub const WAITING: &str = "waiting for the person";
 /// Kept events past this end the connection.
 const KEPT_EVENTS: usize = 8192;
 const KEPT_BYTES: usize = 8 << 20;
+/// How often the end of a turn looks for pages that opened meanwhile. After that it cuts their
+/// connection.
+const ROUNDS: usize = 8;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct Now {
@@ -65,11 +68,19 @@ impl Turn {
         now.held = true;
         now.count += 1;
         drop(now);
-        // The person need not wait for a busy page.
+        // Nobody calls the person before the notes are taken. A busy page has no note after this
+        // time, because it refuses a late one.
         let begun = SystemTime::now();
+        let (noting, noted) = std::sync::mpsc::channel::<()>();
         for link in self.links() {
-            std::thread::spawn(move || link.note_fields(begun));
+            let noting = noting.clone();
+            std::thread::spawn(move || {
+                link.note_fields(begun);
+                drop(noting);
+            });
         }
+        drop(noting);
+        let _ = noted.recv_timeout(NOTE_WITHIN);
         true
     }
 
@@ -80,22 +91,58 @@ impl Turn {
 
     /// The same with the moment after which a page is left instead of emptied.
     pub(crate) fn end_by(&self, until: Instant) -> bool {
-        if self.is_on() {
-            // While the driver still hears nothing.
-            let links = self.links();
+        let mut emptied: Vec<(Arc<Link>, Vec<Option<String>>)> = Vec::new();
+        for round in 1.. {
+            let mut now = self.write();
+            if !now.held {
+                return false;
+            }
+            // A page can open while the others are emptied. The driver hears nothing until a look
+            // under this lock finds no such page.
+            let left = self.not_in(&emptied);
+            if left.is_empty() {
+                now.held = false;
+                break;
+            }
+            if round > ROUNDS {
+                for (link, _) in &left {
+                    link.cut();
+                }
+                now.held = false;
+                break;
+            }
+            drop(now);
             std::thread::scope(|scope| {
-                for link in &links {
-                    scope.spawn(move || link.empty_fields(until));
+                for (link, pages) in &left {
+                    scope.spawn(move || link.empty_fields(pages, until));
                 }
             });
+            emptied.extend(left);
         }
-        let ended = std::mem::take(&mut self.write().held);
-        if ended {
-            for link in self.links() {
-                link.wake();
+        for link in self.links() {
+            link.wake();
+        }
+        true
+    }
+
+    /// The open pages of each connection that are not in `emptied`.
+    fn not_in(
+        &self,
+        emptied: &[(Arc<Link>, Vec<Option<String>>)],
+    ) -> Vec<(Arc<Link>, Vec<Option<String>>)> {
+        let mut left = Vec::new();
+        for link in self.links() {
+            let mut pages = link.pages();
+            pages.retain(|page| {
+                !emptied
+                    .iter()
+                    .any(|(known, pages)| Arc::ptr_eq(known, &link) && pages.contains(page))
+            });
+            if !pages.is_empty() {
+                left.push((link, pages));
             }
         }
-        ended
+        left
     }
 
     pub fn is_on(&self) -> bool {

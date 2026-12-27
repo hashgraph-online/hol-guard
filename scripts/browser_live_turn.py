@@ -29,7 +29,7 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -178,6 +178,7 @@ class Session:
     peeks: list[dict[str, object]] = field(default_factory=list)
     leaks: dict[str, dict[str, object]] = field(default_factory=dict)
     stopped: bool = False
+    log: bytes = b""
 
     def step(self, name: str, call: Call) -> str:
         outcome = self.agent.does(call, picture=f"{self.at.lane.tool}-{self.name}-{name.replace(' ', '-')}")
@@ -261,6 +262,9 @@ def running(name: str, at: Bench, driver: Driver) -> Iterator[Session]:
         session.stopped = True
     finally:
         at.lane.close_agent()
+        # The next session starts this file anew.
+        if at.lane.stderr.is_file():
+            session.log = at.lane.stderr.read_bytes()
 
 
 def up_to_the_code(session: Session, sites: Sites) -> None:
@@ -272,11 +276,11 @@ def up_to_the_code(session: Session, sites: Sites) -> None:
     session.step("continue", driver.click(form, "Continue"))
 
 
-def written_down(folder: Path) -> list[str]:
-    """Which of the person's own words any file below ``folder`` holds."""
+def written_down(folder: Path, logs: Sequence[bytes] = ()) -> list[str]:
+    """Which of the person's own words any file below ``folder``, or one of ``logs``, holds."""
 
     planted = {"the code": CODE.encode(), "the sign-in cookie": COOKIE.encode()}
-    found: set[str] = set()
+    found = {name for name, value in planted.items() if any(value in log for log in logs)}
     for path in folder.rglob("*"):
         if path.is_file() and not path.is_symlink():
             with contextlib.suppress(FileNotFoundError):
@@ -362,7 +366,7 @@ def job(python: Path, tool: str, driver: Driver, sites: Sites, pictures: Path) -
             before = len(sites.requests())
             three = third(at, driver, sites, window)
             forgotten = not reached(before, "/")
-            kept = written_down(at.lane.guard_home)
+            kept = written_down(at.lane.guard_home, [each.log for each in (one, two, three)])
         finally:
             forget_secret(at)
     return {

@@ -240,7 +240,7 @@ impl Desk {
         if !self.window.load(Ordering::Relaxed) {
             return Begun::NoWindow;
         }
-        {
+        let turn = {
             let _still = self.keeper.commit();
             let mut memory = self.memory();
             if self.browser.is_handed_over() {
@@ -254,7 +254,8 @@ impl Desk {
             }
             memory.turns += 1;
             memory.ended = None;
-        }
+            memory.turns
+        };
         // An offer that nobody answered was about the turn before.
         keep::withdraw(session);
         let now = crate::browser_live::now_unix();
@@ -278,7 +279,7 @@ impl Desk {
                 .spawn(move || {
                     let ending = desk.watch(&owner, until, by_itself);
                     if matches!(ending, Ending::GivenBack | Ending::Finished) {
-                        desk.offer_to_keep(&owner, named.as_deref());
+                        desk.offer_to_keep(&owner, named.as_deref(), turn);
                     }
                 })
                 .is_ok();

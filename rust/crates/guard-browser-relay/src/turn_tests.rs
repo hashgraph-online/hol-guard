@@ -31,6 +31,10 @@ struct Page {
     stuck: Arc<AtomicBool>,
     /// It holds a text that may be the person's own document.
     draft: Arc<AtomicBool>,
+    /// Another page opens while it is emptied.
+    opens: Arc<AtomicBool>,
+    /// The page takes two seconds for a script.
+    late: Arc<AtomicBool>,
 }
 
 impl Page {
@@ -68,6 +72,17 @@ impl Page {
                     command["id"]
                 ));
                 continue;
+            }
+            if command["method"] == "Runtime.callFunctionOn" && self.late.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            if command["method"] == "Runtime.callFunctionOn"
+                && self.opens.swap(false, Ordering::SeqCst)
+            {
+                let page = json!({"targetId": "P9", "type": "page", "url": "https://shop.example"});
+                self.say(json!({"method": "Target.attachedToTarget", "params": {
+                    "sessionId": "S9", "targetInfo": page, "waitingForDebugger": false,
+                }}));
             }
             let result = match command["method"].as_str().unwrap_or_default() {
                 "Network.getAllCookies" => {
@@ -311,6 +326,35 @@ fn a_page_with_a_text_of_the_persons_is_left_for_an_empty_one() {
     assert!(bench.turn.begin());
     bench.turn.end();
     assert!(bench.page.was_sent("Page.navigate"));
+}
+
+/// What someone types before the note is taken would count as the page's own text.
+#[test]
+fn the_notes_are_taken_before_the_person_is_called() {
+    let mut bench = bench();
+    let ready = json!({"expression": "text"});
+    bench.driver.ask(1, "Runtime.evaluate", ready);
+    // A busy page holds the person up for as long as it could take a note, and no longer.
+    bench.page.late.store(true, Ordering::SeqCst);
+    let begun = Instant::now();
+    assert!(bench.turn.begin());
+    assert!(begun.elapsed() >= crate::turn_fields::NOTE_WITHIN);
+    assert!(begun.elapsed() < Duration::from_secs(2));
+}
+
+/// The agent can reach a page that opened during the clean-up, so that one is emptied too.
+#[test]
+fn a_page_that_opens_while_the_others_are_emptied_is_emptied_too() {
+    let mut bench = bench();
+    let ready = json!({"expression": "text"});
+    bench.driver.ask(1, "Runtime.evaluate", ready);
+    assert!(bench.turn.begin());
+    bench.page.opens.store(true, Ordering::SeqCst);
+    bench.turn.end();
+    let sent = bench.page.sent.lock().unwrap();
+    assert!(sent
+        .iter()
+        .any(|one| one["sessionId"] == "S9" && one["method"] == "Runtime.callFunctionOn"));
 }
 
 /// A page with more frames than there is time for ends the turn like one that does not answer.

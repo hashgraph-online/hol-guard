@@ -135,7 +135,7 @@ fn compact(text: &str) -> String {
         .collect()
 }
 
-fn is_email(part: &str) -> bool {
+pub(crate) fn is_email(part: &str) -> bool {
     part.split_once('@').is_some_and(|(name, host)| {
         !name.is_empty()
             && !host.contains('@')
