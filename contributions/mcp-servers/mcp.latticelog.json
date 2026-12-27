@@ -1,0 +1,84 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.latticelog",
+  "version": "1.0.0",
+  "name": "LatticeLog Guard MCP",
+  "description": "Deterministic Lattice Datalog guardrail server for coding agents: policy sessions, action checks with Why-Provenance Proof DAGs, fork-isolated What-If simulation, and read-only workspace scans and L3 diff audits. Matches the latticelog-mcp executable over stdio. External and off until locally enabled.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.wehhew",
+    "displayName": "wehhew",
+    "url": "https://github.com/wehhew/latticelog-mcp"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCommandLine",
+    "background": "#0B0F17"
+  },
+  "homepage": "https://github.com/wehhew/latticelog-mcp#readme",
+  "license": "Apache-2.0",
+  "launch": {
+    "kind": "direct-command",
+    "command": "latticelog-mcp"
+  },
+  "riskClasses": [
+    "local-source-read",
+    "external-repository-read",
+    "local-subprocess-exec"
+  ],
+  "tools": [
+    {
+      "name": "load_policy",
+      "state": "review"
+    },
+    {
+      "name": "ingest_json",
+      "state": "review"
+    },
+    {
+      "name": "check_action",
+      "state": "inherit"
+    },
+    {
+      "name": "explain_verdict",
+      "state": "inherit"
+    },
+    {
+      "name": "simulate_what_if",
+      "state": "inherit"
+    },
+    {
+      "name": "scan_workspace",
+      "state": "inherit"
+    },
+    {
+      "name": "audit_diff",
+      "state": "inherit"
+    },
+    {
+      "name": "open_guard_panel",
+      "state": "inherit"
+    },
+    {
+      "name": "app_state",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/wehhew/latticelog-mcp",
+    "https://github.com/wehhew/latticelog-mcp/blob/091b746ca10a3b3fac797342a21e449a15de134d/mcp_protocol.mbt",
+    "https://github.com/wehhew/latticelog-mcp/releases/tag/v0.2.1",
+    "https://mooncakes.io/docs/wehhew/latticelog_mcp"
+  ],
+  "saferAlternatives": [
+    "Use explain_verdict and simulate_what_if to inspect an existing verdict or try a counterfactual on an isolated fork() without changing the live session.",
+    "Review load_policy and ingest_json before approving them, because they replace the policy or add facts in a session and can change later verdicts.",
+    "Keep other on review so any tool added in a later release requires approval before running.",
+    "This entry matches the latticelog-mcp executable basename over stdio. Launches through moonx wehhew/latticelog_mcp or npx @latticelog/mcp are not matched by this entry, and Guard's normal handling applies to them."
+  ]
+}
