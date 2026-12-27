@@ -1723,8 +1723,8 @@ def test_rattle_guard_device_local_grant_takes_precedence(tmp_path: Path) -> Non
     assert blocked.source == "local-mcp-extension"
 
 
-def test_latticelog_contribution_is_external_opt_in_and_reviews_policy_writes() -> None:
-    """Keep LatticeLog external, opt-in, and tightening-only for policy writes and unknown tools."""
+def test_latticelog_contribution_is_external_opt_in_and_reviews_session_writes() -> None:
+    """Keep LatticeLog external, opt-in, and tightening-only for session writes and unknown tools."""
     manifest = _FILESYSTEM.with_name("mcp.latticelog.json")
     payload = json.loads(manifest.read_text(encoding="utf-8"))
     validate_mcp_contribution(payload, filename=manifest.name)
@@ -1735,22 +1735,25 @@ def test_latticelog_contribution_is_external_opt_in_and_reviews_policy_writes() 
     declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
     assert len(declared) == len(payload["tools"])
     assert "allow" not in declared.values()
-    inherit_tools = (
+    review_tools = (
+        "load_policy",
+        "ingest_json",
         "check_action",
-        "explain_verdict",
-        "simulate_what_if",
         "scan_workspace",
         "audit_diff",
         "open_guard_panel",
+        "other",
+    )
+    inherit_tools = (
+        "explain_verdict",
+        "simulate_what_if",
         "app_state",
     )
     assert declared == {
-        "load_policy": "review",
-        "ingest_json": "review",
+        **dict.fromkeys(review_tools, "review"),
         **dict.fromkeys(inherit_tools, "inherit"),
-        "other": "review",
     }
-    for name in ("load_policy", "ingest_json"):
+    for name in review_tools:
         assert mcp_tool_state(payload, name) == "review"
     for name in inherit_tools:
         assert mcp_tool_state(payload, name) == "inherit"
@@ -1782,20 +1785,25 @@ def test_latticelog_defaults_are_inert_until_local_enablement() -> None:
             server_identity=identity,
         )
 
-    review_tools = ("load_policy", "ingest_json", "unlisted_future_tool")
-    inherit_tools = (
+    review_tools = (
+        "load_policy",
+        "ingest_json",
         "check_action",
-        "explain_verdict",
-        "simulate_what_if",
         "scan_workspace",
         "audit_diff",
         "open_guard_panel",
+        "unlisted_future_tool",
+    )
+    inherit_tools = (
+        "explain_verdict",
+        "simulate_what_if",
         "app_state",
     )
     for tool_name in (*review_tools, *inherit_tools):
         artifact = call(tool_name)
         for store in (disabled, cloud_only, locally_disabled):
             assert apply_contributed_mcp_decision(store, artifact, "allow") is None
+            assert apply_contributed_mcp_decision(store, artifact, "block") is None
 
     for tool_name in review_tools:
         artifact = call(tool_name)
@@ -1808,3 +1816,4 @@ def test_latticelog_defaults_are_inert_until_local_enablement() -> None:
         artifact = call(tool_name)
         assert apply_contributed_mcp_decision(enabled, artifact, "allow") is None
         assert apply_contributed_mcp_decision(enabled, artifact, "review") is None
+        assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
