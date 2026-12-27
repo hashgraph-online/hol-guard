@@ -1,5 +1,5 @@
 import { r as reactExports, n as harnessDisplayName, j as jsxRuntimeExports, A as ActionButton, s as ask, S as SettingsSaveProofModal, G as fetchSettings, l as listContextWorkspaces, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, p as projectSessions } from "./network-workspace-BxYH47Lh.js";
+import { l as localName, p as projectSessions } from "./network-workspace-D4wjo7Sz.js";
 import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-h-DiZnwk.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
@@ -555,6 +555,7 @@ function OverviewConversation({
     }
   }
   function choose(next2) {
+    if (busy || gate || loadingNote) return false;
     const changed = next2.find((p) => p.app === "codex")?.scope_id !== choices.find((p) => p.app === "codex")?.scope_id;
     if (writing && changed && brief.trim()) {
       if (localProject) setNoteError("Save or cancel your brief before changing its project.");

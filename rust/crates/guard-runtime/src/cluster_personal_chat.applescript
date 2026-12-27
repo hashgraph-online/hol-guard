@@ -14,6 +14,21 @@ on promptEditor(composer)
     end tell
 end promptEditor
 
+-- Grok inserts a temporary notice before the composer. Leave the notice
+-- alone and require the same single Prompt in the final group in either layout.
+on grokComposer(panel)
+    tell application "System Events"
+        set total to count groups of panel
+        if total is 2 then
+            set notice to group 1 of panel
+            if (count buttons of notice) is not 1 or description of button 1 of notice is not "Dismiss, closes automatically" then error "Prompt unavailable"
+        else if total is not 1 then
+            error "Prompt unavailable"
+        end if
+        return group 1 of group 1 of last group of panel
+    end tell
+end grokComposer
+
 set raw to current application's NSFileHandle's fileHandleWithStandardInput()'s readDataToEndOfFile()
 set payload to (current application's NSString's alloc()'s initWithData:raw encoding:4) as text
 set targetApp to paragraph 1 of payload
@@ -65,7 +80,7 @@ tell application "System Events"
         if description of UI element 1 of group 1 of group 1 of group 2 of base is not "Grok Bot" then
             if modeName is not "pair" then return chatUnavailable
             -- Use only the dedicated Main Bot control, never a named conversation.
-            set currentComposer to group 1 of group 1 of group 1 of group 2 of group 2 of group 2 of base
+            set currentComposer to my grokComposer(group 2 of group 2 of group 2 of base)
             set currentPrompt to my promptEditor(currentComposer)
             set existingText to value of currentPrompt as text
             if existingText is not "" and existingText is not linefeed then return "draft"
@@ -78,7 +93,7 @@ tell application "System Events"
             return "selected"
         end if
         set main to group 2 of group 2 of base
-        set composer to group 1 of group 1 of group 1 of group 2 of main
+        set composer to my grokComposer(group 2 of main)
         set editor to my promptEditor(composer)
     else
         if bundle identifier of proc is not "com.meta.endo" then return "open"

@@ -215,6 +215,7 @@ export default function OverviewConversation({
     }
   }
   function choose(next: Recipient[]) {
+    if (busy || gate || loadingNote) return false;
     const changed = next.find((p) => p.app === "codex")?.scope_id !== choices.find((p) => p.app === "codex")?.scope_id;
     if (writing && changed && brief.trim()) {
       if (localProject) setNoteError("Save or cancel your brief before changing its project.");
