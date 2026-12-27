@@ -24,10 +24,17 @@ export default function OverviewConversation({
   rosterReady: boolean;
   team?: Recipient[];
 }) {
-  const { projects: all, sessions, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
+  const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
   const [choices, setChoices] = useState<Recipient[]>([]);
   const order = choices.map((p) => p.scope_id);
+  const codex = choices.find((p) => p.app === "codex")?.scope_id;
+  const [terminal, setTerminal] = useState<string>();
+  useLayoutEffect(() => setTerminal(undefined), [codex]);
+  const sessions = new Map(defaults);
+  const available = codex && open.get(codex);
+  const expired = !!terminal && terminal !== available;
+  if (codex && terminal) sessions.set(codex, expired ? "" : terminal);
   const fresh = choices.filter((p) => sessions.get(p.scope_id) === `start:${p.app}`);
   const [message, setMessage] = useState("");
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -55,8 +62,10 @@ export default function OverviewConversation({
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
   const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !writing && !readFailed && thread !== undefined;
+  // Open terminals share the runtime’s eight slots with temporary turns.
+  const full = occupied + fresh.length > 8;
   const valid =
-    readyToConnect && rosterReady &&
+    readyToConnect && rosterReady && !full &&
     new Set(selected.map((p) => p?.app)).size === selected.length &&
     reachable &&
     selected.every((p) => p && sessions.get(p.scope_id)) &&
@@ -207,7 +216,10 @@ export default function OverviewConversation({
       setNoteError("");
       setChoices([]);
     } catch (cause) {
-      if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
+      if (cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_resource_limit")) {
+        retry();
+        setError("Guard is at capacity. Wait for an agent to finish or close a session, then try again.");
+      } else if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
         setNoteError("The saved notes changed. Remove the note and choose it again. Your draft is still here.");
       } else {
         setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
@@ -297,6 +309,14 @@ export default function OverviewConversation({
             onChange={(e) => setMessage(e.target.value)}
             placeholder="What should they work on together?"
           />
+          {canStart && codex && (available || terminal) && (
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={!!terminal}
+                onChange={(event) => setTerminal(event.target.checked ? available : undefined)} />
+              {expired ? "That terminal closed or changed. Uncheck to start Codex instead."
+                : "Use my open Codex terminal. It needs to check for messages to reply."}
+            </label>
+          )}
           {tooLong && <p role="alert">Shorten your request before sending.</p>}
           {localProject &&
             !attachment &&
@@ -415,8 +435,13 @@ export default function OverviewConversation({
                   <p role="status">Waiting for {name(p.app)} to check in</p>
                 </div>
               ))}
+              {full && (
+                <p role="status">Close {occupied + fresh.length - 8 === 1 ? "one agent session" : "two agent sessions"} to start another request.{" "}
+                  <button type="button" className="underline" onClick={retry}>Check again</button>
+                </p>
+              )}
               {fresh.length > 0 && (
-                <p className="text-sm">Guard starts {fresh.map((p) => name(p.app)).join(" and ")} for this request only. Your plan’s limits apply.</p>
+                <p className="text-sm">Guard starts {fresh.map((p) => name(p.app)).join(" and ")} for this request only. {fresh.some((p) => p.app === "codex") && "Codex uses the default login. "}Your plan’s limits apply.</p>
               )}
               <p className="text-sm">
                 {choices.map((p) => name(p.app)).join(" → ")} will receive your request{attachment && ", the note"} and shared replies.{" "}
