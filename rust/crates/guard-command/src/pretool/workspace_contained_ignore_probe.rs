@@ -118,9 +118,18 @@ impl<'a> IgnoreProbe<'a> {
                         &literal,
                     ])
                     .is_some_and(|visible| visible.is_empty()));
+        // A tracked file whose name changed only in its letters' case is still
+        // listed under the old one, and both names open the same file on a
+        // disk that ignores case.
+        let either_case = format!(":(literal,icase){operand}");
+        let tracked = if cfg!(target_os = "linux") {
+            &literal
+        } else {
+            &either_case
+        };
         ignored
             && probe
-                .output(&["ls-files", "-z", "--", &literal])
+                .output(&["ls-files", "-z", "--", tracked])
                 .is_some_and(|tracked| tracked.is_empty())
     }
 
