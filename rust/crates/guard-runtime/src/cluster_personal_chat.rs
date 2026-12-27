@@ -19,17 +19,54 @@ impl Chat<'_> {
 
     fn interact(&self, mode: &str, marker: &str, draft: &str) -> Outcome<String> {
         self.check()?;
-        let result = self.run_script(mode, marker, draft);
+        let result = self.run_script(
+            mode,
+            marker,
+            draft,
+            Instant::now() + Duration::from_secs(18),
+        );
         if !draft.is_empty()
             && !matches!(result.as_deref(), Ok("sent") | Err(&"draft") | Err(&"open"))
         {
             // A cancelled send can leave the editor populated. Never retry the send.
-            let _ = self.run_script("discard", marker, draft);
+            let _ = self.run_script(
+                "discard",
+                marker,
+                draft,
+                Instant::now() + Duration::from_secs(18),
+            );
         }
         result
     }
 
-    fn run_script(&self, mode: &str, marker: &str, draft: &str) -> Outcome<String> {
+    fn wait(
+        &self,
+        process: &mut std::process::Child,
+        deadline: Instant,
+        discard: bool,
+    ) -> Outcome<()> {
+        while Instant::now() < deadline && (discard || (self.current)()) {
+            match process.try_wait() {
+                Ok(Some(status)) if status.success() && Instant::now() < deadline => return Ok(()),
+                Ok(None) => std::thread::sleep(
+                    Duration::from_millis(250)
+                        .min(deadline.saturating_duration_since(Instant::now())),
+                ),
+                _ => break,
+            }
+        }
+        let _ = process.kill();
+        let _ = process.wait();
+        Err("access")
+    }
+
+    fn run_script(
+        &self,
+        mode: &str,
+        marker: &str,
+        draft: &str,
+        deadline: Instant,
+    ) -> Outcome<String> {
         let mut process = Command::new("/usr/bin/osascript")
             .args(["-e", SCRIPT])
             .stdin(Stdio::piped())
@@ -41,23 +78,7 @@ impl Chat<'_> {
         let input = format!("{}\n{marker}\n{mode}\n{draft}", self.name);
         let mut pipe = process.stdin.take().ok_or("access")?;
         let writer = std::thread::spawn(move || pipe.write_all(input.as_bytes()));
-        let start = Instant::now();
-        loop {
-            match process.try_wait() {
-                Ok(Some(status)) if status.success() => break,
-                Ok(None)
-                    if start.elapsed() < Duration::from_secs(18)
-                        && (mode == "discard" || (self.current)()) =>
-                {
-                    std::thread::sleep(Duration::from_millis(250))
-                }
-                _ => {
-                    let _ = process.kill();
-                    let _ = process.wait();
-                    return Err("access");
-                }
-            }
-        }
+        self.wait(&mut process, deadline, mode == "discard")?;
         writer.join().map_err(|_| "access")?.map_err(|_| "access")?;
         let output = process.wait_with_output().map_err(|_| "access")?;
         let text = String::from_utf8(output.stdout).map_err(|_| "access")?;
@@ -76,22 +97,26 @@ impl Chat<'_> {
     // mid-task or repeat a send while waiting for the chat to load.
     fn prepare(&self) -> Outcome<()> {
         let mut launched = false;
-        let start = Instant::now();
-        loop {
-            match self.interact("prepare", "", "").as_deref() {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline {
+            self.check()?;
+            let probe = self.run_script("prepare", "", "", deadline);
+            if Instant::now() >= deadline {
+                return Err("open");
+            }
+            match probe.as_deref() {
                 Ok("ready") => return Ok(()),
                 Ok("closedApp") if !launched => {
                     self.check()?;
-                    let opened = Command::new("/usr/bin/open")
-                        .args(["-g", &format!("/Applications/{}.app", self.name)])
+                    let mut launch = Command::new("/usr/bin/open")
+                        .arg(format!("/Applications/{}.app", self.name))
                         .stdin(Stdio::null())
                         .stdout(Stdio::null())
                         .stderr(Stdio::null())
-                        .status()
-                        .is_ok_and(|s| s.success());
-                    if !opened {
-                        return Err("open");
-                    }
+                        .spawn()
+                        .map_err(|_| "open")?;
+                    self.wait(&mut launch, deadline, false)
+                        .map_err(|_| "open")?;
                     launched = true;
                 }
                 Ok("closedApp") | Err(&"open") if launched => {}
@@ -99,11 +124,11 @@ impl Chat<'_> {
                 Err(reason) => return Err(*reason),
                 _ => return Err("open"),
             }
-            if start.elapsed() >= Duration::from_secs(30) {
-                return Err("open");
-            }
-            std::thread::sleep(Duration::from_millis(500));
+            std::thread::sleep(
+                Duration::from_millis(500).min(deadline.saturating_duration_since(Instant::now())),
+            );
         }
+        Err("open")
     }
 
     fn exchange(&self, mode: &str, marker: &str, draft: &str, prefix: &str) -> Outcome<String> {

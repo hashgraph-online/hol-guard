@@ -41,6 +41,11 @@ export default function OverviewConversation({
   const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
   const [gate, setGate] = useState<{ config: GuardApprovalGatePublicConfig; recipients: string }>();
   const selected = order.map((id) => projects.find((p) => p.scope_id === id));
+  const chats = selected.filter(cloud);
+  const replyOrder = (p: ContextWorkspaceScope) => {
+    const index = order.indexOf(p.scope_id);
+    return index < 0 ? order.length : index;
+  };
   const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
   const { missing, disconnected, retrying, checking } = useWaitingBots(network, device, selected, sessions);
   const reachable = !checking && !disconnected.length && !retrying.length;
@@ -253,13 +258,13 @@ export default function OverviewConversation({
           {sharedFolder && (
             <details className="text-sm text-slate-600">
               <summary className="cursor-pointer break-all py-1">
-                Project · <bdi>{sharedFolder.split(/[\\/]/).filter(Boolean).pop() || sharedFolder}</bdi>
+                Project · <bdi>{sharedFolder.split(sharedFolder.startsWith("/") ? "/" : /[\\/]/).filter(Boolean).pop() || sharedFolder}</bdi>
               </summary>
               <bdi className="break-all">{sharedFolder}</bdi>
             </details>
           )}
           <div className="flex flex-wrap gap-2">
-            {projects.map((p) => {
+            {[...projects].sort((a, b) => replyOrder(a) - replyOrder(b)).map((p) => {
               const id = p.scope_id;
               const index = order.indexOf(id);
               return (
@@ -402,15 +407,15 @@ export default function OverviewConversation({
               Checking {name(p.app)} again…
             </p>
           ))}
-          {connection && selected.some(cloud) && (
-            <div className="grid gap-3">
-              {selected.filter(cloud).some((p) => !sessions.has(p.scope_id) || disconnected.includes(p)) && (
-                <p>
-                  Check each chat once for this task. Guard opens the app if needed and uses Mac Accessibility
-                  to send a code and read the reply. Your request stays here until you press Send.
+          {connection && chats.length > 0 && (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {chats.some((p) => !sessions.has(p.scope_id) || disconnected.includes(p)) && (
+                <p className="text-sm sm:col-span-2">
+                  Confirm each chat for this task. Guard opens the app and uses Mac Accessibility to send a
+                  code and read the reply. Your request stays here until you press Send.
                 </p>
               )}
-              {selected.filter(cloud).map((p) => (
+              {chats.map((p) => (
                 <CloudConnector
                   key={p.scope_id}
                   scope={p}
@@ -438,15 +443,10 @@ export default function OverviewConversation({
               </details>
             </div>
           ))}
-          {selected.some(cloud) && (
-            <p>
-              {reachable && !missing.length && "Your selected bots are listening. "}Cloud providers can see
-              what you share.
-            </p>
-          )}
-          <p>
-            Everyone selected gets your request, the attached note and shared replies. Guard keeps
-            the latest conversation encrypted on this device.
+          <p className="text-sm">
+            Everyone selected gets your request, attached note and shared replies.{" "}
+            {chats.length > 0 && "Cloud providers can see what you share. "}
+            Guard encrypts the latest conversation on this device.
           </p>
           {reachable && missing.length > 0 && (
             <p>

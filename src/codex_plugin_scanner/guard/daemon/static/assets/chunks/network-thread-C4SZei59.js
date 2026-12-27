@@ -1,6 +1,6 @@
 import { r as reactExports, l as listContextWorkspaces, x as listContextAgentSessions, G as fetchSettings, n as harnessDisplayName, j as jsxRuntimeExports, A as ActionButton, s as ask, S as SettingsSaveProofModal, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-Bgz0CNha.js";
-import { p as projectSessions, l as localName } from "./network-workspace-CkYO_6N1.js";
+import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-BwW494T_.js";
+import { p as projectSessions, l as localName } from "./network-workspace-BeSwmyC7.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CESzA_6P.js";
@@ -295,6 +295,11 @@ function OverviewConversation({
   const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
   const [gate, setGate] = reactExports.useState();
   const selected = order.map((id) => projects.find((p) => p.scope_id === id));
+  const chats = selected.filter(cloud);
+  const replyOrder = (p) => {
+    const index = order.indexOf(p.scope_id);
+    return index < 0 ? order.length : index;
+  };
   const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
   const { missing, disconnected, retrying, checking } = useWaitingBots(network, device, selected, sessions);
   const reachable = !checking && !disconnected.length && !retrying.length;
@@ -476,11 +481,11 @@ function OverviewConversation({
       sharedFolder && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm text-slate-600", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer break-all py-1", children: [
           "Project · ",
-          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: sharedFolder.split(/[\\/]/).filter(Boolean).pop() || sharedFolder })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: sharedFolder.split(sharedFolder.startsWith("/") ? "/" : /[\\/]/).filter(Boolean).pop() || sharedFolder })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: sharedFolder })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2", children: projects.map((p) => {
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2", children: [...projects].sort((a, b) => replyOrder(a) - replyOrder(b)).map((p) => {
         const id = p.scope_id;
         const index = order.indexOf(id);
         return /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -613,9 +618,9 @@ function OverviewConversation({
         name(p.app),
         " again…"
       ] }, p.scope_id)),
-      connection && selected.some(cloud) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-3", children: [
-        selected.filter(cloud).some((p) => !sessions.has(p.scope_id) || disconnected.includes(p)) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Check each chat once for this task. Guard opens the app if needed and uses Mac Accessibility to send a code and read the reply. Your request stays here until you press Send." }),
-        selected.filter(cloud).map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+      connection && chats.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-2 sm:grid-cols-2", children: [
+        chats.some((p) => !sessions.has(p.scope_id) || disconnected.includes(p)) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm sm:col-span-2", children: "Confirm each chat for this task. Guard opens the app and uses Mac Accessibility to send a code and read the reply. Your request stays here until you press Send." }),
+        chats.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx(
           CloudConnector,
           {
             scope: p,
@@ -651,11 +656,12 @@ function OverviewConversation({
           /* @__PURE__ */ jsxRuntimeExports.jsx(WakeInstructions, { app: p.app })
         ] })
       ] }, p.scope_id)),
-      selected.some(cloud) && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        reachable && !missing.length && "Your selected bots are listening. ",
-        "Cloud providers can see what you share."
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm", children: [
+        "Everyone selected gets your request, attached note and shared replies.",
+        " ",
+        chats.length > 0 && "Cloud providers can see what you share. ",
+        "Guard encrypts the latest conversation on this device."
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Everyone selected gets your request, the attached note and shared replies. Guard keeps the latest conversation encrypted on this device." }),
       reachable && missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only if these bots already check Guard for tasks. This won’t wake them. Closing Guard or losing a connection ends the wait." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs(
         ActionButton,

@@ -75,6 +75,7 @@ function CloudConnector({
   const [retrying, setRetrying] = reactExports.useState(false);
   const [message, setMessage] = reactExports.useState("");
   const title = open ? "Stop connection" : "Create private connection";
+  const disconnectTitle = inline ? "Disconnect " + name : title;
   const pairTitle = "Send a code to " + name;
   let actionTitle = title;
   if (typeof proof === "object") actionTitle = "Connect " + name;
@@ -127,8 +128,8 @@ function CloudConnector({
         setPending(result.state === "open" && session?.phase === "pending" ? session.session_id : void 0);
         setPaired(result.state === "open" && session?.phase === "authorized" && session.scope_id === scope.scope_id);
         if (result.state === "closed" || result.session_id) setLink(void 0);
-        if (result.state === "closed") return;
-        timer = window.setTimeout(check, 2e3);
+        if (result.state === "closed" && !inline) return;
+        timer = window.setTimeout(check, result.state === "closed" ? 5e3 : 2e3);
       } catch {
         if (controller.signal.aborted) return;
         setPending(void 0);
@@ -142,7 +143,7 @@ function CloudConnector({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [busy, proof, network, device, scope.app, scope.scope_id, reviewThread]);
+  }, [busy, proof, network, device, scope.app, scope.scope_id, reviewThread, inline]);
   function start(action) {
     if (gate?.enabled) setProof(action);
     else void change(action);
@@ -193,6 +194,10 @@ function CloudConnector({
         2e4,
         "Guard couldn’t confirm the connection."
       );
+      if (response.status === 409 && result.state === "open") {
+        setOpen(true);
+        return;
+      }
       if (!response.ok) throw new Error();
       if (action === "share" && result.state === "sharing") {
         setSharing(true);
@@ -296,7 +301,7 @@ function CloudConnector({
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "div",
     {
-      className: inline ? "grid gap-2 border-t border-slate-200 pt-3 text-sm" : "grid gap-3 rounded-xl border border-blue-200 bg-white p-4 text-sm",
+      className: inline ? "grid min-w-0 content-start gap-2 break-words text-sm" : "grid gap-3 rounded-xl border border-blue-200 bg-white p-4 text-sm",
       children: [
         !inline && /* @__PURE__ */ jsxRuntimeExports.jsxs("h4", { className: "font-semibold", children: [
           name,
@@ -359,11 +364,9 @@ function CloudConnector({
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(WakeInstructions, { app: scope.app }) })
           ] })
         ] }),
-        open ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "outline", disabled: disabled || busy, onClick: () => start("stop"), children: busy ? "Working…" : inline ? "Disconnect " + name : title }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-2", children: [
-            "Advanced · Use a local connector",
-            inline && " for " + name
-          ] }),
+        open && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "outline", disabled: disabled || busy, onClick: () => start("stop"), children: busy ? "Working…" : disconnectTitle }),
+        !open && !inline && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-2", children: "Advanced · Use a local connector" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Only for a local client that can identify the conversation and wait for a task." }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: disabled || busy || open === void 0, onClick: () => start("open"), children: title })
         ] }),

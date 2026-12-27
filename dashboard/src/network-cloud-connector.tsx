@@ -112,6 +112,7 @@ export function CloudConnector({
   const [retrying, setRetrying] = useState(false);
   const [message, setMessage] = useState("");
   const title = open ? "Stop connection" : "Create private connection";
+  const disconnectTitle = inline ? "Disconnect " + name : title;
   const pairTitle = "Send a code to " + name;
   let actionTitle = title;
   if (typeof proof === "object") actionTitle = "Connect " + name;
@@ -167,8 +168,8 @@ export function CloudConnector({
         setPending(result.state === "open" && session?.phase === "pending" ? session.session_id : undefined);
         setPaired(result.state === "open" && session?.phase === "authorized" && session.scope_id === scope.scope_id);
         if (result.state === "closed" || result.session_id) setLink(undefined);
-        if (result.state === "closed") return;
-        timer = window.setTimeout(check, 2000);
+        if (result.state === "closed" && !inline) return;
+        timer = window.setTimeout(check, result.state === "closed" ? 5000 : 2000);
       } catch {
         if (controller.signal.aborted) return;
         setPending(undefined);
@@ -182,7 +183,7 @@ export function CloudConnector({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [busy, proof, network, device, scope.app, scope.scope_id, reviewThread]);
+  }, [busy, proof, network, device, scope.app, scope.scope_id, reviewThread, inline]);
   function start(action: NonNullable<typeof proof>) {
     if (gate?.enabled) setProof(action);
     else void change(action);
@@ -233,6 +234,10 @@ export function CloudConnector({
         20000,
         "Guard couldn’t confirm the connection.",
       );
+      if (response.status === 409 && result.state === "open") {
+        setOpen(true);
+        return;
+      }
       if (!response.ok) throw new Error();
       if (action === "share" && result.state === "sharing") {
         setSharing(true);
@@ -321,7 +326,7 @@ export function CloudConnector({
   return (
     <div
       className={inline
-        ? "grid gap-2 border-t border-slate-200 pt-3 text-sm"
+        ? "grid min-w-0 content-start gap-2 break-words text-sm"
         : "grid gap-3 rounded-xl border border-blue-200 bg-white p-4 text-sm"}
     >
       {!inline && <h4 className="font-semibold">{name} · Memory on this Mac</h4>}
@@ -399,13 +404,14 @@ export function CloudConnector({
           </li>
         </ol>
       )}
-      {open ? (
+      {open && (
         <ActionButton type="button" variant="outline" disabled={disabled || busy} onClick={() => start("stop")}>
-          {busy ? "Working…" : inline ? "Disconnect " + name : title}
+          {busy ? "Working…" : disconnectTitle}
         </ActionButton>
-      ) : (
+      )}
+      {!open && !inline && (
         <details>
-          <summary className="cursor-pointer py-2">Advanced · Use a local connector{inline && " for " + name}</summary>
+          <summary className="cursor-pointer py-2">Advanced · Use a local connector</summary>
           <p>Only for a local client that can identify the conversation and wait for a task.</p>
           <ActionButton disabled={disabled || busy || open === undefined} onClick={() => start("open")}>
             {title}
