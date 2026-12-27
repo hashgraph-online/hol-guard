@@ -223,9 +223,7 @@ pub(in crate::pretool) fn launch_refused(
                 matches!(&step.action, Action::Run(run) if run.redirect.is_some() && !run.scratch_log)
             });
         refused(guard_home, &chain.root, text)
-            || (saves
-                && (crate::pretool::literal_secrets::holds_literal_secret(text)
-                    || crate::native_command_controls::launch_text_hides_a_protected_path(text)))
+            || (saves && crate::pretool::generic::saved_list_raw_keeps_review(text))
     });
     refused || budget::spent()
 }

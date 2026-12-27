@@ -127,6 +127,7 @@ mod quoted_targets;
 mod read_note;
 #[path = "redirect_projection.rs"]
 mod redirect_projection;
+pub(in crate::pretool) use redirect_projection::saved_list_raw_keeps_review;
 #[path = "redirect_tee.rs"]
 mod redirect_tee;
 #[path = "restated_input.rs"]
