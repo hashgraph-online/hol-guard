@@ -163,18 +163,28 @@ pub(super) fn run(
     }
     *link.session.lock().map_err(|_| "closed")? = Some(id.to_owned());
     *link.progress.lock().map_err(|_| "closed")? = "matched";
-    let turn = loop {
+    let (turn, deadline) = loop {
         if chat.interact("check", &marker, "")? != "ready" {
             return Err("changed");
         }
+        let before = Instant::now();
         let turn = tool("wait_for_cluster_turn", json!({}))?;
         if !turn.is_null() {
-            break turn;
+            // Start the clock before the read so a slow response cannot extend
+            // the resident's grant. Reserve time for the final permission check.
+            let remaining = turn["expires_in_seconds"].as_u64().ok_or("closed")?;
+            break (
+                turn,
+                before + Duration::from_secs(remaining.min(300).saturating_sub(3)),
+            );
         }
     };
     link.waiting.store(false, Ordering::Release);
     if turn["your_turn"] != true || turn["next"] != app {
         return Err("closed");
+    }
+    if Instant::now() >= deadline {
+        return Err("expired");
     }
     let content = json!({"request":turn["message"],"selected_note":turn["note"],"earlier_answers":turn["replies"]});
     let prefix = format!(
@@ -196,12 +206,12 @@ pub(super) fn run(
         thread: turn["thread_id"].as_str().ok_or("closed")?.to_owned(),
         text: answer.clone(),
         approved: false,
+        deadline,
     });
-    let deadline = Instant::now() + Duration::from_secs(300);
     loop {
         chat.check()?;
         if Instant::now() >= deadline {
-            return Err("timeout");
+            return Err("expired");
         }
         if link
             .preview

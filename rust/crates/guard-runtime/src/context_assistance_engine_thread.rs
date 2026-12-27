@@ -444,6 +444,15 @@ impl Engine {
             t.requested = true;
         }
         let mut view = t.view();
+        if pos == t.replies.len() {
+            // Only the active reader needs its remaining time. This isn't
+            // recorded in the transcript or shared with the other participants.
+            view["expires_in_seconds"] = json!(self
+                .agents
+                .expires(session)?
+                .saturating_duration_since(Instant::now())
+                .as_secs());
+        }
         view["your_turn"] = json!(pos == t.replies.len());
         Ok(view)
     }

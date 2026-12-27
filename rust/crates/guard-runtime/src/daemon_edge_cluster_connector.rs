@@ -28,6 +28,7 @@ struct Preview {
     thread: String,
     text: String,
     approved: bool,
+    deadline: Instant,
 }
 static LINKS: Mutex<Vec<Arc<Link>>> = Mutex::new(Vec::new());
 
@@ -72,8 +73,11 @@ pub(super) fn setup(
         let preview = link.preview.lock().ok()?;
         let review = preview
             .as_ref()
-            .filter(|p| !p.approved && state == "open")
-            .map(|p| json!({"thread_id":p.thread,"text":p.text}));
+            .filter(|p| !p.approved && state == "open" && Instant::now() < p.deadline)
+            .map(|p| {
+                json!({"thread_id":p.thread,"text":p.text,
+                "seconds_left":p.deadline.saturating_duration_since(Instant::now()).as_secs()})
+            });
         return Some((
             200,
             json!({"state":state,"session_id":*link.session.lock().ok()?, "review":review,
@@ -91,7 +95,10 @@ pub(super) fn setup(
             .find(|l| l.personal && l.key == key && Arc::strong_count(l) > 1)?;
         let mut preview = link.preview.lock().ok()?;
         let pending = preview.as_mut()?;
-        if pending.approved || input.get("thread_id")?.as_str()? != pending.thread {
+        if pending.approved
+            || Instant::now() >= pending.deadline
+            || input.get("thread_id")?.as_str()? != pending.thread
+        {
             return None;
         }
         pending.approved = true;

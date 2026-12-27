@@ -349,8 +349,7 @@ export default function OverviewConversation({
               )}
               <blockquote className="whitespace-pre-wrap break-words">{attachment.text}</blockquote>
               <p>
-                Sending saves this note in each recipient’s project memory when they read it. Other sessions
-                with access to that project may see it.
+                Each agent saves this note when it reads it. Other chats with project access can see it.
               </p>
               <ActionButton
                 variant="quiet"
@@ -374,8 +373,7 @@ export default function OverviewConversation({
           />
           {order.some((id) => sessions.get(id) === "start:codex") && (
             <p>
-              On its turn, Guard starts a new read-only Codex chat using your signed-in account. Codex
-              receives this request, the selected note and earlier replies. Your plan’s usage limits apply.
+              Guard starts a read-only Codex chat on your account. Your plan’s limits apply.
             </p>
           )}
           {checking && <p role="status">Checking connections…</p>}
@@ -434,8 +432,8 @@ export default function OverviewConversation({
             </p>
           )}
           <p>
-            Selected apps can read this message and all replies when they check in. Guard keeps the latest
-            conversation encrypted on this device until you send another.
+            Everyone selected gets your request, the attached note and shared replies. Guard keeps
+            the latest conversation encrypted on this device.
           </p>
           {reachable && missing.length > 0 && (
             <p>

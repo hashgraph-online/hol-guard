@@ -39,7 +39,7 @@ export async function connectorStatus(
     session_id?: string;
     waiting?: boolean;
     personal?: boolean;
-    review?: { thread_id: string; text: string };
+    review?: { thread_id: string; text: string; seconds_left: number };
     progress?: string;
   };
 }
@@ -97,7 +97,7 @@ export function CloudConnector({
   const [link, setLink] = useState<Connection>();
   const [busy, setBusy] = useState(false);
   const [proof, setProof] = useState<"open" | "personal" | "stop" | "share" | { session: string }>();
-  const [answer, setAnswer] = useState<string>();
+  const [answer, setAnswer] = useState<{ text: string; seconds_left: number }>();
   const [personal, setPersonal] = useState(false);
   const [progress, setProgress] = useState("");
   const [open, setOpen] = useState<boolean>();
@@ -122,7 +122,7 @@ export function CloudConnector({
         const result = await connectorStatus(network, device, scope, signal);
         if (reviewThread) {
           if (controller.signal.aborted) return;
-          setAnswer(result.review?.thread_id === reviewThread ? result.review.text : undefined);
+          setAnswer(result.review?.thread_id === reviewThread ? result.review : undefined);
           setRetrying(false);
           if (result.state === "open" && result.personal) timer = window.setTimeout(check, 2000);
           return;
@@ -265,8 +265,10 @@ export function CloudConnector({
     return (
       <div className="grid gap-3 rounded-xl border border-blue-200 bg-white p-4">
         <h5 className="font-semibold" role="status">Review {name}’s reply</h5>
-        <blockquote className="whitespace-pre-wrap break-words" dir="auto">{answer}</blockquote>
-        <p className="text-sm">Check for private details from earlier chats. Share with the group within five minutes or stop the conversation.</p>
+        <blockquote className="whitespace-pre-wrap break-words" dir="auto">{answer.text}</blockquote>
+        <p className="text-sm">Check for private details before sharing. Time left to review{" "}
+          <span className="tabular-nums">{Math.floor(answer.seconds_left / 60)}m {answer.seconds_left % 60}s</span>
+        </p>
         <ActionButton disabled={disabled || busy} onClick={() => start("share")}>
           Share reply from {name}
         </ActionButton>
@@ -284,8 +286,7 @@ export function CloudConnector({
             <p role="status">{chatStatus(progress, name)}</p>
           )}
           <p>
-            Open your personal chat in {name} and leave the message box empty. Guard will use Mac
-            Accessibility to send a code and read the reply. Keep the chat open for one task.
+            Leave {name} open with an empty message box. Guard uses Mac Accessibility to send a code and read the reply for one task.
           </p>
           <ActionButton disabled={disabled || busy || open === undefined} onClick={() => start("personal")}>
             {pairTitle}
@@ -378,6 +379,7 @@ function chatStatus(progress: string, name: string) {
     case "changed": return "The chat changed. Check the message box before trying again.";
     case "long": return "The answer was too long to share. Try a shorter request.";
     case "empty": return name + " sent an empty answer. Try asking a more specific question.";
+    case "expired": return "Review time ran out. Your reply stayed private. Connect again to retry.";
     default: return "No reply confirmed. Check the chat before trying again.";
   }
 }

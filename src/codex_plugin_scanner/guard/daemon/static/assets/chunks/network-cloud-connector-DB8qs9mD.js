@@ -86,7 +86,7 @@ function CloudConnector({
         const result = await connectorStatus(network, device, scope, signal);
         if (reviewThread) {
           if (controller.signal.aborted) return;
-          setAnswer(result.review?.thread_id === reviewThread ? result.review.text : void 0);
+          setAnswer(result.review?.thread_id === reviewThread ? result.review : void 0);
           setRetrying(false);
           if (result.state === "open" && result.personal) timer = window.setTimeout(check, 2e3);
           return;
@@ -230,8 +230,17 @@ function CloudConnector({
         name,
         "’s reply"
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("blockquote", { className: "whitespace-pre-wrap break-words", dir: "auto", children: answer }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm", children: "Check for private details from earlier chats. Share with the group within five minutes or stop the conversation." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("blockquote", { className: "whitespace-pre-wrap break-words", dir: "auto", children: answer.text }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm", children: [
+        "Check for private details before sharing. Time left to review",
+        " ",
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "tabular-nums", children: [
+          Math.floor(answer.seconds_left / 60),
+          "m ",
+          answer.seconds_left % 60,
+          "s"
+        ] })
+      ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { disabled: disabled || busy, onClick: () => start("share"), children: [
         "Share reply from ",
         name
@@ -248,9 +257,9 @@ function CloudConnector({
     !open && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       personal && progress && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: chatStatus(progress, name) }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        "Open your personal chat in ",
+        "Leave ",
         name,
-        " and leave the message box empty. Guard will use Mac Accessibility to send a code and read the reply. Keep the chat open for one task."
+        " open with an empty message box. Guard uses Mac Accessibility to send a code and read the reply for one task."
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: disabled || busy || open === void 0, onClick: () => start("personal"), children: pairTitle })
     ] }),
@@ -331,6 +340,8 @@ function chatStatus(progress, name) {
       return "The answer was too long to share. Try a shorter request.";
     case "empty":
       return name + " sent an empty answer. Try asking a more specific question.";
+    case "expired":
+      return "Review time ran out. Your reply stayed private. Connect again to retry.";
     default:
       return "No reply confirmed. Check the chat before trying again.";
   }
