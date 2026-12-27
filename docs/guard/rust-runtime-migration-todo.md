@@ -46,7 +46,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 - [x] Verify the installed macOS arm64 build against both runtime selections. All 1,269 Guard modules matched and 30 retired modules were absent. Upgrade, session refresh, uninstall, repair and ordered evidence across two shutdowns passed.
 - [x] At `997dbb3bf1`, verify the installed resident preserves schema, revision, provider authority and actual observation time after restart when replaying an earlier admission from the same writer.
-- [ ] Verify the replacement writer and legacy cases separately. An incomparable retry may add an unseen tool through the barrier. An existing tool must wait for a fresh observation when the order is unknown.
+- [x] At `9676b08fe3`, the installed macOS arm64 resident kept the replacement writer's schema, revision, provider authority and observation time across a restart and a retry. Repeating the retry without stored order also preserved the row. A later admission from the same writer still applied.
+- [x] On the same build, all 1,269 installed Guard modules matched and 30 retired modules were absent. Both wheels matched the 1,151 modules in the import audit. Upgrade from 3.62.0, session refresh, uninstall, journal recovery, repair and ordered delivery over two shutdowns passed. Both selections passed queue and removal checks. Windows observation checks remain separate. Forcing the older runtime during installation still failed the legacy probe.
 
 ### Combined build at `120be076ae`
 
