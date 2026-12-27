@@ -4,7 +4,7 @@ import {
   listContextWorkspaces,
   type ContextWorkspaceScope,
 } from "./context-assistance/workspaces-api";
-import { connectorStatus } from "./network-cloud-connector";
+import { connectorStatus, type ChatSnapshot } from "./network-cloud-connector";
 import { projectSessions } from "./network-project-sessions";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { fetchSettings } from "./guard-api";
@@ -20,7 +20,7 @@ export function useWaitingBots(
 ) {
   const bots = selected.filter(cloud);
   const key = JSON.stringify([network, device, ...bots.map((p) => [p.scope_id, sessions.get(p.scope_id)])]);
-  const [checkResult, setCheckResult] = useState<{ key: string; states: string[] }>();
+  const [checkResult, setCheckResult] = useState<{ key: string; states: string[]; chats: Map<string, ChatSnapshot> }>();
   useEffect(() => {
     if (!bots.length) {
       setCheckResult(undefined);
@@ -30,17 +30,22 @@ export function useWaitingBots(
     let timer: number;
     async function check() {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
-      const live = await listContextAgentSessions(signal)
-        .then((rows) => projectSessions(rows, Date.now()).ids)
-        .catch(() => null);
+      const observedAt = performance.now();
+      const started = Date.now();
+      const rows = await listContextAgentSessions(signal).catch(() => null);
+      const live = rows && projectSessions(rows, started).ids;
+      const chats = new Map<string, ChatSnapshot>();
       const active = await Promise.all(
         bots.map(async (p) => {
-          if (!live) return "unknown";
+          if (!live || !rows) return "unknown";
           try {
-            const status = await connectorStatus(network, device, p, signal);
+            const { review: _privateReview, ...status } = await connectorStatus(network, device, p, signal);
+            const session = rows.find((s) => s.session_id === status.session_id &&
+              s.expires_in_seconds * 1000 > Date.now() - started);
+            chats.set(p.scope_id, { status, session, observedAt });
             if (
               status.state !== "open" ||
-              !status.session_id ||
+              !session ||
               live.get(p.scope_id) !== status.session_id ||
               status.session_id !== sessions.get(p.scope_id)
             )
@@ -53,7 +58,7 @@ export function useWaitingBots(
         }),
       );
       if (controller.signal.aborted) return;
-      setCheckResult({ key, states: active });
+      setCheckResult({ key, states: active, chats });
       timer = window.setTimeout(check, 2000);
     }
     void check();
@@ -64,6 +69,7 @@ export function useWaitingBots(
   }, [network, device, key]);
   const states = checkResult?.key === key ? checkResult.states : [];
   return {
+    snapshots: checkResult?.key === key ? checkResult.chats : undefined,
     checking: (bots.length > 0 && !states.length) || states.includes("starting"),
     missing: bots.filter((_, i) => states[i] === "idle"),
     disconnected: bots.filter((_, i) => states[i] === "disconnected"),
