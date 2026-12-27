@@ -8,6 +8,7 @@
 
 use super::redirect_projection::project_saved_list;
 use crate::contained_entry;
+use crate::harness_config_names::saved_file_steers_harness;
 use crate::pretool::windows_workspace::{Action, Chain, FileStep, Program};
 use crate::pretool::workspace_contained::host_triggers::is_host_trigger;
 use crate::pretool::workspace_contained::{entry, mark_contained, REASON};
@@ -90,8 +91,8 @@ fn same_evidence(raw: &PreToolResultV1, judged: &PreToolResultV1) -> bool {
 
 /// Whether one program's output is saved and the list only reads and prints
 /// from there on: a program started later could load the file, and what it
-/// holds was never judged. A file that tools outside the sandbox act on is
-/// not saved to, and neither is one that is there already: the judgement
+/// holds was never judged. A file that tools outside the sandbox act on, or
+/// that an agent reads as instructions, is not saved to, and neither is one that is there already: the judgement
 /// without the save cannot tell what would be lost. A list that removes that
 /// file itself is judged for the removal. A note written by the shell reads as
 /// a print once its redirect is gone, and a moved file may stand where the
@@ -113,7 +114,9 @@ pub(super) fn saves_last(chain: &Chain) -> bool {
                 let free = std::fs::symlink_metadata(file)
                     .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
                     || removed.iter().any(|path| file.starts_with(path));
-                free && !is_host_trigger(&file.to_string_lossy().replace('\\', "/"))
+                let inside = file.strip_prefix(&chain.root);
+                free && inside.is_ok_and(|file| !saved_file_steers_harness(file))
+                    && !is_host_trigger(&file.to_string_lossy().replace('\\', "/"))
             }
             Action::Remove { paths, .. } => {
                 removed.extend(paths.iter().map(PathBuf::as_path));

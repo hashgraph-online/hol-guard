@@ -64,6 +64,9 @@ fn boxable(chain: &Chain, guard_home: &Path) -> bool {
     if contained_entry::guard_home_within(&chain.root, guard_home).is_some() {
         return false;
     }
+    let cargo = chain.steps.iter().any(|step| {
+        matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Cargo { .. }))
+    });
     let mut changed = false;
     let fits = chain.steps.iter().all(|step| match &step.action {
         // The copy has no place for a file saved in a folder it leaves out.
@@ -71,7 +74,7 @@ fn boxable(chain: &Chain, guard_home: &Path) -> bool {
             redirect: Some(file),
             scratch_log: false,
             ..
-        }) if !copied(&chain.root, file) => false,
+        }) if !copied(&chain.root, file) || (cargo && in_build_folder(&chain.root, file)) => false,
         Action::Run(run) => match &run.program {
             Program::Reader { stages } => !changed || !reads_past_the_copy(stages),
             // It is started from the environment the workspace holds.
@@ -98,6 +101,19 @@ fn boxable(chain: &Chain, guard_home: &Path) -> bool {
         _ => true,
     });
     fits && changed && windows_workspace::one_copy_runs(chain)
+}
+
+/// Whether `path` lies in a `target` folder at the root or beside a
+/// `Cargo.toml`, which the copy leaves out when a step runs cargo.
+fn in_build_folder(root: &Path, path: &Path) -> bool {
+    path.ancestors().any(|folder| {
+        folder
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("target"))
+            && folder.parent().is_some_and(|parent| {
+                parent.starts_with(root) && (parent == root || parent.join("Cargo.toml").is_file())
+            })
+    })
 }
 
 fn copied(root: &Path, path: &Path) -> bool {

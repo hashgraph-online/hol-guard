@@ -126,6 +126,8 @@ fn a_save_without_a_folder_in_the_copy_is_refused() {
         format!("mkdir -p out && rm -rf out && {tool} > out/run.log"),
         format!("mkdir -p __pycache__ && {tool} > __pycache__/run.log"),
         format!("mkdir -p out && {tool} > node_modules/run.log"),
+        format!("mkdir -p out && {tool} > AGENTS.md"),
+        format!("mkdir -p out && {tool} > out/agents.md"),
     ] {
         let planned = wide(&bench, &text);
         assert!(planned["value"].is_null(), "{text}: {planned}");

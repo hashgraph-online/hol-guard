@@ -6,6 +6,7 @@
 use super::output::{print, Filter, Sinks};
 use super::{failed, invalid, unavailable, Refusal};
 use crate::windows_readonly::box_run::{Ended, Prepared, Unran, Withholding, READS_A_PROGRAM};
+use guard_command::saved_file_steers_harness;
 use guard_contained_process::box_layer::Layer;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -444,12 +445,13 @@ pub(crate) fn save_folder(file: &Path, boxed: bool) -> Option<&Path> {
         .find(|folder| !boxed || !absent(folder))
 }
 
-/// Whether `step` saves its output where the copy has no place for it.
+/// Whether `step` saves its output where the copy has no place for it, or in a
+/// file an agent reads as instructions.
 pub(super) fn saves_past(step: &Value, root: &Path, withholding: &Withholding) -> bool {
     step["scratch_log"] != true
         && step["redirect"].as_str().is_some_and(|file| {
             !Path::new(file)
                 .strip_prefix(root)
-                .is_ok_and(|file| !withholding.names(file))
+                .is_ok_and(|file| !withholding.names(file) && !saved_file_steers_harness(file))
         })
 }

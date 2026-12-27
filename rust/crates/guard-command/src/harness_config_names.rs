@@ -89,6 +89,18 @@ pub fn steers_harness<'a>(parts: impl IntoIterator<Item = &'a str>) -> bool {
         })
 }
 
+/// True when `relative`, a file of the workspace, is harness configuration or
+/// an agent instruction file, or lies in a folder named like one. Windows
+/// drops the dots and spaces a name ends in, so they are not read.
+pub fn saved_file_steers_harness(relative: &std::path::Path) -> bool {
+    let path = relative.to_string_lossy().replace('\\', "/");
+    let parts: Vec<&str> = path
+        .split('/')
+        .map(|part| part.trim_end_matches(['.', ' ']))
+        .collect();
+    steers_harness(parts.iter().copied()) || parts.iter().any(|part| steers_harness([*part]))
+}
+
 /// True when a write to `canonical` (the resolved target) or to `supplied`
 /// (the spelling the caller used) lands on harness configuration inside
 /// `workspace`. Both count: a link such as `AGENTS.md -> docs/rules.md`

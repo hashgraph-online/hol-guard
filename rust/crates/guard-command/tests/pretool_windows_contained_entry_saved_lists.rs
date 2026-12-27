@@ -75,12 +75,12 @@ impl Bench {
 }
 
 fn asks(verdict: &(String, String)) -> bool {
-    !["allow", "warn", "sandbox-required"].contains(&verdict.0.as_str())
+    verdict.0 == "review"
 }
 
 /// Each row is the list and the same list without its save, which the
 /// sandbox has to take first: the save alone never opens the route.
-const SAVED: [(&str, &str); 10] = [
+const SAVED: [(&str, &str); 12] = [
     (
         "python3 calc.py > run.log 2>&1; echo \"rc $?\"; tail -3 run.log",
         "python3 calc.py 2>&1; echo \"rc $?\"; tail -3 run.log",
@@ -121,6 +121,14 @@ const SAVED: [(&str, &str); 10] = [
         "mkdir -p Out && python3 calc.py > out/run.log",
         "mkdir -p Out && python3 calc.py",
     ),
+    (
+        "python3 other.py; mkdir -p out; python3 calc.py > out/run.log",
+        "python3 other.py; mkdir -p out; python3 calc.py",
+    ),
+    (
+        "python3 other.py && mkdir -p out && python3 calc.py > out/run.log",
+        "python3 other.py && mkdir -p out && python3 calc.py",
+    ),
 ];
 
 #[test]
@@ -158,7 +166,6 @@ fn a_save_that_leaves_the_project_or_can_be_run_keeps_its_review() {
         "python3 calc.py > NOTES.txt; echo \"rc $?\"",
         "python3 calc.py > notes.txt 2>&1; echo \"rc $?\"; tail -3 notes.txt",
         "python3 calc.py > there/kept.txt; echo \"rc $?\"",
-        "mv notes.txt run.log && python3 calc.py > run.log",
         // The shell writes a file first, which a print does not show.
         "echo 5 > input.txt; python3 calc.py > run.log",
         "python3 calc.py >> run.log; echo \"rc $?\"",
@@ -168,9 +175,6 @@ fn a_save_that_leaves_the_project_or_can_be_run_keeps_its_review() {
         "python3 calc.py > .git/hooks/pre-commit; echo \"rc $?\"",
         "python3 calc.py > .husky/pre-commit; echo \"rc $?\"",
         "python3 calc.py > .vscode/tasks.json; echo \"rc $?\"",
-        "python3 calc.py > other.py; python3 other.py",
-        "python3 calc.py > gen.js; node gen.js",
-        "python3 calc.py > run.log; cp run.log other.py; python3 other.py",
         "python3 calc.py > run.log; mv run.log other.py",
         "python3 key.py > run.log; echo \"rc $?\"",
         "python3 missing.py > run.log; echo \"rc $?\"",
@@ -178,10 +182,21 @@ fn a_save_that_leaves_the_project_or_can_be_run_keeps_its_review() {
         "mkdir -p out && python3 calc.py > out/.env",
         "mkdir -p out && python3 calc.py > out/.vscode/tasks.json",
         "mkdir -p .vscode && python3 calc.py > .vscode/tasks.json",
+        // An agent reads what these files say as instructions.
+        "python3 calc.py > AGENTS.md; echo \"rc $?\"",
+        "python3 calc.py > claude.md; echo \"rc $?\"",
+        "python3 calc.py > .cursorrules; echo \"rc $?\"",
+        "python3 calc.py > .mcp.json; echo \"rc $?\"",
+        "rm -f AGENTS.md && python3 calc.py > AGENTS.md",
+        "mkdir -p docs && python3 calc.py > docs/AGENTS.md",
+        "mkdir -p .github/prompts && python3 calc.py > .github/prompts/a.md",
+        "mkdir -p .clinerules && python3 calc.py > .clinerules/a.md",
         // The shell would not start this one: nothing makes the folder.
         "python3 calc.py > gone/run.log; echo \"rc $?\"",
         "mkdir -p other && python3 calc.py > gone/run.log",
         "mkdir out/deep; python3 calc.py > out/deep/run.log",
+        // The folder is made only if the first program succeeds.
+        "python3 other.py && mkdir -p out; python3 calc.py > out/run.log",
         "mkdir -p out && rm -rf out && python3 calc.py > out/run.log",
         "mkdir -p out && rm -rf Out && python3 calc.py > out/run.log",
         "rm -rf there && python3 calc.py > there/run.log",
@@ -195,4 +210,55 @@ fn a_save_that_leaves_the_project_or_can_be_run_keeps_its_review() {
     .filter(|(_, verdict)| !asks(verdict))
     .collect();
     assert!(let_through.is_empty(), "{let_through:#?}");
+}
+
+/// Another rule already refuses these, with the switch off too.
+#[test]
+fn a_saved_file_that_is_run_or_moved_onto_stays_refused() {
+    let _host = answering(true);
+    let bench = Bench::new();
+    for command in [
+        "mv notes.txt run.log && python3 calc.py > run.log",
+        "python3 calc.py > other.py; python3 other.py",
+        "python3 calc.py > gen.js; node gen.js",
+        "python3 calc.py > run.log; cp run.log other.py; python3 other.py",
+    ] {
+        for on in [false, true] {
+            let (action, reason) = bench.weigh("claude-code", on, command);
+            assert_eq!(
+                (action.as_str(), reason.as_str()),
+                ("block", "native_command_extension_evaluation_failed"),
+                "switch {on}: {command}"
+            );
+        }
+    }
+}
+
+/// Cargo's build folder is left out of the copy, so nothing can be saved there.
+/// A list that makes a folder and runs cargo asks without the save as well.
+#[test]
+fn a_save_into_a_build_folder_is_held_only_beside_cargo() {
+    let _host = answering(true);
+    let bench = Bench::new();
+    let put = |name: &str, text: &str| std::fs::write(bench.work.join(name), text).unwrap();
+    std::fs::create_dir_all(bench.work.join("src")).unwrap();
+    put("src/lib.rs", "pub fn scrub() {}\n");
+    put(
+        "Cargo.toml",
+        "[package]\nname = \"log_scrubber\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    put(
+        "Cargo.lock",
+        "version = 3\n\n[[package]]\nname = \"log_scrubber\"\nversion = \"0.1.0\"\n",
+    );
+    for (command, runs) in [
+        ("mkdir -p out && cargo test > out/run.log", false),
+        ("mkdir -p target && cargo test > target/run.log", false),
+        ("mkdir -p Target && cargo test > Target/run.log", false),
+        ("mkdir -p target && python3 calc.py > target/run.log", true),
+    ] {
+        let verdict = bench.weigh("claude-code", true, command);
+        assert_eq!(bench.sandboxed(command), runs, "{command}: {verdict:?}");
+        assert!(runs || asks(&verdict), "{command}: {verdict:?}");
+    }
 }
