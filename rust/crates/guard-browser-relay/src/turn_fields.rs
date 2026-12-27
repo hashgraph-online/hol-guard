@@ -19,7 +19,7 @@ use crate::pump::Link;
 /// The name of Guard's own world in a page. The driver never hears of it.
 pub(crate) const WORLD: &str = "hol-guard-turn";
 /// A note this late may hold what the person typed, so it is not taken. Nobody types a code in less.
-const NOTE_WITHIN_MS: u32 = 300;
+pub(crate) const NOTE_WITHIN: Duration = Duration::from_millis(300);
 /// A page may move while it is asked, so it is asked again.
 const TRIES: usize = 2;
 /// All the pages together get this long. After it a page is left.
@@ -55,6 +55,8 @@ const FIELDS: &str = r#"(noting, begun, within, ...closed) => {
         } else if (text.trim() && named(node)) {
           node.textContent = '';
           node.dispatchEvent(new Event('input', { bubbles: true }));
+          // The page can put it back.
+          if (node.textContent.trim()) left = true;
         } else if (text.trim() && before?.get(node) !== text) {
           left = true;
         }
@@ -66,6 +68,7 @@ const FIELDS: &str = r#"(noting, begun, within, ...closed) => {
       } else if (node.value && touched(node, root)) {
         node.value = '';
         node.dispatchEvent(new Event('input', { bubbles: true }));
+        if (node.value) left = true;
       }
     }
   }
@@ -79,7 +82,11 @@ impl Link {
     pub(crate) fn note_fields(&self, begun: SystemTime) {
         let begun = begun.duration_since(UNIX_EPOCH).unwrap_or_default();
         let begun = u64::try_from(begun.as_millis()).unwrap_or_default();
-        let noting = [json!(true), json!(begun), json!(NOTE_WITHIN_MS)];
+        let noting = [
+            json!(true),
+            json!(begun),
+            json!(NOTE_WITHIN.as_millis() as u64),
+        ];
         let until = Instant::now() + EMPTY_WITHIN;
         self.on_every_page(|page| self.in_every_frame(page, &noting, until));
     }
@@ -87,9 +94,9 @@ impl Link {
     /// Empties the fields the person typed in. A page that does not say it did so is left for an
     /// empty one: what it shows may be the person's. A page that stays all the same is not handed
     /// back, so its connection ends.
-    pub(crate) fn empty_fields(&self, until: Instant) {
+    pub(crate) fn empty_fields(&self, pages: &[Option<String>], until: Instant) {
         let emptying = [json!(false), json!(0), json!(0)];
-        self.on_every_page(|page| {
+        self.on_pages(pages, |page| {
             if (0..TRIES).any(|_| self.in_every_frame(page, &emptying, until)) {
                 return;
             }

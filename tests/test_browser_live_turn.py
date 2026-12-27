@@ -127,6 +127,7 @@ def test_the_persons_words_are_found_in_any_file(tmp_path: Path) -> None:
     assert turn.written_down(tmp_path) == []
     (tmp_path / "logs" / "store.db").write_bytes(b"\x00" + turn.COOKIE.encode() + b"\x00")
     assert turn.written_down(tmp_path) == ["the sign-in cookie"]
+    assert turn.written_down(tmp_path / "none", [b"", b"typed " + turn.CODE.encode()]) == ["the code"]
 
 
 def test_a_card_for_a_step_the_agent_repeats_is_not_a_fault() -> None:

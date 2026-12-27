@@ -141,10 +141,14 @@ impl Link {
         }
     }
 
+    /// The open pages, each by its session.
+    pub(crate) fn pages(&self) -> Vec<Option<String>> {
+        lock(&self.tracker).page_sessions()
+    }
+
     /// Whether `page` is still open.
     pub(crate) fn shows(&self, page: Option<&str>) -> bool {
-        let pages = lock(&self.tracker).page_sessions();
-        pages.iter().any(|open| open.as_deref() == page)
+        self.pages().iter().any(|open| open.as_deref() == page)
     }
 
     /// Ends the connection on both sides.
@@ -160,7 +164,15 @@ impl Link {
     /// Does the same with every open page at once, so that a page that does not answer holds up no
     /// other.
     pub(crate) fn on_every_page<T: Send>(&self, step: impl Fn(Option<&str>) -> T + Sync) -> Vec<T> {
-        let pages = lock(&self.tracker).page_sessions();
+        self.on_pages(&self.pages(), step)
+    }
+
+    /// The same with these pages only.
+    pub(crate) fn on_pages<T: Send>(
+        &self,
+        pages: &[Option<String>],
+        step: impl Fn(Option<&str>) -> T + Sync,
+    ) -> Vec<T> {
         std::thread::scope(|scope| {
             let step = &step;
             let asked: Vec<_> = pages

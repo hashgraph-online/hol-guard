@@ -1184,6 +1184,7 @@
       "src/pretool/sed_append_scripts.rs",
       "src/pretool/sed_edit_roots.rs",
       "src/pretool/sed_edits.rs",
+      "src/pretool/sed_other_reading.rs",
       "src/pretool/sed_perl_edits.rs",
       "src/pretool/segment_proof.rs",
       "src/pretool/segment_proof_cd_list.rs",
