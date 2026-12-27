@@ -91,13 +91,12 @@ export function Transcript({
       <p role="status">
         {!thread.next && "Everyone replied"}
         {thread.next && thread.ended && "Conversation ended before " + name(thread.next) + " replied."}
-        {thread.next && !thread.ended && "Waiting for " + name(thread.next)}
+        {thread.next && !thread.ended && !thread.requested && "Waiting for " + name(thread.next)}
+        {thread.next && !thread.ended && thread.requested && name(thread.next) + " received the task."}
       </p>
       {thread.next && !thread.ended && (
         <div className="space-y-2 rounded-lg bg-slate-50 p-3">
-          {thread.requested ? (
-            <p>{name(thread.next)} asked for the task. No reply yet.</p>
-          ) : (
+          {!thread.requested && (
             <p>Queued on this device until {name(thread.next)} checks in. Keep Guard open.</p>
           )}
           <ActionButton variant="outline" disabled={busy} onClick={() => void stop()}>

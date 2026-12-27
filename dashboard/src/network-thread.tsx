@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { CloudConnector, WakeInstructions } from "./network-cloud-connector";
+import { ContextAssistanceApiError } from "./context-assistance/api";
 import { requestContextWorkspace, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
@@ -186,8 +187,12 @@ export default function OverviewConversation({
       setNoteError("");
       setOrder([]);
       setConnecting({});
-    } catch {
-      setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
+    } catch (cause) {
+      if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
+        setNoteError("The saved notes changed. Remove the note and choose it again. Your draft is still here.");
+      } else {
+        setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
+      }
     } finally {
       setBusy(false);
     }
@@ -197,6 +202,20 @@ export default function OverviewConversation({
   return (
     <section aria-label="Group conversation" className="space-y-3 rounded-xl bg-white p-4">
       <h4 className="font-semibold">{thread ? "Latest conversation" : "Ask your agents"}</h4>
+      {connection && thread?.requested && !thread.ended && projects
+        .filter((p) => cloud(p) && p.app === thread.next)
+        .map((p) => (
+          <CloudConnector
+            key={thread.thread_id + p.scope_id}
+            reviewThread={thread.thread_id}
+            scope={p}
+            name={name(p.app)}
+            network={network}
+            device={device}
+            gate={connection.approval ?? null}
+            disabled={busy || connection.approval === undefined}
+          />
+        ))}
       {thread && <Transcript thread={thread} network={network} busy={busy} stop={stop} />}
       {error && (
         <p role="alert">
@@ -335,14 +354,14 @@ export default function OverviewConversation({
               )}
               <blockquote className="whitespace-pre-wrap break-words">{attachment.text}</blockquote>
               <p>
-                Sending saves this note in each recipient’s project memory when they read it. Other sessions
-                with access to that project may see it.
+                Each agent saves this note when it reads it. Other chats with project access can see it.
               </p>
               <ActionButton
                 variant="quiet"
                 onClick={() => {
                   setAttachment(undefined);
                   setNotes([]);
+                  setNoteError("");
                 }}
               >
                 Remove note
@@ -360,8 +379,7 @@ export default function OverviewConversation({
           />
           {order.some((id) => sessions.get(id) === "start:codex") && (
             <p>
-              On its turn, Guard starts a new read-only Codex chat using your signed-in account. Codex
-              receives this request, the selected note and earlier replies. Your plan’s usage limits apply.
+              Guard starts a read-only Codex chat on your account. Your plan’s limits apply.
             </p>
           )}
           {checking && <p role="status">Checking connections…</p>}
@@ -420,8 +438,8 @@ export default function OverviewConversation({
             </p>
           )}
           <p>
-            Selected apps can read this message and all replies when they check in. Guard keeps the latest
-            conversation encrypted on this device until you send another.
+            Everyone selected gets your request, the attached note and shared replies. Guard keeps
+            the latest conversation encrypted on this device.
           </p>
           {reachable && missing.length > 0 && (
             <p>
