@@ -21,7 +21,7 @@ impl Chat<'_> {
         self.check()?;
         let result = self.run_script(mode, marker, draft);
         if !draft.is_empty()
-            && !matches!(result.as_deref(), Ok("sent") | Err("draft") | Err("open"))
+            && !matches!(result.as_deref(), Ok("sent") | Err(&"draft") | Err(&"open"))
         {
             // A cancelled send can leave the editor populated. Never retry the send.
             let _ = self.run_script("discard", marker, draft);
