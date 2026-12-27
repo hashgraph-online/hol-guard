@@ -8,7 +8,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -191,6 +191,93 @@ fn a_terminated_daemon_records_why_and_a_killed_one_is_named_by_the_next() {
         log.contains(&format!("exiting pid={first_pid} reason=signal_term")),
         "{log}"
     );
+}
+
+fn start_with_interrupt_disposition(home: &Path, ignored: bool) -> Daemon {
+    use nix::libc;
+
+    let mut command = Command::new(runtime_binary());
+    // SAFETY: prepare initialized signal storage before the child exists;
+    // sigemptyset/sigaddset only modify these local values.
+    let (action, signals) = unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        let mut signals: libc::sigset_t = std::mem::zeroed();
+        action.sa_sigaction = if ignored {
+            libc::SIG_IGN
+        } else {
+            libc::SIG_DFL
+        };
+        assert_eq!(libc::sigemptyset(&mut action.sa_mask), 0);
+        assert_eq!(libc::sigemptyset(&mut signals), 0);
+        assert_eq!(libc::sigaddset(&mut signals, libc::SIGINT), 0);
+        (action, signals)
+    };
+    // SAFETY: only the synthetic child, before exec, calls async-signal-safe
+    // sigaction/sigprocmask with prepared storage. The test runner's signal
+    // disposition and mask are untouched.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::sigaction(libc::SIGINT, &action, std::ptr::null_mut()) != 0
+                || libc::sigprocmask(libc::SIG_UNBLOCK, &signals, std::ptr::null_mut()) != 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    launch_daemon(home, command)
+}
+
+fn assert_health(daemon: &Daemon) {
+    let mut socket = std::net::TcpStream::connect(("127.0.0.1", daemon.port)).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    socket
+        .write_all(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(socket).read_line(&mut line).unwrap();
+    assert!(line.contains(" 200 "), "{line}");
+}
+
+#[test]
+fn default_process_interrupt_exits_cleanly_and_records_its_reason() {
+    let home = private_home();
+    let daemon = start_with_interrupt_disposition(home.path(), false);
+    assert_health(&daemon);
+    let pid = daemon.pid();
+    let status = daemon.stop(Signal::SIGINT);
+    assert_eq!(status.code(), Some(0), "{status:?}");
+    let exits = events_of(home.path(), pid, "exiting");
+    assert_eq!(exits.len(), 1, "{:?}", journal(home.path()));
+    assert_eq!(exits[0]["reason"], "signal_int");
+
+    // A successor sees a recorded clean exit, not a vanished predecessor.
+    let restarted = start(home.path());
+    assert_health(&restarted);
+    assert!(events_of(home.path(), pid, "unclean_exit_detected").is_empty());
+    let status = restarted.stop(Signal::SIGTERM);
+    assert_eq!(status.signal(), Some(Signal::SIGTERM as i32), "{status:?}");
+}
+
+#[test]
+fn inherited_ignored_process_interrupt_preserves_intake() {
+    let home = private_home();
+    let daemon = start_with_interrupt_disposition(home.path(), true);
+    assert_health(&daemon);
+    let pid = daemon.pid();
+    kill(Pid::from_raw(pid as i32), Signal::SIGINT).unwrap();
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(50));
+        assert_health(&daemon);
+    }
+    assert!(events_of(home.path(), pid, "exiting").is_empty());
+    let status = daemon.stop(Signal::SIGTERM);
+    assert_eq!(status.signal(), Some(Signal::SIGTERM as i32), "{status:?}");
+    let exits = events_of(home.path(), pid, "exiting");
+    assert_eq!(exits.len(), 1, "{:?}", journal(home.path()));
+    assert_eq!(exits[0]["reason"], "signal_term");
 }
 
 #[test]
