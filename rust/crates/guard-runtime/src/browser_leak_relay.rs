@@ -392,7 +392,7 @@ fn load_leaves(
 
 /// What the form sent with the load of `url` would leak.
 fn form_leaves(
-    session: &Session,
+    session: &mut Session,
     url: &str,
     body: Option<&str>,
     unread: bool,

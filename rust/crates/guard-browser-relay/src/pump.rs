@@ -5,7 +5,7 @@
 //! target tracking, replies release their slot, and everything is forwarded to the driver untouched.
 //! Any error on either side closes both connections; nothing falls through unrelayed.
 
-use std::collections::HashMap;
+use std::collections::{hash_map::Entry, HashMap};
 use std::io;
 use std::net::TcpStream;
 use std::sync::atomic::AtomicUsize;
@@ -239,10 +239,15 @@ impl Link {
     }
 
     /// Sends the driver one message of the browser, unless it is the person's turn.
-    fn tell_driver(&self, text: String, answers: Option<u64>) -> io::Result<()> {
+    fn tell_driver(&self, text: String) -> io::Result<()> {
         let now = self.turn.read();
         self.catch_up(*now)?;
-        let heard = self.side.hear(*now, &text, answers);
+        self.pass_on(*now, text, None)
+    }
+
+    /// Judges a message by the turn it was heard in, so the caller still reads that turn.
+    fn pass_on(&self, now: Now, text: String, answers: Option<u64>) -> io::Result<()> {
+        let heard = self.side.hear(now, &text, answers);
         let text = match heard {
             Heard::Pass => text,
             Heard::Instead(text) => text,
@@ -338,7 +343,11 @@ impl Link {
                 .unwrap_or(text),
         };
         // Both sides take an id before they look for the other's, so one of them always sees it.
-        *lock(&self.pending).entry(command.id).or_insert(0) += 1;
+        // An id has one command at a time: a late answer must not pass for a newer one's.
+        match lock(&self.pending).entry(command.id) {
+            Entry::Occupied(_) => return answer(ID_IN_USE),
+            Entry::Vacant(free) => free.insert(1),
+        };
         if self.asker.awaits(command.id) {
             release(&self.pending, command.id);
             return answer(ID_IN_USE);
@@ -412,23 +421,23 @@ fn browser_loop(mut reader: Reader, link: &Arc<Link>) {
 }
 
 fn heard_from_browser(link: &Arc<Link>, text: String) -> io::Result<()> {
-    // Both under one lock: a turn that ends looks at every page that was heard of before.
-    let answers = {
-        let now = link.turn.read();
-        link.catch_up(*now)?;
-        observe(&text, &link.tracker, &link.pending)
-    };
+    // All under one lock: a turn that ends looks at every page that was heard of before, and what
+    // was heard during a turn is judged as such.
+    let now = link.turn.read();
+    link.catch_up(*now)?;
+    let answers = observe(&text, &link.tracker, &link.pending);
     if let Some(downloads) = &link.downloads {
         // The driver hears a download finished only once Guard decided it.
         if let Seen::Completed(event) = downloads.observe(&text) {
+            drop(now);
             let link = Arc::clone(link);
             downloads.hand_over(event, move |text| {
-                let _ = link.tell_driver(text, None);
+                let _ = link.tell_driver(text);
             });
             return Ok(());
         }
     }
-    link.tell_driver(text, answers)
+    link.pass_on(*now, text, answers)
 }
 
 /// Reads what target tracking needs from one browser message. A reply only releases its slot, so

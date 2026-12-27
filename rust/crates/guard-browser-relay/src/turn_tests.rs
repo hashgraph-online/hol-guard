@@ -35,6 +35,8 @@ pub(crate) struct Page {
     opens: Arc<AtomicBool>,
     /// Its page shows another document while it is emptied.
     pub(crate) moves: Arc<AtomicBool>,
+    /// Emptying a field in one frame fills one in another.
+    pub(crate) refills: Arc<AtomicBool>,
     /// The page takes two seconds for a script.
     late: Arc<AtomicBool>,
 }
@@ -113,6 +115,12 @@ impl Page {
                 "Runtime.evaluate" if command["params"]["expression"] == "document" => {
                     json!({"result": {"objectId": "document"}})
                 }
+                "Runtime.callFunctionOn"
+                    if self.refills.load(Ordering::SeqCst)
+                        && command["params"]["arguments"][0]["value"] == "again" =>
+                {
+                    json!({"result": {"value": "left"}})
+                }
                 "Runtime.callFunctionOn" if self.draft.load(Ordering::SeqCst) => {
                     json!({"result": {"value": "left"}})
                 }
@@ -156,7 +164,7 @@ pub(crate) struct Driver {
 }
 
 impl Driver {
-    fn write(&mut self, id: u64, method: &str, params: Value) {
+    pub(crate) fn write(&mut self, id: u64, method: &str, params: Value) {
         let command = json!({"id": id, "method": method, "params": params});
         send(&mut self.stream, &Message::Text(command.to_string()), true);
     }
