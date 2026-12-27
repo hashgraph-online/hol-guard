@@ -113,13 +113,17 @@ fn whole_quoted_box_setting_command(
     let Some(inner) = word
         .strip_prefix('\'')
         .and_then(|text| text.strip_suffix('\''))
-        .or_else(|| word.strip_prefix('"').and_then(|text| text.strip_suffix('"')))
+        .or_else(|| {
+            word.strip_prefix('"')
+                .and_then(|text| text.strip_suffix('"'))
+        })
     else {
         return false;
     };
-    if inner.bytes().any(|byte| {
-        !byte.is_ascii_graphic() || matches!(byte, b'\'' | b'"' | b'\\' | b'$' | b'`')
-    }) {
+    if inner
+        .bytes()
+        .any(|byte| !byte.is_ascii_graphic() || matches!(byte, b'\'' | b'"' | b'\\' | b'$' | b'`'))
+    {
         return false;
     }
     inner.split_once('=').is_some_and(|(name, _)| {

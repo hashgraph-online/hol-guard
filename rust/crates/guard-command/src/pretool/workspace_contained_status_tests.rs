@@ -198,7 +198,11 @@ fn a_box_setting_is_seen_on_the_issued_text_without_executing_it() {
             extraction_provenance: "pre-tool-generic".into(),
         })
         .unwrap();
-        assert_eq!(super::changes_box_setting(&model, Some(command)), expected, "{command}");
+        assert_eq!(
+            super::changes_box_setting(&model, Some(command)),
+            expected,
+            "{command}"
+        );
     }
 }
 
@@ -222,7 +226,10 @@ fn only_a_proved_whole_quoted_word_is_not_a_box_assignment() {
         assert!(model.segments[0].executable.is_none(), "{command}");
         assert_eq!(model.segments[0].environment_names, ["UV_CACHE_DIR"]);
         assert_eq!(model.segments[0].tokens, ["UV_CACHE_DIR=.cache"]);
-        assert!(!super::changes_box_setting(&model, Some(command)), "{command}");
+        assert!(
+            !super::changes_box_setting(&model, Some(command)),
+            "{command}"
+        );
         assert!(super::changes_box_setting(&model, None), "{command}");
 
         // Never trust a projected model, a stale raw spelling or a changed span.
@@ -265,6 +272,9 @@ fn only_a_proved_whole_quoted_word_is_not_a_box_assignment() {
                 .any(|name| name == "UV_CACHE_DIR"),
             "{command}"
         );
-        assert!(super::changes_box_setting(&model, Some(command)), "{command}");
+        assert!(
+            super::changes_box_setting(&model, Some(command)),
+            "{command}"
+        );
     }
 }
