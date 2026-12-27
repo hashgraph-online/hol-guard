@@ -121,8 +121,9 @@ def _read_again(publisher: NativePolicySnapshotPublisher, before: tuple[Any, Any
 
     The storage deadline does not cover compiling the policy, so a timer
     ends the wait when the budget runs out while a pass is still running. It
-    withdraws an enforced policy. A Watch snapshot stays and is refreshed, as
-    for any other input that cannot be read.
+    withdraws an enforced policy, and any policy that could not be compiled.
+    Otherwise a Watch snapshot stays and is refreshed, as for any other input
+    that cannot be read.
     """
 
     deadline = time.monotonic() + _REREAD_BUDGET_SECONDS
@@ -136,7 +137,7 @@ def _read_again(publisher: NativePolicySnapshotPublisher, before: tuple[Any, Any
         with publisher._condition:
             if finished or publisher._epoch != epoch:
                 return
-            publisher._republish_preserving_watch()
+            _queue_republish_locked(publisher)
         publisher._close_direct_lane_ack()
 
     expiry = threading.Timer(_REREAD_BUDGET_SECONDS, expire)
@@ -219,8 +220,17 @@ def _schedule_next_recheck(publisher: NativePolicySnapshotPublisher, started: fl
 def _treat_inputs_as_changed(publisher: NativePolicySnapshotPublisher) -> None:
     publisher._close_direct_lane_ack()
     with publisher._condition:
+        _queue_republish_locked(publisher)
+
+
+def _queue_republish_locked(publisher: NativePolicySnapshotPublisher) -> None:
+    if publisher._policy_unread:
+        # The policy itself could not be compared. Neither Watch nor a queued
+        # renewal is a reason to keep serving it.
+        publisher._policy_unread = False
+        if publisher._acked:
+            publisher.request_publish()
+    elif publisher._acked and publisher._renewal_after_generation is None:
         # A pending publish compiles every input from scratch. Requeueing it
         # on each failed poll would reset its retry backoff.
-        publish_pending = not publisher._acked or publisher._renewal_after_generation is not None
-    if not publish_pending:
         publisher._republish_preserving_watch()

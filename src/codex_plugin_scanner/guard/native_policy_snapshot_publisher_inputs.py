@@ -348,6 +348,9 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         paths.append(machine_paths.state_root / "managed-policy-cache.json")
         return tuple(path for path in paths if path is not None)
 
+    # A compile missed an answer, so no pass has compared the policy since.
+    _policy_unread = False
+
     def _policy_input_changed(self, changed_paths: set[str] | None = None) -> bool:
         """Compare effective policy in the publisher thread, never in hooks."""
 
@@ -395,14 +398,16 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
             )
         except NativePolicySnapshotError as error:
             if error.__cause__ is not None and store_gave_no_answer(error.__cause__):
-                # The caller may ask the store again before it withdraws the
-                # policy.
+                # The caller may ask the store again. If that does not help,
+                # it withdraws the policy as the unavailable case below does.
+                self._policy_unread = True
                 raise error.__cause__ from None
             # A missing composer cannot prove the database write left the
             # effective policy unchanged. Record unavailable and withdraw.
             current_fingerprint = ("unavailable", "", "")
         except (OSError, TypeError, ValueError, RuntimeError):
             current_fingerprint = ("unavailable", "", "")
+        self._policy_unread = False
         # Observation is independent of acknowledgment: unchanged inputs must
         # not reset a failed publication's retry backoff on every database write.
         previous_fingerprint = (
