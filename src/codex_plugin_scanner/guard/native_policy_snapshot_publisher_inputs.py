@@ -399,8 +399,8 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
             )
         except NativePolicySnapshotError as error:
             if error.__cause__ is not None and store_gave_no_answer(error.__cause__):
-                # The caller may ask the store again. If that does not help,
-                # it withdraws the policy as the unavailable case below does.
+                # Keep the unread marker set. Reconciliation withdraws the
+                # acknowledged policy before republishing.
                 raise error.__cause__ from None
             # A missing composer cannot prove the database write left the
             # effective policy unchanged. Record unavailable and withdraw.
