@@ -1,5 +1,5 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, S as SettingsSaveProofModal, G as fetchSettings, l as listContextWorkspaces, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, p as projectSessions } from "./network-workspace-DsqdUi6_.js";
+import { l as localName, p as projectSessions } from "./network-workspace-_ZYG1YDj.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-DrybYN01.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
@@ -313,6 +313,8 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
   const [failed, setFailed] = reactExports.useState(false);
   const [revision, reload] = reactExports.useState(0);
   const [approval, setApproval] = reactExports.useState();
+  const [open, setOpen] = reactExports.useState(/* @__PURE__ */ new Map());
+  const [occupied, setOccupied] = reactExports.useState(0);
   const [sessions, setSessions] = reactExports.useState(/* @__PURE__ */ new Map());
   const [loaded, setLoaded] = reactExports.useState(false);
   reactExports.useLayoutEffect(() => {
@@ -340,10 +342,12 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
         setApproval(settings?.settings.approval_gate ?? null);
         setFailed(false);
         const { ids, next } = projectSessions(active, started);
+        setOpen(new Map(ids));
+        setOccupied(active.length);
         timer = window.setTimeout(refresh, next);
         for (const project of all) {
           const fresh = canStart && project.app === "codex" || canStartOmp && project.app === "omp";
-          if (fresh && (project.app === "omp" || !ids.has(project.scope_id))) {
+          if (fresh) {
             ids.set(project.scope_id, `start:${project.app}`);
           }
         }
@@ -375,6 +379,8 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
     failed,
     retry: () => reload((v) => v + 1),
     sessions,
+    open,
+    occupied,
     connection: nativeSetup ? { approval, refresh: () => reload((v) => v + 1) } : void 0
   };
 }
@@ -388,10 +394,17 @@ function OverviewConversation({
   rosterReady,
   team
 }) {
-  const { projects: all, sessions, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
+  const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
   const [choices, setChoices] = reactExports.useState([]);
   const order = choices.map((p) => p.scope_id);
+  const codex = choices.find((p) => p.app === "codex")?.scope_id;
+  const [terminal, setTerminal] = reactExports.useState();
+  reactExports.useLayoutEffect(() => setTerminal(void 0), [codex]);
+  const sessions = new Map(defaults);
+  const available = codex && open.get(codex);
+  const expired = !!terminal && terminal !== available;
+  if (codex && terminal) sessions.set(codex, expired ? "" : terminal);
   const fresh = choices.filter((p) => sessions.get(p.scope_id) === `start:${p.app}`);
   const [message, setMessage] = reactExports.useState("");
   const composer = reactExports.useRef(null);
@@ -419,7 +432,8 @@ function OverviewConversation({
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
   const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !writing && !readFailed && thread !== void 0;
-  const valid = readyToConnect && rosterReady && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !loadingNote && (!attachment || !!source);
+  const full = occupied + fresh.length > 8;
+  const valid = readyToConnect && rosterReady && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !loadingNote && (!attachment || !!source);
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map(
     (app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i])
@@ -636,6 +650,17 @@ function OverviewConversation({
           placeholder: "What should they work on together?"
         }
       ),
+      canStart && codex && (available || terminal) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2 text-sm", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            type: "checkbox",
+            checked: !!terminal,
+            onChange: (event) => setTerminal(event.target.checked ? available : void 0)
+          }
+        ),
+        expired ? "That terminal closed or changed. Uncheck to start Codex instead." : "Use my open Codex terminal. It needs to check for messages to reply."
+      ] }),
       tooLong && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Shorten your request before sending." }),
       localProject && !attachment && (!writing ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setWriting(true), children: "Write a brief" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-lg bg-slate-50 p-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { children: [
@@ -753,10 +778,19 @@ function OverviewConversation({
             name(p.app),
             " to check in"
           ] }) }, p.scope_id)),
+          full && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+            "Close ",
+            occupied + fresh.length - 8 === 1 ? "one agent session" : "two agent sessions",
+            " to start another request.",
+            " ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "underline", onClick: retry, children: "Check again" })
+          ] }),
           fresh.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm", children: [
             "Guard starts ",
             fresh.map((p) => name(p.app)).join(" and "),
-            " for this request only. Your plan’s limits apply."
+            " for this request only. ",
+            fresh.some((p) => p.app === "codex") && "Codex uses the default login. ",
+            "Your plan’s limits apply."
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm", children: [
             choices.map((p) => name(p.app)).join(" → "),

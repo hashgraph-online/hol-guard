@@ -89,6 +89,8 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
   const [failed, setFailed] = useState(false);
   const [revision, reload] = useState(0);
   const [approval, setApproval] = useState<GuardApprovalGatePublicConfig | null>();
+  const [open, setOpen] = useState(new Map<string, string>());
+  const [occupied, setOccupied] = useState(0);
   const [sessions, setSessions] = useState(new Map<string, string>());
   const [loaded, setLoaded] = useState(false);
   useLayoutEffect(() => { setLoaded(false); }, [enabled]);
@@ -114,6 +116,8 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
         setApproval(settings?.settings.approval_gate ?? null);
         setFailed(false);
         const { ids, next } = projectSessions(active, started);
+        setOpen(new Map(ids));
+        setOccupied(active.length);
         timer = window.setTimeout(refresh, next);
         for (const project of all) {
           const fresh = (canStart && project.app === "codex") || (canStartOmp && project.app === "omp");
@@ -154,7 +158,7 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
     loaded: enabled && loaded && !failed,
     failed,
     retry: () => reload((v) => v + 1),
-    sessions,
+    sessions, open, occupied,
     connection: nativeSetup ? { approval, refresh: () => reload((v) => v + 1) } : undefined,
   };
 }
