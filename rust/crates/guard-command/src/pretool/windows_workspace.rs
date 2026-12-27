@@ -18,8 +18,8 @@ use super::sink_peel::{
     filter_chain, lex, lex_globbed, operator, python_resolved, sibling_root, stderr_redirect, word,
     Token,
 };
-use run_step::{bare, run};
 pub(in crate::pretool) use run_step::existing_save_target;
+use run_step::{bare, run};
 use std::path::{Path, PathBuf};
 
 #[path = "windows_workspace_find.rs"]

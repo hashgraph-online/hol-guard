@@ -216,8 +216,17 @@ pub(in crate::pretool) fn launch_refused(
     // This runs before the call is judged, so it shares the screens' time. A
     // list it could not finish reading may have a note, and keeps its review.
     let _screens = budget::begin();
-    let refused = boxed(text, cwd, context.home_dir, guard_home)
-        .is_some_and(|chain| refused(guard_home, &chain.root, text));
+    let refused = boxed(text, cwd, context.home_dir, guard_home).is_some_and(|chain| {
+        // Raw saved-list stops must survive redirect-free reevaluation.
+        let saves = chain.steps.len() > 1
+            && chain.steps.iter().any(|step| {
+                matches!(&step.action, Action::Run(run) if run.redirect.is_some() && !run.scratch_log)
+            });
+        refused(guard_home, &chain.root, text)
+            || (saves
+                && (crate::pretool::literal_secrets::holds_literal_secret(text)
+                    || crate::native_command_controls::launch_text_hides_a_protected_path(text)))
+    });
     refused || budget::spent()
 }
 
@@ -426,6 +435,18 @@ mod tests {
         // Only Windows has a box to look up.
         switch(&["claude-code"]);
         assert_eq!(asked(), cfg!(windows));
+        if cfg!(windows) {
+            std::fs::write(app.join("calc.py"), "print(1)\n").unwrap();
+            let literal = ["glsa_", "Q7mR2vY5hF9kD4cX8zN3sP6t"].concat();
+            let plain = "python3 calc.py > run.log; echo okay";
+            for (word, held) in [("okay", false), (literal.as_str(), true)] {
+                let text = plain.replace("okay", word);
+                assert!(boxed(&text, context.cwd.unwrap(), context.home_dir, &guard).is_some());
+                let _call = open_call(context, "claude-code", &payload(&text));
+                assert_eq!(call_refused(), held);
+                assert_eq!(launch_chain(context, plain).is_none(), held);
+            }
+        }
     }
 
     #[test]

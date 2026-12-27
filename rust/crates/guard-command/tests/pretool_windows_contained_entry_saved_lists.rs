@@ -175,7 +175,10 @@ fn a_skipped_or_failed_removal_never_proves_a_fresh_output_destination() {
     ] {
         let verdict = bench.weigh("claude-code", true, command);
         assert!(
-            matches!(verdict.0.as_str(), "review" | "require-reapproval" | "block"),
+            matches!(
+                verdict.0.as_str(),
+                "review" | "require-reapproval" | "block"
+            ),
             "{command}: {verdict:?}"
         );
     }
@@ -187,6 +190,55 @@ fn a_skipped_or_failed_removal_never_proves_a_fresh_output_destination() {
         std::fs::read_to_string(bench.work.join("there/kept.txt")).unwrap(),
         "kept nowhere else\n"
     );
+}
+
+#[test]
+fn a_literal_secret_in_a_planned_saved_list_keeps_its_review() {
+    let _host = answering(true);
+    let bench = Bench::new();
+    let literal = ["glsa_", "Q7mR2vY5hF9kD4cX8zN3sP6t"].concat();
+    let plain = "python3 calc.py > run.log; echo okay";
+    let command = plain.replace("okay", &literal);
+    for text in [plain, command.as_str()] {
+        assert!(guard_command::pretool::windows_workspace::split_boxed(
+            text,
+            &bench.work,
+            bench.home.to_str()
+        )
+        .is_some());
+    }
+    for on in [false, true] {
+        let verdict = bench.weigh("claude-code", on, &command);
+        assert!(matches!(
+            verdict.0.as_str(),
+            "review" | "require-reapproval" | "block"
+        ));
+    }
+    assert!(bench.sandboxed("python3 calc.py > run.log 2>&1; tail -5 run.log"));
+    assert!(!bench.work.join("run.log").exists());
+}
+
+#[test]
+fn a_hidden_protected_path_cannot_gain_saved_list_containment() {
+    let _host = answering(true);
+    let bench = Bench::new();
+    let command = r#"bash -c 'F=~/.netrc; cat "$F"' > run.log; echo done"#;
+    assert!(guard_command::pretool::windows_workspace::split_boxed(
+        command,
+        &bench.work,
+        bench.home.to_str()
+    )
+    .is_none());
+    for on in [false, true] {
+        let verdict = bench.weigh("claude-code", on, command);
+        assert!(
+            matches!(
+                verdict.0.as_str(),
+                "review" | "require-reapproval" | "block"
+            ),
+            "{verdict:?}"
+        );
+    }
 }
 
 #[test]
