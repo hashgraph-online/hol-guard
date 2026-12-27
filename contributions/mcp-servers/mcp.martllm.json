@@ -1,0 +1,299 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.martllm",
+  "version": "1.0.0",
+  "name": "MartLLM MCP",
+  "description": "Reviews MartLLM tools that spend from the prepaid balance (pictures, videos, music, speech, video ads), post files to connected services, build Facebook ad campaigns, call other services with saved keys or save settings, and leaves read-only balance, price, model, job and library tools on Guard's usual handling.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "displayName": "MartLLM",
+    "id": "martllm.com",
+    "url": "https://martllm.com"
+  },
+  "icon": {
+    "background": "#111827",
+    "kind": "react-icon",
+    "name": "HiMiniCloud"
+  },
+  "homepage": "https://martllm.com/docs/mcp",
+  "launch": {
+    "kind": "remote-http",
+    "serverNames": [
+      "martllm"
+    ],
+    "url": "https://api.martllm.com/mcp/connect"
+  },
+  "riskClasses": [
+    "external-credit-spend",
+    "external-shared-state-write",
+    "external-public-listing",
+    "external-configuration-change"
+  ],
+  "tools": [
+    {
+      "name": "edit_image",
+      "state": "review"
+    },
+    {
+      "name": "generate_image",
+      "state": "review"
+    },
+    {
+      "name": "image_to_video",
+      "state": "review"
+    },
+    {
+      "name": "make_speech",
+      "state": "review"
+    },
+    {
+      "name": "meta_ads_launch",
+      "state": "review"
+    },
+    {
+      "name": "meta_ads_upload",
+      "state": "review"
+    },
+    {
+      "name": "pick_file",
+      "state": "review"
+    },
+    {
+      "name": "publish_to",
+      "state": "review"
+    },
+    {
+      "name": "save_kit",
+      "state": "review"
+    },
+    {
+      "name": "save_to",
+      "state": "review"
+    },
+    {
+      "name": "save_usual_models",
+      "state": "review"
+    },
+    {
+      "name": "start_music",
+      "state": "review"
+    },
+    {
+      "name": "start_video",
+      "state": "review"
+    },
+    {
+      "name": "start_videos",
+      "state": "review"
+    },
+    {
+      "name": "studio_add_product",
+      "state": "review"
+    },
+    {
+      "name": "studio_add_reference_link",
+      "state": "review"
+    },
+    {
+      "name": "studio_approve_rule_item",
+      "state": "review"
+    },
+    {
+      "name": "studio_chat",
+      "state": "review"
+    },
+    {
+      "name": "studio_continue_ad",
+      "state": "review"
+    },
+    {
+      "name": "studio_create_project",
+      "state": "review"
+    },
+    {
+      "name": "studio_dismiss_rule_item",
+      "state": "review"
+    },
+    {
+      "name": "studio_fix_ad",
+      "state": "review"
+    },
+    {
+      "name": "studio_import_brand",
+      "state": "review"
+    },
+    {
+      "name": "studio_make_ad",
+      "state": "review"
+    },
+    {
+      "name": "studio_make_avatar",
+      "state": "review"
+    },
+    {
+      "name": "studio_make_drama",
+      "state": "review"
+    },
+    {
+      "name": "studio_make_singing_ad",
+      "state": "review"
+    },
+    {
+      "name": "studio_remake_ad",
+      "state": "review"
+    },
+    {
+      "name": "studio_run_skill",
+      "state": "review"
+    },
+    {
+      "name": "studio_save_style",
+      "state": "review"
+    },
+    {
+      "name": "studio_schedule_ads",
+      "state": "review"
+    },
+    {
+      "name": "studio_set_rules",
+      "state": "review"
+    },
+    {
+      "name": "studio_start_batch",
+      "state": "review"
+    },
+    {
+      "name": "studio_write_scripts",
+      "state": "review"
+    },
+    {
+      "name": "upload_link",
+      "state": "review"
+    },
+    {
+      "name": "vault_ask",
+      "state": "review"
+    },
+    {
+      "name": "vault_call",
+      "state": "review"
+    },
+    {
+      "name": "balance",
+      "state": "inherit"
+    },
+    {
+      "name": "get_job",
+      "state": "inherit"
+    },
+    {
+      "name": "get_model",
+      "state": "inherit"
+    },
+    {
+      "name": "list_connection_items",
+      "state": "inherit"
+    },
+    {
+      "name": "list_connections",
+      "state": "inherit"
+    },
+    {
+      "name": "list_kits",
+      "state": "inherit"
+    },
+    {
+      "name": "list_library",
+      "state": "inherit"
+    },
+    {
+      "name": "list_models",
+      "state": "inherit"
+    },
+    {
+      "name": "meta_ads_account",
+      "state": "inherit"
+    },
+    {
+      "name": "meta_ads_connect",
+      "state": "inherit"
+    },
+    {
+      "name": "meta_ads_job",
+      "state": "inherit"
+    },
+    {
+      "name": "my_setup",
+      "state": "inherit"
+    },
+    {
+      "name": "quote",
+      "state": "inherit"
+    },
+    {
+      "name": "studio_get_ad",
+      "state": "inherit"
+    },
+    {
+      "name": "studio_get_batch",
+      "state": "inherit"
+    },
+    {
+      "name": "studio_get_rules",
+      "state": "inherit"
+    },
+    {
+      "name": "studio_list_brands",
+      "state": "inherit"
+    },
+    {
+      "name": "studio_list_characters",
+      "state": "inherit"
+    },
+    {
+      "name": "studio_list_media",
+      "state": "inherit"
+    },
+    {
+      "name": "studio_list_projects",
+      "state": "inherit"
+    },
+    {
+      "name": "studio_list_rule_items",
+      "state": "inherit"
+    },
+    {
+      "name": "studio_list_skills",
+      "state": "inherit"
+    },
+    {
+      "name": "studio_list_styles",
+      "state": "inherit"
+    },
+    {
+      "name": "studio_list_templates",
+      "state": "inherit"
+    },
+    {
+      "name": "vault_list",
+      "state": "inherit"
+    },
+    {
+      "name": "wait_job",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://martllm.com/docs/mcp",
+    "https://martllm.com/llms.txt"
+  ],
+  "saferAlternatives": [
+    "Use quote, balance, list_models and get_model to price a request and read the balance without spending anything.",
+    "Use the keyless https://api.martllm.com/mcp/public server (list_models, get_model, quote) when no account access is needed."
+  ]
+}

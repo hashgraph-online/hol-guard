@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.patchguard",
+  "version": "1.0.0",
+  "name": "PatchGuard",
+  "description": "Zero-dependency offline security PR-guard for Supabase SQL migrations (cross-migration RLS, initPlan auth.uid(), dynamic SQL), Edge Functions (config.toml aware), Next.js auth/webhooks/IDOR, secrets (offline Base64URL JWT service_role decode with redacted output), and MCP JSON configs across 25 deterministic rules. Read-only: never modifies files or makes network calls. External and opt-in until a local administrator enables it.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.zaca-afk",
+    "displayName": "zaca-afk",
+    "url": "https://github.com/zaca-afk"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCommandLine",
+    "background": "#0B0F14"
+  },
+  "homepage": "https://zaca-afk.github.io/patchguard/",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "patchguard"
+  },
+  "riskClasses": [
+    "local-file-read",
+    "package-or-source-installation"
+  ],
+  "tools": [
+    {
+      "name": "scan_repository",
+      "state": "review"
+    },
+    {
+      "name": "check_supabase_rls",
+      "state": "review"
+    },
+    {
+      "name": "check_edge_functions",
+      "state": "review"
+    },
+    {
+      "name": "check_secrets_and_mcp",
+      "state": "review"
+    },
+    {
+      "name": "generate_rls_fix_sql",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/zaca-afk/patchguard",
+    "https://www.npmjs.com/package/patchguard",
+    "https://zaca-afk.github.io/patchguard/",
+    "https://github.com/zaca-afk/patchguard/blob/main/src/mcpServer.js"
+  ],
+  "saferAlternatives": [
+    "Use the pinned package launcher npx -y patchguard@0.2.4 mcp and review new versions before updating the pin.",
+    "Run npx patchguard@0.2.4 scan . directly in CI or local terminal when an MCP server integration is unnecessary.",
+    "Use generate_rls_fix_sql for dry-run SQL migration previews and review generated DDL before applying to Supabase."
+  ]
+}

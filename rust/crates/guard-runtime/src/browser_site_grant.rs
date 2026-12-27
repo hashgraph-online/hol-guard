@@ -38,6 +38,7 @@
 use guard_command::browser_provider_switches::{browser_protection_mode, BrowserProtectionMode};
 use serde_json::{Map, Value};
 
+use crate::browser_delegated_task::{DELEGATION_CATEGORY, TRANSFER_CATEGORY, UPLOAD_VERB};
 use crate::browser_session_schema::is_digest;
 use crate::context_digest::python_strip;
 
@@ -53,9 +54,9 @@ pub(crate) const SITE_TARGETS: [&str; 5] = [
 /// The durable target and the one duration it takes.
 pub(crate) const DURABLE_TARGET: &str = "site-verb";
 pub(crate) const DURABLE_DURATION: &str = "always";
-/// The verbs a durable allow may name: routine reads and inputs. Uploads,
-/// downloads, script evaluation, cookie and storage access, interception,
-/// permissions and attaching never get one.
+/// The verbs a durable allow may name: routine reads and inputs. Uploads of ordinary workspace
+/// files get one too, in a browser of the agent's own ([`names_ordinary_upload`]). Downloads,
+/// script evaluation, cookie and storage access, interception, permissions and attaching never do.
 pub(crate) const DURABLE_VERBS: [&str; 9] = [
     "navigate",
     "read",
@@ -127,9 +128,18 @@ pub(crate) fn site_scope_in(mode: BrowserProtectionMode, intent: &Value) -> Opti
 /// The verb and profile mode of a filed intent when both may name a durable
 /// allow, as the filed intent spells them.
 fn durable_parts(intent: &Map<String, Value>) -> Option<(String, String)> {
-    let verb = text(intent, "verb").filter(|verb| DURABLE_VERBS.contains(verb))?;
     let profile = text(intent, "profile_mode").filter(|mode| DURABLE_PROFILES.contains(mode))?;
+    let verb = text(intent, "verb").filter(|verb| {
+        DURABLE_VERBS.contains(verb) || names_ordinary_upload(intent, verb, profile)
+    })?;
     Some((verb.to_owned(), profile.to_owned()))
+}
+
+/// Whether `intent` uploads files Guard read and found ordinary, in a browser of the agent's own.
+fn names_ordinary_upload(intent: &Map<String, Value>, verb: &str, profile: &str) -> bool {
+    verb == UPLOAD_VERB
+        && matches!(profile, "isolated" | "dedicated")
+        && crate::browser_site_upload::files_are_ordinary(intent)
 }
 
 /// The site targets a scope can be granted under.
@@ -164,13 +174,20 @@ pub(crate) fn covering_selectors(scope: &SiteScope, target: &str, category: &str
     selectors
 }
 
-/// The selector a site grant of `target` is filed under.
+/// The selector a site grant of `target` is filed under. A delegated task has only the
+/// `session-site` one, under a word of its own, so it and a grant for the page's own steps never
+/// answer for each other (BPN-T041a).
 pub(crate) fn site_selector(scope: &SiteScope, target: &str, category: &str) -> Option<String> {
     let SiteScope {
         driver_identity_hash: driver,
         origin_digest: origin,
         ..
     } = scope;
+    if category == DELEGATION_CATEGORY && target != "session-site"
+        || category == TRANSFER_CATEGORY && target != DURABLE_TARGET
+    {
+        return None;
+    }
     let suffix = match target {
         DURABLE_TARGET => {
             let (verb, profile) = scope.durable.as_ref()?;
@@ -180,7 +197,11 @@ pub(crate) fn site_selector(scope: &SiteScope, target: &str, category: &str) -> 
         "site" => format!("site:{origin}"),
         "site-group" => format!("group:{}", scope.site_group_digest.as_ref()?),
         "session-site" => {
-            let access = if reads_only(category) { "read" } else { "site" };
+            let access = match category {
+                DELEGATION_CATEGORY => "delegate",
+                _ if reads_only(category) => "read",
+                _ => "site",
+            };
             let session = scope.session_ref_digest.as_ref()?;
             format!("session:{session}:{access}:{origin}")
         }
@@ -192,7 +213,8 @@ pub(crate) fn site_selector(scope: &SiteScope, target: &str, category: &str) -> 
 /// Whether a site grant of `target`, filed for `grant`, covers a routine call
 /// with scope `candidate`: the same driver identity always, then the same
 /// origin, site group or session and origin, and for `site-category` the same
-/// category. A `session-site` grant given on a reading card covers reading only.
+/// category. A `session-site` grant given on a reading card covers reading only, and one given for
+/// a delegated task covers delegated tasks only.
 pub(crate) fn site_covers(
     target: &str,
     grant: (&SiteScope, &str),
@@ -200,6 +222,16 @@ pub(crate) fn site_covers(
 ) -> bool {
     let ((grant, grant_category), (candidate, candidate_category)) = (grant, candidate);
     if grant.driver_identity_hash != candidate.driver_identity_hash {
+        return false;
+    }
+    let delegated = grant_category == DELEGATION_CATEGORY;
+    if delegated != (candidate_category == DELEGATION_CATEGORY)
+        || (delegated && target != "session-site")
+    {
+        return false;
+    }
+    let upload = grant_category == TRANSFER_CATEGORY;
+    if upload != (candidate_category == TRANSFER_CATEGORY) || (upload && target != DURABLE_TARGET) {
         return false;
     }
     let same_origin = grant.origin_digest == candidate.origin_digest;

@@ -10,7 +10,10 @@ struct Home(PathBuf);
 
 impl Home {
     fn new(name: &str) -> Self {
-        let root = Path::new("/tmp").join(format!("guard-nested-{}-{name}", std::process::id()));
+        let root = Path::new("/tmp")
+            .canonicalize()
+            .unwrap()
+            .join(format!("guard-nested-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let home = Self(root);
         for repository in ["work/app", "work/other", "work/app/vendor/lib"] {
@@ -20,13 +23,7 @@ impl Home {
             std::fs::create_dir_all(home.0.join(folder)).unwrap();
         }
         std::fs::write(home.0.join("work/other/.env"), "").unwrap();
-        Self(home.keep().canonicalize().unwrap())
-    }
-
-    fn keep(self) -> PathBuf {
-        let path = self.0.clone();
-        std::mem::forget(self);
-        path
+        home
     }
 
     fn repository(&self, at: &str) {

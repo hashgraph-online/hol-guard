@@ -315,7 +315,7 @@ pub fn fact_name(fact: ProviderShareableFactV1) -> String {
         .unwrap_or_default()
 }
 
-const FACTS: [ProviderShareableFactV1; 8] = ProviderShareableFactV1::ALL;
+const FACTS: [ProviderShareableFactV1; 9] = ProviderShareableFactV1::ALL;
 
 fn canary(fact: ProviderShareableFactV1) -> String {
     format!("conformance-canary-{}", fact_name(fact))

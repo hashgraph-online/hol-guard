@@ -68,6 +68,8 @@ const LAUNCHER_OPTIONS: [&str; 3] = ["-y", "--yes", "--quiet"];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerLaunch {
     pub package: String,
+    /// The version, range or tag a launcher was given, when it names one.
+    pub version: Option<String>,
     pub args: Vec<String>,
 }
 
@@ -87,6 +89,7 @@ pub fn server_launch(command: &str, args: &[String]) -> Option<ServerLaunch> {
         let bare = !command.contains(['/', '\\']) && !program.is_empty();
         return bare.then(|| ServerLaunch {
             package: program.to_owned(),
+            version: None,
             args: args.to_vec(),
         });
     }
@@ -122,6 +125,7 @@ pub fn server_launch(command: &str, args: &[String]) -> Option<ServerLaunch> {
     }
     Some(ServerLaunch {
         package: package.to_owned(),
+        version: version_at.map(|index| spec[index + 1..].to_owned()),
         args: words.cloned().collect(),
     })
 }

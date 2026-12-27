@@ -63,7 +63,7 @@ SELECTIONS: Final = {
         f"test-command-programs-{n}": Selection("command", (PROGRAMS,), f"!({COMMAND_LIBRARY_TESTS})", f"{n}/2")
         for n in (1, 2)
     },
-    **{f"test-runtime-{n}": Selection("runtime", (LIBRARY,), RUNTIME_LIBRARY_TESTS, f"{n}/4") for n in (1, 2, 3, 4)},
+    **{f"test-runtime-{n}": Selection("runtime", (LIBRARY,), RUNTIME_LIBRARY_TESTS, f"{n}/6") for n in range(1, 7)},
     "test-runtime-programs": Selection("runtime", _PROGRAMS_FIRST, f"!({RUNTIME_LIBRARY_TESTS})"),
     # Main compiles whole packages under these names to save their state.
     "test-command": Selection("command", _PROGRAMS_FIRST),

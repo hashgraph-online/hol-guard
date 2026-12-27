@@ -25,9 +25,11 @@ from typing import Any
 from urllib.parse import urlsplit
 
 try:
-    from .browser_driver_pages import PAGES, click_target, moves_after, page_for_url
+    from .browser_driver_pages import PAGES, click_target, is_editable, moves_after, page_for_url
+    from .browser_product_driver import PERSON_TAB_FLAG, PRODUCT_TABS_FLAG, product_answer
 except ImportError:  # run as a script from the fixture directory
-    from browser_driver_pages import PAGES, click_target, moves_after, page_for_url  # copied next to this script
+    from browser_driver_pages import PAGES, click_target, is_editable, moves_after, page_for_url  # copied here
+    from browser_product_driver import PERSON_TAB_FLAG, PRODUCT_TABS_FLAG, product_answer
 
 PROTOCOL_VERSION = "2025-06-18"
 BLANK = "about:blank"
@@ -87,10 +89,6 @@ def canonical_origin(origin: str | None) -> str | None:
     return f"{scheme}://{host}"
 
 
-def is_editable(element: dict[str, Any]) -> bool:
-    return element.get("role") == "textbox"
-
-
 class BrowserState:
     """Current page, typed field lengths and the call journal for one driver process."""
 
@@ -114,6 +112,8 @@ class BrowserState:
         # can tell a relay hold from an endpoint that could not be reached.
         self.forward_outcome: str | None = None
         self.forwarded: str | None = None
+        # Set from the flags that have it answer like a built-in browser; items_added counts presses.
+        self.product_tabs, self.person_tab, self.items_added = False, False, 0
         # Set from the ``await-lookup`` file: the provider journal and the lookup paths to wait for.
         self.lookup_gate: dict[str, Any] | None = None
         self.looked_up: set[str] = set()
@@ -406,7 +406,7 @@ class BrowserState:
             page = self.page
             title = PAGES[page]["title"] if page is not None else ""
             entry = f"{title} ({self.url})" if title else self.url
-            return f"## Pages\n0: {entry} [selected]", False
+            return f"## Pages\n1: {entry} [selected]", False
         return f"{name} done", False
 
 
@@ -431,17 +431,20 @@ def handle(state: BrowserState, message: dict[str, Any]) -> dict[str, Any] | Non
         arguments = params.get("arguments") or {}
         if not isinstance(arguments, dict):
             arguments = {}
-        state.forward_outcome = None
-        state.forwarded = None
+        state.forward_outcome = state.forwarded = None
         arrived_at = time.time()
-        text, is_error = state.call(name, arguments)
+        if state.product_tabs:
+            content, is_error = product_answer(state, name, arguments)
+        else:
+            text, is_error = state.call(name, arguments)
+            content = [{"type": "text", "text": text}]
         # Guard's relay sends its page probes under ids of its own (``mcp_relay_core_probe.rs``).
         guard_probe = str(message.get("id", "")).startswith(GUARD_PROBE_ID_PREFIX)
         outcome = state.forward_outcome or ("error" if is_error else "ok")
         state.record(name, arguments, outcome, guard_probe=guard_probe, arrived_at=arrived_at)
         if outcome == "ok" and not guard_probe:
             state.await_lookup()
-        result = {"content": [{"type": "text", "text": text}], "isError": is_error}
+        result = {"content": content, "isError": is_error}
     else:
         return {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": "method not found"}}
     return {"jsonrpc": "2.0", "id": message["id"], "result": result}
@@ -458,6 +461,7 @@ def main(argv: list[str]) -> int:
         (argument.split("=", 1)[1] for argument in argv if argument.startswith(ENDPOINT_FLAG + "=")),
         None,
     )
+    tabs = (PRODUCT_TABS_FLAG in argv, PERSON_TAB_FLAG in argv)
     argv = [argument for argument in argv if not argument.startswith("--")]
     if len(argv) < 3:
         sys.stderr.write(
@@ -465,7 +469,7 @@ def main(argv: list[str]) -> int:
         )
         return 2
     state = BrowserState(load_tools(Path(argv[1])), Path(argv[2]), argv[3] if len(argv) > 3 else "browser")
-    state.endpoint = endpoint
+    state.endpoint, (state.product_tabs, state.person_tab) = endpoint, tabs
     start_file = Path(argv[2]).with_name(START_PAGE_FILE)
     start = argv[4] if len(argv) > 4 else None
     if start is None and start_file.exists():

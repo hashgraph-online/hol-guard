@@ -33,6 +33,8 @@ const other = protectionRepairView("degraded-unacknowledged", true);
 assert(other.action === "extensions", "other protection states leave this page");
 
 const source = readFileSync(new URL("./protection-repair-page.tsx", import.meta.url), "utf8");
-assert((source.match(/type="button"/g) ?? []).length === 2, "the page has one button in each finished state");
+assert((source.match(/type="button"/g) ?? []).length === 1, "the page has one button, and only once it knows what is needed");
+assert(source.includes("onRetry={load}"), "a failed load recovers by itself instead of asking for a retry");
+assert(source.includes("protectionCenterLoadError(page.message)"), "a Guard that answers with an error gets that error, not restart advice");
 assert(!/uppercase|tracking-widest|eyebrow|kicker/i.test(source), "the repair page does not add a kicker");
 assert(!source.includes("bg-gradient-to"), "the repair page does not introduce gradient text or fills");

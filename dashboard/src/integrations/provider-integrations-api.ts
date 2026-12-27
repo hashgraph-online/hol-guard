@@ -36,6 +36,8 @@ export type ProviderDetail = {
   settings: ProviderCapabilitySetting[];
   lastVerifiedAtMs: number | null;
   noise: ProviderNoise;
+  /** The checks that only record findings now, set beside Guard's own decisions (BPN-T100). */
+  comparisons: ProviderComparison[];
   /** Reason codes the person stopped being asked about (BP-T177), sorted. Each can be undone. */
   quietedReasons: string[];
 };
@@ -48,6 +50,16 @@ export type ProviderNoise = {
   blocks: number;
   wouldHaveReviewed: number;
   quietedReasonCodes: Array<{ code: string; count: number }>;
+};
+
+/** Mirrors `ProviderComparisonV1`: one count per site or script checked. */
+export type ProviderComparison = {
+  capability: string;
+  compared: number;
+  agreed: number;
+  providerOnly: number;
+  guardOnly: number;
+  needed: number;
 };
 
 export class ProviderIntegrationApiError extends Error {
@@ -163,6 +175,19 @@ export function normalizeProviderNoise(value: unknown): ProviderNoise {
   };
 }
 
+/** An answer from a Guard without the trial counts has none to show. */
+function normalizeComparisons(value: unknown): ProviderComparison[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isRecord).map((row) => ({
+    capability: text(row.capability),
+    compared: count(row.compared),
+    agreed: count(row.agreed),
+    providerOnly: count(row.provider_only),
+    guardOnly: count(row.guard_only),
+    needed: count(row.needed),
+  }));
+}
+
 export function normalizeProviderDetail(value: unknown): ProviderDetail {
   if (!isRecord(value)) throw new Error("Invalid provider detail");
   if (!Array.isArray(value.settings)) throw new Error("Invalid provider settings");
@@ -181,6 +206,7 @@ export function normalizeProviderDetail(value: unknown): ProviderDetail {
     settings: value.settings.map(normalizeSetting),
     lastVerifiedAtMs: typeof verifiedAt === "number" && Number.isFinite(verifiedAt) ? verifiedAt : null,
     noise: normalizeProviderNoise(value.noise),
+    comparisons: normalizeComparisons(value.comparisons),
     quietedReasons: quietedReasons(value.settings),
   };
 }
@@ -206,13 +232,13 @@ async function readProviderJson(response: Response): Promise<unknown> {
   return payload;
 }
 
-export async function fetchProviderList(): Promise<ProviderSummary[]> {
-  return normalizeProviderList(await readProviderJson(await fetchProviderIntegrationApi("/v1/integrations/providers")));
+export async function fetchProviderList(signal?: AbortSignal): Promise<ProviderSummary[]> {
+  return normalizeProviderList(await readProviderJson(await fetchProviderIntegrationApi("/v1/integrations/providers", { signal })));
 }
 
-export async function fetchProviderDetail(providerId: string): Promise<ProviderDetail> {
+export async function fetchProviderDetail(providerId: string, signal?: AbortSignal): Promise<ProviderDetail> {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
-  const response = await fetchProviderIntegrationApi(`/v1/integrations/providers/${providerId}`);
+  const response = await fetchProviderIntegrationApi(`/v1/integrations/providers/${providerId}`, { signal });
   return normalizeProviderDetail(await readProviderJson(response));
 }
 

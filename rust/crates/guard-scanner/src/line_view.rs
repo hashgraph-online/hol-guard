@@ -135,6 +135,11 @@ impl<'a> LineView<'a> {
         &self.text[self.end..self.line_end]
     }
 
+    /// The text after the match's line, with its line break.
+    pub(crate) fn below(&self) -> &'a str {
+        &self.text[self.line_end..]
+    }
+
     /// The number of `"` in the line before the match followed by `extra`.
     pub(crate) fn double_quotes_with(&self, extra: &str) -> usize {
         self.tally.double_quotes + extra.matches('"').count()

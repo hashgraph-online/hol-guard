@@ -251,21 +251,8 @@ fn a_do_not_remember_allow_grants_one_shot_only_to_requests_that_need_it() {
     assert!(plan["local_once"].is_null());
 }
 
-#[test]
-fn an_always_allow_on_a_package_review_is_saved_under_its_package_key() {
-    use guard_contracts::{
-        ApprovalResolutionPlanEnvelopeV1, ContextDigestComponentsV1, PackageApprovalKeyV1,
-    };
-    use serde_json::json;
-    let token = crate::context_digest::build_context_token(&ContextDigestComponentsV1 {
-        identity: json!({}),
-        content: json!({}),
-        capabilities: json!({}),
-        policy: json!({}),
-        sandbox: json!({}),
-        extension_control_digest: "b".repeat(64),
-    })
-    .unwrap();
+/// A review of one exact action that a person answered with Always allow.
+fn always_allow_request() -> ApprovalResolutionPlanRequestV1 {
     let vectors = gunzip_json(VECTORS);
     let mut wire = vectors["cases"]
         .as_array()
@@ -282,7 +269,25 @@ fn an_always_allow_on_a_package_review_is_saved_under_its_package_key() {
         .expect("an Always allow vector")["wire"]
         .clone();
     wire["schema"] = Value::String(APPROVAL_RESOLUTION_PLAN_REQUEST_SCHEMA.to_owned());
-    let mut request: ApprovalResolutionPlanRequestV1 = serde_json::from_value(wire).unwrap();
+    serde_json::from_value(wire).unwrap()
+}
+
+#[test]
+fn an_always_allow_on_a_package_review_is_saved_under_its_package_key() {
+    use guard_contracts::{
+        ApprovalResolutionPlanEnvelopeV1, ContextDigestComponentsV1, PackageApprovalKeyV1,
+    };
+    use serde_json::json;
+    let token = crate::context_digest::build_context_token(&ContextDigestComponentsV1 {
+        identity: json!({}),
+        content: json!({}),
+        capabilities: json!({}),
+        policy: json!({}),
+        sandbox: json!({}),
+        extension_control_digest: "b".repeat(64),
+    })
+    .unwrap();
+    let mut request = always_allow_request();
     let harness = request.approval.harness.clone().unwrap();
     let key = PackageApprovalKeyV1 {
         harness: harness.clone(),
@@ -349,6 +354,39 @@ fn an_always_allow_on_a_package_review_is_saved_under_its_package_key() {
             ..ApprovalResolutionPlanEnvelopeV1::default()
         });
         assert!(evaluate(&changed).unwrap()["package_decision"].is_null());
+    }
+}
+
+/// An Always allow on held text is saved for the exact call and, beside it, for the two places.
+/// Allow once and a block save neither.
+#[test]
+fn an_always_allow_on_held_text_is_saved_for_its_two_places_too() {
+    let mut request = always_allow_request();
+    let key = format!("browser-leaving:v1:{}", "c".repeat(64));
+    let with = |request: &ApprovalResolutionPlanRequestV1, key: &str| {
+        let mut request = request.clone();
+        let mut envelope = request.approval.envelope.clone().unwrap_or_default();
+        envelope.package_approval = None;
+        envelope.browser_leaving = Some(key.to_owned());
+        request.approval.envelope = Some(envelope);
+        request
+    };
+    request = with(&request, &key);
+    let plan = evaluate(&request).unwrap();
+    assert_eq!(plan["persistence"], "persisted");
+    assert_eq!(plan["package_decision"]["artifact_id"], key);
+    assert_eq!(plan["package_decision"]["action"], "allow");
+    assert_eq!(plan["package_decision"]["workspace"], Value::Null);
+
+    let bad = with(&request, "browser-leaving:v1:not-a-digest");
+    assert!(evaluate(&bad).unwrap()["package_decision"].is_null());
+    let mut once = request.clone();
+    once.persist_policy = Some(false);
+    assert!(evaluate(&once).unwrap()["package_decision"].is_null());
+    let mut block = request;
+    block.action = "block".to_owned();
+    if let Ok(plan) = evaluate(&block) {
+        assert!(plan["package_decision"].is_null(), "{plan}");
     }
 }
 
@@ -439,16 +477,12 @@ fn a_page_scoped_filed_intent_saves_the_context_its_lookup_reads() {
     let saved_ctx = crate::mcp_tool_policy_grants::saved_browser_context(
         approval.browser_intent.as_ref().unwrap(),
     );
-    let normalized = crate::mcp_tool_policy_grants::normalized_browser_intent(
-        &artifact,
-        &McpToolArgumentsV1::Mapping {
-            entries: args.clone().into_iter().collect(),
-        },
-    )
-    .expect("normalize");
     let arguments = McpToolArgumentsV1::Mapping {
         entries: args.clone().into_iter().collect(),
     };
+    let normalized =
+        crate::mcp_tool_policy_grants::normalized_browser_intent(&artifact, &arguments)
+            .expect("normalize");
     let lookup = |page: Option<&str>| {
         crate::mcp_tool_policy_grants::lookup_context(normalized.as_ref(), &arguments, page)
     };

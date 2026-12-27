@@ -37,6 +37,7 @@ def _receipt(profile: str = "python-eval-readonly-v1") -> dict[str, object]:
         "node-eval-readonly-v1": "native_node_eval_readonly_containment_required",
         "pytest-readonly-v2": "native_pytest_readonly_containment_required",
         "workspace-contained-v1": "native_workspace_containment_required",
+        "git-readonly-v1": "native_git_readonly_containment_required",
     }
     return {
         "decision": "deny",
@@ -126,8 +127,10 @@ def test_windows_contains_the_profiles_it_has_a_runner_for(containment_resident,
     # The read-only pytest profile has a Windows planner and runner, so a
     # receipt naming it is rewritten into the sink rather than left as a deny.
     assert _windows_sink(home, _receipt("pytest-readonly-v2")) == ("pytest-readonly-v2", None)
-    # The workspace sandbox has no Windows backend: the deny stands and says why.
-    assert _windows_sink(home, _receipt("workspace-contained-v1")) == (None, "platform_has_no_sink")
+    # The workspace sandbox steps a list Guard planned, each step in its own container.
+    assert _windows_sink(home, _receipt("workspace-contained-v1")) == ("workspace-contained-v1", None)
+    # Read-only Git has no Windows backend: the deny stands and says why.
+    assert _windows_sink(home, _receipt("git-readonly-v1")) == (None, "platform_has_no_sink")
 
 
 @pytest.mark.parametrize(("harness", "routed"), [("claude-code", True), ("codex", True), ("zcode", False)])

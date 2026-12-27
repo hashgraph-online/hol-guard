@@ -147,7 +147,7 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> S
         "already_connected" if !plan.floating.is_empty() => format!(
             "{driver} is already connected to {harness} as {}.\n{}\nSettings file: {}\n{restart}\n",
             plan.server.connected_as.join(", "),
-            connect::pin_note(plan.driver),
+            plan.floating_note(),
             plan.path.display(),
         ),
         "already_connected" => format!(
@@ -168,7 +168,10 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> S
                     fallback(plan)
                 ),
             };
-            let profile = isolated_note(plan);
+            let (entry, profile) = match &plan.pinned_entry {
+                Some(pinned) => (pinned.words(), "Guard changes nothing else in it.\n\n"),
+                None => (entry, isolated_note(plan)),
+            };
             let heading = if plan.server.action == "repin" {
                 format!(
                     "Change {driver} in {harness} to version {}",
@@ -181,7 +184,7 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> S
             format!(
                 "{heading}\n\nSettings file: {}\nServer {}:\n{entry}\n\n{profile}{others}{confirm}\n{restart}\n",
                 plan.path.display(),
-                plan.driver.server,
+                plan.entry_name(),
             )
         }
         _ => format!(
@@ -203,7 +206,7 @@ fn floating_note(plan: &Plan) -> String {
     format!(
         "Guard does not change {}, which also starts this driver.\n{}\n\n",
         plan.floating.join(", "),
-        connect::pin_note(plan.driver)
+        plan.floating_note()
     )
 }
 

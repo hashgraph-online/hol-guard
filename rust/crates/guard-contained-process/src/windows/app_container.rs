@@ -29,6 +29,24 @@ pub(super) fn run_sid_text(entropy: &[u8; RUN_SID_SUB_AUTHORITIES * 4]) -> Strin
     text
 }
 
+/// A SID as `S-1-…` text.
+pub(super) fn sid_string(sid: PSID) -> io::Result<String> {
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn ConvertSidToStringSidW(sid: PSID, text: *mut *mut u16) -> i32;
+    }
+    let mut text = null_mut();
+    if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let length = (0..)
+        .take_while(|&index| unsafe { *text.add(index) } != 0)
+        .count();
+    let value = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) });
+    unsafe { LocalFree(text.cast()) };
+    Ok(value)
+}
+
 impl AppContainer {
     /// Every run uses a new per-run SID; no network capabilities or loopback exemption
     /// are requested. Creation and LPAC process attributes are probed by launch.
@@ -131,12 +149,36 @@ impl AppContainer {
 
     /// Whether the run starts as LPAC.
     pub(super) fn lpac(&self) -> bool {
-        !(self.winsock && !self.registry_read.is_null())
+        !self.winsock || self.registry_read.is_null()
     }
 
     /// Grants touch only newly-created private staging objects, never the live
     /// workspace, user profile, Guard state, executable installation or host ACLs.
     pub fn grant(&self, path: &Path, writable: bool, directory: bool) -> io::Result<()> {
+        let rights = if writable {
+            FILE_READ_WRITE_EXECUTE
+        } else {
+            FILE_READ_EXECUTE
+        };
+        self.grant_rights(path, rights, writable, directory)
+    }
+
+    /// Lets the run add to the file `path` and do nothing else with it: not
+    /// read it, empty it, replace it or remove it.
+    pub fn grant_append(&self, path: &Path) -> io::Result<()> {
+        // What a program asks for when it opens a file to add to it: every
+        // generic write right but the one to write over what is there, and
+        // the one to read attributes.
+        self.grant_rights(path, 0x0012_0194, true, false)
+    }
+
+    fn grant_rights(
+        &self,
+        path: &Path,
+        rights: u32,
+        writable: bool,
+        directory: bool,
+    ) -> io::Result<()> {
         use std::os::windows::fs::OpenOptionsExt;
         let file = std::fs::OpenOptions::new()
             .access_mode(0x0002_0000 | 0x0004_0000 | 0x0008_0000)
@@ -175,11 +217,6 @@ impl AppContainer {
             }
         }
         let _old = Local(old_descriptor);
-        let rights = if writable {
-            FILE_READ_WRITE_EXECUTE
-        } else {
-            FILE_READ_EXECUTE
-        };
         let mut entries: [EXPLICIT_ACCESS_W; 3] = unsafe { zeroed() };
         for (entry, (sid, rights)) in entries.iter_mut().zip([
             (owner, 0x001f_01ff),
@@ -404,8 +441,8 @@ mod run_sid_tests {
     fn a_run_sid_is_not_derived_from_the_container_sid() {
         let name = format!("hol-guard-run-sid-{}", std::process::id());
         let container = AppContainer::create(&name).unwrap();
-        let sid = super::super::desktop::sid_string(container.sid).unwrap();
-        let run = super::super::desktop::sid_string(container.run_sid).unwrap();
+        let sid = sid_string(container.sid).unwrap();
+        let run = sid_string(container.run_sid).unwrap();
         let derived = sid.strip_prefix("S-1-15-2-").unwrap();
         let random = run.strip_prefix("S-1-9-").unwrap();
         assert_eq!(random.split('-').count(), RUN_SID_SUB_AUTHORITIES);

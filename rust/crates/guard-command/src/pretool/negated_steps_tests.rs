@@ -246,3 +246,32 @@ fn a_harmful_step_is_judged_as_it_is_without_the_negation() {
         assert_ne!(decide(command).0, "allow", "{command}");
     }
 }
+
+/// Asking whether a process runs reads the process table and nothing else.
+#[test]
+fn a_negated_process_question_is_read_as_the_question() {
+    for (command, list) in [
+        ("! kill -0 4821; echo done", "kill -0 4821; echo done"),
+        (
+            "! kill -0 4821 2>/dev/null && echo done",
+            "kill -0 4821 2>/dev/null; echo done",
+        ),
+        (
+            "! ps -p 4821 >/dev/null || ! pgrep -f build.sh; echo done",
+            "ps -p 4821 >/dev/null; pgrep -f build.sh; echo done",
+        ),
+    ] {
+        assert_eq!(unnegated(command).as_deref(), Some(list), "{command}");
+    }
+    for command in [
+        "! kill 4821; echo done",
+        "! kill -9 4821; echo done",
+        "! kill -0; echo done",
+        "! kill -0 -9 4821; echo done",
+        "! kill -0 $pid; echo done",
+        "! kill -0 %1; echo done",
+        "! pkill -f build.sh; echo done",
+    ] {
+        assert_eq!(unnegated(command), None, "{command}");
+    }
+}

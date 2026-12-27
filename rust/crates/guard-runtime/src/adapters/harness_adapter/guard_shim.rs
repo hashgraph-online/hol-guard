@@ -98,7 +98,7 @@ fn change(ctx: &Ctx, path: &Path, source: &str, executable: bool) -> Step<Value>
         0o644
     };
     let payload = if ctx.windows {
-        source.replace('\n', "\r\n")
+        source.replace("\r\n", "\n").replace('\n', "\r\n")
     } else {
         source.to_owned()
     };

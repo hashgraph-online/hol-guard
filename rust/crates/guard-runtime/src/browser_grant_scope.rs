@@ -33,6 +33,7 @@ use guard_contracts::{BrowserAutomationIntentV1, McpToolArgumentsV1, McpToolPoli
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
+use crate::browser_delegated_task::{delegates, intent_category, stays_on_site};
 use crate::browser_driver_ledger::{
     covering_driver_hash, observe_driver_tool, DriverGrantScope, DriverIdentity, DriverToolCall,
 };
@@ -44,7 +45,7 @@ use crate::local_store_read::STORE_FILE_NAME;
 #[cfg(test)]
 use crate::mcp_tool_policy_flow::Stop;
 use crate::mcp_tool_policy_flow::{Ctx, Flow, Phase};
-use crate::mcp_tool_policy_grants::{category_for, grant_selectors};
+use crate::mcp_tool_policy_grants::grant_selectors;
 
 pub(crate) const NEED_KIND: &str = "browser_driver_scope";
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
@@ -340,6 +341,8 @@ pub(crate) fn scoped_intent(
     let mut scoped = fields.clone();
     // Only the projection below names the verb a durable allow binds.
     scoped.remove("verb");
+    // Only `browser_site_upload::mark` says what Guard found in the files.
+    scoped.remove(crate::browser_site_upload::UPLOAD_FILES);
     if let Some(origin) = crate::browser_page_scope::page_origin(fields, arguments, page_url) {
         scoped.insert("target_origin".to_owned(), json!(origin));
         scoped.insert(
@@ -366,6 +369,9 @@ pub(crate) fn scoped_intent(
         None => {
             scoped.insert("element".to_owned(), json!("unclassified"));
         }
+    }
+    if delegates(&scoped) && !stays_on_site(&scoped, arguments) {
+        scoped.insert("element".to_owned(), json!("off_site_task"));
     }
     Value::Object(scoped)
 }
@@ -406,7 +412,7 @@ pub(crate) fn site_grant_selectors<S: AsRef<str>>(scoped: &Value, risks: &[S]) -
     let Some(fields) = scoped.as_object() else {
         return Vec::new();
     };
-    let Some(category) = text(fields, "intent").and_then(category_for) else {
+    let Some(category) = intent_category(fields) else {
         return Vec::new();
     };
     let Some(tier) = grant_tier(category, risks) else {

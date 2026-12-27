@@ -101,7 +101,7 @@ static UNTRUSTED_REF: LazyLock<Regex> = LazyLock::new(|| {
 /// untrusted ref anywhere else, such as a concurrency group or a log line,
 /// does not put pull request code in the workspace.
 static CHECKOUT_TARGET: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\s*(?:-\s*)?(?:ref|repository):|\bgit\s+(?:checkout|fetch)\b")
+    Regex::new(r"(?:^\s*(?:-\s*)?(?:ref|repository):)|(?:\bgit\s+(?:checkout|fetch)\b)")
         .expect("valid checkout target pattern")
 });
 static COMMIT_SHA: LazyLock<Regex> =

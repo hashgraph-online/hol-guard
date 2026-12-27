@@ -38,6 +38,17 @@ fn write_delivery_uncertain(
         })
 }
 
+fn watch_connect_retry(
+    payload: &[u8],
+    error: &crate::resident_client::ResidentClientError,
+    live: impl FnOnce() -> bool,
+) -> bool {
+    error.code == "native_client_connect_failed"
+        && crate::strict_json_value(payload)
+            .is_ok_and(|request| super::context_tool_watch(&request))
+        && live()
+}
+
 fn has_legacy_writer_wire(request: &Value) -> bool {
     // These submissions serialize identically on the previous writer. A
     // combined post-tool request would otherwise be partially interpreted by
@@ -158,7 +169,10 @@ fn try_state(
     // An authenticated older resident may own the snapshot or launch.
     // Query it without retiring it, even if it rejects the lookup.
     let foreign_lookup = foreign_request.as_ref().is_some_and(swarm_lookup);
-    let preserve_owner = existing_only || foreign_lookup;
+    let foreign_watch = foreign_request
+        .as_ref()
+        .is_some_and(super::context_tool_watch);
+    let preserve_owner = existing_only || foreign_lookup || foreign_watch;
     // Hand the home over from an older resident nothing of its runtime
     // still uses; this client then starts its own resident.
     if !preserve_owner
@@ -213,7 +227,7 @@ fn try_state(
         .flatten();
     let payload = foreign_hook.as_deref().unwrap_or(payload);
     if !same_runtime && handoff::requires_own_runtime(payload) {
-        if existing_only {
+        if existing_only || foreign_watch {
             return Ok(StateOutcome::Next);
         }
         // Never let another runtime's resident judge this request: ask it
@@ -319,6 +333,14 @@ fn try_state(
             // The resident may have applied the operation before losing its reply.
             return Err(EVIDENCE_SUBMISSION_UNCERTAIN.to_owned());
         }
+        // A passive watch must not report a confirmed empty roster on a
+        // transient connection failure to an authenticated, still-live peer.
+        // This is a presentation retry, never permission to use a tool.
+        Err(error) if watch_connect_retry(payload, &error, || super::state_may_be_live(state)) => {
+            return Err(
+                "native_resident_live_request_failed:native_client_connect_failed".to_owned(),
+            );
+        }
         Err(error) if containment::skip_failed_home_state_request(&error, same_runtime, state) => {
             note("client_state_request_skipped", 1);
         }
@@ -407,46 +429,33 @@ mod legacy_writer_tests {
 }
 
 #[cfg(test)]
-mod workspace_fix_write_delivery_tests {
-    use super::write_delivery_uncertain;
+mod watch_delivery_tests {
+    use super::watch_connect_retry;
     use crate::resident_client::ResidentClientError;
-    use serde_json::json;
 
     #[test]
-    fn possible_delivery_of_workspace_verification_is_never_replayed() {
-        let frame = |method: &str| {
-            serde_json::to_vec(&json!({
-                "operation": "guard_store", "request": {"method": method},
-            }))
-            .expect("test frame")
-        };
-        let before = ResidentClientError {
-            code: "native_client_auth_nonce_failed".to_owned(),
-            retryable_teardown: true,
-            request_may_have_arrived: false,
-        };
-        let lost = ResidentClientError {
-            code: "native_client_response_read_failed".to_owned(),
-            retryable_teardown: false,
-            request_may_have_arrived: true,
-        };
-        assert!(!write_delivery_uncertain(
-            &frame("verify_workspace_fix_proposals"),
-            &before
-        ));
-        assert!(write_delivery_uncertain(
-            &frame("verify_workspace_fix_proposals"),
-            &lost
-        ));
-        assert!(write_delivery_uncertain(
-            &frame("prepare_codex_live_decision"),
-            &lost
-        ));
-        // The explicit read-only preflight has no new write semantics.
-        assert!(!write_delivery_uncertain(
-            &frame("workspace_fix_verification_pending"),
-            &lost
-        ));
-        assert!(!write_delivery_uncertain(&frame("unknown_method"), &lost));
+    fn only_a_live_context_watch_connect_failure_keeps_the_roster_for_retry() {
+        let watch =
+            br#"{"operation":"context_agent","request":{"query":{"input":{"action":"watch"}}}}"#;
+        let status =
+            br#"{"operation":"context_agent","request":{"query":{"input":{"action":"status"}}}}"#;
+        let other =
+            br#"{"operation":"guard_store","request":{"query":{"input":{"action":"watch"}}}}"#;
+        let connect = ResidentClientError::from("native_client_connect_failed".to_owned());
+        let denied = ResidentClientError::from("native_client_identity_mismatch".to_owned());
+        assert!(watch_connect_retry(watch, &connect, || true));
+        assert!(!watch_connect_retry(watch, &connect, || false));
+        assert!(!watch_connect_retry(watch, &denied, || panic!(
+            "not a connect failure"
+        )));
+        for payload in [status.as_slice(), other.as_slice(), b"invalid"] {
+            assert!(!watch_connect_retry(payload, &connect, || panic!(
+                "not a watch"
+            )));
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "managed_resident_workspace_fix_delivery_tests.rs"]
+mod workspace_fix_write_delivery_tests;

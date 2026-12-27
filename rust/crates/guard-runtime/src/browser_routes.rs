@@ -11,9 +11,9 @@
 //! | `/v1/browser/sites...`                 |        | see `browser_sites_routes.rs`       |
 //! | `/v1/browser/sites/block...`           |        | see `browser_site_block_routes.rs`  |
 //! | `/v1/browser/asks...`                  |        | see `browser_ask_expiry.rs`         |
+//! | `/v1/browser/holds...`                 |        | see `browser_holds_routes.rs`       |
 //! | `/v1/browser/live...`                  |        | see `browser_live_routes.rs`        |
-//! | `/v1/browser/history...`               |        | see `browser_memory_routes.rs`      |
-//! | `/v1/browser/forget-device...`         |        | see `browser_memory_routes.rs`      |
+//! | `/v1/browser/{history,forget-device}`  |        | see `browser_memory_routes.rs`      |
 //! | `/v1/browser/drivers/unlisted`         | GET    | see `browser_unlisted_tools.rs`     |
 //!
 //! The daemon edge authenticates the caller (`daemon_edge_browser.rs`) and
@@ -36,7 +36,6 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::browser_ask_expiry as asks;
 use crate::browser_drivers_route as drivers;
 use crate::browser_grant_shape::{grant_shape, MCP_GRANT_PREFIX, SITE_GRANT_PREFIX};
 use crate::browser_live::grant_uses::{Uses, UNUSED_DAYS};
@@ -53,6 +52,7 @@ use crate::browser_unlisted_tools as unlisted;
 use crate::guard_store_json::epoch_micros;
 pub use crate::provider_integration_proof::{ProofAction, ProofLedger};
 pub use crate::provider_integration_routes::RouteAnswer;
+use crate::{browser_ask_expiry as asks, browser_holds_routes as holds};
 
 const SESSIONS: &str = "/v1/browser/sessions";
 const GRANTS: &str = "/v1/browser/grants";
@@ -78,6 +78,7 @@ pub fn owns(method: &str, path: &str) -> bool {
     ) || sites::owns(method, path)
         || block::owns(method, path)
         || asks::owns(method, path)
+        || holds::owns(method, path)
         || live::owns(method, path)
         || unlisted::owns(method, path)
         || memory::owns(method, path)
@@ -154,6 +155,9 @@ pub fn answer(
     }
     if block::owns(method, path) {
         return Some(block::answer(ledger, context, path, body));
+    }
+    if holds::owns(method, path) {
+        return Some(Step::Done(holds::answer(context, path, body)));
     }
     if asks::owns(method, path) {
         return Some(Step::Done(asks::answer(context, path, body)));

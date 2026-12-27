@@ -7,11 +7,18 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
-from ci.native_runtime import probe_installed_pi_output as probe
-from ci.native_runtime.probe_workflow_matrix import decode_events
+# Run directly, only this folder (or, with -I, nothing here) is on the import path. The root goes
+# last so that the installed wheel stays the package under test.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.append(str(_REPO_ROOT))
+
+from ci.native_runtime import probe_installed_pi_output as probe  # noqa: E402
+from ci.native_runtime.probe_workflow_matrix import decode_events  # noqa: E402
 
 
 def assert_file_tools(events: list[dict], workspace: Path, target_root: Path | None = None) -> None:

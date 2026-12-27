@@ -22,6 +22,7 @@ import {
   targetLabel,
   type BrowserAreaDensity,
 } from "./browser-area-model";
+import { DriverPins } from "./browser-area-pins";
 import { DriverRestarts } from "./browser-area-restarts";
 import { DriverUpdates } from "./browser-area-updates";
 import { ACTION, Details, Empty, Identifier, Row, RowList, Section, type TileTone } from "./browser-area-rows";
@@ -79,6 +80,7 @@ export function SessionsSection(props: { sessions: BrowserSessionRow[]; density:
         </RowList>
       )}
       <DriverRestarts />
+      <DriverPins />
       <DriverUpdates />
       <ConnectDriverLink />
     </Section>

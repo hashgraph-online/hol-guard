@@ -54,7 +54,7 @@ pub(super) fn harness_search_scope_proven(
     deadline: Option<std::time::Instant>,
 ) -> bool {
     let _submission = super::search_scope_budget::begin_submission_budget(deadline);
-    match (harness, tool) {
+    super::search_scope_late::observe(|| match (harness, tool) {
         // Qoder sends Claude Code's `Grep` and `Glob` with the same inputs.
         ("claude-code" | "qoder", Some("Grep")) => {
             claude_grep_directory_scope_proven(payload, home_dir, cwd)
@@ -65,7 +65,7 @@ pub(super) fn harness_search_scope_proven(
         ("grok", Some("Grep" | "grep")) => grok_grep_directory_scope_proven(payload, home_dir, cwd),
         ("cursor", Some("Grep")) => cursor_grep_directory_scope_proven(payload, home_dir, cwd),
         _ => false,
-    }
+    })
 }
 
 /// Links into the main checkout one names-only walk may follow and prove.

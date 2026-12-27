@@ -478,6 +478,10 @@ fn a_policy_wait_that_spent_the_deadline_is_deadline_exhaustion() {
     });
     assert!(policy_wait_outlived_deadline(&quiet, 0.0));
     assert!(!policy_wait_outlived_deadline(&quiet, 0.4));
+    // Waits are whole milliseconds, so the last one can end just before the
+    // deadline with too little time left for another.
+    assert!(policy_wait_outlived_deadline(&quiet, 0.000_9));
+    assert!(!policy_wait_outlived_deadline(&quiet, 0.001));
     let no_state = json!({"reason": "r", "reason_code": "native_policy_not_ready"});
     assert!(policy_wait_outlived_deadline(&no_state, 0.0));
     let failed = json!({
@@ -486,6 +490,7 @@ fn a_policy_wait_that_spent_the_deadline_is_deadline_exhaustion() {
         "policy_failure": {"last_error": "native_policy_publish_failed"},
     });
     assert!(!policy_wait_outlived_deadline(&failed, 0.0));
+    assert!(!policy_wait_outlived_deadline(&failed, 0.000_9));
     let other = json!({"reason": "r", "reason_code": "native_review_deadline_exceeded"});
     assert!(!policy_wait_outlived_deadline(&other, 0.0));
 }

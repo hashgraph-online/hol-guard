@@ -52,7 +52,9 @@ fn declared_file_tools_allow_an_ordinary_workspace_file_and_review_a_credential_
         .prefix("profile-decision-")
         .tempdir_in(base)
         .unwrap();
-    let home = std::fs::canonicalize(scratch.path()).unwrap().join("home");
+    let home = crate::runtime_read_paths::canonicalize_text(scratch.path())
+        .unwrap()
+        .join("home");
     let root = home.join("project");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("notes.txt"), "a note\n").unwrap();

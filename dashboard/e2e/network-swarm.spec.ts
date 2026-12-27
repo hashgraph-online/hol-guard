@@ -76,7 +76,8 @@ for (const count of [0, 1, 8, 100]) {
       await expect(agent).toHaveCount(0);
       await expect(selected).toBeVisible();
       await expect(swarm.getByText("Key prefix")).toBeHidden();
-      await view.press("ArrowUp");
+      // Type to select: arrow keys open the menu on macOS instead of changing the value.
+      await view.press("m");
       await expect(view).toBeFocused();
       await expect(agent).toHaveValue(id);
       expect(reads).toBe(1);

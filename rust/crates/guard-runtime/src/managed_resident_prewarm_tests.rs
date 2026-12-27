@@ -52,8 +52,11 @@ fn the_prewarm_asks_the_resident_to_warm_cigar_for_its_guard_home() {
         ),
         "the warm goes to the CIGAR control surface: {operation:?}"
     );
-    let restarted = warm_payload(&guard_home.join("native-runtime"), Some("5f0c-11"))
-        .expect("a restarted session rides on the warm");
+    let restarted = warm_payload(
+        &guard_home.join("native-runtime"),
+        Some(("restarted_session", "5f0c-11")),
+    )
+    .expect("a restarted session rides on the warm");
     let restarted = crate::strict_json_value(&restarted).expect("the payload should be a request");
     assert_eq!(
         restarted["request"]["query"]["input"],
@@ -73,10 +76,15 @@ fn the_warm_is_asked_again_only_while_the_resident_waits_for_its_binding() {
     };
     let mut answers = vec![answer("sent"), answer("waiting"), answer("waiting")];
     let mut asked = 0;
-    warm_until_answered(Duration::from_secs(5), Duration::from_millis(1), || {
-        asked += 1;
-        answers.pop().unwrap()
-    });
+    warm_until_answered(
+        Duration::from_secs(5),
+        Duration::from_millis(1),
+        b"{}",
+        |_| {
+            asked += 1;
+            answers.pop().unwrap()
+        },
+    );
     assert_eq!(
         asked, 3,
         "a resident that got its binding is not asked again"
@@ -88,17 +96,25 @@ fn the_warm_is_asked_again_only_while_the_resident_waits_for_its_binding() {
     ] {
         let mut first = Some(first);
         let mut asked = 0;
-        warm_until_answered(Duration::from_secs(5), Duration::from_millis(1), || {
-            asked += 1;
-            first.take().unwrap()
-        });
+        warm_until_answered(
+            Duration::from_secs(5),
+            Duration::from_millis(1),
+            b"{}",
+            |_| {
+                asked += 1;
+                first.take().unwrap()
+            },
+        );
         assert_eq!(asked, 1, "only a missing binding is worth waiting for");
     }
 
     let started = Instant::now();
-    warm_until_answered(Duration::from_millis(50), Duration::from_millis(5), || {
-        answer("waiting")
-    });
+    warm_until_answered(
+        Duration::from_millis(50),
+        Duration::from_millis(5),
+        b"{}",
+        |_| answer("waiting"),
+    );
     assert!(
         started.elapsed() < Duration::from_secs(2),
         "a binding that never arrives ends the wait at the window"
@@ -221,4 +237,31 @@ fn an_unknown_executable_still_serves_the_window() {
         started.elapsed() >= window,
         "an unknown executable bounds nothing but the upgrade watch"
     );
+}
+
+#[test]
+fn only_the_first_warm_says_that_a_session_has_just_started() {
+    let home = std::env::temp_dir().join("guard-home");
+    let sent = |key: &str| {
+        let payload = warm_payload(&home.join("native-runtime"), Some((key, "5f0c-11"))).unwrap();
+        let mut sent = Vec::new();
+        warm_until_answered(
+            Duration::from_secs(5),
+            Duration::from_millis(1),
+            &payload,
+            |payload| {
+                let frame: serde_json::Value = serde_json::from_slice(payload).unwrap();
+                sent.push(frame["request"]["query"]["input"].clone());
+                let warm = if sent.len() < 3 { "waiting" } else { "sent" };
+                Ok(serde_json::to_vec(&json!({"payload": {"warm": warm}})).unwrap())
+            },
+        );
+        sent
+    };
+    assert_eq!(
+        sent("started_session"),
+        [json!({"started_session": "5f0c-11"}), json!({}), json!({})]
+    );
+    let restarted = json!({"restarted_session": "5f0c-11"});
+    assert_eq!(sent("restarted_session"), vec![restarted; 3]);
 }

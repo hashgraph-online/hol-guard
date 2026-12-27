@@ -135,7 +135,7 @@ def _previous_stable_relay_executable(guard_home: Path) -> Path | None:
 def run_relay(argv: list[str], *, guard_home: Path) -> int:
     """Replace this process with the native relay, or refuse with the repair."""
 
-    runtime = native_hook_bridge_executable(RELAY_FEATURE, guard_home=guard_home)
+    runtime = native_hook_bridge_executable(RELAY_FEATURE, guard_home=guard_home, no_stand_in=True)
     if runtime is None:
         try:
             runtime = _previous_stable_relay_executable(guard_home)

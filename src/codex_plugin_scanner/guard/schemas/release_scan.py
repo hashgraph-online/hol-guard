@@ -68,7 +68,7 @@ def _files(root: Path) -> tuple[tuple[str, str], ...]:
 
 
 def measured_scan(
-    target: Path, revision: str, commit: Path, options: ScanOptions, *, stable_name: bool = False
+    target: Path, revision: str, commit: Path, options: ScanOptions, *, checkout_name: str | None = None
 ) -> tuple[ScanResult, PackageMeasurement, str]:
     """Scan the verified copy, never the mutable working tree or its Git metadata."""
     if os.name != "posix" or len(revision) not in (40, 64):
@@ -78,7 +78,12 @@ def measured_scan(
     if measurement is None:
         raise ValueError
     with tempfile.TemporaryDirectory(prefix="guard-scan-") as temporary:
-        display = Path("source") if stable_name else target.absolute()
+        display = target.absolute()
+        if checkout_name is not None:
+            if Path(checkout_name).name != checkout_name or checkout_name in ("", ".", ".."):
+                raise ValueError
+            # Root skills validate their name against the installation directory.
+            display = Path(checkout_name if any(name == "SKILL.md" for name, _ in source.files) else "source")
         root = Path(temporary) / (display.name if display.name not in ("", ".", "..") else "source")
         root.mkdir()
         for name, content in source.files:

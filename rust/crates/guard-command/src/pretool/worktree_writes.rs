@@ -1,3 +1,4 @@
+use crate::runtime_read_paths::canonicalize_text;
 use std::path::{Path, PathBuf};
 
 /// The file or folder a write to `target` lands on, through every link, or
@@ -162,16 +163,16 @@ pub(in crate::pretool) fn linked_worktree_common_dir(workspace: &Path) -> Option
 /// names it, the common directory must be a checkout's `.git`, and neither
 /// may hold the other.
 pub(crate) fn linked_worktree_dirs(root: &Path) -> Option<(PathBuf, PathBuf)> {
-    let root = std::fs::canonicalize(root).ok()?;
+    let root = canonicalize_text(root).ok()?;
     if !root.join(".git").symlink_metadata().ok()?.is_file() {
         return None;
     }
     let text = bounded_git_metadata(&root.join(".git"))?;
-    let admin = std::fs::canonicalize(root.join(text.trim().strip_prefix("gitdir: ")?)).ok()?;
+    let admin = canonicalize_text(&root.join(text.trim().strip_prefix("gitdir: ")?)).ok()?;
     let common = bounded_git_metadata(&admin.join("commondir"))
-        .and_then(|path| std::fs::canonicalize(admin.join(path.trim())).ok())?;
+        .and_then(|path| canonicalize_text(&admin.join(path.trim())).ok())?;
     let backlink = bounded_git_metadata(&admin.join("gitdir"))
-        .and_then(|path| std::fs::canonicalize(admin.join(path.trim())).ok())?;
+        .and_then(|path| canonicalize_text(&admin.join(path.trim())).ok())?;
     (common.file_name() == Some(".git".as_ref())
         && common.is_dir()
         && admin.parent() == Some(common.join("worktrees").as_path())

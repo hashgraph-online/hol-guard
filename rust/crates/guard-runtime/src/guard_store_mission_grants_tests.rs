@@ -51,7 +51,9 @@ impl Home {
             std::env::temp_dir().join(format!("guard-mission-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
-        let directory = directory.canonicalize().unwrap();
+        let directory = crate::test_paths::real(directory);
+        #[cfg(windows)]
+        crate::resident_state::protect_windows_private_path(&directory, true, &directory).unwrap();
         if keyed {
             let key: Vec<u8> = (0u8..32).collect();
             let key_ref = build_scoped_secret_ref(POLICY_INTEGRITY_KEY_REF, &directory);

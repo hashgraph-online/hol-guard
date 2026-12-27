@@ -141,7 +141,11 @@ fn add_local_app(home: &Path, body: &Value) -> (u16, Value) {
         let network = bounded_ascii(body.get("network_id"), 128)?;
         let reference = bounded_ascii(body.get("device_ref"), 71)?;
         let app = bounded_ascii(body.get("local_app"), 64)?;
-        let app = guard_command::harness_identity::canonical_harness_id(&app)?;
+        let app = match app.as_str() {
+            "grok-bot" => "grok-bot",
+            "muse-cloud" => "muse-cloud",
+            _ => guard_command::harness_identity::canonical_harness_id(&app)?,
+        };
         (body.as_object()?.len() == 3).then_some((network, reference, app))
     })() else {
         return (400, json!({"error":"validation_failed"}));

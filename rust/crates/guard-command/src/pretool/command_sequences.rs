@@ -145,12 +145,12 @@ fn leading_cd_target(model: &CanonicalCommandV1, context: PathContext<'_>) -> Op
     })
 }
 
-/// A segment with no known executable counts, unless it only sets an ordinary
-/// shell variable, as `f=README.md` does.
+/// A segment with no known executable counts, unless it only sets ordinary
+/// shell variables, as `f=README.md` and `A=1 B=2` do.
 fn changes_directory(segment: &CommandSegmentV1) -> bool {
     match segment.executable.as_deref() {
         Some(name) => matches!(executable_basename(name), "cd" | "pushd" | "popd"),
-        None => !crate::pretool::git_read_floor::shell_local_assignment(segment),
+        None => !crate::pretool::git_read_floor::settings_step(segment),
     }
 }
 

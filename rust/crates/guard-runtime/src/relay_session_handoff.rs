@@ -49,6 +49,9 @@ pub(crate) const NEED_KIND: &str = "relay_session_handoff";
 /// How long a relay stays paired with the harness session it first claimed a handoff for.
 pub(crate) const PAIR_SECONDS: i64 = 12 * 60 * 60;
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
+/// How long the hook waits for the storage gate. Upkeep holds it for moments, and a handoff that is
+/// not written leaves the relay without its session for the call.
+const GATE_WAIT: Duration = Duration::from_millis(100);
 const CREATE: &str = "create table if not exists guard_relay_session_handoffs (
     call_digest text not null,
     session_ref_digest text not null,
@@ -117,7 +120,7 @@ impl Handoff {
     /// Records the handoff. A store that cannot be opened or written records nothing, and the
     /// relay then reviews the call as before.
     pub(crate) fn record(&self) {
-        let Ok(_gate) = hold_storage_gate(&self.guard_home, Duration::ZERO) else {
+        let Ok(_gate) = hold_storage_gate(&self.guard_home, GATE_WAIT) else {
             return;
         };
         let Ok(connection) = Connection::open(self.guard_home.join(STORE_FILE_NAME)) else {

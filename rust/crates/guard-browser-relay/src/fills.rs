@@ -20,6 +20,7 @@ use zeroize::Zeroizing;
 
 use crate::command::{hold_reply, Command};
 use crate::scrub::{clean_message, clean_value, keeping_id, Scrub};
+use crate::sign_in::{signs_in, Press, SignInWords, SignIns, NOT_THE_FORM};
 
 pub use crate::scrub::MIN_SECRET_CHARS;
 
@@ -137,6 +138,11 @@ struct State {
     held_keys: Vec<String>,
     /// Every secret typed so far, or about to be.
     scrubs: Vec<Scrub>,
+    /// The site each of them was typed on, by its place in `scrubs`. A name that is used again
+    /// for another value does not bring the first value to the new site.
+    sites: Vec<(usize, String)>,
+    /// Typed passwords whose sign-in button may be pressed.
+    sign_ins: SignIns,
 }
 
 /// The orders and typed secrets of one relay.
@@ -173,6 +179,7 @@ impl Fills {
     /// Closes the call's orders; what became of each.
     pub fn close(&self, call: &str) -> Vec<Filled> {
         let mut state = self.lock();
+        state.sign_ins.disarm(call);
         let Some(index) = state.open.iter().position(|open| open.call == call) else {
             return Vec::new();
         };
@@ -190,12 +197,36 @@ impl Fills {
             .collect()
     }
 
+    /// Whether Guard typed a password on `site` whose sign-in button was not pressed yet.
+    pub fn typed_on(&self, site: Option<&str>) -> bool {
+        self.lock().sign_ins.waits_on(site)
+    }
+
+    /// Lets the allowed call `call` press the sign-in button of a form Guard filled, and only that.
+    pub fn arm(&self, call: &str, words: SignInWords) {
+        self.lock().sign_ins.arm(call, words);
+    }
+
     /// Replaces every typed secret in `value`, a message on its way to the agent.
     pub fn clean(&self, value: &mut Value) {
         let state = self.lock();
         keeping_id(value, |value| {
             clean_value(&state.scrubs.iter().collect::<Vec<_>>(), value)
         });
+    }
+
+    /// `address` with the typed secrets it carries written as their placeholders. `None` when it
+    /// carries none, or only secrets that were typed on the site it leads to (`own_site`).
+    pub fn carried(&self, address: &str, own_site: impl Fn(&str) -> bool) -> Option<String> {
+        let state = self.lock();
+        let foreign = |(index, scrub): &(usize, &Scrub)| {
+            let own = |(typed, site): &(usize, String)| typed == index && own_site(site);
+            scrub.holds(address) && !state.sites.iter().any(own)
+        };
+        state.scrubs.iter().enumerate().find(foreign)?;
+        let mut written = Value::String(address.to_owned());
+        clean_value(&state.scrubs.iter().collect::<Vec<_>>(), &mut written);
+        written.as_str().map(str::to_owned)
     }
 
     /// `message` from the browser without any typed secret; `None` when it holds none.
@@ -207,6 +238,21 @@ impl Fills {
     pub(crate) fn step(&self, command: &Command, page_site: Option<&str>, ask: &Ask<'_>) -> Step {
         if PICTURES.contains(&command.method.as_str()) {
             return self.picture(command, ask);
+        }
+        let press = self.lock().sign_ins.press(command);
+        match press {
+            Press::Other => {}
+            Press::Check(script, words)
+                if signs_in(
+                    ask(command.session_id.as_deref(), &script).as_deref(),
+                    words,
+                ) =>
+            {
+                return Step::Pass;
+            }
+            Press::Check(..) | Press::Refused => {
+                return Step::Answer(hold_reply(command, NOT_THE_FORM));
+            }
         }
         let order = {
             let mut state = self.lock();
@@ -244,7 +290,12 @@ impl Fills {
             *Zeroizing::new(Value::from(order.value.as_str()).to_string()),
         ));
         let reason = match ask(command.session_id.as_deref(), &script).as_deref() {
-            Some("typed") => return done(command),
+            Some("typed") => {
+                let session = command.session_id.as_deref();
+                let mut state = self.lock();
+                state.sign_ins.typed(session, &order.site, &order.value);
+                return done(command);
+            }
             Some("site") => OTHER_SITE,
             Some("field") => NOT_MASKED,
             Some("not typed") => NOT_CONFIRMED,
@@ -308,13 +359,15 @@ impl State {
             return false;
         };
         *times += 1;
-        if !self
-            .scrubs
-            .iter()
-            .any(|scrub| scrub.is_for(&order.placeholder, &order.value))
-        {
+        let known = |scrub: &Scrub| scrub.is_for(&order.placeholder, &order.value);
+        let index = self.scrubs.iter().position(known).unwrap_or_else(|| {
             self.scrubs
                 .push(Scrub::new(&order.placeholder, &order.value));
+            self.scrubs.len() - 1
+        });
+        let site = (index, order.site.clone());
+        if !self.sites.contains(&site) {
+            self.sites.push(site);
         }
         true
     }

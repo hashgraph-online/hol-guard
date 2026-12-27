@@ -3,7 +3,9 @@ use std::path::Path;
 use super::*;
 
 fn remote() -> PinnedRemote {
-    PinnedRemote::local(Path::new("/srv/example/remote.git")).unwrap()
+    // Windows needs a drive before a path is absolute.
+    let root = if cfg!(windows) { "C:" } else { "" };
+    PinnedRemote::local(Path::new(&format!("{root}/srv/example/remote.git"))).unwrap()
 }
 
 fn entry(payload: &str, size: usize, state: State) -> Entry {

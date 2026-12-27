@@ -24,6 +24,7 @@ from .output import write_check, write_conformance, write_links
 PLUGIN_KIT_COMMAND = "plugin-kit"
 PLUGIN_KIT_FEATURE = "plugin-kit-v1"
 AGENT_PLUGINS_SPEC = "agent-plugins-1.0"
+AGENT_PLUGINS_SPEC_1_1 = "agent-plugins-1.1"
 _TIMEOUT_SECONDS = 120.0
 _OUTPUT_LIMIT_BYTES = 16 * 1024 * 1024
 _REINSTALL = "pipx install --force hol-guard (or uv tool install --force hol-guard)"
@@ -64,7 +65,7 @@ _ERRORS = {
             "agent-plugins",
         )
     ),
-    "plugin_kit_spec_unsupported": "Unknown spec. Supported: agent-plugins-1.0",
+    "plugin_kit_spec_unsupported": f"Unknown spec. Supported: {AGENT_PLUGINS_SPEC}, {AGENT_PLUGINS_SPEC_1_1}",
     "plugin_kit_runtime_unsupported": (
         "A requested runtime cannot load this plugin. Run check to see what each runtime takes."
     ),
@@ -279,7 +280,7 @@ def build_parser(*, program_name: str = "hol-guard plugin") -> argparse.Argument
     check.add_argument("--strict", action="store_true", help="Fail on warnings too.")
     check.add_argument(
         "--spec",
-        choices=(AGENT_PLUGINS_SPEC,),
+        choices=(AGENT_PLUGINS_SPEC, AGENT_PLUGINS_SPEC_1_1),
         help="Check conformance to a published plugin format instead, such as the Agent Plugins spec.",
     )
     convert = add("convert", "Write a ready-to-load copy of the plugin for one runtime or format.")

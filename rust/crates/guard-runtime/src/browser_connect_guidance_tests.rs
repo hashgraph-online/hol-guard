@@ -8,6 +8,7 @@ fn environment(home: &std::path::Path) -> Environment {
     Environment {
         home: home.to_path_buf(),
         variables: HashMap::new(),
+        claude_commands: false,
     }
 }
 

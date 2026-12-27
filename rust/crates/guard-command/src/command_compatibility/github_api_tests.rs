@@ -150,3 +150,46 @@ fn malformed_encodings_and_encoded_mutations_stay_unproven() {
         assert_eq!(classify(&arguments), None);
     }
 }
+
+#[test]
+fn a_plain_reply_type_reads_and_every_other_header_stays_unproven() {
+    let endpoint = "repos/example/repo/contents/notes.md";
+    let read = |header: &str| {
+        let spelled = [
+            vec!["-H".to_owned(), header.to_owned(), endpoint.to_owned()],
+            vec![endpoint.to_owned(), format!("--header={header}")],
+        ];
+        let answers = spelled.map(|arguments| classify(&arguments));
+        assert_eq!(answers[0], answers[1], "{header}");
+        answers[0].clone()
+    };
+    for header in [
+        "Accept: application/json",
+        "accept:application/json",
+        "Accept: application/sarif+json",
+        "Accept: text/plain",
+        "Accept: application/vnd.github.v3.diff",
+        "X-GitHub-Api-Version: 2022-11-28",
+    ] {
+        assert_eq!(read(header), Some(vec!["read_remote"]), "{header}");
+    }
+    for header in [
+        "Accept: application/json, text/html",
+        "Accept: application/jsonp",
+        "Accept: text/html",
+        "Accept: application/octet-stream",
+        "Accept: $KIND",
+        "Accept",
+        "X-Accept: application/json",
+        "Content-Type: application/json",
+        "X-HTTP-Method-Override: DELETE",
+        "Authorization: application/json",
+    ] {
+        assert_eq!(read(header), None, "{header}");
+    }
+    let delete: Vec<String> = ["-X", "DELETE", "-H", "Accept: application/json", endpoint]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    assert_ne!(classify(&delete), Some(vec!["read_remote"]));
+}

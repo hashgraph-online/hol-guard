@@ -1,4 +1,4 @@
-"""Installed dashboard and surface-session HTTP contracts use the selected native daemon."""
+"""Installed local read views and surface-session HTTP contracts use the selected native runtime."""
 
 from __future__ import annotations
 
@@ -9,15 +9,20 @@ import sqlite3
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 from zipfile import ZipFile
 
 import pytest
 
 import codex_plugin_scanner
 from ci.native_daemon_harness import NativeGuardDaemon
+from codex_plugin_scanner.cli import main
+from codex_plugin_scanner.guard.cli import cloud_status
 from codex_plugin_scanner.guard.local_dashboard_session import build_local_dashboard_session_token
+from codex_plugin_scanner.guard.native_guard_store import CLOUD_CLI_STATUS_FEATURE
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
 from codex_plugin_scanner.guard.routes import request_handler
 from codex_plugin_scanner.guard.runtime import surface_server as surface
@@ -132,131 +137,9 @@ def _state(store: GuardStore):
 def test_installed_workspace_fix_verification_uses_current_transaction_or_pinned_prior(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from collections.abc import Mapping
-    from typing import Any
+    from tests.workspace_fix_installed_support import assert_installed_workspace_fix_verification
 
-    from codex_plugin_scanner.guard import native_runner_authority as runner
-    from codex_plugin_scanner.guard import workspace_assessment_fix_proposals as fixes
-    from tests.workspace_fix_support import (
-        KEYS,
-        T0,
-        assert_current_verification_after_large_history,
-        assert_current_verification_after_recovered_schema,
-        assert_current_verification_refusal,
-        assess,
-        finding,
-        seed_applied_verification_proposal,
-        seeded_store,
-    )
-
-    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
-    selected = _selected_identity(kind)
-    package = Path(codex_plugin_scanner.__file__).resolve().parent
-    assert Path(fixes.__file__).resolve().is_relative_to(package)
-    with ZipFile(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]) as archive:
-        assert Path(fixes.__file__).read_bytes() == archive.read(
-            "codex_plugin_scanner/guard/workspace_assessment_fix_proposals.py"
-        )
-    status = native_runtime_status()
-    assert status.capabilities is not None
-    assert (fixes._VERIFY_STORE_FEATURE in status.capabilities.features) == (kind == "current")
-    assert fixes._native_verification_available() == (kind == "current")
-
-    root = tmp_path / "worktree"
-    root.mkdir()
-    store = seeded_store(tmp_path, root)
-    source_run = assess(store, snapshot="before", at=T0 + 100, findings=[finding()])
-    proposal_id = seed_applied_verification_proposal(store, source_run)
-
-    store_calls: list[str] = []
-    authority_calls: list[str] = []
-    real_store = store._native_store_call
-    real_authority = runner.native_runner_authority
-
-    def observe_store(method: str, args: Mapping[str, object], **kwargs: Any) -> Any:
-        store_calls.append(method)
-        return real_store(method, args, **kwargs)
-
-    def observe_authority(operation: str, args: Mapping[str, Any], **kwargs: Any) -> Any:
-        authority_calls.append(operation)
-        return real_authority(operation, args, **kwargs)
-
-    def verify(now: int, state: str, run_id: str | None) -> None:
-        store_calls.clear()
-        authority_calls.clear()
-        with monkeypatch.context() as patches:
-            patches.setattr(store, "_native_store_call", observe_store)
-            patches.setattr(runner, "native_runner_authority", observe_authority)
-            fixes.verify_proposals(store, KEYS, now_ms=now)
-        if kind == "current":
-            assert store_calls == ["workspace_fix_verification_pending", "verify_workspace_fix_proposals"]
-            assert authority_calls == []
-        else:
-            assert store_calls == [
-                "latest_workspace_assessment_run",
-                "list_workspace_fix_proposals_to_verify",
-                "settle_workspace_fix_proposals",
-            ]
-            assert authority_calls == ["workspace_fix_verify"]
-        [listed] = fixes.list_proposals(store, KEYS, now_ms=now)
-        assert listed["proposal_id"] == proposal_id and listed["state"] == state
-        assert listed["verification_run_id"] == run_id
-        assert listed["verified_at_ms"] == (now if run_id is not None else None)
-        assert listed["diff"] is None
-
-    assess(
-        store,
-        snapshot="partial",
-        at=T0 + 400,
-        findings=[],
-        coverage={"detectors": {"supply_chain": "incomplete"}, "reasons": ["supply_chain_incomplete"]},
-    )
-    verify(T0 + 500, "applied", None)
-    still = assess(store, snapshot="still", at=T0 + 600, findings=[finding()])
-    verify(T0 + 700, "still_present", still)
-    fixed = assess(store, snapshot="fixed", at=T0 + 800, findings=[])
-    verify(T0 + 900, "verified_fixed", fixed)
-    store_calls.clear()
-    authority_calls.clear()
-    with monkeypatch.context() as patches:
-        patches.setattr(store, "_native_store_call", observe_store)
-        patches.setattr(runner, "native_runner_authority", observe_authority)
-        fixes.verify_proposals(store, KEYS, now_ms=T0 + 1_000)
-    assert authority_calls == []
-    if kind == "current":
-        assert store_calls == ["workspace_fix_verification_pending", "latest_workspace_assessment_run"]
-    else:
-        assert store_calls == ["latest_workspace_assessment_run", "list_workspace_fix_proposals_to_verify"]
-    if kind == "current":
-        # Use the installed current feature, without a skip or a legacy
-        # path. Two separate stores leave the original parity test untouched.
-        for cause in ("comparison-budget", "malformed-run"):
-            fixture = tmp_path / cause
-            fixture_root = fixture / "worktree"
-            fixture_root.mkdir(parents=True)
-            refused_store = seeded_store(fixture, fixture_root)
-            before = assess(refused_store, snapshot="before", at=T0 + 100, findings=[finding()])
-            refused_id = seed_applied_verification_proposal(refused_store, before)
-            assess(refused_store, snapshot="after", at=T0 + 400, findings=[])
-            assert_current_verification_refusal(
-                refused_store, refused_id, cause=cause, now_ms=T0 + 500, monkeypatch=monkeypatch
-            )
-        fixture = tmp_path / "long-history"
-        fixture_root = fixture / "worktree"
-        fixture_root.mkdir(parents=True)
-        history_store = seeded_store(fixture, fixture_root)
-        before = assess(history_store, snapshot="before", at=T0 + 100, findings=[finding()])
-        history_id = seed_applied_verification_proposal(history_store, before)
-        assess(history_store, snapshot="after", at=T0 + 400, findings=[])
-        assert_current_verification_after_large_history(history_store, history_id, now_ms=T0 + 500)
-        fixture = tmp_path / "older-recovery"
-        fixture_root = fixture / "worktree"
-        fixture_root.mkdir(parents=True)
-        assert_current_verification_after_recovered_schema(
-            seeded_store(fixture, fixture_root), now_ms=T0 + 500, monkeypatch=monkeypatch
-        )
-    assert _selected_identity(kind) == selected
-
+    assert_installed_workspace_fix_verification(tmp_path, monkeypatch, _selected_identity)
 
 def test_installed_surface_reads_match_legacy_without_switching_runtime(tmp_path: Path) -> None:
     kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
@@ -439,4 +322,108 @@ def test_installed_surface_writes_and_dashboard_use_selected_runtime(tmp_path: P
         _lifecycle_contract(store, daemon, str(tmp_path / "r\u00e9play"))
     finally:
         daemon.stop()
+    assert _selected_identity(kind) == selected
+
+
+def _sync_state(store: GuardStore) -> tuple[tuple[object, ...], ...]:
+    with closing(sqlite3.connect(store.path)) as connection:
+        connection.execute("pragma query_only=ON")
+        return tuple(connection.execute("select * from sync_state order by state_key").fetchall())
+
+
+def test_installed_cloud_cli_status_selects_one_current_snapshot_or_prior_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    package = Path(codex_plugin_scanner.__file__).resolve().parent
+    assert Path(cloud_status.__file__).resolve().is_relative_to(package)
+    with ZipFile(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]) as archive:
+        assert Path(cloud_status.__file__).read_bytes() == archive.read(
+            "codex_plugin_scanner/guard/cli/cloud_status.py"
+        )
+    status = native_runtime_status()
+    assert status.capabilities is not None
+    assert (CLOUD_CLI_STATUS_FEATURE in status.capabilities.features) == (kind == "current")
+
+    guard_home = tmp_path / "cloud-guard"
+    store = GuardStore(guard_home)
+    store.set_fleet_posture_reporting(enabled=False, now=_STAMP)
+    store.request_full_fleet_inventory(source="fixture", now=_STAMP)
+    store.commit_fleet_posture_sent(
+        next_state={
+            "sentAt": _STAMP,
+            "mode": "full",
+            "inventoryDigest": "example",
+            "inventoryItemsTracked": 1,
+            "payloadBytes": 42,
+            "items": {"fixture": "do-not-project"},
+            "tools": {"pi": True, "codex": "protected"},
+            "summary": {"client": {"version": "3.62.0"}, "policy": {"status": "active", "appliedBundleVersion": 7}},
+        },
+        advanced_inventory=False,
+        now=_STAMP,
+    )
+    store.set_sync_payload("sync_summary", {"synced_at": _STAMP, "private": "do-not-project"}, _STAMP)
+    before = _sync_state(store)
+    calls: list[tuple[str, dict[str, object]]] = []
+    real_call = store._native_store_call
+
+    def observe(method: str, args: Mapping[str, object], **kwargs: Any) -> Any:
+        calls.append((method, dict(args)))
+        return real_call(method, args, **kwargs)
+
+    with monkeypatch.context() as patches:
+        patches.setattr(store, "_native_store_call", observe)
+        payload = cloud_status.build_cloud_status_payload(store, guard_config=None, now=_STAMP, fetch_cloud=False)
+    if kind == "current":
+        assert calls == [("cloud_cli_status", {"managed": False, "generated_at": _STAMP})]
+    else:
+        assert calls == [
+            ("fleet_posture_state", {"status_projection": True}),
+            ("cloud_status_rows", {}),
+        ]
+    assert payload == {
+        "generated_at": _STAMP,
+        "last_sync_at": _STAMP,
+        "fleet_posture": {
+            "reporting": "minimal",
+            "managed": False,
+            "opt_out_ignored": False,
+            "full_inventory_requested": True,
+            "last_sent": {
+                "sent_at": _STAMP,
+                "inventory_mode": "full",
+                "inventory_digest": "example",
+                "inventory_items_tracked": 1,
+                "payload_bytes": 42,
+                "client_version": "3.62.0",
+                "tools": {"codex": "protected", "pi": "True"},
+                "policy_status": "active",
+                "policy_bundle_version": 7,
+            },
+        },
+    }
+    assert "do-not-project" not in cloud_status.render_cloud_status_text(payload)
+    assert _sync_state(store) == before
+    args = [
+        "guard",
+        "cloud",
+        "status",
+        "--offline",
+        "--home",
+        str(tmp_path / "home"),
+        "--guard-home",
+        str(guard_home),
+        "--workspace",
+        str(tmp_path / "workspace"),
+    ]
+    assert main([*args, "--json"]) == 0
+    installed = json.loads(capsys.readouterr().out)
+    assert installed["last_sync_at"] == payload["last_sync_at"]
+    assert installed["fleet_posture"] == payload["fleet_posture"]
+    assert "cloud_sees" not in installed and "do-not-project" not in json.dumps(installed)
+    assert main(args) == 0
+    assert capsys.readouterr().out.rstrip("\n") == cloud_status.render_cloud_status_text(payload)
+    assert _sync_state(store) == before
     assert _selected_identity(kind) == selected
