@@ -1,6 +1,6 @@
 import { r as reactExports, l as listContextWorkspaces, x as listContextAgentSessions, G as fetchSettings, n as harnessDisplayName, j as jsxRuntimeExports, A as ActionButton, s as ask, S as SettingsSaveProofModal, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-BwW494T_.js";
-import { p as projectSessions, l as localName } from "./network-workspace-BeSwmyC7.js";
+import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-C_bFWeDi.js";
+import { p as projectSessions, l as localName } from "./network-workspace-Dpn2xeao.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CESzA_6P.js";
@@ -603,7 +603,7 @@ function OverviewConversation({
         "textarea",
         {
           "aria-label": "Message to agents",
-          className: "w-full rounded-lg border p-3",
+          className: "w-full rounded-lg border p-3 [field-sizing:content] min-h-24 max-h-64",
           rows: 3,
           maxLength: 4096,
           value: message,

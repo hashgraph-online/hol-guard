@@ -389,7 +389,7 @@ export default function OverviewConversation({
           )}
           <textarea
             aria-label="Message to agents"
-            className="w-full rounded-lg border p-3"
+            className="w-full rounded-lg border p-3 [field-sizing:content] min-h-24 max-h-64"
             rows={3}
             maxLength={4096}
             value={message}

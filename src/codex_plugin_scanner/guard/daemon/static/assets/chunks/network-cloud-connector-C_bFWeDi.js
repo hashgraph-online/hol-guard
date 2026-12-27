@@ -383,7 +383,7 @@ function chatStatus(progress, name) {
     case "draft":
       return "You have an unsent message. Finish it in " + name + " first.";
     case "open":
-      return "Open one window of the signed " + name + " app from Applications.";
+      return "Guard couldn’t reach " + name + ". Check for a Mac sign-in or Keychain prompt, then leave one chat window open and try again.";
     case "access":
       return "Check Accessibility and Automation in Mac System Settings → Privacy & Security.";
     case "changed":
