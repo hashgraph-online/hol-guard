@@ -32,7 +32,7 @@ mod output;
 #[path = "windows_box_protected_tests.rs"]
 mod protected_tests;
 #[path = "windows_box_refusal.rs"]
-mod refusal;
+pub(super) mod refusal;
 #[cfg(test)]
 #[path = "windows_box_result_tests.rs"]
 mod result_tests;
@@ -452,7 +452,7 @@ fn execute(
             "Guard could not make a private copy of the workspace ({hold})."
         ))
     })?
-    .protecting(guard_command::sandbox_write_protected);
+    .protecting(guard_command::sandbox_write_rule(&root));
     if layer.left_out() > 0 {
         let note = format!(
             "hol-guard: {} links or files with a second name are missing in the sandbox\n",

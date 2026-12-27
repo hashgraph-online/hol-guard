@@ -97,3 +97,20 @@ fn a_run_beside_protected_files_still_lands() {
         assert_eq!(bench.has(file).as_deref(), Some("kept"), "{file}");
     }
 }
+
+#[test]
+fn a_root_that_is_a_protected_folder_keeps_every_file() {
+    let above = tempfile::tempdir().unwrap();
+    let mut bench = Bench::new(true);
+    bench.workspace = tempfile::Builder::new()
+        .prefix(".vscode")
+        .rand_bytes(0)
+        .tempdir_in(above.path())
+        .unwrap();
+    bench.put("notes.txt", "first");
+    bench.put(".git/config", "[core]\n");
+    bench.put(".env", "KEEP=1");
+    bench.put("tasks.json", "kept");
+    refused(&bench, "cp notes.txt tasks.json; echo done");
+    assert_eq!(bench.has("tasks.json").as_deref(), Some("kept"));
+}

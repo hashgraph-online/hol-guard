@@ -112,3 +112,14 @@ pub(super) fn record(input: &Value, refusal: &Refusal) -> &'static str {
         payload.as_object().cloned().unwrap_or_default(),
     )
 }
+
+/// What the person reads when a program in a sandbox of its own did not end
+/// well: it ran and its changes were refused, or it never ran.
+pub(crate) fn program_failure(failure: &str) -> String {
+    let ended = if failure.ends_with(PROTECTED_LEFT) {
+        "HOL Guard kept none of this program's changes"
+    } else {
+        "Protected evaluation could not run; execution was not completed"
+    };
+    format!("{ended}: {failure}")
+}

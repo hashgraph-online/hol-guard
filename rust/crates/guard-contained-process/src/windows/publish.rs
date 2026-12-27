@@ -7,7 +7,8 @@
 //! refused, not followed. The staged side is copied only as plain
 //! directories and regular files; any link or other reparse point in it
 //! fails the publish. A name the snapshot withheld is neither written nor
-//! removed.
+//! removed. A name `protected` holds may stay as it is; a build that makes,
+//! changes or removes one is refused.
 //!
 //! The whole publish is weighed before any of it happens. A run that cannot
 //! finish — a link or a device in the staged tree, or more entries or bytes
@@ -16,6 +17,7 @@
 //! is weighed too: a build that drops a large stale subtree pays for reading
 //! and deleting it out of the same budget as the output it writes.
 use super::readonly::BuildRun;
+use super::withheld_left::refuse_protected;
 use crate::bound_fs::{self, identity, Directory};
 use std::ffi::OsString;
 use std::fs::Metadata;
@@ -37,6 +39,7 @@ struct Publish<'a> {
     live: &'a Directory,
     staged: &'a Directory,
     withhold: &'a dyn Fn(&Path) -> bool,
+    protected: fn(&Path) -> bool,
     max_entries: usize,
     max_bytes: usize,
     budget: Budget,
@@ -54,6 +57,7 @@ pub(super) fn publish_outputs(
         live: &live,
         staged: &staged,
         withhold,
+        protected: build.protected,
         max_entries: build.max_output_entries,
         max_bytes: build.max_output_bytes,
         budget: Budget {
@@ -121,6 +125,9 @@ impl Publish<'_> {
             if linked(&metadata) {
                 return Err(bound_fs::changed());
             }
+            if !self.already_there(&child, &metadata)? {
+                refuse_protected(&child, self.protected)?;
+            }
             if metadata.is_dir() {
                 self.survey(&child)?;
             } else if metadata.is_file() {
@@ -132,11 +139,36 @@ impl Publish<'_> {
         Ok(())
     }
 
+    /// Whether the live side holds what is staged at `relative`: a folder, or
+    /// a file with the same bytes. Only a protected name is compared.
+    fn already_there(&self, relative: &Path, staged: &Metadata) -> io::Result<bool> {
+        if !(self.protected)(relative) {
+            return Ok(false);
+        }
+        let live = match self.live.metadata(relative) {
+            Ok(live) => live,
+            Err(error) if missing(&error) => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        if linked(&live) || live.is_dir() != staged.is_dir() {
+            return Ok(false);
+        }
+        if staged.is_dir() {
+            return Ok(true);
+        }
+        if live.len() != staged.len() {
+            return Ok(false);
+        }
+        let staged = self.staged.read(relative, self.max_bytes)?;
+        Ok(self.live.read(relative, self.max_bytes)?.digest == staged.digest)
+    }
+
     /// Weighs one live entry the build no longer produces, and everything
     /// under it. Reading and deleting a stale tree is work the run asked for,
     /// so it is charged to the same entry budget as the output it writes.
     fn survey_removal(&mut self, relative: &Path) -> io::Result<()> {
         self.charge_entry()?;
+        refuse_protected(relative, self.protected)?;
         let metadata = self.live.metadata(relative)?;
         if linked(&metadata) {
             return Err(bound_fs::changed());
@@ -317,6 +349,7 @@ mod tests {
                 max_output_bytes: 1024 * 1024,
                 workspace_writes: None,
                 executable_in_place: false,
+                protected: |path| path.ends_with("AGENTS.md"),
             },
             withhold,
         )
@@ -382,5 +415,43 @@ mod tests {
         let dist = trees.workspace.path().join("dist");
         assert!(dist.join("cache").join("f0.js").exists());
         assert!(!dist.join("out.js").exists());
+    }
+
+    #[test]
+    fn a_build_that_changes_a_protected_file_publishes_nothing() {
+        // What the live output and the build hold at that name, if anything.
+        for (live, built) in [
+            (None, Some("new")),
+            (Some("old"), Some("new")),
+            (Some("old"), None),
+        ] {
+            let trees = trees();
+            let name = "dist/deep/AGENTS.md";
+            write(trees.workspace.path(), "dist/out.js", "old");
+            write(trees.snapshot.path(), "dist/out.js", "new");
+            if let Some(text) = live {
+                write(trees.workspace.path(), name, text);
+            }
+            if let Some(text) = built {
+                write(trees.snapshot.path(), name, text);
+            }
+            let error = publish(&trees, 100, &|_: &Path| false).unwrap_err();
+            assert_eq!(error.to_string(), crate::PROTECTED_LEFT);
+            let root = trees.workspace.path();
+            assert_eq!(fs::read_to_string(root.join("dist/out.js")).unwrap(), "old");
+            assert_eq!(fs::read_to_string(root.join(name)).ok().as_deref(), live);
+        }
+    }
+
+    #[test]
+    fn a_build_that_leaves_a_protected_file_alone_is_published() {
+        let trees = trees();
+        for root in [trees.workspace.path(), trees.snapshot.path()] {
+            write(root, "dist/AGENTS.md", "same");
+        }
+        write(trees.snapshot.path(), "dist/out.js", "new");
+        publish(&trees, 100, &|_: &Path| false).unwrap();
+        let built = trees.workspace.path().join("dist/out.js");
+        assert_eq!(fs::read_to_string(built).unwrap(), "new");
     }
 }

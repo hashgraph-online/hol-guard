@@ -280,7 +280,7 @@ pub mod github_workflow_operations;
 pub mod harness_attribution;
 mod harness_config_names;
 pub use harness_config_names::{
-    sandbox_write_protected, saved_file_steers_harness, steers_harness,
+    sandbox_write_protected, sandbox_write_rule, saved_file_steers_harness, steers_harness,
 };
 pub mod harness_identity;
 mod home_path_text;

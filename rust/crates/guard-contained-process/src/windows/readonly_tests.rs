@@ -356,6 +356,7 @@ fn build_limits<'a>(
         max_output_bytes: 1024 * 1024,
         workspace_writes: None,
         executable_in_place: false,
+        protected: |_| false,
     }
 }
 

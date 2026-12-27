@@ -167,6 +167,8 @@ pub struct BuildRun<'a> {
     pub outputs: &'a [PathBuf],
     pub max_output_entries: usize,
     pub max_output_bytes: usize,
+    /// Names, by their path in the workspace, that no output may change.
+    pub protected: fn(&Path) -> bool,
     /// A workspace-contained run: whatever the run changed anywhere in the
     /// snapshot is copied back afterwards, through `publish_changes`, not only
     /// the declared outputs.

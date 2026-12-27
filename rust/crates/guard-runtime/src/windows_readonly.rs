@@ -951,6 +951,7 @@ fn capture(
             ));
         }
     }
+    let protected = guard_command::sandbox_write_rule(&launch.workspace);
     let build = launch
         .build
         .as_ref()
@@ -962,12 +963,13 @@ fn capture(
             outputs: &build.outputs,
             max_output_entries: MAX_ENTRIES,
             max_output_bytes: MAX_BYTES,
+            protected,
             workspace_writes: launch.workspace_writes.then_some(
                 guard_contained_process::WorkspaceWrites {
                     max_entries: MAX_ENTRIES,
                     max_bytes: MAX_BYTES,
                     refuse_withheld,
-                    protected: guard_command::sandbox_write_protected,
+                    protected,
                 },
             ),
             // A workspace Python run starts an interpreter that needs the
@@ -1003,12 +1005,10 @@ fn capture(
         errors_to_output,
     };
     guard_contained_process::run_readonly_snapshot_noted(run, started).map_err(|failure| {
-        let failure = failure.to_string();
-        let ended = match failure.ends_with(guard_contained_process::PROTECTED_LEFT) {
-            true => "HOL Guard kept none of this program's changes",
-            false => "Protected evaluation could not run; execution was not completed",
-        };
-        error(UNAVAILABLE, &format!("{ended}: {failure}"))
+        error(
+            UNAVAILABLE,
+            &crate::windows_box::refusal::program_failure(&failure.to_string()),
+        )
     })
 }
 
