@@ -158,6 +158,21 @@ fn removes_stale_links_and_skips_missing_ones() {
 }
 
 #[cfg(unix)]
+#[test]
+fn keeps_a_link_that_works_again() {
+    let fixture = fixture();
+    let target = fixture.root.join("tool");
+    write(&target, "");
+    let link = fixture.root.join("hol-guard");
+    std::os::unix::fs::symlink(&target, &link).expect("symlink");
+
+    let answer = answer(&request(json!([]), json!([text(&link)]), json!([])));
+
+    assert!(link.exists());
+    assert_eq!(answer["removed"], json!([]));
+}
+
+#[cfg(unix)]
 mod user_site {
     use std::collections::BTreeMap;
     use std::os::unix::fs::PermissionsExt;
@@ -219,6 +234,17 @@ mod user_site {
 
     impl Interpreter {
         fn remove(&self, location: &str, probe_exit: i32, pip_exit: i32, running: &Path) -> Value {
+            self.remove_scoped("all", location, probe_exit, pip_exit, running)
+        }
+
+        fn remove_scoped(
+            &self,
+            scope: &str,
+            location: &str,
+            probe_exit: i32,
+            pip_exit: i32,
+            running: &Path,
+        ) -> Value {
             let environment = BTreeMap::from([
                 ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
                 ("LOCATION".to_owned(), location.to_owned()),
@@ -234,6 +260,7 @@ mod user_site {
             );
             request["running_module"] = json!(text(running));
             request["environment"] = json!(environment);
+            request["scope"] = json!(scope);
             answer(&request)
         }
 
@@ -276,6 +303,81 @@ mod user_site {
         assert!(!host.script.exists());
         assert_eq!(kinds(&answer), ["stale_script"]);
         assert_eq!(answer["notes"], json!([]));
+    }
+
+    #[test]
+    fn an_orphan_scope_clears_a_script_whose_package_is_gone() {
+        let host = interpreter();
+        let preview = host.remove_scoped("orphans_preview", "", 3, 0, &host.elsewhere());
+        assert_eq!(kinds(&preview), ["stale_script"]);
+        assert!(host.script.exists());
+
+        let answer = host.remove_scoped("orphans", "", 3, 0, &host.elsewhere());
+        assert_eq!(kinds(&answer), ["stale_script"]);
+        assert!(!host.script.exists());
+        assert!(!host.pip_ran.exists());
+    }
+
+    #[test]
+    fn a_missing_python_is_told_apart_from_an_unreadable_one() {
+        let host = interpreter();
+        let folder = host.python.parent().expect("folder").to_path_buf();
+        let mode = |bits| fs::set_permissions(&folder, fs::Permissions::from_mode(bits));
+        mode(0o000).expect("lock");
+        let unreadable = host.python.try_exists().is_err();
+        let locked = host.remove_scoped("orphans", "", 0, 0, &host.elsewhere());
+        mode(0o755).expect("unlock");
+        // Root reads every folder, so only an ordinary user sees the refusal.
+        if unreadable {
+            assert!(host.script.exists());
+            assert_eq!(locked["failed"].as_array().map(Vec::len), Some(1));
+        }
+
+        fs::remove_file(&host.python).expect("remove python");
+        let answer = host.remove_scoped("orphans", "", 0, 0, &host.elsewhere());
+        assert_eq!(kinds(&answer), ["stale_script"]);
+        assert!(!host.script.exists());
+    }
+
+    #[test]
+    fn an_orphan_scope_never_uninstalls_an_installed_copy() {
+        for scope in ["orphans", "orphans_preview"] {
+            let host = interpreter();
+            let site = text(&host.user_site);
+            let answer = host.remove_scoped(scope, &site, 0, 0, &host.elsewhere());
+            assert_eq!(answer["removed"], json!([]));
+            assert!(host.script.exists());
+            assert!(!host.pip_ran.exists());
+        }
+    }
+
+    #[test]
+    fn an_orphan_scope_reports_a_check_that_did_not_finish() {
+        let host = interpreter();
+        let answer = host.remove_scoped("orphans", "", 9, 0, &host.elsewhere());
+        assert_eq!(answer["removed"], json!([]));
+        assert_eq!(answer["failed"].as_array().map(Vec::len), Some(1));
+
+        // 5: another package still starts it, so only an app update clears it.
+        for installed in [4, 5] {
+            let kept = host.remove_scoped("orphans", "", installed, 0, &host.elsewhere());
+            assert_eq!((&kept["failed"], host.script.exists()), (&json!([]), true));
+        }
+        let updated = host.remove("", 5, 0, &host.elsewhere());
+        assert_eq!(kinds(&updated), ["stale_script"]);
+    }
+
+    #[test]
+    fn a_deletion_that_fails_is_reported() {
+        let fixture = fixture();
+        // Removing a directory as a file fails for every user, root included.
+        let entry = fixture.root.join("hol-guard");
+        fs::create_dir_all(&entry).expect("directory");
+
+        let answer = answer(&request(json!([]), json!([text(&entry)]), json!([])));
+
+        assert_eq!(answer["removed"], json!([]));
+        assert_eq!(answer["failed"].as_array().map(Vec::len), Some(1));
     }
 
     #[test]

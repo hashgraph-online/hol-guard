@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::asker::Asker;
-use crate::pump::Writer;
+use crate::wire::Writer;
 
 const LARGEST_ID: u64 = i32::MAX as u64;
 

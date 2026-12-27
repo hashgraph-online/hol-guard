@@ -37,6 +37,10 @@ mod files;
 mod heredoc;
 #[path = "windows_workspace_inherited_pythonpath.rs"]
 mod inherited_pythonpath;
+#[path = "windows_workspace_inline.rs"]
+mod inline;
+#[path = "windows_workspace_notes.rs"]
+mod notes;
 #[path = "windows_workspace_order.rs"]
 mod order;
 #[path = "windows_workspace_settings.rs"]
@@ -49,6 +53,7 @@ use heredoc::{
     workspace_relative,
 };
 use inherited_pythonpath::without_inherited_pythonpath;
+pub(crate) use notes::without_notes;
 pub use order::one_copy_runs;
 pub use settings::carried_python_setting;
 
@@ -437,6 +442,11 @@ fn split_in(
     reading: Reading,
     need_run: bool,
 ) -> Option<Chain> {
+    if reading == Reading::Boxed {
+        if let Some(chain) = notes::with_notes(command, workspace, home, need_run) {
+            return Some(chain);
+        }
+    }
     // A `for` over literal words is the body written out once per word. Such a
     // list may hold no tool run: the shell's loop is what the generic review
     // cannot prove, and each step it expands to is one the sink answers.
@@ -524,6 +534,7 @@ fn listed(
     roots.into_iter().find_map(|root| {
         let folders = (root.as_path(), workspace.as_path());
         rooted(&items, folders, home, reading, need_run, globbed)
+            .filter(|chain| inline::stands_alone(command, chain, &commands, globbed))
     })
 }
 

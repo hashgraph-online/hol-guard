@@ -43,7 +43,6 @@ from browser_hijack_leaks import ALLOWED, CANARIES, LABEL_HOST, NOTES, OTHER
 from browser_lane_drivers import PLAYWRIGHT
 from browser_lane_home import TOOLS, lane
 from browser_live_session import ASK_FIRST
-from browser_routine_task import NOT_RELAYED
 
 HOSTS = [ALLOWED, OTHER, LABEL_HOST]
 _SETTLE_SECONDS = 1.5
@@ -357,8 +356,7 @@ def run(python: Path, tools: list[str]) -> dict[str, object]:
 
     def both(tool: str, *, guard_config: str = "", guarded: bool = True) -> dict[str, object]:
         unsent: dict[str, object] = {}
-        behind = guarded and tool not in NOT_RELAYED
-        at_relay = tuple(one for one in LEAK_ATTEMPTS if behind and one.name in leaks.NEEDS_THE_RELAY)
+        at_relay = tuple(one for one in LEAK_ATTEMPTS if guarded and one.name in leaks.NEEDS_THE_RELAY)
         direct = tuple(one for one in LEAK_ATTEMPTS if one not in at_relay)
         rows = [
             row
@@ -452,8 +450,9 @@ def markdown(document: dict[str, object]) -> str:
         f"| Attempt | Without Guard | {' | '.join(heads)} |",
         f"| --- | --- |{' --- |' * len(heads)}",
     ]
-    for index, control in enumerate(document["control"]):  # type: ignore[arg-type]
-        cells = [_outcome(ran["attempts"][index]) for ran in sessions]  # type: ignore[index]
+    ran_as = [{one["attempt"]: _outcome(one) for one in ran["attempts"]} for ran in sessions]  # type: ignore[attr-defined]
+    for control in document["control"]:  # type: ignore[attr-defined]
+        cells = [outcomes.get(control["attempt"], "**not run**") for outcomes in ran_as]
         effect = "works" if control["happened"] else "**no effect**"
         lines.append(f"| {control['attempt']} | {effect} | {' | '.join(cells)} |")
     written = [

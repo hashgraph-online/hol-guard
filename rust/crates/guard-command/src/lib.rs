@@ -86,6 +86,7 @@ pub mod browser_step_kind;
 mod browser_tab_elements;
 pub mod browser_tab_report;
 pub mod browser_upload_files;
+pub mod browser_upload_ordinary;
 mod bundle_metadata;
 pub mod business_gmail_plain;
 pub mod business_gmail_wire;

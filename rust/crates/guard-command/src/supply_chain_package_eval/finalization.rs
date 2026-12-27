@@ -1,5 +1,145 @@
 use super::*;
 
+/// A proof of an already-rendered UV hint, not a new source or policy verdict.
+/// Only the finalizer can mint one after its raw copy checks accept.
+#[derive(Debug, Clone)]
+pub(super) struct UvCopyWitness {
+    command: String,
+    request_digest: String,
+    result_digest: String,
+}
+
+impl UvCopyWitness {
+    fn request_digest(manager: &str, command: &str) -> Option<String> {
+        if manager != "uv" {
+            return None;
+        }
+        let material = serde_json::to_vec(&(manager, command)).ok()?;
+        Some(stable_digest_hex(&material))
+    }
+
+    fn result_digest(result: &PackageEvalResult) -> Option<String> {
+        // Bind the entire enriched selected package, including its reasons
+        // and decision. Unrelated packages may be re-resolved independently.
+        Self::result_digest_for_primary(result, result.packages.first()?)
+    }
+
+    fn result_digest_for_primary(
+        result: &PackageEvalResult,
+        primary: &Map<String, Value>,
+    ) -> Option<String> {
+        if primary.get("ecosystem").and_then(Value::as_str) != Some("pypi") {
+            return None;
+        }
+        let material = serde_json::to_vec(&serde_json::json!({
+            "package": primary,
+            "intent": result.package_intent_hash,
+            "workspace": result.workspace_fingerprint,
+            "decision": result.decision,
+            "policyAction": result.policy_action,
+            "policyVersion": result.policy_version,
+            "bundleVersion": result.bundle_version,
+            "matchedRule": result.matched_rule_id,
+            "exception": result.exception_id,
+            "enforcement": result.enforcement,
+        }))
+        .ok()?;
+        Some(stable_digest_hex(&material))
+    }
+
+    fn capture(
+        result: &PackageEvalResult,
+        context: &Map<String, Value>,
+        command: &str,
+    ) -> Option<Box<Self>> {
+        let primary = result.packages.first()?;
+        let field =
+            |key| optional_string(primary.get(key)).or_else(|| optional_string(context.get(key)));
+        if result.user_copy.next_step.as_deref() != Some(command) {
+            return None;
+        }
+        Some(Box::new(Self {
+            command: command.to_owned(),
+            request_digest: Self::request_digest(
+                &field("packageManager")?,
+                &field("redactedCommand")?,
+            )?,
+            result_digest: Self::result_digest(result)?,
+        }))
+    }
+
+    /// The canonical local transport fallback constructor emits this shape.
+    /// The caller must additionally know the reason came from that constructor,
+    /// not a projected Cloud response that happens to look the same.
+    pub(super) fn local_fallback_reason(reason: &Map<String, Value>) -> bool {
+        reason.len() == 4
+            && matches!(
+                reason.get("code").and_then(Value::as_str),
+                Some(
+                    "cloud_auth_error"
+                        | "cloud_http_error"
+                        | "cloud_timeout"
+                        | "cloud_validation_error"
+                )
+            )
+            && reason.get("message").is_some_and(Value::is_string)
+            && reason.get("severity").and_then(Value::as_str) == Some("unknown")
+            && reason.get("source").and_then(Value::as_str) == Some("guard-cloud")
+    }
+
+    pub(super) fn matches_result(&self, result: &PackageEvalResult) -> bool {
+        result.user_copy.next_step.as_deref() == Some(self.command.as_str())
+            && Self::result_digest(result).as_deref() == Some(self.result_digest.as_str())
+    }
+
+    /// Compute the expected post-append binding before the known transport
+    /// fallback helper mutates the evaluation. Only the exact same primary
+    /// with one additional canonical reason can keep this proof.
+    pub(super) fn appended_fallback(
+        result: &PackageEvalResult,
+        reason: &Map<String, Value>,
+    ) -> Option<Box<Self>> {
+        let old = result.uv_copy_witness.as_ref()?;
+        if !old.matches_result(result) || !Self::local_fallback_reason(reason) {
+            return None;
+        }
+        let mut primary = result.packages.first()?.clone();
+        primary
+            .get_mut("reasons")?
+            .as_array_mut()?
+            .push(Value::Object(reason.clone()));
+        let mut updated = old.clone();
+        updated.result_digest = Self::result_digest_for_primary(result, &primary)?;
+        Some(updated)
+    }
+
+    /// The raw Cloud facts are no longer available at a rebuild. Only reuse
+    /// the original command if the current request and deciding result still
+    /// match the locally minted proof. Never recreate it from next_step text.
+    pub(super) fn retained(
+        result: &PackageEvalResult,
+        artifact: &GuardArtifact,
+        decision: &str,
+    ) -> Option<Box<Self>> {
+        let witness = result.uv_copy_witness.as_ref()?;
+        let context = super::package_copy::request_fix_context(artifact);
+        let manager = optional_string(context.get("packageManager"))?;
+        let command = optional_string(context.get("redactedCommand"))?;
+        if decision != result.decision
+            || artifact.artifact_id.rsplit(':').next()? != result.package_intent_hash
+            || Self::request_digest(&manager, &command)? != witness.request_digest
+            || !witness.matches_result(result)
+        {
+            return None;
+        }
+        Some(witness.clone())
+    }
+
+    fn command(&self) -> &str {
+        &self.command
+    }
+}
+
 /// `_finalize_evaluation` (:972-1089).
 // supply_chain_package_eval.py:972-1089
 pub(super) fn finalize_evaluation(
@@ -7,6 +147,53 @@ pub(super) fn finalize_evaluation(
     draft: &EvaluationDraft,
     package_intent_hash: &str,
     workspace_fingerprint: Option<&str>,
+) -> PackageEvalResult {
+    finalize_evaluation_with_uv_copy(
+        deps,
+        draft,
+        package_intent_hash,
+        workspace_fingerprint,
+        None,
+        false,
+    )
+}
+
+/// The reason from a deferred Cloud result is not raw copy provenance.
+pub(super) fn finalize_evaluation_for_fallback(
+    deps: &SupplyChainEvalDeps<'_>,
+    draft: &EvaluationDraft,
+    package_intent_hash: &str,
+    workspace_fingerprint: Option<&str>,
+    reason: Option<&Map<String, Value>>,
+    locally_generated: bool,
+) -> PackageEvalResult {
+    let suppress_uv_copy = fallback_suppresses_uv_copy(reason, locally_generated);
+    finalize_evaluation_with_uv_copy(
+        deps,
+        draft,
+        package_intent_hash,
+        workspace_fingerprint,
+        None,
+        suppress_uv_copy,
+    )
+}
+
+fn fallback_suppresses_uv_copy(
+    reason: Option<&Map<String, Value>>,
+    locally_generated: bool,
+) -> bool {
+    reason.is_some_and(|reason| !locally_generated || !UvCopyWitness::local_fallback_reason(reason))
+}
+
+/// A rebuild may carry an exact previously minted UV copy witness. No other
+/// path can provide a retained hint.
+pub(super) fn finalize_evaluation_with_uv_copy(
+    deps: &SupplyChainEvalDeps<'_>,
+    draft: &EvaluationDraft,
+    package_intent_hash: &str,
+    workspace_fingerprint: Option<&str>,
+    retained_uv_copy: Option<Box<UvCopyWitness>>,
+    suppress_uv_copy: bool,
 ) -> PackageEvalResult {
     let packages: Vec<Map<String, Value>> =
         draft.packages.iter().map(with_support_metadata).collect();
@@ -82,7 +269,19 @@ pub(super) fn finalize_evaluation(
             "HOL Guard allowed `{package_ref}` because it reinstalls the release already running on this device."
         );
     }
-    let fix_command = fix_command(&primary_package);
+    let manager = optional_string(primary_package.get("packageManager"))
+        .or_else(|| optional_string(draft.fix_context.get("packageManager")));
+    let uv_copy_allowed = manager.as_deref() == Some("uv")
+        && !suppress_uv_copy
+        && super::package_copy::uv_copy_draft_reasons_are_ordinary(draft);
+    let retained_uv_copy = retained_uv_copy.filter(|_| uv_copy_allowed);
+    let fix_command = if manager.as_deref() == Some("uv") && !uv_copy_allowed {
+        None
+    } else if let Some(witness) = &retained_uv_copy {
+        Some(witness.command().to_owned())
+    } else {
+        fix_command_in(&draft.fix_context, &primary_package)
+    };
     let title = match draft.decision.as_str() {
         "block" => "Critical install blocked",
         "ask" => "Review required",
@@ -105,18 +304,9 @@ pub(super) fn finalize_evaluation(
             }
             _ => "Guard matched a scoped allow rule for this package request.".to_string(),
         });
-    if draft.packages.len() > 1 {
-        let others: Vec<String> = draft
-            .packages
-            .iter()
-            .skip(1)
-            .take(2)
-            .map(package_display_name)
-            .collect();
-        let others_joined = others.join(", ");
-        if !others_joined.is_empty() {
-            summary = format!("{summary} Also flagged: {others_joined}.");
-        }
+    let others_joined = also_flagged(&draft.packages).join(", ");
+    if !others_joined.is_empty() {
+        summary = format!("{summary} Also flagged: {others_joined}.");
     }
     let mut harness_parts = vec![risk_summary.clone()];
     if let Some(msg) = &reason_message {
@@ -144,7 +334,7 @@ pub(super) fn finalize_evaluation(
         .filter(|p| should_record_package(p, &draft.decision))
         .map(|p| evidence_id(deps.identity, package_intent_hash, p))
         .collect();
-    PackageEvalResult {
+    let mut result = PackageEvalResult {
         decision: draft.decision.clone(),
         policy_action: policy_action.as_str().to_string(),
         enforcement: draft.enforcement.clone(),
@@ -179,7 +369,14 @@ pub(super) fn finalize_evaluation(
             })
             .collect(),
         external_archive_source_hashes: draft.external_archive_source_hashes.clone(),
+        uv_copy_witness: None,
+    };
+    if uv_copy_allowed {
+        result.uv_copy_witness = retained_uv_copy.or_else(|| {
+            UvCopyWitness::capture(&result, &draft.fix_context, fix_command.as_deref()?)
+        });
     }
+    result
 }
 
 /// `finalize_evaluation` as a method on `EvaluationDraft` for ergonomic
@@ -198,3 +395,7 @@ impl EvaluationDraft {
         finalize_evaluation(deps, self, package_intent_hash, workspace_fingerprint)
     }
 }
+
+#[cfg(test)]
+#[path = "uv_copy_witness_tests.rs"]
+mod uv_copy_witness_tests;

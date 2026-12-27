@@ -34,3 +34,27 @@ fn a_page_is_judged_by_its_host() {
     assert!(!answers_inside("about:blank"));
     assert!(!answers_inside("not an address"));
 }
+
+#[test]
+fn a_page_of_this_computer_is_not_one_of_the_network() {
+    assert!(on_this_computer("http://localhost:5173/"));
+    assert!(on_this_computer("http://127.0.0.1:8080/items"));
+    assert!(!on_this_computer("http://10.1.2.3/wiki"));
+    assert!(!on_this_computer("https://wiki.example-company.com/plan"));
+    // A name that leads only here is this computer too, and its text still counts as private.
+    assert!(on_this_computer("https://shop.example-here.com/basket"));
+    assert!(answers_inside("https://shop.example-here.com/basket"));
+    assert!(!on_this_computer("https://both.example-here.com/basket"));
+    assert!(!on_this_computer("https://docs.example.com/plan"));
+    assert!(!on_this_computer("about:blank"));
+}
+
+#[test]
+fn a_busy_computer_gets_time_to_answer_and_silence_stays_unknown() {
+    let started = std::time::Instant::now();
+    assert!(on_this_computer("https://slow.example-here.com/basket"));
+    // The wait covers a lookup that a loaded computer takes hundreds of milliseconds for.
+    assert!(started.elapsed() >= Duration::from_millis(400));
+    assert!(!on_this_computer("https://silent.example-here.com/basket"));
+    assert!(answers_inside("https://silent.example-here.com/basket"));
+}

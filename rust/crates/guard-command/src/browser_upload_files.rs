@@ -95,6 +95,37 @@ pub fn upload_files_marking(
     listed
 }
 
+/// Every file one upload call names, as real paths.
+pub(crate) fn upload_paths(
+    arguments: &Map<String, Value>,
+    workspace: Option<&Path>,
+    home: Option<&Path>,
+) -> Vec<PathBuf> {
+    FILE_KEYS
+        .iter()
+        .flat_map(|key| paths_of(arguments.get(*key)))
+        .map(|text| {
+            let path = expand_home(text, home);
+            match workspace {
+                Some(root) if path.is_relative() => root.join(path),
+                _ => path,
+            }
+        })
+        .collect()
+}
+
+/// Whether every name in the call is the name the browser opens. The list leaves out spaces around
+/// a name, and a file may carry such a name.
+pub(crate) fn names_are_exact(arguments: &Map<String, Value>) -> bool {
+    let exact = |text: &str| !text.is_empty() && text.trim() == text;
+    FILE_KEYS.iter().all(|key| match arguments.get(*key) {
+        Some(Value::String(text)) => exact(text),
+        Some(Value::Array(items)) => items.iter().all(|item| item.as_str().is_some_and(exact)),
+        None | Some(Value::Null) => true,
+        Some(_) => false,
+    })
+}
+
 fn paths_of(value: Option<&Value>) -> Vec<&str> {
     let texts = match value {
         Some(Value::String(text)) => vec![text.as_str()],

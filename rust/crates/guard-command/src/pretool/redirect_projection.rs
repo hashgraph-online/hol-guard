@@ -11,6 +11,10 @@ use targets::{
     plan_note_output_target, relative_saved_reads, safe_output_target, sibling_heredoc_target,
 };
 
+// Keep the candidate path proof in tests until the launch binds its directory identity.
+#[cfg(test)]
+#[path = "redirect_entered_folder.rs"]
+mod entered_folder;
 #[path = "redirect_git_chain.rs"]
 pub(super) mod git_chain;
 #[path = "redirect_input.rs"]

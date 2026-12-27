@@ -52,7 +52,11 @@ def package_fixture(
     }
 
 
-def bundle_response_fixture(*, packages: list[dict[str, object]]) -> dict[str, object]:
+def bundle_response_fixture(
+    *,
+    packages: list[dict[str, object]],
+    policy_rules: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
     generated_at = datetime(2026, 5, 19, tzinfo=timezone.utc)
     expires_at = generated_at + timedelta(hours=12)
     bundle = {
@@ -78,7 +82,7 @@ def bundle_response_fixture(*, packages: list[dict[str, object]]) -> dict[str, o
         "keyId": "guard-bundle-key-2026-05",
         "packages": packages,
         "policyHash": "policy-hash-1",
-        "policyRules": [],
+        "policyRules": policy_rules or [],
         "scoringVersion": "scf-v1",
         "sourceHashes": [{"payloadHash": "feed-hash", "sourceKey": "pysec", "staleStatus": "fresh"}],
         "tier": "premium",

@@ -68,11 +68,34 @@ pub(crate) fn name_in(envelope: &mut Map<String, Value>, code: &str, reason: &st
     }
 }
 
+/// Says in a hook review's `envelope` what `result` is about: whether the step was held without
+/// asking, and the key of what would leave when the review is for one `exact` call.
+pub(crate) fn describe(
+    envelope: &mut Map<String, Value>,
+    result: &Map<String, Value>,
+    exact: bool,
+) {
+    let said = |key: &str| result.get(key).and_then(Value::as_str).unwrap_or_default();
+    mark_held(envelope, said("reason_code"), said("reason"));
+    if exact {
+        name_in(envelope, said("reason_code"), said("reason"));
+    }
+}
+
+/// Added to a card's reason when the person's own request names the site (SBP-T057).
+pub(crate) const REQUESTED_SITE: &str = " Your request names this site.";
+
 /// The same for a queued relay `item`. One that names no exact call offers no Always allow.
 /// The review says what would leave, which the tool's own description cannot.
 pub(crate) fn name_in_item(item: &mut Map<String, Value>, code: &str, reason: &str) {
     if code == REASON_CODE {
         item.insert("risk_summary".to_owned(), json!(reason));
+    } else if reason.ends_with(REQUESTED_SITE) {
+        if let Some(Value::String(summary)) = item.get_mut("risk_summary") {
+            if !summary.ends_with(REQUESTED_SITE) {
+                summary.push_str(REQUESTED_SITE);
+            }
+        }
     }
     if let Some(Value::Object(envelope)) = item.get_mut("action_envelope_json") {
         mark_held(envelope, code, reason);

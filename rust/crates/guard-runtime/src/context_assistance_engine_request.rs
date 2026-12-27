@@ -5,6 +5,48 @@ use super::*;
 pub(crate) enum Request {
     List,
     ListAgents,
+    #[cfg(feature = "agent_network_mls")]
+    GrantClusterProjects {
+        network_id: String,
+        device_ref: String,
+        workspace: PathBuf,
+        apps: Vec<String>,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    StartClusterThread {
+        network_id: String,
+        device_ref: String,
+        participants: Vec<(String, String)>,
+        message: String,
+        attachment: Option<thread::Selection>,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    ClusterThread {
+        network_id: String,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    StopClusterThread {
+        network_id: String,
+        thread_id: String,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    SaveClusterBrief {
+        network_id: String,
+        device_ref: String,
+        scope_id: String,
+        text: String,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    SaveClusterReply {
+        network_id: String,
+        thread_id: String,
+        app: String,
+        text: String,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    ClusterNotes {
+        scope_id: String,
+    },
     Data,
     ForgetHistory,
     ForgetSaved,

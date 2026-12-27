@@ -111,7 +111,7 @@ fn serve_with_tool_updates(
 
 /// The private pairing state of one MCP process.
 #[derive(Default)]
-struct Session<'a> {
+pub(crate) struct Session<'a> {
     credential: Option<String>,
     started: bool,
     clusters_enabled: Option<&'a dyn Fn() -> bool>,
@@ -180,7 +180,7 @@ impl Session<'_> {
 
     /// End the pairing, if any. Finite native leases still expire after
     /// process loss.
-    fn close(&mut self, ask: &mut Ask<'_>) {
+    pub(crate) fn close(&mut self, ask: &mut Ask<'_>) {
         if let Some(credential) = self.credential.take() {
             let _ = ask(json!({"action": "close", "credential": credential}));
         }
@@ -206,7 +206,7 @@ fn ready_tool_names(session: &Session<'_>, ask: &mut Ask<'_>) -> Value {
 }
 
 /// The answer to one request.
-fn answer(request: &Value, session: &mut Session<'_>, ask: &mut Ask<'_>) -> Value {
+pub(crate) fn answer(request: &Value, session: &mut Session<'_>, ask: &mut Ask<'_>) -> Value {
     match request.get("op").and_then(Value::as_str) {
         Some("catalog") => json!({"tools": catalog::definitions()}),
         Some("tools") => {

@@ -64,11 +64,12 @@ fn guard_groups_are_written_and_trusted() {
         "PermissionRequest",
         "UserPromptSubmit",
         "PostToolUse",
+        "SessionStart",
     ] {
         assert!(hooks[event].is_array(), "{event} missing");
     }
     let state = hooks["state"].as_object().unwrap();
-    assert_eq!(state.len(), 4);
+    assert_eq!(state.len(), 5);
     assert!(state.values().all(|entry| entry["trusted_hash"]
         .as_str()
         .is_some_and(|hash| !hash.is_empty())));
@@ -91,7 +92,7 @@ fn a_foreign_hook_keeps_its_state_and_is_not_trusted() {
     let hooks = payload["hooks"].as_object().unwrap();
     assert_eq!(hooks["Stop"][0]["hooks"][0]["command"], "echo done");
     let state = hooks["state"].as_object().unwrap();
-    assert_eq!(state.len(), 5);
+    assert_eq!(state.len(), 6);
     assert_eq!(state[&foreign], json!({"enabled": false}));
     assert_eq!(hooks["PreToolUse"].as_array().unwrap().len(), 1);
 }
@@ -157,7 +158,7 @@ fn an_unguarded_install_is_upgraded_in_one_write() {
             .map(|entry| entry["trusted_hash"].clone())
             .collect()
     };
-    assert_eq!(trusted(&after).len(), 4);
+    assert_eq!(trusted(&after).len(), 5);
     assert_ne!(trusted(&after), trusted(&before));
 }
 
@@ -183,7 +184,7 @@ fn windows_registers_the_same_plain_command_for_every_event() {
     };
     let groups: Value = serde_json::from_str(answer["groups"].as_str().unwrap()).unwrap();
     let groups = groups.as_object().unwrap();
-    assert_eq!(groups.len(), 4);
+    assert_eq!(groups.len(), 5);
     for (event, group) in groups {
         assert_eq!(group["hooks"][0]["command"], argv.join(" "), "{event}");
     }

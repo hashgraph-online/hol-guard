@@ -57,7 +57,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("list", { name: "Local Clusters" }).getByRole("button", { name: "Design" }).click();
   await page.getByRole("button", { name: "Add an agent" }).click();
-  await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Choose your agents" })).toBeFocused();
   await expect(page.getByText(/Cloud registration isn’t active/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Get registration quote" })).toHaveCount(0);
   expect(added).toBe(false);

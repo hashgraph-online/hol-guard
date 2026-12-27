@@ -448,7 +448,7 @@ def replay(
         )
         if seed is not None:
             return seed, [], identity.identity_hash
-        answer_first = FirstTaskAnswer(store, before, regenerate) if first_task(case) is not None else None
+        answer_first = FirstTaskAnswer(store, before, regenerate, case.state) if first_task(case) is not None else None
         response = _decide(command, fixture, case, answer_first)
         before = before if answer_first is None else answer_first.before
     rows = await_rows(

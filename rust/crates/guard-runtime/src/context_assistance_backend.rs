@@ -150,6 +150,22 @@ impl Backend {
     pub(super) fn access(&self) -> NotesAccess {
         self.access
     }
+    #[cfg(feature = "agent_network_mls")]
+    pub(super) fn cluster_notes(&self, permitted: BTreeSet<String>) -> Result<Value, RuntimeError> {
+        self.check_cache_read()?;
+        let allowed = self.include_notes(permitted);
+        if !self.is_shared()
+            || !self.access.read
+            || self.note_revision.is_none()
+            || !self
+                .note_basis
+                .iter()
+                .all(|s| allowed.contains(s) || self.network_sources.contains(s))
+        {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        Ok(json!({"revision":self.note_revision,"notes":self.notes}))
+    }
     pub(super) fn include_notes(&self, mut sources: BTreeSet<String>) -> BTreeSet<String> {
         if self.access.read {
             sources.insert("guard:notes".into());

@@ -9,6 +9,7 @@ use crate::browser_driver_pin::Pin;
 
 fn environment(home: &std::path::Path) -> Environment {
     Environment {
+        claude_commands: false,
         home: home.to_path_buf(),
         variables: HashMap::new(),
     }

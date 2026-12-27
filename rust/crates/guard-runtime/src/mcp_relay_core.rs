@@ -255,24 +255,24 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
         };
         let Some(params) = call_params else {
             if method(&message) == Some("initialize") {
-                // `_record_client_capabilities`, which reads the client's
-                // `elicitation` capability before the session carries traffic.
+                // `_record_client_capabilities`: `elicitation`, read before any traffic.
                 self.authority.client_capabilities(message.get("params"));
             }
             return self.forward_request(&message).map(Some);
         };
+        if let Some(answer) = self.authority.answer_itself(message.get("id"), &params) {
+            return Ok(Some(answer));
+        }
         let mut asked = false;
         let mut probed = false;
-        // The nested count when the probe was sent. A host message handled
-        // after it may have moved the page, so the probe's answer and any
-        // decision taken on it no longer hold.
+        // The nested count when the probe was sent. A host message handled after it may have
+        // moved the page, so the probe's answer and any decision taken on it no longer hold.
         let mut probe_mark: Option<u64> = None;
         loop {
-            // A resumed call drained before it took the prompt's answer, so
-            // draining again here would hand the answer to a nested call. A
-            // probed call decides straight from the probe's answer: a drain
-            // here could service a nested call that takes the confirmation
-            // or changes the page the answer described.
+            // A resumed call drained before it took the prompt's answer, so draining again here
+            // would hand the answer to a nested call. A probed call decides straight from the
+            // probe's answer: a drain here could service a nested call that takes the
+            // confirmation or changes the page the answer described.
             if !asked && !probed && self.drain(Duration::ZERO).is_err() {
                 self.catalog.poison();
                 return Ok(Some(sync_failed_response(message.get("id"), &params)));
@@ -385,9 +385,10 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
             .send(message)
             .and_then(|()| self.await_response(message.get("id")));
         match (response, listing) {
-            (Ok(response), Some((cursor, generation))) => {
+            (Ok(mut response), Some((cursor, generation))) => {
                 self.catalog.capture(cursor, generation, &response);
                 self.report_due = true;
+                self.authority.offer_own_tools(&mut response);
                 Ok(response)
             }
             (Err(error), Some((_, generation))) => {

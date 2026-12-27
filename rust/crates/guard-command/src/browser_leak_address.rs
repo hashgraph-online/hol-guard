@@ -169,8 +169,19 @@ pub fn is_local(address: &str) -> bool {
 /// Whether `address` carries a random-looking part, as a link that signs its reader in does.
 pub fn has_unknown_part(address: &str) -> bool {
     Outgoing::read(address).is_some_and(|outgoing| {
-        crate::browser_leak_random::has_random_part(&outgoing.site, &outgoing.parts)
+        crate::browser_leak_random::has_random_part(&outgoing.site, &outgoing.parts, |_| false)
     })
+}
+
+/// Whether `text` that is typed into a page holds a run no person would write.
+pub fn text_has_unknown_part(text: &str) -> bool {
+    crate::browser_leak_random::is_random(text)
+        || text.split_whitespace().any(|word| {
+            // `dana-4f1b` is a name somebody made, not one a person thinks of.
+            crate::browser_leak_values::ends_in_a_tag(
+                word.trim_matches(|letter: char| !letter.is_ascii_alphanumeric()),
+            )
+        })
 }
 
 /// Whether anyone can open `address`: a named site of the public web, and no part that works as a
@@ -351,7 +362,7 @@ fn readable(bytes: Vec<u8>) -> Option<String> {
         .then(|| text.into_owned())
 }
 
-fn decoded(text: &str) -> String {
+pub(crate) fn decoded(text: &str) -> String {
     percent_encoding::percent_decode_str(text)
         .decode_utf8_lossy()
         .into_owned()

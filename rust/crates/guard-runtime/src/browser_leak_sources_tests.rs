@@ -26,7 +26,14 @@ fn leaves(harness: &str, session: &str, text: &str) -> bool {
     ))
 }
 
-fn told(harness: &str, event: &str, session: &str, fields: Value) {
+/// Guard saw the session start, so it has all the session read.
+fn seen_from_its_start(harness: &str, session: &str) {
+    let payload = json!({ "session_id": session, "conversation_id": session });
+    let key = hook::session_key(harness, &payload).expect("key");
+    super::super::with_session(&key, |session| session.leaks.note_start());
+}
+
+pub(crate) fn told(harness: &str, event: &str, session: &str, fields: Value) {
     let mut payload = json!({
         "hook_event_name": event, "session_id": session, "conversation_id": session,
         "tool_use_id": "ran",
@@ -73,6 +80,7 @@ fn every_source_is_private_to_where_it_came_from() {
     ];
     for (name, fields) in sources {
         let session = format!("source-{name}");
+        seen_from_its_start("claude-code", &session);
         assert!(leaves("claude-code", &session, LINE), "{name}: before");
         told("claude-code", "PostToolUse", &session, fields);
         assert!(!leaves("claude-code", &session, LINE), "{name}: after");
@@ -199,6 +207,7 @@ fn every_agent_reports_answers_its_own_way() {
     ];
     for (number, (harness, event, fields)) in reports.into_iter().enumerate() {
         let session = format!("report-{number}");
+        seen_from_its_start(harness, &session);
         assert!(leaves(harness, &session, LINE), "{harness} {event}: before");
         if event == "afterMCPExecution" {
             cursor_calls(&session);

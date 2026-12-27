@@ -87,6 +87,7 @@ impl Renamed {
             variables: self.variables.clone().unwrap_or_else(|| {
                 Environment::current().map_or_else(Default::default, |own| own.variables)
             }),
+            claude_commands: false,
         };
         DRIVERS.iter().find_map(|driver| {
             let plan = plan(driver.id, harness, &environment).ok()?;

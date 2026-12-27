@@ -11,7 +11,7 @@ use std::sync::PoisonError;
 
 use guard_command::browser_leak_address::site_of;
 use guard_command::browser_leak_check::LeakFinding;
-use guard_command::browser_leak_step::Leak;
+use guard_command::browser_leak_step::{Leak, LeakStep};
 use guard_contracts::McpToolPolicySubjectV1;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -34,7 +34,7 @@ pub(crate) struct Relayed<'a> {
 }
 
 impl<'a> Relayed<'a> {
-    fn new(
+    pub(crate) fn new(
         guard_home: &'a str,
         session: Option<&str>,
         server: &str,
@@ -98,6 +98,43 @@ impl<'a> Relayed<'a> {
         })
     }
 
+    /// Whether the session read nothing of the person's that could go to the page's site.
+    pub(crate) fn in_a_clean_session(&self) -> bool {
+        let Some(site) = self.page.and_then(site_of).filter(|_| !self.key.is_empty()) else {
+            return false;
+        };
+        let types = self
+            .call
+            .steps
+            .iter()
+            .any(|step| matches!(step.step, LeakStep::Text(_)));
+        with_names(self.guard_home, &self.key, |sessions, names| {
+            let (mut started, mut holds, mut named) = (false, true, false);
+            for name in names {
+                sessions.with(name, |session| {
+                    started |= session.clean.started();
+                    holds &= session.clean.holds_on(&site);
+                    named |= asked_for(session, &site);
+                });
+            }
+            // The person sent the agent to this site, so looking around there needs no second
+            // question. What the agent types may still come from what it read (D6).
+            (started && holds) || (named && !types)
+        })
+    }
+
+    /// Whether the person's own request names the site the page is on (D6).
+    pub(crate) fn is_on_a_requested_site(&self) -> bool {
+        let Some(site) = self.page.and_then(site_of).filter(|_| !self.key.is_empty()) else {
+            return false;
+        };
+        with_names(self.guard_home, &self.key, |sessions, names| {
+            names
+                .iter()
+                .any(|name| sessions.with(name, |session| asked_for(session, &site)))
+        })
+    }
+
     /// The call was answered with a hold or a card for `reason`.
     pub(crate) fn held(&self, reason: &str) {
         static HELD_CALLS: AtomicU64 = AtomicU64::new(0);
@@ -119,6 +156,9 @@ impl<'a> Relayed<'a> {
                         session.pages.set(&self.call.tab, page);
                     }
                     self.call.note(session);
+                    if let Some(server) = &self.call.server {
+                        session.clean.relayed(server);
+                    }
                 });
             }
         });
@@ -216,6 +256,15 @@ enum Step {
         url: String,
         /// A server sent the browser there.
         redirected: bool,
+        /// The person has the browser. Where they go says nothing about what the agent saw.
+        #[serde(default)]
+        persons: bool,
+        /// The form the page sends along. Compared, and never kept or told.
+        #[serde(default)]
+        body: Option<String>,
+        /// There is a form, and nobody can read it.
+        #[serde(default)]
+        unread: bool,
     },
     /// A call the relay forwarded was answered.
     Answer {
@@ -231,6 +280,17 @@ enum Step {
         /// Nothing of the person's is in this browser (`mcp_relay_resident_clean.rs`).
         #[serde(default)]
         clean: bool,
+        /// The browser is thrown away afterwards, and only Guard may have signed in with it
+        /// (`mcp_relay_resident_first_click.rs`).
+        #[serde(default)]
+        throwaway: bool,
+        /// The one site Guard filled a saved secret on.
+        #[serde(default)]
+        signed_in: Option<String>,
+        /// A page load Guard allowed, not something the agent read. The driver's own answer says
+        /// what the browser is and what it showed.
+        #[serde(default)]
+        load: bool,
     },
 }
 
@@ -259,7 +319,14 @@ pub(crate) fn answer(request: &Request) -> Result<Vec<u8>, String> {
 impl Step {
     fn apply(&self, session: &mut Session) -> Option<LeakFinding> {
         match self {
-            Self::Load { url, redirected } => load_leaves(session, url, *redirected),
+            Self::Load {
+                url,
+                redirected,
+                persons,
+                body,
+                unread,
+            } => load_leaves(session, url, *redirected, *persons)
+                .or_else(|| form_leaves(session, url, body.as_deref(), *unread)),
             Self::Answer {
                 server,
                 tool,
@@ -269,6 +336,9 @@ impl Step {
                 picture,
                 cut,
                 clean,
+                throwaway,
+                signed_in,
+                load,
             } => {
                 if let Some(call) = Call::relayed(server, tool, arguments) {
                     let read = Read {
@@ -277,6 +347,14 @@ impl Step {
                         cut: *cut,
                     };
                     page_answer(session, &call, page.as_deref(), &read, *clean);
+                    if *load && !call.stored {
+                        return None;
+                    }
+                    if !throwaway || call.stored {
+                        session.clean.end();
+                    } else if let Some(site) = signed_in {
+                        session.clean.signed_in(site);
+                    }
                 }
                 None
             }
@@ -290,7 +368,12 @@ impl Step {
 /// used last does not count, unless the agent wrote that text into an address or a field itself, or
 /// its last step was a script: then the page's words are the agent's, and the load is judged like an
 /// address the agent wrote.
-fn load_leaves(session: &mut Session, url: &str, redirected: bool) -> Option<LeakFinding> {
+fn load_leaves(
+    session: &mut Session,
+    url: &str,
+    redirected: bool,
+    persons: bool,
+) -> Option<LeakFinding> {
     let own = !session.scripted;
     // Only the page the agent used last can have sent it there.
     let from = session.pages.get("").and_then(site_of).filter(|_| own);
@@ -298,13 +381,49 @@ fn load_leaves(session: &mut Session, url: &str, redirected: bool) -> Option<Lea
         .leaks
         .check_load(url, from.as_deref().unwrap_or_default())
         .filter(|found| matches!(found, LeakFinding::PrivateText { .. }) || (!own && !redirected));
-    if found.is_none() {
+    if found.is_none() && !persons {
         if let Some(site) = from {
             session.leaks.note_link(&site, url);
         }
         session.leaks.note_address(url);
     }
     found
+}
+
+/// What the form sent with the load of `url` would leak.
+fn form_leaves(
+    session: &mut Session,
+    url: &str,
+    body: Option<&str>,
+    unread: bool,
+) -> Option<LeakFinding> {
+    let from = session.pages.get("").and_then(site_of).unwrap_or_default();
+    if unread && session.leaks.may_hide_text(url, &from, session.scripted) {
+        return site_of(url).map(|site| LeakFinding::UnknownPart { site });
+    }
+    session.leaks.check_body(body?, url, session.scripted)
+}
+
+/// Whether a request names `site`. Only the product's request field fills `requests`, so a page, a
+/// file or a tool's answer that names a site changes nothing.
+fn asked_for(session: &Session, site: &str) -> bool {
+    session.leaks.requests().iter().any(|request| {
+        request
+            .split(|letter: char| letter.is_whitespace() || "\"'`<>()[]{},;|".contains(letter))
+            .map(|word| {
+                word.trim_matches(|letter: char| !letter.is_alphanumeric() && letter != '/')
+            })
+            // An email address names a mailbox, not a site to visit.
+            .filter(|word| word.contains('.') && !word.contains('@'))
+            .any(|word| {
+                let address = if word.contains("://") {
+                    word.to_owned()
+                } else {
+                    format!("https://{word}")
+                };
+                site_of(&address).as_deref() == Some(site)
+            })
+    })
 }
 
 #[cfg(test)]

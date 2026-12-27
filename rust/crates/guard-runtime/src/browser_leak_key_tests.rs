@@ -119,3 +119,25 @@ fn a_queued_hold_says_what_would_leave() {
     name_in_item(&mut item, REASON_CODE, &said);
     assert_eq!(item["risk_summary"], json!(said));
 }
+
+/// A card for a site the person's own request names says so once, next to its own reason.
+#[test]
+fn a_card_says_that_the_request_names_the_site() {
+    let mut item = Map::new();
+    item.insert("risk_summary".to_owned(), json!("Clicks a button."));
+    let reason = format!("A click needs an answer.{REQUESTED_SITE}");
+    name_in_item(&mut item, "native_mcp_tool_review", &reason);
+    name_in_item(&mut item, "native_mcp_tool_review", &reason);
+    assert_eq!(
+        item["risk_summary"],
+        json!(format!("Clicks a button.{REQUESTED_SITE}"))
+    );
+
+    item.insert("risk_summary".to_owned(), json!("Clicks a button."));
+    name_in_item(
+        &mut item,
+        "native_mcp_tool_review",
+        "A click needs an answer.",
+    );
+    assert_eq!(item["risk_summary"], json!("Clicks a button."));
+}

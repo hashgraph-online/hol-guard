@@ -200,6 +200,9 @@ impl Pairing {
             BrokerResponse::Accepted(bytes) => self
                 .validate(&Zeroizing::new(bytes), chrono::Utc::now().timestamp())
                 .ok_or_else(unavailable),
+            BrokerResponse::EnrollmentUnavailable => {
+                Err((503, json!({"error":"network_enrollment_unavailable"})))
+            }
             BrokerResponse::Refused(400 | 401 | 403) => Err(reconnect()),
             BrokerResponse::Refused(429) => Err((429, json!({"error":"broker_rate_limited"}))),
             _ => Err(unavailable()),

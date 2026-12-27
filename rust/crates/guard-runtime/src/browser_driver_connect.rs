@@ -11,7 +11,6 @@
 //! same editors as the Cloud actions entry, so other settings, comments and
 //! layout stay as they were; the write is in `browser_driver_connect_write.rs`.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -22,6 +21,10 @@ use crate::cloud_actions_host_config::{
     active_servers, entry_turned_off, plan_server_replace, plan_server_text, ServerPlan,
 };
 
+#[path = "browser_driver_connect_claude.rs"]
+mod claude;
+#[path = "browser_driver_connect_environment.rs"]
+mod environment;
 #[path = "browser_driver_connect_floating.rs"]
 mod floating;
 #[path = "browser_driver_connect_protocol.rs"]
@@ -35,6 +38,7 @@ pub(crate) mod write;
 #[path = "browser_driver_launch.rs"]
 mod launch;
 
+pub(crate) use self::environment::{Environment, SETTINGS_VARIABLES};
 use self::floating::held_elsewhere;
 pub(crate) use self::floating::Pinned;
 pub(crate) use self::launch::exact_version;
@@ -101,9 +105,6 @@ pub(crate) const HARNESSES: [(&str, &str); 3] = [
     ("cursor", "Cursor"),
 ];
 
-/// The variables that move an AI tool's settings file.
-pub(crate) const SETTINGS_VARIABLES: [&str; 2] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];
-
 impl Driver {
     /// Whether the entry runs the driver with its own temporary profile.
     pub(crate) fn isolated(&self) -> bool {
@@ -125,25 +126,6 @@ pub(crate) fn harness_label(slug: &str) -> Option<&'static str> {
         .iter()
         .find(|(known, _)| *known == slug)
         .map(|(_, label)| *label)
-}
-
-/// Where the AI tool keeps its settings, and what it reads them from.
-#[derive(Debug, Clone)]
-pub(crate) struct Environment {
-    pub(crate) home: PathBuf,
-    pub(crate) variables: HashMap<String, String>,
-}
-
-impl Environment {
-    /// This process's home folder and the AI tools' settings variables.
-    pub(crate) fn current() -> Option<Self> {
-        let home = crate::claude_hook_bridge::home_directory()?;
-        let variables = SETTINGS_VARIABLES
-            .iter()
-            .filter_map(|name| Some(((*name).to_owned(), std::env::var(name).ok()?)))
-            .collect();
-        Some(Self { home, variables })
-    }
 }
 
 /// The settings file the AI tool reads its MCP servers from.
@@ -436,14 +418,19 @@ pub(crate) fn connect(
     }
     if plan.writes() {
         let after = plan.server.after.as_deref().unwrap_or_default();
-        write::write_settings(&write::Write {
+        let change = write::Write {
             path: &plan.path,
             guard_home,
             harness: plan.harness,
             before: plan.before.as_deref(),
             after: after.as_bytes(),
             must_swap: plan.pinned_entry.is_some(),
-        })?;
+        };
+        if plan.harness == "claude-code" && environment.claude_commands {
+            claude::write(&change, plan.entry_name(), environment)?;
+        } else {
+            write::write_settings(&change)?;
+        }
     } else if plan.server.action != "already_connected" {
         let problem = plan.server.problem.as_deref();
         return Err(Failure::new(

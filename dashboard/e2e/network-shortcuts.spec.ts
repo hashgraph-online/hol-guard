@@ -73,7 +73,7 @@ for (const stale of [false, true]) test(`Agents opens the selected Cluster’s a
     await waitForReload;
     await expect(page.locator("body")).not.toHaveAttribute("data-old-picker-document", "true");
   }
-  await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Choose your agents" })).toBeFocused();
   // Only the picker should announce the pending app list.
   const announcements = page.locator('[role="status"], [aria-live="polite"], [aria-live="assertive"]');
   await expect(announcements.filter({ hasText: /Waiting for the app list before/ })).toHaveCount(1);
@@ -139,7 +139,7 @@ test("leaving a loading Cluster does not refocus its picker on a later visit", a
   await expect(page.getByRole("button", { name: "Overview · Labs" })).toBeVisible();
   const agents = page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Agents", exact: true });
   await agents.press("Enter");
-  await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Choose your agents" })).toBeVisible();
   await expect(agents).toBeFocused();
   expect(saves).toEqual([]);
 });
@@ -238,7 +238,7 @@ test("joining cannot pull focus back to Overview during an app save", async ({ p
     await add.press("Enter");
     await expect(add).toBeDisabled();
     await page.clock.runFor(200);
-    await expect(page.getByRole("heading", { name: "Use an app on this device" })).not.toBeFocused();
+    await expect(page.getByRole("heading", { name: "Choose your agents" })).not.toBeFocused();
     finish();
     await expect(heading).toBeFocused();
     await expect(page.getByText("Saved on this device", { exact: true })).toBeVisible();

@@ -45,6 +45,8 @@ pub struct LeakSession {
     private_seen: bool,
     /// Whether an answer was too long to read to its end.
     unread: bool,
+    /// Whether this process did not see the session start, so it may have read what nobody kept.
+    forgotten: bool,
     /// Addresses given by the request, the public web, or an earlier step that ran.
     seen: Recent<u64>,
     /// Addresses a private page offered, with that page's site.
@@ -60,6 +62,8 @@ pub struct LeakSession {
     /// Private text the agent itself wrote into an address or a field, by fingerprint. A site may
     /// get its own text back, but where it sends the browser next is then the agent's doing too.
     carried: HashSet<u64>,
+    /// The addresses the person signed in with, see [`LeakSession::check_body`].
+    sign_ins: Vec<u64>,
     /// The person's last requests, for a session that turns out to be the same one.
     requests: Vec<Arc<str>>,
     /// The agent's own addresses by unfamiliar site.
@@ -84,6 +88,7 @@ impl LeakSession {
     pub fn resumed() -> Self {
         Self {
             private_seen: true,
+            forgotten: true,
             ..Self::default()
         }
     }
@@ -218,7 +223,10 @@ impl LeakSession {
             return None;
         }
         let prose = |(_, text): &(String, String)| Compact::of(text).bytes().len() >= PROSE_BYTES;
-        let unknown = has_random_part(&site, &outgoing.parts)
+        // Text the index knows was compared with the site already.
+        let known = |text: &str| self.index.is_released(text) || self.index.is_known(text);
+        let lost = |text: &str| self.forgotten && !known(text);
+        let unknown = has_random_part(&site, &outgoing.parts, lost)
             || self.unread && outgoing.parts.iter().any(prose);
         if !self.used_sites.contains(&site) && unknown {
             return Some(LeakFinding::UnknownPart { site });
@@ -332,7 +340,7 @@ impl LeakSession {
         texts.push(text.to_owned());
         if found.is_empty() {
             // A site hands the address someone signs in with on to its sign-in service.
-            if !text.contains('@') || text.trim().contains(char::is_whitespace) {
+            if !self.index.is_known_email(text.trim()) {
                 self.note_carried(&texts);
             }
             self.streams.keep(site, vec![part]);

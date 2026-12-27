@@ -4,6 +4,7 @@ import { fetchBrowserProtectionApi } from "../guard-api";
 import { normalizeBrowserRoutes, type BrowserRoutesRead } from "./browser-area-routes";
 import { normalizeConnections, type BrowserConnectionRow } from "./browser-area-connections";
 import { normalizeUnlistedSample, type UnlistedToolRow } from "./browser-area-unlisted";
+import { normalizePasswords, type NewPassword, type SavedPassword } from "./browser-area-passwords";
 import { isRecord, text, whole, type Json } from "./browser-area-fields";
 
 /** Mirrors the `profile_mode` text of `/v1/browser/sessions`. */
@@ -230,7 +231,12 @@ export function normalizeExpiredAsks(payload: unknown): BrowserExpiredAsk[] {
   });
 }
 
-async function readJson(response: Response): Promise<unknown> {
+/** The code a failed request is named by. */
+export function codeOf(error: unknown): string {
+  return error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed";
+}
+
+export async function readJson(response: Response): Promise<unknown> {
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const code = isRecord(payload) && typeof payload.error === "string" ? payload.error : "browser_request_failed";
@@ -265,6 +271,9 @@ export type BrowserAreaData = {
   /** Steps Guard held without asking anyone. A Core without the route lists nothing. */
   holds: BrowserHold[];
   holdsError: string | null;
+  /** Passwords Guard types for agents, or null for a Core without the route or a failed read. */
+  passwords: SavedPassword[] | null;
+  passwordsError: string | null;
   expiredAsks: BrowserExpiredAsk[];
   /** Why the expired asks could not be read, or null. A Core without the route lists nothing. */
   expiredAsksError: string | null;
@@ -334,8 +343,14 @@ function recentSessions(answer: { present: boolean; payload: unknown; error: str
   return { history, historyError: history === null ? "browser_answer_invalid" : null };
 }
 
+function savedPasswords(answer: { present: boolean; payload: unknown; error: string | null }): Pick<BrowserAreaData, "passwords" | "passwordsError"> {
+  if (!answer.present) return { passwords: null, passwordsError: answer.error };
+  const passwords = normalizePasswords(answer.payload);
+  return { passwords, passwordsError: passwords === null ? "browser_answer_invalid" : null };
+}
+
 export async function fetchBrowserArea(signal?: AbortSignal): Promise<BrowserAreaData> {
-  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history, routes, holds] = await Promise.all([
+  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history, routes, holds, passwords] = await Promise.all([
     get("/v1/browser/sessions", signal),
     get("/v1/browser/grants", signal),
     get("/v1/browser/sites", signal),
@@ -346,6 +361,7 @@ export async function fetchBrowserArea(signal?: AbortSignal): Promise<BrowserAre
     getOptional("/v1/browser/history", signal),
     getRoutes(signal),
     getOptional("/v1/browser/holds", signal),
+    getOptional("/v1/browser/secrets", signal),
   ]);
   const sample = unlisted.present ? normalizeUnlistedSample(unlisted.payload) : null;
   return {
@@ -357,6 +373,7 @@ export async function fetchBrowserArea(signal?: AbortSignal): Promise<BrowserAre
     promptCounts: normalizePromptCounts(sites),
     holds: normalizeHolds(holds.payload),
     holdsError: holds.error,
+    ...savedPasswords(passwords),
     expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
     expiredAsksError: expiredAsks.error,
     ...connected,
@@ -369,6 +386,15 @@ export async function fetchBrowserArea(signal?: AbortSignal): Promise<BrowserAre
 /** Save a report on this device that Guard was wrong to hold a step. It allows nothing. */
 export async function reportHold(requestId: string): Promise<void> {
   await post("/v1/browser/holds/wrong", { request_id: requestId });
+}
+
+/** Save a password in the system keychain. Guard gives only its name and site back. */
+export async function savePassword(wanted: NewPassword): Promise<void> {
+  await post("/v1/browser/secrets", { name: wanted.name, site: wanted.site, password: wanted.password, sign_in: wanted.signIn });
+}
+
+export async function removePassword(name: string): Promise<void> {
+  await post("/v1/browser/secrets/remove", { name });
 }
 
 /** Put an expired card back in the queue. Guard does this once per card. */
