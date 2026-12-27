@@ -24,6 +24,7 @@ impl EvidenceWorker {
             .into_iter();
         let mut ready = vec![true; batch.len()];
         let mut state = self.lock_state();
+        let mut lost_receipts = false;
         for (index, record) in pending {
             // A seam contract violation cannot let an unjournaled record
             // reach the store. Every pending record needs its own result.
@@ -36,9 +37,22 @@ impl EvidenceWorker {
                 if record.is_receipt() {
                     state.receipt_dropped += 1;
                     state.receipt_failures += 1;
+                    // The store never saw this receipt. A later submission
+                    // must be able to journal it under the same decision ID.
+                    lost_receipts |= state.receipt_seen.remove(&record.record_id());
                 }
                 state.degraded = true;
             }
+        }
+        if lost_receipts {
+            // Remove stale eviction entries before another sender can reuse
+            // an ID. Scan the bounded cache once even for a failed batch.
+            let EvidenceState {
+                receipt_seen,
+                receipt_seen_order,
+                ..
+            } = &mut *state;
+            receipt_seen_order.retain(|id| receipt_seen.contains(id));
         }
         ready
     }

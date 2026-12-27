@@ -48,7 +48,17 @@ enum ProjectionRequest {
 #[path = "hook_render_offline_availability.rs"]
 mod offline;
 
-/// Project the table packaged for a worker which cannot reach either renderer.
+fn overlay_action(nonempty: bool, empty: bool, absent: bool, expired: bool) -> &'static str {
+    if nonempty {
+        "withhold"
+    } else if empty && !absent && !expired {
+        "unchanged"
+    } else {
+        "offline"
+    }
+}
+
+/// Preserve the positional table for callers of the original CLI operation.
 fn structured_delivery_plan() -> Value {
     // An older worker can return a separate overlay. A positive restriction
     // survives expiry, but only a timely, checked empty document can lift
@@ -58,11 +68,12 @@ fn structured_delivery_plan() -> Value {
         let mut actions = Vec::new();
         for legacy_absent in [false, true] {
             for expired in [false, true] {
-                actions.push(match observation {
-                    "nonempty" => "withhold",
-                    "empty" if !legacy_absent && !expired => "unchanged",
-                    _ => "offline",
-                });
+                actions.push(overlay_action(
+                    observation == "nonempty",
+                    observation == "empty",
+                    legacy_absent,
+                    expired,
+                ));
             }
         }
         delivery.insert(observation.to_owned(), json!(actions));
@@ -198,37 +209,6 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
 
 const PROJECTION: &str = "structured_outage";
 const DELIVERY: &str = "structured_outage_response";
-
-/// Only the fixed withholding overlay can extend a settled reply.
-/// A partial legacy reply may still require a read-only destination probe.
-fn structured_contract() -> Value {
-    use crate::resident_hook_handoff::project_routes;
-    let route = project_routes(
-        &[
-            ("$probe", json!([true])),
-            ("$original", json!([true])),
-            ("$current", json!([true])),
-            ("$complete", json!([true])),
-            ("$bound", json!([true])),
-        ],
-        &mut json!({}),
-        |facts| {
-            if facts["$probe"] != true {
-                "base"
-            } else if facts["$original"] != true
-                || facts["$current"] != true
-                || facts["$complete"] != true
-            {
-                "overlay"
-            } else if facts["$bound"] == true {
-                "deliver"
-            } else {
-                "offline"
-            }
-        },
-    );
-    json!({"projection": PROJECTION, "delivery": DELIVERY, "route": route})
-}
 
 pub(super) fn attach_structured_outage(
     document: &mut Map<String, Value>,

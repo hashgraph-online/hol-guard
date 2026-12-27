@@ -8,6 +8,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [ ] On the combined build, block the receipt journal, restore it, retry twice and verify one stored decision. Check that the packaged structured outage route agrees with the Rust renderer for both runtime selections. Keep process death before the append as a separate durability check.
+
 - [ ] Finish the source and wheel inventory. At `aa63d4253b`, 42 Guard Python paths containing `hook` cover 11,824 lines. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.

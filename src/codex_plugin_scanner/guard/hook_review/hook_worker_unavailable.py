@@ -73,10 +73,15 @@ def structured_outage_overlay(
             rendered = None
     document = rendered[1] if rendered is not None and rendered[0] == "document" else None
     status = rendered[2] if rendered is not None and len(rendered) > 2 else None
-    observation = "missing" if document is None else "nonempty" if document else "empty"
-    expired = deadline is not None and monotonic() >= deadline
-    index = 2 * int(status == "absent") + int(expired)
-    action = offline_availability()["structured_delivery"][observation][index]
+    action = projected_route(
+        offline_availability()["outage_delivery"]["structured"]["overlay"],
+        {"status": status},
+        {
+            "$nonempty": bool(document),
+            "$empty_object": isinstance(document, dict) and not document,
+            "$expired": deadline is not None and monotonic() >= deadline,
+        },
+    )
     if action == "unchanged":
         return {}
     if action == "withhold":

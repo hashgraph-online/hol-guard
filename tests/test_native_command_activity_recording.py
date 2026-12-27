@@ -2,6 +2,7 @@
 
 import hashlib
 import sqlite3
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -64,6 +65,44 @@ def _valid_native_receipt() -> dict[str, object]:
     }
     receipt["decision_id"] = hashlib.sha256(canonical_receipt_bytes(receipt)).hexdigest()
     return receipt
+
+
+def test_receipt_retry_after_journal_refusal_reaches_storage_once(native_hook_force: Path, tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard", prime_policy_integrity=False, allow_system_keyring=False)
+    writer = _writer(store)
+    receipt = _valid_native_receipt()
+    journal = store.guard_home / "runtime-hook-evidence.jsonl"
+
+    def submit() -> bool:
+        return writer.submit_hook_edge_evidence(
+            receipt=receipt, receipt_recorded=False, activity=None, activity_recorded=False
+        )
+
+    def stored() -> int:
+        with sqlite3.connect(store.path) as db:
+            return db.execute(
+                "SELECT count(*) FROM native_hook_decision_receipts WHERE decision_id = ?",
+                (receipt["decision_id"],),
+            ).fetchone()[0]
+
+    try:
+        # A directory at the journal path prevents the append on every platform.
+        journal.mkdir()
+        assert submit()
+        deadline = time.monotonic() + 10
+        while not writer.stats()["receipt_dropped"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert writer.stats()["receipt_dropped"] == 1
+        assert stored() == 0
+        journal.rmdir()
+        assert submit()
+        assert submit()
+        stats = writer.stats()
+        assert stats["receipt_accepted"] == 2
+        assert stats["receipt_deduped"] == 1
+    finally:
+        writer.stop(timeout_seconds=5)
+    assert stored() == 1
 
 
 def test_native_receipt_link_records_the_edge_receipt() -> None:

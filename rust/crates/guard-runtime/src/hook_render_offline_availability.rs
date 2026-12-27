@@ -100,8 +100,57 @@ fn outage_delivery() -> Value {
             }
         },
     );
-    let structured = super::structured_contract();
+    let structured = structured_contract();
     json!({"activity": activity, "watch": watch, "structured": structured, "pre_activity": ["PreToolUse"]})
+}
+
+/// Only the fixed withholding overlay can extend a settled reply.
+/// A partial legacy reply may still require a read-only destination probe.
+fn structured_contract() -> Value {
+    use super::{overlay_action, DELIVERY, PROJECTION};
+    use crate::resident_hook_handoff::project_routes;
+    let route = project_routes(
+        &[
+            ("$probe", json!([true])),
+            ("$original", json!([true])),
+            ("$current", json!([true])),
+            ("$complete", json!([true])),
+            ("$bound", json!([true])),
+        ],
+        &mut json!({}),
+        |facts| {
+            if facts["$probe"] != true {
+                "base"
+            } else if facts["$original"] != true
+                || facts["$current"] != true
+                || facts["$complete"] != true
+            {
+                "overlay"
+            } else if facts["$bound"] == true {
+                "deliver"
+            } else {
+                "offline"
+            }
+        },
+    );
+    let overlay = project_routes(
+        &[
+            ("$nonempty", json!([true])),
+            ("$empty_object", json!([true])),
+            ("status", json!(["absent"])),
+            ("$expired", json!([true])),
+        ],
+        &mut json!({}),
+        |facts| {
+            overlay_action(
+                facts["$nonempty"] == true,
+                facts["$empty_object"] == true,
+                facts["status"] == "absent",
+                facts["$expired"] == true,
+            )
+        },
+    );
+    json!({"projection": PROJECTION, "delivery": DELIVERY, "route": route, "overlay": overlay})
 }
 
 /// Resolve the envelopes before packaging. An offline worker only has the

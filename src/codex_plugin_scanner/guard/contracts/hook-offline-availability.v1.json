@@ -1176,6 +1176,7 @@
     "structured": {
       "projection": "structured_outage",
       "delivery": "structured_outage_response",
+      "overlay": ["$nonempty", [true], "withhold", ["$empty_object", [true], ["status", ["absent"], "offline", ["$expired", [true], "offline", "unchanged"]], "offline"]],
       "route": ["$probe", [true], ["$original", [true], ["$current", [true], ["$complete", [true], ["$bound", [true], "deliver", "offline"], "overlay"], "overlay"], "overlay"], "base"]
     },
     "pre_activity": ["PreToolUse"]

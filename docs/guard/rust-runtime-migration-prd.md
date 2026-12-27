@@ -4,6 +4,8 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 ## Objective
 
+Keep receipt retries possible when the journal refuses an append. After recovery, submitting the same receipt twice must persist one decision. Keep the legacy structured response table compatible with the worker route. Only a timely empty object from a checked destination may lift the offline restriction.
+
 Use [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) for the worker, CLI, control plane, evidence, upgrades and Python removals. Follow the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion). Keep intermediate commits local and exercise affected workflows on one installed build before pushing the batch. Resolve review findings on the same branch. Record the commit, runtime and platform for each result.
 
 Rust must decide when an unleased review can spend a saved approval. Missing or changed policy bindings must block delivery even when both readings are absent.

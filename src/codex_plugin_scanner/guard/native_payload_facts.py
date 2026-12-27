@@ -419,7 +419,7 @@ def _expired_cli_input(fields: Mapping[str, object], deadline: float) -> tuple[d
     outage_fields = {key: fields[key] for key in HOOK_EVENT_KEYS if isinstance(fields.get(key), str)}
     if outage_fields:
         return outage_fields, CliAdmission(None, deadline, None)
-    return {}, CliAdmission("PreToolUse", deadline, None)
+    return {}, CliAdmission(offline_availability()["default_event"], deadline, None)
 
 
 def _cli_admission_answer(
