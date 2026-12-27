@@ -19,8 +19,8 @@ import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { ClusterAppSetup } from "./network-app-setup";
 import { CloudConnector } from "./network-cloud-connector";
 const NO_PROJECT_FILES: string[] = [];
-export function ProjectConnection({ scope, name, settings, checking, reload, draft, removed, network, device, approved, onApproved, nativeSetup }: {
-  nativeSetup?: boolean;
+export function ProjectConnection({ scope, name, settings, checking, reload, draft, removed, network, device, approved, onApproved, nativeSetup, onConnecting }: {
+  nativeSetup?: boolean; onConnecting?: (active: boolean) => void;
   approved?: ApprovedSuggestion; onApproved: (note: ApprovedSuggestion) => void;
   network: string; device: string;
   removed: () => void;
@@ -88,7 +88,7 @@ export function ProjectConnection({ scope, name, settings, checking, reload, dra
   return <>
     <p>{noteAccess} {scope.sources.length ? "Selected files are included." : "No project files selected."}</p>
     {nativeSetup && ["grok-bot", "muse-cloud"].includes(scope.app)
-      ? <CloudConnector key={scope.scope_id} scope={scope} name={name} network={network} device={device} gate={gate} disabled={checking} />
+      ? <CloudConnector onConnecting={onConnecting} key={scope.scope_id} scope={scope} name={name} network={network} device={device} gate={gate} disabled={checking} />
       : <ContextAgentsPanel key={scope.scope_id} target={name} ready enabled dirty={checking} generation={scope.policy_revision}
       setup={nativeSetup && ["claude-code", "cursor", "codex", "gemini", "grok", "muse", "omp"].includes(scope.app)
         ? help => <ClusterAppSetup key={scope.scope_id} app={scope.app} name={name} network={network} device={device} gate={gate} disabled={checking}>{help}</ClusterAppSetup>

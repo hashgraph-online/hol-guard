@@ -34,6 +34,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
   network: string; device: string; detected?: string[]; nativeSetup?: boolean;
 }) {
   const [connecting, setConnecting] = useState<string>();
+  const [connectionPending, setConnectionPending] = useState(false);
   // Keep only review references while the person connects a second app.
   const [recent, setRecent] = useState<{ scopeId: string; note: ApprovedSuggestion }>();
   const [ended, setEnded] = useState<{ app: string; folder: string }>();
@@ -143,6 +144,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
     onManageOpened?.();
   }, [manageApp, projects, checking, roster, onManageOpened]);
   const foldersInUse = new Set(projects?.filter(p => attached.has(normalizeHarnessSlug(p.app) ?? p.app)).map(p => p.workspace));
+  const projectBusy = !roster || checking || connectionPending;
   const hasProjects = foldersInUse.size > 0;
   useEffect(() => {
     // While open, the connection panel owns the session refresh.
@@ -189,7 +191,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       {starterApps.every(app=>attached.has(app)) ?
         <Suspense fallback={<p>Opening setup…</p>}>
           <ProjectSetup app={starterApps[0]} name={starterNames} settings={setup}
-            team={{network,device,apps:starterApps}} refreshing={!roster || checking}
+            team={{network,device,apps:starterApps}} refreshing={projectBusy}
             ready={(_, team) => {
               setReceipt(undefined);
               if (openConversation) openConversation(team?.map(({ app, scope_id }) => ({ app, scope_id })));
@@ -241,7 +243,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
             const open = connecting === scope.scope_id;
             return <div key={scope.scope_id} className="mt-3 space-y-2">
               {!open && <p className="break-all">{scope.workspace}</p>}
-              <ActionButton type="button" variant="outline" disabled={!roster || checking} aria-expanded={open}
+              <ActionButton type="button" variant="outline" disabled={projectBusy} aria-expanded={open}
                 onClick={() => setConnecting(open ? undefined : scope.scope_id)}>
                 {open ? "Hide connection" : authorized.has(scope.scope_id)
                   ? <>Manage access for {name}{folders.length > 1 && <span className="sr-only"> in {scope.workspace}</span>}</>
@@ -249,18 +251,19 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
               </ActionButton>
               {open && <Suspense fallback={<p role="status">Opening connection…</p>}>
                 <ProjectConnection key={scope.policy_revision} scope={scope} name={name} settings={setup} checking={checking || !roster} reload={loadProjects} draft={choose}
-                  nativeSetup={nativeSetup} approved={recent?.scopeId === scope.scope_id ? recent.note : undefined}
+                  onConnecting={setConnectionPending} nativeSetup={nativeSetup} approved={recent?.scopeId === scope.scope_id ? recent.note : undefined}
                   onApproved={note => setRecent({ scopeId: scope.scope_id, note })}
                   network={network} device={device}
                   removed={() => { setEnded({ app, folder: scope.workspace }); loadProjects(); }} />
               </Suspense>}
+              {open && connectionPending && <p>Finish connecting or stop the connection before switching folders.</p>}
               <button type="button" disabled={!roster || checking} className="block min-h-11 break-all text-left font-medium text-blue-700 underline"
                 onClick={() => choose(scope)}>Review notes for <bdi>{scope.workspace}</bdi></button>
             </div>;
           })}
         </>}
         {projects && <Suspense fallback={<p role="status">Loading project setup…</p>}>
-            <ProjectSetup key={network + device + app + folders?.length} app={app} name={name} settings={setup} refreshing={!roster || checking}
+            <ProjectSetup key={network + device + app + folders?.length} app={app} name={name} settings={setup} refreshing={projectBusy}
               additional={!!folders?.length && !previousFolder} onExpand={() => setConnecting(undefined)}
               previousFolder={previousFolder}
               suggestedFolder={selected && available.includes(selected) ? selected : available.length === 1 ? available[0] : undefined}
@@ -268,7 +271,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
                 setEnded(undefined);
                 projectRead.current?.abort();
                 setChecking(false);
-                setConnecting(scope.scope_id);
+                if (!connectionPending) setConnecting(scope.scope_id);
                 setProjects(previous => [...(previous ?? []).filter(s => s.scope_id !== scope.scope_id), scope]);
               }} />
           </Suspense>}

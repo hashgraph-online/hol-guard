@@ -56,6 +56,7 @@ function CloudConnector({
   gate,
   disabled,
   onChange,
+  onConnecting,
   reviewThread,
   inline: snapshot,
   skip
@@ -77,6 +78,12 @@ function CloudConnector({
   const [waiting, setWaiting] = reactExports.useState(false);
   const [retrying, setRetrying] = reactExports.useState(false);
   const [message, setMessage] = reactExports.useState("");
+  const connecting = busy || !!proof || !!link || open === true && !paired;
+  reactExports.useLayoutEffect(() => {
+    if (!connecting || !onConnecting) return;
+    onConnecting(true);
+    return () => onConnecting(false);
+  }, [connecting, onConnecting]);
   const title = open ? "Stop connection" : "Create private connection";
   const disconnectTitle = inline ? "Disconnect " + name : title;
   const pairTitle = "Send a code to " + name;

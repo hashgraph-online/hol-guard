@@ -1,7 +1,7 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, G as fetchSettings, l as listContextWorkspaces, a5 as controlContextAssistance, cf as manageContextWorkspace, ce as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-DnTh7ln8.js";
-import { c as canEnableNotes, s as setupClusterTeam } from "./network-workspace-D4wjo7Sz.js";
-import { C as CloudConnector } from "./network-cloud-connector-h-DiZnwk.js";
+import { c as canEnableNotes, s as setupClusterTeam } from "./network-workspace-_XNHhLha.js";
+import { C as CloudConnector } from "./network-cloud-connector-Dml5c8_7.js";
 import "./index-CESzA_6P.js";
 import "./workspace-model-BB4u2Iu2.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
@@ -135,7 +135,7 @@ function ClusterAppSetup({ app, name, network, device, gate, disabled, children 
   ] });
 }
 const NO_PROJECT_FILES = [];
-function ProjectConnection({ scope, name, settings, checking, reload, draft, removed, network, device, approved, onApproved, nativeSetup }) {
+function ProjectConnection({ scope, name, settings, checking, reload, draft, removed, network, device, approved, onApproved, nativeSetup, onConnecting }) {
   const [gate, setGate] = reactExports.useState();
   const [error, setError] = reactExports.useState("");
   const [resume, setResume] = reactExports.useState(false);
@@ -221,7 +221,7 @@ function ProjectConnection({ scope, name, settings, checking, reload, draft, rem
       " ",
       scope.sources.length ? "Selected files are included." : "No project files selected."
     ] }),
-    nativeSetup && ["grok-bot", "muse-cloud"].includes(scope.app) ? /* @__PURE__ */ jsxRuntimeExports.jsx(CloudConnector, { scope, name, network, device, gate, disabled: checking }, scope.scope_id) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+    nativeSetup && ["grok-bot", "muse-cloud"].includes(scope.app) ? /* @__PURE__ */ jsxRuntimeExports.jsx(CloudConnector, { onConnecting, scope, name, network, device, gate, disabled: checking }, scope.scope_id) : /* @__PURE__ */ jsxRuntimeExports.jsx(
       ContextAgentsPanel,
       {
         target: name,
