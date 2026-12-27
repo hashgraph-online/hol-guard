@@ -386,6 +386,7 @@ impl EvidenceStoreApi for NativeEvidenceStore {
         seen_at: &str,
         proposals: &[ComposioWorkflowProposal],
         retrying: bool,
+        record_id: &str,
     ) -> Result<(), io::Error> {
         if crate::guard_store_local_cli::parse_utc(&Value::from(seen_at)).is_none() {
             return Err(io::Error::other("invalid provider discovery timestamp"));
@@ -410,6 +411,7 @@ impl EvidenceStoreApi for NativeEvidenceStore {
         );
         args.insert("seen_at".to_owned(), Value::String(seen_at.to_owned()));
         args.insert("retrying_discovery".to_owned(), Value::Bool(retrying));
+        args.insert("discovery_id".to_owned(), Value::from(record_id));
         args.insert(
             "actions".to_owned(),
             Value::Array(

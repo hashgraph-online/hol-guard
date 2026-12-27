@@ -18,7 +18,7 @@ Keep accepted command activity and discovery records in the Rust writer when the
 
 Keep receipt retries possible when the journal refuses an append. After recovery, submitting the same receipt twice must persist one decision. Keep the legacy structured response table compatible with the worker route. Only a timely empty object from a checked destination may lift the offline restriction.
 
-When the clock moves backward, the writer must still apply a fresh discovery through the policy barrier. Preserve the latest recorded timestamp so a delayed retry cannot undo that update. A quiet shutdown reply without a consumer or publication binding cannot confirm retirement.
+When the clock moves backward, the writer must still apply a fresh discovery through the policy barrier. Preserve its actual observation time. Order discoveries from the same writer by admission sequence, including after journal recovery. A delayed record may add an unseen tool but cannot undo a later admission for the same tool. A quiet shutdown reply without a consumer or publication binding cannot confirm retirement.
 
 Rust must decide when an unleased review can spend a saved approval. Missing or changed policy bindings must block delivery even when both readings are absent.
 

@@ -6,7 +6,7 @@ struct BatchJournal {
     journal: Arc<RecordingJournal>,
     appended: Mutex<Vec<Vec<String>>>,
     settled: Mutex<Vec<Vec<String>>>,
-    discovery_attempts: Mutex<Vec<(String, String)>>,
+    discovery_attempts: Mutex<Vec<(String, String, String)>>,
     refuse_second: bool,
     rewrite_gate: Option<Arc<Gate>>,
 }
@@ -43,6 +43,7 @@ impl EvidenceJournalApi for Arc<BatchJournal> {
                 self.discovery_attempts.lock().unwrap().push((
                     record.actions[0].description.clone(),
                     record.occurred_at.clone(),
+                    record.record_id.clone(),
                 ));
             }
         }
@@ -391,9 +392,12 @@ fn discovery_append_and_store_retries_keep_the_original_timestamp_and_retry_prov
     let appends = journal.discovery_attempts.lock().unwrap();
     let delayed: Vec<&str> = appends
         .iter()
-        .filter(|(name, _)| name == "retry-append")
-        .map(|(_, stamp)| stamp.as_str())
+        .filter(|(name, _, _)| name == "retry-append")
+        .map(|(_, stamp, _)| stamp.as_str())
         .collect();
+    assert_eq!(appends.len(), 5);
+    assert!(appends[..4].windows(2).all(|pair| pair[0].2 < pair[1].2));
+    assert_eq!(appends[1].2, appends[4].2);
     assert_eq!(delayed.len(), 2);
     assert_eq!(delayed[0], delayed[1]);
     assert_eq!(calls[3].1, delayed[0]);

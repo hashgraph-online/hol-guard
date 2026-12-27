@@ -107,6 +107,7 @@ pub trait EvidenceStoreApi {
         seen_at: &str,
         proposals: &[ComposioWorkflowProposal],
         retrying: bool,
+        record_id: &str,
     ) -> Result<(), io::Error>;
     /// `store.add_event(event_name, payload, now)` — `Err` = persistence
     /// failure.
@@ -998,6 +999,8 @@ pub struct RuntimeHookEvidenceWriterStats {
 /// Mutable queue state guarded by [`RuntimeHookEvidenceWriter::_condition`].
 #[derive(Default)]
 struct EvidenceState {
+    discovery_writer: Option<u128>,
+    discovery_sequence: u64,
     /// `_records: deque` — pending journal/appends.
     records: VecDeque<EvidenceRecord>,
     appending: usize,
@@ -1815,6 +1818,7 @@ impl EvidenceWorker {
             &record.occurred_at,
             &record.proposals,
             record.attempts != 0,
+            &record.record_id,
         ) {
             Ok(()) => PersistOutcome::Done,
             Err(error) => store_refused(&error),

@@ -169,6 +169,57 @@ fn stale_subsets_keep_new_slugs_and_distinct_proposals_without_refreshing_old_on
 }
 
 #[test]
+fn deferred_pre_rollback_discovery_cannot_replace_a_later_admission() {
+    const SLUG: &str = "SLACK_SEARCH_MESSAGES";
+    let fixture = Fixture::new("composio-deferred-clock");
+    let initial = dated_step(&fixture, "2026-09-27T12:01:00Z", "initial", false);
+    assert_eq!(fixture.run(&initial)["status"], "ok");
+    let mut deferred = dated_step(&fixture, "2026-09-27T12:03:00Z", "deferred", true);
+    deferred["wire_args"]["discovery_id"] =
+        json!("d1.11111111111111111111111111111111.0000000000000001");
+    deferred["wire_args"]["retrying_discovery"] = json!(false);
+    deferred["wire_args"]["barrier_closed"] = json!(false);
+    assert_eq!(
+        fixture.run(&deferred)["payload"],
+        json!({"need_barrier":true})
+    );
+    let mut fresh = dated_step(&fixture, "2026-09-27T12:02:00Z", "fresh", false);
+    fresh["wire_args"]["retrying_discovery"] = json!(false);
+    fresh["wire_args"]["discovery_id"] =
+        json!("d1.11111111111111111111111111111111.0000000000000002");
+    fresh["wire_args"]["actions"][0]["input_schema"] =
+        json!({"type":"object","required":["query"]});
+    assert_eq!(
+        fixture.run(&fresh)["payload"],
+        json!({"authority_changed":true})
+    );
+    let stored = catalog_row(&fixture, SLUG);
+    let digest = authority(&fixture);
+    assert_eq!(stored["updated_at"], "2026-09-27T12:02:00Z");
+    assert_eq!(stored["toolkit"], "fresh");
+    deferred["wire_args"]["retrying_discovery"] = json!(true);
+    deferred["wire_args"]["barrier_closed"] = json!(true);
+    assert_eq!(
+        fixture.run(&deferred)["payload"],
+        json!({"authority_changed":false})
+    );
+    assert_eq!(catalog_row(&fixture, SLUG), stored);
+    assert_eq!(authority(&fixture), digest);
+    // A later admission with an earlier wall time must still be honored.
+    deferred["wire_args"]["discovery_id"] =
+        json!("d1.11111111111111111111111111111111.0000000000000003");
+    deferred["wire_args"]["seen_at"] = json!("2026-09-27T12:00:00Z");
+    assert_eq!(
+        fixture.run(&deferred)["payload"],
+        json!({"authority_changed":true})
+    );
+    assert_eq!(
+        catalog_row(&fixture, SLUG)["updated_at"],
+        "2026-09-27T12:00:00Z"
+    );
+}
+
+#[test]
 fn first_delivery_after_clock_rollback_preserves_the_retry_cutoff() {
     const SLUG: &str = "SLACK_SEARCH_MESSAGES";
     let fixture = Fixture::new("composio-clock-rollback");

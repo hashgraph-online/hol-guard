@@ -200,6 +200,7 @@ impl EvidenceStoreApi for StubStore {
         seen_at: &str,
         _proposals: &[ComposioWorkflowProposal],
         retrying: bool,
+        _record_id: &str,
     ) -> Result<(), io::Error> {
         batch_tests::record_discovery(self, actions, seen_at, retrying)
     }

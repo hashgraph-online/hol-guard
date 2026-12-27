@@ -202,8 +202,9 @@ impl RuntimeHookEvidenceWriter {
             .composio
             .composio_workflow_proposals(tool_name, &tool_response)
             .unwrap_or_default();
-        let record = EvidenceRecord::McpDiscovery(McpDiscoveryRecord {
-            record_id: uuid4_hex(),
+        let mut record = McpDiscoveryRecord {
+            // Reserve the exact encoded length before taking the queue lock.
+            record_id: "d1.00000000000000000000000000000000.0000000000000000".to_owned(),
             // The record carries the canonical names the lookup resolved, not
             // the caller's spelling: replay re-runs that same lookup and drops
             // a record whose stored harness does not match what it returns.
@@ -214,17 +215,17 @@ impl RuntimeHookEvidenceWriter {
             proposals,
             payload_bytes: 0,
             attempts: 0,
-        });
-        let record = match &record {
-            EvidenceRecord::McpDiscovery(inner) => {
-                EvidenceRecord::McpDiscovery(McpDiscoveryRecord {
-                    payload_bytes: inner.serialized().len(),
-                    ..inner.clone()
-                })
-            }
-            _ => unreachable!(),
         };
+        record.payload_bytes = record.serialized().len();
         let mut state = self.lock_state();
+        // Allocate order under the admission lock. The journal keeps this ID
+        // across append retries, store retries and recovery.
+        let Some(id) = state.discovery_id() else {
+            state.degraded = true;
+            return EvidenceSubmission::Retryable;
+        };
+        record.record_id = id;
+        let record = EvidenceRecord::McpDiscovery(record);
         if record.payload_bytes() > self.max_bytes {
             state.dropped += 1;
             state.degraded = true;

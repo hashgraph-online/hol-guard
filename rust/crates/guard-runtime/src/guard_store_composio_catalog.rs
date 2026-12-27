@@ -124,6 +124,7 @@ pub(crate) fn record_composio_discovery(
     // Only a first delivery from the writer explicitly supplies false.
     // Older callers omit the flag and must still prove timestamp order.
     let fresh = args.raw("retrying_discovery") == Some(&Value::Bool(false));
+    let admission = args.opt_str("discovery_id")?.and_then(discovery_order);
     let source_tool = args.str("source_tool")?;
     let actions = actions(args, "actions")?;
     require_matching_observation(
@@ -133,6 +134,19 @@ pub(crate) fn record_composio_discovery(
         args.str("server_command")?,
     )?;
 
+    // Keep admission order separate from observation time. One row per
+    // catalog action survives journal recovery without changing its schema.
+    exec(
+        connection,
+        "create table if not exists local_mcp_discovery_order (
+        cli_id text not null, identity_hash text not null, provider text not null,
+        tool_slug text not null, writer text not null, sequence text not null,
+        primary key (cli_id, identity_hash, provider, tool_slug),
+        foreign key (cli_id, identity_hash, provider, tool_slug)
+        references local_mcp_provider_action(cli_id, identity_hash, provider, tool_slug)
+        on delete cascade) without rowid",
+        &[],
+    )?;
     let mut prepared = Vec::with_capacity(actions.len());
     let mut authority_changed = false;
     // Python reads a slug's stored row inside the same loop that writes it, so
@@ -149,13 +163,15 @@ pub(crate) fn record_composio_discovery(
             None => {
                 let stored =
                     previous_revision(connection, cli_id, identity_hash, action.tool_slug)?;
-                // A delayed or recovered record can no longer order an equal
-                // timestamp against an already committed row. Fresh/direct
-                // equal-time writes and copies in this batch keep their order.
-                // A malformed stored timestamp cannot prove a safe overwrite.
+                // Within a writer, compare acceptance order even if wall time
+                // ran backwards. Older journals lack an order, so keep the
+                // conservative timestamp check for incomparable observations.
                 if stored.as_ref().is_some_and(|stored| {
-                    parse_utc(&stored.updated_at).is_none_or(|updated| {
-                        (!fresh && seen < updated) || (seen == updated && retrying)
+                    parse_utc(&stored.updated_at).is_none_or(|updated| match admission {
+                        Some((writer, order)) if writer == stored.writer => {
+                            order <= stored.sequence.as_str()
+                        }
+                        _ => (!fresh && seen < updated) || (seen == updated && retrying),
                     })
                 }) {
                     continue;
@@ -173,8 +189,11 @@ pub(crate) fn record_composio_discovery(
                     )
             }
         };
-        // Keep the retry cutoff even if the clock rolled back on a fresh write.
-        let updated_at = later_timestamp(previous.as_ref().map(|row| &row.updated_at), seen_at);
+        let updated_at = if admission.is_some() {
+            Value::from(seen_at)
+        } else {
+            later_timestamp(previous.as_ref().map(|row| &row.updated_at), seen_at)
+        };
         authority_changed |= previous.is_none_or(|previous| previous.revision != revision);
         staged.insert(
             action.tool_slug,
@@ -183,6 +202,8 @@ pub(crate) fn record_composio_discovery(
                 authority_hash: authority_hash.clone(),
                 full_schema: action.full_schema,
                 updated_at: updated_at.clone(),
+                writer: String::new(),
+                sequence: String::new(),
             },
         );
         prepared.push((action, schema_text, authority_hash, revision, updated_at));
@@ -217,6 +238,22 @@ pub(crate) fn record_composio_discovery(
                 updated_at,
             ],
         )?;
+        let (writer, sequence) = admission.unwrap_or_default();
+        exec(
+            connection,
+            "insert into local_mcp_discovery_order
+            (cli_id, identity_hash, provider, tool_slug, writer, sequence)
+            values (?, ?, 'composio', ?, ?, ?)
+            on conflict(cli_id, identity_hash, provider, tool_slug) do update set
+            writer = excluded.writer, sequence = excluded.sequence",
+            &[
+                json!(cli_id),
+                json!(identity_hash),
+                json!(action.tool_slug),
+                json!(writer),
+                json!(sequence),
+            ],
+        )?;
     }
     require_capacity(connection, cli_id, identity_hash)?;
     if authority_changed {
@@ -249,8 +286,21 @@ fn require_matching_observation(
     Ok(())
 }
 
+fn discovery_order(id: &str) -> Option<(&str, &str)> {
+    let (writer, order) = id.strip_prefix("d1.")?.split_once('.')?;
+    (writer.len() == 32
+        && order.len() == 16
+        && writer
+            .bytes()
+            .chain(order.bytes())
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
+    .then_some((writer, order))
+}
+
 #[derive(Clone)]
 struct StoredAction {
+    writer: String,
+    sequence: String,
     revision: i64,
     authority_hash: String,
     full_schema: bool,
@@ -265,7 +315,9 @@ fn previous_revision(
 ) -> StoreResult<Option<StoredAction>> {
     let row = query_one(
         connection,
-        "select revision, authority_hash, full_schema, updated_at from local_mcp_provider_action \
+        "select revision, authority_hash, full_schema, updated_at, writer, sequence
+         from local_mcp_provider_action left join local_mcp_discovery_order
+         using (cli_id, identity_hash, provider, tool_slug)
          where cli_id = ? and identity_hash = ? and provider = 'composio' and tool_slug = ?",
         &[
             Value::from(cli_id),
@@ -274,6 +326,8 @@ fn previous_revision(
         ],
     )?;
     Ok(row.map(|row| StoredAction {
+        writer: text(&row, "writer").to_owned(),
+        sequence: text(&row, "sequence").to_owned(),
         revision: int(&row, "revision"),
         authority_hash: text(&row, "authority_hash").to_owned(),
         full_schema: int(&row, "full_schema") != 0,

@@ -42,6 +42,11 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Compare the whole branch with current main. Rebuild after the final removals and verify the installed package, parity, platform results and source inventory together. Earlier results apply only to the named builds.
 - [ ] Push the combined candidate to the existing PR. Batch review fixes, rerun affected checks, verify hosted checks and review threads on the final commit, then verify the merged result.
 
+### Combined build at `6964316fee`
+
+- [x] Verify the installed macOS arm64 build against both runtime selections. All 1,269 Guard modules matched and 30 retired modules were absent. Upgrade, session refresh, uninstall, repair and ordered evidence across two shutdowns passed.
+- [ ] Verify deferred discovery after a clock rollback. Replay a record with a later wall time and earlier admission after the fresh schema commits. Confirm the schema, provider authority and actual observation time survive the retry.
+
 ### Combined build at `120be076ae`
 
 - [x] Match all 1,269 installed Guard modules and exclude 30 retired modules on macOS arm64. Both wheel archives matched the 1,151 modules in the import audit.
