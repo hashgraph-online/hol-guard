@@ -166,6 +166,21 @@ def test_an_unanswered_read_while_compiling_the_policy_is_repeated(publisher, mo
     assert not publisher.is_ready()
 
 
+@pytest.mark.parametrize("name", ["guard.db", "guard.db-wal", "config.toml"])
+def test_a_moved_input_is_not_kept_while_the_store_is_silent(publisher, monkeypatch, name) -> None:
+    inputs, resident = publisher._input_fingerprint
+    path = str(publisher.guard_home / name)
+    others = (item for item in inputs if item[0] != path)
+    moved = ((*others, (path, (9, 9, 9, 9))), resident)
+    monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: moved)
+    deadlines = _answers(publisher, monkeypatch, _raises(_unanswered()), lambda: False)
+
+    reconcile.reconcile_policy_inputs(publisher)
+
+    assert not publisher.is_ready()
+    assert len(deadlines) == 1
+
+
 def test_hook_traffic_on_the_same_resident_does_not_prevent_the_repeated_read(publisher, monkeypatch) -> None:
     before = (publisher._input_fingerprint[0], (("runtime", 1, 10),))
     touched = (before[0], (("runtime", 2, 10),))

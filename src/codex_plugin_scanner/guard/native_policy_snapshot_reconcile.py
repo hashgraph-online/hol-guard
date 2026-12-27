@@ -101,9 +101,10 @@ def _may_read_again(
     current = publisher._input_fingerprint
     if not unanswered or before is None or current is None:
         return False
-    # Ordinary hook traffic touches the resident's files; only a different set
-    # of files is another resident.
-    return publisher._acked and _same_resident_paths(before[1], current[1])
+    # A moved input may hold a tighter policy that nobody could read, so it is
+    # never kept. Ordinary hook traffic touches the resident's files; only a
+    # different set of files is another resident.
+    return publisher._acked and before[0] == current[0] and _same_resident_paths(before[1], current[1])
 
 
 def _read_again(publisher: NativePolicySnapshotPublisher, before: tuple[Any, Any] | None) -> bool:
