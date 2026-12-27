@@ -152,7 +152,7 @@ fn redirect_target(target: &str, current: &Path, root: &Path) -> Option<PathBuf>
 /// Whether the sandbox withholds `entry` or a folder it is in, by its name as
 /// written or as stored: Windows also opens a file by its short name and with
 /// dots after it.
-fn withheld(entry: &Path, root: &Path) -> bool {
+pub(super) fn withheld(entry: &Path, root: &Path) -> bool {
     let named = |path: &Path| {
         let path = path.to_string_lossy().replace('\\', "/");
         let trimmed: Vec<&str> = path

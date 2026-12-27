@@ -1,8 +1,9 @@
 #![cfg(windows)]
 
-//! A list whose program saves its output to a project file. Without the save
-//! the sandbox already runs such a list on a private copy, with its switch on,
-//! and copies the changes back. The save is one more change of that copy.
+//! A list whose program saves its output to a project file. The earlier
+//! redirect-free sandbox route still works. Do not promote a new saved list
+//! by judging the text with its output removed: the actual destination and
+//! the opened output file's identity are not bound through execution.
 
 use crate::windows_chains::*;
 use guard_command::contained_entry;
@@ -78,8 +79,9 @@ fn asks(verdict: &(String, String)) -> bool {
     verdict.0 == "review"
 }
 
-/// Each row is the list and the same list without its save, which the
-/// sandbox has to take first: the save alone never opens the route.
+/// Each row is a previously reviewed saved list and its independently
+/// contained form without the save. Keep both contracts until the saved
+/// destination is bound to a no-loss execution-time witness.
 const SAVED: [(&str, &str); 12] = [
     (
         "python3 calc.py > run.log 2>&1; echo \"rc $?\"; tail -3 run.log",
@@ -132,16 +134,144 @@ const SAVED: [(&str, &str); 12] = [
 ];
 
 #[test]
-fn a_list_that_saves_a_programs_output_runs_in_the_sandbox() {
+fn a_saved_list_keeps_its_review_without_changing_the_plain_list() {
     let _host = answering(true);
     let bench = Bench::new();
-    let missed: Vec<_> = SAVED
-        .iter()
-        .flat_map(|(saved, plain)| [*saved, *plain])
-        .filter(|command| !bench.sandboxed(command))
-        .map(|command| (command, bench.weigh("claude-code", true, command)))
-        .collect();
-    assert!(missed.is_empty(), "{missed:#?}");
+    for (saved, plain) in SAVED {
+        assert!(
+            bench.sandboxed(plain),
+            "{plain}: {:?}",
+            bench.weigh("claude-code", true, plain)
+        );
+        let verdict = bench.weigh("claude-code", true, saved);
+        assert!(asks(&verdict), "{saved}: {verdict:?}");
+    }
+}
+
+/// The older contained reader already takes this exact longer shape.
+#[test]
+fn an_existing_saved_reader_route_keeps_its_containment() {
+    let _host = answering(true);
+    let bench = Bench::new();
+    let command = "python3 calc.py > run.log 2>&1; tail -5 run.log";
+    assert!(
+        bench.sandboxed(command),
+        "{command}: {:?}",
+        bench.weigh("claude-code", true, command)
+    );
+}
+
+/// Seeing a Remove step in a list is not proof that it removed the output.
+/// Here a failing step may skip it before the unconditional save.
+#[test]
+fn a_skipped_or_failed_removal_never_proves_a_fresh_output_destination() {
+    let _host = answering(true);
+    let bench = Bench::new();
+    std::fs::write(bench.work.join("fail.py"), "raise SystemExit(1)\n").unwrap();
+    for command in [
+        "python3 fail.py && rm -f notes.txt; python3 calc.py > notes.txt; echo \"rc $?\"",
+        "python3 fail.py && rm -f there/kept.txt; python3 calc.py > there/kept.txt; echo \"rc $?\"",
+        "rm there; python3 calc.py > there/kept.txt; echo \"rc $?\"",
+    ] {
+        let verdict = bench.weigh("claude-code", true, command);
+        assert!(
+            matches!(
+                verdict.0.as_str(),
+                "review" | "require-reapproval" | "block"
+            ),
+            "{command}: {verdict:?}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(bench.work.join("notes.txt")).unwrap(),
+        "kept nowhere else\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(bench.work.join("there/kept.txt")).unwrap(),
+        "kept nowhere else\n"
+    );
+}
+
+#[test]
+fn a_plain_workspace_spelling_keeps_prior_saved_reader_and_refusal() {
+    let _host = answering(true);
+    let mut bench = Bench::new();
+    let original = bench.work.to_str().unwrap();
+    let plain = original
+        .strip_prefix(r"\\?\UNC\")
+        .map(|suffix| format!(r"\\{suffix}"))
+        .or_else(|| original.strip_prefix(r"\\?\").map(str::to_owned))
+        .unwrap_or_else(|| original.to_owned());
+    let plain = PathBuf::from(plain);
+    assert!(plain.is_absolute());
+    assert!(!plain.to_str().unwrap().starts_with(r"\\?\"));
+    assert_eq!(
+        plain.canonicalize().unwrap(),
+        bench.work.canonicalize().unwrap()
+    );
+    bench.work = plain;
+    assert!(bench.sandboxed("python3 calc.py > run.log 2>&1; tail -5 run.log"));
+    for command in [
+        "mkdir -p out && python3 calc.py > out/run.log",
+        "python3 calc.py > .env; echo \"rc $?\"",
+        "python3 calc.py > notes.txt; echo \"rc $?\"",
+    ] {
+        let verdict = bench.weigh("claude-code", true, command);
+        assert!(asks(&verdict), "{command}: {verdict:?}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(bench.work.join("notes.txt")).unwrap(),
+        "kept nowhere else\n"
+    );
+}
+
+#[test]
+fn a_literal_secret_in_a_planned_saved_list_keeps_its_review() {
+    let _host = answering(true);
+    let bench = Bench::new();
+    let literal = ["glsa_", "Q7mR2vY5hF9kD4cX8zN3sP6t"].concat();
+    let plain = "python3 calc.py > run.log; echo okay";
+    let command = plain.replace("okay", &literal);
+    for text in [plain, command.as_str()] {
+        assert!(guard_command::pretool::windows_workspace::split_boxed(
+            text,
+            &bench.work,
+            bench.home.to_str()
+        )
+        .is_some());
+    }
+    for on in [false, true] {
+        let verdict = bench.weigh("claude-code", on, &command);
+        assert!(matches!(
+            verdict.0.as_str(),
+            "review" | "require-reapproval" | "block"
+        ));
+    }
+    assert!(bench.sandboxed("python3 calc.py > run.log 2>&1; tail -5 run.log"));
+    assert!(!bench.work.join("run.log").exists());
+}
+
+#[test]
+fn a_hidden_protected_path_cannot_gain_saved_list_containment() {
+    let _host = answering(true);
+    let bench = Bench::new();
+    let command = r#"bash -c 'F=~/.netrc; cat "$F"' > run.log; echo done"#;
+    assert!(guard_command::pretool::windows_workspace::split_boxed(
+        command,
+        &bench.work,
+        bench.home.to_str()
+    )
+    .is_none());
+    for on in [false, true] {
+        let verdict = bench.weigh("claude-code", on, command);
+        assert!(
+            matches!(
+                verdict.0.as_str(),
+                "review" | "require-reapproval" | "block"
+            ),
+            "{verdict:?}"
+        );
+    }
 }
 
 #[test]
@@ -239,10 +369,10 @@ fn a_saved_file_that_is_run_or_moved_onto_stays_refused() {
     }
 }
 
-/// Cargo's build folder is left out of the copy, so nothing can be saved there.
-/// A list that makes a folder and runs cargo asks without the save as well.
+/// A build-output destination does not give the new saved-list route authority.
+/// Cargo-specific copy eligibility remains checked separately at the planner.
 #[test]
-fn a_save_into_a_build_folder_is_held_only_beside_cargo() {
+fn a_save_beside_cargo_or_into_a_build_folder_keeps_the_review() {
     let _host = answering(true);
     let bench = Bench::new();
     let put = |name: &str, text: &str| std::fs::write(bench.work.join(name), text).unwrap();
@@ -260,7 +390,7 @@ fn a_save_into_a_build_folder_is_held_only_beside_cargo() {
         ("mkdir -p out && cargo test > out/run.log", false),
         ("mkdir -p target && cargo test > target/run.log", false),
         ("mkdir -p Target && cargo test > Target/run.log", false),
-        ("mkdir -p target && python3 calc.py > target/run.log", true),
+        ("mkdir -p target && python3 calc.py > target/run.log", false),
     ] {
         let verdict = bench.weigh("claude-code", true, command);
         assert_eq!(bench.sandboxed(command), runs, "{command}: {verdict:?}");
