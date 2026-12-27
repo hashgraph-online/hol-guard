@@ -411,6 +411,7 @@ function Enrollment({ inactive, selection, networks, initialAgent, scope, sugges
       }} />
     </Suspense>}
     {localPicker && <LocalAgentProjects {...selection} key={network + ":" + ref} network={network} device={ref}
+      localPair={destination?.can_start_omp === true && destination.can_start_codex === true}
       nativeSetup={destination?.local_app_setup === true} detected={local?.localApps} />}
     <EarlierReceipt />
     {!showCloud && earlierReceipt}

@@ -23,16 +23,19 @@ export type LocalSelection = {
 };
 
 type LocalAppReceipt = { app: string; name: string; id: string };
-const starterApps = ["grok-bot", "muse-cloud", "codex"];
-const starterNames = "Grok Bot, Muse and Codex";
+const cloudTeam = ["grok-bot", "muse-cloud", "codex"];
+const localTeam = ["omp", "codex"];
 function confirmsLocalApp(roster: AgentNetworkAgent[] | undefined, network: string, receipt: LocalAppReceipt) {
   return !!roster?.some(a => a.network_id === network && a.state === "local"
     && a.provider === receipt.app && a.agent_id === receipt.id);
 }
 
-export function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, openConversation, manageApp, onManageOpened }: LocalSelection & {
-  network: string; device: string; detected?: string[]; nativeSetup?: boolean;
+export function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, localPair, openConversation, manageApp, onManageOpened }: LocalSelection & {
+  network: string; device: string; detected?: string[]; nativeSetup?: boolean; localPair?: boolean;
 }) {
+  const [localOnly, setLocalOnly] = useState(false);
+  const starterApps = localOnly ? localTeam : cloudTeam;
+  const starterNames = localOnly ? "Oh My Pi and Codex" : "Grok Bot, Muse and Codex";
   const [connecting, setConnecting] = useState<string>();
   const [connectionPending, setConnectionPending] = useState(false);
   // Keep only review references while the person connects a second app.
@@ -187,7 +190,9 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
     {nativeSetup && projects && !projects.some(p=>starterApps.every(app=>attached.has(app) &&
       projects.some(s=>s.workspace===p.workspace && s.app===app && !s.revoked && s.network_context_admission && s.sharing?.notes.propose))) && <div className="rounded-xl bg-white p-4 space-y-2">
       <h4 className="font-semibold">{starterNames}</h4>
-      <p>Choose a project once. Each agent gets its own memory on this Mac. You’ll check each personal chat before sending.</p>
+      <p>Choose a project once. Each agent gets its own memory on this Mac. {localOnly
+        ? "Guard will start both apps when you send."
+        : "You’ll check each personal chat before sending."}</p>
       {starterApps.every(app=>attached.has(app)) ?
         <Suspense fallback={<p>Opening setup…</p>}>
           <ProjectSetup app={starterApps[0]} name={starterNames} settings={setup}
@@ -200,8 +205,14 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
         </Suspense> :
         <ActionButton disabled={!roster || checking || !!pending || !!waiting.length}
           onClick={()=>void add(starterApps.filter(app=>!attached.has(app)))}>
-          {pending==="team" ? "Adding…" : "Add all three"}
+          {pending==="team" ? "Adding…" : localOnly ? "Add both apps" : "Add all three"}
         </ActionButton>}
+      {localPair && !localOnly && !attached.size && (
+        <ActionButton variant="outline" disabled={!roster || checking || !!pending || !!waiting.length}
+          onClick={() => { setLocalOnly(true); void add(localTeam); }}>
+          Add Oh My Pi and Codex instead
+        </ActionButton>
+      )}
     </div>}
     <p>Add an app even if it’s closed. You choose what to share next.</p>
     {failed ? <div role="status">

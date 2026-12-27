@@ -7,8 +7,8 @@ use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use std::time::Instant;
 
 #[cfg(unix)]
-#[path = "context_assistance_codex_round.rs"]
-mod codex;
+#[path = "context_assistance_local_round.rs"]
+mod local;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,17 +38,13 @@ pub(super) struct Conversation {
     replies: Vec<String>,
     requested: bool,
     #[cfg(unix)]
-    local: Option<codex::Turn>,
+    pending_turns: BTreeMap<String, local::Turn>,
 }
 impl Conversation {
     fn wake(&mut self, _home: &std::path::Path) {
         #[cfg(unix)]
-        if self
-            .apps
-            .get(self.replies.len())
-            .is_some_and(|a| a == "codex")
-        {
-            if let Some(turn) = self.local.take() {
+        if let Some((session, _)) = self.participants.get(self.replies.len()) {
+            if let Some(turn) = self.pending_turns.remove(session) {
                 turn.start(_home.to_owned(), self.id.clone());
             }
         }
@@ -274,18 +270,25 @@ impl Engine {
         #[cfg(unix)]
         let (participants, local) = {
             let mut participants = participants;
-            let mut local = None;
+            let mut local = BTreeMap::new();
             for ((session, scope), app) in participants.iter_mut().zip(&apps) {
-                if session == "start:codex" && app == "codex" {
-                    let (id, turn) = codex::Turn::prepare(self, runtime, scope)?;
-                    *session = id.clone();
-                    local = Some((id, turn));
+                if session.strip_prefix("start:") == Some(app.as_str()) {
+                    match local::Turn::prepare(self, runtime, scope, app) {
+                        Ok((id, turn)) => {
+                            session.clone_from(&id);
+                            local.insert(id, turn);
+                        }
+                        Err(error) => {
+                            for id in local.keys() {
+                                let _ = self.revoke_agent(runtime, id);
+                            }
+                            return Err(error);
+                        }
+                    }
                 }
             }
             (participants, local)
         };
-        #[cfg(unix)]
-        let cleanup = local.as_ref().map(|(id, _)| id.clone());
         let old = self.threads.insert(
             network.clone(),
             Conversation {
@@ -301,7 +304,7 @@ impl Engine {
                 replies: Vec::new(),
                 requested: false,
                 #[cfg(unix)]
-                local: local.map(|(_, turn)| turn),
+                pending_turns: local,
             },
         );
         let result = self.check_thread(runtime, &network).and_then(|()| {
@@ -314,11 +317,7 @@ impl Engine {
             Ok(json!({"thread":t.dashboard_view()}))
         });
         if result.is_err() {
-            #[cfg(unix)]
-            if let Some(id) = cleanup {
-                let _ = self.revoke_agent(runtime, &id);
-            }
-            self.threads.remove(&network);
+            self.remove_thread(runtime, &network);
             if let Some(t) = old {
                 self.threads.insert(network, t);
             }
@@ -331,10 +330,8 @@ impl Engine {
         };
         // A deferred local turn has no running worker to close its session.
         #[cfg(unix)]
-        if _thread.local.is_some() {
-            if let Some(i) = _thread.apps.iter().position(|app| app == "codex") {
-                let _ = self.revoke_agent(_runtime, &_thread.participants[i].0);
-            }
+        for id in _thread.pending_turns.keys() {
+            let _ = self.revoke_agent(_runtime, id);
         }
     }
     fn retire_threads(&mut self, runtime: &mut VerifiedRuntime, starting: bool) {

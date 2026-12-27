@@ -13,20 +13,22 @@ import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript
 type Attachment = { scope_id: string; revision: unknown; note_id: string; text: string };
 export default function OverviewConversation({
   network, device, apps, nativeSetup,
-  canStart, rosterReady, team,
+  canStart, canStartOmp, rosterReady, team,
 }: {
   network: string;
   device: string;
   apps: string[];
   nativeSetup: boolean;
   canStart: boolean;
+  canStartOmp?: boolean;
   rosterReady: boolean;
   team?: Recipient[];
 }) {
-  const { projects: all, sessions, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2);
+  const { projects: all, sessions, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
   const [choices, setChoices] = useState<Recipient[]>([]);
   const order = choices.map((p) => p.scope_id);
+  const fresh = choices.filter((p) => sessions.get(p.scope_id) === `start:${p.app}`);
   const [message, setMessage] = useState("");
   const composer = useRef<HTMLTextAreaElement>(null);
   const [attachment, setAttachment] = useState<Attachment>();
@@ -438,8 +440,8 @@ export default function OverviewConversation({
                   </details>
                 </div>
               ))}
-              {order.some((id) => sessions.get(id) === "start:codex") && (
-                <p className="text-sm">Guard starts a read-only Codex chat. Your plan’s limits apply.</p>
+              {fresh.length > 0 && (
+                <p className="text-sm">Guard starts {fresh.map((p) => name(p.app)).join(" and ")} for this request only. Your plan’s limits apply.</p>
               )}
               <p className="text-sm">
                 {choices.map((p) => name(p.app)).join(" → ")} will receive your request{attachment && ", the note"} and shared replies.{" "}

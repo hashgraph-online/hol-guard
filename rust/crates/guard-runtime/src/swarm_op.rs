@@ -11,6 +11,30 @@ mod tests;
 pub(crate) const FEATURE: &str = "swarm-v1";
 
 #[cfg(all(unix, feature = "agent_network_mls"))]
+pub(crate) fn cluster_launcher(app: &str) -> Option<std::path::PathBuf> {
+    match app {
+        "codex" => desktop_launcher(app),
+        // This is a single, tool-free answer. Do not enable a general Swarm
+        // launch or resolve a program through the project's PATH.
+        #[cfg(target_os = "macos")]
+        "omp" => {
+            let home = nix::unistd::User::from_uid(nix::unistd::getuid())
+                .ok()??
+                .dir;
+            [".bun/bin/omp", ".local/bin/omp"]
+                .into_iter()
+                .map(|path| home.join(path))
+                .find(|path| {
+                    path.is_absolute()
+                        && path.canonicalize().as_ref().ok() == Some(path)
+                        && crate::grok_executable_paths::security_error(path, path).is_ok()
+                })
+        }
+        _ => None,
+    }
+}
+
+#[cfg(all(unix, feature = "agent_network_mls"))]
 pub(crate) fn desktop_launcher(harness: &str) -> Option<std::path::PathBuf> {
     if !matches!(harness, "codex" | "claude-code") {
         return None;
