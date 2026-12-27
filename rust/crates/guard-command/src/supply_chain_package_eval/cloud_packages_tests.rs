@@ -241,6 +241,22 @@ fn uv_fix_keeps_the_named_installs_cache_and_network_flags() {
             "uv --no-cache --offline pip install",
         ),
         (
+            "uv --offline --no-cache --offline add example",
+            "uv --offline --no-cache add",
+        ),
+        (
+            "uv --no-cache --offline --no-cache pip install example",
+            "uv --no-cache --offline pip install",
+        ),
+        (
+            "uv --offline --no-cache add example ; uv --no-cache --offline add example",
+            "uv --offline --no-cache add",
+        ),
+        (
+            "uv --no-cache --offline pip install example ; uv --offline --no-cache --offline pip install example",
+            "uv --no-cache --offline pip install",
+        ),
+        (
             "uv --offline pip install other ; uv pip install example",
             "uv pip install",
         ),
@@ -259,6 +275,9 @@ fn uv_fix_keeps_the_named_installs_cache_and_network_flags() {
     for command in [
         "uv --offline pip install -r requirements.txt",
         "uv --offline pip install example ; uv pip install example",
+        "uv --offline --no-cache pip install example ; uv --offline pip install example",
+        "uv --offline pip install example ; uv --no-cache pip install example",
+        "uv --offline add example ; uv --offline pip install example",
         "uv pip install example --offline",
         "uv --offline pip install example --no-cache",
         "uv --offline=1 pip install example",

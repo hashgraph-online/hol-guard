@@ -7,13 +7,18 @@ use crate::package_intent_common::{
 };
 use crate::package_manager_command::strip_package_manager_global_options;
 
-#[derive(PartialEq, Eq)]
 struct UvPrefix {
     environment: bool,
     flags: Vec<&'static str>,
 }
 
 impl UvPrefix {
+    fn same_constraints(&self, other: &Self) -> bool {
+        self.environment == other.environment
+            && self.flags.len() == other.flags.len()
+            && self.flags.iter().all(|flag| other.flags.contains(flag))
+    }
+
     fn render(&self) -> String {
         let mut prefix = String::from("uv");
         for flag in &self.flags {
@@ -61,7 +66,9 @@ pub(super) fn uv_fix_prefix(package: &Map<String, Value>) -> Option<String> {
         .filter(|install| install.names.contains(&name))
         .map(|install| &install.prefix);
     if let Some(prefix) = naming.next() {
-        return naming.all(|other| other == prefix).then(|| prefix.render());
+        return naming
+            .all(|other| prefix.same_constraints(other))
+            .then(|| prefix.render());
     }
     if no_named_install
         || installs
@@ -111,9 +118,13 @@ fn uv_copy_verb_index(tokens: &[String]) -> Option<(usize, Vec<&'static str>)> {
         ) {
             continue;
         } else if word == "--offline" {
-            flags.push("--offline");
+            if !flags.contains(&"--offline") {
+                flags.push("--offline");
+            }
         } else if word == "--no-cache" {
-            flags.push("--no-cache");
+            if !flags.contains(&"--no-cache") {
+                flags.push("--no-cache");
+            }
         } else {
             return matches!(word, "add" | "pip" | "sync" | "run").then_some((index, flags));
         }
