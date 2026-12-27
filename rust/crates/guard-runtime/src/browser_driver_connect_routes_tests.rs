@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use super::{
     answer, connections_with, needs_ledger, owns, registry_driver, ConnectContext, CONNECT,
-    CONNECTIONS, CONNECT_PREVIEW, UPDATES,
+    CONNECTIONS, CONNECT_PREVIEW, ROUTES, UPDATES,
 };
 use crate::browser_driver_connect::Environment;
 use crate::daemon_route_paths::browser_connect_session_allowed;

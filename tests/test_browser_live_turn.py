@@ -23,7 +23,7 @@ def _step(name: str, cards: int = 0, *, went: bool = True) -> dict[str, object]:
 
 
 def _peek(**changes: object) -> dict[str, object]:
-    return {"refused": True, "waits": True, "holds_the_page": False, "asks": 0, **changes}
+    return {"waits": True, "holds_the_page": False, "asks": 0, **changes}
 
 
 def _run() -> dict[str, object]:
@@ -71,7 +71,6 @@ def test_a_card_a_stop_or_a_missing_step_fails_in_every_session(name: str) -> No
     ("peeks", "expected"),
     [
         ([_peek(), _peek(holds_the_page=True)], "read the page during"),
-        ([_peek(), _peek(refused=False)], "read the page during"),
         ([_peek(), _peek(waits=False)], "read the page during"),
         ([_peek(asks=1), _peek()], "raised a card"),
         ([_peek()], "did not try to read"),
