@@ -23,9 +23,40 @@ fn blood_package_protect_uses_package_operands() {
         assert_eq!(request.targets.len(), 1);
         assert_eq!(request.targets[0].package_name.as_deref(), Some("lib"));
         if args.starts_with("add") {
+            assert_eq!(request.install_kind, "package_install");
             assert_eq!(request.targets[0].version.as_deref(), Some("v1"));
+        } else if args.starts_with("remove") {
+            assert_eq!(request.install_kind, "package_remove");
+            assert!(evaluate_protect_request(&request, &[])
+                .reason
+                .contains("removal"));
+        } else {
+            assert_eq!(request.install_kind, "package_update");
         }
     }
+}
+
+#[test]
+fn blood_package_protect_discovers_workspace_lock() {
+    let root = tempfile::TempDir::new().unwrap();
+    let dir = root.path();
+    let nested = dir.join("app/src");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(dir.join("workspace.blood"), "Workspace {}").unwrap();
+    std::fs::write(dir.join("app/package.blood"), "Package {}").unwrap();
+    std::fs::write(
+        dir.join("package.lock"),
+        r#"Lock { deps: [LockedDep { name: "csv" }] }"#,
+    )
+    .unwrap();
+    let command = ["blood".into(), "pkg".into(), "update".into()];
+    for cwd in [dir, nested.as_path()] {
+        let request = parse_protect_command_in(&command, Some(cwd)).unwrap();
+        assert_eq!(request.targets[0].package_name.as_deref(), Some("csv"));
+    }
+    std::fs::create_dir(dir.join("app/.git")).unwrap();
+    let request = parse_protect_command_in(&command, Some(&nested)).unwrap();
+    assert_ne!(request.targets[0].package_name.as_deref(), Some("csv"));
 }
 
 fn vectors() -> Vec<Value> {

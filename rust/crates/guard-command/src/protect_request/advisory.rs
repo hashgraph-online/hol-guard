@@ -194,13 +194,24 @@ pub fn evaluate_protect_request_in(
             .copied()
             .find(|index| advisory_action(row(*index)) == action)
     };
+    let operation = match request.install_kind.as_str() {
+        "package_remove" => Some("removal"),
+        "package_update" => Some("update"),
+        _ => None,
+    };
     if let Some(index) = first_with("block") {
         return ProtectVerdict {
             action: "block",
-            reason: format!(
-                "{} Guard blocked the install before the artifact landed locally.",
-                advisory_headline(row(index))
-            ),
+            reason: match operation {
+                Some(op) => format!(
+                    "{} Guard blocked the package {op}.",
+                    advisory_headline(row(index))
+                ),
+                None => format!(
+                    "{} Guard blocked the install before the artifact landed locally.",
+                    advisory_headline(row(index))
+                ),
+            },
             risk_signals,
             matched,
         };
@@ -223,8 +234,9 @@ pub fn evaluate_protect_request_in(
     if !risk_signals.is_empty() || review.is_some() {
         let reason = if let Some(index) = review {
             format!(
-                "{} Guard paused this install for review.",
-                advisory_headline(row(index))
+                "{} Guard paused this {} for review.",
+                advisory_headline(row(index)),
+                operation.unwrap_or("install")
             )
         } else if risk_signals
             .iter()
@@ -249,8 +261,13 @@ pub fn evaluate_protect_request_in(
     }
     ProtectVerdict {
         action: "allow",
-        reason: "Guard found no blocking advisory or risky install signal for this request."
-            .to_owned(),
+        reason: match operation {
+            Some(op) => {
+                format!("Guard found no blocking advisory or risk signal for this package {op}.")
+            }
+            None => "Guard found no blocking advisory or risky install signal for this request."
+                .to_owned(),
+        },
         risk_signals,
         matched,
     }
