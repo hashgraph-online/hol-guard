@@ -172,7 +172,60 @@ def _read_again(publisher: NativePolicySnapshotPublisher, before: tuple[Any, Any
         expiry.cancel()
 
 
+def _queued_watch_renewal(
+    publisher: NativePolicySnapshotPublisher,
+) -> tuple[int, dict[str, object], int] | None:
+    """Capture pending work, not authority to keep an acknowledged policy."""
+    with publisher._condition:
+        snapshot = publisher._snapshot
+        generation = snapshot.get("generation") if snapshot is not None else None
+        if (
+            publisher._closed
+            or not publisher._acked
+            or publisher._policy_unread
+            or snapshot is None
+            or snapshot.get("mode") != "observe"
+            or type(generation) is not int
+            or generation <= 0
+            or publisher._renewal_after_generation != generation
+        ):
+            return None
+        return publisher._epoch, snapshot, generation
+
+
+def _withdraw_keeping_queued_renewal(
+    publisher: NativePolicySnapshotPublisher,
+    queued: tuple[int, dict[str, object], int] | None,
+) -> None:
+    """A later unread input revokes the ACK, even after a good comparison.
+
+    A still-queued renewal compiles all inputs itself. Keep its existing
+    backoff rather than resetting it; the epoch fences any older publication.
+    This does not preserve Watch readiness or authorize an old snapshot.
+    """
+    if queued is None:
+        return
+    epoch, snapshot, generation = queued
+    with publisher._condition:
+        if (
+            publisher._closed
+            or not publisher._acked
+            or publisher._epoch != epoch
+            or publisher._snapshot is not snapshot
+            or snapshot.get("generation") != generation
+            or snapshot.get("mode") != "observe"
+            or publisher._renewal_after_generation != generation
+        ):
+            return
+        publisher._epoch += 1
+        publisher._acked = False
+        publisher._renewal_due_monotonic = None
+        publisher._condition.notify_all()
+    publisher._publish_event.set()
+
+
 def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
+    compared_renewal = None
     fingerprint = publisher._current_input_fingerprint()
     # Registering a workspace clears the field from another thread, so the
     # comparisons share one read of it. An error here would end this thread.
@@ -190,8 +243,11 @@ def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
             if previous_inputs.get(path) != current_inputs.get(path)
         }
         publisher._input_fingerprint = fingerprint
+        queued = _queued_watch_renewal(publisher)
         if publisher._policy_input_changed(changed_paths):
             publisher._republish_preserving_watch()
+        else:
+            compared_renewal = queued
     started = publisher._monotonic_clock()
     if started >= publisher._reconcile_due_monotonic:
         publisher._reconcile_due_monotonic = started + _RECHECK_INTERVAL_SECONDS
@@ -219,6 +275,7 @@ def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
             if not scope_entered:
                 # No policy comparison was possible when the scope could not open.
                 publisher._policy_unread = True
+                _withdraw_keeping_queued_renewal(publisher, compared_renewal)
             raise
         finally:
             _schedule_next_recheck(publisher, started)
