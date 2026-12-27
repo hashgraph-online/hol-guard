@@ -61,13 +61,71 @@ pub(crate) fn set_by_the_sandbox(name: &str) -> bool {
 
 /// A standalone raw assignment changes the environment the sandbox chose.
 /// A later program inherits the new value, so the issued-text screen keeps its review.
-pub(super) fn changes_box_setting(model: &CanonicalCommandV1) -> bool {
+/// Without the original issued text, never infer an exception from the model alone.
+pub(super) fn changes_box_setting(model: &CanonicalCommandV1, issued: Option<&str>) -> bool {
     model.segments.iter().any(|segment| {
         segment.executable.is_none()
             && segment
                 .environment_names
                 .iter()
                 .any(|name| set_by_the_sandbox(name))
+            && !issued.is_some_and(|raw| whole_quoted_box_setting_command(model, raw, segment))
+    })
+}
+
+/// Quote removal can make a command name look like an assignment to the
+/// word-only parser. Exclude only one complete, literal quoted word proved
+/// against the exact issued text. A quote around the value alone, concatenated
+/// words, multiple assignments or an uncertain model keep the review.
+fn whole_quoted_box_setting_command(
+    model: &CanonicalCommandV1,
+    issued: &str,
+    segment: &CommandSegmentV1,
+) -> bool {
+    if !model.exact_raw_text
+        || model.confidence != "exact"
+        || model.uncertainty_reason.is_some()
+        || model.dialect != "posix"
+        || model.transport != "shell_string"
+        || model.parser_profile != "posix-simple-v1"
+        || !model.wrapper_chain.is_empty()
+        || segment.span.source != "normalized"
+        || !segment.execution_context.starts_with("top:")
+        || !segment.wrapper_chain.is_empty()
+        || !segment.arguments.is_empty()
+        || segment.tokens.len() != 1
+        || segment.environment_names.len() != 1
+        // Spans count characters. Restrict this exception to ASCII so byte
+        // slicing proves the same raw spelling, with no offset ambiguity.
+        || !issued.is_ascii()
+        || issued.trim() != model.normalized_text.as_str()
+    {
+        return false;
+    }
+    let Some(raw) = model
+        .normalized_text
+        .get(segment.span.start..segment.span.end)
+        .filter(|raw| *raw == segment.text.as_str())
+    else {
+        return false;
+    };
+    let word = raw.trim_matches([' ', '\t']);
+    let Some(inner) = word
+        .strip_prefix('\'')
+        .and_then(|text| text.strip_suffix('\''))
+        .or_else(|| word.strip_prefix('"').and_then(|text| text.strip_suffix('"')))
+    else {
+        return false;
+    };
+    if inner.bytes().any(|byte| {
+        !byte.is_ascii_graphic() || matches!(byte, b'\'' | b'"' | b'\\' | b'$' | b'`')
+    }) {
+        return false;
+    }
+    inner.split_once('=').is_some_and(|(name, _)| {
+        set_by_the_sandbox(name)
+            && segment.environment_names[0] == name
+            && segment.tokens[0] == inner
     })
 }
 

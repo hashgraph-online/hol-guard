@@ -110,6 +110,8 @@ fn a_standalone_box_setting_keeps_the_raw_launch_unavailable() {
     std::fs::write(ws.join("test_calc.py"), "print(1)\n").unwrap();
     for command in [
         "UV_CACHE_DIR=.cache; python3 test_calc.py",
+        "UV_CACHE_DIR='.cache'; python3 test_calc.py",
+        "UV_CACHE_DIR=\".cache\"; python3 test_calc.py",
         "UV_CACHE_DIR=$?; python3 test_calc.py",
         "UV_CACHE_DIR=.cache; python3 test_calc.py > output.log",
         "A=1 UV_CACHE_DIR=.cache; python3 test_calc.py",

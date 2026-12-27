@@ -329,7 +329,7 @@ fn issued_text_keeps_review(
     // reach them silently, even where the sandbox would deny the write.
     super::super::reaches_guard(model)
         // A sandbox-owned assignment is not inert in the issued shell.
-        || super::status::changes_box_setting(model)
+        || super::status::changes_box_setting(model, command_text)
         // A `cd` the box cannot follow would fail inside it.
         || super::scratch::entered(model, text, workspace, home).is_err()
         // The box has no stored login to give, and reading one is a review.

@@ -198,6 +198,73 @@ fn a_box_setting_is_seen_on_the_issued_text_without_executing_it() {
             extraction_provenance: "pre-tool-generic".into(),
         })
         .unwrap();
-        assert_eq!(super::changes_box_setting(&model), expected, "{command}");
+        assert_eq!(super::changes_box_setting(&model, Some(command)), expected, "{command}");
+    }
+}
+
+#[test]
+fn only_a_proved_whole_quoted_word_is_not_a_box_assignment() {
+    let parse = |command: &str| {
+        crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "pre-tool-generic".into(),
+        })
+        .unwrap()
+    };
+    for command in [
+        "'UV_CACHE_DIR=.cache' || ls",
+        "\"UV_CACHE_DIR=.cache\" || ls",
+    ] {
+        let model = parse(command);
+        // Exercise the actual ambiguity: the parser erased the quotes.
+        assert!(model.segments[0].executable.is_none(), "{command}");
+        assert_eq!(model.segments[0].environment_names, ["UV_CACHE_DIR"]);
+        assert_eq!(model.segments[0].tokens, ["UV_CACHE_DIR=.cache"]);
+        assert!(!super::changes_box_setting(&model, Some(command)), "{command}");
+        assert!(super::changes_box_setting(&model, None), "{command}");
+
+        // Never trust a projected model, a stale raw spelling or a changed span.
+        let mut uncertain = model.clone();
+        uncertain.exact_raw_text = false;
+        assert!(super::changes_box_setting(&uncertain, Some(command)));
+        uncertain = model.clone();
+        uncertain.confidence = "uncertain".into();
+        assert!(super::changes_box_setting(&uncertain, Some(command)));
+        uncertain = model.clone();
+        uncertain.segments[0].span.start += 1;
+        assert!(super::changes_box_setting(&uncertain, Some(command)));
+        assert!(super::changes_box_setting(
+            &model,
+            Some("UV_CACHE_DIR=.cache || ls")
+        ));
+        uncertain = model.clone();
+        uncertain.segments[0].text = "UV_CACHE_DIR=.cache".into();
+        assert!(super::changes_box_setting(&uncertain, Some(command)));
+        uncertain = model.clone();
+        uncertain.uncertainty_reason = Some("fixture".into());
+        assert!(super::changes_box_setting(&uncertain, Some(command)));
+    }
+    for command in [
+        "UV_CACHE_DIR='.cache'; ls",
+        "UV_CACHE_DIR=\".cache\"; ls",
+        "'UV_CACHE_DIR'=.cache || ls",
+        "UV_CACHE_DIR'=.cache' || ls",
+        "'UV_CACHE_DIR=.cache''x' || ls",
+        "'UV_CACHE_DIR=.cache' A=1; ls",
+        "A=1 UV_CACHE_DIR='.cache'; ls",
+        "'UV_CACHE_DIR=.cache' || UV_CACHE_DIR='.cache'; ls",
+    ] {
+        let model = parse(command);
+        assert!(model.segments[0].executable.is_none(), "{command}");
+        assert!(
+            model.segments[0]
+                .environment_names
+                .iter()
+                .any(|name| name == "UV_CACHE_DIR"),
+            "{command}"
+        );
+        assert!(super::changes_box_setting(&model, Some(command)), "{command}");
     }
 }
