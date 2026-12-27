@@ -365,13 +365,15 @@ export function CloudConnector({
         </>
       )}
       {retrying && <p role="status">Guard couldn’t check the connection. Trying again…</p>}
-      {paired && (
+      {snapshot === null ? (
+        <p role="status">Checking the connection to {name}…</p>
+      ) : paired && (
         <p role="status">
           {waiting ? name + " is ready." : "Waiting for " + name + " to check in."}
         </p>
       )}
-      {paired && !waiting && !personal && <WakeInstructions app={scope.app} />}
-      {pending && (
+      {snapshot !== null && paired && !waiting && !personal && <WakeInstructions app={scope.app} />}
+      {snapshot !== null && pending && (
         <div className="space-y-2">
           <p>
             Check that the code in your private {name} chat ends in{" "}
@@ -385,10 +387,10 @@ export function CloudConnector({
           </ActionButton>
         </div>
       )}
-      {open && !pending && !paired && !link && personal && (
+      {snapshot !== null && open && !pending && !paired && !link && personal && (
         <p role="status">{progress === "starting" ? "Opening " + name + "…" : "Waiting for " + name + " to reply with the code…"}</p>
       )}
-      {open && !pending && !paired && !link && !personal && (
+      {snapshot !== null && open && !pending && !paired && !link && !personal && (
         <p role="status">Send the test message in {name}. If you lost the setup details, stop this connection and create a new one.</p>
       )}
       {link && (

@@ -327,9 +327,13 @@ function CloudConnector({
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: disabled || busy || open === void 0 || snapshot === null, onClick: () => start("personal"), children: pairTitle })
         ] }),
         retrying && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard couldn’t check the connection. Trying again…" }),
-        paired && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: waiting ? name + " is ready." : "Waiting for " + name + " to check in." }),
-        paired && !waiting && !personal && /* @__PURE__ */ jsxRuntimeExports.jsx(WakeInstructions, { app: scope.app }),
-        pending && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+        snapshot === null ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+          "Checking the connection to ",
+          name,
+          "…"
+        ] }) : paired && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: waiting ? name + " is ready." : "Waiting for " + name + " to check in." }),
+        snapshot !== null && paired && !waiting && !personal && /* @__PURE__ */ jsxRuntimeExports.jsx(WakeInstructions, { app: scope.app }),
+        snapshot !== null && pending && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
             "Check that the code in your private ",
             name,
@@ -344,8 +348,8 @@ function CloudConnector({
             name
           ] })
         ] }),
-        open && !pending && !paired && !link && personal && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: progress === "starting" ? "Opening " + name + "…" : "Waiting for " + name + " to reply with the code…" }),
-        open && !pending && !paired && !link && !personal && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+        snapshot !== null && open && !pending && !paired && !link && personal && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: progress === "starting" ? "Opening " + name + "…" : "Waiting for " + name + " to reply with the code…" }),
+        snapshot !== null && open && !pending && !paired && !link && !personal && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
           "Send the test message in ",
           name,
           ". If you lost the setup details, stop this connection and create a new one."
