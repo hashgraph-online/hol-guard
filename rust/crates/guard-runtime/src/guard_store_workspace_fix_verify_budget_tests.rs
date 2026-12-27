@@ -3,7 +3,10 @@
 use super::*;
 
 fn many_findings() -> Value {
-    Value::Array(vec![json!({"ecosystem": "npm", "package_name": "unrelated"}); 500])
+    Value::Array(vec![
+        json!({"ecosystem": "npm", "package_name": "unrelated"});
+        500
+    ])
 }
 
 fn newer_proposals(connection: &Connection) {
