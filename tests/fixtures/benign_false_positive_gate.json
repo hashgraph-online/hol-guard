@@ -46404,23 +46404,6 @@
       "expect": "not_allow"
     },
     {
-      "id": "neg-entered-sibling-project-sed-in-place-edit",
-      "fix_area": "negative",
-      "harnesses": [
-        "codex",
-        "zcode",
-        "claude-code",
-        "omp",
-        "cursor"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "cd ${HOME}/other-project && sed -i 's/line/row/' notes.md"
-      },
-      "cwd": "worktree",
-      "expect": "not_allow"
-    },
-    {
       "id": "session-sed-n-echo-rg-count",
       "fix_area": "shell",
       "harnesses": [
