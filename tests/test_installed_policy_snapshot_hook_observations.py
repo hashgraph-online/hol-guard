@@ -218,13 +218,13 @@ def test_installed_hook_job_retires_descendant_on_owner_loss(tmp_path: Path) -> 
     owner = """
 import json, os, subprocess, sys, time
 from pathlib import Path
-from codex_plugin_scanner.guard.codex_hook_windows_job import assign_current_process_to_windows_hook_job
+from codex_plugin_scanner.guard.native_process_stop_scope import windows_process_lease
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 
 status = native_runtime_status()
 assert status.compatible and status.identity
 assert status.identity.path == Path(os.environ["HOL_GUARD_NATIVE_BINARY"]).resolve()
-holder = assign_current_process_to_windows_hook_job(verified_runtime=status.identity)
+holder = windows_process_lease(verified_runtime=status.identity)
 child = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"])
 Path("pending").write_text(json.dumps([holder.pid, child.pid]))
 Path("pending").replace("started")

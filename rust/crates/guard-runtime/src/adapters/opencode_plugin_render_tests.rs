@@ -30,6 +30,14 @@ fn cases() -> Vec<Value> {
         case["source"] = Value::String(
             source
                 .replace("import json,os,sys;trusted=", "import os,sys;trusted=")
+                .replace(
+                    "guard.codex_hook_windows_job",
+                    "guard.native_process_stop_scope",
+                )
+                .replace(
+                    "assign_current_process_to_windows_hook_job",
+                    "windows_process_lease",
+                )
                 .replace(old, new),
         );
     }

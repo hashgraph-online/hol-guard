@@ -20,7 +20,10 @@ from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from pathlib import Path
 from queue import Empty, Queue
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
+
+if TYPE_CHECKING:
+    from .native_runtime_values import NativeRuntimeIdentity
 
 _T = TypeVar("_T")
 _STOP_POLL_SECONDS = 0.05
@@ -168,10 +171,27 @@ def _ready_lease(
     return process
 
 
-def native_process_lease(executable: Path, plan: Mapping[str, Any], option: bool) -> subprocess.Popen[bytes]:
-    """Keep a private helper alive until the owning process closes its input pipe."""
+def windows_process_lease(
+    *, allow_breakaway: bool = False, verified_runtime: NativeRuntimeIdentity | None = None
+) -> subprocess.Popen[bytes]:
+    """Keep the native job alive over a private pipe for the lifetime of this process."""
+    if os.name != "nt":
+        raise OSError("Windows Job Objects are unavailable")
+    from .native_hook_availability import offline_availability
+
+    # Upgrade recovery must enter the job before its first capability probe.
+    if verified_runtime is None:
+        from .codex_hook_launch_runtime import native_launcher_path
+
+        launcher = native_launcher_path()
+        if launcher is None:
+            raise OSError("the native runtime is unavailable to contain this process")
+        executable = Path(launcher)
+    else:
+        executable = verified_runtime.path
+    plan = offline_availability()["job_lease"]
     deadline = time.monotonic() + plan["startup_ms"] / 1000
-    fields = {**plan["request"], plan["pid"]: os.getpid(), plan["option"]: option}
+    fields = {**plan["request"], plan["pid"]: os.getpid(), plan["option"]: allow_breakaway}
     request = json.dumps(fields).encode() + b"\n"
     process = _ready_lease(executable, tuple(plan["argv"]), deadline, plan["ready"].encode("ascii"), request)
     if process is None:

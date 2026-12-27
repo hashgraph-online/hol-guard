@@ -1,7 +1,4 @@
-//! `hook-launch --stdin`: the one-shot entry Python calls instead of spawning
-//! an isolated hook process itself (the retired Python
-//! `codex_hook_launch_runtime.py` spawn kernel, `codex_hook_process_runtime.py`
-//! and the `codex_hook_windows_job.py` ctypes Job Object code).
+//! `hook-launch --stdin` owns isolated process launches and Windows jobs.
 //!
 //! The request is one JSON line on stdin, tagged by `op`:
 //!
@@ -210,6 +207,25 @@ pub(crate) fn transport_plan() -> Value {
         "answer_grace_ms": 5_000,
         "poll_ms": 20,
     })
+}
+
+/// Only recovery may break away. Upgrade recovery already verified its runtime.
+pub(crate) enum JobBootstrap {
+    Bounded,
+    Recovery,
+    UpgradeRecovery,
+}
+
+pub(crate) fn job_bootstrap(mode: JobBootstrap) -> String {
+    let args = match mode {
+        JobBootstrap::Bounded => "",
+        JobBootstrap::Recovery => "allow_breakaway=True",
+        JobBootstrap::UpgradeRecovery => "allow_breakaway=True,verified_runtime=_upgrade_runtime",
+    };
+    format!("from codex_plugin_scanner.guard.native_process_stop_scope import windows_process_lease;\
+         _windows_job=windows_process_lease({args}) if os.name=='nt' else None;\
+         sys.stderr.write('HOL_GUARD_WINDOWS_JOB_CONTAINED\\n') if _windows_job is not None else None;\
+         sys.stderr.flush() if _windows_job is not None else None;")
 }
 
 pub(crate) fn job_lease_plan() -> Value {

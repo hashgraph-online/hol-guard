@@ -17,6 +17,7 @@ use super::desktop_core;
 use super::kimi::expand_user;
 use super::{caller, path_text, proxy_launch, which, Ctx, Failure, Step};
 use crate::guard_store_json::py_repr_str;
+use crate::hook_launch_cli::{job_bootstrap, JobBootstrap};
 
 pub(super) const EXTENSION_NAME: &str = "hol-guard.ts";
 const REMOTE_PREFIXES: [&str; 5] = ["npm:", "git:", "http://", "https://", "ssh://"];
@@ -121,15 +122,13 @@ fn windows_compatibility_cli_bootstrap(
 ) -> String {
     format!(
         "import json,os,sys;sys.path.insert(0,{root});\
-         from codex_plugin_scanner.guard.codex_hook_windows_job import assign_current_process_to_windows_hook_job;\
-         _windows_job=assign_current_process_to_windows_hook_job() if os.name=='nt' else None;\
-         sys.stderr.write('HOL_GUARD_WINDOWS_JOB_CONTAINED\\n') if _windows_job is not None else None;\
-         sys.stderr.flush() if _windows_job is not None else None;from pathlib import Path;\
+         {holder}from pathlib import Path;\
          from codex_plugin_scanner.guard.cli.runtime_forward import run_stored_command;\
          argv=json.loads(sys.argv[1]);config={{'python_executable':sys.executable,\
          'package_root':{root},'guard_home':{home},\
          'cli_args':argv,'harness':{harness},'timeout_seconds':0.75}};\
          raise SystemExit(run_stored_command(['__guard-bounded-hook',json.dumps(config)]))",
+        holder = job_bootstrap(JobBootstrap::Bounded),
         root = py_repr_str(package_root),
         home = py_repr_str(guard_home),
         harness = py_repr_str(harness),
@@ -142,22 +141,20 @@ fn windows_recovery_bootstrap(
     home: &str,
     native_live_recovery: bool,
 ) -> String {
-    let (check_upgrade, holder_argument) = if native_live_recovery {
+    let (check_upgrade, mode) = if native_live_recovery {
         (
             "_upgrade_runtime=__import__('codex_plugin_scanner.guard.native_daemon_launch_environment',\
              fromlist=['prepare_bundled_recovery_after_upgrade']).\
              prepare_bundled_recovery_after_upgrade(sys.argv[2]) if len(sys.argv)>2 else None;",
-            ",verified_runtime=_upgrade_runtime",
+            JobBootstrap::UpgradeRecovery,
         )
     } else {
-        ("", "")
+        ("", JobBootstrap::Recovery)
     };
+    let holder = job_bootstrap(mode);
     format!(
         "import os,sys;sys.path.insert(0,{root});{check_upgrade}\
-         from codex_plugin_scanner.guard.codex_hook_windows_job import assign_current_process_to_windows_hook_job;\
-         _windows_job=assign_current_process_to_windows_hook_job(allow_breakaway=True{holder_argument}) if os.name=='nt' else None;\
-         sys.stderr.write('HOL_GUARD_WINDOWS_JOB_CONTAINED\\n') if _windows_job is not None else None;\
-         sys.stderr.flush() if _windows_job is not None else None;from pathlib import Path;\
+         {holder}from pathlib import Path;\
          from codex_plugin_scanner.guard.native_daemon_manage import recover_guard_daemon_after_hook_failure;\
          recover_guard_daemon_after_hook_failure(Path({guard_home}),\
          home_dir=Path({home}),failure_kind=sys.argv[1])",

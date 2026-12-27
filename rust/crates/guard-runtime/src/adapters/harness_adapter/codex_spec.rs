@@ -49,7 +49,10 @@ fn packaged_file_paths(ctx: &Ctx, bridge: &str) -> Step<Vec<Value>> {
     } else {
         let mut root = PathBuf::from(caller::package_root(ctx)?);
         root.push("codex_plugin_scanner");
-        for (role, relative) in ROLES {
+        for (role, relative) in ROLES
+            .into_iter()
+            .chain([("process_lease", "guard/native_process_stop_scope.py")])
+        {
             let file = relative
                 .split('/')
                 .fold(root.clone(), |path, part| path.join(part));
