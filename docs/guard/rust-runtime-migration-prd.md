@@ -4,6 +4,8 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 ## Objective
 
+Keep restricted Git inspection in the combined upgrade check. For ordinary and linked repositories, verify that the selected supervisor can run the sandbox before sending a command. An older compatible resident can use the verified bundled supervisor when it lacks that capability. Keep the resident responsible for authorization. Never retry a dispatched command.
+
 For a queued hook, Rust must return the rendered answer or the bound script consent link from the committed request. Keep dashboard data out of that reply. Preserve older residents and read-only recovery after a failed row read. Never repeat a queue write to recover its answer.
 
 The native adapter must derive the launch manifest from the same configuration target used for installation. A symlink and its target must select the same manifest. Preserve the explicit path protocol for earlier residents and compare the full launch arguments in both home modes.
