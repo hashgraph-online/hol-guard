@@ -132,7 +132,10 @@ def _start_lease(
 
     try:
         threading.Thread(target=exchange, name="hol-guard-stdio-lease", daemon=True).start()
-        line = get_unless_stopped(response, deadline - time.monotonic())
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise Empty
+        line = get_unless_stopped(response, remaining)
         if (
             len(line) <= limit
             and line.endswith(b"\n")

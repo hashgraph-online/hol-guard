@@ -129,27 +129,9 @@ fn bounded_nonempty(value: &str, maximum: usize, code: &str) -> Result<(), Strin
     Ok(())
 }
 
-pub(crate) const HARNESS_ALIASES: &[(&str, &str)] = &[
-    ("claude", "claude-code"),
-    ("cline-cli", "cline"),
-    ("cline-vscode", "cline"),
-    ("kimi-code", "kimi"),
-    ("kimi-cli", "kimi"),
-    ("grok-build", "grok"),
-    ("grok-build-cli", "grok"),
-    ("xai-grok", "grok"),
-    ("pi-agent", "pi"),
-    ("pi-coding-agent", "pi"),
-    ("oh-my-pi", "omp"),
-    ("zai", "zcode"),
-    ("z-code", "zcode"),
-    ("zai-zcode", "zcode"),
-    ("devin-cli", "devin"),
-    ("cognition-devin", "devin"),
-    ("muse-code", "muse"),
-    ("qoder-cli", "qoder"),
-    ("qodercli", "qoder"),
-];
+#[path = "edge_harness_aliases.rs"]
+mod harness_aliases;
+pub(crate) use harness_aliases::HARNESS_ALIASES;
 
 fn canonical_harness(value: &str) -> Result<String, String> {
     bounded_nonempty(value, MAX_HARNESS_BYTES, "native_hook_harness_invalid")?;

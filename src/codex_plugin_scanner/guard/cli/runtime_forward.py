@@ -68,16 +68,31 @@ def run_stored_command(argv: Sequence[str]) -> int:
             if not isinstance(path, str) or "\0" in path or not Path(path).is_absolute():
                 return _refuse(missing)
 
-        sys.stdout.flush()
-        elapsed = time.monotonic_ns() - started
-        remaining = timeout - elapsed / 1e9
-        if remaining <= 0:
+        return _forward(identity.path, plan["command"], flag, argv[1:], timeout, plan["grace_ms"], started, missing)
+    except (
+        ImportError,
+        LookupError,
+        OSError,
+        OverflowError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+        subprocess.SubprocessError,
+    ):
+        return _refuse(missing)
+
+
+def forward_native(argv: Sequence[str], feature: str, command: str, flag: str, timeout: float) -> int:
+    """Forward inherited streams to a verified, synchronous native command."""
+    started = time.monotonic_ns()
+    missing = "Guard could not load the native launcher. Run `hol-guard repair`."
+    try:
+        from ..native_runtime import runtime_for_call
+
+        selection = runtime_for_call(feature, deadline_monotonic=started / 1e9 + timeout)
+        if selection is None:
             return _refuse(missing)
-        return subprocess.run(
-            [str(identity.path), plan["command"], flag, str(elapsed), *argv[1:]],
-            timeout=remaining + plan["grace_ms"] / 1000,
-            check=False,
-        ).returncode
+        return _forward(selection[0].path, command, flag, argv, timeout, 2000, started, missing)
     except (
         ImportError,
         LookupError,
@@ -187,6 +202,19 @@ def _envelope_tail(forward_command: str, forwarded: list[str]) -> tuple[list[str
             break
         at += 1 if "=" in item or item in _ENVELOPE_FLAGS else 2
     return forwarded[:at], forwarded[at:]
+
+
+def _forward(
+    path: Path, command: str, flag: str, argv: Sequence[str], timeout: float, grace_ms: int, started: int, missing: str
+) -> int:
+    sys.stdout.flush()
+    elapsed = time.monotonic_ns() - started
+    remaining = timeout - elapsed / 1e9
+    if remaining <= 0:
+        return _refuse(missing)
+    return subprocess.run(
+        [str(path), command, flag, str(elapsed), *argv], timeout=remaining + grace_ms / 1000, check=False
+    ).returncode
 
 
 def _read_only_home(raw_home: str | None) -> Path:

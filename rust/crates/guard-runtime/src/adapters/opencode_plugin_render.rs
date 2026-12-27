@@ -261,10 +261,10 @@ fn hook_launcher_code(import_roots: &[String]) -> String {
         "sys.stderr.flush() if _windows_job is not None else None;".to_owned(),
         "from pathlib import Path;".to_owned(),
         "import codex_plugin_scanner;".to_owned(),
-        "from codex_plugin_scanner.guard.bounded_cli_hook_bridge import forward_native;".to_owned(),
+        "from codex_plugin_scanner.guard.cli.runtime_forward import forward_native;".to_owned(),
         "root=Path(codex_plugin_scanner.__file__).resolve().parent.parent;".to_owned(),
         format!(
-            "sys.exit(forward_native([sys.executable,str(root)],'{}','--opencode-forward',{}))",
+            "sys.exit(forward_native([sys.executable,str(root)],'{}','bounded-hook-bridge','--opencode-forward',{}))",
             opencode::FEATURE, opencode::TIMEOUT
         ),
     ]

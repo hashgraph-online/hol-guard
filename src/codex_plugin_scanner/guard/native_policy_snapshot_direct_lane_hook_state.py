@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import os
+import time
 from collections.abc import Mapping, Sequence
 
 DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE = "native-policy-snapshot-direct-lane-hook-observations-v1"
@@ -48,7 +49,8 @@ def with_direct_hook_state(
         connector_setup_notice=connector_setup_notice,
         resident_activity=resident_activity,
     )
-    return {**binding, **legacy_hook_state_from_observations(raw)}
+    normalized = legacy_hook_state_from_observations(raw)
+    return {**binding, **normalized} if normalized is not None else None
 
 
 def _bounded_text_observation(value: object, limit: int) -> str:
@@ -166,7 +168,9 @@ def _observations(
     return bound
 
 
-def legacy_hook_state_from_observations(binding: Mapping[str, object]) -> dict[str, object]:
+def legacy_hook_state_from_observations(
+    binding: Mapping[str, object], *, deadline: float | None = None
+) -> dict[str, object] | None:
     """Project bounded observations for an older helper or overlarge header.
 
     This selection happens before the native publisher receives its first
@@ -174,8 +178,8 @@ def legacy_hook_state_from_observations(binding: Mapping[str, object]) -> dict[s
     """
 
     from .mdm.runtime_request import runtime_answer
-    from .native_policy_snapshot_constants import NativePolicySnapshotError
 
+    limit = time.monotonic() + 2.0
     optional = {"home_dir", "harness_postures", "contained_sink_command", "integrity_key_b64", "integrity_key_id"}
     facts = {k: binding[k] for k in optional if k in binding}
     # The normalizer needs only length and alphabet membership. Keep the
@@ -189,12 +193,18 @@ def legacy_hook_state_from_observations(binding: Mapping[str, object]) -> dict[s
         "native-policy-optional-facts-v1",
         "policy-publisher-transitions",
         {"schema": schema, "observations": facts, "single_root_absolute": os.name == "nt" and os.path.isabs("\\")},
-        timeout_seconds=2.0,
+        deadline=min(limit, deadline) if deadline is not None else limit,
         output_limit=1024,
         bounded_input=True,
         allow_bundled_helper=True,
     )
     fields = answer.get("fields") if answer and answer.get("schema") == schema else None
     if not isinstance(fields, list) or any(not isinstance(k, str) or k not in facts for k in fields):
-        raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")
-    return {k: v for k, v in binding.items() if k not in optional or k in fields}
+        return None
+    if len(set(fields)) != len(fields) or ("integrity_key_b64" in fields) != ("integrity_key_id" in fields):
+        return None
+    result = {k: v for k, v in binding.items() if k not in optional or k in fields}
+    postures = result.get("harness_postures")
+    if isinstance(postures, dict):
+        result["harness_postures"] = dict(sorted(postures.items()))
+    return result

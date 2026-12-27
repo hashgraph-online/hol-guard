@@ -1,10 +1,4 @@
-"""Relay the native publisher's resident pushes for the publisher barrier.
-
-The runtime's ``policy-snapshot-publish`` command materializes the snapshot,
-encodes each push, checks the resident's answer and renews the generation
-once when asked. This module composes its request and carries each push over
-the publisher's resident stream; it makes none of those decisions.
-"""
+"""Relay native snapshot pushes over the resident stream."""
 
 from __future__ import annotations
 
@@ -32,7 +26,7 @@ from .native_policy_snapshot_direct_lane_hook_state import (
 )
 from .native_policy_snapshot_generation import _clear_request_key, native_policy_snapshot_publish_request_v3
 from .native_policy_snapshot_policy import materialize_scope_request
-from .native_policy_snapshot_resident_recovery import ResidentRecoveryPlan
+from .native_policy_snapshot_resident_recovery import NativePolicySnapshotRetryError as NativePolicySnapshotRetryError
 
 _PUBLISH_FEATURE = "native-policy-snapshot-publish-v1"
 _PACKAGED_PROGRAM_BINDING_FEATURE = "native-policy-snapshot-packaged-program-v1"
@@ -176,18 +170,13 @@ def _publish_snapshot_v3(
     def make_head(features: frozenset[str]) -> tuple[bytearray, float]:
         nonlocal planned_consumer, planned_windows_consumer
         publication_request = request
-        # Count runtime selection and process startup against the shared
-        # deadline: Rust starts the budget it is given only after launch.
         now = time.monotonic()
-        build_budget_ms = int((build_deadline - now) * 1_000)
-        startup_budget_ms = int((startup_deadline - now) * 1_000)
-        available_budget_ms = startup_budget_ms if posture_authority is not None else build_budget_ms
-        if available_budget_ms <= 0:
+        if now >= preparation_deadline:
             raise NativePolicySnapshotError("native_policy_snapshot_deadline_exceeded")
         settings: dict[str, object] = {
             "schema": _PUBLISH_SCHEMA,
             "version": 1,
-            "build_budget_ms": max(0, build_budget_ms),
+            "build_budget_ms": max(0, int((build_deadline - now) * 1_000)),
             "publish_timeout_ms": int(publish_timeout * 1_000),
             "startup_timeout_ms": int(_PUBLISH_STARTUP_TIMEOUT_SECONDS * 1_000),
         }
@@ -210,32 +199,42 @@ def _publish_snapshot_v3(
                 raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")
             settings["posture_authority"] = {
                 "postures": dict(posture_authority),
-                "startup_build_budget_ms": startup_budget_ms,
+                "startup_build_budget_ms": int((startup_deadline - now) * 1_000),
             }
+        nonce_receipt = False
         if direct_lane is not None and (not normalize_lane or DIRECT_LANE_OBSERVATIONS_FEATURE in features):
             binding = dict(direct_lane)
-            if normalize_hook_state and DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE not in features:
-                # Helper selection has not started a native publication. Keep
-                # the older wire contract with the previous projection.
-                binding = legacy_hook_state_from_observations(binding)
             plan = EVIDENCE_DELIVERY["publication"]
             relay = plan["relay"][int("workspace_readiness_lease" in direct_lane)]
+            nonce_receipt = relay["receipt"] == "nonce"
             for field, feature in plan["leases"].items():
                 if feature not in features:
                     binding.pop(field, None)
             if not features.issuperset(relay["requires"]):
                 binding.pop("evidence_consumer", None)
-            planned_windows_consumer = "evidence_consumer" in binding and relay["receipt"] == "nonce"
-            publication = binding.get("evidence_consumer")
-            planned_consumer = publication if isinstance(publication, str) else None
             settings["direct_lane"] = binding
             if normalize_lane:
                 settings["normalize_direct_lane"] = True
-            if normalize_hook_state and DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE in features:
+            if normalize_hook_state:
                 settings["normalize_direct_hook_state"] = os.name == "nt" and os.path.isabs("\\")
+        request_bytes = _canonical_json_bytes_v3(materialize_scope_request(publication_request, features))
+        _fit_settings(settings, preparation_deadline, DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE not in features)
+        lane = settings.get("direct_lane")
+        publication = lane.get("evidence_consumer") if isinstance(lane, dict) else None
+        planned_consumer = publication if isinstance(publication, str) else None
+        planned_windows_consumer = planned_consumer is not None and nonce_receipt
+
+        # Charge all compatibility work to the same budget as process startup.
+        now = time.monotonic()
+        settings["build_budget_ms"] = max(0, int((build_deadline - now) * 1_000))
+        available_budget_ms = int((preparation_deadline - now) * 1_000)
+        if available_budget_ms <= 0:
+            raise NativePolicySnapshotError("native_policy_snapshot_deadline_exceeded")
+        if posture_authority is not None:
+            cast(dict[str, object], settings["posture_authority"])["startup_build_budget_ms"] = available_budget_ms
         push_budget = _PUBLISH_STARTUP_TIMEOUT_SECONDS if posture_authority is not None else publish_timeout
         lifetime = available_budget_ms / 1_000 + push_budget + 2 * _PUBLISH_STARTUP_TIMEOUT_SECONDS
-        return _publish_head(settings, materialize_scope_request(publication_request, features)), lifetime
+        return _encode_head(settings, request_bytes), lifetime
 
     def relay(payload: bytes, timeout_ms: int, resident_generation: int | None = None) -> bytes | None:
         nonlocal sent_consumer
@@ -285,68 +284,31 @@ def _publish_snapshot_v3(
 
 
 def _publish_head(settings: Mapping[str, object], request: Mapping[str, object]) -> bytearray:
-    encoded_settings = _canonical_json_bytes_v3(settings)
-    if (
-        len(encoded_settings) > POLICY_SNAPSHOT_MAX_BYTES
-        and "normalize_direct_hook_state" in settings
-        and isinstance(settings.get("direct_lane"), Mapping)
+    fitted = dict(settings)
+    _fit_settings(fitted, None, False)
+    return _encode_head(fitted, _canonical_json_bytes_v3(request))
+
+
+def _fit_settings(settings: dict[str, object], deadline: float | None, legacy: bool) -> None:
+    lane = settings.get("direct_lane")
+    if not isinstance(lane, Mapping):
+        return
+    if "normalize_direct_hook_state" in settings and (
+        legacy or len(_canonical_json_bytes_v3(settings)) > POLICY_SNAPSHOT_MAX_BYTES
     ):
-        # Raw invalid optional fields can make the head larger than the old
-        # sanitized binding. Select that previous framing before sending the first
-        # helper input or push, rather than losing an otherwise valid lane.
-        legacy = legacy_hook_state_from_observations(cast(Mapping[str, object], settings["direct_lane"]))
-        settings = {key: value for key, value in settings.items() if key != "normalize_direct_hook_state"}
-        settings = {**settings, "direct_lane": legacy}
-        encoded_settings = _canonical_json_bytes_v3(settings)
-    if len(encoded_settings) > POLICY_SNAPSHOT_MAX_BYTES:
-        # The direct-lane binding is optional; never let it cost the publication.
-        encoded_settings = _canonical_json_bytes_v3({key: settings[key] for key in settings if key != "direct_lane"})
-    encoded_request = _canonical_json_bytes_v3(request)
+        settings.pop("normalize_direct_hook_state")
+        lane = legacy_hook_state_from_observations(lane, deadline=deadline)
+        settings["direct_lane"] = lane
+    if lane is None or len(_canonical_json_bytes_v3(settings)) > POLICY_SNAPSHOT_MAX_BYTES:
+        settings.pop("direct_lane")
+        settings.pop("normalize_direct_lane", None)
+
+
+def _encode_head(settings: Mapping[str, object], encoded_request: bytes) -> bytearray:
+    encoded_settings = _canonical_json_bytes_v3(settings)
     if len(encoded_request) > POLICY_SNAPSHOT_MAX_BYTES:
         raise NativePolicySnapshotError("native_policy_snapshot_too_large")
     return bytearray(encoded_settings + b"\n" + encoded_request + b"\n")
-
-
-class NativePolicySnapshotRetryError(NativePolicySnapshotError):
-    def __init__(
-        self, code: str, timing: tuple[int, float, float], recovery: ResidentRecoveryPlan | None = None
-    ) -> None:
-        super().__init__(code)
-        self.timing = timing
-        self.recovery = recovery
-
-    @classmethod
-    def from_receipt(cls, code: str, value: object, recovery: object = None) -> NativePolicySnapshotRetryError | None:
-        if not isinstance(value, list) or len(value) != 3:
-            return None
-        count, delay, jitter = value
-        if (
-            type(count) is int
-            and count > 0
-            and type(delay) in (int, float)
-            and 0 < delay <= 5.0
-            and type(jitter) in (int, float)
-            and 0 <= jitter <= 0.1
-        ):
-            return cls(code, (count, float(delay), float(jitter)), _resident_recovery_plan(recovery))
-        return None
-
-
-def _resident_recovery_plan(value: object) -> ResidentRecoveryPlan | None:
-    if not isinstance(value, list) or len(value) != 4:
-        return None
-    streak, attempts, next_streak, cooldown = value
-    if (
-        type(streak) is int
-        and streak >= 0
-        and type(attempts) is int
-        and attempts >= 0
-        and type(next_streak) is int
-        and next_streak in (0, streak + 1)
-        and (cooldown is None or (type(cooldown) is int and 1 <= cooldown <= 120 and next_streak > 0))
-    ):
-        return ResidentRecoveryPlan(streak, attempts, next_streak, cooldown)
-    return None
 
 
 def _run_publish(

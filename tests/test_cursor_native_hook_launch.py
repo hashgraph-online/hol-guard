@@ -58,7 +58,9 @@ def test_frozen_hook_uses_verified_spawn_with_environment_as_data(
     monkeypatch.setenv("DYLD_LIBRARY_PATH", "/example/original lib")
     monkeypatch.setenv("CURSOR_PROJECT_DIR", "project")
     monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: {"accepted": True})
-    monkeypatch.setattr(native_runtime, "persistent_executable", lambda *_args, **_kwargs: runtime)
+    monkeypatch.setattr(
+        native_runtime, "runtime_for_call", lambda *_args, **_kwargs: (SimpleNamespace(path=runtime), ())
+    )
     monkeypatch.setattr(native_runtime, "_isolated_environment", lambda: {"PATH": "/example/trusted"})
 
     def spawn(command, *, cwd, env, stdout, encoding, timeout, check):
@@ -160,6 +162,9 @@ def test_frozen_cursor_timeout_returns_one_complete_event_response(
 
     monkeypatch.setattr(cursor_client, "ask", plan)
     monkeypatch.setattr(native_runtime, "persistent_executable", discover)
+    monkeypatch.setattr(
+        native_runtime, "runtime_for_call", lambda *a, **kw: (SimpleNamespace(path=discover(*a, **kw)), ())
+    )
     monkeypatch.setattr(cursor_client, "time", SimpleNamespace(monotonic=lambda: now))
     monkeypatch.setattr(cursor_client.subprocess, "run", spawn)
     assert cursor_client.run_frozen_cursor_hook(["managed.py", "--cursor-hook-event", event]) == exit_code
@@ -210,7 +215,7 @@ def test_frozen_cursor_discovery_failure_requires_an_accepted_script(
             raise OSError("runtime copy could not be published")
         return None
 
-    monkeypatch.setattr(native_runtime, "persistent_executable", discover)
+    monkeypatch.setattr(native_runtime, "runtime_for_call", discover)
     assert cursor_client.run_frozen_cursor_hook(["hook.py", "--cursor-hook-event", event]) == exit_code
     output = capsys.readouterr().out
     if exit_code == 2:
@@ -245,7 +250,9 @@ def test_frozen_cursor_incomplete_reply_uses_the_event_fallback(
 
     monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: _launch_plan(2))
     runtime = tmp_path / "runtime"
-    monkeypatch.setattr(native_runtime, "persistent_executable", lambda *_args, **_kwargs: runtime)
+    monkeypatch.setattr(
+        native_runtime, "runtime_for_call", lambda *_args, **_kwargs: (SimpleNamespace(path=runtime), ())
+    )
     monkeypatch.setattr(
         cursor_client.subprocess,
         "run",
@@ -274,7 +281,7 @@ def test_frozen_cursor_missing_or_invalid_plan_never_grants_permission(
     from codex_plugin_scanner.guard import native_runtime
 
     monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: {"accepted": True, **fields})
-    monkeypatch.setattr(native_runtime, "persistent_executable", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(native_runtime, "runtime_for_call", lambda *_args, **_kwargs: None)
     assert cursor_client.run_frozen_cursor_hook(["hook.py", "--cursor-hook-event", "beforeReadFile"]) == 2
     assert json.loads(capsys.readouterr().out)["permission"] == "deny"
 

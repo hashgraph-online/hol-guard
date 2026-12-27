@@ -333,7 +333,9 @@ def inspect_runtime(*, deadline_monotonic: float) -> NativeRuntimeIdentity:
         "mode": mode,
         "binary_override": override,
         "bundled": str(native_runtime._bundled_runtime_candidate()),
-        "distribution": [str(item) for item in native_runtime._distribution_candidates()] if mode == "force" else [],
+        "distribution": (
+            [str(item.absolute()) for item in native_runtime._distribution_candidates()] if mode == "force" else []
+        ),
         "package_version": native_runtime._python_package_version(),
         "checker": getattr(group_write_trust, "__file__", None),
         "base_prefix": getattr(sys, "base_prefix", None),

@@ -54,7 +54,7 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
     """Hand a legacy frozen Cursor launch to the native bridge."""
     from .hook_review.hook_fail_closed import CURSOR_FROZEN, CURSOR_LAUNCH, CURSOR_REPLIES
     from .native_hook_availability import projected_route
-    from .native_runtime import _isolated_environment_with, persistent_executable
+    from .native_runtime import _isolated_environment_with, persistent_executable, runtime_for_call
     from .strict_json_pairs import unique_json_object
 
     if not argv:
@@ -92,7 +92,11 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
     for candidate in CURSOR_LAUNCH[mode]:
         feature, bridge, rejected = candidate
         with suppress(OSError, RuntimeError, ValueError, subprocess.SubprocessError):
-            native = persistent_executable(feature, guard_home=context.guard_home, deadline_monotonic=deadline)
+            if rejected is None:
+                selected = runtime_for_call(feature, deadline_monotonic=deadline)
+                native = selected[0].path if selected is not None else None
+            else:
+                native = persistent_executable(feature, guard_home=context.guard_home, deadline_monotonic=deadline)
             if native is not None:
                 break
     else:

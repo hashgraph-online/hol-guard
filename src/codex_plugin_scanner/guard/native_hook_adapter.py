@@ -1,24 +1,8 @@
-"""Per-harness hook payload handling answered by the native runtime.
+"""Send ordered payloads and host facts to the native adapter.
 
-Python forwards the raw harness hook payload plus the host facts the resident
-may not read (home, cwd, ``PATH``); the resident prepares the payload, builds the
-typed action envelope, and derives command text views. Infrastructure failures
-raise ``NativeHookAdapterError`` and rejected payloads raise ``ValueError``.
-
-Payload values travel in an order-preserving tagged form (``["d", key, value,
-...]`` objects, ``["l", item, ...]`` lists, raw scalars) because the envelope
-depends on key order.
-
-Size policy. The resident always sees the complete payload: nothing it parses
-is ever replaced, shortened, or elided. A request that cannot fit the transport
-cap fails closed with ``native_hook_adapter_request_too_large``; an answer that
-cannot fit the response cap fails closed with the resident's
-``native_hook_adapter_response_too_large``. The one exception is a pure
-pass-through blob: when an ``action_envelope`` request is over the cap, root
-output blobs the envelope redacts wholesale are replaced by the string the
-resident would have produced for them. Oversize strings the resident echoes
-byte-for-byte come back as ``["r", sha256]`` references into the request, so
-large payloads round-trip without raising either cap.
+Oversized requests and responses fail closed. Only root output blobs the
+resident redacts wholesale can be replaced before transport. Echoed strings
+may reference the original request by digest to stay within the frame cap.
 """
 
 from __future__ import annotations

@@ -309,7 +309,7 @@ def _result_from_answer(answer: Mapping[str, object] | None) -> tuple[BoundedHoo
     # An answer the launcher gave but this cannot read: nothing vouches for the child.
     failed = BoundedHookProcessResult(None, "", False, False, containment_failed=True)
     if answer is None:
-        return failed, "unknown"
+        return failed, "track"
     returncode = answer.get("returncode")
     stdout = answer.get("stdout")
     stderr = answer.get("stderr")

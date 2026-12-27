@@ -40,7 +40,9 @@ if TYPE_CHECKING:
 _FEATURES: Final = EVIDENCE_DELIVERY["writer"]["features"]
 _TRANSPORT: Final = EVIDENCE_DELIVERY["writer"]["transport"]
 HOOK_EVIDENCE_WRITER_FEATURE: Final[str] = _FEATURES["receipt"]
-_MAX_REQUEST_BYTES: Final[int] = _TRANSPORT["max_bytes"]
+_MAX_REQUEST_BYTES: Final[int] = 4 * 1024 * 1024 + 4096
+if _TRANSPORT["max_bytes"] != _MAX_REQUEST_BYTES:
+    raise ValueError("Unexpected resident evidence frame limit")
 # One round trip queues a record onto an in-process queue. A wait longer than
 # this means the resident is not answering, not that the writer is busy.
 _TIMEOUT_SECONDS: Final[float] = _TRANSPORT["timeout_ms"] / 1000

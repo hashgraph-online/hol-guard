@@ -125,11 +125,11 @@ fn windows_compatibility_cli_bootstrap(
          _windows_job=assign_current_process_to_windows_hook_job() if os.name=='nt' else None;\
          sys.stderr.write('HOL_GUARD_WINDOWS_JOB_CONTAINED\\n') if _windows_job is not None else None;\
          sys.stderr.flush() if _windows_job is not None else None;from pathlib import Path;\
-         from codex_plugin_scanner.guard.bounded_cli_hook_bridge import main_from_argv;\
+         from codex_plugin_scanner.guard.cli.runtime_forward import run_stored_command;\
          argv=json.loads(sys.argv[1]);config={{'python_executable':sys.executable,\
          'package_root':{root},'guard_home':{home},\
          'cli_args':argv,'harness':{harness},'timeout_seconds':0.75}};\
-         raise SystemExit(main_from_argv([json.dumps(config)]))",
+         raise SystemExit(run_stored_command(['__guard-bounded-hook',json.dumps(config)]))",
         root = py_repr_str(package_root),
         home = py_repr_str(guard_home),
         harness = py_repr_str(harness),
@@ -432,7 +432,7 @@ mod tests {
             assert!(active.contains("GUARD_CLI_WRAPPER_ACCEPTS_JSON_ARGS = true"));
             let previous =
                 render_source(&ctx, &runtime, "previous", harness, harness, settings).unwrap();
-            assert!(previous.contains("bounded_cli_hook_bridge import main_from_argv"));
+            assert!(previous.contains("cli.runtime_forward import run_stored_command"));
             assert!(previous.contains("recover_guard_daemon_after_hook_failure"));
             assert!(previous.contains("GUARD_CLI_WRAPPER_ACCEPTS_JSON_ARGS = true"));
         }
