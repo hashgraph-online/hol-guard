@@ -52,8 +52,14 @@ const SHARED_TARGETS: [&str; 2] = ["session-site", "site-verb"];
 pub(crate) const UPLOAD_RISKS: [&str; 2] = ["browser_sensitive_surface", "filesystem_access"];
 /// The surface flag of an upload.
 const UPLOAD_SURFACE: &str = "upload";
-/// What every call to a tool of the page carries for being one.
-pub(crate) const PAGE_TOOL_RISKS: [&str; 2] = ["browser_sensitive_surface", DELEGATION_CATEGORY];
+/// What a call to a tool of the page carries for being one. Some drivers name the operation
+/// "execute", and that word alone reads as a command. The mark is filed only for the operations
+/// Guard knows, which run code of the page and never a command of this computer.
+pub(crate) const PAGE_TOOL_RISKS: [&str; 3] = [
+    "browser_sensitive_surface",
+    "command_execution",
+    DELEGATION_CATEGORY,
+];
 /// The surface flag of a step that runs code of the page.
 const SCRIPT_SURFACE: &str = "script_eval";
 

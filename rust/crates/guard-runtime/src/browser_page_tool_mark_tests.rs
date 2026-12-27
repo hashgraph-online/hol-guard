@@ -71,6 +71,9 @@ fn a_mark_the_caller_brought_is_dropped() {
 fn a_page_tool_takes_only_the_durable_answer_for_its_site() {
     let tier = grant_tier(PAGE_TOOL_CATEGORY, &RISKS);
     assert_eq!(tier, Some(GrantTier::PageTool));
+    // A driver that calls the operation "execute" is offered the same answer.
+    let named_execute = [RISKS[0], RISKS[1], "command_execution"];
+    assert_eq!(grant_tier(PAGE_TOOL_CATEGORY, &named_execute), tier);
     let tier = GrantTier::PageTool;
     assert!(tier.allows("site-verb", true));
     assert!(!tier.allows("site-verb", false));

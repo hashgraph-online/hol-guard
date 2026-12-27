@@ -106,7 +106,7 @@ SITE_ANSWERS = {
     PAGE_SITE_GRANT: ("allow", "site", "1h"),
     DELEGATED_GRANT: ("allow", "site", "1h"),
     ACT_SITE_UPLOAD: ("allow", "site", "1h"),
-    ACT_PAGE_TOOL: ("allow", "site", "1h"),
+    ACT_PAGE_TOOL: ("allow", "site-verb", "always"),
     PRIVATE_TEXT_SEEN: ("allow", "site", "1h"),
     SAVED_VERB_SITE: ("allow", "site-verb", "always"),
     SITE_BLOCKED: ("block", "deny-site", "always"),
@@ -162,9 +162,10 @@ def browser_server_command(home: Path, server: str, state: str = "none") -> list
         server,
     ]
     # The reference driver runs in an isolated profile, the shape the loopback quiet set (D10) needs.
-    # A lasting answer for a page's own tool is offered in a profile kept for the agent only, so a row
-    # that starts from one runs its driver the same way.
-    return [*command, "--isolated"] if server == REFERENCE_DRIVER or state == ACT_PAGE_TOOL else command
+    # A lasting answer for a page's own tool is offered in a profile kept for the agent only, and the
+    # local page of a seen-text row opens quietly in one. Rows in those states run their driver so.
+    alone = server == REFERENCE_DRIVER or state in {ACT_PAGE_TOOL, PRIVATE_TEXT_SEEN}
+    return [*command, "--isolated"] if alone else command
 
 
 @contextmanager
