@@ -23,6 +23,19 @@ HOOK_EVIDENCE_EFFECTS: ContextVar[tuple[list[dict[str, object]], bool] | None] =
 )
 
 
+def worker_fields(phase: str, **facts: object) -> dict[str, object]:
+    """Serialize host facts in the order the native reader consumes them."""
+    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+
+    layout = EVIDENCE_DELIVERY["writer"]["worker_fields"][phase]
+    clear = layout["clear_if"]
+    return {
+        name: None if name in clear and facts[clear[name]] else facts[name]
+        for name in layout["order"]
+        if name not in layout["omit_false"] or facts[name]
+    }
+
+
 def frame_edge_facts(edge: str, fields: Mapping[str, object]) -> bool:
     """Preserve the compact field order negotiated with the daemon."""
     context = HOOK_EVIDENCE_EFFECTS.get()

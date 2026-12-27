@@ -154,8 +154,39 @@ fn recovery_plan() -> Value {
     )
 }
 
+// The daemon reads the fields-v1 prefix without decoding a large tool payload.
+// Preserve its order. A pre-tool receipt is also the link for a pending
+// activity, whereas the post-tool writer must see only outstanding values.
+fn worker_fields() -> Value {
+    json!({
+        "edge": {
+            "order": ["receipt", "receipt_recorded", "activity", "activity_recorded"],
+            "clear_if": {},
+            "omit_false": []
+        },
+        "split": {
+            "order": ["receipt", "activity"],
+            "clear_if": {"receipt": "receipt_recorded", "activity": "activity_recorded"},
+            "omit_false": []
+        },
+        "pre": {
+            "order": ["receipt_recorded", "activity_recorded", "activity", "receipt"],
+            "clear_if": {"activity": "activity_recorded"},
+            "omit_false": []
+        },
+        "post": {
+            "order": ["payload", "receipt", "harness", "discovery_recorded"],
+            "clear_if": {"payload": "activity_recorded", "receipt": "receipt_recorded"},
+            "omit_false": ["discovery_recorded"]
+        }
+    })
+}
+
 pub(super) fn project() -> Value {
     json!({
+        "post_event": "PostToolUse",
+        "pre_activity": ["harness", "payload", "response", "settled"],
+        "worker_fields": worker_fields(),
         "recovery": recovery_plan(),
         "transport": transport(),
         "activity": ACTIVITY,

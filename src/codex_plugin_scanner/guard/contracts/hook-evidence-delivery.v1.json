@@ -242,6 +242,30 @@
     }
   },
   "writer": {
+    "post_event": "PostToolUse",
+    "pre_activity": ["harness", "payload", "response", "settled"],
+    "worker_fields": {
+      "edge": {
+        "order": ["receipt", "receipt_recorded", "activity", "activity_recorded"],
+        "clear_if": {},
+        "omit_false": []
+      },
+      "split": {
+        "order": ["receipt", "activity"],
+        "clear_if": {"receipt": "receipt_recorded", "activity": "activity_recorded"},
+        "omit_false": []
+      },
+      "pre": {
+        "order": ["receipt_recorded", "activity_recorded", "activity", "receipt"],
+        "clear_if": {"activity": "activity_recorded"},
+        "omit_false": []
+      },
+      "post": {
+        "order": ["payload", "receipt", "harness", "discovery_recorded"],
+        "clear_if": {"payload": "activity_recorded", "receipt": "receipt_recorded"},
+        "omit_false": ["discovery_recorded"]
+      }
+    },
     "recovery": ["$identified", [true], ["recovery_owner", ["resident"], ["$keyed", [true], "delegate", "recover"], "recover"], "retain"],
     "activity": ["post_ack", "post"],
     "dispatch": {

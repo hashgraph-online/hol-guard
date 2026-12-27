@@ -143,7 +143,9 @@ def submit_hook_edge_evidence(
     activity: Mapping[str, object] | None,
     activity_recorded: bool,
 ) -> bool:
-    outstanding = None if receipt_recorded else receipt
+    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+    from .resident_evidence_dispatch import worker_fields
+
     settled = False
     fields: dict[str, object] = {}
     if activity is not None:
@@ -155,27 +157,20 @@ def submit_hook_edge_evidence(
             raise TypeError("A hook activity requires a response mapping and settled flag.")
         settled = settled_value
         activity = {**activity, "response": activity_response(response)}
-        fields = {
-            "harness": harness,
-            "payload": payload,
-            "response": activity["response"],
-            "settled": settled,
-            "receipt_id": receipt.get("decision_id") if receipt is not None else None,
-        }
-    groups = {
-        "receipt": {"receipt": outstanding},
-        "activity": fields,
-        "edge": {
-            "receipt": receipt,
-            "receipt_recorded": receipt_recorded,
-            "activity": activity,
-            "activity_recorded": activity_recorded,
-        },
-    }
+        fields = {key: activity[key] for key in EVIDENCE_DELIVERY["writer"]["pre_activity"]}
+        fields["receipt_id"] = receipt.get("decision_id") if receipt is not None else None
+    edge = worker_fields(
+        "edge",
+        receipt=receipt,
+        receipt_recorded=receipt_recorded,
+        activity=activity,
+        activity_recorded=activity_recorded,
+    )
+    split = worker_fields("split", **edge)
     return submit_writer_frames(
         client,
-        writer_steps("pre", (outstanding is not None, activity is not None and not activity_recorded, settled)),
-        groups,
+        writer_steps("pre", (split["receipt"] is not None, split["activity"] is not None, settled)),
+        {"receipt": {"receipt": split["receipt"]}, "activity": fields, "edge": edge},
     )
 
 
@@ -187,17 +182,20 @@ def submit_post_tool_edge_evidence(
     receipt: Mapping[str, object] | None,
     discovery_recorded: bool = False,
 ) -> bool:
+    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
     from .resident_evidence_client import native_runtime_status
 
-    if receipt is None and payload is None:
+    steps = writer_steps("post", (receipt is not None, payload is not None, discovery_recorded))
+    if not steps:
         return False
+    event = EVIDENCE_DELIVERY["writer"]["post_event"]
     groups = {
-        "activity": {} if payload is None else {"harness": harness, "event": "PostToolUse", "payload": dict(payload)},
+        "activity": {} if payload is None else {"harness": harness, "event": event, "payload": dict(payload)},
         "receipt": {} if receipt is None else {"receipt": dict(receipt)},
     }
     return submit_writer_frames(
         client,
-        writer_steps("post", (receipt is not None, payload is not None, discovery_recorded)),
+        steps,
         groups,
         native_runtime_status(),
     )

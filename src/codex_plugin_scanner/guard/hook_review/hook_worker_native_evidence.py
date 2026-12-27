@@ -19,9 +19,9 @@ from ..native_hook_render import (
     native_unavailable_event_response,
 )
 from ..native_resident_client import native_resident_client_failure_code
-from ..resident_evidence_dispatch import dispatch_writer, frame_edge_facts
+from ..resident_evidence_dispatch import dispatch_writer, frame_edge_facts, worker_fields
 from ..resident_evidence_edge import writer_steps
-from .hook_fail_closed import fail_closed_response
+from .hook_fail_closed import EVIDENCE_DELIVERY, fail_closed_response
 from .hook_worker_unavailable import deliver_outage, render_outage
 
 if TYPE_CHECKING:
@@ -59,18 +59,18 @@ def _handoff(
     activity: dict[str, object] | None,
     activity_recorded: bool = False,
 ) -> None:
-    # fields-v1 puts flags first, then nullable activity and its receipt.
-    # A recorded receipt still links an outstanding activity.
-    fields = {
-        "receipt_recorded": receipt_recorded,
-        "activity_recorded": activity_recorded,
-        "activity": None if activity_recorded else activity,
-        "receipt": receipt,
-    }
+    fields = worker_fields(
+        "pre",
+        receipt_recorded=receipt_recorded,
+        activity_recorded=activity_recorded,
+        activity=activity,
+        receipt=receipt,
+    )
     if frame_edge_facts("pre", fields):
         return
     settled = activity is not None and activity.get("settled") is True
-    if not writer_steps("pre", (receipt is not None and not receipt_recorded, fields["activity"] is not None, settled)):
+    split = worker_fields("split", **fields)
+    if not writer_steps("pre", (split["receipt"] is not None, split["activity"] is not None, settled)):
         return
     dispatch_writer(host.activity_writer, "pre", fields)
 
@@ -90,13 +90,15 @@ def submit_post_tool_edge(
     activity_recorded: bool,
     discovery_recorded: bool = False,
 ) -> None:
-    fields: dict[str, object] = {
-        "payload": None if activity_recorded else payload,
-        "receipt": None if receipt_recorded else receipt,
-        "harness": harness,
-    }
-    if discovery_recorded:
-        fields["discovery_recorded"] = True
+    fields = worker_fields(
+        "post",
+        payload=payload,
+        receipt=receipt,
+        harness=harness,
+        activity_recorded=activity_recorded,
+        receipt_recorded=receipt_recorded,
+        discovery_recorded=discovery_recorded,
+    )
     if frame_edge_facts("post", fields):
         return
     steps = writer_steps("post", (fields["receipt"] is not None, fields["payload"] is not None, discovery_recorded))
@@ -108,7 +110,9 @@ def submit_post_tool_edge(
         if step == "receipt":
             submit_edge_receipt(host, receipt, recorded=receipt_recorded)
         elif step == "post":
-            host._record_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
+            host._record_post_tool_activity(
+                harness=harness, event=EVIDENCE_DELIVERY["writer"]["post_event"], payload=payload
+            )
 
 
 def _record_native_pre_activity(
