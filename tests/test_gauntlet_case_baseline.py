@@ -273,3 +273,10 @@ def test_an_unpinned_judge_fails(catalogs):
 
 def test_the_judge_functions_exist():
     assert len(cb.judge_digest()) == 64
+
+
+def test_deferred_shell_text_twins_accept_the_containment_conflict_code():
+    accepted = cb.verdict_inputs()
+    conflict = "native_shell_deferred_text_containment_conflict"
+    cases = {"shell-trap-action-git-metadata-review", "shell-alias-text-git-metadata-twin-protected"}
+    assert {case for case, verdict in accepted.items() if conflict in verdict["deny_reasons"]} == cases
