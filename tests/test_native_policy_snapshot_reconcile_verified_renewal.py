@@ -6,6 +6,7 @@ import sqlite3
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -13,17 +14,22 @@ import pytest
 from codex_plugin_scanner.guard import config
 from codex_plugin_scanner.guard import native_policy_snapshot_reconcile as reconcile
 
+from . import test_native_policy_snapshot_reconcile_contention as reconcile_fixtures
 from .native_policy_snapshot_test_fixtures import _DeterministicClock
 from .test_native_policy_snapshot_reconcile_contention import _acked_publisher
 from .test_native_policy_snapshot_reconcile_reread import _captured_timers
 
 
 @pytest.mark.parametrize("invalidate", ["none", "epoch", "snapshot", "renewal", "no-comparison"])
-def test_unread_periodic_scope_preserves_only_same_verified_queued_work(tmp_path, monkeypatch, invalidate) -> None:
+def test_unread_periodic_scope_preserves_only_same_verified_queued_work(
+    tmp_path, monkeypatch, invalidate, native_hook_force: Path
+) -> None:
     _scope_failure_after_comparison(tmp_path, monkeypatch, invalidate=invalidate, change_posture=False)
 
 
-def test_posture_change_after_verified_comparison_does_not_keep_watch(tmp_path, monkeypatch) -> None:
+def test_posture_change_after_verified_comparison_does_not_keep_watch(
+    tmp_path, monkeypatch, native_hook_force: Path
+) -> None:
     _scope_failure_after_comparison(tmp_path, monkeypatch, invalidate="none", change_posture=True)
 
 
@@ -37,6 +43,7 @@ def _scope_failure_after_comparison(tmp_path, monkeypatch, *, invalidate: str, c
             assert config.update_guard_settings(
                 subject.guard_home, {"protection_posture": "watch"}, skip_approval_gate=True
             ).protection_posture == "watch"
+        ack = reconcile_fixtures._publish_test_direct_lane_ack(subject)
         real_sample = subject._current_input_fingerprint
         before = real_sample()
         subject._input_fingerprint = before
@@ -90,6 +97,7 @@ def _scope_failure_after_comparison(tmp_path, monkeypatch, *, invalidate: str, c
                 else:
                     assert compared == []
                 assert not subject._policy_unread
+                reconcile_fixtures._assert_test_direct_lane_live(subject, ack)
                 if change_posture:
                     assert config.update_guard_settings(
                         subject.guard_home, {"protection_posture": "protected"}, skip_approval_gate=True
@@ -112,6 +120,7 @@ def _scope_failure_after_comparison(tmp_path, monkeypatch, *, invalidate: str, c
         # The successful earlier comparison is not proof after the failure.
         # Watch is withdrawn in every case, including a real posture write.
         assert subject.current_snapshot_binding() is None
+        reconcile_fixtures._assert_test_direct_lane_withdrawn(subject, ack)
         assert subject._epoch > old_epoch
         assert callbacks == []
         assert subject._publish_event.is_set()
@@ -137,6 +146,7 @@ def _scope_failure_after_comparison(tmp_path, monkeypatch, *, invalidate: str, c
         finally:
             repeat_failure = False
         assert subject.current_snapshot_binding() is None
+        reconcile_fixtures._assert_test_direct_lane_withdrawn(subject, ack)
         assert subject._epoch == epoch
         assert subject._renewal_after_generation == renewal
         assert subject._retry_not_before_monotonic == retry

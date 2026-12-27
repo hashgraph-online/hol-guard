@@ -17,6 +17,7 @@ from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapsh
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.sqlite_tuning import sqlite_operation_deadline_monotonic
 
+from . import test_native_policy_snapshot_reconcile_contention as reconcile_fixtures
 from .native_policy_snapshot_test_fixtures import _DeterministicClock
 from .test_native_policy_snapshot_reconcile_contention import _acked_publisher
 
@@ -395,7 +396,9 @@ def test_a_missed_ancillary_read_after_comparison_can_retry(publisher, monkeypat
     assert not publisher._publish_event.is_set()
 
 
-def test_cross_process_posture_change_after_retry_admission_has_no_old_binding(tmp_path, monkeypatch) -> None:
+def test_cross_process_posture_change_after_retry_admission_has_no_old_binding(
+    tmp_path, monkeypatch, native_hook_force: Path
+) -> None:
     from codex_plugin_scanner.guard import config
 
     subject = _acked_publisher(tmp_path, _DeterministicClock(), "observe")
@@ -406,6 +409,7 @@ def test_cross_process_posture_change_after_retry_admission_has_no_old_binding(t
     assert config.update_guard_settings(
         subject.guard_home, {"protection_posture": "watch"}, skip_approval_gate=True
     ).protection_posture == "watch"
+    ack = reconcile_fixtures._publish_test_direct_lane_ack(subject)
     sample = subject._current_input_fingerprint
     before = sample()
     subject._input_fingerprint = before
@@ -453,8 +457,10 @@ def test_cross_process_posture_change_after_retry_admission_has_no_old_binding(t
     worker = threading.Thread(target=reconcile_once)
     try:
         assert subject.current_snapshot_binding() is not None
+        reconcile_fixtures._assert_test_direct_lane_live(subject, ack)
         worker.start()
         assert reached.wait(10.0), "the pass must either withdraw or enter its retry pause"
+        direct_before_write = (subject._direct_lane_ack_target, subject._direct_lane_lease_expires_at_ms, ack.exists())
         assert config.update_guard_settings(
             subject.guard_home, {"protection_posture": "protected"}, skip_approval_gate=True
         ).protection_posture == "protected"
@@ -462,6 +468,8 @@ def test_cross_process_posture_change_after_retry_admission_has_no_old_binding(t
         # Previously the failed comparison entered the pause with the old
         # Watch binding still live. The new path withdraws before that pause.
         assert subject.current_snapshot_binding() is None
+        assert direct_before_write == (None, 0, False)
+        reconcile_fixtures._assert_test_direct_lane_withdrawn(subject, ack)
         assert lane_closed and retry_pauses == [] and callbacks == []
         assert subject._publish_event.is_set()
     finally:
