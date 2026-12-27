@@ -4,7 +4,8 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
-- [ ] Verify the compact resident queue reply for interactive review and bound script consent. Check the stored request ID, a folded retry, a missing reply and the previous resident on the same installed build.
+- [x] Verify the installed queue at `d27acdb07c`. The current resident returned the request ID and rendered answer without a dashboard row. A retry reused the same request. Losing the committed reply blocked the command without repeating the write. The preceding candidate resident returned its original row to the new package. The installed Bash sink also passed the one-time consent and replay check.
+- [ ] Repeat the queue checks on the final build with the last released resident. The preceding candidate used the same command program as the new package.
 
 Use one branch and one PR for all remaining work. Batch review fixes together. The detailed entries below track individual cases within these four checks.
 
