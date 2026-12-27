@@ -258,7 +258,9 @@ export function CloudConnector({
         setOpen(true);
       } else throw new Error();
     } catch {
-      setMessage("Guard couldn’t confirm this change. Check your project access and try again.");
+      setMessage(action === "share"
+        ? "Guard couldn’t confirm sharing. Check the conversation before trying again."
+        : "Guard couldn’t confirm this change. Check your project access and try again.");
     } finally {
       setBusy(false);
       setProof(undefined);
@@ -287,6 +289,7 @@ export function CloudConnector({
     />
   );
   if (reviewThread) {
+    if (busy) return <p role="status">Sharing {name}’s reply…</p>;
     if (retrying) return <p role="status">Checking for a reply from {name}…</p>;
     if ((answer && !remaining) || progress === "expired") {
       return <p role="status">{chatStatus("expired", name)}</p>;
@@ -409,7 +412,7 @@ function chatStatus(progress: string, name: string) {
     case "changed": return "The chat changed. Check the message box before trying again.";
     case "long": return "The answer was too long to share. Try a shorter request.";
     case "empty": return name + " sent an empty answer. Try asking a more specific question.";
-    case "expired": return "Review time ran out. Your reply stayed private. Connect again to retry.";
+    case "expired": return "Review time ended. Check the conversation to see whether the reply was shared.";
     default: return "No reply confirmed. Check the chat before trying again.";
   }
 }
