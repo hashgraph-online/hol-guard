@@ -53,9 +53,8 @@ impl UvCopyWitness {
         command: &str,
     ) -> Option<Box<Self>> {
         let primary = result.packages.first()?;
-        let field = |key| {
-            optional_string(primary.get(key)).or_else(|| optional_string(context.get(key)))
-        };
+        let field =
+            |key| optional_string(primary.get(key)).or_else(|| optional_string(context.get(key)));
         if result.user_copy.next_step.as_deref() != Some(command) {
             return None;
         }
@@ -183,9 +182,7 @@ fn fallback_suppresses_uv_copy(
     reason: Option<&Map<String, Value>>,
     locally_generated: bool,
 ) -> bool {
-    reason.is_some_and(|reason| {
-        !locally_generated || !UvCopyWitness::local_fallback_reason(reason)
-    })
+    reason.is_some_and(|reason| !locally_generated || !UvCopyWitness::local_fallback_reason(reason))
 }
 
 /// A rebuild may carry an exact previously minted UV copy witness. No other
@@ -376,11 +373,7 @@ pub(super) fn finalize_evaluation_with_uv_copy(
     };
     if uv_copy_allowed {
         result.uv_copy_witness = retained_uv_copy.or_else(|| {
-            UvCopyWitness::capture(
-                &result,
-                &draft.fix_context,
-                fix_command.as_deref()?,
-            )
+            UvCopyWitness::capture(&result, &draft.fix_context, fix_command.as_deref()?)
         });
     }
     result

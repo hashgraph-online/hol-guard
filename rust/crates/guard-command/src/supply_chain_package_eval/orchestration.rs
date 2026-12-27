@@ -329,11 +329,7 @@ pub(super) fn evaluate_package_request_artifact_uncached(
             local_fallback,
         );
         if let Some(reason) = cloud_fallback_reason.as_ref() {
-            fallback = with_additional_reason_result(
-                fallback,
-                reason.clone(),
-                local_fallback,
-            );
+            fallback = with_additional_reason_result(fallback, reason.clone(), local_fallback);
             if cloud_fallback_requires_reconnect_copy(reason) {
                 fallback = with_cloud_auth_reconnect_copy_result(fallback);
             }
@@ -482,11 +478,7 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         local_fallback,
     );
     if let Some(reason) = cloud_fallback_reason.as_ref() {
-        result = with_additional_reason_result(
-            result,
-            reason.clone(),
-            local_fallback,
-        );
+        result = with_additional_reason_result(result, reason.clone(), local_fallback);
         if cloud_fallback_requires_reconnect_copy(reason) {
             result = with_cloud_auth_reconnect_copy_result(result);
         }

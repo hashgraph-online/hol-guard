@@ -368,12 +368,10 @@ fn uv_cloud_copy_rebuild_keeps_an_unchanged_primary_witness() {
         rebuilt["user_copy"]["next_step"],
         initial["user_copy"]["next_step"]
     );
-    assert!(
-        rebuilt["user_copy"]["harness_message"]
-            .as_str()
-            .unwrap()
-            .contains("uv pip install example==2.0")
-    );
+    assert!(rebuilt["user_copy"]["harness_message"]
+        .as_str()
+        .unwrap()
+        .contains("uv pip install example==2.0"));
     assert!(rebuilt.get("uv_copy_witness").is_none());
 }
 
@@ -438,10 +436,7 @@ fn uv_cloud_copy_accepts_only_typed_policy_attribution() {
         Some(json!([rule])),
     );
     assert_eq!(top["matched_rule_id"], "default-pypi-high-block");
-    assert_eq!(
-        top["user_copy"]["next_step"],
-        "uv pip install example==2.0"
-    );
+    assert_eq!(top["user_copy"]["next_step"], "uv pip install example==2.0");
 
     for reason in [
         json!({"code": "policy_rule_match", "policyRuleId": null}),

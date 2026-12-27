@@ -161,11 +161,8 @@ fn a_transport_reason_can_extend_only_the_exact_locally_minted_proof() {
 
     let mut mutated = result.clone();
     mutated.packages[0].insert("recommendedFixVersion".into(), json!("3.0"));
-    let mutated = super::super::fallback_packages::with_additional_reason_result(
-        mutated,
-        reason,
-        true,
-    );
+    let mutated =
+        super::super::fallback_packages::with_additional_reason_result(mutated, reason, true);
     assert!(UvCopyWitness::retained(&mutated, &request, "block").is_none());
 
     for code in ["external_tarball_source", "unknown_source_risk"] {
@@ -221,7 +218,11 @@ fn only_a_unique_other_local_package_rule_can_explain_a_policy_override_reason()
     let mut cloud = baseline.clone();
     cloud.enforcement = "premium_cloud".into();
     assert!(!ordinary(&cloud));
-    for code in ["insecure_source_url", "git_dependency_source", "unknown_global_reason"] {
+    for code in [
+        "insecure_source_url",
+        "git_dependency_source",
+        "unknown_global_reason",
+    ] {
         let mut global = baseline.clone();
         global.reasons.push(object(json!({"code": code})));
         assert!(!ordinary(&global));
