@@ -219,6 +219,14 @@ def check_retained_bounded_hook_entrypoints(tmp_path: Path) -> None:
         cases.append(("opencode", 25, _RETAINED_OPENCODE, "--opencode-forward"))
     for harness, budget, script, mode in cases:
         home = tmp_path / f"valid-{harness}-{mode.removeprefix('--')}"
+        if os.name == "nt":
+            # A runner's temporary directory may grant access to other users.
+            # Apply the same private ACL as the store before creating children.
+            from codex_plugin_scanner.guard.native_policy_snapshot_windows_atomic import (
+                _windows_ensure_private_directory,
+            )
+
+            _windows_ensure_private_directory(home)
         workspace = home / "space é"
         workspace.mkdir(parents=True)
         argv = [
@@ -261,7 +269,7 @@ def check_retained_bounded_hook_entrypoints(tmp_path: Path) -> None:
             finally:
                 daemon.shutdown()
                 thread.join(timeout=5)
-        assert allowed.returncode == 0, (allowed.stdout, allowed.stderr)
+        assert allowed.returncode == 0, (harness, mode, Handler.paths, allowed.stdout, allowed.stderr)
         assert json.loads(allowed.stdout)["decision"] == "allow"
         assert json.loads(marker.read_text(encoding="utf-8")) == [str(pinned), mode]
         assert Handler.paths == [f"/v1/hooks/{harness}"]
