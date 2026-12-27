@@ -51,6 +51,7 @@ use std::path::Path;
 
 #[path = "workspace_redirects_data_writes.rs"]
 mod data_writes;
+pub(in crate::pretool) use data_writes::may_run_a_file;
 #[path = "workspace_redirects_readers_text.rs"]
 mod readers_text;
 use readers_text::Readers;
