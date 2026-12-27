@@ -144,10 +144,7 @@ impl RuntimeHookEvidenceWriter {
         }
         let record = EvidenceRecord::CommandActivity(activity);
         let mut state = self.lock_state();
-        if state.stopping
-            || state.records.len() >= self.max_records
-            || state.queued_bytes + record.payload_bytes() > self.max_bytes
-        {
+        if state.stopping || !state.has_room(&record, self.max_records, self.max_bytes) {
             if legacy {
                 state.dropped += 1;
             }
@@ -233,10 +230,7 @@ impl RuntimeHookEvidenceWriter {
             state.degraded = true;
             return EvidenceSubmission::Terminal;
         }
-        if state.stopping
-            || state.records.len() >= self.max_records
-            || state.queued_bytes + record.payload_bytes() > self.max_bytes
-        {
+        if state.stopping || !state.has_room(&record, self.max_records, self.max_bytes) {
             if legacy {
                 state.dropped += 1;
             }

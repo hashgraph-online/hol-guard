@@ -105,6 +105,47 @@ def test_receipt_retry_after_journal_refusal_reaches_storage_once(native_hook_fo
     assert stored() == 1
 
 
+def test_post_tool_survives_temporary_journal_refusal(native_hook_force: Path, tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard", prime_policy_integrity=False, allow_system_keyring=False)
+    writer = _writer(store)
+    journal = store.guard_home / "runtime-hook-evidence.jsonl"
+    payload = {"tool_call_id": "call_test_0123456789abcdef", "tool_input": {"command": "echo example"}}
+    try:
+        assert writer.submit_hook_edge_evidence(
+            receipt=None,
+            receipt_recorded=False,
+            activity={"harness": "codex", "payload": payload, "response": {"policy_action": "warn"}, "settled": True},
+            activity_recorded=False,
+        )
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if writer.stats()["processed"]:
+                try:
+                    if journal.stat().st_size == 0:
+                        break
+                except FileNotFoundError:
+                    break
+            time.sleep(0.02)
+        assert writer.stats()["processed"] == 1
+        if journal.exists():
+            assert journal.stat().st_size == 0
+            journal.unlink()
+        journal.mkdir()
+        assert writer.submit_post_tool_activity(harness="codex", event="PostToolUse", payload=payload)
+        deadline = time.monotonic() + 10
+        while writer.stats()["failures"] < 2 and not writer.stats()["dropped"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert writer.stats()["failures"] >= 2
+        assert writer.stats()["dropped"] == 0
+        journal.rmdir()
+    finally:
+        assert writer.stop(timeout_seconds=5)
+    with sqlite3.connect(store.path) as db:
+        rows = db.execute("SELECT policy_action, execution_status FROM command_activity").fetchall()
+    assert rows == [("warn", "confirmed_success")]
+    assert writer.stats()["dropped"] == 0
+
+
 def test_native_receipt_link_records_the_edge_receipt() -> None:
     from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
 

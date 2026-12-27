@@ -129,10 +129,7 @@ impl RuntimeHookEvidenceWriter {
         };
         let record = EvidenceRecord::GuardEvent(record);
         let mut state = self.lock_state();
-        if state.stopping
-            || state.records.len() >= self.max_records
-            || state.queued_bytes + record.payload_bytes() > self.max_bytes
-        {
+        if state.stopping || !state.has_room(&record, self.max_records, self.max_bytes) {
             state.dropped += 1;
             state.degraded = true;
             return false;

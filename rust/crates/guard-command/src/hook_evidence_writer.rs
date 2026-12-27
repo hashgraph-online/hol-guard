@@ -999,6 +999,8 @@ pub struct RuntimeHookEvidenceWriterStats {
 struct EvidenceState {
     /// `_records: deque` — pending journal/appends.
     records: VecDeque<EvidenceRecord>,
+    appending: usize,
+    appending_bytes: usize,
     /// `_queued_bytes`.
     queued_bytes: usize,
     /// `_durable` — journal-appended awaiting store persistence.
@@ -1147,10 +1149,7 @@ impl RuntimeHookEvidenceWriter {
             state.receipt_deduped += 1;
             return true;
         }
-        if state.stopping
-            || state.records.len() >= self.max_records
-            || state.queued_bytes + record.payload_bytes() > self.max_bytes
-        {
+        if state.stopping || !state.has_room(&record, self.max_records, self.max_bytes) {
             state.receipt_dropped += 1;
             state.dropped += 1;
             state.degraded = true;
@@ -1697,6 +1696,10 @@ impl EvidenceWorker {
                 continue;
             }
             state.queued_bytes = state.queued_bytes.saturating_sub(record.payload_bytes());
+            if record.retry_append() && !state.durable.contains_key(&record.record_id()) {
+                state.appending += 1;
+                state.appending_bytes += record.payload_bytes();
+            }
             batch.push(record);
         }
         while let Some(record) = waiting.pop_back() {

@@ -2,6 +2,41 @@
 
 use super::*;
 
+impl EvidenceRecord {
+    pub(super) fn retry_append(&self) -> bool {
+        matches!(self, Self::CommandActivity(_) | Self::McpDiscovery(_))
+    }
+}
+
+impl EvidenceState {
+    // The writer releases the queue lock for disk I/O. Reserve room for
+    // unjournaled activities until we know which ones must return to it.
+    pub(super) fn has_room(
+        &self,
+        record: &EvidenceRecord,
+        max_records: usize,
+        max_bytes: usize,
+    ) -> bool {
+        self.records.len() + self.appending < max_records
+            && self.queued_bytes + self.appending_bytes + record.payload_bytes() <= max_bytes
+    }
+
+    fn retry_append_later(&mut self, record: &EvidenceRecord) -> bool {
+        let now = Instant::now();
+        if self.stopping && self.drain_deadline.is_none_or(|deadline| now >= deadline) {
+            self.skipped = true;
+            return false;
+        }
+        let id = record.record_id();
+        let attempts = self.retry_attempts.entry(id.clone()).or_default();
+        *attempts = attempts.saturating_add(1);
+        self.retry_at.insert(id, now + retry_backoff(*attempts));
+        self.queued_bytes += record.payload_bytes();
+        self.records.push_back(record.clone());
+        true
+    }
+}
+
 impl EvidenceWorker {
     pub(super) fn journal_batch(&self, batch: &[EvidenceRecord]) -> Vec<bool> {
         let pending = {
@@ -24,16 +59,24 @@ impl EvidenceWorker {
             .into_iter();
         let mut ready = vec![true; batch.len()];
         let mut state = self.lock_state();
+        state.appending = 0;
+        state.appending_bytes = 0;
         let mut lost_receipts = false;
         for (index, record) in pending {
             // A seam contract violation cannot let an unjournaled record
             // reach the store. Every pending record needs its own result.
             if outcomes.next().is_some_and(|result| result.is_ok()) {
+                state.retry_attempts.remove(&record.record_id());
+                state.retry_at.remove(&record.record_id());
                 state.durable.insert(record.record_id(), record.clone());
             } else {
                 ready[index] = false;
-                state.dropped += 1;
                 state.failures += 1;
+                state.degraded = true;
+                if record.retry_append() && state.retry_append_later(record) {
+                    continue;
+                }
+                state.dropped += 1;
                 if record.is_receipt() {
                     state.receipt_dropped += 1;
                     state.receipt_failures += 1;
@@ -41,7 +84,6 @@ impl EvidenceWorker {
                     // must be able to journal it under the same decision ID.
                     lost_receipts |= state.receipt_seen.remove(&record.record_id());
                 }
-                state.degraded = true;
             }
         }
         if lost_receipts {
