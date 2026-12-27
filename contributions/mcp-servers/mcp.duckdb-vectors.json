@@ -108,7 +108,7 @@
     "Start the server without a folder and without mcp.write: true: index, update_vocabulary and assign_labels are then absent, and no tool writes next to the documents.",
     "Point the server at a copy of the database, or at a file that the process cannot write: search and read_document otherwise open it writable, and can complete its schema and indexes.",
     "The tools return the text, titles, attributes and relative paths of the indexed documents. Enable the server only for a corpus that you accept to disclose to the agent and its model.",
-    "Keep a local embedding model, cached beforehand: it downloads on first use. With Bedrock, search sends each query to AWS, and index sends the text of the documents.",
+    "Keep a local embedding model, cached beforehand: it downloads on first use. With Bedrock, AWS receives each query of search, the text of the documents that index reads, and the names and descriptions of labels that assign_labels compares.",
     "Build the keyword index before you serve the file: a search that finds it out of date rebuilds it, and DuckDB may then download its fts extension.",
     "Keep the documents and their label files in git before you allow mcp.write: true, and review what assign_labels and update_vocabulary changed."
   ]
