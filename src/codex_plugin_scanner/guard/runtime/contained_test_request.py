@@ -98,6 +98,8 @@ def check_receipt(
     receipt = {key: response[key] for key in keys if key in response}
     if isinstance(response.get("approval_resume"), Mapping):
         receipt["approval_resume"] = {}
+    if role == "capability":
+        receipt.update(_hook_verdict(response))
 
     try:
         answer = restricted_native(
@@ -118,6 +120,14 @@ def check_receipt(
     if not isinstance(outcome, str) or outcome not in ("accept", "reject", "retry_wrapped"):
         raise _verification_failure(response)
     return outcome
+
+
+def _hook_verdict(response: Mapping[str, object]) -> dict[str, object]:
+    """Return the verdict Claude Code and Codex state only inside their hook output."""
+    output = response.get("hookSpecificOutput")
+    if isinstance(output, Mapping) and "permissionDecision" in output:
+        return {"permission_decision": output["permissionDecision"]}
+    return {}
 
 
 def _receipt_fields(response: Mapping[str, object]) -> dict[str, object]:
@@ -146,7 +156,10 @@ def workspace_evidence(role: str, response: object, *, first: Mapping[str, objec
 
     if not isinstance(response, Mapping) or authority_unavailable(response):
         return "reject"
-    request: dict[str, object] = {"role": role, "current": _project(response)}
+    current = _project(response)
+    if role in ("host", "windows_reader"):
+        current.update(_hook_verdict(response))
+    request: dict[str, object] = {"role": role, "current": current}
     if first is not None:
         request["first"] = _project(first)
     try:
@@ -156,7 +169,7 @@ def workspace_evidence(role: str, response: object, *, first: Mapping[str, objec
     if isinstance(answer, dict) and set(answer) == {"evidence"}:
         result = answer["evidence"]
         expected = {
-            "chain": ("reject", "sandbox", "worktree", "publish"),
+            "chain": ("reject", "sandbox", "boxed", "worktree", "publish"),
             "recheck": ("reject", "changed", "same"),
             "host": ("reject", "allow"),
             "windows_reader": ("reject", "allow"),

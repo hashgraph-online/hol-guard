@@ -47,7 +47,11 @@ def _expected(flow: dict[str, object]) -> dict[str, object]:
 
 
 def assert_native_cloud_connect_views(
-    store: GuardStore, *, network_enrollment: bool, expected_runtime: Path | None = None
+    store: GuardStore,
+    *,
+    network_enrollment: bool,
+    expected_runtime: Path | None = None,
+    wait_for_warm_up: bool = False,
 ) -> None:
     # Fresh unpaired local store, no actual OAuth or browser operation.
     daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
@@ -56,6 +60,8 @@ def assert_native_cloud_connect_views(
         if expected_runtime is not None:
             process = daemon._daemon._process
             assert process is not None and Path(process.args[0]).resolve() == expected_runtime
+        if wait_for_warm_up:
+            assert daemon.wait_for_hook_worker()
         server = daemon._server
         assert _read(daemon) == _expected(_IDLE)
         failed: dict[str, object] = {"state": "failed", "request_id": "cloud-failed"}

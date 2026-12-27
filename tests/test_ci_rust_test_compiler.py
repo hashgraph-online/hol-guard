@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -36,7 +37,10 @@ def _optimized_build(monkeypatch: pytest.MonkeyPatch) -> None:
             ["rustc", "--crate-name", "hol_guard_runtime", "--crate-type", "bin", "src/main.rs"],
             ["-C", "strip=debuginfo"],
         ),
-        (["rustc", "--crate-name", "hol_guard_runtime", "--crate-type", "rlib", "src/lib.rs"], []),
+        (
+            ["rustc", "--crate-name", "hol_guard_runtime", "--crate-type", "rlib", "src/lib.rs"],
+            ["-C", "lto=off"],
+        ),
         (
             ["rustc", "--crate-name", "hol_guard_runtime", "--crate-type", "bin", "--test", "src/main.rs"],
             ["-C", "opt-level=0", "-C", "link-arg=-fuse-ld=lld"],
@@ -133,6 +137,58 @@ def test_the_command_library_stays_optimized_for_its_integration_tests(
         "rustc",
         [*arguments, "-C", "lto=off", *PARALLEL],
     )
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="The Linux runner provides flock")
+@pytest.mark.parametrize("fast", ["true", "false"])
+def test_optimized_runtime_library_and_tests_take_turns(tmp_path: Path, fast: str) -> None:
+    lock = tmp_path / "runtime-crate.lock"
+    log = tmp_path / "log"
+    for name in ("sccache", "rustc"):
+        program = tmp_path / name
+        program.write_text(
+            f'#!/bin/bash\necho start >> "{log}"\nsleep 0.5\necho end >> "{log}"\n',
+            encoding="utf-8",
+        )
+        program.chmod(0o755)
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "HOL_GUARD_CI_FAST_NATIVE": fast,
+        "RUNNER_TEMP": str(tmp_path),
+    }
+    wrapper = ["bash", str(ROOT / "scripts/ci/rust_test_compiler.sh"), "rustc", "--crate-name"]
+    library = ["hol_guard_runtime", "--crate-type", "lib", "src/lib.rs"]
+    harness = ["hol_guard_runtime", "src/lib.rs", "--test"]
+    builds = [subprocess.Popen([*wrapper, *arguments], env=environment) for arguments in (library, harness)]
+    assert [build.wait(timeout=20) for build in builds] == [0, 0]
+    order = log.read_text(encoding="utf-8").split()
+    assert sorted(order) == ["end", "end", "start", "start"]
+    if fast == "false":
+        assert order == ["start", "end", "start", "end"]
+    assert lock.exists() is (fast == "false")
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="The Linux runner provides flock")
+def test_the_runtime_lock_reports_a_failed_compile_and_leaves_other_crates_alone(tmp_path: Path) -> None:
+    lock = tmp_path / "runtime-crate.lock"
+    program = tmp_path / "sccache"
+    program.write_text("#!/bin/bash\nexit 3\n", encoding="utf-8")
+    program.chmod(0o755)
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+    }
+    wrapper = ["bash", str(ROOT / "scripts/ci/rust_test_compiler.sh"), "rustc", "--crate-name"]
+    program_arguments = ["hol_guard_runtime", "--crate-type", "bin", "src/main.rs"]
+    # The program waits for the library's output, so it must never hold the lock.
+    for arguments in (["guard_command", "--test", "src/lib.rs"], program_arguments):
+        assert subprocess.run([*wrapper, *arguments], env=environment, timeout=5).returncode == 3
+        assert not lock.exists()
+    library = ["hol_guard_runtime", "--crate-type", "lib", "src/lib.rs"]
+    assert subprocess.run([*wrapper, *library], env=environment, timeout=5).returncode == 3
+    assert lock.exists()
 
 
 def _launcher(tmp_path: Path, script: str, arguments: list[str]) -> tuple[str, list[str]]:

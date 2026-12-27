@@ -1,6 +1,6 @@
 use super::*;
 
-fn installed_python() -> Option<PathBuf> {
+pub(super) fn installed_python() -> Option<PathBuf> {
     guard_runtime_windows_process::trusted_install_roots()
         .into_iter()
         .filter_map(|root| std::fs::read_dir(root).ok())
@@ -234,13 +234,13 @@ fn python3_falls_back_to_python_exe_in_the_same_directory() {
     std::fs::write(bin.path().join("python.exe"), "").unwrap();
     let search_path = bin.path().to_str().unwrap();
     // The match is found, then rejected only because the directory is untrusted.
-    let error = resolve_executable("python3", search_path).unwrap_err();
+    let error = resolve_executable("python3", search_path, bin.path()).unwrap_err();
     assert!(
         error.message.contains("installed for all users"),
         "{}",
         error.message
     );
-    let error = resolve_executable("node", search_path).unwrap_err();
+    let error = resolve_executable("node", search_path, bin.path()).unwrap_err();
     assert!(
         error.message.contains("could not be resolved"),
         "{}",
@@ -447,7 +447,10 @@ fn a_pytest_run_starts_the_base_install_its_environment_names() {
     .map(str::to_owned)
     .collect();
     let launch = parse(&arguments).unwrap();
-    assert_eq!(launch.executable, trusted_executable(&python).unwrap());
+    assert_eq!(
+        launch.executable,
+        python::interpreter(&python, &workspace).unwrap()
+    );
     assert_eq!(
         launch.environment_interpreter.as_deref(),
         Some(Path::new(r"..\.venv\Scripts\python.exe"))
@@ -629,7 +632,7 @@ fn tsx_workspace() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let bin = directory.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let node = bin.join("node.exe");
-    std::fs::write(&node, b"MZ fixture").unwrap();
+    std::fs::write(&node, b"MZ fixture --experimental-test-isolation").unwrap();
     std::fs::OpenOptions::new()
         .write(true)
         .open(&node)
@@ -701,6 +704,58 @@ fn a_planned_tsx_test_run_imports_the_staged_loader() {
     );
     assert_eq!(arguments[5..], ["--test", "a.test.ts"], "{arguments:?}");
     assert!(launch.build.is_some_and(|build| build.outputs.is_empty()));
+}
+
+#[test]
+fn a_node_test_run_reads_its_files_from_the_private_copy() {
+    let (directory, workspace, bin) = tsx_workspace();
+    let app = workspace.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(app.join("a.test.js"), "").unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let outside = canonical(elsewhere.path()).unwrap().join("outside.test.js");
+    std::fs::write(&outside, "").unwrap();
+    let text = |path: &Path| path.to_string_lossy().into_owned();
+    let node = text(&bin.join("node.exe"));
+    let launch = |node: &str, words: &[&str]| {
+        let command: Vec<String> = [node, "--test"]
+            .iter()
+            .chain(words)
+            .map(|word| (*word).to_owned())
+            .collect();
+        parse(&test_launch(
+            &workspace,
+            crate::windows_node_test::NODE_TEST_PROFILE,
+            &command,
+        ))
+    };
+    // A file spelled from the drive is read from the copy, not the live tree.
+    let started = launch(&node, &[&text(&app.join("a.test.js"))]).unwrap();
+    let last = Path::new(started.arguments.last().unwrap());
+    assert!(!last.is_absolute(), "{last:?}");
+    assert!(last.ends_with("app/a.test.js"), "{last:?}");
+    assert!(launch(&node, &["--test-isolation=none", "app/a.test.js"]).is_ok());
+    let import = format!("--import={}", text(&app.join("a.test.js")));
+    for words in [
+        &[text(&outside).as_str()][..],
+        &[import.as_str(), "app/a.test.js"],
+        &["--test-isolation=process", "app/a.test.js"],
+        &["--experimental-test-isolation=process", "app/a.test.js"],
+    ] {
+        assert!(launch(&node, words).is_err(), "{words:?}");
+    }
+    // A Node without the option would refuse to start.
+    let old = directory.path().join("old");
+    std::fs::create_dir_all(&old).unwrap();
+    let old = old.join("node.exe");
+    std::fs::write(&old, b"MZ fixture").unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&old)
+        .unwrap()
+        .set_len(crate::windows_node_build::MINIMUM_RUNTIME_BYTES)
+        .unwrap();
+    assert!(launch(&text(&old), &["app/a.test.js"]).is_err());
 }
 
 #[test]
@@ -792,13 +847,13 @@ fn inline_python_finds_an_installed_git_on_its_path() {
     let git = git_directory(std::env::var_os("PATH").as_deref(), &roots)
         .expect("git.exe must be on PATH under an installed-programs root");
     let python = Path::new(r"C:\Program Files\Python312\python.exe");
-    let path = environment(python, false, None)
+    let path = environment(python, false, false, None)
         .into_iter()
         .find(|(name, _)| name == "PATH")
         .map(|(_, value)| value)
         .unwrap();
     assert!(std::env::split_paths(&path).any(|entry| entry == git));
-    let node = environment(python, true, None)
+    let node = environment(python, true, false, None)
         .into_iter()
         .find(|(name, _)| name == "PATH")
         .map(|(_, value)| value)

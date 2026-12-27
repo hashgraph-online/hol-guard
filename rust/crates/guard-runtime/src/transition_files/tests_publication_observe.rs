@@ -415,7 +415,8 @@ fn a_store_failure_is_named_by_what_the_caller_can_do_about_it() {
 
 #[test]
 fn the_desktop_proxy_crosses_into_the_hook_only_when_explicit_and_absolute() {
-    const PROXY: &str = "/Applications/HOL Guard.app/Contents/MacOS/HOL Guard";
+    let proxy = crate::test_paths::absolute("/Applications/HOL Guard.app/Contents/MacOS/HOL Guard");
+    let installed = proxy.as_str();
     let source = |desktop: Option<&str>, proxy: &str| {
         let mut source = BTreeMap::new();
         if let Some(desktop) = desktop {
@@ -429,16 +430,16 @@ fn the_desktop_proxy_crosses_into_the_hook_only_when_explicit_and_absolute() {
         source
     };
     for (desktop, proxy) in [
-        (None, PROXY),
-        (Some("0"), PROXY),
+        (None, installed),
+        (Some("0"), installed),
         (Some("1"), "relative/proxy"),
     ] {
         assert!(desktop_hook_proxy_context(&source(desktop, proxy)).is_empty());
     }
-    let context = desktop_hook_proxy_context(&source(Some("1"), PROXY));
+    let context = desktop_hook_proxy_context(&source(Some("1"), installed));
     assert_eq!(context.len(), 2);
     assert_eq!(context["HOL_GUARD_DESKTOP"], "1");
-    assert_eq!(context["HOL_GUARD_DESKTOP_HOOK_PROXY"], PROXY);
+    assert_eq!(context["HOL_GUARD_DESKTOP_HOOK_PROXY"], installed);
 }
 
 #[cfg(unix)]

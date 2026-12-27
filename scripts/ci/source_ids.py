@@ -17,12 +17,14 @@ import tempfile
 import time
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
+from functools import partial
 from pathlib import Path
 from typing import TypedDict
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci.source_dates import dating_supported, descriptor_walk_supported, open_for_date, set_date
+from scripts.ci.source_workers import call_each
 
 RECORD = "source-ids.json"
 RECORD_VERSION = 2
@@ -71,10 +73,6 @@ def _git(root: Path, *arguments: str) -> str:
     return result.stdout.decode("utf-8", "surrogateescape")
 
 
-def _listed(output: str) -> list[str]:
-    return [entry for entry in output.split("\0") if entry]
-
-
 def _relative(name: str) -> bool:
     path = Path(name)
     return (
@@ -117,10 +115,6 @@ def _observe_path(root: Path, name: str) -> Observation:
         if index < len(parts) - 1:
             ancestors.append(_anchor_identity(info))
     return info, tuple(ancestors)
-
-
-def _physical_stat(root: Path, name: str) -> os.stat_result:
-    return _observe_path(root, name)[0]
 
 
 def _identity(info: os.stat_result, *, across_open: bool = False) -> tuple[int, ...]:
@@ -196,21 +190,24 @@ def file_ids(root: Path, paths: Sequence[str] = ()) -> dict[str, str]:
         raise SourceIdentityError("checkout identity changed")
     scope = ("--", *(paths or (".",)), *IGNORED)
     names: set[str] = set()
-    for entry in _listed(_git(root, "ls-files", "-z", "--stage", *scope)):
+    for entry in filter(None, _git(root, "ls-files", "-z", "--stage", *scope).split("\0")):
         described, _, name = entry.partition("\t")
         mode, _content, stage = described.split(" ")
         if stage != "0" or mode not in {"100644", "100755"} or name in names:
             raise SourceIdentityError("unmerged or nonregular indexed source")
         names.add(name)
-    names.update(_listed(_git(root, "ls-files", "-z", "--others", *scope)))
-    ids: dict[str, str] = {}
-    for name in sorted(names):
-        try:
-            observed = _observe_path(root, name)
-        except FileNotFoundError:
-            continue
-        ids[name] = _regular_id(root, name, observed)
-    return ids
+    names.update(filter(None, _git(root, "ls-files", "-z", "--others", *scope).split("\0")))
+    listed = sorted(names)
+    ids = call_each(partial(_present_id, root), [(name,) for name in listed])
+    return {name: content for name, content in zip(listed, ids, strict=True) if content is not None}
+
+
+def _present_id(root: Path, name: str) -> str | None:
+    try:
+        observed = _observe_path(root, name)
+    except FileNotFoundError:
+        return None
+    return _regular_id(root, name, observed)
 
 
 def _directory_names(root: Path, starts: Iterable[Path]) -> set[str]:
@@ -227,7 +224,7 @@ def _directory_names(root: Path, starts: Iterable[Path]) -> set[str]:
             base = Path(directory)
             relative = base.relative_to(root).as_posix()
             if relative != ".":
-                if not stat.S_ISDIR(_physical_stat(root, relative).st_mode):
+                if not stat.S_ISDIR(_observe_path(root, relative)[0].st_mode):
                     raise SourceIdentityError("invalid source directory")
                 names.add(relative)
             children[:] = [
@@ -238,7 +235,7 @@ def _directory_names(root: Path, starts: Iterable[Path]) -> set[str]:
             ]
             for child in children:
                 name = (base / child).relative_to(root).as_posix()
-                if not stat.S_ISDIR(_physical_stat(root, name).st_mode):
+                if not stat.S_ISDIR(_observe_path(root, name)[0].st_mode):
                     raise SourceIdentityError("invalid source directory")
     return names
 
@@ -302,8 +299,7 @@ def _read_identity_file(path: Path, limit: int) -> bytes:
     if _linked(info) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise SourceIdentityError("invalid source record file")
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    fd = os.open(path, flags)
-    with os.fdopen(fd, "rb") as stream:
+    with os.fdopen(os.open(path, flags), "rb") as stream:
         opened_info = os.fstat(stream.fileno())
         if _identity(opened_info, across_open=True) != _identity(info, across_open=True):
             raise SourceIdentityError("snapshot open identity changed")
@@ -398,7 +394,7 @@ def _touch_source(root: Path, name: str, observed: Observation, date: float) -> 
 
 
 def date_sources(root: Path, profiles: Iterable[Path], *, expected: Mapping[str, str] | None = None) -> int:
-    """Only backdate verified source identities shared by every complete saved state."""
+    """Only backdate verified identities shared by every saved state; on any failure the caller discards them all."""
     records: list[SourceRecord] = []
     for profile in profiles:
         if (profile / RECORD).exists():
@@ -417,16 +413,20 @@ def date_sources(root: Path, profiles: Iterable[Path], *, expected: Mapping[str,
     unchanged = {name for name, content in ids.items() if all(entry["ids"].get(name) == content for entry in records)}
     if any(_attributes(entry["ids"]) != _attributes(ids) for entry in records):
         unchanged.clear()
-    # Reject unsafe ancestry and changed types first; on any failure the caller discards all state.
-    observed: dict[str, Observation] = {}
-    for name in ids:
-        observation = _observe_path(root, name)
-        info = observation[0]
-        if not (stat.S_ISDIR(info.st_mode) or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)):
-            raise SourceIdentityError("source identity changed")
-        observed[name] = observation
-    for name, observation in observed.items():
-        _touch_source(root, name, observation, UNCHANGED if name in unchanged else changed)
+
+    def observed(again: bool = True) -> list[tuple[str, Observation, float]]:
+        # Reject unsafe files before dating any; a lost worker may have dated some, so then observe again.
+        if again and source_ids(root) != ids:
+            raise SourceIdentityError("source changed before dating")
+        dated: list[tuple[str, Observation, float]] = []
+        for name in ids:
+            info, ancestors = _observe_path(root, name)
+            if not (stat.S_ISDIR(info.st_mode) or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)):
+                raise SourceIdentityError("source identity changed")
+            dated.append((name, (info, ancestors), UNCHANGED if name in unchanged else changed))
+        return dated
+
+    call_each(partial(_touch_source, root), observed(again=False), renew=observed)
     return len(unchanged)
 
 

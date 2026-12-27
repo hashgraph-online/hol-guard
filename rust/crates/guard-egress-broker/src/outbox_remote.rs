@@ -65,6 +65,7 @@ impl PinnedRemote {
 
     /// A repository on this machine, by absolute path.
     pub fn local(path: &Path) -> Option<Self> {
+        let path = &git_path(path);
         if !path.is_absolute() {
             return None;
         }
@@ -75,6 +76,21 @@ impl PinnedRemote {
                 path: path.to_path_buf(),
             },
         })
+    }
+}
+
+/// `path` as git reads it. Windows spells a resolved path `\\?\C:\...`, which
+/// git takes for a server named `?`.
+fn git_path(path: &Path) -> PathBuf {
+    if !cfg!(windows) {
+        return path.to_path_buf();
+    }
+    let Some(text) = path.to_str() else {
+        return path.to_path_buf();
+    };
+    match text.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}").into(),
+        None => text.strip_prefix(r"\\?\").unwrap_or(text).into(),
     }
 }
 

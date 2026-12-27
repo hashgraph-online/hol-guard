@@ -10,6 +10,8 @@ function sessionCount(count: number) {
 }
 
 export function localName(harness: string, label: string) {
+  if (harness === "grok-bot") return "Grok Bot";
+  if (harness === "muse-cloud") return "Muse";
   if (harness === "muse") return "Muse Code";
   if (harness === "grok") return "Grok CLI";
   return label;

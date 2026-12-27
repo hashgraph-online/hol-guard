@@ -112,9 +112,39 @@ def _planned_update_message(
     return "Review the planned installer command before updating."
 
 
+_APPLY_FAILURE_FALLBACK = "HOL Guard could not apply the signed Core update. The installed version stays in place."
+_APPLY_FAILURE_MESSAGES = {
+    "desktop_core_download_failed": (
+        "This Core build is not available for Desktop yet. The installed version stays in place."
+    ),
+    "desktop_core_asset_missing": (
+        "This Core build is not published for Desktop yet. The installed version stays in place."
+    ),
+    "desktop_core_integrity_mismatch": (
+        "The downloaded Core did not match its signed manifest. The installed version stays in place."
+    ),
+    "desktop_core_signature_invalid": (
+        "Desktop could not verify the Core signature. The installed version stays in place."
+    ),
+    "desktop_core_signature_mismatch": (
+        "Desktop could not verify the Core signature. The installed version stays in place."
+    ),
+    "desktop_core_desktop_too_old": (
+        "This Desktop app is too old for the latest Core. Install the newest Desktop, then update Guard again."
+    ),
+}
+
+
+def desktop_core_apply_failure_message(reason_code: str) -> str:
+    return _APPLY_FAILURE_MESSAGES.get(reason_code, _APPLY_FAILURE_FALLBACK)
+
+
 def already_current_update_message(version_check: Mapping[str, object] | None) -> str:
     if not version_check:
         return "HOL Guard is already current."
+    awaiting = version_check.get("awaiting_core_version")
+    if isinstance(awaiting, str) and awaiting.strip():
+        return f"HOL Guard {awaiting.strip()} is released, but its app build is still being published. Try again later."
     latest = version_check.get("latest_version")
     reserved = version_check.get("reserved_alpha_version")
     if (

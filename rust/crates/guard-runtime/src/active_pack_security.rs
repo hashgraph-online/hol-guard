@@ -306,11 +306,25 @@ pub(crate) fn evaluate(input: &Value) -> Result<Value, String> {
             // does. The revocation check below still refuses any bundle that
             // would drop a revocation at this epoch, so the exchange cannot
             // weaken the retained security state.
+            //
+            // A remote Root whose proofs are complete for this activation needs
+            // no rescue: `complete` already read what it says about reviewed
+            // trust and denied nothing over the engine alone. Taking it back
+            // would only last until the published Root is observed again moments
+            // later. A core whose compiler differs from the current publication
+            // would trade the two on every catalog refresh, and each trade
+            // closes policy admission and drops a trust hold for that moment.
+            // A bundle that lists other revocations still reaches the check below.
+            let settled = !old.pending
+                && active_digest == old.active
+                && root["policy"]["revocations"] == old.root["policy"]["revocations"];
             if input["profile"] == "installed"
                 && old.identity["profile"] == "remote"
                 && epoch == old.epoch
                 && authority == old.authority
-                && (old.root["engine"] == header["engine"] || root["engine"] != header["engine"])
+                && (old.root["engine"] == header["engine"]
+                    || root["engine"] != header["engine"]
+                    || settled)
             {
                 return Ok(json!({"ignored":true}));
             }

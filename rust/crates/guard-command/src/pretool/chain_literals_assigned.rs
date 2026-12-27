@@ -185,6 +185,9 @@ fn inline_span(
     let substitution = format!("$({})", assignment.body);
     let begins = command_begins(masked, spans);
     let literal = single_quoted(masked, spans);
+    if word::stored_by_joined_option(chars, &assignment.name) {
+        return None;
+    }
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut last_inlined = assignment.value_end;
     for at in occurrences(chars, &assignment.name) {
@@ -204,6 +207,8 @@ fn inline_span(
         if at == assignment.name_start
             || own_word
             || quoted_escape(masked, spans, at)
+            // `echo "n=$n"` prints the name beside the value.
+            || word::printed_text(chars, spans, begins[at], at)
             || (at > assignment.value_end && word::plain(chars, spans, begins[at], at))
             || rebound.is_some_and(|start| at >= start)
         {
@@ -257,12 +262,18 @@ fn inline_span(
     }
     // A capitalised name may already be exported, and then the assignment
     // reaches every program the rest of the chain starts. The rewrite drops
-    // it, so it holds only when none of them could read it.
+    // it, so it holds only when none of them could read it. A commit hash
+    // steers nothing, so the hooks and filters a Git read may start can have it.
     if assignment
         .name
         .bytes()
         .any(|byte| byte.is_ascii_uppercase())
-        && !exported_name_unread(masked, spans, assignment.value_end)
+        && !exported_name_unread(
+            masked,
+            spans,
+            assignment.value_end,
+            super::git_value::only_a_commit(&assignment.body),
+        )
     {
         return None;
     }

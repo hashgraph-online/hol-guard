@@ -21,6 +21,7 @@ from ci.native_runtime.test_native_hook_client import _state_files
 from codex_plugin_scanner.guard.native_resident_client import close_native_residents
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 from scripts.native_resident_stop_bound import RESIDENT_STOP_TIMEOUT_SECONDS
+from tests.native_runtime_fixtures import _hook_launcher_is_the_built_runtime  # noqa: F401
 
 _NATIVE_BINARY = os.environ.get("HOL_GUARD_NATIVE_BINARY")
 

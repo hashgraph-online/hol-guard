@@ -427,3 +427,23 @@ for (const { name, placementFor } of NO_LABEL_CASES) {
     expect(errors).toEqual([]);
   });
 }
+
+test("the provider page uses an answer that takes longer than one retry waits", async ({ page }) => {
+  test.setTimeout(60_000);
+  await mountProviders(page, { previews: 0, connects: [] });
+  let reads = 0;
+  await page.route(`**/v1/integrations/providers/${FIXTURE_ID}`, async (route) => {
+    reads += 1;
+    if (reads === 1) {
+      await route.abort();
+      return;
+    }
+    // The next retry comes due before this answer does.
+    await new Promise((resolve) => setTimeout(resolve, 15_000));
+    await route.fallback();
+  });
+  await page.goto(`/extensions/${FIXTURE_ID}?${DAEMON}`);
+  await expect(page.getByRole("heading", { name: "Reconnecting to Guard" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: FIXTURE_NAME })).toBeVisible({ timeout: 25_000 });
+  expect(reads).toBe(2);
+});

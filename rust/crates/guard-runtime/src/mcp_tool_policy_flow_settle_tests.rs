@@ -103,3 +103,12 @@ fn a_block_or_another_floor_still_decides() {
         false
     ));
 }
+
+#[test]
+fn an_approval_on_the_hook_card_settles_text_leaving_on_the_relay_too() {
+    let leaving = crate::browser_leak::REASON_CODE;
+    let review = current(GuardAction::Review, leaving);
+    assert!(hook_may_settle(&review, true, &[], false));
+    let block = current(GuardAction::Block, leaving);
+    assert!(!hook_may_settle(&block, true, &[], false));
+}

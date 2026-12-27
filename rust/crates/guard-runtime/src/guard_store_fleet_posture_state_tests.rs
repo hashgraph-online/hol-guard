@@ -349,3 +349,143 @@ fn malformed_inputs_are_refused_without_a_write() {
         0
     );
 }
+
+fn cli_view(connection: &Connection, managed: bool) -> Value {
+    call(
+        connection,
+        cli_status_method,
+        json!({"managed": managed, "generated_at": NOW}),
+    )
+    .unwrap()
+}
+
+#[test]
+fn cli_status_combines_old_views_without_transporting_unrelated_rows() {
+    let connection = store();
+    assert_eq!(
+        cli_view(&connection, false),
+        json!({
+            "generated_at": NOW, "last_sync_at": null,
+            "fleet_posture": {"reporting":"full","managed":false,"opt_out_ignored":false,
+                "full_inventory_requested":false,"last_sent":null}
+        })
+    );
+    put(&connection, SETTINGS_KEY, r#"{"enabled":false}"#);
+    put(&connection, FORCE_FULL_KEY, r#"{"source":"fixture"}"#);
+    put(
+        &connection,
+        LAST_SENT_KEY,
+        r#"{"tools":{"pi":true,"codex":"protected"},"items":{"private":"never-project"}}"#,
+    );
+    put(
+        &connection,
+        "sync_summary",
+        r#"{"synced_at":"old-sync","private":"never-project"}"#,
+    );
+    put(
+        &connection,
+        "receipt_sync_cursor",
+        r#"{"synced_at":"cursor"}"#,
+    );
+    put(
+        &connection,
+        "guard_cloud_review_sync_state",
+        r#"{"private":"never-project"}"#,
+    );
+    let before = connection.total_changes();
+    for managed in [false, true] {
+        let actual = cli_view(&connection, managed);
+        let old = call(&connection, state_method, json!({"status_projection":true})).unwrap();
+        let cloud =
+            crate::guard_store_sync_state::cloud_status_rows::rows_method(&connection).unwrap();
+        assert_eq!(actual["last_sync_at"], cloud["last_sync_at"]);
+        assert_eq!(
+            actual["fleet_posture"]["last_sent"],
+            old["last_sent_status"]
+        );
+        assert_eq!(
+            actual["fleet_posture"]["reporting"],
+            if managed { "full" } else { "minimal" }
+        );
+        assert_eq!(actual["fleet_posture"]["opt_out_ignored"], managed);
+        assert_eq!(actual["fleet_posture"]["full_inventory_requested"], true);
+        assert!(!actual.to_string().contains("never-project"));
+    }
+    assert_eq!(connection.total_changes(), before);
+    put(&connection, SETTINGS_KEY, "not json");
+    put(&connection, FORCE_FULL_KEY, "[]");
+    put(&connection, LAST_SENT_KEY, "{}");
+    put(&connection, "sync_summary", r#"{"synced_at":42}"#);
+    let actual = cli_view(&connection, false);
+    assert_eq!(actual["last_sync_at"], "cursor");
+    assert_eq!(actual["fleet_posture"]["reporting"], "full");
+    assert_eq!(actual["fleet_posture"]["last_sent"], Value::Null);
+    assert_eq!(actual["fleet_posture"]["full_inventory_requested"], false);
+}
+
+#[test]
+fn cli_status_requires_the_exact_view_and_runs_inside_one_snapshot() {
+    assert!(crate::guard_store_op::method_is_snapshot_for_test(
+        "fleet_posture_state"
+    ));
+    assert!(crate::guard_store_op::method_is_snapshot_for_test(
+        CLI_STATUS_METHOD
+    ));
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("store.db");
+    let reader = Connection::open(&path).unwrap();
+    reader
+        .execute_batch(
+            "pragma journal_mode=WAL;
+             create table sync_state (
+                 state_key text primary key,
+                 payload_json text not null,
+                 updated_at text not null
+             );",
+        )
+        .unwrap();
+    put(&reader, SETTINGS_KEY, r#"{"enabled":false}"#);
+    put(&reader, "sync_summary", r#"{"synced_at":"old"}"#);
+    let mut writer = Connection::open(&path).unwrap();
+    reader.execute_batch("begin").unwrap();
+    assert_eq!(
+        object_row(&reader, SETTINGS_KEY).unwrap().unwrap()["enabled"],
+        false
+    );
+    {
+        let tx = writer.transaction().unwrap();
+        put(&tx, SETTINGS_KEY, r#"{"enabled":true}"#);
+        put(&tx, "sync_summary", r#"{"synced_at":"new"}"#);
+        tx.commit().unwrap();
+    }
+    let old = cli_view(&reader, false);
+    assert_eq!(old["fleet_posture"]["reporting"], "minimal");
+    assert_eq!(old["last_sync_at"], "old");
+    reader.execute_batch("rollback").unwrap();
+    let new = cli_view(&reader, false);
+    assert_eq!(new["fleet_posture"]["reporting"], "full");
+    assert_eq!(new["last_sync_at"], "new");
+    let before = reader.total_changes();
+    // Old callers omit the new field; both old response shapes stay intact.
+    let raw = call(&reader, state_method, json!({})).unwrap();
+    assert!(raw.get("last_sent").is_some());
+    let legacy = call(&reader, state_method, json!({"status_projection": true})).unwrap();
+    assert!(legacy.get("last_sent_status").is_some());
+    for args in [
+        json!({"managed": null, "generated_at": NOW}),
+        json!({"managed": false, "generated_at": null}),
+        json!({"managed": [], "generated_at": NOW}),
+        json!({}),
+        json!({"managed": false}),
+        json!({"generated_at": NOW}),
+        json!({"managed": 1, "generated_at": NOW}),
+        json!({"managed": false, "generated_at": 1}),
+        json!({"managed": false, "generated_at": NOW, "foreign": 1}),
+    ] {
+        assert_eq!(
+            refusal(call(&reader, cli_status_method, args)),
+            "invalid_cli_status"
+        );
+    }
+    assert_eq!(reader.total_changes(), before);
+}

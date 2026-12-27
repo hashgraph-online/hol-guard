@@ -247,6 +247,47 @@ fn a_move_the_walk_cannot_read_as_the_shell_does_is_refused() {
     assert!(shaped("cd deep && ls && cd ..", &ws));
 }
 
+/// Frameworks name route folders with brackets (`app/[slug]`). Inside quotes
+/// the shell enters the folder as it is named, so the run is bounded like one
+/// in any other folder. Outside quotes the word is a pattern, a quoted star or
+/// brace keeps its review, and so does a name that links out of the workspace
+/// or that is not there to be looked at.
+#[test]
+fn a_quoted_route_folder_is_bounded_and_a_pattern_is_not() {
+    let ws = workspace("cd-route-folder", true);
+    std::fs::create_dir_all(ws.join("app/[slug]")).unwrap();
+    std::os::unix::fs::symlink(Path::new("/etc"), ws.join("[out]")).unwrap();
+    let full = ws.display();
+    for command in [
+        "cd \"app/[slug]\" && ls".to_owned(),
+        "cd 'app/[slug]' && ls".to_owned(),
+        format!("cd \"{full}/app/[slug]\" && ls"),
+        "cd app && ls && cd \"../app/[slug]\" && ls".to_owned(),
+        "cd \"app/[slug]\" && ls && cd ../.. && ls".to_owned(),
+    ] {
+        assert!(shaped(&command, &ws), "{command}");
+    }
+    let stopped = [
+        "cd app/[slug] && ls",
+        "cd \"app/\"[slug] && ls",
+        "cd app/\\[slug\\] && ls",
+        "cd \"app/*\" && ls",
+        "cd \"app/{slug}\" && ls",
+        "cd \"app/[slug]\" && ls && cd ../../..",
+        "cd \"app/[slug]\" && cat ../../../secret",
+        "cd app && ls && cd \"../[out]\"",
+        "cd \"[out]\" && ls",
+        "cd \"app/[new]\" && ls",
+    ];
+    for command in stopped {
+        assert!(!shaped(command, &ws), "{command}");
+    }
+    // `Set-Location` reads the same word as a wildcard class.
+    crate::powershell_reads::with_windows_powershell_reads(|| {
+        assert!(!shaped("cd \"app/[slug]\" && ls", &ws));
+    });
+}
+
 /// Only the shell's own `cd` moves the shell. A program in the workspace that
 /// carries the builtin's name is an ordinary executable, and the walk never
 /// moved for it, so its operand is read as the path it is.

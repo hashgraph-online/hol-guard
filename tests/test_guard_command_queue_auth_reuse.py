@@ -38,7 +38,10 @@ def _reuse(store: _Store, resolver: _Resolver) -> dict[str, object]:
 def test_an_unchanged_sign_in_is_resolved_once(tmp_path: Path) -> None:
     store, resolver = _Store(tmp_path), _Resolver()
 
-    assert _reuse(store, resolver) == _reuse(store, resolver)
+    first = _reuse(store, resolver)
+    second = _reuse(store, resolver)
+
+    assert second == first
     assert resolver.calls == 1
 
 

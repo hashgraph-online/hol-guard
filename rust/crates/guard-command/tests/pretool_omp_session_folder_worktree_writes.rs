@@ -5,6 +5,7 @@
 //! a "folder" that holds the home directory, proves nothing and keeps its
 //! review.
 
+use crate::plain_paths;
 use std::path::{Path, PathBuf};
 
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
@@ -33,9 +34,9 @@ fn layout(label: &str) -> Layout {
     let folder = home.join("projects");
     std::fs::create_dir_all(&folder).unwrap();
     Layout {
-        root: std::fs::canonicalize(&root).unwrap(),
-        home: std::fs::canonicalize(&home).unwrap(),
-        folder: std::fs::canonicalize(&folder).unwrap(),
+        root: plain_paths::canonicalize(&root).unwrap(),
+        home: plain_paths::canonicalize(&home).unwrap(),
+        folder: plain_paths::canonicalize(&folder).unwrap(),
     }
 }
 

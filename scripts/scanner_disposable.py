@@ -54,7 +54,8 @@ os.chdir('/tmp')
 with open('server.py', 'xb') as f:
     f.write(base64.b64decode(sys.stdin.buffer.readline(400000).strip(), validate=True))
 print('ready', flush=True)
-os.execve('/usr/local/bin/python3', ['python','-I','server.py'], {'HOME':'/tmp','PATH':'/usr/bin','LANG':'C.UTF-8'})
+python = '/usr/local/bin/python3'
+os.execve(python, [python,'-I','server.py'], {'HOME':'/tmp','PATH':'/usr/bin','LANG':'C.UTF-8'})
 """
 
 

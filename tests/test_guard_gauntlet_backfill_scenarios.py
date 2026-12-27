@@ -121,6 +121,7 @@ BACKFILLED_CASES = (
     "omp-native-prints-source-with-placeholder-and-label-text",
     "omp-native-prints-route-auth-codes-and-a-link-redaction-check",
     "omp-native-prints-helpers-with-typed-credential-parameters",
+    "omp-native-prints-code-that-names-credentials",
     "omp-native-uniq-skip-fields-and-groups",
     "omp-native-list-release-archive-members",
     "omp-native-shell-plan-folder-notes",

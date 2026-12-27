@@ -3,7 +3,7 @@ import { ActionButton } from "./approval-center-primitives";
 import { field, label } from "./network-agent-picker";
 import { profileLabels } from "./network-choice-labels";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
-import { deviceProfiles, NetworkConsentRequired, type DeviceProfilePage } from "./network-enrollment-api";
+import { deviceProfiles, NetworkAccessError, NetworkConsentRequired, type DeviceProfilePage } from "./network-enrollment-api";
 
 // The session recheck temporarily unmounts the form when Guard regains focus.
 export function useNameSelection(checking: boolean) {
@@ -29,10 +29,9 @@ export function useNameSelection(checking: boolean) {
 // Choosing a work name copies a label into the publication preview. It grants
 // no profile access and never sends a profile identifier with the registration.
 export function useRegistrationName(suggestion = "") {
-  const [manual, setManual] = useState(() => {
-    const value = suggestion.trim();
-    return value.length <= 80 && !/[@\p{Cc}\p{Bidi_Control}]/u.test(value) ? value : "";
-  });
+  const value = suggestion.trim();
+  const suggestedName = value.length <= 80 && !/[@\p{Cc}\p{Bidi_Control}]/u.test(value) ? value : "";
+  const [manual, setManual] = useState(suggestedName);
   const [page, setPage] = useState<DeviceProfilePage>();
   const [selected, select] = useState("");
   const [message, setMessage] = useState("");
@@ -82,6 +81,7 @@ export function useRegistrationName(suggestion = "") {
     } catch (error) {
       if (current !== generation.current) return;
       if (error instanceof NetworkConsentRequired) setConsent(true);
+      else if (error instanceof NetworkAccessError) setMessage(error.message);
       else setMessage("Couldn’t load your profiles. Try again or type an agent name.");
     } finally {
       if (current === generation.current) setLoading(false);
@@ -123,6 +123,6 @@ export function useRegistrationName(suggestion = "") {
     return current.scope === page.scope && current.profiles.some(p =>
       p.id === selected && p.thisDevice && p.name === name);
   }
-  return { name: consent ? "" : name, setName,
+  return { suggestedName, name: consent ? "" : name, setName,
     picker, loading, clearLookup, profileScope: page?.scope, recheckWorkName };
 }

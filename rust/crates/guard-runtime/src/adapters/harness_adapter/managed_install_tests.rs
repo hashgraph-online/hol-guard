@@ -9,9 +9,9 @@ use super::Home;
 
 fn interpreter() -> Value {
     json!({
-        "executable": "/opt/python/bin/python3",
+        "executable": crate::test_paths::absolute("/opt/python/bin/python3"),
         "frozen": false,
-        "package_interpreter": "/opt/python/bin/python3",
+        "package_interpreter": crate::test_paths::absolute("/opt/python/bin/python3"),
         "python_flags": ["-I", "-P"],
         "import_root": "/opt/site",
         "launcher_env": [],
@@ -185,7 +185,7 @@ fn managed_hook_reconciliation_verifies_the_installed_artifacts_and_is_idempoten
         .unwrap();
     let request = owned(json!({
         "verification_context": home.context(json!({"PATH": ""})),
-        "interpreter": {"current": "/opt/python/bin/python3", "guard_home": home.guard()},
+        "interpreter": {"current": crate::test_paths::absolute("/opt/python/bin/python3"), "guard_home": home.guard()},
         "candidate": {"harness": "antigravity", "workspace": null, "facts": {
                 "interpreter": interpreter(), "transition": {"package_roots": [], "budget": null}
             }}
@@ -251,7 +251,7 @@ fn daemon_hook_repair_selects_active_rows_and_rejects_facts_for_another_home() {
             Some(json!({
                 "context": context,
                 "verification_context": context,
-                "interpreter": {"current": "/opt/python/bin/python3"},
+                "interpreter": {"current": crate::test_paths::absolute("/opt/python/bin/python3")},
                 "source": "test",
                 "now": "2026-11-18T00:00:00+00:00",
                 "candidate": {"harness": harness, "workspace": workspace, "facts": {

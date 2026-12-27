@@ -5,12 +5,13 @@ use std::collections::BTreeMap;
 use guard_command::provider_integration_compile::CompiledProviderIntegrationV1;
 use guard_contracts::{
     ProviderAuthKindV1, ProviderCapabilitySettingsV1, ProviderConnectionStateV1, ProviderDetailV1,
-    ProviderNoiseV1, ProviderShareableFactV1, ProviderSummaryV1,
+    ProviderEffectLevelV1, ProviderNoiseV1, ProviderShareableFactV1, ProviderSummaryV1,
 };
 use serde_json::{json, Value};
 
 use super::settings::settings_baseline;
 use super::{error, fact_rank, ok, unavailable, RouteAnswer, RouteContext, NOT_FOUND};
+use crate::provider_integration_compared::{in_trial, provider_comparison};
 use crate::provider_integration_noise::{provider_noise_summary, NOISE_WINDOW_MS};
 use crate::provider_integration_quiet::{quiet_offers, quieted_reasons};
 use crate::provider_integration_store::{
@@ -114,7 +115,20 @@ pub(super) fn detail(context: &RouteContext<'_>, provider_id: &str) -> RouteAnsw
                         quieted_reason_codes: quieted.clone(),
                     }
                 })
-                .collect();
+                .collect::<Vec<_>>();
+            let mut comparisons = Vec::new();
+            for setting in &settings {
+                if stored.is_some()
+                    && setting.effect == ProviderEffectLevelV1::Observe
+                    && in_trial(context.connection, provider_id, setting.capability)?
+                {
+                    comparisons.push(provider_comparison(
+                        context.connection,
+                        provider_id,
+                        setting.capability,
+                    )?);
+                }
+            }
             let mut cache_counts = BTreeMap::new();
             for capability in &provider.capabilities {
                 let count: i64 = context.connection.query_row(
@@ -148,6 +162,7 @@ pub(super) fn detail(context: &RouteContext<'_>, provider_id: &str) -> RouteAnsw
                 settings_baseline: settings_baseline(context.connection, provider_id)?,
                 noise: noise(context, provider_id)?,
                 quiet_offers: quiet_offers(context.connection, provider_id, context.now_ms)?,
+                comparisons,
             })
         };
     match read() {

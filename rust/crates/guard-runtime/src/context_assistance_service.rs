@@ -168,9 +168,6 @@ fn revoke_runtime(state: &mut State) -> Option<Arc<RuntimeActor<Engine>>> {
     state.runtime.take()
 }
 
-#[cfg(all(test, target_os = "macos"))]
-type ExecutionTestHook = Box<dyn FnOnce(&crate::policy_store::PolicySnapshotStore) + Send>;
-
 pub(crate) struct Service {
     state: Arc<Mutex<State>>,
     /// The same flag as `State::chosen`, read when the lock is busy.
@@ -178,8 +175,6 @@ pub(crate) struct Service {
     /// Hash of the saved `config.toml` the prompt lane last followed.
     followed: Arc<Mutex<Option<u64>>>,
     switches: upgrade::Jobs,
-    #[cfg(all(test, target_os = "macos"))]
-    execution_test_hook: Mutex<Option<ExecutionTestHook>>,
 }
 
 impl Default for Service {
@@ -190,8 +185,6 @@ impl Default for Service {
             state: Arc::new(Mutex::new(state)),
             followed: Default::default(),
             switches: Default::default(),
-            #[cfg(all(test, target_os = "macos"))]
-            execution_test_hook: Default::default(),
         }
     }
 }

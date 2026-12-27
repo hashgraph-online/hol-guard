@@ -4,6 +4,7 @@ import { HiMiniArrowDownTray, HiMiniDocumentText, HiMiniXMark } from "react-icon
 import { EmptyState, ActionButton, SectionLabel, IconActionButton } from "./approval-center-primitives";
 import { isDisplayableHarness } from "./approval-center-utils";
 import type { GuardReceipt, GuardRuntimeSnapshot } from "./guard-types";
+import { useGuardAwayNoticeShown } from "./guard-away-context";
 import { useReceiptAnalytics, invalidateReceiptAnalyticsCache } from "./evidence/use-receipt-analytics";
 import type { EvidenceFilterState, EvidenceView, EvidenceSortKey } from "./evidence/evidence-types";
 import { filterEvidence } from "./evidence/evidence-filters";
@@ -73,6 +74,7 @@ function EvidenceWorkbench({ receiptItems, runtime, onClearEvidence, onNavigate 
   const [exportOpen, setExportOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   const analytics = useReceiptAnalytics(true);
+  const awayNoticeShown = useGuardAwayNoticeShown();
 
   const urlSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -345,9 +347,9 @@ function EvidenceWorkbench({ receiptItems, runtime, onClearEvidence, onNavigate 
           >
             {analytics.kind === "loading" || analytics.kind === "idle" ? (
               <div className="flex items-center justify-center py-16 text-sm text-slate-500">Loading insights…</div>
-            ) : analytics.kind === "error" ? (
+            ) : analytics.kind === "error" && awayNoticeShown ? null : analytics.kind === "error" ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                {analytics.message}
+                {analytics.message} This page keeps trying on its own.
               </div>
             ) : (
               <EvidenceAnalyticsPanel

@@ -18,7 +18,7 @@ use rusqlite::{Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::browser_live::{self, grant_uses, history};
+use crate::browser_live::{self, grant_uses, history, routes};
 use crate::browser_routes::{
     error, every_live_grant, ok, read_body, unavailable, BrowserContext, LiveGrant, ProofAction,
     ProofLedger, RouteAnswer, Step, INVALID_REQUEST, PROOF_INVALID, STORE_UNAVAILABLE,
@@ -124,6 +124,7 @@ fn forget(context: &BrowserContext<'_>, uses: bool) -> rusqlite::Result<usize> {
         Transaction::new_unchecked(context.connection, TransactionBehavior::Immediate)?;
     let now_ms = i64::try_from(context.now_ms).unwrap_or(i64::MAX);
     let sessions = history::forget(&transaction, now_ms)?;
+    routes::forget(&transaction, uses)?;
     if uses {
         grant_uses::forget(&transaction, now_ms)?;
     }

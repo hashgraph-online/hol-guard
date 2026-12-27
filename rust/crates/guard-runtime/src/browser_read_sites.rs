@@ -36,7 +36,7 @@ use crate::provider_noise_session::valid_session;
 /// What the decision says when the list answered it.
 pub(crate) const SUMMARY: &str = "This site was already opened with your approval in this session.";
 /// The steps a listed site allows.
-const READING_VERBS: [&str; 4] = ["navigate", "read", "screenshot", "scroll"];
+pub(crate) const READING_VERBS: [&str; 4] = ["navigate", "read", "screenshot", "scroll"];
 const MAX_SESSIONS: usize = 256;
 const MAX_SITES_PER_SESSION: usize = 128;
 /// As long as the longest session grant.

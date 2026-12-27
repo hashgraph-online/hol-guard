@@ -402,6 +402,31 @@ def test_timeout_diagnostics_filter_raw_shared_content_after_helper_retirement(t
     assert caplog.messages == ["native_client_timed_out phase=response_wait", row]
 
 
+@pytest.mark.parametrize("read_fails", [False, True])
+def test_timeout_code_survives_a_diagnostic_read_that_asks_the_resident(tmp_path, monkeypatch, read_fails):
+    client = streams._PersistentNativeClient(
+        executable=tmp_path / "runtime",
+        state_dir=tmp_path / "state",
+        environment={},
+        failure_recorder=pool_module._LAST_FAILURE_CODE.set,
+    )
+
+    def read_through_the_resident():
+        pool_module._LAST_FAILURE_CODE.set(None)
+        if read_fails:
+            raise RuntimeError("diagnostic read failed")
+        return b""
+
+    monkeypatch.setattr(client, "_read_managed_diagnostics", read_through_the_resident)
+    monkeypatch.setenv("HOL_GUARD_NATIVE_DIAGNOSTIC", "1")
+    failure_token = pool_module._LAST_FAILURE_CODE.set(None)
+    try:
+        client._record_phase_failure("native_client_timed_out", "response_wait")
+        assert pools.native_resident_client_failure_code() == "native_client_timed_out"
+    finally:
+        pool_module._LAST_FAILURE_CODE.reset(failure_token)
+
+
 @pytest.mark.parametrize("count", [0, 10000])
 def test_real_diagnostic_pipe_bounds_burst_history_and_discards_fragmented_private_lines(count):
     script = (

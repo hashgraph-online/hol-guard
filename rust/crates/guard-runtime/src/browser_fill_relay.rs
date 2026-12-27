@@ -13,15 +13,24 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use guard_browser_relay::fills::{FillOrder, Fills};
+use guard_browser_relay::sign_in::SignInWords;
 use guard_command::browser_driver_match::BrowserToolCallIdentity;
 use serde_json::{Map, Value};
 
-use crate::browser_fill::{named, types_text, Named, Refusal};
-use crate::browser_secrets::{placeholder, read, Keychain, SystemKeychain};
+use crate::browser_fill::{
+    clicks_sign_in, is_other_step, is_sign_in_button, is_user_name, named, types_text, Named,
+    Refusal,
+};
+use crate::browser_secrets::{note_try, placeholder, read, Keychain, SystemKeychain};
 
 const VALUE_UNREADABLE: Refusal = (
     "browser_secret_value_unreadable",
     "Guard could not read this secret from the system keychain. Nothing was typed.",
+);
+
+const TRIES_USED: Refusal = (
+    "browser_secret_tries_used",
+    "Guard just typed this password for you twice. Nothing was typed now. Try again, and the person is asked.",
 );
 
 /// The orders of this process, shared by the MCP relay and its protocol relay.
@@ -36,13 +45,68 @@ fn wanted(package: Option<&str>, params: &Map<String, Value>) -> Option<Named> {
     let tool = params.get("name").and_then(Value::as_str)?;
     let arguments = params.get("arguments")?.as_object()?;
     let named = named(arguments)?;
-    let call = BrowserToolCallIdentity {
+    types_text(&identity(tool, package?), arguments).then_some(named)
+}
+
+fn identity<'a>(tool: &'a str, package: &'a str) -> BrowserToolCallIdentity<'a> {
+    BrowserToolCallIdentity {
         harness_tool_name: tool,
         mcp_server_name: None,
         mcp_tool_name: Some(tool),
-        package: Some(package?),
+        package: Some(package),
+    }
+}
+
+/// Whether the call clicks a sign-in button while a password this relay typed still waits on
+/// `page`, or on some page when the relay does not know the open one.
+///
+/// `button` is the words the page gave that button, when the relay has read them.
+fn sign_in_ready(
+    package: Option<&str>,
+    params: &Map<String, Value>,
+    page: Option<&str>,
+    button: Option<&str>,
+) -> bool {
+    let (Some(package), Some(tool), Some(arguments)) = (
+        package,
+        params.get("name").and_then(Value::as_str),
+        params.get("arguments").and_then(Value::as_object),
+    ) else {
+        return false;
     };
-    types_text(&call, arguments).then_some(named)
+    let site = page.map(|url| guard_browser_relay::targets::origin(url).unwrap_or_default());
+    clicks_sign_in(&identity(tool, package), arguments, button)
+        && shared().typed_on(site.as_deref())
+}
+
+/// Tells the resident, in `request`, what this relay knows about the call. Each fact is sent only
+/// when it is set.
+pub(crate) fn note(
+    package: Option<&str>,
+    params: &Map<String, Value>,
+    page: Option<&str>,
+    button: Option<&str>,
+    request: &mut Value,
+) {
+    if ready(package, params) {
+        request["browser_fill_ready"] = Value::Bool(true);
+    }
+    if sign_in_ready(package, params, page, button) {
+        request["browser_sign_in_ready"] = Value::Bool(true);
+    }
+}
+
+/// Lets the allowed call `message` press the sign-in button, and nothing else. The protocol relay
+/// checks the form and its target right before the press.
+pub(crate) fn arm(message: &Value) {
+    let words = SignInWords {
+        button: is_sign_in_button,
+        user_name: is_user_name,
+        other_step: is_other_step,
+    };
+    if let Some(key) = crate::browser_relay_cover::call_key(message) {
+        shared().arm(&key, words);
+    }
 }
 
 /// Whether this relay can type the secrets the call names.
@@ -77,6 +141,10 @@ fn open_in(
             .ok()
             .flatten()
             .ok_or(VALUE_UNREADABLE)?;
+        let now = crate::approval_browser_surface::now_unix();
+        if !note_try(guard_home, &name, now).map_err(|_| VALUE_UNREADABLE)? {
+            return Err(TRIES_USED);
+        }
         orders.push(FillOrder {
             placeholder: placeholder(&name),
             site: saved.site,

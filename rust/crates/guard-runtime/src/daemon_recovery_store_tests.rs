@@ -5,7 +5,10 @@ use super::*;
 const NOW: &str = "2026-09-23T00:00:00+00:00";
 
 fn home() -> tempfile::TempDir {
-    tempfile::tempdir().unwrap()
+    let home = tempfile::tempdir().unwrap();
+    #[cfg(windows)]
+    crate::resident_state::protect_windows_private_path(home.path(), true, home.path()).unwrap();
+    home
 }
 
 fn snapshot(operation_id: &str, sequence: u64, phase: &str) -> Value {

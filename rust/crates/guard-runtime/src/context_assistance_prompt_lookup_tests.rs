@@ -149,9 +149,11 @@ fn quoted_text_and_paths_outside_the_project_point_at_nothing() {
     use crate::context_assistance_prompt_files::{named, phrases, walk_exact};
     use crate::context_assistance_prompt_words::{spellings, terms};
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join("app")).unwrap();
+    // The reader takes no path through a link, and a Mac's temporary folder is one.
+    let root = &dir.path().canonicalize().unwrap();
+    std::fs::create_dir(root.join("app")).unwrap();
     std::fs::write(
-        dir.path().join("app/cli.py"),
+        root.join("app/cli.py"),
         "def count(value):\n    raise BadParameter(\"Invalid value for count\")\n",
     )
     .unwrap();
@@ -159,7 +161,7 @@ fn quoted_text_and_paths_outside_the_project_point_at_nothing() {
         let budget = Duration::from_secs(5);
         let (words, quoted) = (terms(prompt), phrases(prompt));
         let walk = walk_exact(
-            dir.path(),
+            root,
             &words,
             &quoted,
             &named(prompt),
@@ -167,7 +169,7 @@ fn quoted_text_and_paths_outside_the_project_point_at_nothing() {
             budget,
         );
         assert!(walk.complete, "{prompt}");
-        points_nowhere(prompt, dir.path(), &walk.quoting, walk.complete)
+        points_nowhere(prompt, root, &walk.quoting, walk.complete)
     };
     for prompt in [
         "Do this task here: \u{201c}lockfile marks run partial\u{201d}",
@@ -179,7 +181,7 @@ fn quoted_text_and_paths_outside_the_project_point_at_nothing() {
     }
     // A walk cut short may have missed the file that holds the quote.
     let title = "Do this task here: \u{201c}lockfile marks run partial\u{201d}";
-    assert!(!points_nowhere(title, dir.path(), &[0], false));
+    assert!(!points_nowhere(title, root, &[0], false));
     for prompt in [
         "the error says \"Invalid value for count\"",
         "In cli.py the count says \"nope\"",

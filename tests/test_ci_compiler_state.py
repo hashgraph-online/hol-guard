@@ -266,6 +266,24 @@ def test_a_changed_build_setting_gives_the_state_a_new_name(tmp_path: Path, fami
     assert compiler_state.recipe(family, tmp_path) not in seen
 
 
+def test_choosing_another_test_to_run_keeps_the_saved_state(tmp_path: Path) -> None:
+    chosen = "scripts/ci/windows_native_test_suites.py"
+    family = "windows-tests-runtime"
+    files = next(files for start, files in compiler_state.RECIPES.items() if family.startswith(start))
+    for name in (*files, compiler_state.MANIFEST, chosen):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes((ROOT / name).read_bytes())
+    before = compiler_state.recipe(family, tmp_path)
+    (tmp_path / chosen).write_text("SUITES = {}\n", encoding="utf-8")
+    assert compiler_state.recipe(family, tmp_path) == before
+    assert (compiler_state.ROOT / chosen).is_file()
+    assert all(chosen not in files for files in compiler_state.RECIPES.values())
+    # What still names the state must not hold the list again.
+    compiler = (compiler_state.ROOT / "scripts/ci/windows_native_tests.py").read_text(encoding="utf-8")
+    assert "from scripts.ci.windows_native_test_suites import SUITES, Target" in compiler
+    assert "SUITES:" not in compiler
+
+
 def test_every_profile_table_of_the_manifest_is_part_of_the_name() -> None:
     text = (ROOT / compiler_state.MANIFEST).read_text(encoding="utf-8")
     kept = compiler_state.profile_settings(text)

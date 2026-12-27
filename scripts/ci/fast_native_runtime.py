@@ -51,7 +51,11 @@ DARWIN_TOOLS = TARGET_DIRECTORY / "darwin-tools"
 # What a Mac links from the build on Linux: the runtime, and the tests of the mark
 # that macOS puts on a downloaded file.
 RUNTIME_BUNDLE = f"{RUNTIME}.bundle"
-MARK_TESTS_BUNDLE = "download-mark-tests.bundle"
+# Tests that only a Mac can run, by the crate that holds them.
+MAC_TEST_BUNDLES = {
+    "guard-browser-relay": "download-mark-tests.bundle",
+    "guard-folder-read": "folder-read-tests.bundle",
+}
 
 
 def build_command(evaluators: bool = False, darwin: bool = False) -> list[str]:
@@ -66,10 +70,12 @@ def build_command(evaluators: bool = False, darwin: bool = False) -> list[str]:
     return command
 
 
-def mark_tests_command() -> list[str]:
-    """Compile the tests of the downloaded-file mark, which only a Mac can run."""
+def mac_tests_command() -> list[str]:
+    """Compile the tests that only a Mac can run."""
     command = ["cargo", "test", "--no-run", "--message-format=json-render-diagnostics"]
-    command += ["--manifest-path", MANIFEST, "--locked", "--release", "-p", "guard-browser-relay", "--lib"]
+    command += ["--manifest-path", MANIFEST, "--locked", "--release", "--lib"]
+    for crate in MAC_TEST_BUNDLES:
+        command += ["-p", crate]
     return [*command, "--target", darwin_cross.TARGET, *darwin_cross.CARGO_OPTIONS]
 
 
@@ -136,18 +142,20 @@ def build_from_state(
 
 
 def bundle_for_a_mac(root: Path, environment: Mapping[str, str]) -> int:
-    """Compile the mark tests too, and put both bundles where a host build leaves the runtime."""
+    """Compile the Mac-only tests too, and put every bundle where a host build leaves the runtime."""
     with tempfile.TemporaryFile("w+", encoding="utf-8") as messages:
-        outcome = build_from_state(mark_tests_command(), root, environment, messages)
+        outcome = build_from_state(mac_tests_command(), root, environment, messages)
         if outcome.code != 0:
             return outcome.code
         messages.seek(0)
         built = [json.loads(line) for line in messages if line.startswith("{")]
-    (tests,) = [Path(message["executable"]) for message in built if message.get("executable")]
+    programs = [message for message in built if message.get("executable")]
+    tests = {message["target"]["name"].replace("_", "-"): Path(message["executable"]) for message in programs}
     release = root / RELEASE
     release.mkdir(parents=True, exist_ok=True)
     shutil.copy2(root / TARGET_DIRECTORY / darwin_cross.TARGET / "release" / RUNTIME, release / RUNTIME_BUNDLE)
-    shutil.copy2(tests, release / MARK_TESTS_BUNDLE)
+    for crate, bundle in MAC_TEST_BUNDLES.items():
+        shutil.copy2(tests[crate], release / bundle)
     return 0
 
 
@@ -178,7 +186,7 @@ def _remove_unproven_outputs(root: Path, profiles: list[Path], evaluators: bool,
             for suffix in ("", ".exe"):
                 remove_output(profile / (program + suffix))
         if darwin:
-            for bundle in (RUNTIME_BUNDLE, MARK_TESTS_BUNDLE):
+            for bundle in (RUNTIME_BUNDLE, *MAC_TEST_BUNDLES.values()):
                 for suffix in ("", ".zst"):
                     remove_output(profile / (bundle + suffix))
     if failure is not None:

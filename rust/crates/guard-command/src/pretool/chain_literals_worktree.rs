@@ -1,11 +1,13 @@
-//! The Git execution-context floor for a `git worktree add` chain, which may be
-//! judged again once its plain literal settings are written in.
+//! The Git execution-context floor for a chain that names a folder it kept,
+//! which may be judged again once its plain literal settings are written in.
 
 use super::{assignment, inert, tokenize, Token};
 
-/// A `git worktree add` whose shell assignments are plain literal values.
+/// A `git worktree add`, or a `cd "$folder"`, whose shell assignments are
+/// plain literal values.
 ///
-/// `$worktree` in that chain is the directory the assignment wrote. An
+/// `$worktree` in that chain is the directory the assignment wrote, and the
+/// floor cannot read which repository `cd "$folder"` enters until then. An
 /// unquoted `$HOME`, a command substitution, or a name Git reads from its
 /// environment is not, and the execution-context floor stays in place.
 pub(super) fn literal_worktree_floor(command: &str) -> bool {
@@ -24,7 +26,10 @@ pub(super) fn literal_worktree_floor(command: &str) -> bool {
         let bare = |word: &str| word.replace(['\'', '"'], "");
         bare(&window[0]) == "git" && bare(&window[1]) == "worktree" && bare(&window[2]) == "add"
     });
-    if !adds {
+    let enters = words
+        .windows(2)
+        .any(|pair| pair[0] == "cd" && pair[1].trim_start_matches('"').starts_with('$'));
+    if !adds && !enters {
         return false;
     }
     let mut saw_assignment = false;

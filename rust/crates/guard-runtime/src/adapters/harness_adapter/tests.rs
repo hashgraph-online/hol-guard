@@ -40,6 +40,8 @@ mod guard_home_redirect_family;
 mod hermes_family;
 #[path = "tests_hook_config.rs"]
 mod hook_config_family;
+#[path = "hook_limit_order_tests.rs"]
+mod hook_limit_order_family;
 #[path = "tests_install_apply.rs"]
 mod install_apply_family;
 #[path = "tests_live_hook_verification.rs"]
@@ -78,7 +80,7 @@ struct Home {
 impl Home {
     fn new() -> Self {
         let dir = TempDir::new().unwrap();
-        let root = fs::canonicalize(dir.path()).unwrap();
+        let root = crate::test_paths::real(dir.path());
         fs::create_dir_all(root.join("home")).unwrap();
         fs::create_dir_all(root.join("guard")).unwrap();
         Self { _dir: dir, root }
@@ -179,6 +181,23 @@ fn frozen_with_runtime(home: &Home) -> (Value, String) {
     (stamp, copy.to_string_lossy().into_owned())
 }
 
+/// `'guard hook'` as each platform's shell quotes it inside a TOML string.
+const QUOTED_HOOK: &str = if cfg!(windows) {
+    r#"\"guard hook\""#
+} else {
+    "'guard hook'"
+};
+
+/// Whether a path answered as text ends with `tail`, in either separator.
+fn ends_with(path: &Value, tail: &str) -> bool {
+    std::path::Path::new(path.as_str().unwrap()).ends_with(tail)
+}
+
+/// Whether a launcher starts with this `#!` line, under either line ending.
+fn runs_with(launcher: &str, interpreter: &str) -> bool {
+    launcher.lines().next() == Some(&format!("#!{interpreter}"))
+}
+
 fn shim() -> String {
     r#"{"shim_path": "/g/bin/guard-x", "notes": ["shim note"]}"#.to_owned()
 }
@@ -264,7 +283,7 @@ fn kimi_install_adds_the_hook_and_keeps_shim_notes_last() {
     let change = &answer["files"][0];
     assert_eq!(change["before"], Value::Null);
     assert_eq!(change["after_mode"], 0o644);
-    assert!(after(change).contains("'guard hook'"));
+    assert!(after(change).contains(QUOTED_HOOK));
     let manifest: Value = serde_json::from_str(answer["manifest"].as_str().unwrap()).unwrap();
     assert_eq!(
         manifest["notes"],
@@ -280,7 +299,9 @@ fn kimi_install_adds_the_hook_and_keeps_shim_notes_last() {
 #[test]
 fn devin_install_backs_up_the_config_and_records_state() {
     let home = Home::new();
-    let config = home.home().join(".config/devin/config.json");
+    let config = home
+        .home()
+        .join(crate::test_paths::native(".config/devin/config.json"));
     fs::create_dir_all(config.parent().unwrap()).unwrap();
     fs::write(&config, "{}\n").unwrap();
     let answer = home.ask(
@@ -290,10 +311,10 @@ fn devin_install_backs_up_the_config_and_records_state() {
     );
     let files = answer["files"].as_array().unwrap();
     assert_eq!(files.len(), 3);
-    assert!(files[0]["path"]
-        .as_str()
-        .unwrap()
-        .ends_with("managed/devin/config.json.backup"));
+    assert!(ends_with(
+        &files[0]["path"],
+        "managed/devin/config.json.backup"
+    ));
     assert_eq!(after(&files[0]), "{}\n");
     assert!(after(&files[1]).contains("/py hook"));
     for file in files {
@@ -306,13 +327,17 @@ fn devin_install_backs_up_the_config_and_records_state() {
     assert!(uninstall["deletes"][0]
         .as_str()
         .unwrap()
-        .ends_with("managed/devin/install.state.json"));
+        .ends_with(&crate::test_paths::native(
+            "managed/devin/install.state.json"
+        )));
 }
 
 #[test]
 fn apply_uninstall_runs_the_plan_it_prepares_and_journals_managed_writes() {
     let home = Home::new();
-    let config = home.home().join(".config/devin/config.json");
+    let config = home
+        .home()
+        .join(crate::test_paths::native(".config/devin/config.json"));
     fs::create_dir_all(config.parent().unwrap()).unwrap();
     fs::write(&config, "{}\n").unwrap();
     let install = home.ask(
@@ -327,7 +352,7 @@ fn apply_uninstall_runs_the_plan_it_prepares_and_journals_managed_writes() {
     }
     let plan = home.ask("devin", "prepare_uninstall", json!({}));
     let state = plan["deletes"][0].as_str().unwrap().to_owned();
-    let launcher = home.guard().join("bin/guard-devin");
+    let launcher = home.guard().join("bin").join("guard-devin");
     fs::create_dir_all(launcher.parent().unwrap()).unwrap();
     fs::write(&launcher, "#!/bin/sh\n").unwrap();
     let applied = home.ask("devin", "apply_uninstall", json!({}));
@@ -592,7 +617,7 @@ fn a_relative_paseo_home_is_refused() {
     );
     assert_eq!(
         Path::new(answer["path"].as_str().unwrap()),
-        home.home().join("p/config.json")
+        home.home().join("p").join("config.json")
     );
 }
 
@@ -687,9 +712,13 @@ fn devin_reads_its_config_from_appdata_only_on_windows() {
             .unwrap()
     };
     ctx.windows = false;
-    assert_eq!(path(&ctx), home.home().join(".config/devin/config.json"));
+    assert_eq!(
+        path(&ctx),
+        home.home()
+            .join(crate::test_paths::native(".config/devin/config.json"))
+    );
     ctx.windows = true;
-    assert_eq!(path(&ctx), appdata.join("devin/config.json"));
+    assert_eq!(path(&ctx), appdata.join("devin").join("config.json"));
 }
 
 #[cfg(unix)]

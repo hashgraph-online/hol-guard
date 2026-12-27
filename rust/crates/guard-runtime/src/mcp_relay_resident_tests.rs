@@ -329,6 +329,7 @@ fn replies_map_to_forward_or_block() {
         Some(Reply::Forward {
             ticket: "e:1".to_owned(),
             site_grant: false,
+            sign_in: false,
         })
     );
     let granted = json!({
@@ -339,6 +340,7 @@ fn replies_map_to_forward_or_block() {
         Some(Reply::Forward {
             ticket: "e:1".to_owned(),
             site_grant: true,
+            sign_in: false,
         })
     );
     let block = json!({
@@ -409,6 +411,11 @@ fn without_a_resident_every_call_is_blocked() {
     let mut unbound = ResidentRelayAuthority {
         facts: None,
         resident: None,
+        feed: None,
+        page_loads: false,
+        unfed: Default::default(),
+        clean: Default::default(),
+        first_click: first_click::FirstClick::of_launch(false),
         commits: Commits::default(),
         kick: None,
         warming: false,
@@ -429,6 +436,11 @@ fn without_a_resident_every_call_is_blocked() {
     let mut unreachable = ResidentRelayAuthority {
         facts: Some(facts()),
         resident: None,
+        feed: None,
+        page_loads: false,
+        unfed: Default::default(),
+        clean: Default::default(),
+        first_click: first_click::FirstClick::of_launch(false),
         commits: Commits::default(),
         kick: None,
         warming: false,
@@ -456,6 +468,11 @@ fn authority() -> ResidentRelayAuthority {
     ResidentRelayAuthority {
         facts: Some(facts()),
         resident: None,
+        feed: None,
+        page_loads: false,
+        unfed: Default::default(),
+        clean: Default::default(),
+        first_click: first_click::FirstClick::of_launch(false),
         commits: Commits::default(),
         kick: None,
         warming: false,

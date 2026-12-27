@@ -78,8 +78,10 @@ fn a_large_non_ascii_module_is_screened_on_the_fast_engine() {
         assert!(!CREDENTIAL_STORE.is_match(&code));
     }
     let elapsed = started.elapsed();
+    // A build that counts coverage runs several times slower; the PikeVM is slower still there.
+    let counted = std::env::var_os("LLVM_PROFILE_FILE").is_some();
     assert!(
-        elapsed < std::time::Duration::from_secs(2),
+        elapsed < std::time::Duration::from_secs(if counted { 10 } else { 2 }),
         "20 screens of a 180 KB non-ASCII module took {elapsed:?}"
     );
 }

@@ -22,6 +22,8 @@ mod json_text;
 mod server;
 #[path = "cloud_actions_host_config_toml.rs"]
 mod toml_text;
+#[path = "cloud_actions_host_config_word.rs"]
+mod word;
 
 use self::address::{display_url, points_at};
 use self::fields::{guard_fields, Fields};
@@ -33,6 +35,7 @@ pub(crate) use self::server::{
     ServerPlan,
 };
 use self::toml_text::{toml_edit_entry, toml_remove_entry};
+pub(crate) use self::word::plan_server_word;
 
 const SERVER_NAME: &str = "hol-guard-cloud";
 const MAX_SETTINGS_BYTES: u64 = 32 * 1024 * 1024;

@@ -7,10 +7,12 @@ use base64ct::{Base64UrlUnpadded, Encoding};
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 
+use crate::browser_leak_key::HELD_FIELD;
 use crate::cloud_request_text::py_strip;
 use crate::daemon_edge_request_offers::attach_from;
 use crate::guard_store_approval_read_rows::{
-    browser_launch_target, json_list, json_object, json_object_list, py_bool, py_int,
+    browser_fields, browser_launch_target, json_list, json_object, json_object_list, py_bool,
+    py_int,
 };
 use crate::guard_store_approval_read_scope::{project, unavailable};
 use crate::guard_store_approval_reads::{continuation, payloads, COLUMNS, PAGE_BYTES};
@@ -26,6 +28,10 @@ pub(crate) const SUMMARY_COLUMNS: &str =
      queue_group_id, dedupe_count, raw_command_text, fallback_cli_command, \
      watch_only_observation, review_command, created_at, last_seen_at, status, \
      browser_intent_json, scanner_evidence_json";
+/// The field is Guard's own, at the top of the envelope, where no text of a call can stand.
+pub(crate) const NOT_HELD: &str =
+    "coalesce(json_extract(case when json_valid(action_envelope_json) \
+     then action_envelope_json end, '$.browser_held'), 0) = 0";
 const SEARCH_COLUMNS: [&str; 15] = [
     "artifact_name",
     "artifact_id",
@@ -138,6 +144,14 @@ impl Filter {
         }
     }
 
+    /// Leaves out the steps Guard held without asking (`browser_leak_key::HELD_FIELD`): nobody has
+    /// to answer them, so nothing that tells a person of waiting reviews counts them.
+    pub(crate) fn exclude_quiet_holds(&mut self, exclude: bool) {
+        if exclude {
+            self.push(NOT_HELD, Vec::new());
+        }
+    }
+
     /// The `where ...` text, empty without clauses, and its parameters.
     pub(crate) fn finish(self) -> (String, Vec<Value>) {
         let sql = if self.clauses.is_empty() {
@@ -156,6 +170,7 @@ pub(crate) fn count_approval_requests(
     args: &Args<'_>,
 ) -> StoreResult<Value> {
     let mut filter = queue_filter(args, args.opt_str("status")?)?;
+    filter.exclude_quiet_holds(args.flag("exclude_quiet_holds")?);
     if let Some(from) = args.opt_str("resolved_at_from")? {
         filter.push("resolved_at >= ?", vec![Value::from(from)]);
     }
@@ -211,7 +226,7 @@ pub(crate) fn list_approval_request_page(
         if summary_error.is_some() || index >= wanted {
             continue;
         }
-        match summary(row, &projection) {
+        match summary(row, &projection, connection) {
             Ok(mut summary) => {
                 if offers {
                     // A filed value that does not read costs the row its offers, not the page
@@ -325,7 +340,11 @@ fn page_cursor(item: &Value) -> StoreResult<String> {
 }
 
 /// `_row_to_approval_summary`, field by field in Python's order.
-pub(crate) fn summary(row: &Row, projection: &Value) -> StoreResult<Map<String, Value>> {
+pub(crate) fn summary(
+    row: &Row,
+    projection: &Value,
+    store: &Connection,
+) -> StoreResult<Map<String, Value>> {
     let (launch_target, _) = browser_launch_target(raw(row, "launch_target"));
     let envelope = projection["action_envelope_json"].as_object();
     let text = |name: &str| py_str(row.get(name)).map(Value::String);
@@ -384,9 +403,20 @@ pub(crate) fn summary(row: &Row, projection: &Value) -> StoreResult<Map<String, 
         "watch_only_observation".to_owned(),
         Value::Bool(py_bool(&raw(row, "watch_only_observation"))),
     );
+    if projection["action_envelope_json"][HELD_FIELD] == Value::Bool(true) {
+        payload.insert(HELD_FIELD.to_owned(), Value::Bool(true));
+    }
     payload.insert("created_at".to_owned(), text("created_at")?);
     payload.insert("last_seen_at".to_owned(), raw(row, "last_seen_at"));
     payload.insert("display_status".to_owned(), text("status")?);
+    // A stored intent that does not read leaves the row without its card, not the page without rows.
+    if let Ok(intent) = json_object(row, "browser_intent_json") {
+        for (name, value) in
+            browser_fields(row, store, &projection["action_envelope_json"], &intent)
+        {
+            payload.insert(name.to_owned(), value);
+        }
+    }
     if let Some(error) = projection["contract_error"].as_str() {
         payload.insert(
             "decision_contract_error".to_owned(),

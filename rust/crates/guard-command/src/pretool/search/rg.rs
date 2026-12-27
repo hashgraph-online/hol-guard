@@ -673,8 +673,8 @@ mod tests {
             ffreport_absent: false,
             ..Default::default()
         };
-        let r = repo.display();
-        let h = home.display();
+        let r = crate::test_shell_paths::shell_word(&repo);
+        let h = crate::test_shell_paths::shell_word(&home);
         for (command, allowed) in [
             (format!("rg -ln x {r}/src"), true),
             // The operand is not there: the search prints an error and

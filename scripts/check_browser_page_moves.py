@@ -20,7 +20,6 @@ import contextlib
 import http.server
 import json
 import re
-import socket
 import subprocess
 import sys
 import threading
@@ -32,6 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bench_browser_relay import PLAYWRIGHT, RELAY_ON, guarded_session, notices, send, start
+from browser_fixture_sites import unresolved
 from warm_path_probes import clean_env
 
 START = "page-moves-start.test"
@@ -446,20 +446,6 @@ def markdown(document: dict[str, object]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def unresolved() -> list[str]:
-    """Names that do not lead to this machine, so a run would test nothing or leave it."""
-
-    missing = []
-    for host in hosts():
-        try:
-            local = socket.gethostbyname(host) == "127.0.0.1"
-        except OSError:
-            local = False
-        if not local:
-            missing.append(host)
-    return missing
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--hosts", action="store_true", help="print the hosts file lines this check needs")
@@ -472,7 +458,7 @@ def main() -> int:
         return 0
     if args.python is None or args.json is None or args.markdown is None:
         parser.error("--python, --json and --markdown are required")
-    if missing := unresolved():
+    if missing := unresolved(hosts()):
         print(f"add these names to the hosts file first (--hosts prints the lines): {missing}", file=sys.stderr)
         return 2
     document = run(args.python)

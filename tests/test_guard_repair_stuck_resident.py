@@ -34,8 +34,10 @@ def _runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: dict[str, 
     )
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: status)
 
-    def run(path: Path, args: tuple[str, ...], **_: object) -> str | None:
+    def run(path: Path, args: tuple[str, ...], **options: object) -> str | None:
         calls.append(args)
+        # On Windows a replacement started by a repair must outlive the command.
+        assert options["windows_kill_on_job_close"] is ("--dry-run" in args)
         return None if answer is None else json.dumps(answer)
 
     monkeypatch.setattr(native_runtime, "_run_native_process", run)
@@ -47,14 +49,29 @@ def _runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: dict[str, 
     return calls
 
 
-def test_a_stuck_resident_is_stopped_and_reported_restarted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("state", ["stuck", "unresponsive"])
+def test_a_stuck_resident_is_stopped_and_reported_restarted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, state: str
+) -> None:
     guard_home = _guard_home(tmp_path)
-    calls = _runtime(monkeypatch, tmp_path, {"state": "stuck", "stuck_workers": 15, "workers": 15, "stopped": True})
+    calls = _runtime(monkeypatch, tmp_path, {"state": state, "stuck_workers": 15, "workers": 15, "stopped": True})
 
     result = repair_engine._daemon_result(guard_home, home_dir=tmp_path, dry_run=False)
 
     assert result == {"step": "daemon", "runtime_status": "restarted"}
     assert calls == [("resident-recover", "--state-dir", str(guard_home / "native-runtime"))]
+
+
+def test_a_resident_nothing_replaced_fails_the_daemon_step(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    guard_home = _guard_home(tmp_path)
+    answer = {"state": "unresponsive", "stopped": True, "start_error": "native_resident_start_timeout"}
+    _runtime(monkeypatch, tmp_path, answer)
+
+    result = repair_engine._daemon_result(guard_home, home_dir=tmp_path, dry_run=False)
+
+    assert result["error_type"] == "StuckResidentNotStoppedError"
+    assert "native_resident_start_timeout" in str(result["error_message"])
+    assert "runtime_status" not in result
 
 
 def test_a_dry_run_reports_a_stuck_resident_without_stopping_it(
@@ -78,6 +95,7 @@ def test_a_dry_run_reports_a_stuck_resident_without_stopping_it(
     [
         {"state": "serving", "stuck_workers": 0, "workers": 15, "stopped": False},
         {"state": "absent", "stuck_workers": 0, "workers": 0, "stopped": False},
+        {"state": "unanswered", "stuck_workers": 0, "workers": 0, "stopped": False},
         None,
     ],
 )

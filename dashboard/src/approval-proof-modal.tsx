@@ -16,6 +16,8 @@ type ApprovalProofModalProps = {
   approvalGate: GuardApprovalGatePublicConfig | null;
   busy?: boolean;
   busyLabel?: string;
+  /** Why the proof cannot be sent right now. What was typed stays. */
+  waitingFor?: string | null;
   error?: string | null;
   requireFreshTotp?: boolean;
   onCancel: () => void;
@@ -30,6 +32,7 @@ export function ApprovalProofModal(props: ApprovalProofModalProps) {
     approvalGate,
     busy = false,
     busyLabel = "Repairing…",
+    waitingFor = null,
     error = null,
     requireFreshTotp = false,
     onCancel,
@@ -48,7 +51,7 @@ export function ApprovalProofModal(props: ApprovalProofModalProps) {
     setTotpCode(event.target.value);
   }, []);
 
-  const confirmDisabled = isApprovalProofSubmitDisabled(
+  const confirmDisabled = waitingFor !== null || isApprovalProofSubmitDisabled(
     approvalGate,
     { approvalPassword: password, approvalTotpCode: totpCode },
     busy,
@@ -102,6 +105,9 @@ export function ApprovalProofModal(props: ApprovalProofModalProps) {
           <p role="alert" className="mt-4 rounded-lg border border-brand-attention/20 bg-brand-attention/[0.06] px-3 py-2 text-sm text-brand-attention">
             {error}
           </p>
+        ) : null}
+        {waitingFor !== null && !busy ? (
+          <p role="status" className="mt-4 text-sm font-medium text-brand-dark">{waitingFor}</p>
         ) : null}
         {busy ? (
           <p

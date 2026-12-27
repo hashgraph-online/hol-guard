@@ -116,6 +116,12 @@ fn site_grant_shape(rest: &str) -> Option<GrantShape<'_>> {
             origin_digest: Some(origin),
             ..GrantShape::default()
         },
+        [driver, "session", _, "delegate", origin] => GrantShape {
+            target: "session-site-delegate",
+            driver_identity_hash: Some(driver),
+            origin_digest: Some(origin),
+            ..GrantShape::default()
+        },
         [driver, "own", "session", _] => GrantShape {
             target: GATE_SESSION_TARGET,
             driver_identity_hash: Some(driver),

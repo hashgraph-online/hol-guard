@@ -287,6 +287,25 @@ fn the_filed_step_wins_over_the_stored_element_name() {
     assert_eq!(kind(Value::Null), "delete");
 }
 
+/// A hook call carries no launch, so the card reads the browser from what the hook filed. Without
+/// it a separate test browser would read as one Guard could not identify.
+#[test]
+fn the_card_names_the_browser_the_hook_filed() {
+    let open = hook_envelope(
+        "browser_navigate",
+        json!({"url": "https://shop.example.test/cart"}),
+    );
+    let line = |mode: Value| {
+        let intent = json!({"target_origin": "https://shop.example.test", "profile_mode": mode});
+        filed_card(&open, "claude-code", &intent).expect("card")["profile_line"].clone()
+    };
+    assert_eq!(line(json!("isolated")), "isolated");
+    assert_eq!(line(json!("dedicated")), "dedicated");
+    assert_eq!(line(json!("shared")), "shared");
+    assert_eq!(line(json!("another_mode")), "unknown");
+    assert_eq!(line(Value::Null), "unknown");
+}
+
 #[test]
 fn an_upload_card_lists_each_file_with_its_size_and_marks_the_strict_ones() {
     let workspace = tempfile::tempdir().expect("workspace");

@@ -52,6 +52,8 @@ pub const PROOF_INVALID: &str = "provider_proof_invalid";
 pub const NOT_FOUND: &str = "provider_not_found";
 pub const NOT_CONNECTED: &str = "provider_not_connected";
 pub const SETTING_MANAGED: &str = "provider_setting_managed";
+/// The capability has not compared enough answers yet to leave `observe` (BPN-T100).
+pub const STILL_COMPARING: &str = "provider_still_comparing";
 pub const INVALID_REQUEST: &str = "invalid_request";
 pub const CONNECT_SUPERSEDED: &str = "provider_connect_superseded";
 pub const SETTINGS_CHANGED: &str = "provider_settings_changed";

@@ -29,6 +29,7 @@ use super::{
     project as with_stand_ins, stand_in, substitution_spans, TEMPORARY_ROOT, TEMPORARY_VALUE,
 };
 use crate::shell_structure::{extract_heredocs, mask_heredoc_bodies, ShellHeredoc, ShellScanState};
+use group_output::redirects_a_group;
 
 /// List operators around a `cd` or assignment that runs as a command of its
 /// own. A line break outside quotes and heredoc bodies ends a command as `;`
@@ -365,8 +366,10 @@ fn written_data_masked(text: &str) -> String {
 /// Whether `heredoc` has a quoted delimiter, closes, and is the first heredoc
 /// on a top-level line that is exactly `cat > PATH`, `cat >> PATH` or the
 /// same with the path joined to the operator, so its body is data written to
-/// a plain relative or absolute path. `chars` is the command with every
-/// heredoc body blanked.
+/// a plain relative or absolute path. A bare `cat`, which is also what is left
+/// once an accepted `> PATH` is blanked, only prints its body, as long as no
+/// compound command or `exec` can carry that output to a program. `chars` is
+/// the command with every heredoc body blanked.
 fn written_data(chars: &[char], heredoc: &ShellHeredoc) -> bool {
     if !heredoc.quoted || heredoc.body_end >= chars.len() {
         return false;
@@ -396,6 +399,7 @@ fn written_data(chars: &[char], heredoc: &ShellHeredoc) -> bool {
         .collect();
     let words: Vec<&str> = declaration.split_whitespace().collect();
     match words.as_slice() {
+        ["cat"] => !redirects_a_group(chars),
         ["cat", ">" | ">>", path] => plain_path(path),
         ["cat", redirect] => redirect
             .strip_prefix(">>")
@@ -447,6 +451,9 @@ fn ends_item(rest: &str) -> bool {
             .iter()
             .any(|&separator| rest.starts_with(separator))
 }
+
+#[path = "chain_literals_group_output.rs"]
+mod group_output;
 
 #[cfg(test)]
 #[path = "chain_literals_temp_cd_tests.rs"]

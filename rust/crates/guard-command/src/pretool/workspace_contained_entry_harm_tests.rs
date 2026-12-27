@@ -21,6 +21,9 @@ fn repository(name: &str) -> PathBuf {
     for file in [
         "notes.txt",
         "out/kept.txt",
+        "out/a}b.txt",
+        "out/a;b.txt",
+        "out/spaced.txt ",
         "unpacked/kept.txt",
         "src/a.txt",
         "a b",
@@ -311,4 +314,111 @@ fn only_an_unknown_path_keeps_the_review() {
     ] {
         assert!(left_unknown(&expanded(command, None), false), "{command}");
     }
+}
+
+/// The Git floor is there for helpers that could run on the host. A command
+/// the sandbox takes for its other step keeps nothing from it, while what Git
+/// itself would lose or be told to run is still judged.
+#[cfg(unix)]
+#[test]
+fn a_git_read_beside_an_unproven_step_runs_contained() {
+    check(
+        "git-floor",
+        &[
+            "rg --no-ignore kept; git diff --output=notes.txt",
+            "rg --no-ignore kept; git diff --output notes.txt",
+            "rg --no-ignore kept; git diff --output=../fresh.patch",
+            "rg --no-ignore kept; git diff --output=.git/fresh",
+            "rg --no-ignore kept; git diff --output=.git/refs/heads/fresh",
+            "rg --no-ignore kept; git diff --output=.envrc",
+            "rg --no-ignore kept; F=notes.txt; git diff --output=$F",
+            "rg --no-ignore kept; git diff --output=fresh.patch --ext-diff",
+            "rg --no-ignore kept; git show --textconv --output=fresh.patch",
+            "rg --no-ignore kept; git -C .. diff --output=fresh.patch",
+            "rg --no-ignore kept; git -c core.pager=./x log",
+            "rg --no-ignore kept; git -c diff.external=./x diff",
+            "rg --no-ignore kept; GIT_EXTERNAL_DIFF=./x git diff",
+            "rg --no-ignore kept; git config core.fsmonitor ./x; git status",
+            "rg --no-ignore kept; git diff; git reset --hard",
+            "rg --no-ignore kept; git -C .. log",
+            "git diff --stat; git diff --stat --output=fresh.txt",
+            "cd src && git diff --output=fresh.txt",
+            "git diff --output=fresh.py | python3 -c 'import fresh'",
+            "rg --no-ignore kept; git diff --output=fresh",
+            "rg --no-ignore kept; cd src; cd - && git status",
+            "rg --no-ignore kept; pushd src; popd && git status",
+            "rg --no-ignore kept; git log --show-signature --output=fresh.txt",
+            "rg --no-ignore kept; git log --format=%GK --output=fresh.txt",
+            "rg --no-ignore kept; git show --pretty='%h %G?' --output=fresh.txt",
+        ],
+        &[
+            "rg --no-ignore kept; git status",
+            "rg --no-ignore kept; git log --oneline -n 5",
+            "rg --no-ignore kept; git -c color.ui=always diff",
+            "rg --no-ignore kept; git diff --output=out/new.txt",
+            "rg --no-ignore kept; git diff --output=fresh.patch",
+            "rg --no-ignore kept; git log --output fresh.patch",
+        ],
+    );
+}
+
+/// Git ignores a kept patch, so nothing else holds a copy of it.
+#[test]
+fn a_git_read_does_not_print_over_an_ignored_file() {
+    if !host() {
+        return;
+    }
+    let ws = workspace("git-floor-ignored", true);
+    let _ = std::fs::remove_dir_all(ws.join(".git"));
+    let init = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&ws)
+        .status()
+        .unwrap();
+    assert!(init.success());
+    std::fs::write(ws.join(".gitignore"), "*.patch\n").unwrap();
+    std::fs::write(ws.join("old.patch"), "kept\n").unwrap();
+    let on = guard_home("harm-on-git-floor-ignored", &["omp"]);
+    let run = |file: &str| {
+        let command = format!("rg --no-ignore kept; git diff --output={file}");
+        decide(&command, &ws, &on).reason_code
+    };
+    assert_ne!(run("old.patch"), CONTAINED);
+    assert_eq!(run("fresh.patch"), CONTAINED);
+}
+
+/// The name after the `w` flag is a file, whatever letters it holds.
+#[test]
+fn a_sed_script_that_writes_a_new_file_runs_contained() {
+    check(
+        "sed-writes",
+        &[
+            "rg --no-ignore kept | sed -n 's/a/b/w notes.txt'",
+            "rg --no-ignore kept | sed -n 's/a/b/w ../fresh.txt'",
+            "rg --no-ignore kept | sed -n 's/a/b/e'",
+            "rg --no-ignore kept | sed -n 's/a/b/ew fresh.txt'",
+            "rg --no-ignore kept | sed -n 's/a/b/w fresh.txt;e id'",
+            "rg --no-ignore kept | sed -n 's/[/]/w /e'",
+            "rg --no-ignore kept | sed -n 's%a%b%w fresh.txt'",
+            "rg --no-ignore kept | sed -n 's%a%b%w notes.txt'",
+            "rg --no-ignore kept | sed -n 's/a/b/w out/a}b.txt'",
+            "rg --no-ignore kept | sed -n 's/a/b/w out/a;b.txt'",
+            "rg --no-ignore kept | sed -n 'w out/a}b.txt'",
+            "rg --no-ignore kept | sed -n 's/w fake/name/w notes.txt'",
+            "rg --no-ignore kept | sed -n 's/a/w b/w notes.txt'",
+            "rg --no-ignore kept | sed -n 's/a/b/w out/spaced.txt '",
+            "rg --no-ignore kept | sed -n '/w fake/w notes.txt'",
+            "rg --no-ignore kept | sed -n 's%a%b%w a b'",
+            "rg --no-ignore kept | sed -n \"s/a/b/w notes.txt\"",
+        ],
+        &[
+            "rg --no-ignore kept | sed -n 's/a/b/w out/fresh.txt'",
+            "rg --no-ignore kept | sed -n 's|a|b|gw fresh.txt'",
+            "rg --no-ignore kept | sed -n 's/a/b/w out/c}d.txt'",
+            "rg --no-ignore kept | sed -n -e 's/a\\/b/c/w fresh.txt'",
+            "rg --no-ignore kept | sed -n 's/w fake/name/w fresh.txt'",
+            "rg --no-ignore kept | sed -n 's/a/b/w out/spaced.txt'",
+            "rg --no-ignore kept | sed 's/new.*x/y/'",
+        ],
+    );
 }

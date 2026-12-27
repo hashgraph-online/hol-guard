@@ -235,7 +235,10 @@ impl Walk<'_> {
             (Some(_), _) => return Err(Unseen),
             (None, _) => self.cwd.join(target),
         };
-        let path = std::fs::canonicalize(&spelled).unwrap_or_else(|_| lexical(&spelled));
+        // Windows answers in its long form, which no other folder here is in.
+        let path = std::fs::canonicalize(&spelled)
+            .map(crate::runtime_read_paths::strip_verbatim_prefix)
+            .unwrap_or_else(|_| lexical(&spelled));
         let within =
             |root: &Option<PathBuf>| root.as_deref().is_some_and(|root| path.starts_with(root));
         let known =

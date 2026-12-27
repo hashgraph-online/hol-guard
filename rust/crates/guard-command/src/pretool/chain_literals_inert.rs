@@ -340,7 +340,8 @@ fn slot_reads(
     match value {
         git_value::COMMIT_VALUE => {
             git_value::in_git_command(chars, spans, substitution.start)
-                && git_value::standalone(chars, substitution)
+                && (git_value::standalone(chars, substitution)
+                    || git_value::names_a_file(chars, spans, substitution))
         }
         line_number::LINE_VALUE => line_number::opens_sed_range(chars, spans, substitution),
         gh_id::ID_VALUE => gh_id::id_slot(chars, spans, substitution),

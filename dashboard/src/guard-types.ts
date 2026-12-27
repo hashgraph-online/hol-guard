@@ -282,6 +282,8 @@ export type GuardApprovalRequest = {
   created_at: string;
   resolved_at: string | null;
   action_envelope_json?: GuardActionEnvelope | null;
+  /** The start a held package launch would run, with credentials already masked by Core. */
+  package_start?: { targets: string[]; command: string } | null;
   decision_v2_json?: GuardDecisionV2 | null;
   decision_contract_error?: string;
   action_explanation?: GuardActionExplanationV1 | null;
@@ -1082,6 +1084,12 @@ export type GuardSettings = {
   approval_browser_immediate_severity: RiskSignalV2Severity;
   /** Browser approvals one session may ask for in ten minutes. Absent while the default applies. */
   browser_ask_cap?: number;
+  /** Stricter browser rules. Absent while the default applies: true for the last one, false for the others. */
+  browser_pinned_drivers_only?: boolean;
+  browser_high_stakes_always_ask?: boolean;
+  browser_relay_required?: boolean;
+  browser_site_bound_passwords?: boolean;
+  browser_own_browser_allowed?: boolean;
   telemetry: boolean;
   sync: boolean;
   receipt_redaction_level: "full" | "partial" | "none";

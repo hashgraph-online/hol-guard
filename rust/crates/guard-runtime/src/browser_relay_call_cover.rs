@@ -30,6 +30,10 @@ use crate::browser_relay_call_rules::{acts, covers, is_setup, CallScope};
 const CALL_TTL: Duration = Duration::from_secs(600);
 /// The most covers open at once; the oldest is dropped past it.
 const MAX_CALLS: usize = 16;
+/// How long after a click was answered a download may still begin from it.
+const CLICK_TAIL: Duration = Duration::from_secs(5);
+/// The most answered clicks kept.
+const MAX_CLICKS: usize = 16;
 /// The most sites one call keeps for the pages it moved to.
 const MAX_ARRIVED: usize = 8;
 
@@ -63,12 +67,25 @@ struct Call {
     scope: CallScope,
     opened: Instant,
     armed: bool,
+    /// The one file this click may bring without a card was handed over.
+    brought: bool,
+}
+
+impl Call {
+    fn clicked(&self, site: &str) -> bool {
+        self.armed
+            && !self.brought
+            && self.scope.verb == BrowserVerbV1::Click
+            && self.scope.origin.as_deref() == Some(site)
+    }
 }
 
 /// The calls one process has in flight.
 #[derive(Debug, Default)]
 pub(crate) struct Calls {
     open: Vec<Call>,
+    /// The latest answered clicks, with the time of each answer.
+    clicks: Vec<(Call, Instant)>,
 }
 
 /// The calls a decider reads.
@@ -78,7 +95,7 @@ impl Calls {
     /// Opens an unarmed cover for the allowed call `key`.
     pub(crate) fn open(&mut self, key: &str, scope: CallScope, now: Instant) {
         self.expire(now);
-        self.close(key);
+        self.close(key, now);
         if self.open.len() >= MAX_CALLS {
             self.open.remove(0);
         }
@@ -87,6 +104,7 @@ impl Calls {
             scope,
             opened: now,
             armed: false,
+            brought: false,
         });
     }
 
@@ -98,8 +116,31 @@ impl Calls {
     }
 
     /// The call was answered or not written.
-    pub(crate) fn close(&mut self, key: &str) {
-        self.open.retain(|call| call.key != key);
+    pub(crate) fn close(&mut self, key: &str, now: Instant) {
+        for call in self.open.extract_if(.., |call| call.key == key) {
+            if call.armed && call.scope.verb == BrowserVerbV1::Click {
+                self.clicks.push((call, now));
+            }
+        }
+        let past = self.clicks.len().saturating_sub(MAX_CLICKS);
+        self.clicks.drain(..past);
+    }
+
+    /// Spends the click on `site` that a download which began at `began` came from. One click
+    /// brings one file: a page that sends more has them asked about.
+    pub(crate) fn spend_click(&mut self, site: &str, began: Instant) -> bool {
+        let open = self
+            .open
+            .iter_mut()
+            .find(|call| call.clicked(site) && call.opened <= began);
+        let answered = self.clicks.iter_mut().find(|(call, closed)| {
+            call.clicked(site) && call.opened <= began && began <= *closed + CLICK_TAIL
+        });
+        let Some(call) = open.or(answered.map(|(call, _)| call)) else {
+            return false;
+        };
+        call.brought = true;
+        true
     }
 
     pub(crate) fn answer(&mut self, facts: &CommandFacts, now: Instant) -> CallAnswer {
@@ -171,7 +212,7 @@ pub(crate) fn arm(key: &str) {
 
 /// [`Calls::close`] in this process.
 pub(crate) fn close(key: &str) {
-    lock(shared()).close(key);
+    lock(shared()).close(key, Instant::now());
 }
 
 /// A cover for Guard's own page probe, a read-only call the relay writes itself. It closes when

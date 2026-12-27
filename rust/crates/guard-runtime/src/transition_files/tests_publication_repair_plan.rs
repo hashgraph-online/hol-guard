@@ -10,6 +10,7 @@ use super::inspect::sha256_hex;
 use super::publication::Call;
 use super::publication_io::write_private;
 use crate::codex_hook_key;
+use crate::test_paths::absolute;
 
 pub(super) struct Home(pub(super) PathBuf);
 
@@ -30,7 +31,8 @@ impl Home {
     }
 
     pub(super) fn config(&self) -> PathBuf {
-        self.0.join("home/.codex/config.toml")
+        self.0
+            .join(crate::test_paths::native("home/.codex/config.toml"))
     }
 
     pub(super) fn change(&self) -> Value {
@@ -48,7 +50,9 @@ impl Home {
 
     pub(super) fn files(&self) -> Vec<Value> {
         let (_, receipt) = Call::targets(&self.guard(), &self.config().to_string_lossy());
-        let secret = self.guard().join("managed/codex/hook-manifest.key");
+        let secret = self
+            .guard()
+            .join(crate::test_paths::native("managed/codex/hook-manifest.key"));
         let mut files = vec![self.change()];
         for path in [secret, receipt, self.config()] {
             files.push(dependency(&path));
@@ -377,7 +381,7 @@ fn merge(previous: &Value, change: &Value) -> Result<Value, String> {
 }
 
 fn artifact(role: &str, invocation: Option<Value>) -> Value {
-    let mut item = dependency(Path::new("/opt/guard/bin/runtime"));
+    let mut item = dependency(Path::new(&absolute("/opt/guard/bin/runtime")));
     item["artifact_identity"] = json!({ "size": 10, "owner_uid": 0, "role": role });
     if let Some(invocation) = invocation {
         item["invocation_identity"] = invocation;
@@ -387,7 +391,7 @@ fn artifact(role: &str, invocation: Option<Value>) -> Value {
 
 #[test]
 fn two_roles_of_one_artifact_merge_with_the_one_invocation_contract() {
-    let contract = json!({ "path": "/usr/bin/runtime", "mode": 0o755 });
+    let contract = json!({ "path": absolute("/usr/bin/runtime"), "mode": 0o755 });
     let merged = merge(
         &artifact("bridge", None),
         &artifact("launch_runtime", Some(contract.clone())),

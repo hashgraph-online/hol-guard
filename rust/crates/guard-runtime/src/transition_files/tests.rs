@@ -17,7 +17,7 @@ impl Fixture {
             crate::unique_nanos::unique_nanos()
         ));
         fs::create_dir_all(&root).unwrap();
-        Self(fs::canonicalize(root).unwrap())
+        Self(crate::test_paths::real(root))
     }
 
     fn path(&self, name: &str) -> PathBuf {
