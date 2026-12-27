@@ -18,7 +18,6 @@ use super::sink_peel::{
     filter_chain, lex, lex_globbed, operator, python_resolved, sibling_root, stderr_redirect, word,
     Token,
 };
-pub(in crate::pretool) use run_step::existing_save_target;
 use run_step::{bare, run};
 use std::path::{Path, PathBuf};
 
@@ -1261,6 +1260,9 @@ mod package;
 mod pytest_path;
 #[path = "windows_workspace_run.rs"]
 mod run_step;
+#[path = "windows_workspace_save_target.rs"]
+mod save_target;
+pub(in crate::pretool) use save_target::existing_save_target;
 #[path = "windows_workspace_scratch.rs"]
 mod scratch;
 pub use scratch::is_scratch_target;

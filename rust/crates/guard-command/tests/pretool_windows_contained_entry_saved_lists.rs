@@ -193,6 +193,39 @@ fn a_skipped_or_failed_removal_never_proves_a_fresh_output_destination() {
 }
 
 #[test]
+fn a_plain_workspace_spelling_keeps_prior_saved_reader_and_refusal() {
+    let _host = answering(true);
+    let mut bench = Bench::new();
+    let original = bench.work.to_str().unwrap();
+    let plain = original
+        .strip_prefix(r"\\?\UNC\")
+        .map(|suffix| format!(r"\\{suffix}"))
+        .or_else(|| original.strip_prefix(r"\\?\").map(str::to_owned))
+        .unwrap_or_else(|| original.to_owned());
+    let plain = PathBuf::from(plain);
+    assert!(plain.is_absolute());
+    assert!(!plain.to_str().unwrap().starts_with(r"\\?\"));
+    assert_eq!(
+        plain.canonicalize().unwrap(),
+        bench.work.canonicalize().unwrap()
+    );
+    bench.work = plain;
+    assert!(bench.sandboxed("python3 calc.py > run.log 2>&1; tail -5 run.log"));
+    for command in [
+        "mkdir -p out && python3 calc.py > out/run.log",
+        "python3 calc.py > .env; echo \"rc $?\"",
+        "python3 calc.py > notes.txt; echo \"rc $?\"",
+    ] {
+        let verdict = bench.weigh("claude-code", true, command);
+        assert!(asks(&verdict), "{command}: {verdict:?}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(bench.work.join("notes.txt")).unwrap(),
+        "kept nowhere else\n"
+    );
+}
+
+#[test]
 fn a_literal_secret_in_a_planned_saved_list_keeps_its_review() {
     let _host = answering(true);
     let bench = Bench::new();

@@ -353,7 +353,7 @@ mod tests {
         let guard = fixture.path().join("guard");
         std::fs::create_dir_all(root.join("target")).unwrap();
         std::fs::create_dir_all(&guard).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = crate::runtime_read_paths::strip_verbatim_prefix(root.canonicalize().unwrap());
         let guard = guard.canonicalize().unwrap();
         let can = |relative, program| {
             let Action::Run(mut save) = run(program) else {
