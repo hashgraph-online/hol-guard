@@ -56,17 +56,23 @@ export type Thread = {
   requested?: boolean;
 };
 export const name = (app: string) => localName(app, harnessDisplayName(app));
+export const replyNote = (app: string, text: string) => `Cluster reply from ${app}\n${text}`;
+export const fitsSharedNote = (app: string, text: string) =>
+  new TextEncoder().encode(`Shared by ${app}\n${text}`).length <= 4096;
+type FollowUp = (app: string, text: string) => void;
 
 export function Transcript({
   thread,
   network,
   busy,
   stop,
+  followUp,
 }: {
   thread: Thread;
   network: string;
   busy: boolean;
   stop: () => Promise<void>;
+  followUp?: FollowUp;
 }) {
   return (
     <div className="space-y-2 whitespace-pre-wrap break-words">
@@ -84,7 +90,7 @@ export function Transcript({
             <strong>{name(r.app)}</strong> {r.text}
           </p>
           {thread.folders?.[i] && (
-            <SaveReply network={network} thread={thread.thread_id} folder={thread.folders[i]} {...r} />
+            <SaveReply network={network} thread={thread.thread_id} folder={thread.folders[i]} followUp={followUp} {...r} />
           )}
         </div>
       ))}
@@ -115,12 +121,14 @@ function SaveReply({
   app,
   text,
   folder,
+  followUp,
 }: {
   network: string;
   thread: string;
   app: string;
   text: string;
   folder: string;
+  followUp?: FollowUp;
 }) {
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig>();
   const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
@@ -156,8 +164,17 @@ function SaveReply({
       if (proof) setGate(undefined);
     }
   }
-  if (state === "saved") return <p role="status">Saved to {name(app)}’s memory</p>;
-  if (new TextEncoder().encode("Cluster reply from " + app + "\n" + text).length > 4096)
+  if (state === "saved") return (
+    <div className="flex flex-wrap items-center gap-2">
+      <p role="status">Saved to {name(app)}’s memory</p>
+      {followUp && fitsSharedNote(app, replyNote(app, text)) && (
+        <ActionButton variant="outline" onClick={() => followUp(app, text)}>
+          Follow up on {name(app)}’s reply
+        </ActionButton>
+      )}
+    </div>
+  );
+  if (new TextEncoder().encode(replyNote(app, text)).length > 4096)
     return <p>This reply is too long to save as one note.</p>;
   return (
     <>
