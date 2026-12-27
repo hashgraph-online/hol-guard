@@ -207,6 +207,7 @@ fn answer(request: &Request) -> Result<Value, String> {
         "seal" | "seal_review_request" => seal(request)?,
         "open" => open(request)?,
         "review_request_file" => review_file::answer(request)?,
+        "finalize_review_request" => review_file::finalize(request)?,
         "create_review_request_file" => review_file::create(request)?,
         "rebuild_reviewed_inverse" => {
             let arguments = request.inverse_request.as_ref().ok_or_else(invalid)?;

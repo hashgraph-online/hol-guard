@@ -7,6 +7,7 @@ Factors and grants are deliberately absent from this protocol.
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -32,7 +33,7 @@ from .codex_publication_inverse_plan import (
     inverse_prepare_context,
 )
 from .native_runtime import NativeRuntimeIdentity
-from .native_transition_files import _exception, publication, request_policy, require_deadline, transition_context
+from .native_transition_files import _exception, publication, require_deadline, transition_context
 from .runtime_transition import (
     _INVERSE_DEADLINE,
     RuntimeTransition,
@@ -113,14 +114,21 @@ def _native_read(
     path: Path,
     expected_sha256: str,
     *,
-    kind: Literal["repair_request", "inverse_request"] | None,
+    kind: Literal["repair_request", "inverse_request"],
     home: Path,
     config: Path,
     deadline: float,
+    binding: tuple[str, str] | None = None,
 ) -> dict[str, object]:
     return _native_artifact_call(
         lambda effective: read_review_request_file(
-            str(path), expected_sha256, kind=kind, guard_home=str(home), config_path=str(config), deadline=effective
+            str(path),
+            expected_sha256,
+            kind=kind,
+            guard_home=str(home),
+            config_path=str(config),
+            deadline=effective,
+            binding=binding,
         ),
         deadline,
     )
@@ -208,22 +216,20 @@ def load_codex_hook_repair_request(
         if inverse_spec is not None
         else _plan_from_payload(payload["plan"], home=home, config=config)
     )
-    request_policy(
-        "plan",
-        signed_at=signed_at,
-        operation_id=plan.operation_id,
-        subject=payload["subject"],
-        plan_subject=plan.subject(),
-    )
+    binding = (plan.operation_id, plan.subject())
     _compare(plan, deadline_monotonic)
-    checked = _native_read(path, expected_sha256, kind=None, home=home, config=config, deadline=deadline_monotonic)
-    if checked.get("verified") is not True:
-        raise TransitionError("authority_repair_request_changed")
-    request_policy(
-        "window",
-        created=payload["created_monotonic"],
-        expires=payload["expires_monotonic"],
-        now=time.monotonic(),
+    checked = _native_read(
+        path, expected_sha256, kind=kind, home=home, config=config, deadline=deadline_monotonic, binding=binding
     )
+    expires = checked.get("expires_monotonic")
+    if (
+        checked.get("verified") is not True
+        or not isinstance(expires, (int, float))
+        or isinstance(expires, bool)
+        or not math.isfinite(expires)
+    ):
+        raise TransitionError("authority_repair_request_changed")
     require_deadline(deadline_monotonic)
+    if time.monotonic() >= expires:
+        raise TransitionError("authority_repair_request_expired")
     return plan

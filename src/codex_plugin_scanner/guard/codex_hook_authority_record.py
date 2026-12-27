@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Literal
 
 _FEATURE = "native-codex-hook-authority-record-v1"
 _REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
+_REVIEW_REQUEST_FINALIZE = "codex-hook-review-request-finalize-v1"
 _REVIEW_REQUEST_CREATE = "codex-hook-review-request-create-v1"
 _REVIEW_INVERSE_REBUILD = "codex-hook-inverse-request-rebuild-v1"
 _REPAIR_VERIFICATION_BIND = "codex-hook-repair-verification-bind-v1"
@@ -103,8 +104,9 @@ def read_review_request_file(
     guard_home: str,
     config_path: str,
     deadline: float,
+    binding: tuple[str, str] | None = None,
 ) -> dict[str, object] | None:
-    """Open a captured request, or recheck its digest when kind is absent."""
+    """Open, finalize against a rebuilt plan, or check only the digest for legacy callers."""
 
     def fields() -> dict[str, object]:
         request: dict[str, object] = {
@@ -116,9 +118,12 @@ def read_review_request_file(
             request["verify_only"] = True
         else:
             request.update(kind=kind, guard_home=guard_home, config_path=config_path, now_monotonic=time.monotonic())
+        if binding is not None:
+            request.update(op="finalize_review_request", payload={"operation_id": binding[0], "subject": binding[1]})
         return request
 
-    return _review_request_call(_REVIEW_REQUEST_FILE, fields, deadline)
+    feature = _REVIEW_REQUEST_FILE if binding is None else _REVIEW_REQUEST_FINALIZE
+    return _review_request_call(feature, fields, deadline)
 
 
 def create_review_request_file(

@@ -254,16 +254,6 @@ def coordinate(
     return value
 
 
-def request_policy(stage: str, **fields: object) -> Mapping[str, object]:
-    """The review artifact's lifetime policy: ``stamp``, ``plan`` or ``window``.
-
-    The runtime decides; ``plan`` and ``window`` raise ``TransitionError`` on refusal.
-    """
-
-    value = _ask({"op": "publication_request_policy", "stage": stage, **fields}, context=False).get("value")
-    return value if isinstance(value, Mapping) else {}
-
-
 def _finite(value: object) -> object:
     """``value``, or text a number-only field refuses when it is NaN or infinite."""
 
@@ -521,7 +511,6 @@ __all__ = [
     "prepare_request",
     "publish_files",
     "register_inverse",
-    "request_policy",
     "require_deadline",
     "write_file",
 ]

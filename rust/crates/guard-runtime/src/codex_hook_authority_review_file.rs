@@ -57,6 +57,36 @@ pub(super) fn answer(request: &Request) -> Result<Value, String> {
     })
 }
 
+/// Reopen the exact private file with the current installation key after the
+/// caller compared the live dependencies. A digest-only receipt is insufficient.
+pub(super) fn finalize(request: &Request) -> Result<Value, String> {
+    if request.verify_only {
+        return Err(invalid());
+    }
+    let binding = request.payload.as_ref().ok_or_else(invalid)?;
+    let operation = binding
+        .get("operation_id")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid)?;
+    let subject = binding
+        .get("subject")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid)?;
+    let opened = answer(request)?;
+    let Some(payload) = opened.get("payload") else {
+        return Ok(opened);
+    };
+    if opened["signed_at"] != operation
+        || payload["plan"]["operation_id"] != operation
+        || payload["subject"] != subject
+    {
+        return Ok(json!({"artifact_error": "authority_repair_request_plan_invalid"}));
+    }
+    // The caller also enforces this authenticated deadline on receipt. The
+    // monotonic timestamp sent to open_request predates the file read.
+    Ok(json!({"verified": true, "expires_monotonic": payload["expires_monotonic"]}))
+}
+
 pub(super) fn create(request: &Request) -> Result<Value, String> {
     let kind = kind(request)?;
     if !matches!(kind, Kind::RepairRequest | Kind::InverseRequest) {
