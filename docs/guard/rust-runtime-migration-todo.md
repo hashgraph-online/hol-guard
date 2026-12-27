@@ -17,6 +17,7 @@ Use one branch and one PR for all remaining work. Batch review fixes together. T
 - [x] Exercise snapshot publication with the same wheel and both the matching runtime and 3.62.0. Both accepted valid observations and dropped invalid optional fields. Verify removal preserves user hooks and the original backup. Check that interrupted publication can recover, committed changes survive restart and recovery preserves foreign edits.
 
 - [x] Project authority repair modes, harness and surface restrictions, and timeout limits from Rust. Preserve refusal precedence and the lock around inverse capture.
+- [x] Define accepted publication and commit replies in Rust. Only explicit null permits legacy inverse preparation or retirement. A receipt without a marker still supports the intermediate writer. Invalid markers leave the inverse intact. All 13 source integration cases passed with the release runtime from `1817d62ae9`.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
 
 - [x] Move manifest and key diagnostics into the Rust observer and repair request operations. Remove the Python message table and unused publication callbacks. All 50 selected Rust tests and 31 source tests passed, including a missing review key and compatibility with earlier replies.

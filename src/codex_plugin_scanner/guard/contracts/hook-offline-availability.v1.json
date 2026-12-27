@@ -2,6 +2,15 @@
   "authority_repair": {
     "seconds": 60,
     "owner_seconds": 5,
+    "publication": {
+      "receipt": ["manifest", "receipt", "config"],
+      "publish": [
+        [null, "prepare"],
+        [{}, "write"],
+        [{"native_manifest_apply": true}, "repair_apply"]
+      ],
+      "commit": [[null, "remove"], [{"retired": true}, "done"]]
+    },
     "route": [
       "$restore",
       [

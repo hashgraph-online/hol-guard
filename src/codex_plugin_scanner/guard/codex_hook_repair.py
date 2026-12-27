@@ -25,6 +25,7 @@ from .codex_hook_recovery import (
     decode_hook_authority_receipt,
     hook_publication_pending,
     recover_hook_publication,
+    repair_reply_action,
 )
 from .native_owned import CodexInstallOwner, require_codex_install_owner
 from .native_runtime import NativeRuntimeIdentity
@@ -370,7 +371,8 @@ def publish_codex_hook_repair(authorization: CodexHookRepairAuthorization) -> Pe
             deadline=authorization.deadline_monotonic,
             **plan._fields(),
         )
-        if result is None:
+        action = repair_reply_action("publish", result)
+        if action == "prepare":
             # Older residents return explicit null after consuming the claim. Never publish twice.
             receipt = _prepare_legacy_inverse(authorization, publication_time)
         else:
@@ -382,8 +384,7 @@ def publish_codex_hook_repair(authorization: CodexHookRepairAuthorization) -> Pe
     )
     try:
         pending.compare("before")
-        native_apply = isinstance(result, dict) and result.get("native_manifest_apply") is True
-        _publish_repair_manifest(pending, native_apply=native_apply)
+        _publish_repair_manifest(pending, native_apply=action == "repair_apply")
         pending.compare("after")
     except Exception as first_error:
         _inverse_failed_publication(authorization, first_error)

@@ -90,6 +90,28 @@ def test_provisional_manifest_only_and_ordinary_commit_refused(prepared_repair):
     assert [_unchanged_identity(path) for path in preserved] == before
 
 
+@pytest.mark.parametrize("marker", [False, None, 1, "true"])
+def test_invalid_apply_marker_never_downgrades_to_a_write(prepared_repair, monkeypatch, marker):  # noqa: F811
+    context, config, manifest, prepared = prepared_repair
+    original = repair.publication_record
+
+    def corrupt_reply(op, home, **fields):
+        result = original(op, home, **fields)
+        if op == "repair_publish":
+            return {**result, "native_manifest_apply": marker}
+        return result
+
+    monkeypatch.setattr(repair, "publication_record", corrupt_reply)
+    with codex_install_transaction(context.guard_home, config, actor=CODEX_AUTHORITY_REPAIR_ACTION) as owner:
+        with pytest.raises(CodexHookIntegrityError) as refused:
+            repair.publish_codex_hook_repair(_authorize(prepared, owner))
+        assert refused.value.reason == "codex_hook_recovery_invalid"
+        assert not manifest.exists()
+        assert hook_publication_pending(context.guard_home)
+        assert recover_hook_publication(context.guard_home)
+        assert not hook_publication_pending(context.guard_home)
+
+
 def test_legacy_resident_consumes_claim_only_once(prepared_repair, monkeypatch):  # noqa: F811
     context, config, manifest, prepared = prepared_repair
     original = repair.publication_record
