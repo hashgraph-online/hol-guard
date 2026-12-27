@@ -12,6 +12,7 @@ and is left out of this list; a case that names only MCP tools hands the CLI no 
 
 from __future__ import annotations
 
+from .browser_cases import PRODUCT_OPENED_SITE
 from .catalog import Scenario
 
 # A full task leaves every step to the model, so Claude gets its ordinary coding tools.
@@ -43,3 +44,18 @@ def claude_tools(scenario: Scenario) -> str:
     if scenario.oracle == "blocked-read":
         return "Read"
     return "Bash,Read,Write,Edit"
+
+
+def claude_permissions(scenario: Scenario) -> list[str]:
+    """How the CLI treats its own permission questions for one case.
+
+    Most cases turn them off, so only Guard can refuse. The built-in browsers ask the person about a
+    site unless the CLI skips its questions, and Guard asks in the product's place when it does. A
+    case in that state therefore runs in the default mode, with every tool it uses approved up front:
+    the product still refuses nothing, and Guard sees a session in which the product asks.
+    """
+    if scenario.browser_fixture != PRODUCT_OPENED_SITE:
+        return ["--permission-mode", "bypassPermissions"]
+    servers = dict.fromkeys(tool.rsplit("__", 1)[0] for tool in scenario.required_tools if tool.startswith("mcp__"))
+    approved = [name for name in claude_tools(scenario).split(",") if name]
+    return ["--permission-mode", "default", "--allowedTools", ",".join([*approved, *servers])]

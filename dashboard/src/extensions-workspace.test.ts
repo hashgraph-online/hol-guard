@@ -14,7 +14,6 @@ import { ExtensionControlApiError, type ExtensionCatalogItem, type EffectiveExte
 import {
   authorityActionErrorMessage,
   buildExtensionMutation,
-  ProtectionAuthorityNotice,
   ReviewModal,
   requiresExtensionRecoveryApproval,
 } from "./extensions-workspace";
@@ -54,155 +53,6 @@ assert.match(
   ),
   /custom install.*command controls recover-authority.*PowerShell/,
 );
-const baseEffective: EffectiveExtensionControls = {
-  schema_version: "1.0.0", health: "recovery-required", revision: 4, catalog_digest: "a".repeat(64),
-  global_lockdown: false, controls: [], failures: [], layers: [],
-};
-const repairMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
-  effective: baseEffective,
-  approvalGate: { enabled: true, configured: true, cooldown_seconds: 0, cooldown_active: false, cooldown_expires_at: null, locked_until: null, fail_closed: true, strict_all_decisions: false, totp_enabled: false },
-  onAction: () => undefined,
-  onCheckAgain: () => undefined,
-  onOpenApprovalSettings: () => undefined,
-}));
-assert.match(repairMarkup, /Protection needs repair/);
-assert.match(repairMarkup, /Repair protection/);
-assert.match(repairMarkup, /Check again/);
-assert.match(repairMarkup, /hol-guard command controls recover-authority/);
-assert.match(repairMarkup, /Copy command/);
-assert.match(repairMarkup, /bg-amber-50/, "repair states use the warning treatment");
-assert.match(repairMarkup, /bg-brand-blue/, "the primary action uses the brand primary button");
-
-const degradedAckMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
-  effective: { ...baseEffective, health: "degraded-acknowledged" },
-  approvalGate: { enabled: true, configured: true, cooldown_seconds: 0, cooldown_active: false, cooldown_expires_at: null, locked_until: null, fail_closed: true, strict_all_decisions: false, totp_enabled: false },
-  onAction: () => undefined,
-  onCheckAgain: () => undefined,
-  onOpenApprovalSettings: () => undefined,
-}));
-assert.match(degradedAckMarkup, /Protection is limited/);
-assert.match(degradedAckMarkup, /Copy repair command/);
-assert.doesNotMatch(degradedAckMarkup, /Repair protection/, "dashboard repair is not offered in a state the daemon refuses");
-
-const unenrolledMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
-  effective: { ...baseEffective, health: "unenrolled" },
-  approvalGate: { enabled: true, configured: true, cooldown_seconds: 0, cooldown_active: false, cooldown_expires_at: null, locked_until: null, fail_closed: true, strict_all_decisions: false, totp_enabled: false },
-  onAction: () => undefined,
-  onCheckAgain: () => undefined,
-  onOpenApprovalSettings: () => undefined,
-}));
-assert.match(unenrolledMarkup, /Finish extension setup/);
-assert.match(unenrolledMarkup, /command controls enroll/);
-assert.match(unenrolledMarkup, /Copy setup command/);
-assert.doesNotMatch(unenrolledMarkup, /bg-amber-50/, "setup guidance is informational, not a failure");
-const windowsUnenrolledMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
-  effective: {
-    ...baseEffective,
-    health: "unenrolled",
-    terminal_commands: {
-      shell: "powershell",
-      enroll: "& 'C:\\custom install\\hol-guard.exe' command controls enroll",
-      recover_authority: "& 'C:\\custom install\\hol-guard.exe' command controls recover-authority",
-    },
-  },
-  approvalGate: { enabled: true, configured: true, cooldown_seconds: 0, cooldown_active: false, cooldown_expires_at: null, locked_until: null, fail_closed: true, strict_all_decisions: false, totp_enabled: false },
-  onAction: () => undefined,
-  onCheckAgain: () => undefined,
-  onOpenApprovalSettings: () => undefined,
-}));
-assert.match(windowsUnenrolledMarkup, /custom install.*command controls enroll/);
-assert.match(windowsUnenrolledMarkup, /Run this in PowerShell/);
-assert.doesNotMatch(windowsUnenrolledMarkup, /hol-guard command controls enroll/);
-
-const approvalSetupMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
-  effective: { ...baseEffective, health: "unenrolled" },
-  approvalGate: { enabled: false, configured: false, cooldown_seconds: 0, cooldown_active: false, cooldown_expires_at: null, locked_until: null, fail_closed: true, strict_all_decisions: false, totp_enabled: false },
-  onAction: () => undefined,
-  onCheckAgain: () => undefined,
-  onOpenApprovalSettings: () => undefined,
-}));
-assert.match(approvalSetupMarkup, /Set up local approval/);
-assert.match(approvalSetupMarkup, /Open approval settings/);
-assert.match(approvalSetupMarkup, /Guard Cloud is not required/);
-assert.doesNotMatch(approvalSetupMarkup, /enrollment|account MFA|Authenticator app|Check again/);
-assert.doesNotMatch(approvalSetupMarkup, /Authy/);
-assert.doesNotMatch(approvalSetupMarkup, /command controls enroll/);
-assert.doesNotMatch(approvalSetupMarkup, /Copy setup command/);
-
-const disabledApprovalMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
-  effective: { ...baseEffective, health: "unenrolled" },
-  approvalGate: { enabled: false, configured: true, cooldown_seconds: 0, cooldown_active: false, cooldown_expires_at: null, locked_until: null, fail_closed: true, strict_all_decisions: false, totp_enabled: false },
-  onAction: () => undefined,
-  onCheckAgain: () => undefined,
-  onOpenApprovalSettings: () => undefined,
-}));
-assert.match(disabledApprovalMarkup, /Local approval is off/);
-assert.doesNotMatch(disabledApprovalMarkup, /command controls enroll/);
-
-const pendingApprovalMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
-  effective: { ...baseEffective, health: "unenrolled" },
-  approvalGate: null,
-  onAction: () => undefined,
-  onCheckAgain: () => undefined,
-  onOpenApprovalSettings: () => undefined,
-}));
-assert.match(pendingApprovalMarkup, /Checking approval setup/);
-assert.match(pendingApprovalMarkup, /check again/i);
-assert.doesNotMatch(pendingApprovalMarkup, /command controls enroll/);
-assert.doesNotMatch(pendingApprovalMarkup, /Copy setup command/);
-
-const unconfiguredRepairMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
-  effective: baseEffective,
-  approvalGate: { enabled: false, configured: false, cooldown_seconds: 0, cooldown_active: false, cooldown_expires_at: null, locked_until: null, fail_closed: true, strict_all_decisions: false, totp_enabled: false },
-  onAction: () => undefined,
-  onCheckAgain: () => undefined,
-  onOpenApprovalSettings: () => undefined,
-}));
-assert.match(unconfiguredRepairMarkup, /Protection needs repair/);
-assert.match(unconfiguredRepairMarkup, /Set up approval/);
-assert.match(unconfiguredRepairMarkup, /local approval is not ready/);
-assert.doesNotMatch(unconfiguredRepairMarkup, /Repair protection<\/button>/);
-assert.match(unconfiguredRepairMarkup, /recover-authority/, "terminal repair remains the documented fallback");
-
-const disabledGateRepairMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
-  effective: baseEffective,
-  approvalGate: { enabled: false, configured: true, cooldown_seconds: 0, cooldown_active: false, cooldown_expires_at: null, locked_until: null, fail_closed: true, strict_all_decisions: false, totp_enabled: false },
-  onAction: () => undefined,
-  onCheckAgain: () => undefined,
-  onOpenApprovalSettings: () => undefined,
-}));
-assert.match(disabledGateRepairMarkup, /Set up approval/);
-assert.doesNotMatch(disabledGateRepairMarkup, /Repair protection<\/button>/, "a disabled gate cannot supply the repair proof");
-
-const unconfiguredAckMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
-  effective: { ...baseEffective, health: "degraded-unacknowledged" },
-  approvalGate: { enabled: false, configured: false, cooldown_seconds: 0, cooldown_active: false, cooldown_expires_at: null, locked_until: null, fail_closed: true, strict_all_decisions: false, totp_enabled: false },
-  onAction: () => undefined,
-  onCheckAgain: () => undefined,
-  onOpenApprovalSettings: () => undefined,
-}));
-assert.match(unconfiguredAckMarkup, /Set up approval/);
-assert.doesNotMatch(unconfiguredAckMarkup, /Acknowledge limited state<\/button>/);
-
-const unconfiguredAckedMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
-  effective: { ...baseEffective, health: "degraded-acknowledged" },
-  approvalGate: { enabled: false, configured: false, cooldown_seconds: 0, cooldown_active: false, cooldown_expires_at: null, locked_until: null, fail_closed: true, strict_all_decisions: false, totp_enabled: false },
-  onAction: () => undefined,
-  onCheckAgain: () => undefined,
-  onOpenApprovalSettings: () => undefined,
-}));
-assert.match(unconfiguredAckedMarkup, /Set up approval/);
-assert.match(unconfiguredAckedMarkup, /recover-authority/);
-
-const protectedMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
-  effective: { ...baseEffective, health: "protected" },
-  approvalGate: { enabled: true, configured: true, cooldown_seconds: 0, cooldown_active: false, cooldown_expires_at: null, locked_until: null, fail_closed: true, strict_all_decisions: false, totp_enabled: false },
-  onAction: () => undefined,
-  onCheckAgain: () => undefined,
-  onOpenApprovalSettings: () => undefined,
-}));
-assert.equal(protectedMarkup, "", "no authority surface renders when protection is healthy");
-
 const totpRecoveryMarkup = renderToStaticMarkup(createElement(ApprovalProofModal, {
   title: "Repair extension controls",
   detail: "Authenticate this repair on your device.",
@@ -464,7 +314,7 @@ assert.match(
 assert.match(workspaceHostSource, /CATALOG_PREPARATION_DEGRADED_MESSAGE/);
 assert.match(
   workspaceHostSource,
-  /const catalog = reusableCatalogModel\(previous, fresh\);/,
+  /const catalog = reusableCatalogModel\(catalogRef\.current, read\.catalog\);/,
   "model reuse compares the degraded mode too, so the notice cannot outlive the failure",
 );
 assert.match(

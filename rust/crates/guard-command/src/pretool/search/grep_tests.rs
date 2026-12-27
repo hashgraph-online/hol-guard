@@ -17,7 +17,7 @@ fn a_missing_root_beside_real_ones_is_proven_but_not_a_sensitive_one() {
         cwd: repo.to_str(),
         ..Default::default()
     };
-    let r = repo.display();
+    let r = crate::test_shell_paths::shell_word(&repo);
     let h = home.display();
     for (command, allowed) in [
         (format!("-rln x {r}/src {r}/lib"), true),
@@ -112,7 +112,7 @@ fn a_missing_operand_is_not_proven_beside_a_step_that_could_create_it() {
         cwd: repo.to_str(),
         ..Default::default()
     };
-    let r = repo.display();
+    let r = crate::test_shell_paths::shell_word(&repo);
     for (command, allowed) in [
         (format!("grep -rln x {r}/src {r}/cfg"), true),
         (format!("grep -rn x {r}/src {r}/cfg | head -5"), true),

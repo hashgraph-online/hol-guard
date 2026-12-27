@@ -23,6 +23,8 @@ use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
 use crate::package_authority_config as base;
 #[path = "guard_config_load_browser_cap.rs"]
 mod browser_cap;
+#[path = "guard_config_load_browser_team.rs"]
+mod browser_team;
 #[path = "context_assistance_update_preferences.rs"]
 pub(crate) mod cigar_updates;
 #[path = "context_assistance_config_snapshot.rs"]
@@ -30,6 +32,10 @@ mod context_snapshot;
 #[path = "guard_config_python_view.rs"]
 mod python_view;
 pub(crate) use browser_cap::{browser_ask_cap, BROWSER_ASK_CAP, BROWSER_ASK_CAP_MAX};
+pub(crate) use browser_team::{
+    browser_team_policy, compose_managed, listed_site, BrowserTeamPolicy, BLOCKED_SITES,
+    BROWSER_TEAM_FLAGS, BROWSER_TEAM_LISTS, BROWSER_TEAM_SITES_MAX,
+};
 #[cfg(all(test, unix))]
 pub(crate) use context_snapshot::with_changed_reads;
 use python_view::python_view;
@@ -193,6 +199,9 @@ fn load_from_home(request: &LoadRequest, home: &Map<String, Value>) -> Result<Va
     }
     if let Some(cap) = browser_cap::setting(request.managed.as_ref(), home) {
         value[BROWSER_ASK_CAP] = Value::from(cap);
+    }
+    for (key, setting) in browser_team::settings(request.managed.as_ref(), home) {
+        value[key] = setting;
     }
     // A person's own CIGAR "off" holds: project or managed settings can add one, never clear it.
     let mut cigar_off = harness::loaded_cigar(value.get("harness_cigar"));

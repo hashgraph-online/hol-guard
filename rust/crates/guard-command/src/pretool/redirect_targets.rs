@@ -167,16 +167,10 @@ pub(super) fn safe_output_target(target: &str, context: PathContext<'_>) -> bool
                 .strip_prefix(base)
                 .is_ok_and(|rest| no_symlink_components(base, rest));
         }
-        // Git Bash's `/tmp` is the profile's `AppData\Local\Temp`, which an
-        // agent may also spell as a drive path. The temporary file proof
-        // locates that folder from the canonical home and refuses links,
-        // hidden parts and credential-shaped names.
-        #[cfg(windows)]
-        if crate::pretool::chain_temporary::temporary_file_target(
-            target,
-            context.home_dir,
-            context.cwd,
-        ) {
+        // Git Bash's `/tmp` and a Mac's `$TMPDIR` are the user's own folders
+        // elsewhere. The proofs refuse links, hidden and credential names.
+        #[cfg(any(windows, target_os = "macos"))]
+        if super::redirect_private_temporary::allowed(target, context) {
             return true;
         }
         if let Some(cwd) = cwd.filter(|cwd| path.starts_with(cwd)) {
@@ -405,7 +399,7 @@ pub(super) fn bounded_write(target: &str, context: PathContext<'_>) -> bool {
 }
 
 /// Writing through an existing symlink could reach any file the user owns.
-fn no_symlink_components(base: &std::path::Path, relative: &std::path::Path) -> bool {
+pub(super) fn no_symlink_components(base: &std::path::Path, relative: &std::path::Path) -> bool {
     let mut current = base.to_path_buf();
     for component in relative.components() {
         current.push(component);

@@ -57,7 +57,8 @@ class _RecordingStore(StoreFleetPostureStateMixin):
 
 
 @pytest.mark.parametrize("legacy", [False, True])
-def test_passive_status_uses_one_fleet_read_with_identical_legacy_output(legacy: bool) -> None:
+def test_passive_status_uses_one_fleet_read_with_identical_legacy_output(legacy: bool, monkeypatch) -> None:
+    monkeypatch.setattr("codex_plugin_scanner.guard.cli.cloud_status._native_cloud_cli_status_available", lambda: False)
     recorder = _RecordingStore(legacy=legacy)
     payload = build_cloud_status_payload(
         cast(GuardStore, cast(object, recorder)),
@@ -116,3 +117,52 @@ def test_offline_cloud_status_projects_the_accepted_snapshot_in_json_and_text(
     assert output.index("codex: protected") < output.index("pi: True")
     assert store.fleet_posture_state()["last_sent"] == _SNAPSHOT
     assert store.set_fleet_posture_reporting(enabled=True, now=_NOW)["enabled"] is True
+
+
+@pytest.mark.parametrize("managed", [False, True])
+def test_selected_native_cli_view_is_one_call_and_preserves_display(monkeypatch, managed):
+    from codex_plugin_scanner.guard.cli import cloud_status
+
+    monkeypatch.setattr(cloud_status, "_native_cloud_cli_status_available", lambda: True)
+    calls = []
+
+    def call(method, args):
+        calls.append((method, args))
+        return {
+            "generated_at": _NOW,
+            "last_sync_at": _NOW,
+            "fleet_posture": {
+                "reporting": "full" if managed else "minimal",
+                "managed": managed,
+                "opt_out_ignored": managed,
+                "full_inventory_requested": True,
+                "last_sent": _PROJECTED,
+            },
+        }
+
+    store = SimpleNamespace(_native_store_call=call)
+    config = SimpleNamespace(install_owner="mdm") if managed else None
+    payload = build_cloud_status_payload(store, guard_config=config, now=_NOW, fetch_cloud=False)
+    assert calls == [("cloud_cli_status", {"managed": managed, "generated_at": _NOW})]
+    assert payload["fleet_posture"]["last_sent"] == _PUBLIC_LAST_SENT
+    assert payload["fleet_posture"]["reporting"] == ("full" if managed else "minimal")
+    assert "cloud_sees" not in payload
+
+
+def test_selected_failure_never_tries_the_legacy_reads(monkeypatch):
+    from codex_plugin_scanner.guard.cli import cloud_status
+
+    monkeypatch.setattr(cloud_status, "_native_cloud_cli_status_available", lambda: True)
+
+    def call(method, args):
+        return {"opted_out": False, "full_inventory_requested": False, "last_sent_status": None}
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("selected native failure triggered another read")
+
+    store = SimpleNamespace(_native_store_call=call, fleet_posture_state=unexpected, cloud_status_rows=unexpected)
+    with pytest.raises(Exception, match="native_guard_store_cloud_cli_status_invalid"):
+        build_cloud_status_payload(store, guard_config=None, now=_NOW, fetch_cloud=False)
+    store._native_store_call = lambda *_: (_ for _ in ()).throw(RuntimeError("transport failed"))
+    with pytest.raises(RuntimeError, match="transport failed"):
+        build_cloud_status_payload(store, guard_config=None, now=_NOW, fetch_cloud=False)

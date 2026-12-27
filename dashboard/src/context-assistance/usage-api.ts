@@ -9,6 +9,9 @@ export type UsageTotals = {
   output_tokens: number;
   requests: number;
   compactions: number;
+  /** At most how much input requests sent again because their chat went on with it after its latest summary, and how many requests did. */
+  after_summary_tokens?: number;
+  after_summary_requests?: number;
 };
 export type UsageSession = { last_active: string; model: string | null; folder: string | null; totals: UsageTotals };
 export type UsageTool = { harness: string; sessions: number; totals: UsageTotals; recent: UsageSession[] };
@@ -46,7 +49,9 @@ const count = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >
 const text = (v: unknown) => v === null || typeof v === "string";
 
 function totals(v: unknown): v is UsageTotals {
-  return object(v) && USAGE_FIELDS.every((field) => count(v[field]));
+  return object(v) && USAGE_FIELDS.every((field) => count(v[field]))
+    && (v.after_summary_tokens === undefined || count(v.after_summary_tokens))
+    && (v.after_summary_requests === undefined || count(v.after_summary_requests));
 }
 
 function tool(v: unknown): v is UsageTool {

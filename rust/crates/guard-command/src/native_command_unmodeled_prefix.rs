@@ -171,6 +171,11 @@ pub(super) fn is_launcher(word: &str) -> bool {
     !word.contains(['/', '\\']) && grammar(&command_basename(word)).is_some()
 }
 
+/// Whether `word` is a launcher under any spelling of its name.
+pub(crate) fn is_named_like_a_launcher(word: &str) -> bool {
+    grammar(&command_basename(word)).is_some()
+}
+
 fn grammar(prefix: &str) -> Option<&'static Grammar> {
     GRAMMARS.iter().find(|grammar| grammar.prefix == prefix)
 }

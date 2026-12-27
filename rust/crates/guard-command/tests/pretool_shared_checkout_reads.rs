@@ -152,6 +152,14 @@ fn an_rg_files_listing_that_climbs_owes_what_the_directory_spelled_whole_owes() 
     );
 }
 
+/// An edit in place as this system's `sed` spells it. The Mac's reads the word after a bare `-i`
+/// as the backup's ending, so there the script would be taken for one and the edit asks.
+const IN_PLACE: &str = if cfg!(target_os = "macos") {
+    "-i.bak"
+} else {
+    "-i"
+};
+
 #[test]
 fn a_loop_over_the_files_a_grep_filtered_find_lists_is_judged_file_by_file() {
     let (space, _cleanup) = space("shared-grep-loop");
@@ -171,7 +179,7 @@ fn a_loop_over_the_files_a_grep_filtered_find_lists_is_judged_file_by_file() {
         &space,
         &strings(&[
             // The rename an agent ran across a small tree.
-            "for file in $(find . -type f \\( -name \"*.py\" -o -name \"*.rst\" \\) -exec grep -l \"_reset\" {} \\;); do\n  sed -i 's/_reset\\b/_reset_impl/g' \"$file\"\ndone\n",
+            &format!("for file in $(find . -type f \\( -name \"*.py\" -o -name \"*.rst\" \\) -exec grep -l \"_reset\" {{}} \\;); do\n  sed {IN_PLACE} 's/_reset\\b/_reset_impl/g' \"$file\"\ndone\n"),
             "for file in $(find src -type f -name '*.py' -exec grep -lF _reset {} +); do sed -i.bak 's/_reset/_reset_impl/g' \"$file\"; done",
             "for f in $(find docs -type f -exec grep -l _reset {} \\;); do cat \"$f\"; done",
         ]),
@@ -206,7 +214,7 @@ fn a_grep_filtered_rename_loop_after_cd_into_the_working_directory_is_allowed() 
         &space,
         // The rename an agent ran with its own directory spelled out first.
         &[format!(
-            "cd {project} && for file in $(find src -type f -name '*.py' -exec grep -l _reset {{}} \\;); do sed -i 's/_reset/_reset_impl/g' \"$file\"; done"
+            "cd {project} && for file in $(find src -type f -name '*.py' -exec grep -l _reset {{}} \\;); do sed {IN_PLACE} 's/_reset/_reset_impl/g' \"$file\"; done"
         )],
         // A `cd` anywhere else leaves the walk unread, and the secret there
         // keeps its review.

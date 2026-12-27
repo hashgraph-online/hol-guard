@@ -258,3 +258,55 @@ fn only_a_cached_index_comparison_leaves_the_working_tree_alone() {
         &words(&["--no-index", "--cached"])
     ));
 }
+
+#[test]
+fn a_git_that_gives_no_answer_does_not_prove_there_is_no_repository() {
+    let root = std::env::temp_dir().join(format!("guard-filter-answer-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let ask = |binary: &Path| {
+        unused(
+            binary,
+            &[],
+            &root,
+            &root,
+            None,
+            soon(),
+            &[],
+            super::Scope::Status,
+            None,
+        )
+    };
+    assert_eq!(ask(&root.join("no-such-git")), None, "Git did not start");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let answers = [
+            ("exit 1", None),
+            ("exit 128", None),
+            ("kill -9 $$", None),
+            ("echo 'fatal: out of memory' >&2; exit 128", None),
+            (
+                "echo 'fatal: this operation must be run in a work tree' >&2; exit 128",
+                None,
+            ),
+            (
+                "echo 'fatal: not a git repository (or any of the parent directories): .git' >&2; exit 128",
+                Some(true),
+            ),
+            (
+                "echo 'fatal: not a git repository' >&2; exit 1",
+                None,
+            ),
+        ];
+        for (index, (body, expected)) in answers.into_iter().enumerate() {
+            let binary = root.join(format!("git-{index}"));
+            std::fs::write(&binary, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let before = crate::pretool::git_probe::spawns();
+            assert_eq!(ask(&binary), expected, "{body}");
+            let spawned = crate::pretool::git_probe::spawns() - before;
+            assert_eq!(spawned, 1, "one question, one Git process: {body}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

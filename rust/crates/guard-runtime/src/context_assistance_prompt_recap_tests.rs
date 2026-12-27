@@ -211,6 +211,30 @@ fn an_answer_from_after_the_summary_is_left_out() {
     assert_eq!(again.answers(), texts(&["First.", "Second."]));
 }
 
+/// With `model_post_turn_compact_threshold_percent` Codex writes the summary
+/// between an answer and the end of its turn.
+#[test]
+fn an_answer_the_summary_followed_goes_back() {
+    let said = |record: Record, text: &str| record.turn().message("assistant", text);
+    let record = said(Record::default(), "First.").summary().answer("First.");
+    assert_eq!(record.answers(), texts(&["First."]));
+    assert_eq!(record.read().map(|lost| lost.first), Some(true));
+
+    let record = said(record, "Second.").summary().answer("Second.");
+    assert_eq!(record.answers(), texts(&["First.", "Second."]));
+
+    // The next answer came after that summary, so the chat still holds it.
+    let record = said(record, "Third.").answer("Third.");
+    assert_eq!(record.answers(), texts(&["First.", "Second."]));
+
+    // A summary in the middle of the work: the closing answer follows it.
+    let record = said(record, "Looking.")
+        .summary()
+        .message("assistant", "Fourth.")
+        .answer("Fourth.");
+    assert_eq!(record.answers(), texts(&["First.", "Second.", "Third."]));
+}
+
 #[test]
 fn nothing_is_handed_back_without_a_summary() {
     let record = Record::default().answer("First.").answer("Second.");

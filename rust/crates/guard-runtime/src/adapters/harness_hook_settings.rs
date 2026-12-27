@@ -47,7 +47,7 @@ pub(crate) enum Harness {
 /// One Guard-managed hook group.
 #[derive(Clone, Copy)]
 pub(crate) struct Group {
-    event: &'static str,
+    pub(crate) event: &'static str,
     matcher: Option<&'static str>,
     pub(crate) timeout: i64,
     pub(crate) status: Option<&'static str>,
@@ -71,7 +71,7 @@ impl Harness {
     }
 
     /// `is_guard_managed_hook_command`: only a string command can be Guard's.
-    fn owns(self, command: Option<&Value>) -> bool {
+    pub(crate) fn owns(self, command: Option<&Value>) -> bool {
         command
             .and_then(Value::as_str)
             .is_some_and(|command| match self {
@@ -102,10 +102,12 @@ impl Harness {
         Ok(match self {
             Self::Muse => {
                 let long = timing.checked_add(GRACE_SECONDS).ok_or(ERR_INVALID)?;
+                // Every event that can stop work outlasts the bridge: a hook
+                // Muse ends first would be a check nobody answered.
                 vec![
                     group("PreToolUse", None, long),
-                    group("PermissionRequest", None, SHORT_TIMEOUT_SECONDS),
-                    group("UserPromptSubmit", None, SHORT_TIMEOUT_SECONDS),
+                    group("PermissionRequest", None, long),
+                    group("UserPromptSubmit", None, long),
                     group("PostToolUse", None, long),
                     group("SessionStart", None, SHORT_TIMEOUT_SECONDS),
                     group("Stop", None, SHORT_TIMEOUT_SECONDS),

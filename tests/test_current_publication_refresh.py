@@ -1,100 +1,23 @@
-"""Production timer/factory/native readiness with isolated synthetic transport IO."""
+"""The periodic publisher advances the complete view with synthetic transport IO."""
 
 from __future__ import annotations
 
-import copy
-import json
-import threading
-
 import pytest
 
-from codex_plugin_scanner.guard import native_catalog_read
 from codex_plugin_scanner.guard.catalog_delivery import (
     activation_store,
-    activation_transition,
     active_security,
-    current_refresh,
     discovery,
     lifecycle_store,
     preparation,
-    preparation_authority,
 )
 from codex_plugin_scanner.guard.native_command_control_authority_store import _key
-from codex_plugin_scanner.guard.native_resident_client import close_native_residents
-from tests.current_publication_support import ADDED, setup
-from tests.pack_activation_writer_support import write_in_transaction
+from tests.current_publication_support import ADDED, commit_initial, periodic, read, workers
+from tests.current_publication_support import publication as publication
 
-
-@pytest.fixture
-def publication(tmp_path, monkeypatch, native_hook_force):
-    for field, value in dict(
-        _home=None, _worker=None, _handle=None, _retry_after=0.0, _refresh_worker=None, _refresh_after=0.0
-    ).items():
-        monkeypatch.setattr(discovery, field, value)
-    monkeypatch.setattr(discovery, "_cached", None)
-    state = setup(tmp_path, monkeypatch)
-    real_current = current_refresh.refresh
-
-    def capture(store):
-        try:
-            return real_current(store)
-        except Exception as error:
-            state.last_error = repr(error)
-            raise
-
-    monkeypatch.setattr(current_refresh, "refresh", capture)
-    real_refresh = discovery._refresh
-    monkeypatch.setattr(discovery, "_refresh", lambda home, store: real_refresh(home, store or state.store))
-    monkeypatch.setattr(preparation_authority, "load_installed_bundle", lambda: state.installed)
-    yield state
-    for field in ("_worker", "_refresh_worker"):
-        worker = getattr(discovery, field)
-        if worker is not None:
-            worker.join(60)
-            assert not worker.is_alive()
-    close_native_residents(guard_home=state.home)
-
-
-def workers():
-    for field in ("_worker", "_refresh_worker"):
-        worker = getattr(discovery, field)
-        if worker is not None:
-            worker.join(60)
-            assert not worker.is_alive()
-
-
-def periodic(state):
-    from codex_plugin_scanner.guard.workers import ticks
-
-    discovery._refresh_after = 0
-    try:
-        ticks.extension_catalog(state.store, {})
-    finally:
-        workers()
-
-
-def read(state, query=""):
-    result = native_catalog_read.native_catalog_read(
-        guard_home=state.home,
-        route="index",
-        query=query,
-        if_none_match=None,
-        expected_catalog_digest="b" * 64,
-        timeout_seconds=60,
-    )
-    assert result.status == 200, result
-    return json.loads(result.body)
-
-
-def commit_initial(state):
-    store = state.store
-    prepared = preparation.prepare(
-        state.installed, [], activation_store.prepare_directory_for_store(store), engine=state.engine
-    )
-    draft = activation_transition.stage(None, prepared, verifier_key=_key(store), store=store)
-    with store._extension_control_authority_lock(), store._connect() as connection:
-        write_in_transaction(store, connection, draft, verifier_key=_key(store), recorded_at="fixture")
-    return activation_store.read(store)
+# The shared fixture needs the compiled runtime. Naming that here lets the
+# change planner see it when only this file changes.
+pytestmark = pytest.mark.usefixtures("native_hook_force")
 
 
 def test_periodic_publisher_advances_complete_readiness_and_enable_without_package_update(publication):
@@ -184,72 +107,3 @@ def test_periodic_publisher_advances_complete_readiness_and_enable_without_packa
     state.offline = True
     with pytest.raises(preparation.UnavailablePackError, match="pack_policy_unavailable"):
         preparation.prepare(state.installed, [ADDED], state.home / "uncached", engine=state.engine)
-
-
-def test_invalid_incomplete_outage_and_restart_retain_complete_view(publication, monkeypatch):
-    state = publication
-    periodic(state)
-    previous = discovery.installed_discovery(state.home)
-    assert read(state)["total_count"] == state.initial_count + 1
-    valid = copy.deepcopy(state.root)
-    state.corrupt = True
-    periodic(state)
-    assert discovery.installed_discovery(state.home) is previous
-    state.corrupt = False
-    for field, value in [("publication_id", "99.9"), ("engine", "f" * 64), ("expires_at", 1), ("authority_epoch", 0)]:
-        state.root = {**valid, field: value}
-        if field == "engine":
-            state.root = copy.deepcopy(state.root)
-            state.root["policy"]["root"]["engine"] = value
-        periodic(state)
-        assert discovery.installed_discovery(state.home) is previous
-    # Same publication ID with different authenticated content is substitution.
-    state.root = {**valid, "issued_at": valid["issued_at"] - 1}
-    periodic(state)
-    assert discovery.installed_discovery(state.home) is previous
-    # Clear transfers and fail new metadata IO: accepted cursor advances, the
-    # complete view does not. A later outage cannot select an older Root.
-    state.root = {**valid, "publication_id": "100.2"}
-    state.root = copy.deepcopy(state.root)
-    state.root["policy"]["transport"]["sha256"] = "f" * 64
-    state.root["policy"]["transport"]["location"]["member"] = "object-" + "f" * 64 + ".json"
-    state.missing = True
-    periodic(state)
-    assert discovery.installed_discovery(state.home) is previous
-    state.offline = True
-    # Same resident restart path: no registered handles survive. The protected
-    # cursor selects cached, factory-reverified authority without network.
-    close_native_residents(guard_home=state.home)
-    discovery._cached = None
-    periodic(state)
-    restored = discovery.installed_discovery(state.home)
-    assert restored.authority == previous.authority
-    assert read(state)["total_count"] == state.initial_count + 1
-    cache = state.home / "command-packs/current-publication"
-    assert len(list(cache.glob("*.root"))) == 2
-    reference = state.store._build_scoped_secret_ref(current_refresh.PREFIX)
-    state.store._policy_integrity_secret_store.delete_secret(reference)
-    with pytest.raises(ValueError, match="protected_cursor_missing"):
-        current_refresh.refresh(state.store)
-
-
-def test_security_timer_does_not_wait_for_browsing_refresh(publication, monkeypatch):
-    state = publication
-    entered, release, observed = threading.Event(), threading.Event(), threading.Event()
-
-    def slow(store):
-        entered.set()
-        assert release.wait(10)
-        raise OSError("incomplete metadata")
-
-    monkeypatch.setattr(current_refresh, "refresh", slow)
-    monkeypatch.setattr(active_security, "observe", lambda store: observed.set())
-    # Call the real timer but inspect before joining its metadata worker.
-    thread = threading.Thread(target=periodic, args=(state,))
-    thread.start()
-    try:
-        assert entered.wait(5) and observed.wait(5)
-    finally:
-        release.set()
-        thread.join(15)
-    assert not thread.is_alive()

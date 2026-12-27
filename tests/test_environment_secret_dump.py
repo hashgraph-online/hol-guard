@@ -152,6 +152,15 @@ def test_grok_pretool_denies_python_environ_dump(tmp_path: Path, monkeypatch, ca
     )
     payload = json.loads(capsys.readouterr().out)
 
+    if payload.get("reason_code") == "native_contained_execution_routed":
+        # Where the host has Guard's sandbox, Grok's call is rewritten to run
+        # there. The sandbox starts from a cleared environment, so the dump has
+        # no secret to print, and the typed command never reaches the host.
+        rewritten = payload["hookSpecificOutput"]["updatedInput"]["command"]
+        assert rc == 0
+        assert " contained-workspace-sink " in rewritten
+        assert "os.environ" not in rewritten
+        return
     assert rc == 2
     assert payload["decision"] == "deny"
     reason = str(payload.get("reason", "")).lower()

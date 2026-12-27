@@ -62,6 +62,14 @@ fn a_worktree_destination_spelled_with_the_variable_reads_the_same_as_the_tilde(
         "git worktree add ~/Code/org/app-portal-review feat/review",
         "git worktree add -b feat/review ~/Code/org/app-portal-branch",
     ] {
+        if cfg!(windows) {
+            // PowerShell hands Git a literal `~/...` but expands `$HOME`, so
+            // on Windows the two spellings can name different folders and the
+            // tilde alone keeps its review.
+            let result = decide(&cwd, &layout.home, tilde);
+            assert_ne!(result.decision, "allow", "{tilde}: {}", result.reason_code);
+            continue;
+        }
         assert_same_decision(&cwd, &layout.home, tilde);
     }
 }

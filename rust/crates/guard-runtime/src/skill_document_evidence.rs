@@ -162,6 +162,17 @@ pub(crate) fn read_skill_document_evidence(
 /// window between resolving and opening.
 fn read_resolved_document(resolved: &Path) -> SkillDocumentEvidenceV1 {
     let Ok(mut file) = open_without_following(resolved) else {
+        // Windows refuses to open a directory, which is still a known answer.
+        if cfg!(windows) {
+            if let Ok(folder) = fs::metadata(resolved).and_then(|found| {
+                found
+                    .is_dir()
+                    .then_some(found)
+                    .ok_or_else(|| std::io::ErrorKind::Other.into())
+            }) {
+                return stopped_with_size(SkillDocumentReadabilityV1::NotRegularFile, folder.len());
+            }
+        }
         return stopped(SkillDocumentReadabilityV1::Unreadable);
     };
     let Ok(metadata) = file.metadata() else {

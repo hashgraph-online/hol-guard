@@ -33,7 +33,10 @@ fn the_python_launcher_re_enters_guard_through_the_trusted_loader() {
         json!({"interpreter": interpreter()}),
     );
     let (posix, windows) = launchers(&answer);
-    assert!(posix.starts_with("#!/opt/python/bin/python3\n"), "{posix}");
+    assert!(
+        super::runs_with(&posix, "/opt/python/bin/python3"),
+        "{posix}"
+    );
     // `repr` picks double quotes because the launcher source holds single quotes.
     assert!(
         posix.contains("'-c', \"import importlib.util, os, sys; "),
@@ -61,7 +64,7 @@ fn a_desktop_core_launcher_is_run_directly_with_cmd_safe_arguments() {
     let durable = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
     fs::create_dir_all(&durable).unwrap();
     let durable = tempfile::TempDir::new_in(durable).unwrap();
-    let data = fs::canonicalize(durable.path()).unwrap().join("data");
+    let data = crate::test_paths::real(durable.path()).join("data");
     let core = data.join("org.hol.guard.desktop").join("core");
     fs::create_dir_all(&core).unwrap();
     let desktop = core.join("current-hol-guard");

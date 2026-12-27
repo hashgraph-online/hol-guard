@@ -5,6 +5,8 @@
 //! proved only when every backslash in its segment survives the shell, and
 //! only in the exact spelling of its canonical path.
 
+#[path = "directory_targets_git_bash.rs"]
+pub(crate) mod git_bash;
 #[path = "directory_targets_home_variable.rs"]
 pub(crate) mod home_variable;
 #[path = "directory_targets_notes.rs"]
@@ -56,6 +58,17 @@ fn safe_directory_target_shape(target: &str, literal_brackets: bool) -> bool {
 }
 
 pub(super) fn verified_cwd_target(value: &str, context: super::PathContext<'_>) -> Option<String> {
+    let value = git_bash::drive_reading(value, context.cwd.map(std::path::Path::new));
+    verified_cwd_target_with(&value, context, false)
+}
+
+/// [`verified_cwd_target`] for a folder a program is handed as an option. The
+/// program reads the spelling itself, so a drive path as Git Bash spells it
+/// is not read as one.
+pub(super) fn verified_option_target(
+    value: &str,
+    context: super::PathContext<'_>,
+) -> Option<String> {
     verified_cwd_target_with(value, context, false)
 }
 
@@ -104,6 +117,11 @@ fn verified_cwd_target_with(
         value
     };
     let supplied = std::path::Path::new(value);
+    // On Windows a path that starts with a separator and names no drive is one
+    // folder to Git Bash and another to Windows, so it proves neither.
+    if supplied.has_root() && !supplied.is_absolute() {
+        return None;
+    }
     // Only a spelling the command anchors itself may name its target through
     // a link; a relative operand follows the shell's logical `$PWD`.
     let anchored = supplied.is_absolute();

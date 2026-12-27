@@ -17,16 +17,17 @@ named for its generation, which the kernel releases when that process exits.
 
 from __future__ import annotations
 
-import base64
 import contextlib
 import os
 import threading
 import time
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping
 from pathlib import Path
 
 from .native_command_control_authority import AUTHORITY_FILE_NAME
 from .native_policy_snapshot_constants import NATIVE_RUNTIME_STATE_DIRECTORY
+from .native_policy_snapshot_direct_lane_hook_state import _path_valid
+from .native_policy_snapshot_direct_lane_hook_state import with_direct_hook_state as with_direct_hook_state
 from .native_policy_snapshot_direct_lane_owner import (
     AckTarget,
     WorkspaceReadinessLease,
@@ -48,14 +49,6 @@ DIRECT_LANE_ACK_RENEW_REMAINING_MS = 30_000
 # Mirrors the resident limits in guard-policy-snapshot's direct_lane module.
 _MAX_WORKSPACES = 512
 _MAX_INPUTS = 256
-_MAX_PATH_BYTES = 4096
-_MAX_HARNESS_POSTURES = 32
-_MAX_HARNESS_KEY_BYTES = 64
-_HARNESS_POSTURES = frozenset({"protected", "extra_careful", "watch"})
-_MAX_SINK_ARGS = 8
-_MAX_SINK_ARG_BYTES = 16_384
-_MAX_INTEGRITY_KEY_B64_BYTES = 2048
-_MAX_INTEGRITY_KEY_ID_BYTES = 256
 _I64_MIN = -(1 << 63)
 _I64_MAX = (1 << 63) - 1
 _U64_MAX = (1 << 64) - 1
@@ -71,14 +64,6 @@ _DATABASE_FILE_NAMES = frozenset({"guard.db", "guard.db-wal", "guard.db-shm", "g
 # can never resurrect an ACK that a concurrent withdrawal just unlinked.
 _ACK_LOCK = threading.Lock()
 DIRECT_LANE_OBSERVATIONS_FEATURE = "native-policy-snapshot-direct-lane-observations-v1"
-
-
-def _path_valid(value: str) -> bool:
-    try:
-        encoded = value.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return 0 < len(encoded) <= _MAX_PATH_BYTES and "\0" not in value and os.path.isabs(value)
 
 
 def _stat_valid(stat_identity: tuple[int, int, int, int]) -> bool:
@@ -218,91 +203,6 @@ def direct_lane_integrity_key(store: object) -> tuple[bytes, str] | None:
     if not isinstance(key, bytes) or not key or not isinstance(key_id, str) or not key_id:
         return None
     return key, key_id
-
-
-def _integrity_key_fields(integrity_key: tuple[bytes, str]) -> dict[str, str] | None:
-    key, key_id = integrity_key
-    if not isinstance(key, bytes) or not key or not isinstance(key_id, str):
-        return None
-    encoded = base64.urlsafe_b64encode(key).rstrip(b"=").decode("ascii")
-    try:
-        key_id_bytes = key_id.encode("utf-8")
-    except UnicodeEncodeError:
-        return None
-    if (
-        len(encoded) > _MAX_INTEGRITY_KEY_B64_BYTES
-        or not 0 < len(key_id_bytes) <= _MAX_INTEGRITY_KEY_ID_BYTES
-        or any(ord(char) < 0x20 or 0x7F <= ord(char) <= 0x9F for char in key_id)
-    ):
-        return None
-    return {"integrity_key_b64": encoded, "integrity_key_id": key_id}
-
-
-def _sink_command_valid(command: Sequence[str]) -> bool:
-    def arg_valid(value: str) -> bool:
-        try:
-            encoded = value.encode("utf-8")
-        except UnicodeEncodeError:
-            return False
-        return 0 < len(encoded) <= _MAX_SINK_ARG_BYTES and "\0" not in value
-
-    return (
-        0 < len(command) <= _MAX_SINK_ARGS
-        and _path_valid(command[0])
-        and all(isinstance(value, str) and arg_valid(value) for value in command)
-    )
-
-
-def with_direct_hook_state(
-    binding: Mapping[str, object] | None,
-    *,
-    home_dir: str,
-    harness_postures: Mapping[str, str],
-    local_cli_block_rules: bool,
-    evidence_drain: bool,
-    contained_sink_command: Sequence[str] | None = None,
-    integrity_key: tuple[bytes, str] | None = None,
-    connector_setup_notice: bool = False,
-    resident_activity: bool = False,
-) -> dict[str, object] | None:
-    """Add the daemon state a direct hook needs beyond the snapshot.
-
-    A field the resident cannot accept is left out, so the lane still proves
-    freshness and direct hooks defer as incomplete. ``evidence_drain`` is
-    true only while this daemon drains the evidence of direct answers.
-    Without ``contained_sink_command`` a Claude Code sandbox requirement
-    defers to this daemon, which routes it. Without ``integrity_key`` a
-    Claude PermissionRequest with a pending notice defers to this daemon.
-    ``connector_setup_notice`` is true only while the evidence drain raises
-    the setup notice of a connector review the resident queued; without it
-    such a review defers to this daemon. ``resident_activity`` is true only
-    while the evidence drain skips the command activity the resident queued
-    for a direct answer; without it the drain records every activity.
-    """
-
-    if binding is None:
-        return None
-    bound: dict[str, object] = {
-        **binding,
-        "local_cli_block_rules": local_cli_block_rules,
-        "evidence_drain": evidence_drain,
-    }
-    if _path_valid(home_dir):
-        bound["home_dir"] = home_dir
-    if len(harness_postures) <= _MAX_HARNESS_POSTURES and all(
-        0 < len(harness.encode("utf-8", "surrogatepass")) <= _MAX_HARNESS_KEY_BYTES and posture in _HARNESS_POSTURES
-        for harness, posture in harness_postures.items()
-    ):
-        bound["harness_postures"] = dict(sorted(harness_postures.items()))
-    if contained_sink_command is not None and _sink_command_valid(contained_sink_command):
-        bound["contained_sink_command"] = list(contained_sink_command)
-    if integrity_key is not None and (fields := _integrity_key_fields(integrity_key)) is not None:
-        bound.update(fields)
-    if connector_setup_notice:
-        bound["connector_setup_notice"] = True
-    if resident_activity:
-        bound["resident_activity"] = True
-    return bound
 
 
 class NativePolicySnapshotDirectLaneAck:

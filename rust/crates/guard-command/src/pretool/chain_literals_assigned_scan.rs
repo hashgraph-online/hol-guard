@@ -384,7 +384,7 @@ pub(super) fn steers(
             || word
                 .split_once('=')
                 .is_some_and(|(name, _)| assignment_name(name) && !super::plain_name(name))
-            || word.contains(['(', ')'])
+            || super::word::bare_paren(word)
     })
 }
 

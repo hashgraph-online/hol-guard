@@ -1,5 +1,6 @@
 //! Grok's folder search and folder listing under the names Grok's hook sends:
 //! `grep` and `list_dir`, lower case, with camel-case copies of each field.
+use crate::plain_paths;
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -37,9 +38,9 @@ fn fixture(name: &str) -> (PathBuf, PathBuf, PathBuf) {
         std::fs::write(path, contents).unwrap();
     }
     (
-        std::fs::canonicalize(&home).unwrap(),
-        std::fs::canonicalize(&workspace).unwrap(),
-        std::fs::canonicalize(&project).unwrap(),
+        plain_paths::canonicalize(&home).unwrap(),
+        plain_paths::canonicalize(&workspace).unwrap(),
+        plain_paths::canonicalize(&project).unwrap(),
     )
 }
 

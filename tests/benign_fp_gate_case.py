@@ -16,6 +16,7 @@ from typing import Protocol
 import pytest
 
 from ci.gauntlet.contained_entry_cases import GATE_FILE, GATE_HARNESSES, GATE_SCHEMA
+from tests.benign_fp_gate_opened_page import OpenedPage
 
 
 @dataclass(frozen=True)
@@ -57,12 +58,20 @@ class GateCase:
     input_copies: dict[str, object] | None = None
     # Run the case with contained entry on for its harness, as a user who turned it on has it.
     contained_entry: bool = False
+    # What the session did in a built-in browser before this call (`benign_fp_gate_opened_page`).
+    opened_page: OpenedPage | None = None
     # Some negative controls must refuse without creating an approval row.
     # Pin their native reason so a fail-safe outage cannot satisfy the proof.
     expected_hard_block_reason: str | None = None
     # When the selected native runtime independently proves the workspace box
     # unavailable, this control retains its original approval requirement.
     review_without_workspace_sandbox: bool = False
+
+    @property
+    def is_stopped_git_command(self) -> bool:
+        """Whether this case runs Git and must not simply be allowed."""
+        command = str(self.tool_input.get("command", ""))
+        return self.expect in {"not_allow", "review", "block"} and "git" in command.split()
 
     def for_host(self, guard_home: Path) -> GateCase:
         if not self.review_without_workspace_sandbox:
@@ -153,3 +162,22 @@ def contained_entry(case: EntryCase, guard_home: Path) -> Iterator[None]:
         yield
     finally:
         gate.unlink()
+
+
+def _reason(result: dict[str, object]) -> str:
+    reason = result.get("reason_code")
+    return reason if isinstance(reason, str) else ""
+
+
+def _decision(result: dict[str, object]) -> str:
+    """Effective verdict across the per-harness response shapes: allow, deny or ask."""
+    specific = result.get("hookSpecificOutput")
+    permission = specific.get("permissionDecision") if isinstance(specific, dict) else None
+    permission = permission or result.get("permission") or result.get("decision")
+    if result.get("continue") is False or result.get("policy_action") == "block":
+        return "deny"
+    if permission in {"deny", "block"}:
+        return "deny"
+    if permission == "ask":
+        return "ask"
+    return "allow"

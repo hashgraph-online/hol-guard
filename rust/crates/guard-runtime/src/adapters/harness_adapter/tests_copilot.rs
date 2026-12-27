@@ -48,6 +48,16 @@ fn install_fields(found: &Value) -> Value {
     Value::Object(fields)
 }
 
+/// How the hook command opens its first argument, as JSON text shows it.
+/// Windows quotes only an argument that holds a space and escapes each quote.
+fn quote() -> &'static str {
+    if cfg!(windows) {
+        r#"{\\\""#
+    } else {
+        "'"
+    }
+}
+
 #[test]
 fn copilot_rebind_without_an_enrolled_key_creates_no_file() {
     let home = Home::new();
@@ -74,24 +84,42 @@ fn copilot_install_plans_both_workspace_mcp_targets() {
     let manifest: Value = serde_json::from_str(answer["manifest"].as_str().unwrap()).unwrap();
     let targets: Vec<PathBuf> =
         serde_json::from_value(manifest["managed_config_paths"].clone()).unwrap();
-    assert_eq!(targets, [ws.join(".mcp.json"), ws.join(".vscode/mcp.json")]);
+    assert_eq!(
+        targets,
+        [
+            ws.join(".mcp.json"),
+            ws.join(crate::test_paths::native(".vscode/mcp.json"))
+        ]
+    );
     assert_eq!(manifest["managed_servers"], json!(["cli_lab"]));
     assert_eq!(manifest["skipped_servers"], json!([]));
     let config = answer["files"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|change| change["path"] == json!(home.home().join(".copilot/config.json")))
+        .find(|change| {
+            change["path"]
+                == json!(home
+                    .home()
+                    .join(crate::test_paths::native(".copilot/config.json")))
+        })
         .unwrap();
-    assert!(after(config).contains("/g/hol-guard-runtime bounded-hook-bridge '"));
+    let config = after(config);
+    let bridge = format!("/g/hol-guard-runtime bounded-hook-bridge {}", quote());
+    assert!(config.contains(&bridge), "{config}");
     let workspace_hook = answer["files"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|change| change["path"] == json!(ws.join(".github/hooks/hol-guard-copilot.json")))
+        .find(|change| {
+            change["path"]
+                == json!(ws.join(crate::test_paths::native(
+                    ".github/hooks/hol-guard-copilot.json"
+                )))
+        })
         .unwrap();
     let hook = after(workspace_hook);
-    assert!(hook.contains("/g/hol-guard-runtime bounded-hook-bridge '"));
+    assert!(hook.contains(&bridge), "{hook}");
     assert!(hook.contains("--workspace"));
 }
 
@@ -107,9 +135,20 @@ fn copilot_install_names_a_frozen_callers_durable_runtime_copy() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|change| change["path"] == json!(home.home().join(".copilot/config.json")))
+        .find(|change| {
+            change["path"]
+                == json!(home
+                    .home()
+                    .join(crate::test_paths::native(".copilot/config.json")))
+        })
         .unwrap();
-    assert!(after(config).contains(&format!("{copy} bounded-hook-bridge '")));
+    let written = json!(copy).to_string();
+    let command = format!(
+        "{} bounded-hook-bridge {}",
+        written.trim_matches('"'),
+        quote()
+    );
+    assert!(after(config).contains(&command), "{}", after(config));
 }
 
 #[test]
@@ -132,7 +171,7 @@ fn copilot_detection_skips_a_malformed_later_config_without_touching_it() {
     let home = Home::new();
     let ws = workspace(&home);
     let cli = ws.join(".mcp.json");
-    let ide = ws.join(".vscode/mcp.json");
+    let ide = ws.join(crate::test_paths::native(".vscode/mcp.json"));
     write(
         &cli,
         r#"{"mcpServers": {"cli_lab": {"command": "python", "args": ["cli.py"]}}}"#,
@@ -176,17 +215,27 @@ fn copilot_apply_install_publishes_the_plan_shims_and_key_then_uninstall_restore
     }
     fs::create_dir_all(home.guard().join("bin")).unwrap();
     write(
-        &home.home().join(".copilot/config.json"),
+        &home
+            .home()
+            .join(crate::test_paths::native(".copilot/config.json")),
         r#"{"hooks": {"preToolUse": [{"command": "python existing-pre.py"}]}}"#,
     );
     let answer = ask(&home, "apply_install", apply_fields()).unwrap();
     assert_eq!(answer["publish"]["ok"], json!(true), "{answer}");
     assert!(home.guard().join("managed/adapter-state.key").is_file());
     assert!(home.guard().join("bin/guard-copilot").is_file());
-    let config = fs::read_to_string(home.home().join(".copilot/config.json")).unwrap();
+    let config = fs::read_to_string(
+        home.home()
+            .join(crate::test_paths::native(".copilot/config.json")),
+    )
+    .unwrap();
     assert!(config.contains("bounded-hook-bridge"), "{config}");
     assert!(config.contains("existing-pre.py"), "{config}");
-    assert!(ws.join(".github/hooks/hol-guard-copilot.json").is_file());
+    assert!(ws
+        .join(crate::test_paths::native(
+            ".github/hooks/hol-guard-copilot.json"
+        ))
+        .is_file());
     let manifest: Value = serde_json::from_str(answer["manifest"].as_str().unwrap()).unwrap();
     assert_eq!(manifest["active"], json!(true));
 
@@ -194,7 +243,11 @@ fn copilot_apply_install_publishes_the_plan_shims_and_key_then_uninstall_restore
     let manifest: Value = serde_json::from_str(removed["manifest"].as_str().unwrap()).unwrap();
     assert_eq!(manifest["active"], json!(false), "{removed}");
     assert!(!home.guard().join("bin/guard-copilot").exists());
-    let config = fs::read_to_string(home.home().join(".copilot/config.json")).unwrap();
+    let config = fs::read_to_string(
+        home.home()
+            .join(crate::test_paths::native(".copilot/config.json")),
+    )
+    .unwrap();
     assert!(!config.contains("bounded-hook-bridge"), "{config}");
     assert!(config.contains("existing-pre.py"), "{config}");
 }

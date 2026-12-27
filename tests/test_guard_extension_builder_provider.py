@@ -49,7 +49,7 @@ def test_provider_generate_sends_the_manifest_and_writes_the_checked_text(
     output = tmp_path / "new-provider" / "recordings.json"
     status, result = run("generate", generate_args(output), capsys)
     assert status == 0, result
-    assert sent == [("provider-recordings-draft", {"manifest": FIXTURE.read_text(encoding="utf-8")})]
+    assert sent == [("provider-recordings-draft", {"manifest": FIXTURE.read_bytes().decode("utf-8")})]
     assert output.read_text(encoding="utf-8") == RECORDINGS
     assert result["providerId"] == "provider.exampleshield"
 

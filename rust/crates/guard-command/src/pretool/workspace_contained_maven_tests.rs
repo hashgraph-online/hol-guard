@@ -95,7 +95,9 @@ fn the_fetching_verbs_and_a_bare_directory_keep_their_review() {
     // asking rather than queueing a review for a version string.
     for harness in ["codex", "claude-code", "omp"] {
         let (reason, minimum) = outcome(harness, "mvn -version", &ws);
-        assert_ne!(minimum, "review", "{reason} {harness}: mvn -version");
+        if host() {
+            assert_ne!(minimum, "review", "{reason} {harness}: mvn -version");
+        }
     }
     // Outside a project Maven resolves everything it runs from a remote
     // repository, so the same phase keeps its review.

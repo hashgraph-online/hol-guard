@@ -66,6 +66,18 @@ program is waited for first, because an update replaces it. The harness still
 decides when its own timeout ends first or when the shell guard itself cannot
 run, so the values above stay as they are.
 
+On Windows, Claude Code's `PreToolUse` hook runs under `cmd.exe` instead, with
+the same waiting, the same stop and the same Watch check. Three things differ:
+
+- A program that ends with 0 passes even when it printed nothing. Guard's
+  program always prints an answer there.
+- A runtime or Guard path that `cmd.exe` would change, such as one with a
+  percent sign, and a command too long for it leave the hook unguarded.
+- A computer that does not allow `cmd.exe` commands gets no guard either.
+
+An existing install gets the guarded hook when Guard next writes Claude Code's
+settings. The Codex hooks on Windows have no such guard yet.
+
 A pair whose harness fails open in any mode, with neither the shell shim
 (`SHIM_CHECKS_PASSED`) nor the session envelope in force, cannot pass the
 Offered rung of the rollout ladder, and never reads enforced. Its mode row

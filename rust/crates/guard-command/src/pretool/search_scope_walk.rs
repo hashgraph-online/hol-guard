@@ -13,7 +13,8 @@ use super::search_scope_ignore::{
     holds_custom_ignore_file, is_ignored, link_ignored, load_custom_rules, load_ignore_file,
     slash_path, IgnoreRule, IgnoreTiers, ScopeUnproven,
 };
-use super::search_scope_listing::{inherited_tiers, listing_may_hold, out_of_time, read_listing};
+use super::search_scope_late::out_of_time;
+use super::search_scope_listing::{inherited_tiers, listing_may_hold, read_listing};
 use super::search_scope_plain_skips::PlainSkips;
 use super::search_scope_tracked::{Tracked, TrackedFiles};
 use std::path::{Path, PathBuf};

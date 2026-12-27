@@ -7,10 +7,19 @@ from pathlib import Path
 
 from ..models import CheckResult, Finding, IntegrationResult, Severity
 
-_CHECK_NAME = "Agent Plugins 1.0 conformance"
 _ANALYZER = "agent-plugins-conformance"
+PORTABLE_1_1_SCHEMA = "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json"
 _DIAGNOSTIC_CODE = re.compile(r"[a-z][a-z0-9_]{0,79}")
 _SPEC_SECTION = re.compile(r"[0-9]+(?:\.[0-9]+)*")
+_UNSUPPORTED_VERSION = "spec_version_unsupported"
+_HOOK_INPUTS = {
+    "SessionStart": (),
+    "UserPromptSubmit": ("user_prompt",),
+    "PreToolUse": ("tool_input",),
+    "PostToolUse": ("tool_input", "tool_result"),
+    "Stop": ("continuation_state",),
+}
+_EXECUTION_KINDS = ("bundled", "host")
 
 
 def report_openai_settings_gaps(
@@ -53,8 +62,10 @@ def _diagnostic_location(path: object) -> str | None:
     """Keep the component location without publishing server selectors or skill names."""
     if not isinstance(path, str):
         return None
-    if path in {"plugin.json", "mcp.json", "skills"}:
+    if path in {"plugin.json", "mcp.json", "hooks.json", "skills"}:
         return path
+    if path.startswith("hooks.json#/hooks/"):
+        return "hooks.json"
     if path.startswith("mcp.json#/mcpServers/"):
         return "mcp.json"
     if path.startswith("skills/") and path.endswith("/SKILL.md"):
@@ -62,26 +73,85 @@ def _diagnostic_location(path: object) -> str | None:
     return None
 
 
-def check_agent_plugins(root: Path, package_index: int) -> tuple[CheckResult, IntegrationResult]:
-    from ..guard.plugin_kit.cli import AGENT_PLUGINS_SPEC, PluginKitNativeError, kit_request
+def _hook_execution_metadata(components: object) -> dict[str, str] | None:
+    if not isinstance(components, dict):
+        return None
+    hooks = components.get("hooks")
+    execution = components.get("hook_execution")
+    if not isinstance(hooks, dict) or not isinstance(execution, dict) or hooks.keys() != execution.keys():
+        return None
+    if not hooks.keys() <= _HOOK_INPUTS.keys():
+        return None
+
+    metadata: dict[str, str] = {}
+    total = 0
+    for event, count in hooks.items():
+        modes = execution[event]
+        if type(count) is not int or count <= 0 or not isinstance(modes, dict) or modes.keys() != set(_EXECUTION_KINDS):
+            return None
+        if any(type(value) is not int or value < 0 for value in modes.values()) or sum(modes.values()) != count:
+            return None
+        total += count
+        for mode in _EXECUTION_KINDS:
+            if modes[mode]:
+                metadata[f"portable_hook_{mode}:{event}"] = str(modes[mode])
+    metadata["valid_hook_handlers"] = str(total)
+    return metadata
+
+
+def portable_hook_capabilities(metadata: dict[str, str]) -> tuple[str, ...]:
+    """Project spec-defined execution and input categories, without publishing handler data."""
+    execution = [
+        (event, mode)
+        for event in _HOOK_INPUTS
+        for mode in _EXECUTION_KINDS
+        if f"portable_hook_{mode}:{event}" in metadata
+    ]
+    if not execution:
+        return ()
+    events = dict.fromkeys(event for event, _ in execution)
+    inputs = {"session_context", *(value for event in events for value in _HOOK_INPUTS[event])}
+    return (
+        "capability:portable_hook_execution",
+        "capability:portable_hook_input",
+        *(f"hooks:{event}" for event in events),
+        *(f"portable_hook_execution:{event}/{mode}" for event, mode in execution),
+        *(f"portable_hook_input:{value}" for value in sorted(inputs)),
+    )
+
+
+def check_agent_plugins(root: Path, package_index: int, schema: object) -> tuple[CheckResult, IntegrationResult]:
+    from ..guard.plugin_kit.cli import (
+        AGENT_PLUGINS_SPEC,
+        AGENT_PLUGINS_SPEC_1_1,
+        PluginKitNativeError,
+        kit_request,
+    )
+
+    is_1_1 = schema == PORTABLE_1_1_SCHEMA
+    spec = AGENT_PLUGINS_SPEC_1_1 if is_1_1 else AGENT_PLUGINS_SPEC
+    version = "1.1" if is_1_1 else "1.0"
+    check_name = f"Agent Plugins {version} conformance"
+    metadata = {"spec": spec}
 
     try:
-        report = kit_request({"command": "conformance", "root": str(root), "spec": AGENT_PLUGINS_SPEC})
+        report = kit_request({"command": "conformance", "root": str(root), "spec": spec})
     except PluginKitNativeError:
         report = {}
 
     integration_name = f"{_ANALYZER}:{package_index}"
     passed = report.get("passed")
     diagnostics = report.get("diagnostics")
-    if not isinstance(passed, bool) or not isinstance(diagnostics, list):
+    if not isinstance(passed, bool) or not isinstance(diagnostics, list) or (is_1_1 and report.get("spec") != spec):
         message = "The portable plugin conformance validator did not return a result."
         return (
-            CheckResult(name=_CHECK_NAME, passed=False, points=0, max_points=0, message=message, completed=False),
-            IntegrationResult(name=integration_name, status="unavailable", message=message),
+            CheckResult(name=check_name, passed=False, points=0, max_points=0, message=message, completed=False),
+            IntegrationResult(name=integration_name, status="unavailable", message=message, metadata=metadata),
         )
 
     findings: list[Finding] = []
     errors = 0
+    unsupported_version = False
     for diagnostic in diagnostics:
         if not isinstance(diagnostic, dict):
             continue
@@ -90,22 +160,24 @@ def check_agent_plugins(root: Path, package_index: int) -> tuple[CheckResult, In
         if not isinstance(code, str) or not _DIAGNOSTIC_CODE.fullmatch(code) or level not in ("error", "warning"):
             continue
         errors += int(level == "error")
+        unsupported_version |= code == _UNSUPPORTED_VERSION
         section = diagnostic.get("section")
         path = diagnostic.get("path")
+        description = "Review the matching requirement in the Agent Plugins specification."
+        remediation = f"From the affected package directory, run hol-guard plugin check --spec {spec}."
+        if code == _UNSUPPORTED_VERSION:
+            description = "The declared Agent Plugins version is outside this scanner's supported package formats."
+            remediation = "Use a scanner that supports the specification declared in plugin.json."
+        elif isinstance(section, str) and _SPEC_SECTION.fullmatch(section):
+            description = f"Review section {section} of the Agent Plugins specification."
         findings.append(
             Finding(
                 rule_id=f"AGENT_PLUGINS_{code.upper()}",
                 severity=Severity.LOW if level == "error" else Severity.INFO,
                 category="compatibility",
                 title=f"Portable plugin: {code.replace('_', ' ')}",
-                description=(
-                    f"Review section {section} of the Agent Plugins specification."
-                    if isinstance(section, str) and _SPEC_SECTION.fullmatch(section)
-                    else "Review the matching requirement in the Agent Plugins specification."
-                ),
-                remediation=(
-                    "From the affected package directory, run hol-guard plugin check --spec agent-plugins-1.0."
-                ),
+                description=description,
+                remediation=remediation,
                 file_path=_diagnostic_location(path),
                 source=_ANALYZER,
             )
@@ -122,17 +194,28 @@ def check_agent_plugins(root: Path, package_index: int) -> tuple[CheckResult, In
             and summary["errors"] == errors
             and summary["warnings"] == len(findings) - errors
         )
-    metadata = {"spec": AGENT_PLUGINS_SPEC}
-    if complete:
+    if is_1_1:
+        hook_metadata = _hook_execution_metadata(report.get("components"))
+        if hook_metadata is None:
+            complete = False
+        elif complete:
+            metadata.update(hook_metadata)
+    if unsupported_version:
+        complete = False
+        metadata = {"spec": "unsupported"}
+        message = "Portable plugin conformance is unchecked for the declared Agent Plugins version."
+    elif complete:
         metadata["conformant"] = str(passed).lower()
         message = (
-            "Portable plugin conforms to Agent Plugins 1.0." if passed else "Portable plugin has conformance errors."
+            f"Portable plugin passes the Agent Plugins {version} package checks."
+            if passed
+            else "Portable plugin has conformance errors."
         )
     else:
         message = "Portable plugin validation returned inconsistent diagnostics. Rerun the compatibility check."
     return (
         CheckResult(
-            name=_CHECK_NAME,
+            name=check_name,
             passed=complete and passed,
             points=0,
             max_points=0,
@@ -146,5 +229,36 @@ def check_agent_plugins(root: Path, package_index: int) -> tuple[CheckResult, In
             message=message,
             findings_count=len(findings),
             metadata=metadata,
+        ),
+    )
+
+
+def report_portable_hook_coverage_gap(package_index: int) -> tuple[CheckResult, IntegrationResult]:
+    message = "Portable hook configuration is present. Handler behavior requires a separate security check."
+    finding = Finding(
+        rule_id="AGENT_PLUGINS_PORTABLE_HOOK_SECURITY_UNCHECKED",
+        severity=Severity.INFO,
+        category="security",
+        title="Portable hook behavior unchecked",
+        description=message,
+        remediation="Review each handler, its permissions, and the data it receives from the host.",
+        source="agent-plugins-hook-security",
+        file_path="hooks.json",
+    )
+    return (
+        CheckResult(
+            name="Portable hook security",
+            passed=False,
+            points=0,
+            max_points=0,
+            message=message,
+            findings=(finding,),
+            completed=False,
+        ),
+        IntegrationResult(
+            name=f"agent-plugins-hook-security:{package_index}",
+            status="partial",
+            message=message,
+            findings_count=1,
         ),
     )

@@ -30,9 +30,9 @@ const MAX_COMMAND_BYTES: usize = 8192;
 
 /// Programs that read, answer with their output or their exit status, and
 /// leave nothing behind, and the two that print a message.
-const LEAVES_NOTHING: [&str; 15] = [
+const LEAVES_NOTHING: [&str; 17] = [
     "cat", "cmp", "cut", "diff", "echo", "egrep", "false", "fgrep", "grep", "head", "jq", "ls",
-    "tail", "true", "wc",
+    "pgrep", "ps", "tail", "true", "wc",
 ];
 
 /// The list `command` runs with each `!` taken off, or `None` when it negates
@@ -129,6 +129,14 @@ fn leaves_nothing(step: &str) -> bool {
                             && argv.next().is_some()
                             && argv.next().is_none()
                     })
+                } else if program == "kill" {
+                    // Signal 0 only asks whether the process is there.
+                    let quiet =
+                        |word: &&str| !matches!(*word, "2>/dev/null" | ">/dev/null" | "2>&1");
+                    let mut words = words.filter(quiet).peekable();
+                    words.next() == Some("-0")
+                        && words.peek().is_some()
+                        && words.all(|pid| pid.bytes().all(|b| b.is_ascii_digit()))
                 } else {
                     // Git questions can refresh the index or invoke configured
                     // programs. Ripgrep can prepend a configured preprocessor.

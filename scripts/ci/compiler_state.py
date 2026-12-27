@@ -33,6 +33,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci import source_ids
+from scripts.ci.compiler_state_refresh import check_dependency_files, starting_run
 from scripts.ci.compiler_state_tar import STATE_DIRECTORIES, STATE_ENTRIES, extract, plain, validate_stage
 
 WARM_WORKFLOW = ".github/workflows/pull-request-compiler-state.yml"
@@ -44,9 +45,12 @@ NATIVE_RECIPE = (
     "rust/rust-toolchain.toml",
     "scripts/ci/fast_native_runtime.py",
     "scripts/ci/source_ids.py",
+    "scripts/ci/source_dates.py",
+    "scripts/ci/source_workers.py",
     # The producer and archive contract are part of the saved generation.
     WARM_WORKFLOW,
     "scripts/ci/compiler_state.py",
+    "scripts/ci/compiler_state_refresh.py",
     "scripts/ci/compiler_state_tar.py",
     "scripts/ci/artifact_download.py",
     ".github/actions/save-compiler-state/action.yml",
@@ -55,6 +59,12 @@ NATIVE_RECIPE = (
 )
 # The files that choose a build's compiler settings, by the start of its family name.
 RECIPES = {
+    "clippy": (
+        *NATIVE_RECIPE,
+        "scripts/ci/clippy_report.py",
+        "scripts/ci/clippy_state.py",
+        ".github/actions/ci-job-rust-workspace/action.yml",
+    ),
     "evaluators": NATIVE_RECIPE,
     "macos-runtime": (*NATIVE_RECIPE, "scripts/ci/darwin_cross.py", "scripts/ci/zig-requirements.txt"),
     "runtime": NATIVE_RECIPE,
@@ -75,7 +85,7 @@ RECIPES = {
 }
 # These builds date every file by its content first, see source_ids.py, so Cargo
 # may keep what it recorded about crates that did not change.
-DATED = ("evaluators", "runtime", "macos-runtime", "macos-runtime-build-tools")
+DATED = ("clippy", "evaluators", "runtime", "macos-runtime", "macos-runtime-build-tools")
 # Nearly every change rebuilds these, and they are the largest files.
 ALWAYS_REBUILT = {"hol_guard_runtime", "guard_command_source"}
 Api = Callable[[str], Mapping[str, Any]]
@@ -423,6 +433,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             stage = arguments.unpacked.absolute().parent
             if stage.parent != parent or not stage.name.startswith("compiler-state-stage-"):
                 raise ValueError("compiler-state stage is not private to the target")
+            check_dependency_files(ROOT, arguments.unpacked / source_ids.RECORD, os.environ)
             arguments.directory.mkdir(exist_ok=True)
         except (OSError, ValueError) as error:
             print(f"::warning::Compiler-state placement refused ({type(error).__name__}).", file=sys.stderr)
@@ -443,9 +454,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments.command == "trim":
         if dated and not source_ids.dating_supported():
             # This platform cannot reuse a dated generation. Do not publish
-            # an archive that would be downloaded only to be discarded.
+            # an archive that would be downloaded only to be discarded, and
+            # fail, because its pull requests would build from nothing unnoticed.
             print("saved=false")
-            return 0
+            print("::error::This platform cannot date sources, so no state was saved.", file=sys.stderr)
+            return 1
         removed = trim(arguments.directory, dated)
         if removed is None:
             print("saved=false")
@@ -473,7 +486,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if dated and not source_ids.dating_supported():
         return 0
     try:
-        found = newest_state(name, int(os.environ["GITHUB_REPOSITORY_ID"]), github_api(os.environ))
+        api = github_api(os.environ)
+        found = starting_run(newest_state(name, int(os.environ["GITHUB_REPOSITORY_ID"]), api), api, os.environ)
     except (OSError, urllib.error.URLError, KeyError, TypeError, ValueError) as error:
         print(f"::warning::Looking up compiler state failed ({type(error).__name__}).", file=sys.stderr)
         found = None

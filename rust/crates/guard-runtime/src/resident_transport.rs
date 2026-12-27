@@ -417,6 +417,8 @@ pub(crate) fn drain_resident_workers(admission: ResidentAdmission) {
         context_lane,
         policy_store,
     } = admission;
+    // A caller waits two seconds for a stop, so a slow drain leaves no time for the last counts.
+    let last_counts = Instant::now() + Duration::from_secs(1);
     context_lane.close();
     if let Some(store) = &policy_store {
         store.swarm().shutdown();
@@ -430,6 +432,7 @@ pub(crate) fn drain_resident_workers(admission: ResidentAdmission) {
     while CODEX_RESUME_RETRY_IN_FLIGHT.load(Ordering::Acquire) > 0 && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(5));
     }
+    crate::browser_live::queue::finish_by(last_counts);
 }
 
 fn retry_overflow_admissions(

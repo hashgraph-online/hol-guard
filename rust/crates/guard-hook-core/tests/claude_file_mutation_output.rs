@@ -1,8 +1,8 @@
-//! Claude Code's `Edit` and `Write` results are reviewed for the edit they
-//! made, not for the whole pre-edit file the host attaches as
+//! The `Edit` and `Write` results of Claude Code and Qoder are reviewed for
+//! the edit they made, not for the whole pre-edit file the host attaches as
 //! `originalFile` and never shows the model.
 
-use guard_contracts::NativeHookRequestV1;
+use guard_contracts::{HookReviewResponseV1, NativeHookRequestV1};
 use guard_hook_core::{canonical_observed_output_sha256, review_post_tool};
 use serde_json::{json, Value};
 
@@ -20,6 +20,16 @@ fn request(harness: &str, payload: Value) -> NativeHookRequestV1 {
         observe_mode: false,
         deadline_budget_ms: Some(5_000),
     }
+}
+
+/// The review both hosts get for the same result; it must not differ.
+fn review(payload: Value) -> HookReviewResponseV1 {
+    let claude = review_post_tool(&request("claude-code", payload.clone()));
+    let qoder = review_post_tool(&request("qoder", payload));
+    assert_eq!(qoder.decision, claude.decision);
+    assert_eq!(qoder.reason_code, claude.reason_code);
+    assert_eq!(qoder.reviewed_output_sha256, claude.reviewed_output_sha256);
+    claude
 }
 
 /// A credential assignment the scanner flags, assembled at run time so the
@@ -66,7 +76,7 @@ fn an_edit_is_not_refused_for_a_credential_elsewhere_in_the_file() {
             "+export const label = \"new\";".into(),
         ],
     );
-    let response = review_post_tool(&request("claude-code", payload.clone()));
+    let response = review(payload.clone());
     assert_eq!(response.decision, "allow");
     assert_eq!(response.reason_code, "output_scan_allow");
     // The allow keeps the whole result's identity, originalFile included.
@@ -79,7 +89,7 @@ fn an_edit_is_not_refused_for_a_credential_elsewhere_in_the_file() {
 fn a_long_patch_is_scanned_in_full_rather_than_excerpted() {
     let lines: Vec<String> = (0..30).map(|index| format!("+line {index}")).collect();
     let payload = edit("a\n", "a", "b", lines);
-    let response = review_post_tool(&request("claude-code", payload.clone()));
+    let response = review(payload.clone());
     assert_eq!(response.decision, "allow");
     assert_eq!(response.reason_code, "output_scan_allow");
     // The generic walk cannot read this result in full, so there is no
@@ -100,7 +110,7 @@ fn a_credential_in_the_edit_itself_is_still_refused() {
             format!("+{credential}"),
         ],
     );
-    let response = review_post_tool(&request("claude-code", payload));
+    let response = review(payload);
     assert_eq!(response.decision, "deny");
     assert_eq!(response.reason_code, "output_secret_match");
 }
@@ -119,7 +129,7 @@ fn a_credential_beside_the_edit_in_the_patch_is_still_refused() {
             "+export const label = \"new\";".into(),
         ],
     );
-    let response = review_post_tool(&request("claude-code", payload));
+    let response = review(payload);
     assert_eq!(response.decision, "deny");
     assert_eq!(response.reason_code, "output_secret_match");
 }
@@ -138,7 +148,7 @@ fn a_write_is_reviewed_for_its_content_not_the_file_it_replaced() {
             "structuredPatch": []
         }
     });
-    let response = review_post_tool(&request("claude-code", payload));
+    let response = review(payload);
     assert_eq!(response.decision, "allow");
     assert_eq!(response.reason_code, "output_scan_allow");
 }
@@ -156,7 +166,7 @@ fn other_harnesses_and_tools_keep_the_full_response_scan() {
 
     let mut other_tool = payload;
     other_tool["tool_name"] = json!("NotebookEdit");
-    let other_tool = review_post_tool(&request("claude-code", other_tool));
+    let other_tool = review(other_tool);
     assert_eq!(other_tool.reason_code, "output_secret_match");
 }
 
@@ -169,6 +179,6 @@ fn a_patch_shape_this_review_cannot_read_keeps_the_generic_one() {
         vec!["+export const label = \"new\";".into()],
     );
     payload["tool_response"]["structuredPatch"] = json!({"hunks": "not a list"});
-    let response = review_post_tool(&request("claude-code", payload));
+    let response = review(payload);
     assert_eq!(response.reason_code, "output_secret_match");
 }

@@ -79,8 +79,10 @@ fn a_large_docstring_module_is_scanned_quickly() {
         let mut unused = false;
         assert_eq!(super::literals(&code, &mut unused).len(), 400);
     }
+    // Counting every branch for a coverage report slows the scan several times.
+    let counted = std::env::var_os("LLVM_PROFILE_FILE").is_some();
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(1),
+        started.elapsed() < std::time::Duration::from_secs(if counted { 5 } else { 1 }),
         "{:?}",
         started.elapsed()
     );

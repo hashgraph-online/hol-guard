@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::{assess_programs, sent_model, structure, PathContext};
+use super::{assess_programs, in_any_spelling, structure, PathContext};
 use crate::CanonicalCommandV1;
 use guard_contracts::PreToolResultV1;
 
@@ -424,7 +424,7 @@ pub(in crate::pretool) fn keeps_destructive_git_review(
     context: PathContext<'_>,
 ) -> bool {
     let spelled = |model: &CanonicalCommandV1| programs_spell_destructive_git(model, context);
-    if !spelled(model) && !sent_model(model, command_text).is_some_and(|sent| spelled(&sent)) {
+    if !in_any_spelling(model, command_text, &spelled) {
         return false;
     }
     result.reason = concat!(

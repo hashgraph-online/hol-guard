@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_paths::absolute;
 use guard_contracts::INVENTORY_URL_REDACTION_FEATURE;
 use serde_json::{json, Value};
 
@@ -95,18 +96,18 @@ fn an_endpoint_is_classified_without_a_network_request() {
 fn command(value: &str, workspace: Option<&str>) -> InventoryUrlTaskV1 {
     InventoryUrlTaskV1::RedactCommandValue {
         value: value.to_owned(),
-        home_dir: "/tmp/hgparity-home".to_owned(),
+        home_dir: absolute("/tmp/hgparity-home"),
         workspace_dir: workspace.map(str::to_owned),
-        cwd: "/tmp/hgparity-home".to_owned(),
+        cwd: absolute("/tmp/hgparity-home"),
     }
 }
 
 fn known_path(value: &str, workspace: Option<&str>) -> InventoryUrlTaskV1 {
     InventoryUrlTaskV1::RedactKnownPath {
         value: value.to_owned(),
-        home_dir: "/tmp/hgparity-home".to_owned(),
+        home_dir: absolute("/tmp/hgparity-home"),
         workspace_dir: workspace.map(str::to_owned),
-        cwd: "/tmp/hgparity-home".to_owned(),
+        cwd: absolute("/tmp/hgparity-home"),
     }
 }
 
@@ -117,8 +118,11 @@ fn a_command_loses_its_credential_arguments_and_its_private_paths() {
             command("npx server --api-key abc123 --port 7", None),
             command("run secret=zzz PASSWORD=yyy", None),
             command(
-                "node /tmp/hgparity-home/work/server.js --token xyz",
-                Some("/tmp/hgparity-home/work"),
+                &format!(
+                    "node {} --token xyz",
+                    absolute("/tmp/hgparity-home/work/server.js")
+                ),
+                Some(&absolute("/tmp/hgparity-home/work")),
             ),
         ]),
         json!([
@@ -142,13 +146,16 @@ fn a_command_loses_its_credential_arguments_and_its_private_paths() {
 fn a_path_is_labelled_against_the_roots_the_caller_sent_not_the_residents_own() {
     assert_eq!(
         answers(vec![
-            known_path("/tmp/hgparity-home/x/y.txt", None),
+            known_path(&absolute("/tmp/hgparity-home/x/y.txt"), None),
             known_path(
-                "/tmp/hgparity-home/work/a/b.txt",
-                Some("/tmp/hgparity-home/work"),
+                &absolute("/tmp/hgparity-home/work/a/b.txt"),
+                Some(&absolute("/tmp/hgparity-home/work")),
             ),
-            known_path("/etc/hosts", Some("/tmp/hgparity-home/work")),
-            known_path("rel/path.txt", Some("/tmp/hgparity-home/work")),
+            known_path(
+                &absolute("/etc/hosts"),
+                Some(&absolute("/tmp/hgparity-home/work"))
+            ),
+            known_path("rel/path.txt", Some(&absolute("/tmp/hgparity-home/work"))),
         ]),
         json!([
             {"kind": "redact_known_path", "value": "{home}/x/y.txt"},

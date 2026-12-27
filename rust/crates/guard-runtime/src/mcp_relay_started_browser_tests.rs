@@ -1,22 +1,6 @@
 use super::*;
 
 #[test]
-fn the_port_file_names_the_browser_socket() {
-    let upstream = socket_from("41234\n/devtools/browser/abc\n").expect("a socket");
-    assert_eq!(upstream.host(), "127.0.0.1:41234");
-    assert_eq!(upstream.browser_path(), Some("/devtools/browser/abc"));
-    for partial in [
-        "",
-        "41234",
-        "41234\n",
-        "x\n/devtools/browser/abc",
-        "1\n/other",
-    ] {
-        assert!(socket_from(partial).is_none(), "{partial:?}");
-    }
-}
-
-#[test]
 fn chrome_opens_a_page_in_its_own_profile_and_a_window_only_with_a_display() {
     let words = |display| -> Vec<String> {
         chrome_arguments(Path::new("/profiles/one"), display)
@@ -26,7 +10,11 @@ fn chrome_opens_a_page_in_its_own_profile_and_a_window_only_with_a_display() {
     };
     let shown = words(true);
     assert!(shown.contains(&"--user-data-dir=/profiles/one".to_owned()));
-    assert!(shown.contains(&"--remote-debugging-port=0".to_owned()));
+    // Guard's pipe is the only way in: no argument opens a debugging port.
+    assert!(shown.contains(&"--remote-debugging-pipe".to_owned()));
+    assert!(!shown
+        .iter()
+        .any(|word| word.starts_with("--remote-debugging-port")));
     assert_eq!(shown.last().map(String::as_str), Some("about:blank"));
     assert!(!shown.iter().any(|word| word.starts_with("--headless")));
     assert!(words(false).contains(&"--headless=new".to_owned()));
@@ -80,16 +68,16 @@ fn a_sweep_removes_only_old_profiles_nobody_holds() {
 #[cfg(unix)]
 mod started {
     use std::os::unix::fs::PermissionsExt;
+    use std::time::Instant;
 
     use super::*;
 
-    /// Answers like Chrome: writes the port file in its profile, then runs until the debugging
-    /// pipe on descriptor 3 closes.
+    /// Answers Guard's first command on descriptor 4, as Chrome does, then runs until the
+    /// debugging pipe on descriptor 3 closes.
     const STAND_IN: &str = r#"#!/bin/sh
-for word in "$@"; do
-  case "$word" in --user-data-dir=*) profile="${word#--user-data-dir=}" ;; esac
-done
-printf '41234\n/devtools/browser/stand-in\n' > "$profile/DevToolsActivePort"
+echo started >> "${0%/*}/starts"
+/bin/dd bs=4096 count=1 <&3 >/dev/null 2>&1
+printf '{"id":1,"result":{}}\000' >&4
 read -r line <&3
 "#;
 
@@ -109,10 +97,11 @@ read -r line <&3
         let home = tempfile::tempdir().unwrap();
         let browser = browser(home.path(), STAND_IN);
         assert_eq!(profiles(home.path()), 0);
-        let upstream = browser.start().unwrap();
-        assert_eq!(upstream.browser_path(), Some("/devtools/browser/stand-in"));
+        browser.start().unwrap();
         // The running browser is used again, not started twice.
-        assert_eq!(browser.start().unwrap(), upstream);
+        browser.start().unwrap();
+        let starts = fs::read_to_string(home.path().join("starts")).unwrap();
+        assert_eq!(starts.lines().count(), 1);
         assert_eq!(profiles(home.path()), 1);
         browser.finished();
         assert_eq!(profiles(home.path()), 0);
@@ -135,12 +124,41 @@ read -r line <&3
     fn the_browser_exits_when_its_pipe_closes() {
         let home = tempfile::tempdir().unwrap();
         let browser = browser(home.path(), STAND_IN);
-        let mut running = browser.launch().unwrap();
-        running.process.close_pipe();
+        let (mut chrome, ends) =
+            process::Chrome::spawn(&browser.chrome, &[], &BTreeMap::new()).unwrap();
+        assert!(!chrome.exited());
+        drop(ends);
         let closed = Instant::now();
-        while !running.process.exited() && closed.elapsed() < Duration::from_secs(10) {
+        while !chrome.exited() && closed.elapsed() < Duration::from_secs(10) {
             std::thread::sleep(POLL);
         }
-        assert!(running.process.exited());
+        assert!(chrome.exited());
     }
+}
+
+/// Edge ships with Windows and takes Chrome's switches, so this needs no Chrome.
+#[cfg(windows)]
+#[test]
+fn a_windows_browser_answers_on_the_pipe_and_opens_no_port() {
+    let environment: BTreeMap<String, String> = std::env::vars().collect();
+    let edge = ["ProgramFiles(x86)", "ProgramFiles"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(|folder| Path::new(&folder).join("Microsoft/Edge/Application/msedge.exe"));
+    let browser = installed_chrome(&environment)
+        .into_iter()
+        .chain(edge)
+        .find(|path| path.is_file())
+        .expect("Windows comes with a browser");
+    let root = tempfile::tempdir().unwrap();
+    let profile = Profile::create(root.path()).unwrap();
+    let arguments = chrome_arguments(&profile.folder, false);
+    let (mut chrome, ends) = process::Chrome::spawn(&browser, &arguments, &environment).unwrap();
+    let pipe = BrowserPipe::open(ends.from_browser, ends.to_browser).unwrap();
+    let ready = pipe.wait_ready(START_LIMIT);
+    let port_file = profile.folder.join("DevToolsActivePort").exists();
+    chrome.stop();
+    ready.unwrap();
+    assert!(!port_file);
+    assert!(chrome.exited());
 }

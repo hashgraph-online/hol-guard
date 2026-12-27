@@ -19,7 +19,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 const PREWARM_MODE: &str = "resident-prewarm";
-const RESIDENT_STATE_DIRECTORY: &str = "native-runtime";
+pub(super) const RESIDENT_STATE_DIRECTORY: &str = "native-runtime";
 
 /// Start the detached prewarm for `home`, and reap it on a thread of its own
 /// so a long-lived daemon does not keep a finished child as a zombie.

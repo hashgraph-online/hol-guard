@@ -9,7 +9,7 @@ import tempfile
 import threading
 
 
-def exchange(compiler, operation, records, directory, *, fetch=None, archive=None):
+def exchange(compiler, operation, records, directory, *, fetch=None, fetch_group=None, archive=None):
     from ..catalog_delivery.pack_store import publish_object
     from .native_source_compiler import NativeSourceCompilerError
 
@@ -51,6 +51,8 @@ def exchange(compiler, operation, records, directory, *, fetch=None, archive=Non
                 kind = row.get("kind")
                 if kind == "fetch" and fetch is not None:
                     send({"data": base64.b64encode(fetch(row["reference"])).decode()})
+                elif kind == "fetch_group" and fetch_group is not None:
+                    send({"data": [base64.b64encode(data).decode() for data in fetch_group(row["references"])]})
                 elif kind == "archive" and archive is not None:
                     archive(row["reference"])
                     send({"ok": True})

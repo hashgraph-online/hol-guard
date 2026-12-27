@@ -150,3 +150,30 @@ fn only_a_project_below_home_lends_its_dependencies() {
         None
     ));
 }
+
+/// A listing whose time is up before the borrowed folder is searched says so,
+/// so the hook asks again with more time. It stays a review, and one that had
+/// the time and found something keeps its own reason.
+#[test]
+fn a_borrowed_listing_out_of_time_reports_the_time_and_not_the_folder() {
+    let fixture = Fixture::new("borrowed-late");
+    let (feature, _) = borrowing_checkout(&fixture, true);
+    for harness in ["claude-code", "qoder"] {
+        let decide = |deadline| {
+            let result = fixture.decide_from(&feature, harness, "**/README.md", &feature, deadline);
+            (result.minimum_action, result.reason_code)
+        };
+        let late = decide(Some(std::time::Instant::now()));
+        assert_eq!(late.0, "review", "{harness}");
+        assert_eq!(
+            late.1, "native_command_extension_evaluation_timed_out",
+            "{harness}"
+        );
+        let link = feature.join("node_modules");
+        fs::rename(&link, feature.join("vendor")).unwrap();
+        let unproven = decide(None);
+        assert_ne!(unproven.0, "allow", "{harness}");
+        assert_eq!(unproven.1, "native_file_read_review", "{harness}");
+        fs::rename(feature.join("vendor"), &link).unwrap();
+    }
+}

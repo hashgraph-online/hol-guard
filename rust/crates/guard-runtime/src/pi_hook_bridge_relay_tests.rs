@@ -5,6 +5,8 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A folder under `/tmp` with a visible name, as an agent's scratch is.
+/// The name must not hold `-C`, which the sink reads as a package manager's folder flag, so an
+/// underscore comes before its random letters.
 fn scratch(label: &str) -> tempfile::TempDir {
     tempfile::Builder::new()
         .prefix(label)
@@ -101,8 +103,8 @@ fn relayed(
 
 #[test]
 fn a_scratch_log_call_and_a_brokered_fetch_are_marked_for_the_runtime_sink() {
-    let workspace = scratch("bridge-workspace-");
-    let home = scratch("bridge-home-");
+    let workspace = scratch("bridge-workspace_");
+    let home = scratch("bridge-home_");
     let home = home.path().to_str().unwrap();
     for (command, under) in [
         (
@@ -129,8 +131,8 @@ fn a_scratch_log_call_and_a_brokered_fetch_are_marked_for_the_runtime_sink() {
 
 #[test]
 fn any_other_daemon_answer_is_relayed_as_sent() {
-    let workspace = scratch("bridge-workspace-");
-    let home = scratch("bridge-home-");
+    let workspace = scratch("bridge-workspace_");
+    let home = scratch("bridge-home_");
     let home = home.path().to_str().unwrap();
     let allow = json!({ "decision": "allow", "policy_action": "allow" });
     let block = json!({ "decision": "deny", "policy_action": "block" });
@@ -160,8 +162,8 @@ fn any_other_daemon_answer_is_relayed_as_sent() {
 /// refuses must not carry it, however the call names that folder.
 #[test]
 fn a_folder_change_is_marked_only_when_the_runtime_sink_follows_it() {
-    let fixture = scratch("bridge-folders-");
-    let outside = scratch("bridge-outside-");
+    let fixture = scratch("bridge-folders_");
+    let outside = scratch("bridge-outside_");
     let root = std::fs::canonicalize(fixture.path()).unwrap();
     for directory in [
         "home/app/.git",
@@ -235,9 +237,9 @@ fn a_folder_change_is_marked_only_when_the_runtime_sink_follows_it() {
 /// temporary folder, so each daemon answer goes to the runtime's sink.
 #[test]
 fn a_daemon_requirement_the_runtime_sink_runs_is_marked_for_it() {
-    let workspace = scratch("bridge-workspace-");
-    let outside = scratch("bridge-scratch-");
-    let home = scratch("bridge-home-");
+    let workspace = scratch("bridge-workspace_");
+    let outside = scratch("bridge-scratch_");
+    let home = scratch("bridge-home_");
     for (name, text) in [
         ("listing.sh", "#!/bin/sh\nset -eu\nls\n"),
         ("count.py", "import sys\nprint(open(sys.argv[1]).read())\n"),
@@ -272,9 +274,9 @@ fn a_daemon_requirement_the_runtime_sink_runs_is_marked_for_it() {
 
 #[test]
 fn a_daemon_requirement_for_a_scratch_folder_command_is_marked_for_the_runtime_sink() {
-    let workspace = scratch("bridge-workspace-");
-    let outside = scratch("bridge-scratch-");
-    let home = scratch("bridge-home-");
+    let workspace = scratch("bridge-workspace_");
+    let outside = scratch("bridge-scratch_");
+    let home = scratch("bridge-home_");
     std::fs::write(outside.path().join("listing.sh"), "ls\n").unwrap();
     let folder = outside.path().display();
     // The last is a plain call under contained entry, with nothing outside.

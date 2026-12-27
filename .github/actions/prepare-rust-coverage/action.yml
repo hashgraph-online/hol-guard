@@ -50,6 +50,17 @@ runs:
         shared-key: sonar-${{ hashFiles('scripts/ci/sonar_rust_profile.sh', 'scripts/ci/rust_test_compiler.sh', 'rust/Cargo.toml') }}
         save-if: 'false'
     - uses: ./.github/actions/setup-bubblewrap
+    # The same preparation as the workspace job's runtime tests: a namespace
+    # for the box tests, and the search program that the image lacks.
+    - name: Let the runtime tests make a user namespace
+      if: startsWith(inputs.partition, 'runtime-')
+      shell: bash
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    - name: Install the search tool the box tests run
+      uses: ./.github/actions/setup-ripgrep
+    - name: Add swap space for the instrumented build
+      shell: bash
+      run: bash scripts/ci/add_build_swap.sh
     - name: Provision the checked test linker
       shell: bash
       run: bash scripts/ci/setup_test_linker.sh

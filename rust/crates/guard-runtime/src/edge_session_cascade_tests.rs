@@ -413,7 +413,7 @@ fn saved_call(
 
 #[test]
 fn the_counts_outlive_the_process_that_saw_them() {
-    let home = tempfile::tempdir().unwrap();
+    let home = crate::test_paths::private_home();
     let store = super::store::open_at(home.path()).unwrap();
     let start = Instant::now();
     // Each call lands in a fresh runtime process with empty memory.
@@ -445,7 +445,7 @@ fn the_counts_outlive_the_process_that_saw_them() {
 
 #[test]
 fn a_call_another_process_saw_breaks_the_streak() {
-    let home = tempfile::tempdir().unwrap();
+    let home = crate::test_paths::private_home();
     let store = super::store::open_at(home.path()).unwrap();
     let mut first = Tracker::default();
     let now = Instant::now();
@@ -461,7 +461,7 @@ fn a_call_another_process_saw_breaks_the_streak() {
 
 #[test]
 fn a_removed_or_malformed_file_forgets_the_counts() {
-    let home = tempfile::tempdir().unwrap();
+    let home = crate::test_paths::private_home();
     let store = super::store::open_at(home.path()).unwrap();
     let mut tracker = Tracker::default();
     let now = Instant::now();

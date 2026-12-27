@@ -140,7 +140,7 @@ def test_duration_telemetry_uses_complete_push_manifest_on_target_branch() -> No
     command = restore["run"]
     assert restore["continue-on-error"] is True
     assert command.splitlines()[0] == (
-        "timeout --signal=KILL 5s bash --noprofile --norc -e -o pipefail -s <<'DURATION_TELEMETRY'"
+        "timeout --signal=KILL 30s bash --noprofile --norc -e -o pipefail -s <<'DURATION_TELEMETRY'"
     )
     assert command.splitlines()[-1] == "DURATION_TELEMETRY"
     # Only a run whose every coverage shard passed and reported publishes this
@@ -168,6 +168,9 @@ def test_optional_duration_restore_is_bounded_and_publishes_only_valid_complete_
     temporary = tmp_path / "temporary"
     temporary.mkdir()
     command = restore["run"].replace("/tmp/", f"{temporary}/")
+    # A shorter limit proves the same kill without waiting out the real one.
+    assert command.count("signal=KILL 30s") == 1
+    command = command.replace("signal=KILL 30s", "signal=KILL 5s")
     now = datetime(2026, 10, 23, 12, tzinfo=timezone.utc)
     fallback = tmp_path / "committed.json.gz"
     write_duration_manifest(fallback, {"tests/test_example.py::test_one": 3.0}, now - timedelta(days=1))
@@ -279,3 +282,19 @@ def test_scripted_gauntlet_provisions_ripgrep_without_new_search_gap() -> None:
     assert job["steps"][index]["uses"] == "./.github/actions/setup-ripgrep"
     gaps = json.loads((ROOT / "ci/gauntlet/scripted_known_gaps.json").read_text())
     assert "omp-native-shell-lists-web-project-past-installed-packages" not in gaps["linux"]
+
+
+def test_scripted_gauntlet_reads_the_program_folders_before_its_cases() -> None:
+    steps = _workflow("ci.yml")["jobs"]["gauntlet-scripted"]["steps"]
+    names = [step.get("name") for step in steps]
+    index = names.index("Read the system program folders once")
+    # After every step that installs into those folders, right before the cases.
+    assert names[index + 1] == "Scripted Gauntlet gate and box compatibility corpus"
+    assert "if" not in steps[index]
+    # The size of each file is printed, so its record is read and not only its name.
+    assert "find /usr/lib /usr/share /usr/local -xdev -printf '%s\\n'" in steps[index]["run"]
+    # With that read done, the slow launches keep a limit recorded with it in place.
+    recorded = json.loads((ROOT / "ci/gauntlet/box_overhead_baseline.json").read_text())["platforms"]["linux"]
+    slow = recorded["listed_launches"]
+    assert slow["p50_ms"] <= 4250
+    assert slow["p95_ms"] <= 14850

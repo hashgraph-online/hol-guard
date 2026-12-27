@@ -3,6 +3,9 @@ use crate::pretool::workspace_contained::entry::tests::guard_home;
 use crate::pretool::workspace_contained_tests::{controls, host, CONTAINED};
 use std::path::{Path, PathBuf};
 
+#[path = "workspace_contained_lent_folder_tests.rs"]
+mod folders;
+
 /// A home folder outside the temporary directories, holding the project in
 /// hand and another one.
 struct Place {
@@ -13,7 +16,11 @@ impl Place {
     fn new(name: &str) -> Self {
         let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
         std::fs::create_dir_all(&target).unwrap();
-        let home = target
+        Self::under(&target, name)
+    }
+
+    fn under(root: &Path, name: &str) -> Self {
+        let home = root
             .canonicalize()
             .unwrap()
             .join(format!("lent-{}-{name}", std::process::id()));

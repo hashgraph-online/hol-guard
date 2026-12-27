@@ -141,6 +141,8 @@ fn edge(
     .unwrap()
 }
 
+const RAN_OUT_OF_TIME: &str = "native_command_extension_evaluation_timed_out";
+
 /// What a decision is made of: the verdict, its reasons, and what the harness is told.
 fn decision(edge: &GuardHookEdgeResultV2) -> Value {
     let field = |name: &str| {
@@ -195,15 +197,32 @@ fn replay(
             let (tool_name, field) = shell_tool(harness, codex_exec);
             let mut tool_input = serde_json::Map::new();
             tool_input.insert(field.to_owned(), json!(command));
-            decision(&edge(
-                home,
-                user_home,
-                project,
-                harness,
-                "PreToolUse",
-                json!({"hook_event_name": "PreToolUse", "tool_name": tool_name,
-                    "tool_input": tool_input, "session_id": "replay", "cwd": cwd}),
-            ))
+            let payload = json!({"hook_event_name": "PreToolUse", "tool_name": tool_name,
+                "tool_input": tool_input, "session_id": "replay", "cwd": cwd});
+            let judge = || {
+                let payload = payload.clone();
+                decision(&edge(
+                    home,
+                    user_home,
+                    project,
+                    harness,
+                    "PreToolUse",
+                    payload,
+                ))
+            };
+            // A check that ran out of time is no decision to compare, so it is asked again.
+            let mut judged = judge();
+            for _ in 0..4 {
+                if judged["reason_code"] != RAN_OUT_OF_TIME {
+                    break;
+                }
+                judged = judge();
+            }
+            assert_ne!(
+                judged["reason_code"], RAN_OUT_OF_TIME,
+                "{harness}: no decision on `{command}` in time"
+            );
+            judged
         })
         .collect();
     (json!(prompt.harness_response), calls)

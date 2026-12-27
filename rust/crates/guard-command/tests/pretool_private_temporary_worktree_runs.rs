@@ -67,16 +67,21 @@ fn builds_in_a_temporary_worktree_run_contained() {
     let (session, _scratch, checkout, _cleanup) = temporary_worktree("temp-run-build");
     for spelled in [checkout.clone(), alias(&checkout)] {
         let wt = spelled.display();
-        for command in [
-            format!("cd {wt} && bun run build"),
-            format!("cd {wt}/dashboard && bun run build"),
-            format!("cd {wt}/dashboard && bun run build 2>&1 | tail -20"),
-            format!("cd {wt} && npm run test"),
+        let build = "native_node_build_output_containment_required";
+        let test = "native_package_test_readonly_containment_required";
+        for (command, expected) in [
+            (format!("cd {wt} && bun run build"), build),
+            (format!("cd {wt}/dashboard && bun run build"), build),
+            (
+                format!("cd {wt}/dashboard && bun run build 2>&1 | tail -20"),
+                build,
+            ),
+            (format!("cd {wt} && npm run test"), test),
         ] {
             let (action, reason) = outcome(&session, &command);
             assert_eq!(
                 (action.as_str(), reason.as_str()),
-                ("sandbox-required", "native_workspace_containment_required"),
+                ("sandbox-required", expected),
                 "{command}"
             );
         }

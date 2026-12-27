@@ -571,7 +571,7 @@ def test_install_setup_listing_detects_safe_config_without_mutating_it(tmp_path:
     cursor_item = next(item for item in items if item["harness"] == "cursor")
     assert cursor_item["status"] == "found"
     assert cursor_item["installed"] is False
-    assert cursor_item["config_paths"] == [str(config_path)]
+    assert [Path(path) for path in cursor_item["config_paths"]] == [config_path]
     assert config_path.read_text(encoding="utf-8") == config_text
     assert config_path.stat().st_mtime_ns == before_mtime
 

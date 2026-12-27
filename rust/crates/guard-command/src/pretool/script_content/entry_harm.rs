@@ -8,17 +8,20 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::{
-    assess_programs, host_reach, launch, sent_model, structure, Fed, Findings, Language, Program,
-    Stdin,
+    assess_programs, host_reach, in_any_spelling, launch, structure, Fed, Findings, Language,
+    Program, Stdin,
 };
 use crate::pretool::PathContext;
 use crate::CanonicalCommandV1;
 
-/// A file written over, a file or directory removed or moved, or a program
-/// started. The reach screen leaves these to the sandbox.
+/// A path that writes a whole file.
+static PYTHON_WRITES: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bwrite_(text|bytes)\b").expect("static pattern"));
+/// A file or directory removed, moved or linked, or a program started. The
+/// reach screen leaves these to the sandbox.
 static PYTHON_CHANGES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"\bwrite_(text|bytes)\b|\.(unlink|rmdir|touch|chmod|symlink_to|hardlink_to)\s*\(",
+        r"\.(unlink|rmdir|touch|chmod|symlink_to|hardlink_to)\s*\(",
         r"|\b(os|shutil)\s*\.\s*(remove|unlink|rmdir|removedirs|rename|renames|replace|truncate|",
         r"rmtree|move|copy\w*|chmod|chown|symlink|link|system|popen|kill\w*|fork\w*|exec\w*|",
         r"spawn\w*|posix_spawn\w*)\b|\bfrom\s+(os|shutil)\s+import\b|\bimport\s+(os|shutil)\s+as\b",
@@ -45,8 +48,12 @@ const UNREAD_INTERPRETERS: [&str; 5] = ["ruby", "perl", "php", "lua", "osascript
 mod entry_node;
 #[path = "entry_stdin.rs"]
 mod entry_stdin;
+#[path = "entry_harm_late_import.rs"]
+mod late_import;
 #[path = "entry_lent_reads.rs"]
 mod lent_reads;
+#[path = "entry_harm_renamed.rs"]
+mod renamed;
 pub(in crate::pretool) use entry_stdin::{is_interpreter, runs_standard_input};
 
 const SHELLS: [&str; 9] = [
@@ -64,7 +71,27 @@ pub(in crate::pretool) fn keeps_unsafe_inline_code(
                 .iter()
                 .any(|found| program_holds(found, context))
     };
-    holds(model) || sent_model(model, command_text).is_some_and(|sent| holds(&sent))
+    in_any_spelling(model, command_text, &holds)
+}
+
+/// Whether Python code the command spells out may change files under a name
+/// [`keeps_unsafe_inline_code`] does not read. Asked only when the command
+/// has entered another project: in the session's own, its sandbox decides.
+pub(in crate::pretool) fn changes_by_another_name(
+    model: &CanonicalCommandV1,
+    command_text: Option<&str>,
+    context: PathContext<'_>,
+) -> bool {
+    let finds = |model: &CanonicalCommandV1| {
+        assess_programs(model, context, false).iter().any(|found| {
+            found.language == Some(Language::Python)
+                && found
+                    .sources
+                    .first()
+                    .is_some_and(|program| renamed::changes_by_another_name(program))
+        })
+    };
+    in_any_spelling(model, command_text, &finds)
 }
 
 /// Whether the command runs one program from its standard input, and every
@@ -310,7 +337,50 @@ fn spells_ascii_otherwise(program: &str) -> bool {
         })
 }
 
+fn writes(program: &str) -> bool {
+    PYTHON_WRITES.is_match(program) || opens_to_write(program)
+}
+
 fn program_holds(found: &Findings, context: PathContext<'_>) -> bool {
+    holds_beyond_writes(found, context)
+        || found.language == Some(Language::Python)
+            && found.sources.first().is_some_and(|program| writes(program))
+}
+
+/// [`holds_beyond_writes`] for a program in another project than the
+/// session's. The modules it imports are held to what it is held to itself.
+/// When any of them writes, none may name a place past the project, not even
+/// one a program that only reads may name: a folder its run is lent, or the
+/// shared temporary directory.
+pub(super) fn holds_beyond_writes_here(found: &Findings, context: PathContext<'_>) -> bool {
+    if holds_beyond_writes(found, context) {
+        return true;
+    }
+    if found.language != Some(Language::Python) {
+        return false;
+    }
+    let sources = &found.sources;
+    if sources.iter().any(|source| {
+        PYTHON_CHANGES.is_match(source)
+            || renamed::changes_by_another_name(source)
+            || spells_ascii_otherwise(source)
+    }) {
+        return true;
+    }
+    let workspace = super::super::workspace_contained::sandbox_directory(context);
+    let graph = host_reach::Graph::of(sources).within(workspace.as_deref());
+    sources.iter().any(|source| writes(source))
+        && (sources
+            .first()
+            .is_some_and(|program| host_reach::python_reaches_host(program, &graph))
+            || sources.iter().any(|source| {
+                host_reach::names_shared_temporary(source)
+                    || renamed::names_temporary_folder(source)
+            }))
+}
+
+/// [`program_holds`] for a program that may also write files.
+fn holds_beyond_writes(found: &Findings, context: PathContext<'_>) -> bool {
     if found.names_network || found.credential_store || !found.complete {
         return true;
     }
@@ -324,7 +394,6 @@ fn program_holds(found: &Findings, context: PathContext<'_>) -> bool {
             spells_ascii_otherwise(program)
                 || host_reach::python_reaches_host(&lent_reads::as_local(program), &graph)
                 || PYTHON_CHANGES.is_match(program)
-                || opens_to_write(program)
                 || found.sources[1..].iter().any(|source| {
                     host_reach::python_reaches_host_beyond_library_text(source, &graph)
                 })

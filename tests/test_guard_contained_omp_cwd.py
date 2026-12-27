@@ -102,10 +102,20 @@ def test_a_worktree_beside_the_session_folder_becomes_the_run_root(monkeypatch, 
 
 def test_a_folder_inside_the_session_runs_there(monkeypatch, tmp_path) -> None:
     home, workspace, _worktree = session(tmp_path)
+    (workspace / ".git").mkdir()
     exit_code, authorized, prepared = run(monkeypatch, call("app"), workspace, home)
     assert exit_code == 0
     assert authorized[1] == f"cd {shlex.quote(str(workspace / 'app'))} && {COMMAND}"
     assert prepared == [(workspace, workspace / "app")]
+
+
+def test_a_project_in_a_session_folder_of_projects_is_the_run_root(monkeypatch, tmp_path) -> None:
+    """The session folder holds no project of its own, so no sandbox starts there."""
+    home, workspace, _worktree = session(tmp_path)
+    exit_code, authorized, prepared = run(monkeypatch, call("app"), workspace, home)
+    assert exit_code == 0
+    assert authorized[1] == f"cd {shlex.quote(str(workspace / 'app'))} && {COMMAND}"
+    assert prepared == [(workspace / "app", workspace / "app")]
 
 
 @pytest.mark.parametrize("spelled", ["", ".", "/", "//", "./"])
@@ -174,7 +184,9 @@ def run_rooted(monkeypatch: pytest.MonkeyPatch, original: dict[str, object], wor
     authorized: list[tuple[str, object, bool]] = []
     launched: list[tuple[dict[str, object], Path, Path]] = []
 
-    def launch(payload, *, workspace, cwd, authorize, first_receipt, home_dir, timeout_seconds, merge_stderr):
+    def launch(
+        payload, *, workspace, cwd, authorize, first_receipt, home_dir, timeout_seconds, merge_stderr, refusals=None
+    ):
         launched.append((payload, workspace, cwd))
         return 0
 
@@ -229,7 +241,9 @@ def test_a_cwd_outside_any_project_never_roots_the_sandbox(monkeypatch, tmp_path
     authorized: list[object] = []
     launched: list[Path] = []
 
-    def launch(payload, *, workspace, cwd, authorize, first_receipt, home_dir, timeout_seconds, merge_stderr):
+    def launch(
+        payload, *, workspace, cwd, authorize, first_receipt, home_dir, timeout_seconds, merge_stderr, refusals=None
+    ):
         launched.append(workspace)
         return 0
 

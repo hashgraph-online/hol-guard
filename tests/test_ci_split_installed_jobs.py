@@ -31,7 +31,7 @@ def test_linux_discovery_runs_every_probe_once() -> None:
     ]
     assert {steps[name]["if"] for name in limited} == {"matrix.discovery-shards == 'mcp'"}
     assert "guard-extension-discovery-mcp.json" in steps[limited[0]]["run"]
-    assert not any("continue-on-error" in step for step in job["steps"])
+    assert [step.get("id") for step in job["steps"] if "continue-on-error" in step] == ["checkout"]
 
 
 def test_dashboard_parts_cover_every_project_and_installed_check() -> None:
@@ -48,8 +48,9 @@ def test_dashboard_parts_cover_every_project_and_installed_check() -> None:
     # Every other step runs everywhere, for the browser parts or for the installed one.
     installed = "matrix.part == 'installed'"
     browser = "matrix.part != 'installed'"
-    assert {step.get("if") for step in job["steps"]} == {None, installed, browser, f"failure() && {browser}"}
+    again = "steps.checkout.outcome == 'failure'"
+    assert {step.get("if") for step in job["steps"]} == {None, installed, browser, f"failure() && {browser}", again}
     checks = [step for step in job["steps"] if "scripts/ci/" in step.get("run", "")]
     assert len(checks) >= 13
     assert {step.get("if") for step in checks} <= {None, installed}
-    assert not any("continue-on-error" in step for step in job["steps"])
+    assert [step.get("id") for step in job["steps"] if "continue-on-error" in step] == ["checkout"]

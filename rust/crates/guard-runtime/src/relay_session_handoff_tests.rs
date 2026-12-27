@@ -305,3 +305,34 @@ fn a_harness_session_another_live_relay_serves_is_not_served_alone() {
     alone.sort();
     assert_eq!(alone, ["left", "own"]);
 }
+
+#[test]
+fn a_handoff_outlasts_a_moment_of_upkeep_and_gives_up_on_a_long_one() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = Connection::open(home.path().join(STORE_FILE_NAME)).unwrap();
+    let handoff = |call: &str| Handoff {
+        guard_home: home.path().to_owned(),
+        ..handoff(call, SESSION)
+    };
+    let paired_after = |call: &str| {
+        pair_allowed(home.path(), call, "relay-a", SERVER);
+        paired(home.path(), SESSION, SERVER)
+    };
+    drop(hold_storage_gate(home.path(), Duration::ZERO).unwrap());
+    let upkeep = || crate::hook_evidence_store_gate::try_exclusive_storage_gate(home.path());
+
+    let held = upkeep().unwrap();
+    handoff("held").record();
+    drop(held);
+    assert!(!paired_after("held"));
+
+    let held = upkeep().unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(GATE_WAIT / 4);
+        drop(held);
+    });
+    handoff("brief").record();
+    release.join().unwrap();
+    assert!(paired_after("brief"));
+    drop(connection);
+}

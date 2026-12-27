@@ -25,8 +25,8 @@ fn other_hosts_keep_their_own_tables() {
     }
     assert!(contains_on("windows", Some("pytest-readonly-v2")));
     assert!(contains_on("windows", Some("python-eval-readonly-v1")));
+    assert!(contains_on("windows", Some("workspace-contained-v1")));
     assert!(!contains_on("windows", Some("git-readonly-v1")));
-    assert!(!contains_on("windows", Some("workspace-contained-v1")));
     assert!(!contains_on("other", Some("pytest-readonly-v2")));
     assert!(!contains_on("plan9", Some("pytest-readonly-v2")));
 }

@@ -205,6 +205,22 @@ pub fn first_party_delegated_on_shared(
         )
 }
 
+/// Whether `operation` on the server registered as `server` always hands an acting task to another
+/// agent (`Delegate`) on a browser that is neither shared nor remote (BPN-T041a).
+pub(crate) fn first_party_delegates_task(
+    server: &str,
+    operation: &str,
+    launched: BrowserProfileModeV1,
+) -> bool {
+    first_party_server_driver(&server.to_lowercase())
+        .and_then(driver)
+        .and_then(|driver| driver.tools.get(&operation.to_lowercase()))
+        .is_some_and(|tool| {
+            matches!(tool, CompiledBrowserToolV1::Fixed(compiled) if compiled.verb == BrowserVerbV1::Delegate)
+        })
+        && !first_party_delegated_on_shared(server, operation, launched)
+}
+
 /// Orders intents by what a call can do, least first.
 fn intent_power(intent: BrowserIntentV1) -> u8 {
     match intent {

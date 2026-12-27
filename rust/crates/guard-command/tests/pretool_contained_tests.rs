@@ -929,9 +929,14 @@ fn windows_contains_direct_vite_builds_of_a_flat_install() {
         }
     }
     let app_dir = app.to_str().unwrap();
+    // A script whose whole body is the build is run as that build.
+    let script = classify_in("omp", "npm run build", app_dir);
+    assert_eq!(
+        script.reason_code, "native_node_build_output_containment_required",
+        "{script:?}"
+    );
     for (harness, command) in [
         ("zcode", "npx vite build"),
-        ("omp", "npm run build"),
         ("omp", "npx vite build --outDir ../elsewhere"),
     ] {
         let result = classify_in(harness, command, app_dir);

@@ -11,7 +11,8 @@
 //! A forget names one `site`: an `http` or `https` origin, or a bare site
 //! group such as `example.test`. An origin forgets its site block
 //! (`deny-site`) and every live site grant on it, durable or timed
-//! (`site-verb`, `site-category`, `site`, `session-site`, `session-site-read`), across every
+//! (`site-verb`, `site-category`, `site`, `session-site`, `session-site-read`,
+//! `session-site-delegate`), across every
 //! harness and driver. A site group forgets its group block
 //! (`deny-site-group`) and its `site-group` grants. Only rows the approval
 //! card filed are touched.
@@ -48,13 +49,14 @@ const MAX_SITE_CHARS: usize = 512;
 pub const MAX_FORGOTTEN: usize = 1024;
 /// The targets the site list shows: what lasts until the user removes it.
 const LISTED_TARGETS: [&str; 3] = ["deny-site", "deny-site-group", "site-verb"];
-const ORIGIN_TARGETS: [&str; 6] = [
+const ORIGIN_TARGETS: [&str; 7] = [
     "deny-site",
     "site-verb",
     "site-category",
     "site",
     "session-site",
     "session-site-read",
+    "session-site-delegate",
 ];
 const GROUP_TARGETS: [&str; 2] = ["deny-site-group", "site-group"];
 
@@ -144,9 +146,10 @@ fn sites(context: &BrowserContext<'_>) -> Result<RouteAnswer, RouteAnswer> {
     let granted: BTreeSet<String> = remembered(
         context,
         |shape| {
-            // A read-only grant covers no click or typing, so it never answers the suggestion.
+            // A grant for reading, or for a delegated task, covers no click or typing, so it never
+            // answers the suggestion.
             !shape.target.starts_with("deny-")
-                && shape.target != "session-site-read"
+                && !["session-site-read", "session-site-delegate"].contains(&shape.target)
                 && ORIGIN_TARGETS.contains(&shape.target)
                 && shape
                     .origin_digest
