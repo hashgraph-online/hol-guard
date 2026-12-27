@@ -585,12 +585,71 @@
           "review_evidence",
           "transition_hook_observation"
         ],
-        "rule": {
-          "blocked": "boolean",
-          "harness_response": "object"
+        "stamps": [
+          "post_tool_discovery_recorded",
+          [
+            true
+          ],
+          [
+            "event_name",
+            [
+              "PostToolUse"
+            ],
+            [
+              "containment_rewrite",
+              [
+                "routed",
+                "kept"
+              ],
+              [
+                "containment_route",
+                [
+                  "sink"
+                ],
+                "accept",
+                "reject"
+              ],
+              "accept"
+            ],
+            "reject"
+          ],
+          [
+            "containment_rewrite",
+            [
+              "routed",
+              "kept"
+            ],
+            [
+              "containment_route",
+              [
+                "sink"
+              ],
+              "accept",
+              "reject"
+            ],
+            "accept"
+          ]
+        ],
+        "rules": [
+          {
+            "local_cli_rule": {
+              "blocked": false,
+              "harness_response": "object"
+            },
+            "local_cli_rule_blocked": false
+          },
+          {
+            "local_cli_rule": {
+              "blocked": true,
+              "harness_response": "object"
+            },
+            "local_cli_rule_blocked": true
+          }
+        ],
+        "no_rule": {
+          "local_cli_rule": "null",
+          "local_cli_rule_blocked": "null"
         },
-        "discovery_event": "PostToolUse",
-        "rewrite_route": "sink",
         "max_harness": 64
       },
       "required": [

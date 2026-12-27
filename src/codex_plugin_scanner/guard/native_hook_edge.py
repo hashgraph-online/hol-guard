@@ -12,7 +12,7 @@ from typing import Any, cast
 
 from .native_approval_errors import resident_refusal_code
 from .native_execution import _matches_variant
-from .native_hook_availability import canonical_harness, offline_availability, offline_event_name
+from .native_hook_availability import canonical_harness, offline_availability, offline_event_name, projected_route
 from .native_hook_edge_envelope import _encode_hook_envelope, handoff_steps
 from .native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY, current_hook_execution_environment
 from .native_resident_client import (
@@ -95,20 +95,12 @@ def _decode_edge(
     if (
         not 0 < len(payload["harness"]) <= contract["max_harness"]
         or not isinstance(payload["receipt"].get("request_id"), str)
-        or (payload.get("post_tool_discovery_recorded") is True and event_name != contract["discovery_event"])
-        or (
-            payload.get("containment_rewrite") is not None and payload["containment_route"] != contract["rewrite_route"]
-        )
+        or projected_route(contract["stamps"], payload, {}) != "accept"
     ):
         return None
-    rule = payload.get("local_cli_rule")
-    if rule is not None and not _matches_variant(rule, contract["rule"]):
-        return None
-    blocked_stamp = payload.get("local_cli_rule_blocked")
-    if rule is None:
-        if blocked_stamp is not None:
-            return None
-    elif blocked_stamp != rule["blocked"]:
+    if not _matches_variant(payload, {}, optional=contract["no_rule"], extensible=True) and not any(
+        _matches_variant(payload, variant, extensible=True) for variant in contract["rules"]
+    ):
         return None
     evidence = payload.get("review_evidence")
     if evidence is not None and review_evidence_parts(evidence) is None:

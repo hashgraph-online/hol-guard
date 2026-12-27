@@ -62,6 +62,25 @@ pub(crate) fn transport() -> Value {
 /// The retired grant route may still arrive from an older peer.
 fn reply_contract() -> Value {
     use guard_contracts::GuardHookPayloadKindV2::{EncryptedPayloadRef, Inline, SourceFileRef};
+    let stamps = crate::resident_hook_handoff::project_routes(
+        &[
+            ("post_tool_discovery_recorded", json!([true])),
+            ("event_name", json!(["PostToolUse"])),
+            ("containment_rewrite", json!(["routed", "kept"])),
+            ("containment_route", json!(["sink"])),
+        ],
+        &mut json!({}),
+        |reply| {
+            if (reply["post_tool_discovery_recorded"] == true
+                && reply["event_name"] != "PostToolUse")
+                || (!reply["containment_rewrite"].is_null() && reply["containment_route"] != "sink")
+            {
+                "reject"
+            } else {
+                "accept"
+            }
+        },
+    );
     json!({
         "required": {
             "schema": [guard_contracts::GUARD_HOOK_EDGE_RESULT_V2_SCHEMA],
@@ -90,9 +109,12 @@ fn reply_contract() -> Value {
         },
         "nullable": ["local_cli_rule_blocked", "containment_rewrite", "local_cli_rule",
                      "review_evidence", "transition_hook_observation"],
-        "rule": {"blocked": "boolean", "harness_response": "object"},
-        "discovery_event": "PostToolUse",
-        "rewrite_route": "sink",
+        "stamps": stamps,
+        "rules": ([false, true].map(|blocked| json!({
+            "local_cli_rule": {"blocked": blocked, "harness_response": "object"},
+            "local_cli_rule_blocked": blocked
+        }))),
+        "no_rule": {"local_cli_rule": "null", "local_cli_rule_blocked": "null"},
         "max_harness": 64
     })
 }
