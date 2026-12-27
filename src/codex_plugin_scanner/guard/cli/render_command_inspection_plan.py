@@ -102,7 +102,7 @@ def slots(payload: dict[str, object]) -> InspectionSlots:
         }
     )
     trace = old._coerce_dict_list(payload.get("trace"))
-    facts = {
+    facts: dict[str, object] = {
         "status": "unavailable" if status == "native_unavailable" else "review" if status == "review" else "other",
         "minimum_block": payload.get("minimum_action") == "block",
         "explicit_action": bool(classification.get("action_class")),
