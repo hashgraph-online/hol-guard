@@ -479,7 +479,7 @@ fn uv_fix_respects_the_intent_producers_serialized_copy_input() {
         .expect("synthetic package intent");
         assert_eq!(intent.redacted_command, redacted, "{command}");
         let artifact = build_package_request_artifact("codex", &intent, "", "workspace");
-        let request = request_fix_context(&artifact);
+        let request = super::super::package_copy::request_fix_context(&artifact);
         assert_eq!(request["redactedCommand"], redacted, "{command}");
         assert_eq!(
             fix_command_in(&request, package.as_object().unwrap()).as_deref(),

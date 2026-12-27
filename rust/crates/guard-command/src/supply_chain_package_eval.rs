@@ -138,8 +138,8 @@ mod decisions;
 mod package_copy;
 use package_copy::{
     also_flagged, evidence_id, fix_command_in, normalize_bundle_action,
-    normalize_package_user_copy, package_display_name, request_fix_context,
-    result_package_identity, should_record_package, with_support_metadata,
+    normalize_package_user_copy, package_display_name, result_package_identity,
+    should_record_package, with_support_metadata,
 };
 #[path = "supply_chain_package_eval/finalization.rs"]
 mod finalization;
