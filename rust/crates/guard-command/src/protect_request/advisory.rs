@@ -167,6 +167,58 @@ pub fn evaluate_protect_request_in(
     advisories: &[Value],
     cwd: Option<&Path>,
 ) -> ProtectVerdict {
+    if request
+        .command
+        .first()
+        .is_some_and(|name| name.rsplit('/').next() == Some("thorn"))
+    {
+        let mut args = request.command.as_slice();
+        let mut reasons = Vec::new();
+        for _ in 0..4 {
+            if !args
+                .first()
+                .is_some_and(|name| name.rsplit('/').next() == Some("thorn"))
+            {
+                break;
+            }
+            let Some(invocation) = crate::shell_command_wrappers::thorn::parse(&args[1..]) else {
+                break;
+            };
+            if let Some(reason) = invocation.review(false) {
+                reasons.push(reason);
+            }
+            args = invocation.child;
+        }
+        let mut child = None;
+        if !args.is_empty() {
+            if args[0].rsplit('/').next() == Some("thorn") {
+                reasons
+                    .push("Thorn recipe nesting could not be resolved. Review the full command.");
+            } else if let Ok(parsed) = super::parse_protect_command_in(args, cwd) {
+                child = Some(evaluate_protect_request_in(&parsed, advisories, cwd));
+            } else {
+                reasons.push("Thorn child command could not be parsed.");
+            }
+        }
+        if child.as_ref().is_some_and(|v| v.action == "block") {
+            return child.unwrap();
+        }
+        if !reasons.is_empty() {
+            let mut verdict = child.unwrap_or_else(|| ProtectVerdict {
+                action: "review",
+                reason: String::new(),
+                risk_signals: request_risk_signals(request, cwd),
+                matched: Vec::new(),
+            });
+            verdict.action = "review";
+            verdict.reason = reasons.join(" ");
+            verdict.risk_signals.push(verdict.reason.clone());
+            return verdict;
+        }
+        if let Some(verdict) = child {
+            return verdict;
+        }
+    }
     let risk_signals = request_risk_signals(request, cwd);
     let identities: Vec<Value> = request
         .targets

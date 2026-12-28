@@ -377,6 +377,7 @@ fn thorn_recipe_review_preserves_outer_source() {
         "thorn build profile.js",
         "echo $(thorn run github.com/example/widget@main -- node --version)",
         "export THORN_REGISTRY=custom; thorn sync",
+        "declare -x THORN_REGISTRY=custom; thorn sync",
         "command thorn build profile.js",
         "nice thorn build profile.js",
         "sh -c 'thorn build profile.js'",

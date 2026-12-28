@@ -144,12 +144,15 @@ pub(crate) fn review_command(
     );
     let mut registry = [false; 2];
     let mut segments = outer.segments;
-    for embedded in outer
+    for (index, embedded) in outer
         .embedded_commands
         .iter()
         .filter(|cmd| cmd.text.contains("thorn"))
-        .take(32)
+        .enumerate()
     {
+        if index >= 32 {
+            return Some("Thorn appears in too many embedded commands to check each recipe. Review the full command.");
+        }
         segments.extend(
             crate::command_model::parse_shell_command(
                 &embedded.text,
@@ -168,7 +171,16 @@ pub(crate) fn review_command(
         let persist = matches!(
             segment.tokens.first().map(String::as_str),
             Some("export" | "unset")
-        ) || segment.executable.is_none();
+        ) || segment.executable.is_none()
+            || (matches!(
+                segment.tokens.first().map(String::as_str),
+                Some("declare" | "typeset" | "local")
+            ) && segment
+                .tokens
+                .iter()
+                .skip(1)
+                .take_while(|t| t.starts_with('-'))
+                .any(|t| t.contains('x')));
         for (i, word) in segment.tokens.iter().enumerate() {
             if word == "thorn" {
                 break;

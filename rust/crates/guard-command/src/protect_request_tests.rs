@@ -8,6 +8,26 @@ use serde_json::{json, Value};
 use super::*;
 
 #[test]
+fn thorn_protect_reviews_the_recipe_and_child() {
+    for (line, action, message) in [
+        ("thorn install ripgrep", "allow", ""),
+        ("thorn run node -- node --version", "allow", ""),
+        ("thorn run node -- cat .env", "review", ""),
+        ("thorn restore ./cache digest", "review", "cache"),
+        (
+            "thorn run github.com/example/widget@main -- node --version",
+            "review",
+            "branch",
+        ),
+    ] {
+        let args: Vec<_> = line.split_whitespace().map(String::from).collect();
+        let verdict = evaluate_protect_request(&parse_protect_command(&args).unwrap(), &[]);
+        assert_eq!(verdict.action, action, "{line}");
+        assert!(verdict.reason.contains(message), "{line}");
+    }
+}
+
+#[test]
 fn blood_protect_checks_typed_sources() {
     for (source, expected) in [
         ("github:example-org/lib@v1", "review"),
