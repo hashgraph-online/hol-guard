@@ -5,16 +5,13 @@ use super::*;
 
 const INVALID_PAYLOAD: &str = "Guard Cloud sync returned an invalid response payload.";
 
-/// Failure classes of one evaluation POST, mirroring the Python exception
-/// hierarchy the evaluator branches on.
+/// Failure classes for a single evaluation request.
 pub(super) enum PostFailure {
-    /// `urllib.error.HTTPError`, with the reason when Cloudflare in front of
-    /// Guard Cloud blocked or challenged the request.
+    /// HTTP status and optional edge block reason.
     Http(u16, Option<String>),
     /// Other `OSError` (connection failures and timeouts).
     Os(EvalError),
-    /// `RuntimeError` / `ValueError` from the transport (invalid payload,
-    /// request signing failures).
+    /// Invalid payload or request signing failure.
     Invalid,
 }
 

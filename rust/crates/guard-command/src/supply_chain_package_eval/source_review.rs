@@ -421,65 +421,58 @@ pub(super) fn apply_blood_findings(
         {
             continue;
         }
-        let finding = crate::blood_releases::warning(index.as_ref(), &target, now, &policy)
-            .or_else(|| match index.as_ref() {
-                Some(index) => crate::blood_index::finding(index, &target, now),
-                None => Some((
-                    "blood_unknown",
-                    "No verified Blood index is available for this version.".to_owned(),
-                )),
+        for (code, message) in
+            crate::blood_releases::findings(index.as_ref(), &target, now, &policy)
+        {
+            let name = target
+                .get("package_name")
+                .and_then(Value::as_str)
+                .unwrap_or("Blood");
+            let message = if code == "blood_unknown" && index.is_none() {
+                format!("Blood index: {message}")
+            } else {
+                format!("Blood index: {name}: {message}")
+            };
+            let action = if matches!(code, "blood_unchecked" | "blood_stop") {
+                required = "block";
+                "block"
+            } else {
+                "ask"
+            };
+            let package = heuristic_package_result(&target, action, code, &message, "high");
+            let existing = result.packages.iter_mut().find(|entry| {
+                entry.get("direct") == Some(&Value::Bool(true))
+                    && [
+                        "ecosystem",
+                        "name",
+                        "namespace",
+                        "requestedVersion",
+                        "sourceIdentity",
+                    ]
+                    .iter()
+                    .all(|key| entry.get(*key) == package.get(*key))
             });
-        let Some((code, message)) = finding else {
-            continue;
-        };
-        let name = target
-            .get("package_name")
-            .and_then(Value::as_str)
-            .unwrap_or("Blood");
-        let message = if code == "blood_unknown" && index.is_none() {
-            format!("Blood index: {message}")
-        } else {
-            format!("Blood index: {name}: {message}")
-        };
-        let action = if matches!(code, "blood_unchecked" | "blood_stop") {
-            required = "block";
-            "block"
-        } else {
-            "ask"
-        };
-        let package = heuristic_package_result(&target, action, code, &message, "high");
-        let existing = result.packages.iter_mut().find(|entry| {
-            entry.get("direct") == Some(&Value::Bool(true))
-                && [
-                    "ecosystem",
-                    "name",
-                    "namespace",
-                    "requestedVersion",
-                    "sourceIdentity",
-                ]
-                .iter()
-                .all(|key| entry.get(*key) == package.get(*key))
-        });
-        if let Some(entry) = existing {
-            let mut reasons = dict_items(package.get("reasons"));
-            reasons.extend(dict_items(entry.get("reasons")));
-            entry.insert(
-                "reasons".into(),
-                Value::Array(reasons.into_iter().map(Value::Object).collect()),
-            );
-            if decision_rank(
-                entry
-                    .get("decision")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default(),
-            ) < decision_rank(action)
-            {
-                entry.insert("decision".into(), Value::String(action.into()));
+            if let Some(entry) = existing {
+                let mut reasons = dict_items(package.get("reasons"));
+                reasons.extend(dict_items(entry.get("reasons")));
+                entry.insert(
+                    "reasons".into(),
+                    Value::Array(reasons.into_iter().map(Value::Object).collect()),
+                );
+                if decision_rank(
+                    entry
+                        .get("decision")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                ) < decision_rank(action)
+                {
+                    entry.insert("decision".into(), Value::String(action.into()));
+                }
+            } else {
+                result.packages.push(package);
             }
-        } else {
-            result.packages.push(package);
+            changed = true;
         }
-        changed = true;
     }
     if !changed {
         return result;

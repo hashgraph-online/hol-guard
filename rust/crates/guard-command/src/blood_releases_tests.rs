@@ -1,0 +1,146 @@
+use super::*;
+fn tagged() -> Target {
+    json!({"ecosystem":"blood","source_url":"github:Example/Repo","raw_spec":"github:Example/Repo --tag V2 --path Lib","source_revision_kind":"tag","requested_specifier":"V2"}).as_object().unwrap().clone()
+}
+
+#[test]
+fn quoted_folder_is_part_of_the_identity() {
+    let mut t = tagged();
+    t.insert(
+        "raw_spec".into(),
+        json!("github:Example/Repo --tag V2 --path 'packages/my lib'"),
+    );
+    assert_eq!(address(&t).unwrap().1, "packages/my lib");
+}
+
+#[test]
+fn offline_reporting_requires_complete_device_policy() {
+    let mut rules = vec![Rule {
+        enabled: Some(true),
+        action: "ask".into(),
+        rule_id: "blood-device-report-v1".into(),
+        ecosystem_selector: Some(DEVICE.into()),
+        package_selector: Some("report".into()),
+        ..Default::default()
+    }];
+    assert!(device_only(&preferences(&rules, 1), &rules, 1));
+    rules.push(Rule {
+        enabled: Some(true),
+        action: "block".into(),
+        ..Default::default()
+    });
+    assert!(!device_only(&preferences(&rules, 1), &rules, 1));
+    rules[1].enabled = Some(false);
+    assert!(device_only(&preferences(&rules, 1), &rules, 1));
+    rules[1].enabled = Some(true);
+    rules[1].expires_at = Some("1970-01-01T00:00:01Z".into());
+    assert!(device_only(&preferences(&rules, 1), &rules, 1));
+}
+
+#[test]
+fn repeated_release_warning_keeps_distinct_policy_evidence() {
+    let mut reasons: Vec<Target> = serde_json::from_value(json!([
+        {"code":"blood_review","message":"Review this tag."},
+        {"code":"blood_ask","message":"Blood release (ask): Review this tag."},
+        {"code":"policy_rule_match","message":"Review this tag."}
+    ]))
+    .unwrap();
+    summarize(&mut reasons);
+    assert_eq!(reasons.len(), 2);
+    assert_eq!(reasons[0]["code"], "blood_ask");
+    assert_eq!(reasons[1]["code"], "policy_rule_match");
+}
+
+#[test]
+fn only_explicit_github_tags_are_reportable() {
+    let mut target = tagged();
+    for url in [
+        "ssh://git@github.com/Example/Repo.git",
+        "ssh://github.com/Example/Repo",
+    ] {
+        target.insert("source_url".into(), json!(url));
+        assert_eq!(cloud_target(&target), cloud_target(&tagged()));
+    }
+    assert_eq!(
+        Value::Object(cloud_target(&target).unwrap()),
+        json!({"ecosystem":"blood","namespace":"example","name":"repo/Lib","version":"V2"})
+    );
+    for url in [
+        "file:local",
+        "github:owner/repo?query",
+        "https://example.org/a/b",
+        "github:owner/repo/folder",
+    ] {
+        target.insert("source_url".into(), json!(url));
+        assert!(cloud_target(&target).is_none());
+    }
+    for kind in ["rev", "branch", "default"] {
+        let mut target = tagged();
+        target.insert("source_revision_kind".into(), json!(kind));
+        assert!(cloud_target(&target).is_none());
+    }
+}
+
+#[test]
+fn local_rules_match_only_the_selected_release() {
+    let key = hex::encode(Sha256::digest(b"example/repo\0Lib\0V2"));
+    let evaluate = |row: Value, policy: &Policy, now| {
+        use base64ct::{Base64, Encoding};
+        let mut bytes = hex::decode(&key[..32]).unwrap();
+        bytes.extend_from_slice(&(row[0].as_u64().unwrap() as u32).to_be_bytes());
+        bytes.push(u8::from(row[1] == true) | (u8::from(row[2] == true) << 1));
+        let mut facts = vec![String::new(); 256];
+        facts[usize::from(bytes[0])] = Base64::encode_string(&bytes);
+        let releases = json!({"facts":facts,"problems":{(key.clone()):[row[3],row[4]]}});
+        let packages = [json!({"repository":"example/repo","folder":"Lib",
+            "versions":[{"tag":"V2","state":"clear","checksum":"abc"}]})];
+        let index = VerifiedIndex {
+            packages: &packages,
+            issued_at: 100000,
+            expires_at: 103600,
+            releases: Some(&releases),
+        };
+        if row[3] == "ask" {
+            let codes: Vec<_> = findings(Some(&index), &tagged(), now, policy)
+                .into_iter()
+                .map(|w| w.0)
+                .collect();
+            assert_eq!(codes, ["blood_missing_hash", "blood_ask"]);
+        }
+        release_warning(Some(&index), &tagged(), now, policy).map(|w| w.0)
+    };
+    let mut policy = Policy::default();
+    assert_eq!(evaluate(json!([100000, true, true]), &policy, 100001), None);
+    assert_eq!(
+        evaluate(
+            json!([100000, true, true, "stop", "Review"]),
+            &policy,
+            103600
+        ),
+        Some("blood_expired")
+    );
+    policy.checked = true;
+    policy.access = true;
+    policy.days = 1;
+    for (row, expected) in [
+        (json!([100000, true, false]), Some("blood_recent")),
+        (json!([100000, true, true]), Some("blood_access")),
+        (json!([100000, false, false]), Some("blood_unchecked")),
+        (
+            json!([100000, true, true, "stop", "Review"]),
+            Some("blood_stop"),
+        ),
+        (
+            json!([100000, true, true, "ask", "Review"]),
+            Some("blood_ask"),
+        ),
+        (json!([13601, true, false]), None),
+    ] {
+        assert_eq!(evaluate(row, &policy, 100001), expected);
+    }
+    assert_eq!(
+        evaluate(json!([100000, true, false]), &policy, 103600),
+        Some("blood_unchecked")
+    );
+    assert!(!preferences(&[], 100001).report);
+}

@@ -103,6 +103,7 @@ pub fn protect_warning(
     let mut block = false;
     for mut value in targets {
         if value["ecosystem"] != "blood"
+            || value["artifact_type"] == "package_request" && value["package_name"].is_null()
             || value["source_url"]
                 .as_str()
                 .is_some_and(|s| s.starts_with("file:"))
@@ -110,27 +111,17 @@ pub fn protect_warning(
             continue;
         }
         value["requested_specifier"] = value["version"].clone();
-        for word in value["raw_spec"]
-            .as_str()
-            .unwrap_or_default()
-            .split_ascii_whitespace()
+        let tokens = crate::shell_tokens(value["raw_spec"].as_str().unwrap_or_default(), false)
+            .unwrap_or_default();
+        let words: Vec<_> = tokens.iter().map(String::as_str).collect();
+        if let Some(flag) = ["--tag", "--branch", "--rev"]
+            .into_iter()
+            .find(|key| option(&words, key).is_some())
         {
-            if matches!(word, "--branch" | "--tag" | "--rev") {
-                value["source_revision_kind"] = word.trim_start_matches('-').into();
-                break;
-            }
+            value["source_revision_kind"] = flag.trim_start_matches('-').into();
         }
         let target = value.as_object()?;
-        if let Some((code, reason)) =
-            crate::blood_releases::warning(index.as_ref(), target, now, &policy).or_else(|| {
-                match index.as_ref() {
-                    Some(index) => finding(index, target, now),
-                    None => Some((
-                        "blood_unknown",
-                        "No verified Blood index is available for this version.".into(),
-                    )),
-                }
-            })
+        for (code, reason) in crate::blood_releases::findings(index.as_ref(), target, now, &policy)
         {
             let stop = matches!(code, "blood_unchecked" | "blood_stop");
             if stop && !block {
@@ -159,6 +150,22 @@ pub(crate) fn github_repository(url: &str) -> Option<&str> {
     Some(repo.strip_suffix(".git").unwrap_or(repo))
 }
 
+pub(crate) fn option<'a>(words: &[&'a str], key: &str) -> Option<&'a str> {
+    let mut iter = words.iter().copied();
+    while let Some(word) = iter.next() {
+        if matches!(
+            word,
+            "--branch" | "--rev" | "--tag" | "--path" | "--hash" | "--installed"
+        ) {
+            let value = iter.next()?;
+            if word == key {
+                return Some(value);
+            }
+        }
+    }
+    None
+}
+
 /// Findings are local inputs to the existing package review policy.
 pub(crate) fn finding(
     index: &VerifiedIndex<'_>,
@@ -169,21 +176,7 @@ pub(crate) fn finding(
     let raw = field("raw_spec");
     let tokens = crate::shell_tokens(raw, false).unwrap_or_default();
     let words: Vec<_> = tokens.iter().map(String::as_str).collect();
-    let option = |key: &str| {
-        let mut iter = words.iter().copied();
-        while let Some(word) = iter.next() {
-            if matches!(
-                word,
-                "--branch" | "--rev" | "--tag" | "--path" | "--hash" | "--installed"
-            ) {
-                let value = iter.next()?;
-                if word == key {
-                    return Some(value);
-                }
-            }
-        }
-        None
-    };
+    let option = |key: &str| option(&words, key);
     let repo = github_repository(field("source_url")).unwrap_or_default();
     let folder = option("--path").unwrap_or_default();
     // Keep approval material stable throughout the signed validity window.
