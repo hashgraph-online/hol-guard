@@ -78,8 +78,29 @@ pub fn merge_cached_advisory(
     append_missing(&mut merged_advisories, cached.matched_advisories);
     append_missing(&mut risk_signals, cached.risk_signals);
 
+    let warnings: Vec<String> = risk_signals
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|s| s.starts_with("Blood index: "))
+        .map(str::to_owned)
+        .collect();
+    let blood_warning = !warnings.is_empty();
+    if blood_warning {
+        risk_signals.retain(|v| {
+            !v.as_str().is_some_and(|s| {
+                !s.is_empty()
+                    && !s.starts_with("Blood index: ")
+                    && warnings.iter().any(|w| w.ends_with(s))
+            })
+        });
+        for signal in &warnings {
+            if !merged_reason.contains(signal) {
+                merged_reason = format!("{signal} {merged_reason}");
+            }
+        }
+    }
     let action_changed = merged_action != package_action;
-    if !action_changed && merged_advisories == original_advisories {
+    if !blood_warning && !action_changed && merged_advisories == original_advisories {
         return Ok(None);
     }
     let merged_action = merged_action.to_owned();
@@ -99,6 +120,20 @@ pub fn merge_cached_advisory(
     updated.insert("executed".into(), Value::Bool(false));
     updated.insert("dry_run".into(), Value::Bool(requested_dry_run || blocking));
 
+    if blood_warning && !action_changed {
+        if let Some(Value::Object(evaluation)) = updated.get_mut("supply_chain_evaluation") {
+            evaluation.insert("risk_summary".into(), Value::String(merged_reason));
+            if let Some(Value::Object(copy)) = evaluation.get_mut("user_copy") {
+                include_blood_warnings(copy, &warnings);
+            }
+        }
+        return Ok(Some(AdvisoryMerge {
+            payload: updated,
+            exit_code,
+            receipt_policy_update: None,
+            event: None,
+        }));
+    }
     let exact_action =
         normalize_guard_action(&Value::String(merged_action.clone()), GuardAction::Block);
     let exact = exact_action.as_str();
@@ -120,6 +155,7 @@ pub fn merge_cached_advisory(
             "harness_message".into(),
             Value::String(copy.harness_message.clone()),
         );
+        include_blood_warnings(&mut user_copy, &warnings);
         let mut evaluation = evaluation.clone();
         evaluation.insert("decision".into(), copy.action.as_str().into());
         evaluation.insert("policy_action".into(), exact.into());
@@ -212,6 +248,18 @@ fn append_missing(target: &mut Vec<Value>, items: &[Value]) {
     for item in items {
         if !target.contains(item) {
             target.push(item.clone());
+        }
+    }
+}
+
+fn include_blood_warnings(copy: &mut Map<String, Value>, warnings: &[String]) {
+    for key in ["summary", "harness_message"] {
+        if let Some(Value::String(message)) = copy.get_mut(key) {
+            for signal in warnings {
+                if !message.contains(signal) {
+                    *message = format!("{signal} {message}");
+                }
+            }
         }
     }
 }
