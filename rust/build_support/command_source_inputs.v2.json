@@ -426,6 +426,7 @@
       "src/package_extension_ids.rs",
       "src/package_intent_common.rs",
       "src/package_intent_parser.rs",
+      "src/package_intent_parser/blood.rs",
       "src/package_intent_parser/execution_context.rs",
       "src/package_intent_parser/execution_intent.rs",
       "src/package_intent_parser/launch_environment.rs",

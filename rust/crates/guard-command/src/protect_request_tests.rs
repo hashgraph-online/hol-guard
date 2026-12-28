@@ -7,6 +7,72 @@ use serde_json::{json, Value};
 
 use super::*;
 
+#[test]
+fn blood_protect_checks_typed_sources() {
+    for (source, expected) in [
+        ("github:example-org/lib@v1", "review"),
+        ("ssh://example.org/lib.git", "review"),
+        ("../lib", "review"),
+        ("github:example-org/$name", "block"),
+    ] {
+        let args = ["blood", "pkg", "add", source].map(String::from);
+        let request = parse_protect_command(&args).unwrap();
+        assert_eq!(evaluate_protect_request(&request, &[]).action, expected);
+    }
+}
+
+#[test]
+fn blood_package_protect_uses_package_operands() {
+    for args in [
+        "add github:example-org/lib@v1 --caps Fs",
+        "update lib",
+        "remove lib",
+    ] {
+        let command: Vec<_> = format!("blood pkg {args}")
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        let request = parse_protect_command(&command).unwrap();
+        assert_eq!(request.package_manager.as_deref(), Some("blood"));
+        assert_eq!(request.targets.len(), 1);
+        assert_eq!(request.targets[0].package_name.as_deref(), Some("lib"));
+        if args.starts_with("add") {
+            assert_eq!(request.install_kind, "package_install");
+            assert_eq!(request.targets[0].version.as_deref(), Some("v1"));
+        } else if args.starts_with("remove") {
+            assert_eq!(request.install_kind, "package_remove");
+            assert!(evaluate_protect_request(&request, &[])
+                .reason
+                .contains("removal"));
+        } else {
+            assert_eq!(request.install_kind, "package_update");
+        }
+    }
+}
+
+#[test]
+fn blood_package_protect_does_not_infer_updates_from_lock() {
+    let root = tempfile::TempDir::new().unwrap();
+    let dir = root.path();
+    let nested = dir.join("app/src");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(dir.join("workspace.blood"), "Workspace {}").unwrap();
+    std::fs::write(dir.join("app/package.blood"), "Package {}").unwrap();
+    std::fs::write(
+        dir.join("package.lock"),
+        r#"Lock { deps: [LockedDep { name: "csv" }] }"#,
+    )
+    .unwrap();
+    let command = ["blood".into(), "pkg".into(), "update".into()];
+    for cwd in [dir, nested.as_path()] {
+        let request = parse_protect_command_in(&command, Some(cwd)).unwrap();
+        assert_ne!(request.targets[0].package_name.as_deref(), Some("csv"));
+    }
+    std::fs::create_dir(dir.join("app/.git")).unwrap();
+    let request = parse_protect_command_in(&command, Some(&nested)).unwrap();
+    assert_ne!(request.targets[0].package_name.as_deref(), Some("csv"));
+}
+
 fn vectors() -> Vec<Value> {
     let mut text = String::new();
     flate2::read::GzDecoder::new(

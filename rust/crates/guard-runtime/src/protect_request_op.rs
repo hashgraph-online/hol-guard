@@ -8,7 +8,7 @@
 use crate::local_store_read::{open_read_only, require_store_path, table_exists};
 use crate::package_authority_op::request_digest_with_limit;
 use guard_command::protect_request::{
-    evaluate_protect_request_in, parse_protect_command, ProtectParseError, ProtectRequest,
+    evaluate_protect_request_in, parse_protect_command_in, ProtectParseError, ProtectRequest,
     ProtectTarget,
 };
 use guard_contracts::{
@@ -98,7 +98,8 @@ fn evaluate(
     if request.command.is_empty() {
         return Err("native_protect_request_command_empty".into());
     }
-    let parsed = parse_protect_command(&request.command).map_err(|error| match error {
+    let cwd = request.cwd.as_deref().map(std::path::Path::new);
+    let parsed = parse_protect_command_in(&request.command, cwd).map_err(|error| match error {
         ProtectParseError::InvalidUrl(message) => Failure {
             code: "native_protect_request_invalid_url",
             detail: Some(message),
@@ -112,7 +113,6 @@ fn evaluate(
         None => Vec::new(),
     };
     let advisories: Vec<Value> = rows.iter().map(|(_, advisory)| advisory.clone()).collect();
-    let cwd = request.cwd.as_deref().map(std::path::Path::new);
     let verdict = evaluate_protect_request_in(&parsed, &advisories, cwd);
     let matched_advisories: Vec<ProtectCachedAdvisoryV1> = verdict
         .matched

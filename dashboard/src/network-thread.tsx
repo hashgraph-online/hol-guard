@@ -7,7 +7,6 @@ import { requestContextWorkspace, type ContextWorkspaceScope } from "./context-a
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
-
 import { cloud, useWaitingBots, useProjects } from "./network-thread-connections";
 import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript } from "./network-thread-transcript";
 type Attachment = { scope_id: string; revision: unknown; note_id: string; text: string };
@@ -78,9 +77,9 @@ export default function OverviewConversation({
   const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length &&
     !loadingNote && !writing && !attachment && !message && !brief &&
     previous && previous.length >= 2 && previous.every((p) => p !== undefined)
-    ? (app: string, text: string) => {
+    ? async (app: string, text: string) => {
         const source = previous.find((p) => p.app === app);
-        if (source) void attach(source, { reply: { projects: previous, text } });
+        if (source) return attach(source, { reply: { projects: previous, text } });
       }
     : undefined;
   async function attach(
@@ -139,6 +138,7 @@ export default function OverviewConversation({
         .reverse();
       const expected = reply ? replyNote(project.app, reply.text) : draft;
       const chosen = expected ? choices.find((note) => note.text === expected) : choices[0];
+      if (!chosen && reply) return "unsaved" as const;
       if (!chosen) throw new Error();
       if (reply) {
         setChoices(reply.projects);
@@ -150,7 +150,7 @@ export default function OverviewConversation({
       setBrief("");
       setWriting(false);
     } catch {
-      if (reply) setNoteError("Save that reply in its original project first, then try again.");
+      if (reply) setNoteError("Couldn’t check saved replies. Try again.");
       else if (draft) setNoteError("Guard couldn’t confirm the saved brief. Your draft is still here.");
       else setNoteError("No current approved note is available. Check the project’s notes and refresh.");
     } finally {
