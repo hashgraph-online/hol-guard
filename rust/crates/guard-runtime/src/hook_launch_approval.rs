@@ -15,7 +15,13 @@ pub(crate) fn wait(bytes: &[u8]) -> Result<Value, String> {
 
     let request = crate::strict_json::parse(bytes)?;
     let args = Args(request.as_object().ok_or(ERR_INVALID)?);
-    let seconds = request["timeout_seconds"].as_u64().ok_or(ERR_INVALID)?;
+    // Older config readers can forward oversized TOML values. Still inspect
+    // the queue, but never let those values extend the launch deadline.
+    let seconds = request["timeout_seconds"]
+        .as_i64()
+        .ok_or(ERR_INVALID)?
+        .min(crate::guard_config_coerce::MAX_APPROVAL_WAIT_TIMEOUT_SECONDS);
+    let seconds = u64::try_from(seconds).map_err(|_| ERR_INVALID)?;
     let path = require_store_path(
         request["store_path"].as_str().ok_or(ERR_INVALID)?,
         request["guard_home"].as_str().ok_or(ERR_INVALID)?,

@@ -178,7 +178,3 @@ def _commit_verified_hook_repair_publication(
         retire_committed=True,
     )
     require_repair_ack("commit", result)
-
-
-def _remove_record(home: Path) -> None:
-    _publication("remove", home)

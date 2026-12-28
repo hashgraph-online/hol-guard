@@ -90,12 +90,12 @@ def test_removal_rechecks_the_exact_grant_before_touching_settings(
 
 
 def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.hook_removal_sweep import supports_removal_controller
+    from codex_plugin_scanner.guard.hook_removal_sweep import removal_route
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 
     if not runtime_offers("native-hook-removal-recovery-report-v1", allow_bundled_helper=True):
         pytest.skip("runtime does not support native removal control")
-    assert supports_removal_controller()
+    assert removal_route() is not None
     context = _context(tmp_path)
     config = context.home_dir / ".claude" / "settings.json"
     config.parent.mkdir()

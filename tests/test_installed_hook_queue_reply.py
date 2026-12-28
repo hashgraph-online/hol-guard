@@ -11,7 +11,7 @@ from threading import Event
 
 import pytest
 
-from codex_plugin_scanner.guard.config import update_guard_settings
+from codex_plugin_scanner.guard.config import load_guard_config, update_guard_settings
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_resident_client import close_native_residents
 from codex_plugin_scanner.guard.store import GuardStore
@@ -119,10 +119,17 @@ def launch_queue(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(os.environ.get("HOL_GUARD_MCP_RUNTIME_KIND") != "current", reason="current wait helper")
-def test_long_launch_wait_survives_storage_contention(launch_queue):
+def test_long_launch_wait_survives_storage_contention(launch_queue, tmp_path):
     from codex_plugin_scanner.guard.store_storage_gate import hold_storage_gate
 
     store, enqueue = launch_queue
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    config = workspace / ".hol-guard.toml"
+    config.write_text("approval_wait_timeout_seconds = 900\n", encoding="utf-8")
+    assert load_guard_config(store.guard_home, workspace).approval_wait_timeout_seconds == 600
+    config.write_text("approval_wait_timeout_seconds = 0\n", encoding="utf-8")
+    assert load_guard_config(store.guard_home, workspace).approval_wait_timeout_seconds == 0
     key = enqueue("contended")
     store.resolve_approval_request(
         key,

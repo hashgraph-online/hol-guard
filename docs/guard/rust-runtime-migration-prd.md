@@ -26,6 +26,8 @@ Select the Rust owner before starting a settings refresh, install or removal. Wh
 
 Wait for launch approvals in a separate Rust process. This keeps the resident available to resolve requests. When an older runtime lacks the command, select the verified packaged helper before dispatch. Never repeat a refused wait.
 
+Limit workspace approval waits to 600 seconds. Apply the same ceiling inside the Rust launch waiter for older clients. An oversized setting must still allow the first queue read. Retry temporary storage contention within the original deadline. A zero budget permits one poll.
+
 Read launch approval statuses in one read-only snapshot per poll. Query 128 keys at a time and preserve request order up to the resident limit of 4,096 IDs. Release the connection and storage gate before sleeping. Reject oversized requests. Keep missing requests pending. Fetch selected rows at settlement and check their identities, statuses and actions before resuming.
 
 Use the packaged Rust contract to select structured output, local review, containment and queue delivery. A worker can request queue delivery only when a tool call has a containment sink and the resident supports the envelope, handoff and queue features. Check these conditions in the same PR as the installed worker and approval flows.

@@ -10,6 +10,9 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [x] On macOS arm64 at `30db6a3a78`, hold an exclusive SQLite lock for 900 milliseconds during an installed launch wait. After release, Rust returned the existing block. A separate storage gate check also returned the block.
+- [ ] Verify the combined wheel caps both workspace filenames at 600 seconds, retains zero and still reads an existing decision when an older client sends 900. Check repair recovery after a crash between commit and cleanup.
+
 - [x] On macOS arm64, the installed wheel at `310d799984` refused command activity when both journals were blocked. A retry with only the pending journal available succeeded. After resident replacement, replaying both copies of an already committed post produced one stored activity and empty journals. A separate interrupted drain recovered the paired command on writer restart.
 
 - [x] At `9ff465dce2` on macOS arm64, the installed launch client and the preceding 3.63.0 build agreed on partial timeout, delayed allow and block. The Rust snapshot rejected duplicate request IDs and accepted the next valid poll. The installed queue check preserved a blocked row and left missing requests pending.

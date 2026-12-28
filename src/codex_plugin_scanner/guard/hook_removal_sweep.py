@@ -158,10 +158,6 @@ def removal_route() -> dict[str, str] | None:
     return None
 
 
-def supports_removal_controller() -> bool:
-    return removal_route() is not None
-
-
 def encode_removal_controller(
     route: Mapping[str, str], controller: Mapping[str, object], transport: Mapping[str, object]
 ) -> ControllerRequest | None:

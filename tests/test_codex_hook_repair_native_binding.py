@@ -197,6 +197,7 @@ def test_real_configured_hook_native_protection_commits_repair(
 ):
     from ci.guard_daemon_harness import GuardDaemonServer
     from codex_plugin_scanner.guard import codex_hook_recovery as recovery
+    from codex_plugin_scanner.guard import native_transition_files
     from codex_plugin_scanner.guard.native_resident_client import close_native_residents
     from codex_plugin_scanner.guard.native_runtime import native_runtime_status
     from codex_plugin_scanner.guard.runtime_transition_admission import verified_admission_payload
@@ -205,6 +206,14 @@ def test_real_configured_hook_native_protection_commits_repair(
     context, config, manifest, plan = prepared_repair
     identity = native_runtime_status().identity
     assert identity is not None
+    send = native_transition_files._ask
+
+    def check_dispatch(request, **kwargs):
+        if request.get("op") == "publication_remove":
+            pytest.fail("only the runtime may retire the committed repair record")
+        return send(request, **kwargs)
+
+    monkeypatch.setattr(native_transition_files, "_ask", check_dispatch)
     if boundary == "wrong-native":
         comparison = tmp_path / "wrong-native-comparison"
         content = b"#!/bin/sh\nexit 99\n"
@@ -291,12 +300,8 @@ def test_real_configured_hook_native_protection_commits_repair(
                         return None
                     return native_publication(op, home, **fields)
 
-                def unexpected_retirement(_home):
-                    pytest.fail("the client must never retire the journal")
-
                 with monkeypatch.context() as crash_patch:
                     crash_patch.setattr(recovery, "_publication", commit_without_cleanup)
-                    crash_patch.setattr(recovery, "_remove_record", unexpected_retirement)
                     if boundary == "legacy-commit-cleanup-crash":
                         with pytest.raises(CleanupCrash):
                             repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
@@ -357,10 +362,6 @@ def test_real_configured_hook_native_protection_commits_repair(
                         assert tampered_proof_observed
             else:
 
-                def unexpected_cleanup(_home):
-                    pytest.fail("the current runtime must retire its own committed record")
-
-                monkeypatch.setattr(recovery, "_remove_record", unexpected_cleanup)
                 proof = repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
                 observation = verified_admission_payload(proof)
                 assert observation["allow_receipt"]["decision"] == "allow"
