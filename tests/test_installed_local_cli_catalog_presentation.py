@@ -269,6 +269,30 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
             "rules": [{"rule_id": "synthetic.rule"}],
             "side_effects": "none",
         }
+        if current:
+            # The phase-aware client requires the full historical public
+            # inspection DTO, even when this synthetic old library does not
+            # offer the terminal marker. Leave the prior-runtime body intact.
+            fixture_body.update(
+                {
+                    "schema_version": 2,
+                    "classification": {
+                        "matched": True,
+                        "explicitly_benign": False,
+                        "action_class": None,
+                        "reason": "Synthetic review is required",
+                        "normalized_command": body["command"],
+                        "wrapper_chain": [],
+                    },
+                    "risk_classes": [],
+                    "signals": [],
+                    "extensions": [],
+                    "trace": [],
+                    "controlling_rule_id": "synthetic.rule",
+                    "command_model": {"normalized_text": body["command"]},
+                    "policy_evaluation": "not_run",
+                }
+            )
         inspector = Mock(return_value=fixture_body)
     else:
         from ci.native_runtime.probe_installed_native_extensions import provision
