@@ -1199,7 +1199,14 @@
         "live": {"accept": "finish"},
         "carry": {"accept": "finish"},
         "anchor": {"accept": "finish", "retry_wrapped": "anchor"},
-        "anchor_required": {"accept": "anchor", "retry_wrapped": "anchor"}
+        "anchor_required": {"accept": "anchor", "retry_wrapped": "anchor"},
+        "issued": {
+            "initial": {"accept": "finish"},
+            "live": {"accept": "finish"},
+            "carry": {"accept": "finish"},
+            "anchor": {"accept": "finish"},
+            "anchor_required": {"accept": "anchor"}
+        }
     },
     "route": ["workspace", "contained", "plain", "other"],
     "evidence": {

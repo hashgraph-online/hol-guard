@@ -297,7 +297,16 @@ pub fn receipt_transitions() -> Value {
         "live": {"accept": "finish"},
         "carry": {"accept": "finish"},
         "anchor": {"accept": "finish", "retry_wrapped": "anchor"},
-        "anchor_required": {"accept": "anchor", "retry_wrapped": "anchor"}
+        "anchor_required": {"accept": "anchor", "retry_wrapped": "anchor"},
+        // Removing settings adds a parent check without granting a retry
+        // for a pending local decision, even if the original wrapper matched.
+        "issued": {
+            "initial": {"accept": "finish"},
+            "live": {"accept": "finish"},
+            "carry": {"accept": "finish"},
+            "anchor": {"accept": "finish"},
+            "anchor_required": {"accept": "anchor"}
+        }
     })
 }
 

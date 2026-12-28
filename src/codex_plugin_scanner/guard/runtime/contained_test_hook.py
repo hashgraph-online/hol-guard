@@ -272,6 +272,8 @@ def run_authorized_contained_test(
                 cwd=cwd,
                 home_dir=home_dir,
                 merge_stderr=merge_stderr,
+                # Keep the policy check for tools supplied by the parent.
+                wrapped=wrapped,
                 issued=receipt if isinstance(receipt, Mapping) else None,
             )
 
@@ -360,7 +362,8 @@ def run_authorized_contained_test(
     def verify(response: object, role: str, mode: str, argv: tuple[str, ...] = ()) -> None:
         transitions = AUTHORITY["transitions"]
         outcome = check_receipt(kind, plan_profile, command, response, role=role)
-        action = transitions[mode].get(outcome)
+        routes = transitions if issued is None else transitions["issued"]
+        action = routes[mode].get(outcome)
         if action == "finish":
             return
         if wrapped is None:

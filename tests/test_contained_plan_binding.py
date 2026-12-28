@@ -9,6 +9,7 @@ import pytest
 
 from codex_plugin_scanner.guard import native_execution, native_runtime
 from codex_plugin_scanner.guard.native_restricted_pytest import contained_plan_matches
+from codex_plugin_scanner.guard.runtime.contained_authority import AUTHORITY
 from codex_plugin_scanner.guard.runtime.contained_command_prefix import read_program_kind, read_program_preflight
 from codex_plugin_scanner.guard.runtime.contained_test_request import PlanBudget, authorization_plan, wrapper_scope
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
@@ -61,6 +62,9 @@ def test_wrapped_tool_cannot_drop_the_parent_check(tmp_path: Path) -> None:
     }
     command, directories, mode = authorization_plan("runner", argv, **context)
     assert mode == "anchor_required"
+    issued = AUTHORITY["transitions"]["issued"]
+    assert issued[mode] == {"accept": "anchor"}
+    assert "retry_wrapped" not in issued["initial"]
     request = {"operation": "runner", "command": argv, **context}
     reply = {"command": command, "directories": directories, "receipt": "anchor"}
     assert not contained_plan_matches(request, reply)
