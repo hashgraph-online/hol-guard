@@ -87,6 +87,21 @@ pub(super) fn hint(mut result: PreToolResultV1, v: [u32; 3]) -> PreToolResultV1 
     result
 }
 
+// Resolve only fixed path prefixes from the hook context. No shell expansion.
+pub(super) fn cd_target(dir: &Path, home: &Path, path: &str) -> Option<std::path::PathBuf> {
+    let (prefix, tail) = path.split_once('/').unwrap_or((path, ""));
+    let (base, suffix) = match prefix {
+        "$PWD" | "${PWD}" => (dir, tail.trim_start_matches('/')),
+        "~" | "$HOME" | "${HOME}" if home.is_absolute() => (home, tail.trim_start_matches('/')),
+        _ if path.starts_with('-') => return None,
+        _ => (dir, path),
+    };
+    if suffix.contains(['$', '`', '*', '?', '[']) {
+        return None;
+    }
+    Some(base.join(suffix))
+}
+
 pub(super) fn check(
     envelope: &GuardHookEnvelopeV2,
     command: &str,
@@ -150,16 +165,16 @@ pub(super) fn check(
         }
         match segment.executable.as_deref() {
             Some("cd") => match segment.arguments.as_slice() {
-                [path] if !path.starts_with('-') && !path.contains(['$', '~']) => {
-                    let next = directory.join(path);
-                    // A failed cd leaves the shell in the preceding directory.
-                    if DirHandle::open_root(&next).is_some() {
-                        uncertain &= !Path::new(path).is_absolute();
-                        directory = next;
+                [path] => match cd_target(&directory, home, path) {
+                    Some(next) => {
+                        // A failed cd leaves the shell in the preceding directory.
+                        if DirHandle::open_root(&next).is_some() {
+                            uncertain &= !Path::new(path).is_absolute();
+                            directory = next;
+                        }
                     }
-                }
-                // Never expand shell variables. Retain the last known directory
-                // and check the starting project too when they differ.
+                    None => uncertain = true,
+                },
                 _ => uncertain = true,
             },
             Some("pushd" | "popd" | "source" | "." | "eval") => uncertain = true,
