@@ -21,10 +21,20 @@ fn write(root: &Path, relative: &str, bytes: &str) {
 }
 
 fn publish(trees: &Trees, entries: usize, withhold: &dyn Fn(&Path) -> bool) -> io::Result<()> {
+    let live = Directory::open(trees.workspace.path())?;
+    publish_bound(trees, &live, entries, withhold)
+}
+
+fn publish_bound(
+    trees: &Trees,
+    live: &Directory,
+    entries: usize,
+    withhold: &dyn Fn(&Path) -> bool,
+) -> io::Result<()> {
     let outputs = [PathBuf::from("dist")];
     let nothing = |_: &Path| false;
     publish_outputs(
-        trees.workspace.path(),
+        live,
         trees.snapshot.path(),
         &BuildRun {
             dependencies: &[],
@@ -242,8 +252,9 @@ fn publish_roots(
     protected: fn(&Path) -> bool,
 ) -> io::Result<()> {
     let nothing = |_: &Path| false;
+    let live = Directory::open(trees.workspace.path())?;
     publish_outputs(
-        trees.workspace.path(),
+        &live,
         trees.snapshot.path(),
         &BuildRun {
             dependencies: &[],
@@ -359,4 +370,21 @@ fn protected_output_root_stays_bound_until_apply_finishes() {
     drop(protected_root);
     fs::remove_dir(&live_output).unwrap();
     assert!(!live_output.exists());
+}
+
+#[test]
+fn publish_outputs_keeps_the_original_workspace_bound() {
+    let trees = trees();
+    let root = trees.workspace.path();
+    let renamed = root.with_extension("renamed");
+    write(root, "dist/out.js", "old");
+    write(trees.snapshot.path(), "dist/out.js", "new");
+    let live = Directory::open(root).unwrap();
+    assert!(fs::rename(root, &renamed).is_err());
+    publish_bound(&trees, &live, 100, &|_| false).unwrap();
+    assert_eq!(fs::read_to_string(root.join("dist/out.js")).unwrap(), "new");
+    assert!(fs::rename(root, &renamed).is_err());
+    drop(live);
+    fs::rename(root, &renamed).unwrap();
+    fs::rename(renamed, root).unwrap();
 }

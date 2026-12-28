@@ -578,7 +578,8 @@ fn publish_refuses_a_staged_link() {
     let withhold = |_: &Path| false;
     let outputs = [PathBuf::from("dist")];
     let build = build_limits(&[], &outputs, &withhold);
-    let result = super::super::publish::publish_outputs(&workspace, &snapshot, &build, &withhold);
+    let live = Directory::open(&workspace).unwrap();
+    let result = super::super::publish::publish_outputs(&live, &snapshot, &build, &withhold);
     assert!(result.is_err());
     assert!(!workspace.join("dist").join("escape").exists());
 }
@@ -590,8 +591,8 @@ fn publish_refuses_a_withheld_output() {
     let withhold = |path: &Path| path.components().any(|part| part.as_os_str() == ".git");
     let outputs = [PathBuf::from(".git").join("hooks")];
     let build = build_limits(&[], &outputs, &withhold);
-    let result =
-        super::super::publish::publish_outputs(&workspace, staged.path(), &build, &withhold);
+    let live = Directory::open(&workspace).unwrap();
+    let result = super::super::publish::publish_outputs(&live, staged.path(), &build, &withhold);
     assert!(result.is_err());
 }
 

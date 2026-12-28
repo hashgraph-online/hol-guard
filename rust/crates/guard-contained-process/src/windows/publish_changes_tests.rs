@@ -54,13 +54,8 @@ fn started(trees: &Trees, files: &[(&str, &str)]) -> Manifest {
 }
 
 fn publish(trees: &Trees, before: &Manifest, writes: &WorkspaceWrites) -> io::Result<()> {
-    publish_changes(
-        trees.workspace.path(),
-        trees.snapshot.path(),
-        before,
-        &withheld,
-        writes,
-    )
+    let live = Directory::open(trees.workspace.path())?;
+    publish_changes(&live, trees.snapshot.path(), before, &withheld, writes)
 }
 
 fn junction(link: &Path, target: &Path) {
@@ -373,4 +368,28 @@ fn a_protected_name_may_be_read_but_not_changed() {
     write(trees.snapshot.path(), "other.txt", "after");
     publish(&trees, &before, &writes()).unwrap();
     assert_eq!(read(trees.workspace.path(), "other.txt"), "after");
+}
+
+#[test]
+fn publish_changes_keeps_the_original_workspace_bound() {
+    let trees = trees();
+    let root = trees.workspace.path();
+    let renamed = root.with_extension("renamed");
+    let before = started(&trees, &[("edit.txt", "old")]);
+    write(trees.snapshot.path(), "edit.txt", "new");
+    let live = Directory::open(root).unwrap();
+    assert!(fs::rename(root, &renamed).is_err());
+    publish_changes(
+        &live,
+        trees.snapshot.path(),
+        &before,
+        &withheld,
+        &budget(1000, 1024 * 1024),
+    )
+    .unwrap();
+    assert_eq!(read(root, "edit.txt"), "new");
+    assert!(fs::rename(root, &renamed).is_err());
+    drop(live);
+    fs::rename(root, &renamed).unwrap();
+    fs::rename(renamed, root).unwrap();
 }

@@ -228,7 +228,7 @@ fn missing(error: &io::Error) -> bool {
 /// from. A change in a withheld path never reaches this point, because the
 /// walk of the snapshot skips withheld names.
 pub(super) fn publish_changes(
-    workspace: &Path,
+    live: &Directory,
     snapshot: &Path,
     before: &Manifest,
     withhold: &dyn Fn(&Path) -> bool,
@@ -236,9 +236,9 @@ pub(super) fn publish_changes(
 ) -> io::Result<()> {
     let after = survey(snapshot, withhold, writes)?;
     let changes = changes(&before.nodes, &after);
-    let live = Directory::open(workspace)?;
+    live.verify()?;
     let staged = Directory::open(snapshot)?;
-    apply(&live, &staged, &changes, &after, withhold, writes)
+    apply(live, &staged, &changes, &after, withhold, writes)
 }
 
 fn apply(

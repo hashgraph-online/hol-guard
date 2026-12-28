@@ -283,7 +283,10 @@ pub fn run_readonly_snapshot_noted(
         &workspace_limits,
         &mut Budget::default(),
     )?;
-    drop(workspace);
+    // A publishing run keeps the original root and its bound ancestry alive
+    // until the child has exited and all output has been applied. A pure read
+    // still releases the live side after staging.
+    let live_workspace = run.build.is_some().then_some(workspace);
     if let Some(git) = &run.git_metadata {
         git::copy_git_metadata(run.workspace, &snapshot, git);
     }
@@ -468,6 +471,7 @@ pub fn run_readonly_snapshot_noted(
         }
     }
     if let Some(build) = &run.build {
+        let live = live_workspace.as_ref().ok_or_else(bound_fs::changed)?;
         if let (Some(writes), Some(manifest)) = (&build.workspace_writes, &manifest) {
             // A failing run keeps the writes it made, as it does on Unix, so
             // they are copied back whatever the exit status.
@@ -481,14 +485,14 @@ pub fn run_readonly_snapshot_noted(
                 )?;
             }
             super::publish_changes::publish_changes(
-                run.workspace,
+                live,
                 &snapshot,
                 manifest,
                 run.withhold,
                 writes,
             )?;
         } else if output.exit_code == Some(0) && !output.timed_out {
-            super::publish::publish_outputs(run.workspace, &snapshot, build, run.withhold)?;
+            super::publish::publish_outputs(live, &snapshot, build, run.withhold)?;
         }
     }
     Ok(output)

@@ -46,15 +46,15 @@ struct Publish<'a> {
 }
 
 pub(super) fn publish_outputs(
-    workspace: &Path,
+    live: &Directory,
     snapshot: &Path,
     build: &BuildRun<'_>,
     withhold: &dyn Fn(&Path) -> bool,
 ) -> io::Result<()> {
-    let live = Directory::open(workspace)?;
+    live.verify()?;
     let staged = Directory::open(snapshot)?;
     let mut publish = Publish {
-        live: &live,
+        live,
         staged: &staged,
         withhold,
         protected: build.protected,
