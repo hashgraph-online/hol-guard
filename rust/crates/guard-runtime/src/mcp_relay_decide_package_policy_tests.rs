@@ -157,6 +157,96 @@ fn resolve_audited(
 
 #[cfg(unix)]
 #[test]
+fn blood_update_does_not_offer_a_pending_package_claim() {
+    use crate::package_authority_op::{ResidentEvalDeps, ResidentSupplyChainStore};
+    use guard_command::supply_chain_package_eval::evaluate_package_request_artifact;
+    let (home, connection) = home("blood-update");
+    let db = home.join("guard.db");
+    let holder = ResidentEvalDeps::new(&db, &home);
+    let store = ResidentSupplyChainStore::new(&db, &home);
+    let _offline = crate::supply_chain_egress::deny_egress().unwrap();
+    std::fs::write(home.join("package.blood"), r#"Package { name: "app", version: "1.0.0", deps: [Dep { name: "csv", source: .Git { url: "https://github.com/example/csv.git", tag: "v1.0.0" } }] }"#).unwrap();
+    let intent = parse_package_intent("blood pkg update", Some(&home), None, None, None).unwrap();
+    let request = build_package_request_artifact(HARNESS, &intent, "project.json", "project");
+    let result = evaluate_package_request_artifact(
+        &request,
+        &store,
+        &holder.as_deps(),
+        Some(&home),
+        None,
+        false,
+        false,
+    )
+    .unwrap();
+    let mut prior = result.to_dict().as_object().unwrap().clone();
+    assert_eq!(prior["decision"], "ask");
+    let current = prior.clone();
+    prior.insert("reasons".into(), json!([{"code":"package_request"}]));
+    let resolve_call = |data: &Map<String, Value>| {
+        let reader = store::open(&home).unwrap().unwrap();
+        let saved = store::saved(&reader, &binding(), home.to_str().unwrap(), HARNESS)
+            .unwrap()
+            .unwrap();
+        let cwd = process_cwd(&home);
+        package_policy(
+            &saved,
+            &view(),
+            &request,
+            data,
+            "sha256:control",
+            home.to_str().unwrap(),
+            &ProcessFacts {
+                environment: &environment(),
+                cwd: &cwd,
+                home: &cwd,
+            },
+        )
+        .unwrap()
+    };
+    let hash = resolve_call(&prior).artifact_hash;
+    decide_row(
+        &connection,
+        &Row {
+            artifact_id: &request.artifact_id,
+            artifact_hash: Some(&hash),
+            action: "allow",
+            ..Row::default()
+        },
+    );
+    let row = resolve_call(&prior).reused_decision.unwrap();
+    let native = |data: &Map<String, Value>| {
+        let wire = json!({
+            "schema":guard_contracts::PACKAGE_AUTHORITY_REQUEST_SCHEMA,
+            "request_id":"update", "guard_home":home, "workspace_dir":home,
+            "decision":row, "artifact_hash":hash, "artifact_id":request.artifact_id,
+            "harness":HARNESS, "claim_saved_approval":true, "ignored_integrity":false,
+            "daemon_authority":false, "evaluation":view_of(data, &RESOLVE_EVALUATION_FIELDS).unwrap()
+        });
+        let bytes = crate::package_policy_resolve_op::evaluate_package_policy_resolve(
+            &serde_json::from_value(wire).unwrap(),
+        )
+        .unwrap();
+        serde_json::from_slice::<Value>(&bytes).unwrap()["payload"].clone()
+    };
+    assert_eq!(native(&prior)["claim"], "store");
+    let response = native(&current);
+    assert_eq!(response["reused"], false);
+    assert!(response["claim"].is_null());
+    assert_eq!(response["patch"], json!({}));
+    let held = resolve_call(&current);
+    assert_eq!(held.evaluation["decision"], "ask");
+    assert!(held.evaluation["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["code"] == "blood_update_resolution"));
+    assert!(held.reused_decision.is_none());
+    assert!(held.claim_disposition.is_none());
+    assert!(resolve_call(&prior).reused_decision.is_some());
+}
+
+#[cfg(unix)]
+#[test]
 fn a_saved_allow_for_the_bound_identity_is_reported_as_reused() {
     let (home, connection) = home("pkg-policy-allow");
 

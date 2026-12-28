@@ -252,6 +252,12 @@ fn resolve(request: &PackagePolicyResolveRequestV1) -> Result<Resolution, String
         authority: resolved_authority.clone(),
     };
     let decision = resolved_decision.as_ref().and_then(Value::as_object);
+    // Neither a direct claim nor a pending relay claim may spend this allow.
+    if decision.is_some_and(|row| text_is(row, "action", "allow"))
+        && guard_command::local_supply_chain::unresolved_blood_update(original.get("reasons"))
+    {
+        return Ok(unchanged(current));
+    }
     if decision.is_none() && !ignored_integrity && request.diagnosed_reason.is_none() {
         return Ok(unchanged(current));
     }

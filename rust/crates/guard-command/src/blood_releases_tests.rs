@@ -123,8 +123,10 @@ fn local_rules_match_only_the_selected_release() {
         }
         release_warning(Some(&index), &tagged(), now, policy).map(|w| w.0)
     };
-    let mut policy = Policy::default();
-    policy.checked = true;
+    let mut policy = Policy {
+        checked: true,
+        ..Default::default()
+    };
     assert_eq!(
         findings(None, &tagged(), 100001, &policy)
             .iter()
