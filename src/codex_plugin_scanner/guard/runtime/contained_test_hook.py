@@ -159,6 +159,8 @@ def run_authorized_contained_test(
         receipt = settled_authority(authorize, payload)
         exit_code = run_workspace(receipt)
         if exit_code is None:
+            if isinstance(error, RestrictedPytestError):
+                raise
             raise _reject(receipt) from error
         return exit_code
     if isinstance(peeled, str):

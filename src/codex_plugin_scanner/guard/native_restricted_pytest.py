@@ -212,7 +212,9 @@ def _dispatch(operation: str, wire_input: Mapping[str, Any], *, deadline: float 
         feature = verification[operation]
         if _verified_selection(status) is None:
             return NativeRequestContextFailure("native_request_context_transport_failed")
-        if _verified_selection(status, feature) is None:
+        # A running resident may predate the verified executable on disk.
+        # Read this stateless projection from the selected binary itself.
+        if operation == "contained_execution_step" or _verified_selection(status, feature) is None:
             return runtime_answer(
                 feature,
                 "contained-verification",

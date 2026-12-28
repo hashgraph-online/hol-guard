@@ -59,6 +59,8 @@ def test_installed_step_projects_before_filtering(tmp_path: Path) -> None:
     filtered = core + " | head -5"
     assert peel_contained_wrapper(f"({filtered})", workspace=root) == filtered
     assert peel_contained_wrapper(filtered, workspace=root) == (core, root, OutputFilter("head", 5, False))
+    with pytest.raises(RestrictedPytestError):
+        peel_contained_wrapper("pytest -k " + "a" * (256 * 1024) + " | head -5", workspace=root)
     assert peel_contained_wrapper(core, workspace=root) is None
 
 

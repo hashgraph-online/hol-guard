@@ -79,8 +79,23 @@ pub(crate) fn execution_step(input: &Value) -> Value {
     if let Some(command) = target["value"].as_str() {
         return json!({"value": {"projected": command}});
     }
-    let wrapper = contained_wrapper_plan(text, workspace, Some(cwd), home, None);
-    let reply = encode(&wrapper);
+    // Preserve the canonical wrapper request limit, including the old
+    // launcher's fixed-width request ID. No second dispatch is needed.
+    let request = ContainedWrapperPlanRequestV1 {
+        schema: CONTAINED_WRAPPER_PLAN_REQUEST_SCHEMA.into(),
+        request_id: format!("contained-wrapper-plan-{:032x}", 0_u128),
+        command: text.into(),
+        workspace: workspace.into(),
+        cwd: Some(cwd.into()),
+        home_dir: home.map(str::to_owned),
+        project_root_query: None,
+    };
+    if refusal(&request).is_some()
+        || request_digest_with_limit(&request, CONTAINED_WRAPPER_PLAN_MAX_BYTES).is_err()
+    {
+        return Value::Null;
+    }
+    let reply = evaluate(&request);
     json!({"value": {"refusal": reply["refusal"], "plan": reply["plan"]}})
 }
 
