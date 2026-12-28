@@ -1,6 +1,6 @@
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-DCeWgnl5.js";
-import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-CrCh6xdf.js";
+import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-BH1VdkJg.js";
+import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
 import "./connect-guard-cloud-button-CU7930F7.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-DoSb_tty.js";
@@ -1055,6 +1055,7 @@ function OverviewConversation({
             device,
             gate: connection.approval ?? null,
             disabled: !readyToConnect || !rosterReady || connection.approval === void 0,
+            stopDisabled: !rosterReady || connection.approval === void 0,
             onChange: connection.refresh,
             skip: !connecting && order.length > 2 ? () => choose(choices.filter((p) => p.app !== nextChat.app)) : void 0,
             inline: snapshots?.get(nextChat.scope_id) ?? null

@@ -421,6 +421,7 @@ export default function OverviewConversation({
                   device={device}
                   gate={connection.approval ?? null}
                   disabled={!readyToConnect || !rosterReady || connection.approval === undefined}
+                  stopDisabled={!rosterReady || connection.approval === undefined}
                   onChange={connection.refresh}
                   skip={!connecting && order.length > 2 ? () => choose(choices.filter((p) => p.app !== nextChat.app)) : undefined}
                   inline={snapshots?.get(nextChat.scope_id) ?? null}

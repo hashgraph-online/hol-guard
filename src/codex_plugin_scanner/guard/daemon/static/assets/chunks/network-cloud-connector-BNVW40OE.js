@@ -24,6 +24,7 @@ function CloudConnector({
   device,
   gate,
   disabled,
+  stopDisabled = disabled,
   onChange,
   onConnecting,
   inline: snapshot,
@@ -105,7 +106,7 @@ function CloudConnector({
     else void change(action);
   }
   async function change(action, credentials) {
-    if (busy || disabled) return;
+    if (busy || (action === "stop" ? stopDisabled : disabled)) return;
     setBusy(true);
     setMessage("");
     try {
@@ -276,7 +277,7 @@ function CloudConnector({
             ] })
           ] })
         ] }),
-        open && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "outline", disabled: disabled || busy, onClick: () => start("stop"), children: busy ? "Working…" : disconnectTitle }),
+        open && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "outline", disabled: stopDisabled || busy, onClick: () => start("stop"), children: busy ? "Working…" : disconnectTitle }),
         open === false && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-2", children: [
             "Advanced · ",
