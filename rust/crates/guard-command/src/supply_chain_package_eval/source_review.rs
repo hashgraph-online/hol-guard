@@ -308,7 +308,10 @@ pub(super) fn blood_update_review(
         || !artifact.metadata["notes"]
             .as_array()
             .is_some_and(|notes| notes.iter().any(|note| note == "blood pkg update"))
-        || decision_rank(&result.decision) >= decision_rank("ask")
+        || result
+            .reasons
+            .iter()
+            .any(|r| r.get("code").and_then(Value::as_str) == Some("blood_update_resolution"))
     {
         return false;
     }
@@ -326,6 +329,9 @@ pub(super) fn blood_update_review(
         "high",
     );
     result.reasons.extend(dict_items(package.get("reasons")));
+    if decision_rank(&result.decision) >= decision_rank("ask") {
+        return false;
+    }
     result.packages.push(package);
     true
 }
@@ -371,8 +377,15 @@ fn blood_updates_require_a_new_resolution() {
                         ..Default::default()
                     };
                     assert!(blood_update_review(&artifact, &mut result));
-                    result.decision = "block".into();
-                    assert!(!blood_update_review(&artifact, &mut result));
+                    for decision in ["ask", "block"] {
+                        let mut held = PackageEvalResult {
+                            decision: decision.into(),
+                            ..Default::default()
+                        };
+                        assert!(!blood_update_review(&artifact, &mut held));
+                        assert_eq!(held.decision, decision);
+                        assert_eq!(held.reasons[0]["code"], "blood_update_resolution");
+                    }
                 }
             }
         }

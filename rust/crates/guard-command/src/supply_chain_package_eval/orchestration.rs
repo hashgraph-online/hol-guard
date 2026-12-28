@@ -83,6 +83,7 @@ pub(super) fn evaluate_package_request_artifact_uncached(
             store,
             workspace_id.as_deref(),
             &bundle_payload,
+            &artifact.metadata["notes"],
             &targets,
         );
     }
@@ -213,8 +214,8 @@ pub(super) fn evaluate_package_request_artifact_uncached(
     if let Some(ref cloud) = cloud_result {
         if let Some(ref bundle_draft) = bundle_evaluation {
             if artifact.metadata["package_manager"] == "blood"
-                && bundle_draft.decision == "block"
-                && cloud.decision != "block"
+                && decision_rank(&bundle_draft.decision) >= decision_rank("ask")
+                && decision_rank(&bundle_draft.decision) > decision_rank(&cloud.decision)
             {
                 cloud_result = None;
             } else if bundle_defer_eligible

@@ -262,6 +262,7 @@ fn blood_update_decisions_cover_both_routes() {
 
     let home = temp_home("blood");
     seed_store(&home);
+    seed_saved_allow(&home);
     let db = home.join("guard.db");
     let store = ResidentSupplyChainStore::new(&db, &home);
     let holder = ResidentEvalDeps::new(&db, &home);
@@ -317,6 +318,21 @@ fn blood_update_decisions_cover_both_routes() {
                 )
                 .unwrap();
                 assert_eq!(result.decision, resident, "{cmd}");
+                if cmd != "blood pkg update $NAME" {
+                    let mut saved = request_for(&home);
+                    saved.claim_saved_approval = true;
+                    saved.evaluation = result.to_dict();
+                    let bytes = evaluate_apply_stored_package_policy(&saved).unwrap();
+                    let applied: ApplyStoredPackagePolicyResultV1 =
+                        serde_json::from_slice(&bytes).unwrap();
+                    let payload = applied.payload.unwrap();
+                    assert_eq!(payload["decision"], resident);
+                    assert!(payload["reasons"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|reason| { reason["code"] == "blood_update_resolution" }));
+                }
             }
         }
     }

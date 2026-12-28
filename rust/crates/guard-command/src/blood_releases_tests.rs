@@ -24,6 +24,21 @@ fn offline_reporting_requires_complete_device_policy() {
         ..Default::default()
     }];
     assert!(device_only(&preferences(&rules, 1), &rules, 1));
+    rules[0].harness_selector = Some("specific".into());
+    assert!(!preferences(&rules, 1).report);
+    rules[0].harness_selector = None;
+    rules[0].version_range_selector = Some("V2".into());
+    assert!(!preferences(&rules, 1).report);
+    rules[0].version_range_selector = None;
+    rules[0].severity_threshold = Some("high".into());
+    assert!(!preferences(&rules, 1).report);
+    rules[0].severity_threshold = None;
+    rules[0].action = "block".into();
+    assert!(!preferences(&rules, 1).report);
+    rules[0].action = "ask".into();
+    assert!(explicit_add(&json!(["blood pkg add"])));
+    assert!(!explicit_add(&json!(["blood pkg update"])));
+    assert!(!explicit_add(&json!([])));
     rules.push(Rule {
         enabled: Some(true),
         action: "block".into(),
@@ -39,16 +54,15 @@ fn offline_reporting_requires_complete_device_policy() {
 
 #[test]
 fn repeated_release_warning_keeps_distinct_policy_evidence() {
-    let mut reasons: Vec<Target> = serde_json::from_value(json!([
+    let reasons: Vec<Target> = serde_json::from_value(json!([
         {"code":"blood_review","message":"Review this tag."},
         {"code":"blood_ask","message":"Blood release (ask): Review this tag."},
         {"code":"policy_rule_match","message":"Review this tag."}
     ]))
     .unwrap();
-    summarize(&mut reasons);
-    assert_eq!(reasons.len(), 2);
-    assert_eq!(reasons[0]["code"], "blood_ask");
-    assert_eq!(reasons[1]["code"], "policy_rule_match");
+    assert_eq!(display_reason(&reasons).unwrap()["code"], "blood_ask");
+    assert_eq!(reasons[0]["code"], "blood_review");
+    assert_eq!(reasons[2]["code"], "policy_rule_match");
 }
 
 #[test]
@@ -110,6 +124,15 @@ fn local_rules_match_only_the_selected_release() {
         release_warning(Some(&index), &tagged(), now, policy).map(|w| w.0)
     };
     let mut policy = Policy::default();
+    policy.checked = true;
+    assert_eq!(
+        findings(None, &tagged(), 100001, &policy)
+            .iter()
+            .map(|w| w.0)
+            .collect::<Vec<_>>(),
+        ["blood_unknown", "blood_unchecked"]
+    );
+    policy.checked = false;
     assert_eq!(evaluate(json!([100000, true, true]), &policy, 100001), None);
     assert_eq!(
         evaluate(

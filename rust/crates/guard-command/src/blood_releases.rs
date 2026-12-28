@@ -49,8 +49,13 @@ pub(crate) fn reporting_targets(
     store: &dyn crate::local_supply_chain::SupplyChainStore,
     id: Option<&str>,
     raw: &Value,
+    notes: &Value,
     targets: &[Target],
 ) -> Vec<Target> {
+    // An update describes the old resolution, not an explicit install choice.
+    if !explicit_add(notes) {
+        return Vec::new();
+    }
     if id
         .and_then(|id| {
             policy(
@@ -71,8 +76,12 @@ pub(crate) fn reporting_targets(
 // Only a connection failure on an optional install report can be handled
 // locally. A workspace with any other policy still needs a Cloud verdict.
 pub(crate) fn offline_report(
+    manager: &Value,
     store: &dyn crate::local_supply_chain::SupplyChainStore,
 ) -> Option<()> {
+    if manager != "blood" {
+        return None;
+    }
     let id = store.get_cloud_workspace_id()?;
     let raw = store.get_cached_supply_chain_bundle(&id)?;
     let now = crate::supply_chain_bundle::now_seconds() as u64;
@@ -98,16 +107,35 @@ fn inactive(rule: &Rule, now: u64) -> bool {
             .is_some_and(|s| parse_iso_timestamp(s, "expiresAt").is_ok_and(|t| t <= now as f64))
 }
 
+fn explicit_add(notes: &Value) -> bool {
+    notes.as_array().is_some_and(|values| {
+        values.iter().any(|note| note == "blood pkg add")
+            && !values.iter().any(|note| note == "blood pkg update")
+    })
+}
+
+fn reporting_rule(rule: &Rule) -> bool {
+    rule.rule_id == "blood-device-report-v1"
+        && rule.action == "ask"
+        && rule.expires_at.is_none()
+        && rule.priority.is_none()
+}
+
+fn global_device_rule(rule: &Rule) -> bool {
+    rule.ecosystem_selector.as_deref() == Some(DEVICE)
+        && rule.harness_selector.is_none()
+        && rule.version_range_selector.is_none()
+        && rule.severity_threshold.is_none()
+}
+
 fn device_only(settings: &Policy, rules: &[Rule], now: u64) -> bool {
     settings.report
         && rules.iter().all(|r| {
             inactive(r, now)
                 || r.enabled == Some(true)
-                    && r.ecosystem_selector.as_deref() == Some(DEVICE)
+                    && global_device_rule(r)
                     && match r.package_selector.as_deref() {
-                        Some("report") => {
-                            r.rule_id == "blood-device-report-v1" && r.action == "ask"
-                        }
+                        Some("report") => reporting_rule(r),
                         Some("unchecked") => settings.checked && r.action == "block",
                         Some("access") => settings.access && r.action == "ask",
                         Some(s) => {
@@ -148,11 +176,11 @@ fn preferences(rules: &[Rule], now: u64) -> Policy {
                     .push((package.clone(), tag.trim_start_matches('=').to_owned()));
             }
         }
-        if rule.ecosystem_selector.as_deref() != Some(DEVICE) {
+        if !global_device_rule(rule) {
             continue;
         }
         match rule.package_selector.as_deref().unwrap_or("") {
-            "report" if rule.rule_id == "blood-device-report-v1" => policy.report = true,
+            "report" if reporting_rule(rule) => policy.report = true,
             "unchecked" if rule.action == "block" => policy.checked = true,
             "access" if rule.action == "ask" => policy.access = true,
             s if rule.action == "ask" => {
@@ -237,13 +265,7 @@ pub(crate) fn findings(
             "No verified Blood index is available for this version.".into(),
         )),
     };
-    // Keep independent policy triggers. Only replace a generic unknown
-    // when the signed release has a more specific finding.
-    catalog
-        .filter(|(code, _)| release.is_none() || *code != "blood_unknown")
-        .into_iter()
-        .chain(release)
-        .collect()
+    catalog.into_iter().chain(release).collect()
 }
 
 fn release_warning(
@@ -330,41 +352,34 @@ fn release_warning(
     None
 }
 
-/// Keep the signed warning once in the summary. The workspace response and
-/// package evidence retain their individual codes for audit and enforcement.
-pub(crate) fn summarize(reasons: &mut Vec<Target>) {
-    let signed: Vec<String> = reasons
-        .iter()
-        .filter_map(|reason| {
-            let code = reason.get("code")?.as_str()?;
-            if !matches!(code, "blood_ask" | "blood_stop" | "blood_expired") {
-                return None;
-            }
-            reason.get("message")?.as_str().map(str::to_owned)
-        })
-        .collect();
-    let mut seen = std::collections::BTreeSet::new();
-    reasons.retain(|reason| {
-        let code = reason
-            .get("code")
+/// Prefer a signed explanation for the same install without filtering policy evidence.
+pub(crate) fn display_reason(reasons: &[Target]) -> Option<&Target> {
+    let first = reasons.first()?;
+    let code = |r: &Target| {
+        r.get("code")
             .and_then(Value::as_str)
-            .unwrap_or_default();
-        if !code.starts_with("blood_") {
-            return true;
-        }
-        let Some(message) = reason.get("message").and_then(Value::as_str) else {
-            return true;
-        };
-        if !matches!(code, "blood_ask" | "blood_stop" | "blood_expired")
-            && signed.iter().any(|s| {
-                s.strip_suffix(message)
-                    .is_some_and(|prefix| prefix.ends_with(": "))
+            .is_some_and(|s| s.starts_with("blood_"))
+    };
+    if !code(first) {
+        return Some(first);
+    }
+    reasons
+        .iter()
+        .find(|r| {
+            matches!(
+                r.get("code").and_then(Value::as_str),
+                Some("blood_stop" | "blood_unchecked")
+            )
+        })
+        .or_else(|| {
+            reasons.iter().find(|r| {
+                matches!(
+                    r.get("code").and_then(Value::as_str),
+                    Some("blood_ask" | "blood_expired")
+                )
             })
-        {
-            return false;
-        }
-        seen.insert((code.to_owned(), message.to_owned()))
-    });
+        })
+        .or(Some(first))
 }
 
 #[cfg(test)]

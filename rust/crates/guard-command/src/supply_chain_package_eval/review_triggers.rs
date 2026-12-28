@@ -438,11 +438,6 @@ pub(super) fn refinalize(
             reasons.push(reason);
         }
     }
-    if artifact.metadata["package_manager"] == "blood"
-        && super::targets::targets_from_artifact(artifact).len() == 1
-    {
-        crate::blood_releases::summarize(&mut reasons);
-    }
     let draft = EvaluationDraft {
         decision,
         enforcement: result.enforcement.clone(),

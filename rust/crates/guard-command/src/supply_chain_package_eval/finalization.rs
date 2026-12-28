@@ -218,14 +218,15 @@ pub(super) fn finalize_evaluation_with_uv_copy(
         "monitor" => format!("{prefix} `{package_ref}` for continued monitoring."),
         _ => format!("{prefix} `{package_ref}` as trusted by policy."),
     };
-    let mut reason_message = draft
-        .reasons
-        .first()
-        .and_then(|r| optional_string(r.get("message")));
-    let mut reason_code = draft
-        .reasons
-        .first()
-        .and_then(|r| optional_string(r.get("code")));
+    let primary_reason = if packages.len() == 1
+        && primary_package.get("ecosystem").and_then(Value::as_str) == Some("blood")
+    {
+        crate::blood_releases::display_reason(&draft.reasons)
+    } else {
+        draft.reasons.first()
+    };
+    let mut reason_message = primary_reason.and_then(|r| optional_string(r.get("message")));
+    let mut reason_code = primary_reason.and_then(|r| optional_string(r.get("code")));
     let mut risk_summary = risk_summary;
     if reason_code.as_deref() == Some("installed_release_reinstall") && draft.decision != "allow" {
         if let Some(restrictive_reason) = draft.reasons.iter().find(|r| {

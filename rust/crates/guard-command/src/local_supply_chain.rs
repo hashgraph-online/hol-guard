@@ -5610,6 +5610,18 @@ fn resolve_stored_package_policy_override(
         claim_disposition: None,
         lookup_error: None,
     };
+    // The lock describes the previous Blood install. A saved approval cannot
+    // attest to the sources that the next update will resolve.
+    if evaluation.value["reasons"]
+        .as_array()
+        .is_some_and(|reasons| {
+            reasons
+                .iter()
+                .any(|r| r["code"] == "blood_update_resolution")
+        })
+    {
+        return unchanged();
+    }
     // `native_package_policy_resolve._hydrate` — probe the workspace
     // identities a package-policy lookup may answer for, in order, and take
     // the first saved decision. The only valid identity is the runtime
