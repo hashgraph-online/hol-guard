@@ -121,7 +121,11 @@ def test_installed_catalog_presentation_uses_the_selected_peer(tmp_path: Path, m
         pytest.param(True, id="selected-native-edge-synthetic-library"),
         pytest.param(
             False,
-            id="real-evaluator-unix",
+            id=(
+                "previous-incompatible-policy-unix"
+                if os.environ.get("HOL_GUARD_LIFECYCLE_SCENARIO_RUNTIME_KIND") == "previous"
+                else "real-evaluator-unix"
+            ),
             marks=pytest.mark.skipif(
                 sys.platform == "win32",
                 reason="the production cold inspection fixture exceeds the existing 5s budget on Windows",
@@ -133,6 +137,8 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, synthetic_library: bool
 ) -> None:
     import io
+    import time
+    import urllib.error
     import urllib.parse
     import urllib.request
     from unittest.mock import Mock
@@ -171,6 +177,27 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
             "guard/cli/render.py",
         ):
             assert (package / relative).read_bytes() == archive.read("codex_plugin_scanner/" + relative)
+        bundled_manifest = json.loads(archive.read("codex_plugin_scanner/_native/runtime-manifest.json"))
+
+    if not synthetic_library and not current:
+        # The previous binary is deliberately selected with this installed
+        # candidate package, not a wholly previous installation. Verify both
+        # compiled catalogs using signed-manifest-bound executable identities;
+        # a mismatched policy generation cannot yield a real safe verdict.
+        bundled = native_runtime.native_bundled_helper_status(deadline_monotonic=time.monotonic() + 30.0)
+        assert bundled.available and bundled.compatible and bundled.identity and bundled.capabilities
+        assert bundled.manifest is not None
+        assert bundled.identity.sha256 == bundled.manifest.runtime_sha256 == bundled_manifest["runtime_sha256"]
+        assert bundled.capabilities.build_sha == bundled.manifest.source_sha == bundled_manifest["source_sha"]
+        assert bundled.identity.path.resolve() != selected[0]
+        previous_catalog = status.capabilities.catalog_digest
+        current_catalog = bundled.capabilities.catalog_digest
+        assert all(
+            len(digest) == 64 and all(char in "0123456789abcdef" for char in digest)
+            for digest in (previous_catalog, current_catalog)
+        )
+        assert previous_catalog != current_catalog
+        assert _selected_identity(kind) == selected
 
     # Only a synthetic home and loopback daemon; no real target or account.
     home = tmp_path / "inspection-home"
@@ -266,7 +293,9 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
         if inspector is None:
             # Require the actual authenticated production control view before
             # asking the worker to publish the workspace policy.
-            controls = client.effective_extension_controls()
+            # This read-only setup has the same bounded readiness allowance
+            # as workspace publication, not the measured inspection deadline.
+            controls = client._get("/v1/extension-controls/effective", timeout=30.0)
             assert controls.get("health") == "protected"
             assert isinstance(controls.get("revision"), int)
             assert isinstance(controls.get("catalog_digest"), str)
@@ -281,18 +310,31 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
                 headers={"Content-Type": "application/json", "X-Guard-Token": auth},
                 method="POST",
             )
-            with urllib.request.urlopen(incoming, timeout=30) as answer:
-                assert answer.status == 200
-                readiness = json.load(answer)
-            assert isinstance(readiness, dict)
-            assert readiness.get("ready") is True
-            assert readiness.get("native_required") is True
-            assert readiness.get("native_route") == "native_resident"
-            assert readiness.get("workspace_acknowledged") is True
-            assert readiness.get("worker_ready") is True
+            if current:
+                with urllib.request.urlopen(incoming, timeout=30) as answer:
+                    assert answer.status == 200
+                    readiness = json.load(answer)
+                assert isinstance(readiness, dict)
+                assert readiness.get("ready") is True
+                assert readiness.get("native_required") is True
+                assert readiness.get("native_route") == "native_resident"
+                assert readiness.get("workspace_acknowledged") is True
+                assert readiness.get("worker_ready") is True
+            else:
+                # The exact older compiled catalog cannot acknowledge this
+                # current installed package's policy. Require its real refusal
+                # rather than treating a protected control view as publication.
+                with pytest.raises(urllib.error.HTTPError) as refused, urllib.request.urlopen(incoming, timeout=30):
+                    pass
+                with refused.value as response:
+                    assert response.code == 503
+                    assert json.loads(response.read(4097)) == {
+                        "ready": False,
+                        "reason_code": "native_policy_not_ready",
+                    }
             # An acknowledged publication still does not excuse an absent
             # authenticated extension-control snapshot in the evaluator.
-            published_controls = client.effective_extension_controls()
+            published_controls = client._get("/v1/extension-controls/effective", timeout=30.0)
             assert published_controls.get("health") == "protected"
             assert published_controls["revision"] == controls["revision"]
             assert published_controls["catalog_digest"] == controls["catalog_digest"]
@@ -310,7 +352,7 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
         assert DISPLAY_PLAN_FIELD not in received and DISPLAY_OFFER_FIELD not in received
         if inspector is not None:
             assert received == fixture_body
-        else:
+        elif current:
             # A display plan over an unavailable result does not prove that
             # the installed production evaluator answered the inspection.
             unavailable = received.get("readiness")
@@ -323,6 +365,17 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
             assert isinstance(trace, list)
             steps = {step.get("step") for step in trace if isinstance(step, dict)}
             assert {"canonical-parse", "native-pre-tool-floor"} <= steps
+        else:
+            # A previous evaluator under the incompatible current catalog
+            # remains fail-closed. Its real reply still exercises the exact
+            # older display fallback; the independent synthetic case proves
+            # successful prior transport and rendering for a valid body.
+            assert received["status"] == "native_unavailable"
+            assert received["minimum_action"] in ("review", "block")
+            unavailable = received.get("readiness")
+            assert isinstance(unavailable, dict)
+            assert unavailable.get("verdict") == "not_evaluated"
+            assert unavailable.get("safe_verdict") is False
         assert received["command"] == body["command"] and received["side_effects"] == "none"
         received["mode"] = "test"
         private = attachment.attachment()
