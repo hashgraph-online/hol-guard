@@ -68,6 +68,7 @@ _TRANSPORT_IDENTITY_PATHS: Final = frozenset(
         # Request identity and typed portable-policy DTO transport only.
         "src/codex_plugin_scanner/guard/native_policy_document.py",
         "src/codex_plugin_scanner/guard/native_runtime.py",
+        "src/codex_plugin_scanner/guard/native_runtime_selection.py",
         # Child-process environment allow list and Windows CRT search for the
         # native runtime launch; no decision.
         "src/codex_plugin_scanner/guard/native_runtime_environment.py",
@@ -235,6 +236,7 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # tool-evidence projections; it carries no decision.
         "src/codex_plugin_scanner/guard/runtime/json_safe_copy.py",
         "src/codex_plugin_scanner/guard/native_runtime.py",
+        "src/codex_plugin_scanner/guard/native_runtime_selection.py",
         "src/codex_plugin_scanner/guard/native_context.py",
         # Encodes one MDM request and decodes the runtime's JSON object answer;
         # the runtime command owns every check and verdict.

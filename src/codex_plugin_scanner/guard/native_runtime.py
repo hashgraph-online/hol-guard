@@ -11,7 +11,7 @@ import importlib.metadata
 import json
 import os
 import stat
-import sys
+import sys as sys
 import threading
 import time
 from pathlib import Path
@@ -37,6 +37,21 @@ from .native_runtime_request_scope import (
 from .native_runtime_resilience import (
     NativeRuntimeHealthSnapshot,
     native_runtime_health_snapshot,
+)
+from .native_runtime_selection import (
+    _scoped_manifest_still_valid as _scoped_manifest_still_valid,
+)
+from .native_runtime_selection import (
+    _status_request_key as _status_request_key,
+)
+from .native_runtime_selection import (
+    _verified_selection as _verified_selection,
+)
+from .native_runtime_selection import (
+    persistent_executable as persistent_executable,
+)
+from .native_runtime_selection import (
+    runtime_for_call as runtime_for_call,
 )
 from .native_runtime_values import (
     _INTEGRITY_FAILURE_REASONS,  # noqa: F401
@@ -372,96 +387,6 @@ def _capabilities_for_identity(
         elif backoff_on_probe_failure:
             _capabilities_retry_after[key] = time.monotonic() + _CAPABILITIES_RETRY_BACKOFF_SECONDS
     return capabilities
-
-
-def _scoped_manifest_still_valid(status: NativeRuntimeStatus) -> bool:
-    """True while a bundled status's manifest still decodes identically.
-
-    ``stat()`` metadata cannot see a manifest-only rewrite, so the bounded
-    manifest JSON (<= 16 KiB) is re-read on a hit rather than trusted blindly.
-    """
-
-    manifest = status.manifest
-    identity = status.identity
-    if manifest is None:
-        return True
-    if identity is None:
-        return False
-    current, error = _manifest_for_bundled_identity(identity)
-    return error is None and current == manifest
-
-
-def _status_request_key(candidates: tuple[Path, ...]) -> tuple[str, tuple[str, ...]]:
-    return native_mode(), tuple(str(candidate) for candidate in candidates)
-
-
-def _verified_selection(
-    status: NativeRuntimeStatus, *required: str
-) -> tuple[NativeRuntimeIdentity, tuple[str, ...]] | None:
-    if not status.available or not status.compatible or status.identity is None or status.capabilities is None:
-        return None
-    features = status.capabilities.features
-    return (status.identity, features) if set(required).issubset(features) else None
-
-
-def runtime_for_call(
-    feature: str, *, deadline_monotonic: float | None
-) -> tuple[NativeRuntimeIdentity, tuple[str, ...]] | None:
-    """A verified executable borrowed for a synchronous call."""
-    return _verified_selection(native_runtime_status(deadline_monotonic=deadline_monotonic), feature)
-
-
-def persistent_executable(
-    feature: str, *, guard_home: Path, deadline_monotonic: float | None = None, no_stand_in: bool = False
-) -> Path | None:
-    """Resolve an executable that survives teardown of a one-file installation."""
-    status = native_runtime_status(deadline_monotonic=deadline_monotonic)
-    selection = _verified_selection(status, feature)
-    if selection is None:
-        return None
-    identity, features = selection
-    pinned = no_stand_in and status.mode == "force"
-    if pinned:
-        forced = Path(os.environ.get(_NATIVE_BINARY_ENV) or "").expanduser()
-        if forced.is_absolute() and forced.is_file() and _resolved_candidate_path(forced) != identity.path:
-            return None
-    if not getattr(sys, "frozen", False):
-        return identity.path
-    deadline = deadline_monotonic if deadline_monotonic is not None else time.monotonic() + 30
-    publish = "native-durable-runtime-publish-v1"
-    if publish not in features:
-        if pinned:
-            return None
-        helper = _verified_selection(native_bundled_helper_status(deadline_monotonic=deadline), feature, publish)
-        if helper is None:
-            return None
-        identity, _ = helper
-    try:
-        home = guard_home.absolute()
-        request = json.dumps(
-            {
-                "schema": "durable-runtime-publish.v1",
-                "guard_home": str(home),
-                "sha256": identity.sha256,
-                "size": identity.size,
-            }
-        )
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return None
-        output = _run_native_process(
-            identity.path,
-            ("durable-runtime-publish", "--stdin"),
-            input_text=request,
-            timeout_seconds=remaining,
-            output_limit=65536,
-        )
-        target = home / "native-runtime" / identity.sha256 / identity.path.name
-        if output and json.loads(output) == {"path": str(target)}:
-            return target
-    except (ValueError, OSError, RuntimeError):
-        return None
-    return None
 
 
 def native_runtime_status(

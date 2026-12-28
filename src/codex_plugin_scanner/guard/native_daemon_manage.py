@@ -522,67 +522,9 @@ def managed_launch(
     facts: Callable[[], Mapping[str, object]],
 ) -> tuple[str | None, Callable[[], str] | None]:
     """Send a version-bound operation and retain its launch for an explicit handoff."""
-    from .mdm.runtime_request import runtime_offers
-    from .native_hook_availability import projected_route
+    from .native_daemon_managed_launch import managed_launch as launch
 
-    feature = plan["feature"]
-    if (
-        desktop_preflight_requested()
-        or _start_lock_held(guard_home)
-        or not runtime_offers(feature, runtime_version=__version__)
-    ):
-        return None, None
-    launch: Mapping[str, object] | None = None
-    prepared = False
-
-    def extra() -> Mapping[str, object]:
-        nonlocal launch
-        if launch is None:
-            launch = _ensure_request_extra(guard_home, home_dir=None)
-        return launch
-
-    def args() -> Mapping[str, object]:
-        nonlocal prepared
-        prepared = True
-        return facts()
-
-    timeout = _default_guard_daemon_start_timeout()
-    deadline = time.monotonic() + timeout
-    answer = _daemon_manage(
-        plan["operation"],
-        guard_home,
-        deadline=deadline,
-        allow_windows_breakaway=True,
-        extra=extra,
-        args=args,
-        extra_features=(feature,),
-    )
-    key = plan["output"]
-    output = answer.get(key) if answer is not None else None
-    route = projected_route(
-        plan["handoff"],
-        {},
-        {
-            "$prepared": prepared or launch is not None,
-            "$missing": answer is None,
-            "$defer": answer == plan["defer"],
-            "$completed": isinstance(output, str) and answer == {**plan["completed"], key: output},
-        },
-    )
-    if route == "legacy":
-        if launch is None:
-            return None, None
-        # Resume after the path query with a fresh budget, without preparing
-        # the trust cache or staging a durable executable a second time.
-        ready = launch
-        return None, lambda: _ensure_daemon_launch(guard_home, time.monotonic() + timeout, ready)
-    if route == "deliver" and isinstance(output, str):
-        if launch is not None and launch.get("background_maintenance") is True:
-            _schedule_maintenance(guard_home)
-        return output, None
-    if answer is not None and answer.get("error"):
-        _daemon_url_from_answer(answer, deadline)
-    raise RuntimeError(plan["unconfirmed"])
+    return launch(guard_home, plan, facts)
 
 
 def ensure_guard_daemon_after_update(
