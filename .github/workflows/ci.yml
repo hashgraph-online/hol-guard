@@ -842,10 +842,10 @@ jobs:
           # It fails a truncated collection or an empty shard.
           uv run --no-sync python scripts/ci/run_projection_shard.py --select-in-pytest -- \
             -q --tb=short --durations=15 -n 4 --dist worksteal --max-worker-restart 0 \
-            -p tests.native_gate_shard -p tests.native_gate_failure_reporter "${gates[@]}"
+            -p tests.native_gate_shard -p tests.native_gate_failure_reporter \
+            -p tests.native_gate_outcomes "${gates[@]}"
           # The listing exists only when the plugin really selected this shard.
           test -s gate-shard.txt
-          echo "shard $SHARD_INDEX ran $(wc -l < gate-shard.txt) gate cases"
 
   coverage:
     name: coverage (3.12, ${{ matrix.shard-index }})
