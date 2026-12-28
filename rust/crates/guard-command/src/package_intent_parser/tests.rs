@@ -100,6 +100,16 @@ fn blood_package_workspace_inputs_and_sources() {
     assert!(incomplete.targets[1]
         .raw_spec
         .contains("--installed unknown"));
+    for malformed in ["Lock {", "Lock { deps: [garbage] }"] {
+        std::fs::write(dir.join("package.lock"), malformed).unwrap();
+        assert!(parse("blood pkg update").targets[1]
+            .raw_spec
+            .contains("--installed unknown"));
+    }
+    std::fs::write(dir.join("package.lock"), "Lock { deps: [] }").unwrap();
+    assert!(!parse("blood pkg update").targets[1]
+        .raw_spec
+        .contains("--installed"));
     std::fs::remove_file(dir.join("package.lock")).unwrap();
     std::fs::write(dir.join("app/package.blood"), "Package {}").unwrap();
     for command in [

@@ -425,8 +425,11 @@ impl Project {
     }
 
     fn installed_hashes(&self) -> Option<BTreeMap<String, Option<String>>> {
+        static LOCK: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"(?s)^\s*Lock\s*\{\s*deps\s*:\s*\[(.*)\]\s*\}\s*$").unwrap()
+        });
         static NAME: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r#"\bLockedDep\s*\{\s*name\s*:\s*"([A-Za-z0-9_.-]+)""#).unwrap()
+            Regex::new(r#"^\s*LockedDep\s*\{\s*name\s*:\s*"([A-Za-z0-9_.-]+)""#).unwrap()
         });
         static HASH: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r#"(?m)^[ \t]*hash\s*:\s*"(blake3:[a-f0-9]{64})""#).unwrap()
@@ -436,10 +439,15 @@ impl Project {
             return Some(installed);
         };
         let text = read_bounded(path, 4 * 1024 * 1024)?;
-        for block in text.split('}') {
-            let Some(name) = NAME.captures(block) else {
-                continue;
-            };
+        let lock = LOCK.captures(&text)?;
+        let mut entries = lock[1].trim();
+        while !entries.is_empty() {
+            let (block, rest) = entries.split_once('}')?;
+            let name = NAME.captures(block)?;
+            if block.matches('{').count() != 1 {
+                return None;
+            }
+            entries = rest.trim_start();
             let mut hashes = HASH.captures_iter(block);
             let hash = hashes
                 .next()
