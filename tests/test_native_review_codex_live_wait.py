@@ -236,10 +236,9 @@ def test_the_request_its_waiting_operation_and_resume_record_are_one_store_call(
         }:
             writes.append(observed_method)
             if observed_method == "queue_native_review":
-                # The hook sends the raw payload; Rust extracts and validates
-                # the bridge facts before building the wait.
+                # Only the two raw bridge fields may accompany the review.
                 payload = cast("dict[str, object]", observed_args["codex_live_wait_payload"])
-                assert set(payload) >= {
+                assert set(payload) == {
                     "guard_codex_browser_wait_process",
                     "guard_codex_browser_wait_timeout_seconds",
                 }

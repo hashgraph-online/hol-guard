@@ -331,6 +331,7 @@ pub(crate) fn delivery_plan() -> Value {
             // review must never carry a reusable package key, even to a peer
             // that predates the current store-side check.
             "input": crate::hook_adapter_op::review_request::queue_input(),
+            "live_wait_fields": crate::codex_live_wait_build::BRIDGE_FIELDS,
             "channels": std::collections::BTreeMap::from(CHANNELS),
             "default": ORDINARY,
             "notice_reserve_ms": NOTICE_RESERVE_MS,

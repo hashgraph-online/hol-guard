@@ -100,15 +100,30 @@ fn payload_facts(args: &Map<String, Value>) -> Option<Value> {
         return None;
     }
     let payload = args.get(PAYLOAD_KEY)?.as_object()?;
-    let process = payload.get(crate::codex_hook_bridge::BROWSER_WAIT_PROCESS_KEY);
-    let timeout_seconds = payload.get(crate::codex_hook_bridge::BROWSER_WAIT_TIMEOUT_KEY);
+    bridge_facts(
+        payload,
+        request.get("workspace").cloned().unwrap_or(Value::Null),
+    )
+}
+
+pub(crate) const BRIDGE_FIELDS: [&str; 2] = [
+    crate::codex_hook_bridge::BROWSER_WAIT_PROCESS_KEY,
+    crate::codex_hook_bridge::BROWSER_WAIT_TIMEOUT_KEY,
+];
+
+/// Both the direct lane and the queued adapter use the same bridge inputs.
+/// Keep partial facts for validation so they cannot become a live wait.
+pub(crate) fn bridge_facts(payload: &Map<String, Value>, workspace: Value) -> Option<Value> {
+    let [process_key, timeout_key] = BRIDGE_FIELDS;
+    let process = payload.get(process_key);
+    let timeout_seconds = payload.get(timeout_key);
     if process.is_none() && timeout_seconds.is_none() {
         return None;
     }
     Some(json!({
         "process": process,
         "timeout_seconds": timeout_seconds,
-        "workspace": request.get("workspace").cloned().unwrap_or(Value::Null),
+        "workspace": workspace,
     }))
 }
 
