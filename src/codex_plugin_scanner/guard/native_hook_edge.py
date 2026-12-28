@@ -141,30 +141,32 @@ def review_raw_hook_native(
     status = runtime_status if runtime_status is not None else native_runtime_status()
     canonical = offline_event_name({"event": event}, worker=True)
     profile = _EDGE["events"].get(canonical, {})
+    if not status.available or not status.compatible or status.identity is None or status.capabilities is None:
+        return None
+    features = set(status.capabilities.features)
+    supports = {name for name, feature in _EDGE["optional"].items() if feature in features}
+    normalized_harness = canonical_harness(harness)
+    structured = normalized_harness in offline_availability()["structured"].get(canonical, {})
+    facts = {
+        "structured": structured,
+        "unstructured": not structured,
+        "configured": structured_output_config is not None,
+        "tool": profile.get("tool") is True,
+        "local": local_cli_rules is not None,
+        "digest": local_cli_rules is not None and local_cli_rules.get("exact_action_control_digest") is not None,
+        "containment": containment_sink,
+    }
+    available = supports | {key for key, present in facts.items() if present}
+    channels = {name for name, needs in _EDGE["channels"].items() if available.issuperset(needs)}
     required_features = set(_EDGE["required"])
     required_features.update(profile.get("requires", ()))
-    normalized_harness = canonical_harness(harness)
-    if normalized_harness in offline_availability()["structured"].get(canonical, {}):
-        required_features.add(_EDGE["binding"])
-    elif structured_output_config is not None:
-        required_features.add(_EDGE["view"])
-    tool_call = profile.get("tool") is True
-    if not tool_call:
-        local_cli_rules = None
-    review_facts = local_cli_rules is not None and local_cli_rules.get("exact_action_control_digest") is not None
-    if local_cli_rules is not None:
-        required_features.update(_EDGE["rules"])
-        if review_facts:
-            required_features.update(_EDGE["review"])
-    if (
-        not status.available
-        or not status.compatible
-        or status.identity is None
-        or status.capabilities is None
-        or not required_features <= set(status.capabilities.features)
-    ):
+    for channel in channels.intersection(("rules", "review", "view", "binding")):
+        requirement = _EDGE[channel]
+        required_features.update([requirement] if isinstance(requirement, str) else requirement)
+    if not required_features <= features:
         return None
-    supports = {name for name, feature in _EDGE["optional"].items() if feature in status.capabilities.features}
+    if "rules" not in channels:
+        local_cli_rules = None
     native_envelope = "envelope" in supports
     rust_probe_request_id = _rust_probe_request_id(payload)
     if rust_probe_request_id == "":
@@ -195,7 +197,7 @@ def review_raw_hook_native(
     if isinstance(generation, bool) or not isinstance(generation, int) or generation <= 0:
         return None
     sink_command: tuple[str, ...] | None = None
-    if containment_sink and tool_call and cwd is not None:
+    if "sink" in channels and cwd is not None:
         # Without a workspace there is no snapshot to write, and the receipt stands.
         from .contained_sink_command import contained_sink_command_prefix
 
@@ -207,8 +209,8 @@ def review_raw_hook_native(
         context = current_hook_execution_environment(deadline=deadline_monotonic)
         payload = {**payload, HOOK_EXECUTION_ENVIRONMENT_KEY: context}
         _, deadline_budget_ms = _capture_deadline(deadline_monotonic)
-    worker_handoff = native_envelope and tool_call and containment_sink and "handoff" in supports
-    queue_delivery = bool(worker_handoff and "queue" in supports)
+    worker_handoff = "handoff" in channels
+    queue_delivery = "queue" in channels
     encoded = _encode_hook_envelope(
         worker_handoff=worker_handoff,
         queue_delivery=queue_delivery,
@@ -234,7 +236,7 @@ def review_raw_hook_native(
         structured_output_config=structured_output_config,
         containment_sink=sink_command,
         source_route_supported="source" in supports,
-        review_facts=review_facts,
+        review_facts="review" in channels,
         native_envelope=native_envelope,
     )
     if encoded is None:

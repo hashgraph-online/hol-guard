@@ -111,7 +111,8 @@ def test_launch_snapshot_preserves_pending_order_and_returns_only_resolved_rows(
 
     try:
         first, second = enqueue("first"), enqueue("second")
-        ids = [second, first, "missing"]
+        missing = [f"missing-{index}" for index in range(128)]
+        ids = [second, *missing, first]
         plan = native_runner_authority(
             "hook_launch_approval",
             {"request_ids": ids, "complete": True, "json": False, "tier": "native-or-center"},
@@ -135,7 +136,7 @@ def test_launch_snapshot_preserves_pending_order_and_returns_only_resolved_rows(
         )
         row = store.get_approval_request(first)
         assert row is not None and row["resolution_action"] == "block"
-        assert result == {"resolved": False, "pending_request_ids": [second, "missing"], "items": [row]}
+        assert result == {"resolved": False, "pending_request_ids": [second, *missing], "items": [row]}
         assert store.poll_launch_approvals([first]) == {
             "resolved": True,
             "pending_request_ids": [],

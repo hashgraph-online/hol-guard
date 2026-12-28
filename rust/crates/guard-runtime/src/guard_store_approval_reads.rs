@@ -28,7 +28,9 @@ const SUPERSEDED_PREFIX: &str = "superseded_by_fresh_review:";
 const PAGE_ROWS: i64 = 128;
 pub(crate) const PAGE_BYTES: usize = 1536 * 1024;
 
-pub(crate) const LAUNCH_POLL_LIMIT: usize = PAGE_ROWS as usize;
+// Status reads return only the IDs already in the request. Bound the
+// number of index lookups independently of the page size for full rows.
+pub(crate) const LAUNCH_POLL_LIMIT: usize = 4096;
 
 /// Read all statuses in one snapshot. Keep missing requests pending and
 /// leave the approval details in the store until the caller stops waiting.
@@ -37,7 +39,6 @@ pub(crate) fn poll_launch_approvals(
     args: &Args<'_>,
 ) -> StoreResult<Value> {
     use crate::guard_store_db::StoreError;
-    use rusqlite::OptionalExtension;
 
     let invalid = StoreError::Invalid("native_guard_store_args_invalid");
     let ids = args.strings("request_ids")?.unwrap_or_default();
@@ -45,21 +46,25 @@ pub(crate) fn poll_launch_approvals(
         return Err(invalid);
     }
     let mut seen = std::collections::HashSet::new();
-    let mut pending = Vec::new();
-    let mut resolved = Vec::new();
-    let mut query =
-        connection.prepare_cached("select status from approval_requests where request_id = ?")?;
-    for id in ids {
-        if id.trim().is_empty() || !seen.insert(id) {
-            return Err(invalid);
-        }
-        let status: Option<String> = query.query_row([id], |row| row.get(0)).optional()?;
-        if status.as_deref() == Some("resolved") {
-            resolved.push(id);
-        } else {
-            pending.push(id);
+    if ids
+        .iter()
+        .any(|id| id.trim().is_empty() || !seen.insert(*id))
+    {
+        return Err(invalid);
+    }
+    let mut query = connection.prepare_cached(
+        "select request_id from approval_requests where request_id in \
+         (select value from json_each(?)) and status = 'resolved'",
+    )?;
+    let mut ready = std::collections::HashSet::new();
+    for page in ids.chunks(PAGE_ROWS as usize) {
+        let rows = query.query_map([json!(page).to_string()], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            ready.insert(row?);
         }
     }
+    // SQL may return keys in index order. Both partitions follow the launch.
+    let (resolved, pending): (Vec<_>, Vec<_>) = ids.into_iter().partition(|id| ready.contains(*id));
     Ok(json!({
         "resolved": pending.is_empty(),
         "pending_request_ids": pending,

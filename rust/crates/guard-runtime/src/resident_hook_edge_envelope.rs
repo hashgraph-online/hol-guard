@@ -70,6 +70,15 @@ pub(crate) fn transport() -> Value {
         "rule_seconds": 5,
         "binding": crate::edge_structured::DIRECT_LANE_FEATURE,
         "view": "edge-structured-output-v1",
+        "channels": {
+            "binding": ["structured"],
+            "view": ["unstructured", "configured"],
+            "rules": ["tool", "local"],
+            "review": ["tool", "local", "digest"],
+            "sink": ["tool", "containment"],
+            "handoff": ["tool", "containment", "envelope", "handoff"],
+            "queue": ["tool", "containment", "envelope", "handoff", "queue"]
+        },
         "frames": frames(),
         "optional": {
             "envelope": FEATURE,

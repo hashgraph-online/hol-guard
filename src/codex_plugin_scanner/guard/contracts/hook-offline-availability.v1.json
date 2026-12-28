@@ -940,6 +940,15 @@
       "rule_seconds": 5,
       "binding": "edge-structured-output-binding-v1",
       "view": "edge-structured-output-v1",
+      "channels": {
+        "binding": ["structured"],
+        "view": ["unstructured", "configured"],
+        "rules": ["tool", "local"],
+        "review": ["tool", "local", "digest"],
+        "sink": ["tool", "containment"],
+        "handoff": ["tool", "containment", "envelope", "handoff"],
+        "queue": ["tool", "containment", "envelope", "handoff", "queue"]
+      },
       "frames": [
         {
           "schema": "guard-hook-envelope.v2",
