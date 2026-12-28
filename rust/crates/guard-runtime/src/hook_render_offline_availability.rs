@@ -272,10 +272,14 @@ fn render_transport() -> Value {
     })
 }
 
+#[path = "hook_artifact_compose_transport.rs"]
+mod artifact;
+
 /// Wire policy for the shared resident transport. Keep the pinned schema
 /// names with their producers, even when the selected resident is older.
 fn resident_transport() -> Value {
     json!({
+        "artifact": artifact::transport(),
         "decision": crate::hook_decision_review_response::transport(),
         "binding": crate::hook_review_binding_op::transport(),
         "render": render_transport(),

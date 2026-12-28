@@ -410,6 +410,12 @@
     }
   },
   "adapter_transport": {
+    "live": {
+      "input": "hook-adapter-codex-live-input-v1",
+      "projection": "hook-adapter-codex-live-projection-v1",
+      "split_on": ["native_hook_adapter_request_too_large", "native_hook_adapter_raw_input_unrepresentable", "native_hook_adapter_response_too_large"],
+      "reserve": 65536
+    },
     "feature": "hook-adapter-v1",
     "envelope_fields": [
       "schema_version", "action_id", "harness", "event_name", "action_type", "workspace",
@@ -436,6 +442,238 @@
     "review_event": "PreToolUse"
   },
   "resident_transport": {
+    "artifact": {
+      "request_schema": "guard-hook-artifact-compose-request.v1",
+      "timeout_seconds": 5,
+      "max_request_bytes": 262144,
+      "result_schema": "guard-hook-artifact-compose-result.v1",
+      "feature": "hook-artifact-compose-v1",
+      "policy_tail": "hook-artifact-compose-policy-tail-v1",
+      "queries": {
+        "package_firewall_entitlement": {
+          "fields": [
+            "bundle_payload",
+            "connect_state",
+            "has_cloud_sync_profile",
+            "now",
+            "oauth_health",
+            "oauth_payload"
+          ],
+          "feature": "hook-artifact-compose-package-firewall-entitlement-v1",
+          "answer": {
+            "allowed": "boolean",
+            "reason": "string",
+            "tier": "string",
+            "upgrade_cta": "string?"
+          }
+        },
+        "config_action": {
+          "fields": [
+            "artifact",
+            "policy_config"
+          ],
+          "feature": "hook-artifact-compose-v1",
+          "answer": {
+            "action": [
+              "allow",
+              "warn",
+              "review",
+              "require-reapproval",
+              "sandbox-required",
+              "block"
+            ],
+            "auto_stop_events": "array"
+          }
+        },
+        "saved_reuse": {
+          "fields": [
+            "current_action",
+            "cursor_native_present",
+            "cursor_validation_reason",
+            "diagnostic_reason",
+            "diagnostic_stored_hash",
+            "integrity_failure",
+            "stored_action",
+            "stored_artifact_hash",
+            "stored_present",
+            "stored_validation_reason"
+          ],
+          "feature": "hook-artifact-compose-v1",
+          "answer": {
+            "approval_reuse": "object",
+            "approval_reuse_source": "string?",
+            "policy_action": [
+              "allow",
+              "warn",
+              "review",
+              "require-reapproval",
+              "sandbox-required",
+              "block"
+            ]
+          }
+        },
+        "trusted_override": {
+          "fields": [
+            "claim_succeeded",
+            "policy_action",
+            "prior_reuse_reason_code",
+            "remembered_rule_rejected",
+            "stored_action",
+            "stored_present",
+            "stored_source",
+            "stored_validation_reason",
+            "token_validation_reason"
+          ],
+          "feature": "hook-artifact-compose-v1",
+          "answer": {
+            "claim_required": "boolean",
+            "evidence": "object?",
+            "reason_code": "string?"
+          }
+        },
+        "claimed_reuse": {
+          "fields": [
+            "claimed_hash",
+            "claimed_package_approval_consumed",
+            "claimed_trusted_request_override",
+            "current_policy_action",
+            "package_reuse_saved_action",
+            "policy_action",
+            "post_claim_refresh_failed",
+            "prior_reuse",
+            "remembered_rule_rejected",
+            "token_validation_reason",
+            "workflow_authorization_claimed",
+            "workflow_capability_required"
+          ],
+          "feature": "hook-artifact-compose-v1",
+          "answer": {
+            "approval_reuse": "object",
+            "approval_reuse_source": "string",
+            "evidence": "object",
+            "policy_action": [
+              "allow",
+              "warn",
+              "review",
+              "require-reapproval",
+              "sandbox-required",
+              "block"
+            ],
+            "trusted_request_override_applied": "boolean",
+            "trusted_request_override_reason": "string?"
+          }
+        },
+        "policy_lookup_select": {
+          "fields": [
+            "lookups"
+          ],
+          "feature": "hook-artifact-compose-policy-lookup-v1",
+          "answer": {
+            "authority_revision": "integer",
+            "decision": "object?",
+            "ignored_local_integrity": "object?",
+            "trust_status": "object"
+          }
+        },
+        "codex_live_allow_precheck": {
+          "max_request_bytes": 4194304,
+          "fields": [
+            "artifact_hash",
+            "authority_resolved",
+            "fresh_envelope",
+            "hook_event_name",
+            "previous_resolution_action",
+            "previous_status",
+            "request_id",
+            "resolution_action",
+            "row_request_id",
+            "stored_envelope"
+          ],
+          "feature": "hook-artifact-compose-codex-live-allow-v1",
+          "answer": {
+            "review_required": "boolean",
+            "claimed_saved_allow_hash": "string?",
+            "claimed_approval_request_id": "string?"
+          }
+        },
+        "codex_live_allow_settle": {
+          "fields": [
+            "fresh_review"
+          ],
+          "feature": "hook-artifact-compose-codex-live-allow-v1",
+          "answer": {
+            "fresh_allow_authorized": "boolean"
+          }
+        },
+        "package_reuse_settle": {
+          "fields": [
+            "approval_reuse_source",
+            "claim_saved_approval",
+            "current_action",
+            "evaluation_policy_action",
+            "reasons",
+            "stored_artifact_hash",
+            "stored_policy_action"
+          ],
+          "feature": "hook-artifact-compose-package-reuse-v1",
+          "answer": {
+            "approval_reuse": "object?",
+            "approval_reuse_source": "string?",
+            "claim_disposition": "string?",
+            "evidence_appends": "array",
+            "policy_action": [
+              "allow",
+              "warn",
+              "review",
+              "require-reapproval",
+              "sandbox-required",
+              "block"
+            ],
+            "reuse_applied": "boolean",
+            "reuse_evidence": "object?",
+            "revalidate_required": "boolean",
+            "saved_allow_applied": "boolean",
+            "settled_evidence_appends": "array"
+          }
+        },
+        "package_firewall_access": {
+          "fields": [
+            "entitlement",
+            "has_installed_managers",
+            "operation"
+          ],
+          "feature": "hook-artifact-compose-package-firewall-access-v1",
+          "answer": {
+            "action_states": "object",
+            "available_actions": "array",
+            "block": "object",
+            "operation_allowed": "boolean?"
+          }
+        },
+        "signal_composition": {
+          "fields": [
+            "base_action",
+            "signals"
+          ],
+          "feature": "hook-artifact-compose-signal-composition-v1",
+          "answer": {
+            "action": [
+              "allow",
+              "warn",
+              "review",
+              "require-reapproval",
+              "sandbox-required",
+              "block"
+            ],
+            "reason": "string",
+            "downgraded": "boolean",
+            "upgraded": "boolean",
+            "normalization_reason_code": "string?",
+            "original_action": "string?"
+          }
+        }
+      }
+    },
     "binding": {
       "schema": "guard-hook-review-binding-request.v1",
       "feature": "hook-review-binding-v1",

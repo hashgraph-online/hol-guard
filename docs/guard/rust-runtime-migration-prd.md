@@ -8,6 +8,8 @@ Keep one combined delivery branch through removal and review. Before launching e
 
 ### Combined delivery and recovery
 
+Include artifact composition and hook removal in the same installed candidate. Rust defines the 11 query shapes, feature requirements and reply types for the composition client. Keep the 256 KiB request limit except for the live precheck, which carries two envelopes and permits 4 MiB. Split a live input only when its representation or size prevents a combined request. A refusal on policy grounds ends the attempt.
+
 Ship request framing with the worker in the same PR. Rust defines the fields that earlier clients need on the wire and the fields that current residents derive. A current client must strip the ordered handoff flags before forwarding the request. Both paths must bind the same workspace, policy generation and request identity. Only the trusted source route may widen source access.
 
 Verify approval delivery, outage rendering and contained launches together in the combined wheel. Rust pairs each review disposition with its permitted settlement. Reject missing or contradictory pairs. Expired reviews must deny locally without starting a renderer. Only a Windows sink with a daemon marker waits for the direct lane to reopen.

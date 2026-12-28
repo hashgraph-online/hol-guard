@@ -72,6 +72,12 @@ def _matches_variant(
         elif spec == "strings":
             if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
                 return False
+        elif spec == "integer":
+            if not isinstance(value, int) or isinstance(value, bool):
+                return False
+        elif spec == "boolean?":
+            if value is not None and not isinstance(value, bool):
+                return False
         elif spec == "u64":
             if type(value) is not int or not 0 <= value < 2**64:
                 return False

@@ -8,6 +8,10 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [x] Move the 11 artifact query definitions, reply types, feature selection and size limits into the packaged Rust contract. The Python client still sends requests and checks the reply binding.
+- [ ] Verify the combined wheel against both residents. Send a live precheck above 256 KiB, verify the response binds to the original request and confirm a fresh policy refusal prevents completion.
+- [x] At `d9a90e10ad` on macOS arm64, the installed removal checks passed with both runtime selections. They covered dry runs, missing confirmation, symlinked configuration, backup failure and store updates.
+
 - [x] At `0797129ce3` on macOS arm64, the installed wheel denied reviews missing evidence with no renderer starts after expiry on both 3.63.0 and 3.62.0. With five seconds remaining both started four processes and still denied the request.
 - [ ] Verify approval dispatch, outage renderer limits and the Windows contained lane wait in the final installed build.
 - [x] At `fedfc8af4e` on macOS arm64, the installed encoder sent both request formats. The 3.63.0 client carried the ordered handoff flags and left receipt activity, source routing and the Cursor sink to Rust. It rejected a reply from another harness with a matching request ID and recovered on a fresh call. The matched 3.62.0 resident accepted the earlier wire format from the new encoder and returned matching receipt IDs. Forcing 3.62.0 into the new installation still failed at workspace publication, before request framing.

@@ -15,12 +15,15 @@ from .native_hook_adapter import (
     _INVALID,
     _MAX_PLAIN_BYTES,
     _MAX_PLAIN_CHARS,
-    _REQUEST_TOO_LARGE,
+    _TRANSPORT,
     _WIRE,
     NativeHookAdapterError,
     _call,
     _envelope_builder,
     _host_facts,
+)
+from .native_hook_adapter import (
+    _REQUEST_TOO_LARGE as _REQUEST_TOO_LARGE,
 )
 from .native_hook_artifact_compose import NativeHookComposeError, _answer_valid, native_hook_compose
 from .native_resident_decision import OrderedJson
@@ -31,11 +34,10 @@ FreshHookReviewer = Callable[
     Mapping[str, object] | None,
 ]
 _CHUNK_CHARS = _WIRE["chunk_chars"]
-_PROJECTION_FEATURE = "hook-adapter-codex-live-projection-v1"
-_INPUT_FEATURE = "hook-adapter-codex-live-input-v1"
-_INPUT_COMPATIBILITY_CODES = frozenset(
-    {_REQUEST_TOO_LARGE, "native_hook_adapter_raw_input_unrepresentable", "native_hook_adapter_response_too_large"}
-)
+_LIVE = _TRANSPORT["live"]
+_PROJECTION_FEATURE = _LIVE["projection"]
+_INPUT_FEATURE = _LIVE["input"]
+_INPUT_COMPATIBILITY_CODES = frozenset(_LIVE["split_on"])
 
 
 def _text(value: object) -> str | None:
@@ -81,7 +83,7 @@ def codex_live_store_input(
         json.dumps(request, ensure_ascii=False).encode()
     except ValueError:
         return None
-    return request if len(json.dumps(request)) < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024 else None
+    return request if len(json.dumps(request)) < GUARD_STORE_MAX_REQUEST_BYTES - _LIVE["reserve"] else None
 
 
 def _native_input(

@@ -15,7 +15,7 @@ const MAX_INPUT_DEPTH: usize = 96;
 /// Match the existing adapter's 4,096-item wire limit. An ordered object
 /// carries a tag followed by a key and value for each entry.
 const MAX_ORDERED_FIELDS: usize = (4_096 - 1) / 2;
-const INPUT_UNREPRESENTABLE: &str = "native_hook_adapter_raw_input_unrepresentable";
+pub(super) const INPUT_UNREPRESENTABLE: &str = "native_hook_adapter_raw_input_unrepresentable";
 
 pub(crate) const FEATURE: &str = "hook-adapter-codex-live-input-v1";
 pub(crate) const PROJECTION_FEATURE: &str = "hook-adapter-codex-live-projection-v1";
