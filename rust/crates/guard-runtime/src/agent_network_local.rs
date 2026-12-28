@@ -357,8 +357,11 @@ pub(crate) fn draft_scope(home: &Path, network: &str, device: &str) -> Option<St
     let membership = state.networks.iter().find(|n| n.network_id == network)?;
     let scope = json!([network, device, owner, epoch, membership.created_at]);
     Some(format!(
-        "cluster_draft_v1_{:x}",
-        Sha256::digest(scope.to_string())
+        "cluster_round_v1_{:x}",
+        Sha256::new()
+            .chain_update(b"cluster-draft\0")
+            .chain_update(scope.to_string())
+            .finalize()
     ))
 }
 

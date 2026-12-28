@@ -105,40 +105,37 @@ pub(super) fn transcript(home: &Path, key: &str) -> Result<Value, RuntimeError> 
     locked(home, || round(home, key))
 }
 
-fn pointer(key: &str) -> String {
-    key.replacen("cluster_round_v1_", "cluster_commit_v1_", 1)
-}
-
+// Use the same erasure namespace as earlier alphas. Domain separation keeps
+// auxiliary records distinct from any valid network identifier.
 fn slot(key: &str, side: bool) -> String {
-    let prefix = if side {
-        "cluster_right_v2_"
-    } else {
-        "cluster_left_v2_"
-    };
-    key.replacen("cluster_round_v1_", prefix, 1)
+    let id = Sha256::new()
+        .chain_update(b"cluster-slot\0")
+        .chain_update([u8::from(side)])
+        .chain_update(key)
+        .finalize();
+    format!("cluster_round_v1_{id:x}")
 }
 
-// Finish any interrupted directory sync before trusting a visible pointer,
-// including after a process restart. Only ever read the legacy file.
-fn active(home: &Path, key: &str) -> Result<Option<bool>, RuntimeError> {
-    let marker = stored(home, &pointer(key))?;
-    if marker.is_null() {
-        return Ok(None);
-    }
+// A legacy write replaces the selector, so it also wins on upgrade. A legacy
+// reader sees no matching network instead of showing an obsolete transcript.
+fn selection(value: &Value) -> Result<Option<bool>, RuntimeError> {
+    value
+        .get("cluster_slot")
+        .map(|v| v.as_bool().ok_or(RuntimeError::StorageRepairRequired))
+        .transpose()
+}
+
+fn round(home: &Path, key: &str) -> Result<Value, RuntimeError> {
+    let marker = stored(home, key)?;
+    let Some(side) = selection(&marker)? else {
+        return Ok(marker);
+    };
+    // Finish an interrupted replacement before using a saved reply as
+    // evidence. An unreadable or unsynced selection cannot retire a draft.
     #[cfg(unix)]
     std::fs::File::open(home.join("secrets"))
         .and_then(|directory| directory.sync_all())
         .map_err(|_| RuntimeError::StorageRepairRequired)?;
-    marker
-        .as_bool()
-        .map(Some)
-        .ok_or(RuntimeError::StorageRepairRequired)
-}
-
-fn round(home: &Path, key: &str) -> Result<Value, RuntimeError> {
-    let Some(side) = active(home, key)? else {
-        return stored(home, key);
-    };
     let value = stored(home, &slot(key, side))?;
     if !value.is_object() {
         return Err(RuntimeError::StorageRepairRequired);
@@ -146,20 +143,18 @@ fn round(home: &Path, key: &str) -> Result<Value, RuntimeError> {
     Ok(value)
 }
 
-// Two full-size slots keep a failed candidate out of the current transcript.
-// A pointer replacement must itself pass the durability barrier before wake.
 fn publish(home: &Path, key: &str, candidate: &Value) -> Result<(), RuntimeError> {
-    let next = !active(home, key)?.unwrap_or(true);
+    let next = !selection(&stored(home, key)?)?.unwrap_or(true);
     persist(home, &slot(key, next), candidate, 512 * 1024)?;
-    let marker = pointer(key);
-    let value = Value::Bool(next);
-    if let Err(error) = persist(home, &marker, &value, 4096) {
-        if active(home, key)? != Some(next) {
+    let marker =
+        json!({"cluster_slot":next,"network":null,"device":"","thread":{"participants":[]}});
+    if let Err(error) = persist(home, key, &marker, 512 * 1024) {
+        if stored(home, key)? != marker {
             return Err(error);
         }
-        // Repeat the full private write so every platform must complete
-        // its native replacement protocol before returning success.
-        persist(home, &marker, &value, 4096).map_err(|_| RuntimeError::StorageRepairRequired)?;
+        // Visible bytes alone cannot acknowledge a save. Require the full
+        // native replacement protocol to finish before waking an agent.
+        persist(home, key, &marker, 512 * 1024).map_err(|_| RuntimeError::StorageRepairRequired)?;
     }
     Ok(())
 }
