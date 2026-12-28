@@ -83,7 +83,7 @@ fn persist(home: &Path, key: &str, value: &Value, limit: u64) -> Result<(), Runt
         .map_err(|_| RuntimeError::TransportFailed)
 }
 
-pub(super) fn round(home: &Path, key: &str) -> Result<Value, RuntimeError> {
+fn stored(home: &Path, key: &str) -> Result<Value, RuntimeError> {
     let mut store = EncryptedFileSecretStore::new(home);
     let Some(bytes) = crate::policy_store::read_private_file(
         &store.path_for(key),
@@ -101,32 +101,77 @@ pub(super) fn round(home: &Path, key: &str) -> Result<Value, RuntimeError> {
     serde_json::from_str(&raw).map_err(|_| RuntimeError::TransportFailed)
 }
 
+fn journal(key: &str) -> String {
+    key.replacen("cluster_round_v1_", "cluster_commit_v1_", 1)
+}
+
+pub(super) fn transcript(home: &Path, key: &str) -> Result<Value, RuntimeError> {
+    locked(home, || round(home, key))
+}
+
+fn round(home: &Path, key: &str) -> Result<Value, RuntimeError> {
+    let record = stored(home, key)?;
+    if let Some(id) = record.get("publication") {
+        let mut state = stored(home, &journal(key))?;
+        if state["writing"] == *id {
+            return Ok(state["previous"].take());
+        }
+        if state["confirmed"] != *id && state["previous"] != record {
+            return Err(RuntimeError::StorageRepairRequired);
+        }
+    }
+    Ok(record)
+}
+
+// The previous transcript stays authoritative until the candidate is durable.
+// A failed publication needs no rollback write, even after replacement.
+fn publish(home: &Path, key: &str, prior: Value, mut candidate: Value) -> Result<(), RuntimeError> {
+    // Never reuse the journal while the rejected file still depends on it.
+    if stored(home, key)? != prior {
+        persist(home, key, &prior, 512 * 1024)?;
+    }
+    let journal = journal(key);
+    let id = hex::encode(random_bytes(32));
+    let state = json!({"writing":id, "previous":prior});
+    candidate["publication"] = json!(id);
+    persist(home, &journal, &state, 512 * 1024)?;
+    persist(home, key, &candidate, 512 * 1024)?;
+    // At this point the transcript itself has passed every durability check.
+    // If retiring the journal was interrupted, only a verified publication
+    // can be reported as complete.
+    if let Err(error) = persist(home, &journal, &json!({"confirmed":id}), 512 * 1024) {
+        if round(home, key)? != candidate {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
 // A prepared transcript is never evidence of delivery.
 // Settle a previous interrupted cleanup before replacing its receipt.
 pub(super) fn save_round(
     home: &Path,
     key: &str,
-    record: &Value,
+    mut record: Value,
     initial: bool,
-) -> Result<(), RuntimeError> {
+) -> Result<Option<(String, String)>, RuntimeError> {
     locked(home, || {
         let prior = round(home, key)?;
+        let mut accepted = None;
         if initial {
-            if let Some((expected, revision)) = receipt(record) {
+            if let Some((expected, revision)) = receipt(&record) {
                 let network = record["network"]
                     .as_str()
                     .ok_or(RuntimeError::ScopeDenied)?;
                 let device = record["device"].as_str().ok_or(RuntimeError::ScopeDenied)?;
-                if scope(home, network, device)? != expected
-                    || receipt(&prior) == Some((expected, revision))
-                    || prior["pending"] == json!([expected, revision])
-                {
+                if scope(home, network, device)? != expected {
                     return Err(RuntimeError::ContextStale);
                 }
-                let current = read(home, expected)?;
+                let (current, _) = recover(home, network, expected)?;
                 if current.revision != revision || record["thread"]["message"] != current.message {
                     return Err(RuntimeError::ContextStale);
                 }
+                accepted = Some((expected.to_owned(), read(home, expected)?.revision));
             }
         }
         if prior["accepted"] != record["accepted"] {
@@ -136,30 +181,20 @@ pub(super) fn save_round(
                 }
             }
         }
-        let mut pending;
-        let candidate = if initial && receipt(record).is_some() {
-            pending = record.clone();
-            pending["retry_revision"] = json!(hex::encode(random_bytes(32)));
-            pending["pending"] = pending["accepted"].take();
-            &pending
-        } else {
-            record
-        };
-        if let Err(error) = persist(home, key, candidate, 512 * 1024) {
-            // Both publication and rollback can fail after replacement.
-            // Compare the protected file before and after attempting repair.
-            if round(home, key)? == *candidate {
-                let _ = persist(home, key, &prior, 512 * 1024);
-                let observed = round(home, key)?;
-                if observed != prior && observed == *candidate && candidate["pending"].is_null() {
-                    // Hide an unconfirmed reply or legacy start. Keep the
-                    // original draft eligible for explicit recovery.
-                    persist(home, key, &prior, 512 * 1024)?;
+        if accepted.is_some() {
+            record["retry_revision"] = json!(hex::encode(random_bytes(32)));
+            record["pending"] = json!(accepted);
+            record["accepted"] = Value::Null;
+            if let Err(error) = persist(home, key, &record, 512 * 1024) {
+                if stored(home, key)? == record {
+                    let _ = persist(home, key, &prior, 512 * 1024);
                 }
+                return Err(error);
             }
-            return Err(error);
+        } else {
+            publish(home, key, prior, record)?;
         }
-        Ok(())
+        Ok(accepted)
     })
 }
 
@@ -215,16 +250,11 @@ pub(super) fn checked(
 ) -> Result<(String, String), RuntimeError> {
     let key = scope(home, network, device)?;
     locked(home, || {
-        let (draft, unconfirmed) = recover(home, network, &key)?;
+        let (draft, _) = recover(home, network, &key)?;
         if draft.revision != revision || draft.message != message {
             return Err(RuntimeError::ContextStale);
         }
-        let revision = if unconfirmed {
-            write(home, &key, message)?
-        } else {
-            draft.revision
-        };
-        Ok((key, revision))
+        Ok((key, draft.revision))
     })
 }
 

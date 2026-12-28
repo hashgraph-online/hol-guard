@@ -119,6 +119,7 @@ fn forget_cluster_transcripts(home: &Path) -> std::io::Result<()> {
             .and_then(cluster_filename)
             .and_then(|s| {
                 s.strip_prefix("cluster_round_v1_")
+                    .or_else(|| s.strip_prefix("cluster_commit_v1_"))
                     .or_else(|| s.strip_prefix("cluster_draft_v1_"))
             })
             .and_then(|s| s.strip_suffix(".enc"))

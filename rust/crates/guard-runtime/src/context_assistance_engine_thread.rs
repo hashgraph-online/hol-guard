@@ -72,7 +72,9 @@ impl Conversation {
         sessions: &mut crate::context_assistance_agents::Sessions,
     ) -> Result<(), RuntimeError> {
         let record = json!({"network":network,"device":self.device,"ids":self.ids,"roots":self.roots,"thread":self.dashboard_view(),"accepted":self.accepted});
-        draft::save_round(home, &record_key(network), &record, initial)?;
+        if let Some(accepted) = draft::save_round(home, &record_key(network), record, initial)? {
+            self.accepted = Some(accepted);
+        }
         self.wake(home, sessions);
         Ok(())
     }
@@ -103,7 +105,7 @@ pub(super) fn record_key(network: &str) -> String {
 }
 
 fn latest_record(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
-    let record = draft::round(home, &record_key(network))?;
+    let record = draft::transcript(home, &record_key(network))?;
     if record.is_null() {
         return Ok(Value::Null);
     }
