@@ -58,11 +58,12 @@ _UNDECIDED = (
     "still starting",
     "could not finish checking",
     "could not finish reviewing",
+    "could not prepare the native policy",
 )
 _UNDECIDED_TRIES = 5
+_UNDECIDED_PAUSE_SECONDS = 2.0
 # Codex holds a call for its hook this long while the person answers; the others give up sooner.
 _HOOK_SECONDS = 150
-_UNDECIDED_PAUSE_SECONDS = 2.0
 
 
 @dataclass(frozen=True)
@@ -225,18 +226,17 @@ class Lane:
 
     def agent_call(self, tool: str, arguments: dict[str, object]) -> Answer:
         """One browser call by the agent, tried again while Guard is still warming up."""
-
         answer = self._heard_once(tool, arguments)
         for _ in range(_UNDECIDED_TRIES):
             if answer.went or not any(words in answer.text for words in _UNDECIDED):
                 break
+            print(f"{tool}: Guard had no decision yet, trying again: {answer.text[:200]}", file=sys.stderr)
             time.sleep(_UNDECIDED_PAUSE_SECONDS)
             answer = self._heard_once(tool, arguments)
         return answer
 
     def _heard_once(self, tool: str, arguments: dict[str, object]) -> Answer:
-        answer = self._call_once(tool, arguments)
-        self.heard.append(answer.text)
+        self.heard.append((answer := self._call_once(tool, arguments)).text)
         return answer
 
     def _call_once(self, tool: str, arguments: dict[str, object]) -> Answer:

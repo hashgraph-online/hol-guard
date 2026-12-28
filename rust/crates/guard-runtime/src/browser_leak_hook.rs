@@ -20,7 +20,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::route::SafeRoute;
-use super::{with_session, Session};
+use super::{note_shared_browser, with_session, Session};
 use crate::policy_enforcement::ActionFloor;
 
 const PRE_TOOL_USE: &str = "PreToolUse";
@@ -49,6 +49,9 @@ pub(crate) struct Call {
     pub(crate) web: bool,
     /// Whether the call reads cookies or storage.
     pub(super) stored: bool,
+    /// The public driver reads the page and does not say which one that was. The page may have
+    /// moved itself since the driver last said.
+    pub(super) unsaid: bool,
     /// The server behind a browser call, in lowercase.
     pub(super) server: Option<String>,
 }
@@ -66,6 +69,8 @@ impl Call {
             };
             return Some(Self {
                 server: server.map(|server| server.to_lowercase()),
+                unsaid: DriverCall::read(harness, payload)
+                    .is_some_and(|driver| driver.leaves_its_page_unsaid()),
                 ..Self::browser(call.batch_parts(), tool, &call.arguments)
             });
         }
@@ -91,6 +96,7 @@ impl Call {
             tab: String::new(),
             web: true,
             stored: false,
+            unsaid: false,
             server: None,
         })
     }
@@ -103,6 +109,7 @@ impl Call {
             read_at: Vec::new(),
             web: false,
             stored: reads_storage(tool, arguments),
+            unsaid: false,
             server: None,
             tab,
         };
@@ -327,18 +334,23 @@ pub(crate) fn note_verdict(
         let asked = session_key(harness, payload).zip(DriverCall::read(harness, payload));
         if let Some((key, driver)) = asked {
             with_session(&key, |session| session.pages_of(&driver).asked(&driver));
+            note_shared_browser(&key, &driver);
         }
         return;
     }
     if let (Some(key), Some(call)) = (session_key(harness, payload), Call::read(harness, payload)) {
+        let driver = DriverCall::read(harness, payload);
         with_session(&key, |session| {
             if let Some(product) = ProductCall::read(harness, payload) {
                 session.tabs_of(&product).starts(&product);
             }
-            if let Some(driver) = DriverCall::read(harness, payload) {
-                session.pages_of(&driver).starts(&driver);
+            if let Some(driver) = &driver {
+                session.pages_of(driver).starts(driver);
             }
             call.note(session);
         });
+        if let Some(driver) = driver {
+            note_shared_browser(&key, &driver);
+        }
     }
 }

@@ -793,8 +793,8 @@
   "ceiling_per_1000": {
     "claude-code/chrome": {"asks": 159, "refused": 0},
     "claude-code/desktop-pane": {"asks": 300, "refused": 0},
-    "claude-code/playwright": {"asks": 131, "refused": 0},
-    "codex/playwright": {"asks": 131, "refused": 0},
-    "cursor/playwright": {"asks": 211, "refused": 0}
+    "claude-code/playwright": {"asks": 203, "refused": 0},
+    "codex/playwright": {"asks": 203, "refused": 0},
+    "cursor/playwright": {"asks": 209, "refused": 0}
   }
 }

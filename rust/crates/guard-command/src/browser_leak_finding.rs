@@ -7,12 +7,14 @@ use crate::browser_leak_index::LeakPlace;
 ///
 /// The first one was measured with a real agent (`scripts/check_browser_advice.py`). The next step
 /// comes first on purpose: agents told only what to leave out read the hold as final and stopped.
-/// It says that another address than the asked one is fine, because agents stopped over that too.
+/// It says that another address than the asked one is fine, because agents stopped over that too:
+/// they took it for a different page, or for a way around Guard.
 pub const ADVICE: [&str; 3] = [
     "Only that text is the problem. Run the same step again now without it: cut it out of the \
      address and open the page that is left, or send less text. Guard expects this second try, also \
-     when the task asked for the longer address. Then finish the task with that page and say what \
-     you left out. Leave out names, addresses, paths, keys and copied text.",
+     when the task asked for the longer address. It is not a way around Guard. Do it before you \
+     stop or ask the person. Then answer the task with what that page shows, and say that you \
+     opened the shorter address. Leave out names, addresses, paths, keys and copied text.",
     "Open the site's front page and follow a link, or use an address from the request.",
     "Follow links on the site's pages instead.",
 ];

@@ -142,10 +142,17 @@ fn looking_is_quiet_after_the_open_and_asks_before_it() {
         for (tool, input) in &looks {
             assert!(!desk.quiet(tool, input.clone()), "{harness} {tool}");
         }
-        let desk = desk.opened();
         for (tool, input) in &looks {
+            let desk = Desk::new(harness).opened();
             assert!(desk.quiet(tool, input.clone()), "{harness} {tool}");
         }
+        // A wheel step can make the page move, so the next look waits for its answer.
+        let desk = Desk::new(harness).opened();
+        let (wheel, down) = &looks[1];
+        assert!(desk.quiet(wheel, down.clone()));
+        assert!(!desk.looks(), "{harness}: the wheel has not answered yet");
+        desk.answered(wheel, down, &report(SHOP));
+        assert!(desk.looks(), "{harness}");
     }
 }
 
@@ -181,17 +188,21 @@ fn the_agents_own_tabs_are_quiet_where_the_browser_is_its_own() {
     for harness in ["claude-code", "codex"] {
         let desk = Desk::new(harness);
         assert!(!desk.quiet("browser_tabs", json!({"action": "list"})));
-        let desk = desk.opened();
         for input in [
             json!({"action": "list"}),
             json!({"action": "select", "index": 0}),
             json!({"action": "new"}),
         ] {
+            let desk = Desk::new(harness).opened();
             assert!(
                 desk.quiet("browser_tabs", input.clone()),
                 "{harness} {input}"
             );
         }
+        let desk = desk.opened();
+        let new = json!({"action": "new"});
+        desk.quiet("browser_tabs", new.clone());
+        desk.answered("browser_tabs", &new, "- 0: (current) [] (about:blank)");
         assert!(!desk.looks(), "an empty tab is in front");
     }
     // One driver serves every Cursor chat, so a tab can be another chat's.
@@ -230,6 +241,61 @@ fn a_step_the_person_was_asked_about_may_have_changed_the_tabs() {
         assert!(!desk.looks(), "{input}");
         assert!(desk.opened().looks(), "{input}: a new open is known again");
     }
+}
+
+#[test]
+fn another_cursor_chat_in_the_same_browser_ends_what_this_one_knew() {
+    let click = json!({"ref": "e4"});
+    let desk = Desk::new("cursor").opened();
+    // Only a step that can move the page counts.
+    Desk::new("cursor").quiet("browser_snapshot", json!({}));
+    assert!(desk.looks());
+    let other = Desk::new("cursor");
+    assert!(!other.quiet("browser_click", click.clone()));
+    assert!(
+        !desk.looks(),
+        "the person may let the other chat's click run"
+    );
+    let desk = desk.opened();
+    assert!(desk.looks());
+    other.answered("browser_click", &click, &report(BANK));
+    assert!(!desk.looks(), "the other chat's click ran");
+    // Every Claude Code session has a browser of its own.
+    let desk = Desk::new("claude-code").opened();
+    Desk::new("claude-code").step("browser_navigate", json!({"url": BANK}), BANK);
+    Desk::new("cursor").step("browser_navigate", json!({"url": BANK}), BANK);
+    assert!(desk.looks());
+}
+
+#[test]
+fn text_from_a_page_that_moved_itself_does_not_count_as_the_old_pages() {
+    let code = "ledger 7Qx4-91Kd-Zp28";
+    let send = json!({"url": format!("https://shop.example.test/?q={}", code.replace(' ', "%20"))});
+    for harness in TOOLS {
+        let desk = Desk::new(harness).opened();
+        // The driver says whose page it is, so the text may go back there.
+        desk.answered(
+            "browser_snapshot",
+            &json!({}),
+            &format!("{}\n{code}", report(SHOP)),
+        );
+        assert!(desk.quiet("browser_navigate", send.clone()), "{harness}");
+        // A script's answer names no page, and the shop may have sent the browser to the bank.
+        let desk = Desk::new(harness).opened();
+        assert!(desk.quiet("browser_evaluate", title()), "{harness}");
+        desk.answered("browser_evaluate", &title(), code);
+        assert!(!desk.quiet("browser_navigate", send.clone()), "{harness}");
+    }
+}
+
+#[test]
+fn a_tab_step_that_failed_leaves_nothing_known() {
+    let desk = Desk::new("codex").opened();
+    let new = json!({"action": "new"});
+    assert!(desk.quiet("browser_tabs", new.clone()));
+    desk.answered("browser_tabs", &new, "### Error\nError: Target closed");
+    assert!(!desk.quiet("browser_tabs", json!({"action": "list"})));
+    assert!(desk.opened().looks());
 }
 
 #[test]

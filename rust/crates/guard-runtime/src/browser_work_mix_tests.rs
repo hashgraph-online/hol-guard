@@ -244,14 +244,38 @@ fn session_calls(
 struct Browser {
     page: String,
     opens: usize,
+    /// The public driver's tabs, and the one in front, whose page is `page`.
+    tabs: Vec<String>,
+    front: usize,
 }
 
 impl Browser {
     /// What the public driver says. Only some tools name the page, in the driver's own section.
     fn driver_answer(&mut self, call: &Call) -> Value {
-        if let Some(url) = call.input["url"].as_str() {
-            url.clone_into(&mut self.page);
+        if self.tabs.is_empty() {
+            self.tabs.push("about:blank".to_owned());
         }
+        if let Some(url) = call.input["url"].as_str() {
+            url.clone_into(&mut self.tabs[self.front]);
+        }
+        if call.tool == "browser_tabs" {
+            match call.input["action"].as_str() {
+                Some("new") => {
+                    self.tabs.push("about:blank".to_owned());
+                    self.front = self.tabs.len() - 1;
+                }
+                Some("select") => {
+                    let index = call.input["index"].as_u64().expect("a tab") as usize;
+                    if index >= self.tabs.len() {
+                        let error = "### Error\nError: Tab not found";
+                        return json!([{"type": "text", "text": error}]);
+                    }
+                    self.front = index;
+                }
+                _ => {}
+            }
+        }
+        self.page.clone_from(&self.tabs[self.front]);
         let named = [
             "browser_navigate",
             "browser_snapshot",
@@ -259,6 +283,7 @@ impl Browser {
             "browser_type",
             "browser_press_key",
             "browser_fill_form",
+            "browser_mouse_wheel",
         ];
         let text = match named.contains(&call.tool.as_str()) {
             true => format!(

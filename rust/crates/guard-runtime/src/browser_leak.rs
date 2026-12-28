@@ -14,6 +14,7 @@
 //! | [`route`]  | lists the steps that ask today and have a safe other way            |
 
 use std::collections::{HashMap, VecDeque};
+#[cfg(not(test))]
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use guard_command::browser_driver_pages::DriverPages;
@@ -274,17 +275,39 @@ impl Sessions {
     }
 }
 
-static SESSIONS: LazyLock<Mutex<Sessions>> = LazyLock::new(Mutex::default);
+/// The session `key` used a browser that every session of its AI tool shares, so what the others
+/// knew about its pages no longer holds.
+pub(crate) fn note_shared_browser(key: &str, call: &DriverCall) {
+    if !call.moves_a_shared_browser() {
+        return;
+    }
+    with_sessions(|sessions| {
+        for other in sessions.0.iter_mut().filter(|other| other.key != key) {
+            let drivers = other.drivers.values_mut();
+            drivers.for_each(DriverPages::moved_by_another_session);
+        }
+    });
+}
+
+#[cfg(not(test))]
+fn with_sessions<T>(work: impl FnOnce(&mut Sessions) -> T) -> T {
+    static SESSIONS: LazyLock<Mutex<Sessions>> = LazyLock::new(Mutex::default);
+    work(&mut SESSIONS.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// Tests run side by side in one process, and one's Cursor chat is not another's.
+#[cfg(test)]
+fn with_sessions<T>(work: impl FnOnce(&mut Sessions) -> T) -> T {
+    thread_local!(static SESSIONS: std::cell::RefCell<Sessions> = std::cell::RefCell::default());
+    SESSIONS.with_borrow_mut(work)
+}
 
 pub(crate) fn with_session<T>(key: &str, work: impl FnOnce(&mut Session) -> T) -> T {
     if key.is_empty() {
         // Calls that name no session must not share a memory.
         return work(&mut Session::new(key));
     }
-    SESSIONS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .with(key, work)
+    with_sessions(|sessions| sessions.with(key, work))
 }
 
 #[cfg(test)]

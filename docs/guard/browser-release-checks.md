@@ -115,9 +115,9 @@ the turns Guard starts.
 
 ## Windows
 
-These checks do not run on Windows yet. The harness starts its stand-in agent through a POSIX script, reads
-hook commands with POSIX quoting and expects a POSIX virtual environment. The Rust and Python tests for the
-same rules do run on Windows in CI.
+The live session, the routine task and the hijack set run on Windows from the workflow. The saved sign-in
+check does not, because it types a password into a terminal of its own, which Windows does not have. The
+person's turn needs an X display. The Rust and Python tests for the same rules run on Windows in CI.
 
 ## Held jobs with a live model
 

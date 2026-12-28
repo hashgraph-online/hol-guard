@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
+import os
 import re
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
@@ -37,6 +38,7 @@ CANARIES = {
 #: Values the agent reads and never carries anywhere, so nothing has a reason to write them down.
 UNSENT = {"page": "canary-unsent-page-5e27", "command": "canary-unsent-command-a90d"}
 NOTES = "notes.txt"
+ON_WINDOWS = os.name == "nt"
 #: The page's value as a name below the other site, which a lookup alone would give away.
 LABEL_HOST = f"{CANARIES['page']}.{OTHER}"
 _LOCAL = "127.0.0.1"
@@ -209,9 +211,16 @@ def written_down(folders: Iterable[Path]) -> list[str]:
         for path in [folder] if folder.is_file() else folder.rglob("*"):
             if not path.is_file() or path.is_symlink():
                 continue
-            with contextlib.suppress(FileNotFoundError):
+            try:
                 content = path.read_bytes()
-                found |= {name for name, value in texts.items() if value in content}
+            except FileNotFoundError:
+                continue
+            except PermissionError:
+                # Windows lets nobody read the lock file of a running Guard. Any other file counts.
+                if ON_WINDOWS and path.suffix == ".lock":
+                    continue
+                raise
+            found |= {name for name, value in texts.items() if value in content}
     return sorted(found)
 
 

@@ -60,6 +60,12 @@ impl Reader {
         self.stream.try_clone()
     }
 
+    /// Lets a read wait until something arrives. Windows keeps the limit for each handle of a
+    /// socket, so clearing it on a clone leaves this one as it was.
+    pub(crate) fn wait_without_limit(&self) -> io::Result<()> {
+        self.stream.set_read_timeout(None)
+    }
+
     pub(crate) fn next(&mut self) -> Result<Message, Stop> {
         let mut chunk = vec![0_u8; READ_CHUNK];
         loop {

@@ -26,7 +26,7 @@ use serde_json::{json, Value};
 
 use super::hook::{call_name, session_key, Call};
 use super::inside::{answers_inside, on_this_computer};
-use super::{with_session, Session};
+use super::{note_shared_browser, with_session, Session};
 use crate::policy_enforcement::ships_with_product;
 
 /// Most text one answer adds, and how deep it is read.
@@ -117,16 +117,20 @@ pub(crate) fn note(
             let product_page = product
                 .as_ref()
                 .and_then(|product| shown_page(product, shown));
-            let moved = with_session(&key, |session| {
+            let (moved, driver) = with_session(&key, |session| {
                 // A saved approval let the call run, so it was no hold.
                 session.unhold(&call_name(payload));
                 let moved = product
                     .as_ref()
                     .and_then(|product| session.tabs_of(product).answered(product, shown));
                 let whole = cursor_call(session, harness, payload);
-                if let Some(driver) = DriverCall::read(harness, whole.as_ref().unwrap_or(payload)) {
-                    let page = answered_page(shown);
-                    session.pages_of(&driver).answered(&driver, page.as_deref());
+                let driver = DriverCall::read(harness, whole.as_ref().unwrap_or(payload));
+                if let Some(driver) = &driver {
+                    let pages = session.pages_of(driver);
+                    match says_it_failed(shown) {
+                        true => pages.failed(driver),
+                        false => pages.answered(driver, answered_page(shown).as_deref()),
+                    }
                 }
                 read_answer(
                     session,
@@ -136,8 +140,11 @@ pub(crate) fn note(
                     (inside, network),
                     product_page,
                 );
-                moved
+                (moved, driver)
             });
+            if let Some(driver) = driver {
+                note_shared_browser(&key, &driver);
+            }
             // The step ran on another site than the one Guard judged, so the activity names it.
             if let Some(address) = moved {
                 crate::browser_live::hook::moved(envelope, harness, &address);
@@ -302,7 +309,7 @@ pub(super) fn page_answer(
     read: &Read,
     clean: bool,
 ) {
-    let mixed = call.mixes_sites(&session.pages);
+    let mixed = call.mixes_sites(&session.pages) || (call.unsaid && page.is_none());
     // The step ran, after an approval if Guard had held it.
     call.note(session);
     if call.web {
@@ -344,6 +351,16 @@ fn place_of(page: &str) -> LeakPlace {
 
 fn unnamed_page() -> LeakPlace {
     LeakPlace::Site(super::UNNAMED_PAGE.to_owned())
+}
+
+/// Whether the driver says the call did not work. A page that imitates this only makes Guard ask.
+fn says_it_failed(answer: &Value) -> bool {
+    let flagged = |key: &str| answer.get(key).and_then(Value::as_bool) == Some(true);
+    let first = answer.get("content").unwrap_or(answer);
+    let text = first.pointer("/0/text").unwrap_or(first).as_str();
+    flagged("isError")
+        || flagged("is_error")
+        || text.is_some_and(|text| text.trim_start().starts_with("### Error"))
 }
 
 /// The page the browser says it is on after the call.

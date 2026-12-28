@@ -13,7 +13,9 @@ fn call(step: DriverStep) -> DriverCall {
 }
 
 fn runs(pages: &mut DriverPages, step: DriverStep, page: Option<&str>) {
-    let call = call(step);
+    let mut call = call(step);
+    // Only the wheel is a look that names its page.
+    call.reports &= call.step != DriverStep::Look;
     pages.starts(&call);
     pages.answered(&call, page);
 }
@@ -134,4 +136,70 @@ fn an_address_that_always_asks_opens_no_known_page() {
         runs(&mut pages, step, Some(address));
         assert!(!quiet(&pages, DriverStep::Look), "{address}");
     }
+}
+
+#[test]
+fn a_page_that_is_in_doubt_or_could_open_tabs_keeps_the_tab_list_asking() {
+    let mut pages = opened();
+    pages.starts(&call(DriverStep::Other));
+    assert!(!quiet(&pages, DriverStep::Look), "the act is still running");
+    pages.answered(&call(DriverStep::Other), Some(SHOP));
+    assert!(quiet(&pages, DriverStep::Look));
+    for step in [DriverStep::List, DriverStep::New, DriverStep::Select(0)] {
+        assert!(!quiet(&pages, step.clone()), "{step:?}");
+    }
+}
+
+#[test]
+fn a_look_that_can_move_the_page_waits_for_the_drivers_report() {
+    let mut pages = opened();
+    let wheel = call(DriverStep::Look);
+    pages.starts(&wheel);
+    assert!(!quiet(&pages, DriverStep::Look));
+    pages.answered(&wheel, Some(SHOP));
+    assert!(quiet(&pages, DriverStep::Look));
+    pages.starts(&wheel);
+    pages.answered(&wheel, Some(BANK));
+    assert!(!quiet(&pages, DriverStep::Look));
+}
+
+#[test]
+fn a_step_on_the_tabs_counts_once_it_worked() {
+    for step in [DriverStep::New, DriverStep::Select(0)] {
+        let mut pages = opened();
+        pages.starts(&call(step.clone()));
+        for next in [DriverStep::Look, DriverStep::List, DriverStep::Select(0)] {
+            assert!(!quiet(&pages, next.clone()), "{step:?}, then {next:?}");
+        }
+        pages.failed(&call(step.clone()));
+        runs(&mut pages, DriverStep::Still, Some(SHOP));
+        assert!(!quiet(&pages, DriverStep::Look), "{step:?} failed");
+        runs(&mut pages, DriverStep::Open(SHOP.to_owned()), Some(SHOP));
+        assert!(quiet(&pages, DriverStep::Look), "{step:?}: a new open");
+        assert!(!quiet(&pages, DriverStep::List), "{step:?}");
+    }
+}
+
+#[test]
+fn a_block_on_the_page_in_front_does_not_hold_the_agent_there() {
+    let pages = opened();
+    for step in [DriverStep::Open(BANK.to_owned()), DriverStep::Close] {
+        assert!(pages.addresses(&call(step.clone())).is_empty(), "{step:?}");
+    }
+    assert_eq!(pages.addresses(&call(DriverStep::Other)), [SHOP]);
+}
+
+#[test]
+fn another_session_in_the_same_browser_ends_what_is_known() {
+    let mut own = opened();
+    own.moved_by_another_session();
+    assert!(quiet(&own, DriverStep::Look), "this browser is not shared");
+    let mut open = call(DriverStep::Open(SHOP.to_owned()));
+    open.shared_server = true;
+    let mut pages = DriverPages::default();
+    pages.starts(&open);
+    pages.answered(&open, Some(SHOP));
+    assert!(quiet(&pages, DriverStep::Look));
+    pages.moved_by_another_session();
+    assert!(!quiet(&pages, DriverStep::Look));
 }

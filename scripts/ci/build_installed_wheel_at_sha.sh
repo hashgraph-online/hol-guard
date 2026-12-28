@@ -80,7 +80,7 @@ fi
 "$identity_binary" compile < source-build.json > source-compiled.json
 
 uv build --wheel --out-dir pure-dist
-rule_digest=$("$runtime" capabilities --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["rule_digest"])' | tr -d '\r')
+rule_digest=$("$runtime" capabilities --json | "$bin/python$exe" -c 'import json,sys; print(json.load(sys.stdin)["rule_digest"])' | tr -d '\r')
 "$bin/python$exe" scripts/build_native_hol_guard_wheel.py \
   --wheel "pure-dist/hol_guard-${version}-py3-none-any.whl" \
   --runtime "$runtime" \

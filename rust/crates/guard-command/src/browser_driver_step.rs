@@ -90,6 +90,20 @@ pub struct DriverCall {
 }
 
 impl DriverCall {
+    /// Whether the call reads a page and the answer does not say which one it was.
+    pub fn leaves_its_page_unsaid(&self) -> bool {
+        self.step == DriverStep::Look && !self.reports
+    }
+
+    /// Whether another session in the same browser can end up on another page after this call.
+    pub fn moves_a_shared_browser(&self) -> bool {
+        self.shared_server
+            && !matches!(
+                self.step,
+                DriverStep::Look | DriverStep::Still | DriverStep::List
+            )
+    }
+
     /// Reads a hook payload. `None` for any other server.
     pub fn read(harness: &str, payload: &Value) -> Option<Self> {
         let call = hook_browser_mcp_call(harness, payload)?;

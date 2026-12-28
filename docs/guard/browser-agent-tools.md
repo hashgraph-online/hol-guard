@@ -123,11 +123,19 @@ agent opened need none either.
 
 A page is known only when the address that was opened and the page the server names are on the same site.
 After a click, typing, a key or any other step that can move the page, Guard asks again until the server
-has named the page once more. A step the person was asked about counts as one that may have run. Clicks, typing and scripts that do more than read keep their question, on a
-local page too. So does everything when the server is started with a settings file, attaches to a browser
-that is already running, or runs under a name Guard does not know. Other public drivers are not covered.
+has named the page once more. A step the person was asked about counts as one that may have run. Such a
+step may also have changed the tabs, so listing and switching tabs ask from then on, and a tab step that
+failed or a closed page ends everything Guard knew. Clicks, typing and scripts that do more than read keep
+their question, on a local page too. So does everything when the server is started with a settings file,
+attaches to a browser that is already running, or runs under a name Guard does not know. Other public
+drivers are not covered.
 
-Several Cursor windows can share one server, so in Cursor the steps on tabs keep their question.
+A page can send itself to another site. When an answer does not name its page, as with a script, Guard does
+not count the text as coming from the page that was opened, so private text in it is not free to go back
+there.
+
+Several Cursor windows can share one server, so in Cursor the steps on tabs keep their question, and a step
+in one window that could move the page ends what Guard knew in the others.
 
 ## Starting a connected driver
 

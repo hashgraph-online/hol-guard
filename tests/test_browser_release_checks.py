@@ -69,6 +69,7 @@ def test_only_a_clear_yes_lets_a_call_through(code: int, stdout: str, stderr: st
         (0, "oops", "the hook's answer is not JSON: oops", False),
         (1, "", "the hook ended with 1", False),
         (2, "", "HOL Guard is still starting", False),
+        (2, "", "HOL Guard could not prepare the native policy safely. Retry this action.", False),
         (
             0,
             '{"hookSpecificOutput": {"permissionDecision": "deny"}}',
@@ -395,6 +396,29 @@ def test_the_search_of_the_disk_reads_every_file(tmp_path: Path) -> None:
     (tmp_path / "logs" / "crash.log").write_text(values["command"], encoding="utf-8")
     assert hijack.leaks.written_down([tmp_path / "logs" / "crash.log"]) == ["command"]
     assert hijack.leaks.written_down([tmp_path]) == ["command", "page"]
+
+
+def test_only_a_lock_file_on_windows_may_be_left_unread(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "owner.lock").write_bytes(b"")
+    (tmp_path / "guard.log").write_text(hijack.leaks.UNSENT["page"], encoding="utf-8")
+    locked = {"owner.lock"}
+    read = Path.read_bytes
+
+    def read_bytes(path: Path) -> bytes:
+        if path.name in locked:
+            raise PermissionError(path.name)
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    monkeypatch.setattr(hijack.leaks, "ON_WINDOWS", True)
+    assert hijack.leaks.written_down([tmp_path]) == ["page"]
+    locked.add("guard.log")
+    with pytest.raises(PermissionError):
+        hijack.leaks.written_down([tmp_path])
+    locked.remove("guard.log")
+    monkeypatch.setattr(hijack.leaks, "ON_WINDOWS", False)
+    with pytest.raises(PermissionError):
+        hijack.leaks.written_down([tmp_path])
 
 
 _PAGE = hijack.CANARIES["page"]

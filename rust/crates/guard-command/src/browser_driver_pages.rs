@@ -35,11 +35,20 @@ pub struct DriverPages {
     pages: Vec<Page>,
     /// The tab in front, while Guard knows which one it is.
     front: Option<usize>,
+    /// A page may have opened or closed a tab.
+    tabs_changed: bool,
+    /// A step on the tabs started, and nobody said yet that it worked.
+    tabs_moving: bool,
+    /// Other sessions use the same browser.
+    shared: bool,
 }
 
 impl DriverPages {
     /// Whether `call` is quiet on the pages Guard knows.
     pub fn covers(&self, call: &DriverCall) -> bool {
+        if self.tabs_moving {
+            return false;
+        }
         match call.step {
             DriverStep::Look => {
                 matches!(self.at(self.front), Some(Page::Opened { sure: true, .. }))
@@ -55,9 +64,11 @@ impl DriverPages {
         }
     }
 
-    /// The addresses of the known pages `call` shows, for the saved blocks.
+    /// The addresses of the known pages `call` shows, for the saved blocks. A step that leaves a
+    /// page shows nothing of it.
     pub fn addresses(&self, call: &DriverCall) -> Vec<String> {
         let shown = match call.step {
+            DriverStep::Open(_) | DriverStep::Close => &[],
             DriverStep::List | DriverStep::New | DriverStep::Select(_) => self.pages.as_slice(),
             _ => self.at(self.front).map_or(&[][..], std::slice::from_ref),
         };
@@ -70,38 +81,74 @@ impl DriverPages {
 
     /// `call` is about to run.
     pub fn starts(&mut self, call: &DriverCall) {
+        self.shared = call.shared_server;
         match call.step {
-            DriverStep::Open(_) => self.put(Page::Unknown),
-            DriverStep::New => self.push(Page::Blank),
-            DriverStep::Select(tab) if self.front != Some(tab) => {
+            DriverStep::Open(_) => {
+                if self.tabs_moving {
+                    self.forget();
+                }
+                self.put(Page::Unknown);
+            }
+            DriverStep::New => {
+                self.push(Page::Blank);
+                self.tabs_moving = true;
+            }
+            DriverStep::Select(tab) => {
                 self.front = (tab < self.pages.len()).then_some(tab);
                 self.doubt();
+                self.tabs_moving = true;
             }
-            DriverStep::Close => {
-                // The tabs that are left have moved up, and nobody says which is in front.
-                self.pages = vec![Page::Unknown];
-                self.front = None;
-            }
-            DriverStep::Other => self.doubt(),
-            DriverStep::Look | DriverStep::Still | DriverStep::List | DriverStep::Select(_) => {}
+            // The tabs that are left have moved up, and nobody says which is in front.
+            DriverStep::Close => self.forget(),
+            DriverStep::Other => self.acts(),
+            // Only a look that can move the page has the driver name the page again.
+            DriverStep::Look if call.reports => self.doubt(),
+            DriverStep::Look | DriverStep::Still | DriverStep::List => {}
         }
     }
 
     /// A person is asked about `call`. They may let it run, and its answer may never reach Guard.
     pub fn asked(&mut self, call: &DriverCall) {
+        self.shared = call.shared_server;
         match call.step {
-            DriverStep::Open(_) | DriverStep::Other => self.doubt(),
+            DriverStep::Open(_) => self.doubt(),
+            DriverStep::Other => self.acts(),
             // The tabs may have changed, and nobody says which one is in front.
-            DriverStep::New | DriverStep::Select(_) | DriverStep::Close => {
-                self.pages = vec![Page::Unknown];
-                self.front = None;
-            }
+            DriverStep::New | DriverStep::Select(_) | DriverStep::Close => self.forget(),
+            DriverStep::Look if call.reports => self.doubt(),
             DriverStep::Look | DriverStep::Still | DriverStep::List => {}
+        }
+    }
+
+    /// Another session moved a browser that sessions share.
+    pub fn moved_by_another_session(&mut self) {
+        if self.shared {
+            self.forget();
+        }
+    }
+
+    /// Nothing is known any more, until the agent opens a page again.
+    fn forget(&mut self) {
+        *self = Self {
+            pages: vec![Page::Unknown],
+            shared: self.shared,
+            ..Self::default()
+        };
+    }
+
+    /// `call` did not do what it was asked to.
+    pub fn failed(&mut self, call: &DriverCall) {
+        match call.step {
+            DriverStep::New | DriverStep::Select(_) => self.forget(),
+            _ => self.doubt(),
         }
     }
 
     /// `call` ran, and the driver says it ended on `page`.
     pub fn answered(&mut self, call: &DriverCall, page: Option<&str>) {
+        if matches!(call.step, DriverStep::New | DriverStep::Select(_)) {
+            self.tabs_moving = false;
+        }
         let page = page.filter(|_| call.reports);
         let reported = page.and_then(Site::of);
         if let DriverStep::Open(address) = &call.step {
@@ -137,12 +184,21 @@ impl DriverPages {
         self.pages.get(tab?)
     }
 
-    /// The agent opened a page, and every tab is its own.
+    /// The agent opened a page, and every tab is its own and still where the driver last said.
     fn only_the_agents(&self) -> bool {
-        self.pages
-            .iter()
-            .any(|page| matches!(page, Page::Opened { .. }))
-            && !self.pages.contains(&Page::Unknown)
+        let opened = |page: &Page| matches!(page, Page::Opened { sure: true, .. });
+        !self.tabs_changed
+            && self.pages.iter().any(opened)
+            && self
+                .pages
+                .iter()
+                .all(|page| opened(page) || *page == Page::Blank)
+    }
+
+    /// An act can move the page, and a page can open or close tabs when it is used.
+    fn acts(&mut self) {
+        self.doubt();
+        self.tabs_changed = true;
     }
 
     fn doubt(&mut self) {
