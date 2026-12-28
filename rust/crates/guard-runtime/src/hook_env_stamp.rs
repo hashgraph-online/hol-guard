@@ -103,7 +103,7 @@ pub(crate) fn decode_environment(
         collision: false,
     };
     for (name, value) in variables {
-        let name = decode_os(&name, &mut decoded);
+        let name = kept_name(decode_os(&name, &mut decoded), cfg!(windows));
         let value = decode_os(&value, &mut decoded);
         // CPython's `convertenviron` keeps the first duplicate of a name.
         if !decoded.entries.iter().any(|(key, _)| *key == name) {
@@ -264,12 +264,14 @@ pub(crate) fn collect_hook_execution_environment(environment: &DecodedEnvironmen
         Some(value) => PyVal::Str(value.to_owned()),
         None => PyVal::Null,
     };
+    let home = git_home(|name| lookup(environment, name), cfg!(windows));
+    let home = home.as_deref();
     let mut stamp = vec![
         (
             "path".to_owned(),
             PyVal::Str(lookup(environment, "PATH").unwrap_or_default().to_owned()),
         ),
-        ("home".to_owned(), optional(lookup(environment, "HOME"))),
+        ("home".to_owned(), optional(home)),
         (
             "git_pager_disabled".to_owned(),
             PyVal::Bool(pager_default_equivalent(lookup(environment, "GIT_PAGER"))),
@@ -307,14 +309,10 @@ pub(crate) fn collect_hook_execution_environment(environment: &DecodedEnvironmen
     if lookup(environment, "NODE_OPTIONS").is_some_and(guard_contracts::node_options_inert) {
         stamp.push(("node_options_inert".to_owned(), PyVal::Bool(true)));
     }
-    if guard_contracts::cargo_home_default(
-        lookup(environment, "HOME"),
-        lookup(environment, "CARGO_HOME"),
-    ) {
+    if guard_contracts::cargo_home_default(home, lookup(environment, "CARGO_HOME")) {
         stamp.push(("cargo_home_default".to_owned(), PyVal::Bool(true)));
     }
-    if guard_contracts::appdata_default(lookup(environment, "HOME"), lookup(environment, "APPDATA"))
-    {
+    if guard_contracts::appdata_default(home, lookup(environment, "APPDATA")) {
         stamp.push(("appdata_default".to_owned(), PyVal::Bool(true)));
     }
     if guard_contracts::git_config_environment_inert(|name| lookup(environment, name)) {
@@ -490,6 +488,10 @@ pub(crate) fn write_string(text: &str, ensure_ascii: bool, unmap: bool, out: &mu
     }
     out.push('"');
 }
+
+#[path = "hook_env_stamp_windows.rs"]
+mod windows;
+use windows::{git_home, kept_name};
 
 #[cfg(all(test, unix))]
 #[path = "hook_env_stamp_tests.rs"]
