@@ -701,14 +701,25 @@
       "rule_seconds": 5,
       "binding": "edge-structured-output-binding-v1",
       "view": "edge-structured-output-v1",
-      "external": [
-        "pi",
-        "omp"
-      ],
       "frames": [
-        {"schema":"guard-hook-envelope.v2", "generation":true, "sink_flag":true,
-         "receipt_flags":["record_activity", "record_pre_tool_activity"]},
-        {"schema":"guard-hook-edge-client.v1", "generation":false, "sink_flag":false, "receipt_flags":[]}
+        {
+          "schema": "guard-hook-envelope.v2",
+          "snapshot": {"policy_generation": "generation"},
+          "receipt": {"record_receipt": true, "record_activity": true, "record_pre_tool_activity": true},
+          "sink": {"cursor": {"native_sink": true}},
+          "review": {"review_payload_facts": true},
+          "external": [["pi", "omp"], ["pi", "omp"]],
+          "prefix": [[[], []], [[], []]]
+        },
+        {
+          "schema": "guard-hook-edge-client.v1",
+          "snapshot": {},
+          "receipt": {"record_receipt": true},
+          "sink": {},
+          "review": {},
+          "external": [["pi", "omp"], null],
+          "prefix": [[[], []], [["worker_handoff"], ["worker_handoff", "queue_delivery"]]]
+        }
       ],
       "optional": {
         "envelope": "native-hook-edge-envelope-v1",

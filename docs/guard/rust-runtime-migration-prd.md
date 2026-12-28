@@ -8,6 +8,8 @@ Keep one combined delivery branch through removal and review. Before launching e
 
 ### Combined delivery and recovery
 
+Ship request framing with the worker in the same PR. Rust defines the fields that earlier clients need on the wire and the fields that current residents derive. A current client must strip the ordered handoff flags before forwarding the request. Both paths must bind the same workspace, policy generation and request identity. Only the trusted source route may widen source access.
+
 Verify approval delivery, outage rendering and contained launches together in the combined wheel. Rust pairs each review disposition with its permitted settlement. Reject missing or contradictory pairs. Expired reviews must deny locally without starting a renderer. Only a Windows sink with a daemon marker waits for the direct lane to reopen.
 
 Keep retry policy and its installed checks in the same PR as the worker migration. Rust selects the five temporary lane refusals that allow a retry and sets the delay. An uncertain reply, an exhausted wait budget or a different refusal ends the retry loop. The CLI must never replay a request that may already have reached the store.

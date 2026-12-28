@@ -166,12 +166,6 @@ def review_raw_hook_native(
         return None
     supports = {name for name, feature in _EDGE["optional"].items() if feature in status.capabilities.features}
     native_envelope = "envelope" in supports
-    if source_route_harness is not None and (not native_envelope or "source" not in supports):
-        # Older launchers can only transport the legacy envelope flag.
-        source_ref_external_allowed = canonical_harness(source_route_harness) in _EDGE["external"]
-        source_route_harness = None
-    if local_cli_rules is not None and review_facts and not native_envelope:
-        local_cli_rules = {**local_cli_rules, "review_payload_facts": True}
     rust_probe_request_id = _rust_probe_request_id(payload)
     if rust_probe_request_id == "":
         return None
@@ -239,9 +233,8 @@ def review_raw_hook_native(
         post_tool_evidence_ack=post_tool_evidence_ack,
         structured_output_config=structured_output_config,
         containment_sink=sink_command,
-        # Cursor's route probe may name the runtime's own sink, which this
-        # daemon admits on `beforeShellExecution` (`cursor_shell_route`).
-        native_sink=harness == "cursor",
+        source_route_supported="source" in supports,
+        review_facts=review_facts,
         native_envelope=native_envelope,
     )
     if encoded is None:

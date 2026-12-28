@@ -140,12 +140,15 @@ def _encode_hook_envelope(
     post_tool_evidence_ack: bool = False,
     structured_output_config: Mapping[str, object] | None = None,
     containment_sink: Sequence[str] | None = None,
-    native_sink: bool = False,
+    source_route_supported: bool = False,
+    review_facts: bool = False,
     native_envelope: bool = False,
     worker_handoff: bool = False,
     queue_delivery: bool = False,
 ) -> bytes | None:
     frame = _FRAMES[int(native_envelope)]
+    prefix = frame["prefix"][int(worker_handoff)][int(queue_delivery)]
+    external = frame["external"][int(source_route_supported)]
     raw_payload = dict(payload)
     caller_context = raw_payload.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
     source: dict[str, object] = {
@@ -155,9 +158,8 @@ def _encode_hook_envelope(
     }
     envelope: dict[str, object] = {
         "schema": frame["schema"],
-        # The client removes this prefix before delivering to any resident.
-        **({"worker_handoff": True} if worker_handoff else {}),
-        **({"queue_delivery": True} if worker_handoff and queue_delivery else {}),
+        # The client strips these flags in wire order before delivery.
+        **dict.fromkeys(prefix, True),
         "request_id": request_id,
         "harness": harness,
         "event": event,
@@ -176,22 +178,22 @@ def _encode_hook_envelope(
     }
     if source_route_harness is None:
         source["source_ref_external_allowed"] = source_ref_external_allowed
+    elif external is not None:
+        source["source_ref_external_allowed"] = canonical_harness(source_route_harness) in external
     else:
         envelope["source_route_harness"] = source_route_harness
-    if frame["generation"]:
-        envelope["policy_generation"] = snapshot["generation"]
+    envelope.update({field: snapshot[key] for field, key in frame["snapshot"].items()})
     if recording_only:
         envelope["recording_only"] = True
     if local_cli_rules is not None:
-        envelope["local_cli_rules"] = dict(local_cli_rules)
+        envelope["local_cli_rules"] = {**local_cli_rules, **(frame["review"] if review_facts else {})}
     if observe_local_cli:
         envelope["observe_local_cli"] = True
-    flags = frame["receipt_flags"] if record_receipt else ()
     if record_receipt:
-        envelope["record_receipt"] = True
-    if record_pre_tool_activity or "record_pre_tool_activity" in flags:
+        envelope.update(frame["receipt"])
+    if record_pre_tool_activity:
         envelope["record_pre_tool_activity"] = True
-    if record_activity or "record_activity" in flags:
+    if record_activity:
         envelope["record_activity"] = True
     if post_tool_evidence_ack:
         envelope["post_tool_evidence_ack"] = True
@@ -199,8 +201,7 @@ def _encode_hook_envelope(
         envelope["structured_output_config"] = dict(structured_output_config)
     if containment_sink is not None:
         sink: dict[str, object] = {"sink_command": list(containment_sink)}
-        if native_sink and frame["sink_flag"]:
-            sink["native_sink"] = True
+        sink.update(frame["sink"].get(harness, {}))
         envelope["containment_sink"] = sink
     if execution_context_supported and caller_context is not None:
         if not isinstance(caller_context, Mapping):

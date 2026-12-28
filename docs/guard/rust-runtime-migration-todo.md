@@ -8,10 +8,13 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
-- [ ] Verify the Rust approval dispatch table, outage renderer limits and contained lane wait in the same installed build. With missing review evidence and an expired deadline, the previous wheel started four processes with 3.63.0 and six with 3.62.0 on macOS arm64. The revised source started none and denied both requests. Repeat with time remaining and confirm the renderer can answer again.
+- [x] At `0797129ce3` on macOS arm64, the installed wheel denied reviews missing evidence with no renderer starts after expiry on both 3.63.0 and 3.62.0. With five seconds remaining both started four processes and still denied the request.
+- [ ] Verify approval dispatch, outage renderer limits and the Windows contained lane wait in the final installed build.
+- [ ] Verify the packaged Rust request frames with both runtime versions. Check receipt activity, source routing, the Cursor sink and the order of client flags. Reject a reply from another harness with a matching request ID and confirm recovery on a fresh call.
 
 - [x] Move the direct lane retry policy and delay into the Rust availability contract. The CLI supplies elapsed time and reply certainty and performs the wait.
 - [x] On macOS arm64 with the 3.63.0 wheel, withdraw the workspace acknowledgement. The CLI tried once without a wait budget, retried at 250 ms intervals with time available and received a native answer after the publisher reopened the lane. A timed-out send produced one attempt and no replay.
+- [x] The matched 3.62.0 package and binary published and republished the workspace on macOS arm64.
 - [ ] Verify successful reopening on the prior runtime. With the 3.62.0 binary forced into the 3.63.0 installation, workspace publication failed. With both zero and three seconds to wait, the incomplete binding produced one attempt and blocked the request with `native_pre_tool_unavailable`.
 
 - [ ] Finish the source and wheel inventory. At `120be076ae`, the ownership check tracks 8,109 lines across 29 Python files for hook control and transport. The overlapping set of 43 Guard Python paths containing `hook` covers 11,855 lines. The combined branch retires 30 modules. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.

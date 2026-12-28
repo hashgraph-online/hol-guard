@@ -14,6 +14,37 @@ pub(crate) const BASH_FEATURE: &str = "native-bound-bash-envelope-v1";
 pub(crate) const BASH_COMMAND: &str = "bound-bash-envelope";
 
 const RECEIPT_ACTIVITY: [&str; 2] = ["record_activity", "record_pre_tool_activity"];
+const NATIVE_SINK_HARNESS: &str = "cursor";
+
+/// An earlier client needs the materialized fields on the wire. A current
+/// client derives them itself and rejects caller-supplied sink and rule stamps.
+fn frames() -> Value {
+    let external = crate::hook_direct::pi::PI_HARNESSES;
+    let mut receipt = json!({"record_receipt": true});
+    for key in RECEIPT_ACTIVITY {
+        receipt[key] = json!(true);
+    }
+    json!([
+        {
+            "schema": GUARD_HOOK_ENVELOPE_V2_SCHEMA,
+            "snapshot": {"policy_generation": "generation"},
+            "receipt": receipt,
+            "sink": {(NATIVE_SINK_HARNESS): {"native_sink": true}},
+            "review": {"review_payload_facts": true},
+            "external": [external, external],
+            "prefix": [[[], []], [[], []]]
+        },
+        {
+            "schema": CLIENT_SCHEMA,
+            "snapshot": {},
+            "receipt": {"record_receipt": true},
+            "sink": {},
+            "review": {},
+            "external": [external, null],
+            "prefix": [[[], []], [["worker_handoff"], ["worker_handoff", "queue_delivery"]]]
+        }
+    ])
+}
 
 /// Admission requirements for clients negotiating an earlier resident.
 pub(crate) fn transport() -> Value {
@@ -39,12 +70,7 @@ pub(crate) fn transport() -> Value {
         "rule_seconds": 5,
         "binding": crate::edge_structured::DIRECT_LANE_FEATURE,
         "view": "edge-structured-output-v1",
-        "external": crate::hook_direct::pi::PI_HARNESSES,
-        "frames": [
-            {"schema":GUARD_HOOK_ENVELOPE_V2_SCHEMA, "generation":true,
-             "sink_flag":true, "receipt_flags":RECEIPT_ACTIVITY},
-            {"schema":CLIENT_SCHEMA, "generation":false, "sink_flag":false, "receipt_flags":[]}
-        ],
+        "frames": frames(),
         "optional": {
             "envelope": FEATURE,
             "source": SOURCE_ROUTE_FEATURE,
@@ -237,7 +263,7 @@ pub(crate) fn materialize(value: &mut Value) -> Result<bool, String> {
         }
     }
 
-    let cursor = wire.get("harness").and_then(Value::as_str) == Some("cursor");
+    let cursor = wire.get("harness").and_then(Value::as_str) == Some(NATIVE_SINK_HARNESS);
     if let Some(sink) = wire
         .get_mut("containment_sink")
         .and_then(Value::as_object_mut)
