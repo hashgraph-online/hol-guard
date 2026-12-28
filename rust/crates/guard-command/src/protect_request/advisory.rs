@@ -243,7 +243,9 @@ pub fn evaluate_protect_request_in(
             matched,
         };
     }
-    if request.package_manager.as_deref() == Some("blood") && request.install_kind == "package_update" {
+    if request.package_manager.as_deref() == Some("blood")
+        && request.install_kind == "package_update"
+    {
         return ProtectVerdict {
             action: "review",
             reason: "Blood resolves dependencies from manifests again. Review the new sources before updating.".into(),
