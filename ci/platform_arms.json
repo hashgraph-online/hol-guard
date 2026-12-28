@@ -1829,7 +1829,7 @@
   {
    "verdict": "windows-equivalent",
    "note": "Spawns the fallback on the same stdio and returns its exit code because Windows has no `exec`. Used only when no SessionStart event was read; with one, both platforms run the same child that gets the event on stdin.",
-   "file": "rust/crates/guard-runtime/src/claude_session_start.rs",
+   "file": "rust/crates/guard-runtime/src/claude_session_start_fallback.rs",
    "item": "fn replace(argv: &[String]) -> i32",
    "cfg": "not(unix)",
    "body": "7ba0c4e1be96"
