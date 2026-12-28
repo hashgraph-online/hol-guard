@@ -152,6 +152,11 @@ impl CloudContext<'_> {
     }
 
     fn handle_os_error(&self, error: &EvalError) -> CloudOutcome {
+        if self.artifact.metadata["package_manager"] == "blood"
+            && crate::blood_releases::offline_report(self.store).is_some()
+        {
+            return (None, None);
+        }
         if self.deps.guard_sync.is_timeout_error(error) {
             if self.failure_decision() == "block" {
                 // A timeout is an availability failure, not a package verdict.

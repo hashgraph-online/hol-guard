@@ -132,6 +132,11 @@ pub fn evaluate_package_request_artifact(
             if super::source_review::blood_update_review(artifact, &mut result) {
                 result = super::review_triggers::refinalize(deps, artifact, result, "ask".into());
             }
+            if artifact.metadata["package_manager"] == "blood"
+                && super::targets::targets_from_artifact(artifact).len() == 1
+            {
+                crate::blood_releases::summarize(&mut result.reasons);
+            }
             Ok(result)
         }
         (None, Some(error)) => Err(error),
