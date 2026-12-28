@@ -280,7 +280,17 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
 
     try:
         if inspector is not None:
+
+            def old_worker_body(payload, *, offer):
+                from codex_plugin_scanner.guard.runtime.command_inspection_terminal_wire import VERSION
+
+                assert current and offer == VERSION
+                return inspector(payload)
+
+            # Keep the old body-only producer as a compatibility control for the
+            # current edge. A separate terminal test observes the real producer.
             daemon._server.extension_control_api.inspect_command = inspector
+            daemon._server.extension_control_api.inspect_command_terminal = old_worker_body
         daemon.start()
         # Wait for the optional hook worker to settle, then verify the live
         # daemon's own authenticated identity (not optional warm-up success).
@@ -428,4 +438,15 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
         assert calls == [{"op": "reach", "command": "git status"}]
         assert private is None
     assert_render(payload, attachment)
+    assert _selected_identity(kind) == selected
+
+
+def test_installed_terminal_inspection_uses_one_selected_resident_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.installed_inspection_terminal_support import exercise_installed_terminal
+
+    kind = os.environ["HOL_GUARD_LIFECYCLE_SCENARIO_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    exercise_installed_terminal(tmp_path, monkeypatch, current=kind == "current", selected=selected)
     assert _selected_identity(kind) == selected

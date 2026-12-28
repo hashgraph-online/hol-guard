@@ -392,8 +392,8 @@ def extension_control(store: GuardStore, args: Mapping[str, Any]) -> dict[str, o
     if method not in {"GET", "POST"} or not isinstance(path, str) or not isinstance(payload, dict):
         raise LibraryCallError("invalid_arguments")
     # This field belongs to the authenticated internal library arguments, not
-    # the public HTTP payload. Older workers ignore it; the native edge does
-    # not opt in until the exact current/prior contract is proven.
+    # the public HTTP payload. Older workers ignore it; the current native
+    # edge may opt in for this single, already authorized resident request.
     offer = args.get(terminal.OFFER_FIELD)
     if method == "POST" and path == "/v1/extension-controls/inspect" and offer == terminal.VERSION:
         return host_for(store).respond(method, path, payload, terminal_offer=terminal.VERSION)

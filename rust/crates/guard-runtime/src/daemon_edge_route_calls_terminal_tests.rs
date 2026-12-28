@@ -1,7 +1,6 @@
-//! Test-only prospective terminal inspection handoff at the existing resident edge.
-//! The production respond_extension_control_with remains unchanged.
+//! Terminal inspection handoff at the existing resident edge.
 
-use super::{extension_control_args, reply, respond_extension_control_with, CallError, DROPPED};
+use super::{respond_extension_control_with, respond_terminal_with, CallError, DROPPED};
 use crate::command_inspection_projection_candidate::terminal_abi as terminal;
 use guard_command::command_inspection_presentation as display;
 use serde_json::{Map, Value};
@@ -10,51 +9,6 @@ const INSPECT: &str = "/v1/extension-controls/inspect";
 const REQUEST_FIELD: &str = "_inspection_terminal_offer";
 const REPLY_FIELD: &str = "_inspection_terminal";
 const VERSION: &str = "guard.command-inspection-terminal.v1";
-
-fn respond_terminal_with(
-    path: &str,
-    mut payload: Map<String, Value>,
-    enabled: bool,
-    call: impl FnOnce(Value) -> Result<Value, CallError>,
-) -> Option<(u16, Value, bool)> {
-    if path != INSPECT {
-        return respond_extension_control_with(path, payload, call);
-    }
-    let display_offer = payload.remove(display::DISPLAY_OFFER_FIELD);
-    let command = payload
-        .get("command")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
-    let mut args = extension_control_args("POST", path);
-    args.insert("payload".to_owned(), Value::Object(payload));
-    if enabled {
-        // Generated here, outside the user payload and paired with exactly the
-        // same resident reply. Never treat a public request field as permission.
-        args.insert(REQUEST_FIELD.to_owned(), Value::String(VERSION.to_owned()));
-    }
-    let answer = match call(Value::Object(args)) {
-        Ok(answer) => answer,
-        // Only the pre-delivery failure can be relayed by the existing edge.
-        Err(CallError::Unavailable) => return None,
-        Err(CallError::Raised(_) | CallError::NoAnswer) => {
-            return Some((DROPPED, Value::Null, false))
-        }
-    };
-    let (status, mut body, no_store) = if answer.get(REPLY_FIELD).is_some() {
-        terminal::reply(&answer, &command, enabled).unwrap_or((DROPPED, Value::Null, false))
-    } else {
-        reply(answer)
-    };
-    if status == 200 {
-        if let (Some(Value::String(offer)), Some(body)) = (display_offer, body.as_object_mut()) {
-            if let Some(plan) = display::inspection_body_plan(&offer, body) {
-                body.insert(display::DISPLAY_PLAN_FIELD.to_owned(), Value::String(plan));
-            }
-        }
-    }
-    Some((status, body, no_store))
-}
 
 #[cfg(test)]
 mod tests {

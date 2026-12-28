@@ -1,13 +1,16 @@
-//! Test-only complete command inspection display projection.
-//! Inputs are already validated synthetic facts, never authority or raw tool execution.
-//! No operation registration, transport call, policy evaluation or state mutation.
+//! Complete command inspection display projection from already selected terminal facts.
+//! Neither the production projection nor its synthetic oracle evaluates policy,
+//! executes the target, acquires authority, calls a transport or mutates state.
 
 use crate::pyjson::PyVal;
+#[cfg(test)]
 use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "command_inspection_projection_candidate_unavailable.rs"]
 mod unavailable_projection;
-use unavailable_projection::{readiness, unavailable};
+#[cfg(test)]
+use unavailable_projection::readiness;
+use unavailable_projection::unavailable;
 
 const SCHEMA: &str = "2";
 const MAX_COMMAND_BYTES: usize = 32_768;
@@ -49,9 +52,11 @@ fn present(value: Option<&str>) -> Option<&str> {
 struct Canonical {
     normalized: String,
     wrappers: Vec<String>,
+    #[cfg(test)]
     confidence: String,
     model: PyVal,
 }
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Floor {
     Allow,
@@ -59,6 +64,7 @@ enum Floor {
     Review,
     Block,
 }
+#[cfg(test)]
 impl Floor {
     fn text(self) -> &'static str {
         match self {
@@ -69,6 +75,7 @@ impl Floor {
         }
     }
 }
+#[cfg(test)]
 #[derive(Clone, Debug)]
 struct Native {
     denied: bool,
@@ -79,6 +86,7 @@ struct Native {
     benign: bool,
     extension_error: bool,
 }
+#[cfg(test)]
 #[derive(Clone, Debug)]
 struct Owned {
     extension_id: String,
@@ -86,6 +94,7 @@ struct Owned {
     extension: PyVal,
     rule: PyVal,
 }
+#[cfg(test)]
 #[derive(Clone, Debug)]
 struct Evaluation {
     matched: bool,
@@ -96,6 +105,7 @@ struct Evaluation {
     risks: Vec<String>,
     matches: Vec<Owned>,
 }
+#[cfg(test)]
 #[derive(Clone, Debug)]
 struct ParserMatch {
     action_class: Option<String>,
@@ -103,12 +113,14 @@ struct ParserMatch {
     wrappers: Vec<String>,
     command: String,
 }
+#[cfg(test)]
 #[derive(Clone, Debug)]
 enum Risk {
     NotRequested,
     Unavailable,
     Signals(Vec<PyVal>),
 }
+#[cfg(test)]
 #[derive(Clone, Debug)]
 enum Outcome {
     Unavailable {
@@ -131,6 +143,7 @@ fn trace(step: &str, result: impl AsRef<str>, detail: &str) -> PyVal {
         ("detail", s(detail)),
     ])
 }
+#[cfg(test)]
 fn native_named_block(native: &Native) -> Option<(&str, &str)> {
     let code = present(native.code.as_deref())?;
     let reason = present(native.reason.as_deref())?;
@@ -145,6 +158,7 @@ fn native_named_block(native: &Native) -> Option<(&str, &str)> {
     }
     Some((code, reason))
 }
+#[cfg(test)]
 fn native_hold(native: &Native) -> Option<(&str, &str, &str)> {
     let floor = present(native.minimum.as_deref()).or(native.policy.as_deref())?;
     if !native.denied || !matches!(floor, "require-reapproval" | "sandbox-required") {
@@ -266,6 +280,7 @@ fn block(command: &str, canonical: &Canonical, code: &str, reason: &str) -> PyVa
         ])),
     })
 }
+#[cfg(test)]
 fn project(command: &str, outcome: &Outcome) -> Result<PyVal, &'static str> {
     let command = trim(command);
     if command.is_empty() {
@@ -476,7 +491,6 @@ fn project(command: &str, outcome: &Outcome) -> Result<PyVal, &'static str> {
     }))
 }
 
-#[cfg(test)]
 #[path = "command_inspection_terminal_abi.rs"]
 pub(crate) mod terminal_abi;
 

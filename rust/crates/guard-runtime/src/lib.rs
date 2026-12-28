@@ -375,7 +375,6 @@ mod command_effect;
 mod command_effect_pack_security;
 mod command_envelope_op;
 mod command_expression_validate_op;
-#[cfg(test)]
 mod command_inspection_projection_candidate;
 mod command_job_plan_op;
 mod command_policy_decide_op;

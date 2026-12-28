@@ -1,4 +1,4 @@
-//! Test-only terminal inspection facts, on the existing resident reply seam.
+//! Terminal inspection facts, on the existing resident reply seam.
 //! The Python consumer selects the terminal branch before this module is called.
 //! No classifier, IO, native request, state mutation or new operation lives here.
 
@@ -9,8 +9,9 @@ use super::{
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-const VERSION: &str = "guard.command-inspection-terminal.v1";
-const FIELD: &str = "_inspection_terminal";
+pub(crate) const FEATURE: &str = "command-inspection-terminal-v1";
+pub(crate) const VERSION: &str = "guard.command-inspection-terminal.v1";
+pub(crate) const FIELD: &str = "_inspection_terminal";
 const HTTP_CAP: usize = 1024 * 1024;
 const FRAME_CAP: usize = 16 * 1024 * 1024;
 const FACT_CAP: usize = HTTP_CAP - 64 * 1024;
@@ -70,6 +71,7 @@ fn preview(v: &PyVal) -> Option<Canonical> {
     Some(Canonical {
         normalized: text(v, "normalized")?.to_owned(),
         wrappers: texts(v, "wrappers")?,
+        #[cfg(test)]
         confidence: String::new(),
         model: model(v, "model")?.clone(),
     })

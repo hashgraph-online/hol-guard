@@ -1,4 +1,4 @@
-//! Unavailable and readiness display projections for the synthetic inspection oracle.
+//! Unavailable and readiness display projections for terminal inspection facts.
 
 use super::{b, empty, list, obj, present, s, strings, trace, Canonical, PyVal, SCHEMA};
 

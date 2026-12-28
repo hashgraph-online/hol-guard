@@ -158,7 +158,7 @@ pub(in crate::daemon_edge) fn respond_extension_control(
     path: &str,
     payload: Map<String, Value>,
 ) -> Option<(u16, Value, bool)> {
-    respond_extension_control_with(path, payload, extension_control(config))
+    respond_terminal_with(path, payload, true, extension_control(config))
 }
 
 fn respond_extension_control_with(
@@ -176,6 +176,62 @@ fn respond_extension_control_with(
         respond(extension_control_args("POST", path), &payload, call)?;
     if status == 200 {
         if let (Some(Value::String(offer)), Some(body)) = (offer, body.as_object_mut()) {
+            if let Some(plan) = display::inspection_body_plan(&offer, body) {
+                body.insert(display::DISPLAY_PLAN_FIELD.to_owned(), Value::String(plan));
+            }
+        }
+    }
+    Some((status, body, no_store))
+}
+
+/// Project the private terminal reply using the same accepted resident request.
+/// An older worker may still return the ordinary body; a delivered malformed
+/// marked reply is dropped, never relayed to a second evaluator.
+fn respond_terminal_with(
+    path: &str,
+    mut payload: Map<String, Value>,
+    enabled: bool,
+    call: impl FnOnce(Value) -> Result<Value, CallError>,
+) -> Option<(u16, Value, bool)> {
+    use crate::command_inspection_projection_candidate::terminal_abi as terminal;
+    use guard_command::command_inspection_presentation as display;
+
+    const INSPECT: &str = "/v1/extension-controls/inspect";
+    const REQUEST_FIELD: &str = "_inspection_terminal_offer";
+    if path != INSPECT {
+        return respond_extension_control_with(path, payload, call);
+    }
+    let display_offer = payload.remove(display::DISPLAY_OFFER_FIELD);
+    let command = payload
+        .get("command")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let mut args = extension_control_args("POST", path);
+    args.insert("payload".to_owned(), Value::Object(payload));
+    if enabled {
+        // Generated here, outside the user payload and paired with exactly the
+        // same resident reply. Never treat a public request field as permission.
+        args.insert(
+            REQUEST_FIELD.to_owned(),
+            Value::String(terminal::VERSION.to_owned()),
+        );
+    }
+    let answer = match call(Value::Object(args)) {
+        Ok(answer) => answer,
+        // Only the pre-delivery failure can be relayed by the existing edge.
+        Err(CallError::Unavailable) => return None,
+        Err(CallError::Raised(_) | CallError::NoAnswer) => {
+            return Some((DROPPED, Value::Null, false))
+        }
+    };
+    let (status, mut body, no_store) = if answer.get(terminal::FIELD).is_some() {
+        terminal::reply(&answer, &command, enabled).unwrap_or((DROPPED, Value::Null, false))
+    } else {
+        reply(answer)
+    };
+    if status == 200 {
+        if let (Some(Value::String(offer)), Some(body)) = (display_offer, body.as_object_mut()) {
             if let Some(plan) = display::inspection_body_plan(&offer, body) {
                 body.insert(display::DISPLAY_PLAN_FIELD.to_owned(), Value::String(plan));
             }
