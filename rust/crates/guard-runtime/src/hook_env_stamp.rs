@@ -264,8 +264,7 @@ pub(crate) fn collect_hook_execution_environment(environment: &DecodedEnvironmen
         Some(value) => PyVal::Str(value.to_owned()),
         None => PyVal::Null,
     };
-    let home = git_home(|name| lookup(environment, name), cfg!(windows));
-    let home = home.as_deref();
+    let home = shared_home(|name| lookup(environment, name), cfg!(windows));
     let mut stamp = vec![
         (
             "path".to_owned(),
@@ -491,7 +490,7 @@ pub(crate) fn write_string(text: &str, ensure_ascii: bool, unmap: bool, out: &mu
 
 #[path = "hook_env_stamp_windows.rs"]
 mod windows;
-use windows::{git_home, kept_name};
+use windows::{kept_name, shared_home};
 
 #[cfg(all(test, unix))]
 #[path = "hook_env_stamp_tests.rs"]

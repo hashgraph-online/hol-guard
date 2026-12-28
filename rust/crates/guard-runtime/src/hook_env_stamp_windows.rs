@@ -1,9 +1,8 @@
 //! How Windows, and Git on Windows, read a session's variables.
 //!
 //! Windows ignores the letter case of a variable's name, and most programs
-//! are started with `Path`. Few of them have `HOME`; Git then works out the
-//! home folder itself.
-use std::path::Path;
+//! are started with `Path`. Few of them have `HOME`; each program then works
+//! out the home folder itself.
 
 /// `name` as the stamp keeps it. Python's hook also reads upper-case names.
 pub(super) fn kept_name(name: String, windows: bool) -> String {
@@ -14,33 +13,37 @@ pub(super) fn kept_name(name: String, windows: bool) -> String {
     }
 }
 
-/// The home folder Git uses: `HOME`; on Windows without one, the home drive
-/// and path when they name a folder, else the user's profile.
-pub(super) fn git_home<'a>(
+/// The home folder every program of this session uses: `HOME`; on Windows
+/// without one, the user's profile, and only when the home drive and path
+/// name it too.
+///
+/// Git prefers the drive and path, Python and Cargo the profile. Where the
+/// two differ no single answer is right, so there is none and the review
+/// stays. The names alone decide: a drive on a network could hold up the hook.
+pub(super) fn shared_home<'a>(
     variable: impl Fn(&str) -> Option<&'a str>,
     windows: bool,
-) -> Option<String> {
+) -> Option<&'a str> {
     if let Some(home) = variable("HOME") {
-        return Some(home.to_owned());
+        return Some(home);
     }
     if !windows {
         return None;
     }
-    variable("HOMEDRIVE")
-        .zip(variable("HOMEPATH"))
-        .map(|(drive, path)| format!("{drive}{path}"))
-        .filter(|home| Path::new(home).is_dir())
-        .or_else(|| variable("USERPROFILE").map(str::to_owned))
+    let profile = variable("USERPROFILE").filter(|profile| !profile.is_empty())?;
+    let [drive, path] = ["HOMEDRIVE", "HOMEPATH"].map(|name| variable(name).unwrap_or_default());
+    let agreed = format!("{drive}{path}");
+    (agreed.is_empty() || agreed.eq_ignore_ascii_case(profile)).then_some(profile)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::{collect_hook_execution_environment, dumps, environment_from};
-    use super::{git_home, kept_name};
+    use super::{kept_name, shared_home};
     use std::ffi::OsString;
 
     fn home(variables: &[(&str, &str)], windows: bool) -> Option<String> {
-        git_home(
+        shared_home(
             |name| {
                 variables
                     .iter()
@@ -49,6 +52,7 @@ mod tests {
             },
             windows,
         )
+        .map(str::to_owned)
     }
 
     #[test]
@@ -59,22 +63,21 @@ mod tests {
     }
 
     #[test]
-    fn home_is_what_git_would_use() {
-        let folder = tempfile::tempdir().unwrap();
-        let there = folder.path().to_str().unwrap();
-        let profile = ("USERPROFILE", "profile");
-        let set = ("HOME", "home");
-        assert_eq!(home(&[set, profile], true).unwrap(), "home");
-        assert_eq!(home(&[profile], true).unwrap(), "profile");
-        // A home drive that is not the profile is where Git looks first, so
-        // the stamp must not name the profile.
-        let drive = [("HOMEDRIVE", ""), ("HOMEPATH", there), profile];
-        assert_eq!(home(&drive, true).unwrap(), there);
-        let gone = format!("{there}/gone");
-        let missing = [("HOMEDRIVE", ""), ("HOMEPATH", gone.as_str()), profile];
-        assert_eq!(home(&missing, true).unwrap(), "profile");
-        assert_eq!(home(&[], true), None);
-        assert_eq!(home(&drive, false), None);
+    fn home_is_the_one_folder_every_program_would_use() {
+        let profile = ("USERPROFILE", r"C:\Users\sample");
+        let there = profile.1;
+        assert_eq!(home(&[("HOME", "home"), profile], true).unwrap(), "home");
+        assert_eq!(home(&[profile], true).unwrap(), there);
+        let same = [("HOMEDRIVE", "c:"), ("HOMEPATH", r"\users\sample"), profile];
+        assert_eq!(home(&same, true).unwrap(), there);
+        // Git would look on the home drive, Python in the profile.
+        for (drive, path) in [("H:", r"\"), ("C:", r"\Windows\system32"), ("C:", "")] {
+            let apart = [("HOMEDRIVE", drive), ("HOMEPATH", path), profile];
+            assert_eq!(home(&apart, true), None, "{drive}{path}");
+        }
+        assert_eq!(home(&same[..2], true), None);
+        assert_eq!(home(&[("USERPROFILE", "")], true), None);
+        assert_eq!(home(&same, false), None);
     }
 
     #[test]
@@ -97,5 +100,9 @@ mod tests {
             ("".into(), serde_json::Value::Null)
         };
         assert_eq!((&stamp["path"], &stamp["home"]), (&path, &home));
+        // The slower command-line route sends only the variables it needs.
+        let sent = serde_json::json!({"PATH": "tools", "USERPROFILE": "profile"});
+        let read = crate::hook_payload_facts_op::cli_environment_projection(sent).unwrap();
+        assert_eq!(read["home"], home);
     }
 }

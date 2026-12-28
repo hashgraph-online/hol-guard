@@ -10,7 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
+from codex_plugin_scanner.guard.hook_execution_environment import (
+    cli_hook_environment_inputs,
+    collect_hook_execution_environment,
+)
 from tests import pi_extension_support as pi_extension_source
 
 # Mirrors the cases in guard-contracts' execution_environment_tests.rs, which
@@ -108,3 +111,14 @@ def test_a_windows_spelling_of_the_default_cargo_home_is_marked(
     monkeypatch.setenv("HOME", home)
     monkeypatch.setenv("CARGO_HOME", cargo_home)
     assert collect_hook_execution_environment().get("cargo_home_default", False) is (expected and os.name == "nt")
+
+
+def test_the_command_line_route_sends_what_names_a_windows_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    named = {"HOMEDRIVE": "C:", "HOMEPATH": "\\Users\\sample", "USERPROFILE": "C:\\Users\\sample"}
+    for name, value in named.items():
+        monkeypatch.setenv(name, value)
+
+    captured = cli_hook_environment_inputs()
+
+    assert captured is not None
+    assert named.items() <= captured[0].items()

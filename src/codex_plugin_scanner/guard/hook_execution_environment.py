@@ -42,6 +42,9 @@ def cli_hook_environment_inputs() -> tuple[dict[str, str], dict[str, object]] | 
     names = (
         "PATH",
         "HOME",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "USERPROFILE",
         "XDG_CONFIG_HOME",
         "GIT_CONFIG_NOSYSTEM",
         "GIT_CONFIG_COUNT",
