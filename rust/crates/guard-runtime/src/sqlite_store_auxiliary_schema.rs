@@ -4,7 +4,9 @@
 //! positions. No claim, transition, signing, evidence read, redaction,
 //! credential operation or network action is performed here.
 
-use rusqlite::{Connection, Transaction};
+#[cfg(test)]
+use rusqlite::Connection;
+use rusqlite::Transaction;
 
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::sqlite_store_general_schema::{has_column, statements};
