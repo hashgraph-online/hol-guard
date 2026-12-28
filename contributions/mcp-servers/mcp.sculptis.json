@@ -56,7 +56,9 @@
     "https://www.npmjs.com/package/sculptis"
   ],
   "saferAlternatives": [
-    "Start the server with mcp --local from a dedicated project folder, so output paths stay inside that folder.",
+    "Pin a release you have checked in your MCP client, such as sculptis@0.1.15, instead of @latest. Guard reviews tool calls only after the server has started.",
+    "To check the Windows program, compare the SHA-256 of build/sculptis.exe in the npm package with sculptis.exe in the GitHub release of the same version.",
+    "Use mcp --local in a dedicated project folder. That limit is Sculptis's own, not a Guard sandbox; for firm containment, run the server in a sandbox of your own.",
     "Check the out, path and paths arguments before approving a call: an existing file at that path can be replaced."
   ]
 }
