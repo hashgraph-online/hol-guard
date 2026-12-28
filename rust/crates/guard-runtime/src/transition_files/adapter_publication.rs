@@ -82,15 +82,13 @@ fn publish(
     }
     let mut events = Vec::new();
     let mut written = Vec::new();
+    let mut started = false;
     let forward = (|| -> Step<()> {
         for (index, change) in files.iter().enumerate() {
-            events.extend(write_one(
-                change,
-                "before",
-                "after",
-                ask,
-                mutation_attempted,
-            )?);
+            started = false;
+            let records = write_one(change, "before", "after", ask, &mut started);
+            *mutation_attempted |= started;
+            events.extend(records?);
             written.push(index);
             events.push(json!({ "written": index }));
         }
@@ -101,6 +99,13 @@ fn publish(
     };
     let mut answer = json!({ "error": fault.to_json() });
     if rollback {
+        // The write that failed may already have replaced its file.
+        let failed = files.get(written.len()).filter(|_| started);
+        if failed
+            .is_some_and(|file| compare(std::slice::from_ref(file), "after", false, ask).is_ok())
+        {
+            written.push(written.len());
+        }
         let mut restore_fault = None;
         for index in written.into_iter().rev() {
             match write_one(&files[index], "after", "before", ask, mutation_attempted) {
