@@ -8,7 +8,8 @@
 //! this does not know counts when the words after it are a destructive
 //! command in full; any other unknown program is left as it is.
 
-use super::{command_shape, cwd, removal};
+use super::removal::{self, ignore_probe::IgnoreProbe, inner_checkouts};
+use super::{command_shape, cwd};
 use crate::pretool::{executable_basename, script_content, PathContext};
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use guard_contracts::GuardExecutionEnvironmentV1;
@@ -408,7 +409,10 @@ fn loses_folder(folder: &Path, operand: &str, root: &Path, place: Place<'_>) -> 
         .and_then(|path| path.strip_prefix(root).ok())
         .and_then(Path::to_str)
         .filter(|relative| !relative.is_empty())
-        .is_none_or(|relative| !removal::ignored(place.context, place.environment, relative))
+        .is_none_or(|relative| {
+            let mut ignore = IgnoreProbe::new(place.context, place.environment);
+            !inner_checkouts::spare(relative, root, &mut ignore)
+        })
 }
 
 /// Whether a `git` call pushes over or deletes what the remote holds.

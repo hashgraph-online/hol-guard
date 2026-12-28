@@ -383,7 +383,13 @@ fn a_checkout_in_an_ignored_folder_is_asked_about_its_own_files() {
         &ws.join("src/../notes.txt"),
         &ws.join("src")
     ));
-    for other in ["out/inner/a.txt", "out/inner/deep/a.txt", "gone/a.txt"] {
+    for other in [
+        "out/inner/a.txt",
+        "out/inner/deep/a.txt",
+        "out/inner",
+        "out/inner/.",
+        "gone/a.txt",
+    ] {
         assert!(!in_the_same_checkout(&ws.join(other), &ws), "{other}");
     }
 }
@@ -401,6 +407,8 @@ fn a_file_of_a_checkout_in_an_ignored_folder_is_not_replaced() {
     let git = |folder: &std::path::Path, arguments: &[&str]| {
         let ran = std::process::Command::new("git")
             .args(arguments)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", folder.join("none"))
             .current_dir(folder)
             .status()
             .unwrap();
@@ -422,6 +430,14 @@ fn a_file_of_a_checkout_in_an_ignored_folder_is_not_replaced() {
     assert_eq!(run("build/old.log"), super::CONTAINED);
     assert_eq!(run("build/inner/new.log"), super::CONTAINED);
     assert_ne!(run("build/inner/old.log"), super::CONTAINED);
+    // Behind a wrapper the folder is weighed the same way.
+    std::fs::create_dir_all(ws.join("build/plain")).unwrap();
+    let remove = |folder: &str| {
+        let command = format!("caffeinate rm -rf {folder}");
+        super::decide_with_git(&command, &ws, &on).minimum_action
+    };
+    assert_ne!(remove("build/plain"), "review");
+    assert_eq!(remove("build"), "review");
 }
 
 /// Writing to an ignored link replaces what it leads to, so the link's own

@@ -1067,6 +1067,14 @@
    "body": "991ab435bae4"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Tells whether two names that differ only in letter case are one entry. Unix compares device and inode; Windows has no stable inode in std, so the canonical path is compared, which returns the name with the case the volume keeps, so both spellings of one file are equal and two files on a case-sensitive folder differ. A name that does not resolve counts as another file; the exact name is matched before this is asked.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_ignore_probe.rs",
+   "item": "fn identity(path: &Path) -> Option<std::path::PathBuf>",
+   "cfg": "not(unix)",
+   "body": "72d379bc5a11"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_launch.rs",
    "item": "pub(super) fn outside( _model: &CanonicalCommandV1, _workspace: &Path, _context: PathContext<'_>, _execution_environment: Option<&GuardExecutionEnvironmentV1>, ) -> bool",
    "verdict": "windows-unsupported",

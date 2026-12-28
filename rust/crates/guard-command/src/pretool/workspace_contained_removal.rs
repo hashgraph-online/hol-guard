@@ -23,10 +23,10 @@ use std::path::Path;
 #[path = "workspace_contained_edit_scripts.rs"]
 mod edit_scripts;
 #[path = "workspace_contained_ignore_probe.rs"]
-mod ignore_probe;
+pub(super) mod ignore_probe;
 use ignore_probe::IgnoreProbe;
 #[path = "workspace_contained_inner_checkouts.rs"]
-mod inner_checkouts;
+pub(super) mod inner_checkouts;
 
 pub(super) const SHELL_DESTRUCTION: &str = "command.shell-mutations.destructive-shell";
 
@@ -358,10 +358,7 @@ pub(super) fn loses_work(
                     .and_then(|path| path.strip_prefix(&root).ok())
                     .and_then(Path::to_str)
                     .filter(|relative| !relative.is_empty())
-                    .is_none_or(|relative| {
-                        !ignore.ignores(relative)
-                            || inner_checkouts::lose_work(&root.join(relative), &root, &mut ignore)
-                    })
+                    .is_none_or(|relative| !inner_checkouts::spare(relative, &root, &mut ignore))
             })
         })
     })

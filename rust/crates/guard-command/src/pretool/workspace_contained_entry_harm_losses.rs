@@ -6,6 +6,7 @@
 //! by name or an extraction makes the moved work count as at risk again.
 
 use super::paths::unquoted;
+use crate::pretool::contained_wrapper::checkout_marker;
 use std::path::{Path, PathBuf};
 
 #[derive(Default)]
@@ -66,12 +67,17 @@ pub(super) fn has_another_name(_path: &Path) -> bool {
 pub(super) fn in_the_same_checkout(path: &Path, folder: &Path) -> bool {
     let checkout = |folder: &Path| {
         let real = folder.canonicalize().ok()?;
-        let found = real
-            .ancestors()
-            .find(|part| part.join(".git").symlink_metadata().is_ok());
-        found.map(Path::to_path_buf)
+        real.ancestors()
+            .find(|folder| checkout_marker(folder))
+            .map(Path::to_path_buf)
     };
-    path.parent()
+    // `build/inner/.` names the folder, and its parent would be `build`.
+    let holder = if path.is_dir() {
+        Some(path)
+    } else {
+        path.parent()
+    };
+    holder
         .and_then(checkout)
         .is_some_and(|found| Some(found) == checkout(folder))
 }
