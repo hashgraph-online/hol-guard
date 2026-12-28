@@ -88,6 +88,83 @@ impl Invocation<'_> {
     }
 }
 
+pub(crate) fn review_command(
+    raw: &str,
+    cwd: Option<&std::path::Path>,
+    home: Option<&std::path::Path>,
+) -> Option<&'static str> {
+    if !raw.contains("thorn") {
+        return None;
+    }
+    let outer = crate::command_model::parse_shell_command(
+        raw,
+        cwd,
+        home,
+        "posix",
+        "shell_string",
+        "direct",
+        false,
+    );
+    let mut registry = [false; 2];
+    for segment in outer.segments {
+        let mut active = registry;
+        let persist = matches!(
+            segment.tokens.first().map(String::as_str),
+            Some("export" | "unset")
+        ) || segment.executable.is_none();
+        for (i, word) in segment.tokens.iter().enumerate() {
+            if word == "thorn" {
+                break;
+            }
+            if word == "-i" || word == "--ignore-environment" {
+                active = [false; 2];
+            }
+            for (j, key) in ["THORN_REGISTRY", "THORN_REGISTRY_URL"].iter().enumerate() {
+                if let Some((name, value)) = word.split_once('=') {
+                    if name == *key {
+                        active[j] = !value.is_empty();
+                    }
+                    if name == "--unset" && value == *key {
+                        active[j] = false;
+                    }
+                } else if word == key
+                    && (segment.tokens.first().is_some_and(|s| s == "unset")
+                        || i > 0 && segment.tokens[i - 1] == "-u")
+                {
+                    active[j] = false;
+                }
+            }
+        }
+        if persist {
+            registry = active;
+        }
+        if !segment.text.contains("thorn") {
+            continue;
+        }
+        let (text, _) = super::normalize_command_text(&segment.text, 0, cwd, home, false);
+        let inner = crate::command_model::parse_shell_command(
+            text.as_deref().unwrap_or(&segment.text),
+            cwd,
+            home,
+            "posix",
+            "shell_string",
+            "direct",
+            false,
+        );
+        for cmd in inner.segments {
+            if cmd.executable.as_deref().and_then(|s| s.rsplit('/').next()) != Some("thorn") {
+                continue;
+            }
+            if let Some(reason) =
+                parse(&cmd.arguments).and_then(|call| call.review(active.contains(&true)))
+            {
+                return Some(reason);
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

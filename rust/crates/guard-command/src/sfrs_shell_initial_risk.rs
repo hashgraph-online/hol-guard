@@ -332,7 +332,22 @@ pub(crate) fn direct_shell_risk_match(inputs: &RiskInputs) -> Option<ToolActionR
         cwd,
         home_dir,
     ) {
-        return Some(inputs.request(LOCAL_SCRIPT_ACTION_CLASS, reason));
+        let mut request = if assessment.requires_review() || inputs.browser_download().is_some() {
+            let mut script = inputs.reviewed_script(
+                assessment
+                    .requires_review()
+                    .then(|| assessment.identity_sha256()),
+            );
+            script.reason.push(' ');
+            script.reason.push_str(reason);
+            script
+        } else {
+            inputs.request(LOCAL_SCRIPT_ACTION_CLASS, reason)
+        };
+        if let Some(raw) = inputs.raw_command_text {
+            request.command_text = raw.to_owned();
+        }
+        return Some(request);
     }
     let search_executes_code =
         search_command_executes_unreviewed_code(inputs.canonical_command, ctx);
@@ -350,33 +365,7 @@ pub(crate) fn direct_shell_risk_match(inputs: &RiskInputs) -> Option<ToolActionR
     None
 }
 
-fn thorn_review(raw: &str, cwd: Option<&Path>, home: Option<&Path>) -> Option<&'static str> {
-    if !raw.contains("thorn") {
-        return None;
-    }
-    // Preserve the recipe source even when the command was projected onto its child.
-    let outer = crate::command_model::parse_shell_command(
-        raw,
-        cwd,
-        home,
-        "posix",
-        "shell_string",
-        "direct",
-        false,
-    );
-    outer.segments.iter().find_map(|segment| {
-        if segment.executable.as_deref()?.rsplit('/').next()? != "thorn" {
-            return None;
-        }
-        let invocation = crate::shell_command_wrappers::thorn::parse(&segment.arguments)?;
-        invocation.review(
-            segment
-                .environment_names
-                .iter()
-                .any(|key| matches!(key.as_str(), "THORN_REGISTRY_URL" | "THORN_REGISTRY")),
-        )
-    })
-}
+use crate::shell_command_wrappers::thorn::review_command as thorn_review;
 
 #[test]
 fn thorn_recipe_review_preserves_outer_source() {
@@ -386,11 +375,16 @@ fn thorn_recipe_review_preserves_outer_source() {
         "THORN_REGISTRY=./mirror thorn sync",
         "env THORN_REGISTRY_URL=https://example.org thorn registry update",
         "thorn build profile.js",
+        "export THORN_REGISTRY=custom; thorn sync",
+        "command thorn build profile.js",
+        "nice thorn build profile.js",
+        "sh -c 'thorn build profile.js'",
     ] {
         assert!(thorn_review(raw, None, None).is_some(), "{raw}");
     }
     for raw in [
         "echo thorn restore",
+        "env -u THORN_REGISTRY thorn sync",
         "thorn run node -- node --version",
         "thorn install github.com/example/widget@0123456789abcdef0123456789abcdef01234567",
     ] {

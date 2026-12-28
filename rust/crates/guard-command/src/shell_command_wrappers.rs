@@ -49,7 +49,8 @@ pub fn normalize_transparent_shell_command(
             wrapper_chain: Vec::new(),
         };
     }
-    let (normalized_command, wrapper_chain) = normalize_command_text(stripped, 0, cwd, home_dir);
+    let (normalized_command, wrapper_chain) =
+        normalize_command_text(stripped, 0, cwd, home_dir, true);
     ShellCommandNormalization {
         raw_command: stripped.to_owned(),
         normalized_command: normalized_command.unwrap_or_else(|| stripped.to_owned()),
@@ -64,6 +65,7 @@ fn normalize_command_text(
     depth: usize,
     cwd: Option<&Path>,
     home_dir: Option<&Path>,
+    project: bool,
 ) -> (Option<String>, Vec<String>) {
     if depth > 8 {
         return (Some(command_text.to_owned()), Vec::new());
@@ -76,8 +78,14 @@ fn normalize_command_text(
         return (Some(command_text.to_owned()), Vec::new());
     }
     let (prefix_env, index) = consume_leading_env_assignments(&parts, 0);
-    let (normalized, wrappers) =
-        normalize_parts(&parts[index..], depth, cwd, home_dir, Some(prefix_env));
+    let (normalized, wrappers) = normalize_parts(
+        &parts[index..],
+        depth,
+        cwd,
+        home_dir,
+        Some(prefix_env),
+        project && !command_text.contains(['\n', '\r', ';', '&', '|', '<', '>', '`', '$']),
+    );
     if wrappers.is_empty() {
         return (Some(command_text.to_owned()), Vec::new());
     }
@@ -94,6 +102,7 @@ fn normalize_parts(
     cwd: Option<&Path>,
     home_dir: Option<&Path>,
     initial_env: Option<Vec<String>>,
+    project: bool,
 ) -> (Option<String>, Vec<String>) {
     let mut current: Vec<String> = parts.to_vec();
     let mut preserved_env: Vec<String> = initial_env.unwrap_or_default();
@@ -108,15 +117,11 @@ fn normalize_parts(
             }
         }
         let command_name = command_name(&current[0], &preserved_env, cwd, home_dir);
-        if command_name == "thorn" {
+        if project && command_name == "thorn" {
             let Some(invocation) = thorn::parse(&current[1..]) else {
                 break;
             };
-            if invocation.child.is_empty()
-                || current
-                    .iter()
-                    .any(|s| matches!(s.as_str(), ";" | "|" | "&&" | "||" | "&"))
-            {
+            if invocation.child.is_empty() {
                 break;
             }
             wrappers.push(command_name);
@@ -130,7 +135,7 @@ fn normalize_parts(
             };
             wrappers.push(command_name);
             let (inner_text, inner_wrappers) =
-                normalize_command_text(&inner_command, depth + 1, cwd, home_dir);
+                normalize_command_text(&inner_command, depth + 1, cwd, home_dir, project);
             let inner_text = inner_text.unwrap_or_else(|| inner_command.clone());
             let suffix_text = if suffix.is_empty() {
                 String::new()
@@ -155,7 +160,7 @@ fn normalize_parts(
             };
             wrappers.push(command_name);
             let (inner_text, inner_wrappers) =
-                normalize_command_text(&inner_command, depth + 1, cwd, home_dir);
+                normalize_command_text(&inner_command, depth + 1, cwd, home_dir, project);
             let inner_text = inner_text.unwrap_or_else(|| inner_command.clone());
             let suffix_text = if suffix.is_empty() {
                 String::new()
