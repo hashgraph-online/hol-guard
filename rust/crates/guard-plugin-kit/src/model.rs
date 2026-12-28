@@ -14,6 +14,7 @@ pub enum SourceKind {
     McpServer,
     /// An Agent Plugins `plugin.json` (its `$schema` names agent-plugins.org).
     AgentPlugin,
+    OpencodePlugin,
     ClaudeMarketplace,
     CodexMarketplace,
     McpConfig,
@@ -32,6 +33,7 @@ impl SourceKind {
                 | Self::GeminiExtension
                 | Self::McpServer
                 | Self::AgentPlugin
+                | Self::OpencodePlugin
         )
     }
 }

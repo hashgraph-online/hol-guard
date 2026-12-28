@@ -83,6 +83,22 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
         if next_priority < existing_priority:
             unique[key] = candidate
     values = list(unique.values())
+    opencode_package_roots = {
+        candidate.root_path.resolve()
+        for candidate in values
+        if candidate.ecosystem is Ecosystem.OPENCODE
+        and candidate.manifest_path is not None
+        and candidate.manifest_path.name == "package.json"
+    }
+    values = [
+        candidate
+        for candidate in values
+        if not (
+            candidate.ecosystem is Ecosystem.CODEX
+            and candidate.package_kind == "single-plugin"
+            and candidate.root_path.resolve() in opencode_package_roots
+        )
+    ]
     host_roots = tuple(
         candidate.root_path.resolve()
         for candidate in values

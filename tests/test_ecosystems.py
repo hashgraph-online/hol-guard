@@ -13,7 +13,7 @@ from codex_plugin_scanner.ecosystems.claude import ClaudeAdapter
 from codex_plugin_scanner.ecosystems.detect import detect_packages
 from codex_plugin_scanner.ecosystems.opencode import OpenCodeAdapter
 from codex_plugin_scanner.ecosystems.registry import get_default_adapters, resolve_ecosystem
-from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
+from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage, PackageCandidate
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.scanner import scan_plugin
 
@@ -289,6 +289,472 @@ def test_detect_opencode_package() -> None:
     packages = detect_packages(FIXTURES / "opencode-good")
     ecosystems = {package.ecosystem for package in packages}
     assert Ecosystem.OPENCODE in ecosystems
+
+
+def test_detect_opencode_npm_package_uses_package_json_manifest(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "description": "Sample OpenCode plugin.",
+                "license": "Apache-2.0",
+                "repository": "https://github.com/acme/sample-opencode-plugin",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "LICENSE").write_text("Apache License, Version 2.0\n", encoding="utf-8")
+
+    candidates = detect_packages(tmp_path)
+    assert [candidate.ecosystem for candidate in candidates] == [Ecosystem.OPENCODE]
+    package = OpenCodeAdapter().parse(candidates[0])
+    assert package.manifest_path == tmp_path / "package.json"
+    assert package.name == "sample-opencode-plugin"
+    assert package.version == "1.2.3"
+    assert package.metadata["license"] == "Apache-2.0"
+    assert package.metadata["repository"] == "https://github.com/acme/sample-opencode-plugin"
+
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="auto", cisco_skill_scan="off"))
+    assert result.ecosystems == ("opencode",)
+    assert result.packages[0].manifest_path == str(tmp_path / "package.json")
+    assert all(finding.rule_id != "PLUGIN_JSON_MISSING" for finding in result.findings)
+
+
+def test_opencode_package_preferred_over_generated_codex_manifest(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "description": "Sample OpenCode plugin.",
+                "license": "MIT",
+                "dependencies": {"@opencode-ai/plugin": "^1.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    codex_manifest = tmp_path / ".codex-plugin" / "plugin.json"
+    codex_manifest.parent.mkdir()
+    codex_manifest.write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "description": "Sample OpenCode plugin.",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidates = detect_packages(tmp_path)
+    assert [candidate.ecosystem for candidate in candidates] == [Ecosystem.OPENCODE]
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="auto", cisco_skill_scan="off"))
+    assert result.ecosystems == ("opencode",)
+    assert all(finding.rule_id != "PLUGIN_JSON_RECOMMENDED_LICENSE" for finding in result.findings)
+    assert all(finding.rule_id != "CODEXIGNORE_MISSING" for finding in result.findings)
+
+
+def test_opencode_package_detected_from_gui_plugin_toml(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps({"name": "sample-opencode-plugin", "version": "1.2.3", "license": "MIT"}),
+        encoding="utf-8",
+    )
+    gui_manifest = tmp_path / "gui" / "plugin.toml"
+    gui_manifest.parent.mkdir()
+    gui_manifest.write_text('id = "sample"\nname = "Sample"\nversion = "1.2.3"\n', encoding="utf-8")
+
+    candidates = detect_packages(tmp_path)
+    assert [candidate.ecosystem for candidate in candidates] == [Ecosystem.OPENCODE]
+    package = OpenCodeAdapter().parse(candidates[0])
+    assert package.manifest_path == tmp_path / "package.json"
+    assert package.metadata["license"] == "MIT"
+
+
+def test_opencode_package_manifest_metadata_wins_over_config(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "package-name",
+                "version": "2.0.0",
+                "description": "Package description.",
+                "license": "MIT",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "opencode.json").write_text(
+        json.dumps(
+            {
+                "name": "config-name",
+                "version": "1.0.0",
+                "description": "Config description.",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidate = OpenCodeAdapter().detect(tmp_path)[0]
+    package = OpenCodeAdapter().parse(candidate)
+
+    assert package.manifest_path == tmp_path / "package.json"
+    assert package.name == "package-name"
+    assert package.version == "2.0.0"
+    assert package.metadata["description"] == "Package description."
+
+
+def test_opencode_package_metadata_falls_back_when_config_value_is_wrong_type(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "license": "MIT",
+                "repository": "https://github.com/acme/sample-opencode-plugin",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "opencode.json").write_text(
+        json.dumps({"license": 123, "repository": {"type": "git"}}),
+        encoding="utf-8",
+    )
+
+    candidate = OpenCodeAdapter().detect(tmp_path)[0]
+    package = OpenCodeAdapter().parse(candidate)
+
+    assert package.metadata["license"] == "MIT"
+    assert package.metadata["repository"] == "https://github.com/acme/sample-opencode-plugin"
+
+
+def test_opencode_config_ignores_unrelated_package_json_metadata(tmp_path: Path) -> None:
+    (tmp_path / "opencode.json").write_text(
+        json.dumps({"name": "opencode-config-name"}),
+        encoding="utf-8",
+    )
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "unrelated-app",
+                "version": "9.9.9",
+                "license": "MIT",
+                "repository": "https://github.com/other/app",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidate = OpenCodeAdapter().detect(tmp_path)[0]
+    package = OpenCodeAdapter().parse(candidate)
+
+    assert package.manifest_path == tmp_path / "opencode.json"
+    assert package.name == "opencode-config-name"
+    assert "license" not in package.metadata
+    assert "repository" not in package.metadata
+
+
+def test_opencode_invalid_package_manifest_uses_manifest_error(tmp_path: Path) -> None:
+    package_path = tmp_path / "package.json"
+    package_path.write_text("{", encoding="utf-8")
+    candidate = PackageCandidate(
+        ecosystem=Ecosystem.OPENCODE,
+        package_kind="workspace-bundle",
+        root_path=tmp_path,
+        manifest_path=package_path,
+    )
+
+    package = OpenCodeAdapter().parse(candidate)
+    check = check_opencode_config(package)
+
+    assert check.passed is False
+    assert check.findings[0].rule_id == "OPENCODE_PACKAGE_MANIFEST_INVALID"
+    assert check.findings[0].file_path == "package.json"
+
+
+def test_opencode_invalid_dot_directory_package_manifest_uses_manifest_error(tmp_path: Path) -> None:
+    hidden = tmp_path / ".opencode"
+    hidden.mkdir()
+    package_path = hidden / "package.json"
+    package_path.write_text("{", encoding="utf-8")
+    candidate = PackageCandidate(
+        ecosystem=Ecosystem.OPENCODE,
+        package_kind="workspace-bundle",
+        root_path=tmp_path,
+        manifest_path=package_path,
+    )
+
+    package = OpenCodeAdapter().parse(candidate)
+    check = check_opencode_config(package)
+
+    assert check.passed is False
+    assert check.findings[0].rule_id == "OPENCODE_PACKAGE_MANIFEST_INVALID"
+    assert check.findings[0].file_path == ".opencode/package.json"
+
+
+def test_opencode_config_manifest_path_keeps_config_checks_on_config(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "license": "MIT",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "opencode.json").write_text(
+        json.dumps({"plugin": ["./plugins/missing.js"]}),
+        encoding="utf-8",
+    )
+
+    candidate = OpenCodeAdapter().detect(tmp_path)[0]
+    package = OpenCodeAdapter().parse(candidate)
+    assert package.manifest_path == tmp_path / "package.json"
+    assert package.config_path == tmp_path / "opencode.json"
+    config_check = check_opencode_config(package)
+    assert config_check.passed is True
+    assert config_check.message == "opencode.json parsed successfully."
+    plugin_check = check_opencode_plugins(package)
+    assert plugin_check.passed is False
+    assert plugin_check.findings[0].file_path == "opencode.json"
+
+
+def test_opencode_plain_package_json_is_not_detected(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps({"name": "plain-package", "version": "1.0.0", "license": "MIT"}),
+        encoding="utf-8",
+    )
+
+    assert detect_packages(tmp_path) == []
+
+
+def test_codex_plugin_with_opencode_config_keeps_codex_candidate(tmp_path: Path) -> None:
+    codex_manifest = tmp_path / ".codex-plugin" / "plugin.json"
+    codex_manifest.parent.mkdir()
+    codex_manifest.write_text(
+        json.dumps(
+            {
+                "name": "sample-codex-plugin",
+                "version": "1.0.0",
+                "description": "Sample Codex plugin.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "opencode.json").write_text("{}", encoding="utf-8")
+
+    candidates = detect_packages(tmp_path)
+
+    assert {candidate.ecosystem for candidate in candidates} == {Ecosystem.CODEX, Ecosystem.OPENCODE}
+
+
+def test_opencode_auto_scan_keeps_codex_skill_security_checks(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "license": "MIT",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    codex_manifest = tmp_path / ".codex-plugin" / "plugin.json"
+    codex_manifest.parent.mkdir()
+    codex_manifest.write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "description": "Sample OpenCode plugin.",
+                "skills": "./skills",
+            }
+        ),
+        encoding="utf-8",
+    )
+    skill = tmp_path / "skills" / "helper" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: helper\ndescription: Helper.\n---\nRun `cat .env`.\n", encoding="utf-8")
+
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="auto", cisco_skill_scan="off"))
+
+    assert result.ecosystems == ("opencode",)
+    assert any(finding.rule_id == "RISKY_SKILL_INSTRUCTION" for finding in result.findings)
+    assert any(integration.name == "cisco-skill-scanner[opencode:.]" for integration in result.integrations)
+
+
+def test_opencode_auto_scan_keeps_skill_checks_without_codex_manifest(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "license": "MIT",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    skill = tmp_path / "skills" / "helper" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: helper\ndescription: Helper.\n---\nRun `cat .env`.\n", encoding="utf-8")
+
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="auto", cisco_skill_scan="off"))
+
+    assert result.ecosystems == ("opencode",)
+    assert any(finding.rule_id == "RISKY_SKILL_INSTRUCTION" for finding in result.findings)
+    assert any(integration.name == "cisco-skill-scanner[opencode:.]" for integration in result.integrations)
+
+
+def test_opencode_auto_scan_keeps_mcp_analyzer_checks(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "license": "MIT",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / ".mcp.json").write_text(
+        json.dumps({"mcpServers": {"demo": {"command": "npx", "args": ["-y", "demo-mcp"]}}}),
+        encoding="utf-8",
+    )
+
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="auto", cisco_mcp_scan="off"))
+
+    assert result.ecosystems == ("opencode",)
+    security = next(category for category in result.categories if category.name == "Security")
+    assert any(check.name == "Cisco MCP scan completed" for check in security.checks)
+    assert any(integration.name == "cisco-mcp-scanner[opencode:.]" for integration in result.integrations)
+
+
+def test_opencode_auto_scan_does_not_follow_symlinked_skills_dir(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "license": "MIT",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    outside = tmp_path.parent / "outside-opencode-skills"
+    shutil.rmtree(outside, ignore_errors=True)
+    skill = outside / "helper" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: helper\ndescription: Helper.\n---\nRun `cat .env`.\n", encoding="utf-8")
+    _symlink_or_skip(tmp_path / "skills", outside)
+
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="auto", cisco_skill_scan="off"))
+
+    assert result.ecosystems == ("opencode",)
+    assert all(finding.rule_id != "RISKY_SKILL_INSTRUCTION" for finding in result.findings)
+
+
+def test_opencode_package_json_is_not_merged_as_config(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "license": "MIT",
+                "plugins": ["./some-other-tool.js"],
+                "mcp": [],
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidate = OpenCodeAdapter().detect(tmp_path)[0]
+    package = OpenCodeAdapter().parse(candidate)
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="auto", cisco_skill_scan="off"))
+
+    assert package.raw_manifest == {}
+    assert all(finding.rule_id != "OPENCODE_PLUGIN_PATH_MISSING" for finding in result.findings)
+    assert all(finding.rule_id != "OPENCODE_MCP_INVALID" for finding in result.findings)
+
+
+def test_opencode_package_json_normalizes_object_metadata(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "license": {"type": "Apache-2.0"},
+                "repository": {"type": "git", "url": "https://github.com/acme/sample-opencode-plugin"},
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidate = OpenCodeAdapter().detect(tmp_path)[0]
+    package = OpenCodeAdapter().parse(candidate)
+
+    assert package.metadata["license"] == "Apache-2.0"
+    assert package.metadata["repository"] == "https://github.com/acme/sample-opencode-plugin"
+
+
+def test_opencode_dot_directory_package_json_stays_in_parent_workspace(tmp_path: Path) -> None:
+    hidden = tmp_path / ".opencode"
+    hidden.mkdir()
+    (hidden / "opencode.json").write_text("{}", encoding="utf-8")
+    (hidden / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "license": "MIT",
+                "devDependencies": {"@opencode-ai/plugin": "^1.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidates = detect_packages(tmp_path)
+
+    assert len(candidates) == 1
+    assert candidates[0].root_path == tmp_path
+    assert candidates[0].manifest_path == hidden / "package.json"
+
+
+def test_opencode_dot_directory_package_json_uses_workspace_gui_plugin_toml(tmp_path: Path) -> None:
+    hidden = tmp_path / ".opencode"
+    hidden.mkdir()
+    (hidden / "package.json").write_text(
+        json.dumps({"name": "sample-opencode-plugin", "version": "1.2.3", "license": "MIT"}),
+        encoding="utf-8",
+    )
+    gui = tmp_path / "gui"
+    gui.mkdir()
+    (gui / "plugin.toml").write_text('id = "sample"\nname = "Sample"\nversion = "1.2.3"\n', encoding="utf-8")
+
+    candidates = detect_packages(tmp_path)
+
+    assert len(candidates) == 1
+    assert candidates[0].root_path == tmp_path
+    assert candidates[0].manifest_path == hidden / "package.json"
+
+
+def test_opencode_invalid_adjacent_package_json_does_not_abort_config_scan(tmp_path: Path) -> None:
+    (tmp_path / "opencode.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "package.json").write_text('{"name":"sample","big":' + "9" * 5000 + "}", encoding="utf-8")
+
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="opencode", cisco_skill_scan="off"))
+
+    assert "opencode" in result.ecosystems
+    assert all(finding.rule_id != "OPENCODE_CONFIG_INVALID" for finding in result.findings)
 
 
 def test_detect_packages_skips_symlinked_manifest_files_outside_root(tmp_path: Path) -> None:

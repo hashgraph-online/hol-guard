@@ -1,9 +1,11 @@
 """Tests for awesome-list submission helpers."""
 
+import json
 from pathlib import Path
 from urllib.error import HTTPError
 
 from codex_plugin_scanner import __version__
+from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.scanner import scan_plugin
 from codex_plugin_scanner.submission import (
     SubmissionMetadata,
@@ -49,6 +51,186 @@ def test_resolve_submission_metadata_falls_back_to_github_context() -> None:
     assert metadata.plugin_url == "https://github.com/hashgraph-online/minimal-plugin"
     assert metadata.author == "hashgraph-online"
     assert metadata.description == "A minimal plugin"
+
+
+def test_resolve_submission_metadata_uses_opencode_package_json(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "description": "Sample OpenCode plugin.",
+                "license": "Apache-2.0",
+                "author": "Acme Maintainers",
+                "repository": {"type": "git", "url": "https://github.com/acme/sample-opencode-plugin"},
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    codex_manifest = tmp_path / ".codex-plugin" / "plugin.json"
+    codex_manifest.parent.mkdir()
+    codex_manifest.write_text(
+        json.dumps(
+            {
+                "name": "generated-codex-name",
+                "version": "1.2.3",
+                "description": "Generated Codex description.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off"))
+
+    metadata = resolve_submission_metadata(
+        tmp_path,
+        result,
+        github_repository="acme/other-repo",
+    )
+
+    assert metadata.plugin_name == "sample-opencode-plugin"
+    assert metadata.plugin_url == "https://github.com/acme/sample-opencode-plugin"
+    assert metadata.description == "Sample OpenCode plugin."
+    assert metadata.author == "Acme Maintainers"
+
+
+def test_resolve_submission_metadata_prefers_codex_manifest_over_non_opencode_package_json(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "dsh-example",
+                "version": "1.0.0",
+                "description": "A native DeepSeek Harness plugin",
+                "dsh": {"bundle": {"patch": "cordis.patch.yml"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "cordis.patch.yml").write_text("", encoding="utf-8")
+    codex_manifest = tmp_path / ".codex-plugin" / "plugin.json"
+    codex_manifest.parent.mkdir()
+    codex_manifest.write_text(
+        json.dumps(
+            {
+                "name": "codex-plugin-name",
+                "version": "1.0.0",
+                "description": "Codex manifest description.",
+                "author": "Codex Author",
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off"))
+
+    metadata = resolve_submission_metadata(
+        tmp_path,
+        result,
+        github_repository="acme/other-repo",
+    )
+
+    assert metadata.plugin_name == "codex-plugin-name"
+    assert metadata.description == "Codex manifest description."
+    assert metadata.author == "Codex Author"
+
+
+def test_resolve_submission_metadata_ignores_nested_package_manifest(tmp_path: Path) -> None:
+    (tmp_path / "opencode.json").write_text("{}", encoding="utf-8")
+    nested = tmp_path / "examples" / "demo"
+    nested.mkdir(parents=True)
+    (nested / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "unrelated-demo",
+                "version": "1.0.0",
+                "description": "Unrelated demo.",
+                "repository": "https://github.com/other/demo",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off"))
+
+    metadata = resolve_submission_metadata(
+        tmp_path,
+        result,
+        github_repository="acme/main-plugin",
+    )
+
+    assert metadata.plugin_name == "main-plugin"
+    assert metadata.plugin_url == "https://github.com/acme/main-plugin"
+    assert metadata.description.startswith("Scored ")
+
+
+def test_resolve_submission_metadata_normalizes_npm_repository_urls(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "repository": "git+https://github.com/acme/sample-opencode-plugin.git",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off"))
+
+    metadata = resolve_submission_metadata(
+        tmp_path,
+        result,
+        github_repository="acme/other-repo",
+    )
+
+    assert metadata.plugin_url == "https://github.com/acme/sample-opencode-plugin.git"
+
+
+def test_resolve_submission_metadata_accepts_uppercase_repository_scheme(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "repository": "HTTPS://github.com/acme/sample-opencode-plugin",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off"))
+
+    metadata = resolve_submission_metadata(
+        tmp_path,
+        result,
+        github_repository="acme/other-repo",
+    )
+
+    assert metadata.plugin_url == "HTTPS://github.com/acme/sample-opencode-plugin"
+
+
+def test_resolve_submission_metadata_rejects_non_http_repository(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "repository": "javascript:alert(1)",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off"))
+
+    metadata = resolve_submission_metadata(
+        tmp_path,
+        result,
+        github_repository="acme/sample-opencode-plugin",
+    )
+
+    assert metadata.plugin_url == "https://github.com/acme/sample-opencode-plugin"
 
 
 def test_submission_payload_and_issue_body_include_registry_data() -> None:

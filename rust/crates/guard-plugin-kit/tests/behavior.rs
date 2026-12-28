@@ -418,6 +418,236 @@ fn an_excluded_package_json_does_not_name_the_repository() {
 }
 
 #[test]
+fn opencode_package_json_is_a_plugin_source_with_license() {
+    let package = json!({
+        "name": "sample-opencode-plugin",
+        "version": "1.2.3",
+        "description": "Sample OpenCode plugin.",
+        "license": "Apache-2.0",
+        "repository": "https://github.com/acme/sample-opencode-plugin",
+        "devDependencies": {"@opencode/plugin": "^2.0.0"},
+    });
+    let root = repo(&[("package.json", &package.to_string())]);
+    let check = ok(json!({"command": "check", "root": root_str(&root)}));
+    assert_eq!(
+        check["sources"][0]["kind"],
+        json!("opencode-plugin"),
+        "{check}"
+    );
+    assert_eq!(
+        check["sources"][0]["path"],
+        json!("package.json"),
+        "{check}"
+    );
+    assert_eq!(check["plugin"]["license"], json!("Apache-2.0"), "{check}");
+    assert_eq!(
+        check["plugin"]["repository"],
+        json!("https://github.com/acme/sample-opencode-plugin"),
+        "{check}"
+    );
+    assert!(
+        !codes(&check).contains(&"license_missing".to_owned()),
+        "{check}"
+    );
+}
+
+#[test]
+fn plain_package_json_is_not_a_plugin_source() {
+    let package = r#"{"name":"plain-package","version":"1.0.0","license":"MIT"}"#;
+    let root = repo(&[("package.json", package)]);
+    let check = ok(json!({"command": "check", "root": root_str(&root)}));
+    assert!(
+        check["sources"].as_array().expect("sources").is_empty(),
+        "{check}"
+    );
+    assert!(
+        codes(&check).contains(&"no_plugin_source".to_owned()),
+        "{check}"
+    );
+}
+
+#[test]
+fn opencode_package_json_wins_over_generated_codex_manifest() {
+    let package = json!({
+        "name": "sample-opencode-plugin",
+        "version": "1.2.3",
+        "description": "Sample OpenCode plugin.",
+        "license": "MIT",
+        "dependencies": {"@opencode-ai/plugin": "^1.0.0"},
+    });
+    let codex = json!({
+        "name": "sample-opencode-plugin",
+        "version": "1.2.3",
+        "description": "Sample OpenCode plugin.",
+    });
+    let root = repo(&[
+        ("package.json", &package.to_string()),
+        (".codex-plugin/plugin.json", &codex.to_string()),
+    ]);
+    let check = ok(json!({"command": "check", "root": root_str(&root)}));
+    let sources = check["sources"].as_array().expect("sources");
+    assert!(
+        sources
+            .iter()
+            .any(|source| source["kind"] == json!("opencode-plugin")),
+        "{check}"
+    );
+    assert!(
+        sources
+            .iter()
+            .any(|source| source["kind"] == json!("codex-plugin")),
+        "{check}"
+    );
+    assert_eq!(check["plugin"]["license"], json!("MIT"), "{check}");
+    assert!(
+        !codes(&check).contains(&"license_missing".to_owned()),
+        "{check}"
+    );
+}
+
+#[test]
+fn opencode_scoped_package_name_does_not_break_codex_manifest_name() {
+    let package = json!({
+        "name": "@acme/sample-plugin",
+        "version": "1.2.3",
+        "description": "Sample OpenCode plugin.",
+        "license": "MIT",
+        "devDependencies": {"@opencode/plugin": "^2.0.0"},
+    });
+    let codex = json!({
+        "name": "sample-plugin",
+        "version": "1.2.3",
+        "description": "Sample Codex plugin.",
+    });
+    let root = repo(&[
+        ("package.json", &package.to_string()),
+        (".codex-plugin/plugin.json", &codex.to_string()),
+        ("skills/sample/SKILL.md", SKILL),
+    ]);
+    let check = ok(json!({"command": "check", "root": root_str(&root)}));
+    assert_eq!(check["plugin"]["name"], json!("sample-plugin"), "{check}");
+    assert_eq!(check["plugin"]["license"], json!("MIT"), "{check}");
+    let outputs = plan(&root, &["codex"]);
+    assert!(
+        outputs
+            .iter()
+            .any(|output| output.path == "codex/.codex-plugin/plugin.json"),
+        "{outputs:?}"
+    );
+}
+
+#[test]
+fn nested_codex_plugin_keeps_its_base_when_root_package_json_is_opencode() {
+    let package = json!({
+        "name": "sample-opencode-plugin",
+        "version": "1.2.3",
+        "license": "MIT",
+        "devDependencies": {"@opencode/plugin": "^2.0.0"},
+    });
+    let codex = json!({
+        "name": "sample-codex-plugin",
+        "version": "1.2.3",
+        "description": "Sample Codex plugin.",
+        "license": "Apache-2.0",
+    });
+    let root = repo(&[
+        ("package.json", &package.to_string()),
+        (
+            "plugins/codex/.codex-plugin/plugin.json",
+            &codex.to_string(),
+        ),
+        ("plugins/codex/skills/sample/SKILL.md", SKILL),
+    ]);
+    let check = ok(json!({"command": "check", "root": root_str(&root)}));
+    assert_eq!(check["plugin"]["base"], json!("plugins/codex"), "{check}");
+    assert_eq!(
+        check["plugin"]["name"],
+        json!("sample-codex-plugin"),
+        "{check}"
+    );
+    assert_eq!(check["plugin"]["license"], json!("Apache-2.0"), "{check}");
+    assert_eq!(check["summary"]["skills"], json!(1), "{check}");
+}
+
+#[test]
+fn opencode_gui_plugin_toml_marks_package_json_as_source() {
+    let package = r#"{"name":"sample-opencode-plugin","version":"1.2.3","license":"MIT"}"#;
+    let root = repo(&[
+        ("package.json", package),
+        (
+            "gui/plugin.toml",
+            "id = \"sample\"\nname = \"Sample\"\nversion = \"1.2.3\"\n",
+        ),
+    ]);
+    let check = ok(json!({"command": "check", "root": root_str(&root)}));
+    assert_eq!(
+        check["sources"][0]["kind"],
+        json!("opencode-plugin"),
+        "{check}"
+    );
+    assert_eq!(check["plugin"]["license"], json!("MIT"), "{check}");
+}
+
+#[test]
+fn opencode_package_json_reads_legacy_license_object() {
+    let package = r#"{"name":"sample-opencode-plugin","version":"1.2.3","license":{"type":"MIT"},"peerDependencies":{"@opencode/plugin":"^2.0.0"}}"#;
+    let root = repo(&[("package.json", package)]);
+    let check = ok(json!({"command": "check", "root": root_str(&root)}));
+    assert_eq!(check["plugin"]["license"], json!("MIT"), "{check}");
+}
+
+#[test]
+fn opencode_nested_package_json_maps_to_workspace_root() {
+    let package = json!({
+        "name": "sample-opencode-plugin",
+        "version": "1.2.3",
+        "license": "MIT",
+        "devDependencies": {"@opencode/plugin": "^2.0.0"},
+    });
+    let mcp = r#"{"mcpServers":{"notes":{"command":"notes-mcp"}}}"#;
+    let root = repo(&[
+        (".opencode/package.json", &package.to_string()),
+        (".mcp.json", mcp),
+    ]);
+    let check = ok(json!({"command": "check", "root": root_str(&root)}));
+    assert_eq!(check["plugin"]["base"], json!(""), "{check}");
+    assert_eq!(check["plugin"]["license"], json!("MIT"), "{check}");
+    assert_eq!(check["summary"]["mcp_servers"], json!(1), "{check}");
+    assert_eq!(
+        check["sources"][0]["path"],
+        json!(".opencode/package.json"),
+        "{check}"
+    );
+    let outputs = plan(&root, &["opencode"]);
+    assert!(
+        outputs
+            .iter()
+            .any(|output| output.path == "opencode/opencode.json"),
+        "{outputs:?}"
+    );
+}
+
+#[test]
+fn opencode_nested_package_json_uses_workspace_gui_plugin_toml() {
+    let package = r#"{"name":"sample-opencode-plugin","version":"1.2.3","license":"MIT"}"#;
+    let root = repo(&[
+        (".opencode/package.json", package),
+        (
+            "gui/plugin.toml",
+            "id = \"sample\"\nname = \"Sample\"\nversion = \"1.2.3\"\n",
+        ),
+    ]);
+    let check = ok(json!({"command": "check", "root": root_str(&root)}));
+    assert_eq!(check["plugin"]["base"], json!(""), "{check}");
+    assert_eq!(check["plugin"]["license"], json!("MIT"), "{check}");
+    assert_eq!(
+        check["sources"][0]["kind"],
+        json!("opencode-plugin"),
+        "{check}"
+    );
+}
+
+#[test]
 fn an_excluded_folder_does_not_count_toward_the_repository_limit() {
     let root = repo(&[
         (".claude-plugin/plugin.json", MANIFEST),
