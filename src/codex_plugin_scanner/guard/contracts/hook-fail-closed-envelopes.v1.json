@@ -80,6 +80,39 @@
       }
     },
     "replies": {
+      "lookup": {
+        "features": ["hook-review-pause-v1", "hook-review-pause-reuse-fallback-v1"],
+        "route": ["claim_saved_approval", [false], ["$deadline", [false], ["version", ["3.62.0"], ["hook-review-pause-v1", [true], ["hook-review-pause-reuse-fallback-v1", [false], "scalar", "plan"], "plan"], "plan"], "plan"], "plan"],
+        "plan": "select_claimed_native_review",
+        "scalar": "settle_claimed_native_review",
+        "responses": {
+          "saved_decision": [
+            {"action": "saved_decision", "reuse": null, "without_reuse": null},
+            {"action": "saved_decision", "reuse": "allowed", "without_reuse": null},
+            {"action": "saved_decision", "reuse": "blocked", "without_reuse": null}
+          ],
+          "custom_response": [
+            {"action": "custom_response", "reuse": null, "without_reuse": null},
+            {"action": "custom_response", "reuse": "allowed", "without_reuse": null},
+            {"action": "custom_response", "reuse": "blocked", "without_reuse": null}
+          ],
+          "queue": [
+            {"action": "queue", "reuse": null, "without_reuse": null},
+            {"action": "reuse", "reuse": "allowed", "without_reuse": "queue"},
+            {"action": "reuse", "reuse": "blocked", "without_reuse": "queue"}
+          ],
+          "containment": [
+            {"action": "containment", "reuse": null, "without_reuse": null},
+            {"action": "reuse", "reuse": "allowed", "without_reuse": "containment"},
+            {"action": "reuse", "reuse": "blocked", "without_reuse": "containment"}
+          ],
+          "package_response": [
+            {"action": "package_response", "reuse": null, "without_reuse": null},
+            {"action": "reuse", "reuse": "allowed", "without_reuse": "package_response"},
+            {"action": "reuse", "reuse": "blocked", "without_reuse": "package_response"}
+          ]
+        }
+      },
       "preferred": ["custom_response", "saved_decision"],
       "fallback": ["containment", "package_response", "queue"],
       "previews": {

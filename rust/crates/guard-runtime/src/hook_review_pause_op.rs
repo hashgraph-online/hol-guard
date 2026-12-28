@@ -116,6 +116,7 @@ fn reuse_delivery() -> Value {
 pub(crate) fn delivery_plan() -> Value {
     let mut rows = Vec::new();
     let mut previews = json!({});
+    let mut scalar_replies = json!({});
     let mut fallback = std::collections::BTreeSet::new();
     let mut preferred = std::collections::BTreeSet::new();
     for saved_decision in [false, true] {
@@ -137,6 +138,8 @@ pub(crate) fn delivery_plan() -> Value {
                     let key = plan.action(false);
                     debug_assert!(previews[key].is_null() || previews[key] == json!(choices));
                     previews[key] = json!(choices);
+                    scalar_replies[key] = json!([Value::Null, json!("allowed"), json!("blocked")]
+                        .map(|outcome| plan.preview(outcome)));
                     if plan.action(true) == "reuse" {
                         fallback.insert(plan.action(false));
                     } else {
@@ -162,6 +165,17 @@ pub(crate) fn delivery_plan() -> Value {
     let reuse = reuse_delivery();
     json!({
         "replies": {
+            // Only the prior read-only protocol lacks a disposition. Never
+            // select it as a retry after a store call, or for a spend.
+            "lookup": {
+                "features": [FEATURE, REUSE_FALLBACK_FEATURE],
+                "route": ["claim_saved_approval", [false], ["$deadline", [false],
+                    ["version", ["3.62.0"], [FEATURE, [true], [REUSE_FALLBACK_FEATURE,
+                        [false], "scalar", "plan"], "plan"], "plan"], "plan"], "plan"],
+                "plan": "select_claimed_native_review",
+                "scalar": "settle_claimed_native_review",
+                "responses": scalar_replies,
+            },
             "preferred": preferred,
             "fallback": fallback,
             "previews": previews,

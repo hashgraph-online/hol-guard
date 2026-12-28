@@ -240,29 +240,11 @@ class StoreExactCloudLocalOnceMixin:
         # Never retried: a claim spends the approval, and even a live
         # completion's lookup records a refused row's integrity audit, so a
         # call whose reply was lost may already have landed.
-        if pause_plan is not None:
-            if claim_saved_approval is False and spend_before_ms is None:
-                from .native_context import _native_runtime_status_memo
+        if pause_plan is None:
+            return self._native_store_call("settle_claimed_native_review", {**reuse, **claim})
+        from .native_hook_review_pause import dispatch_claimed_review
 
-                status = _native_runtime_status_memo()
-                if (
-                    status.available
-                    and status.compatible
-                    and status.identity is not None
-                    and status.capabilities is not None
-                    and status.capabilities.runtime_version == "3.62.0"
-                    and "hook-review-pause-v1" in status.capabilities.features
-                    and "hook-review-pause-reuse-fallback-v1" not in status.capabilities.features
-                ):
-                    # This owner only supports the non-consuming scalar lookup.
-                    # Select its wire format up front, never after a failed call.
-                    from .native_hook_review_pause import legacy_claim_preview
-
-                    del claim["pause_plan"]
-                    outcome = self._native_store_call("settle_claimed_native_review", {**reuse, **claim})
-                    return legacy_claim_preview(pause_plan, outcome)
-            return self._native_store_call("select_claimed_native_review", {**reuse, **claim})
-        return self._native_store_call("settle_claimed_native_review", {**reuse, **claim})
+        return dispatch_claimed_review(self._native_store_call, {**reuse, **claim}, pause_plan)
 
     def settle_claimed_native_review_payload(
         self: _NativeStoreOwner,
