@@ -1176,6 +1176,12 @@ fn evaluate_envelope(
                     // command into steps instead of running a shell.
                     super::workspace_contained::host_eligible(harness, event, payload)
                         || super::workspace_contained::windows_eligible(harness, event),
+                    super::workspace_contained::entry::serves(
+                        context.guard_home,
+                        harness,
+                        event,
+                        payload,
+                    ),
                 )
             {
                 return projected;

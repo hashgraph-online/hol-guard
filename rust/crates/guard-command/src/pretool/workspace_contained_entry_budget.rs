@@ -77,7 +77,7 @@ impl Drop for CallScope {
 }
 
 /// One pass over the screens, charged to its call when dropped.
-pub(super) struct Screens {
+pub(in crate::pretool) struct Screens {
     started: Option<Instant>,
     /// The screens ask the same repository many questions.
     _read: memo::Pass,
@@ -86,7 +86,7 @@ pub(super) struct Screens {
 /// Start a pass. A pass inside another one runs under the outer limit and is
 /// charged with it.
 #[must_use]
-pub(super) fn begin() -> Screens {
+pub(in crate::pretool) fn begin() -> Screens {
     let _read = memo::begin();
     if LIMIT.with(Cell::get).is_some() {
         return Screens {

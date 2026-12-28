@@ -7,10 +7,13 @@ use crate::windows::publish_changes::{aliased, linked};
 use guard_runtime_windows_process::{create_owner_only_directory, is_single_link_handle};
 use guard_undo_journal::Budget;
 use std::collections::BTreeSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::OpenOptions;
 use std::io::{self, Write};
+use std::os::windows::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
+
+const REPARSE_POINT: u32 = 0x400;
 
 pub(super) struct Root {
     pub(super) live: PathBuf,
@@ -31,6 +34,38 @@ impl Root {
                 .ancestors()
                 .any(|name| self.left_out.contains(&folded(name)))
     }
+}
+
+/// What is at `relative` in `root`, looked up one folder at a time. A file or
+/// a link on the way also makes the rest of the path impossible to find, and
+/// that does not show that a folder was removed.
+fn walked(root: &Path, relative: &Path) -> Folder {
+    let mut path = root.to_path_buf();
+    let steps = relative.components().map(|part| part.as_os_str());
+    for step in std::iter::once(OsStr::new("")).chain(steps) {
+        if !step.is_empty() {
+            path.push(step);
+        }
+        match path.symlink_metadata() {
+            Ok(found) if found.is_dir() && found.file_attributes() & REPARSE_POINT == 0 => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound && path != root => {
+                return Folder::Gone;
+            }
+            _ => return Folder::Unsure,
+        }
+    }
+    Folder::There
+}
+
+/// What a `cd` finds in the layer. See [`Layer::folder`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Folder {
+    There,
+    /// A step removed it, or it is not in the live workspace either.
+    Gone,
+    /// The copy was made without it, something else has its name or the name
+    /// of a folder it is in, or it could not be looked up.
+    Unsure,
 }
 
 /// Private copies of a run's writable roots. Dropping it deletes them. A
@@ -115,6 +150,28 @@ impl Layer {
         self.roots
             .iter()
             .find_map(|root| Some(root.copy.join(below(live, &root.live)?)))
+    }
+
+    /// Whether the folder at a live path is in the layer. One that is missing
+    /// is only called gone when the copy held it at first or the live
+    /// workspace has nothing there.
+    pub fn folder(&self, live: &Path) -> Folder {
+        let Some((root, relative)) = self
+            .roots
+            .iter()
+            .find_map(|root| Some((root, below(live, &root.live)?)))
+        else {
+            return Folder::Unsure;
+        };
+        match walked(&root.copy, &relative) {
+            Folder::Gone
+                if !root.before.holds_directory(&relative)
+                    && walked(&root.live, &relative) != Folder::Gone =>
+            {
+                Folder::Unsure
+            }
+            found => found,
+        }
     }
 
     /// How many links and files with a second name the copies are without.

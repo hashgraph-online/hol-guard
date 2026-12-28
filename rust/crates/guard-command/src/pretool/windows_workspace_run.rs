@@ -86,6 +86,19 @@ pub(super) fn run(
     {
         return None;
     }
+    // A setting in front of a script is read for the workspace sandbox alone,
+    // and not with a saved file, which nothing binds until the run ends.
+    if (!wide || file.is_some())
+        && matches!(
+            program,
+            Program::PythonScript {
+                python_path: Some(_),
+                ..
+            }
+        )
+    {
+        return None;
+    }
     // `> /tmp/<name>.log` is a scratch log the sink keeps in the profile's
     // temporary folder; any other `/tmp` word keeps its review.
     let (redirect_file, scratch_log) = match file {
@@ -265,6 +278,7 @@ fn program<'a>(
                         interpreter: (*first).to_owned(),
                         runtime_arguments,
                         script: script.clone(),
+                        python_path: None,
                     },
                     &rest[after..],
                 ))
