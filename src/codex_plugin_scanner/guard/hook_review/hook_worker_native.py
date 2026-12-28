@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from ..native_hook_availability import offline_availability
 from ..native_hook_direct import dispatch_native_review
-from ..native_hook_edge_envelope import completed_harness_response, handoff_steps, pre_tool_handoff
+from ..native_hook_edge_envelope import completed_harness_response, handoff_plan, pre_tool_handoff
 from ..native_hook_render import (
     native_allowed_exact_command_block_response,
     native_posture_granted,
@@ -49,7 +49,7 @@ def _edge_harness_response(edge: Mapping[str, object], deadline: float | None = 
 
 
 _OUTAGES = offline_availability()["pre_tool"]["outages"]
-_EDGE_REWRITE_UNAVAILABLE: str = _OUTAGES["outage"]["reason_code"]
+_SETTLEMENT = offline_availability()["pre_tool"]["settlement"]
 
 
 class _HookWorkerMetrics(Protocol):
@@ -335,17 +335,13 @@ class HookWorkerNativeMixin:
                 )
 
             route = pre_tool_handoff(edge, recording=recording_only, workspace=workspace, deadline=deadline)
-            steps = handoff_steps(route)
-            if not steps:
+            handoff = handoff_plan(route)
+            if not handoff:
                 return unavailable(_OUTAGES["invalid"]["reason_code"])
-            if steps[0] == "custom_block":
-                # The decoder binds this stamp to the Rust rule. Older residents
-                # could decorate only the outer response with a staged note.
-                rule = cast("Mapping[str, dict[str, object]]", edge["local_cli_rule"])
-                block = completed_harness_response(rule["harness_response"], edge, deadline)
-                return finish(block, activity_recorded=recorded)
-            if steps[0] == "approval":
-                response = pause_native_pre_tool_for_approval(
+            callback: dict[str, object] | None = None
+            failure: str | None = None
+            if handoff.get("call") == "approval":
+                callback = pause_native_pre_tool_for_approval(
                     self.store,
                     harness=native_harness,
                     payload=payload,
@@ -363,10 +359,7 @@ class HookWorkerNativeMixin:
                     queue_stamp=edge.get("queue_delivery"),
                     review_evidence=cast("Mapping[str, object] | None", edge.get("review_evidence")),
                 )
-                if delivery is not None:
-                    delivery.reviewed_harness = native_harness
-                return finish(completed_harness_response(response, edge, deadline))
-            if steps[0] == "exact":
+            elif handoff.get("call") == "exact":
                 edge_hint = edge.get("exact_command_block")
                 command_check = native_allowed_exact_command_block_response(
                     self.store,
@@ -377,16 +370,29 @@ class HookWorkerNativeMixin:
                     edge_hint=edge_hint,
                     deadline=deadline,
                 )
+                callback, failure = command_check.response, command_check.failure_code
 
-                if command_check.failure_code is not None:
-                    return unavailable(command_check.failure_code, reason=_OUTAGES["exact"]["reason"])
-                if command_check.response is not None:
-                    command_block = completed_harness_response(command_check.response, edge, deadline)
-                    return finish(command_block)
-            if steps[-1] != "rendered":
-                return unavailable(_EDGE_REWRITE_UNAVAILABLE)
-            rendered = _edge_harness_response(edge, deadline)
-            return finish(rendered, activity_recorded=recorded)
+            outcomes = cast("list[list[str]]", handoff["finish"])
+            terminal = _SETTLEMENT[outcomes[int(failure is not None)][int(callback is not None)]]
+            if "failure" in terminal:
+                outage = _OUTAGES[terminal["failure"]]
+                code = failure if failure is not None else outage["reason_code"]
+                return unavailable(code, reason=outage.get("reason"))
+            if terminal.get("reviewed") and delivery is not None:
+                delivery.reviewed_harness = native_harness
+            source = terminal["source"]
+            if source == "rule":
+                # Older residents decorated only the outer response with a staged note.
+                rule = cast("Mapping[str, dict[str, object]]", edge["local_cli_rule"])
+                callback = rule["harness_response"]
+            elif source == "edge":
+                callback = cast("dict[str, object]", edge["harness_response"])
+            if not isinstance(callback, dict):
+                return unavailable(_OUTAGES["invalid"]["reason_code"])
+            return finish(
+                completed_harness_response(callback, edge, deadline),
+                activity_recorded=recorded and terminal.get("recorded") is True,
+            )
         return (_edge_harness_response(edge, deadline), True)
 
     def _record_native_decision_receipt(self: _HookWorkerNativeHost, receipt: object) -> Mapping[str, object] | None:

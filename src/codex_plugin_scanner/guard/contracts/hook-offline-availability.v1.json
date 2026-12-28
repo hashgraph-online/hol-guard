@@ -1414,6 +1414,15 @@
       "notice_reserve_ms": 1000,
       "max_notice_reserve_ms": 60000
     },
+    "settlement": {
+      "custom_block": {"source": "rule", "recorded": true},
+      "approval": {"source": "callback", "reviewed": true},
+      "exact": {"source": "callback"},
+      "rendered": {"source": "edge", "recorded": true},
+      "outage": {"failure": "outage"},
+      "failed": {"failure": "exact"},
+      "invalid": {"failure": "invalid"}
+    },
     "routes": {
       "custom_block": ["custom_block"],
       "approval": ["approval"],
@@ -1421,6 +1430,14 @@
       "exact_then_outage": ["exact", "outage"],
       "outage": ["outage"],
       "rendered": ["rendered"]
+    },
+    "handoffs": {
+      "custom_block": {"finish": [["custom_block"]]},
+      "approval": {"call": "approval", "finish": [["invalid", "approval"]]},
+      "exact": {"call": "exact", "finish": [["rendered", "exact"], ["failed", "failed"]]},
+      "exact_then_outage": {"call": "exact", "finish": [["outage", "exact"], ["failed", "failed"]]},
+      "outage": {"finish": [["outage"]]},
+      "rendered": {"finish": [["rendered"]]}
     }
   },
   "schema": "hol-guard.hook-offline-availability.v1",

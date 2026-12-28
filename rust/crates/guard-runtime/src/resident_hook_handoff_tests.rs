@@ -33,11 +33,19 @@ fn legacy_expiry_keeps_only_the_completed_watch_route() {
     );
     let sink = json!({"containment_route": "sink"});
     let check = route(&sink, false, true);
-    assert_eq!(plan["routes"][check], json!(["exact", "outage"]));
+    let lookup = &plan["handoffs"][check];
+    assert_eq!(lookup["call"], "exact");
+    assert_eq!(
+        lookup["finish"],
+        json!([["outage", "exact"], ["failed", "failed"]])
+    );
+    assert_eq!(plan["settlement"]["exact"], json!({"source":"callback"}));
+    assert_eq!(plan["settlement"]["failed"]["failure"], "exact");
+    assert_eq!(plan["settlement"]["outage"]["failure"], "outage");
     let denied = json!({"containment_route": "sink", "local_cli_rule_blocked": true});
     assert_eq!(
-        plan["routes"][route(&denied, false, true)],
-        json!(["custom_block"])
+        plan["handoffs"][route(&denied, false, true)]["finish"],
+        json!([["custom_block"]])
     );
 }
 

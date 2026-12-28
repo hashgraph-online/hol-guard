@@ -97,10 +97,11 @@ def queue_delivery(harness: str, stamp: object, deadline: float | None) -> tuple
     return channel, reserve / 1000
 
 
-def handoff_steps(route: object) -> tuple[str, ...]:
+def handoff_plan(route: object) -> dict[str, object]:
     if not isinstance(route, str):
-        return ()
-    return tuple(offline_availability()["pre_tool"]["routes"].get(route, ()))
+        return {}
+    plan = offline_availability()["pre_tool"]["handoffs"].get(route)
+    return plan if isinstance(plan, dict) else {}
 
 
 def pre_tool_handoff(
@@ -114,7 +115,7 @@ def pre_tool_handoff(
         route = projected_route(plan["legacy"], edge, context)
         if deadline is not None and time.monotonic() >= deadline:
             route = projected_route(plan["expired"], edge, context)
-    return route if isinstance(route, str) and handoff_steps(route) else None
+    return route if isinstance(route, str) and handoff_plan(route) else None
 
 
 def _encode_hook_envelope(

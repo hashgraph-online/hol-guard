@@ -13,7 +13,7 @@ from typing import Any, cast
 from .native_approval_errors import resident_refusal_code
 from .native_execution import _matches_variant
 from .native_hook_availability import canonical_harness, offline_availability, offline_event_name, projected_route
-from .native_hook_edge_envelope import _encode_hook_envelope, handoff_steps
+from .native_hook_edge_envelope import _encode_hook_envelope, handoff_plan
 from .native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY, current_hook_execution_environment
 from .native_resident_client import (
     native_resident_client_failure_code,
@@ -84,11 +84,11 @@ def _decode_edge(
     optional = contract["optional"]
     event_name = payload.get("event_name")
     if worker_handoff and isinstance(event_name, str) and _EDGE["events"].get(event_name, {}).get("tool"):
-        steps = handoff_steps(payload.get("worker_handoff"))
-        if not steps:
+        plan = handoff_plan(payload.get("worker_handoff"))
+        if not plan:
             return None
         optional = {**optional, "worker_handoff": "string"}
-        if queue_delivery and steps[0] == "approval":
+        if queue_delivery and plan.get("call") == "approval":
             optional["queue_delivery"] = "object"
     if not _matches_variant(payload, contract["required"], optional=optional, nullable=contract["nullable"]):
         return None

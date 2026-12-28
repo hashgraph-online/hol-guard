@@ -257,10 +257,47 @@ fn legacy_routes() -> Value {
     )
 }
 
+/// Index by failure, then by response presence. Failure always wins.
+fn handoffs(routes: &Value) -> Value {
+    let mut plans = json!({});
+    for (name, steps) in routes.as_object().expect("static handoff routes") {
+        let first = &steps[0];
+        plans[name] = match first.as_str() {
+            Some("exact") => {
+                json!({"call": first, "finish": [[steps[1], first], ["failed", "failed"]]})
+            }
+            Some("approval") => json!({"call": first, "finish": [["invalid", first]]}),
+            _ => json!({"finish": [[first]]}),
+        };
+    }
+    plans
+}
+
+/// Only an unchanged edge or the original rule can reuse recorded activity.
+fn settlement() -> Value {
+    json!({
+        "custom_block": {"source": "rule", "recorded": true},
+        "approval": {"source": "callback", "reviewed": true},
+        "exact": {"source": "callback"},
+        "rendered": {"source": "edge", "recorded": true},
+        "outage": {"failure": "outage"},
+        "failed": {"failure": "exact"},
+        "invalid": {"failure": "invalid"}
+    })
+}
+
 /// A worker can receive a route from either generation of the launcher.
 /// Expand compound routes here so exact denials precede containment outages
 /// in both cases. No helper can be started for an expired legacy answer.
 pub(crate) fn delivery_plan() -> Value {
+    let routes = json!({
+        "custom_block": ["custom_block"],
+        "approval": ["approval"],
+        "exact": ["exact", "rendered"],
+        "exact_then_outage": ["exact", "outage"],
+        "outage": ["outage"],
+        "rendered": ["rendered"]
+    });
     let expired = project_routes(
         &[
             ("$recording", json!([true])),
@@ -299,14 +336,9 @@ pub(crate) fn delivery_plan() -> Value {
             "notice_reserve_ms": NOTICE_RESERVE_MS,
             "max_notice_reserve_ms": 60_000
         },
-        "routes": {
-            "custom_block": ["custom_block"],
-            "approval": ["approval"],
-            "exact": ["exact", "rendered"],
-            "exact_then_outage": ["exact", "outage"],
-            "outage": ["outage"],
-            "rendered": ["rendered"]
-        }
+        "settlement": settlement(),
+        "handoffs": handoffs(&routes),
+        "routes": routes
     })
 }
 
