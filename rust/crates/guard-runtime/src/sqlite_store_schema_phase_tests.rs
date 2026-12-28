@@ -1,4 +1,4 @@
-//! Actual three-domain transaction integration, not a complete initializer.
+//! Actual ordered schema-domain transaction integration, not a complete initializer.
 //! The missing domains still own other schema tables, locks and authority.
 //! This test uses only synthetic prerequisites and actual native phases.
 
@@ -6,6 +6,7 @@ use rusqlite::Connection;
 
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::sqlite_store_approval_schema as approval;
+use crate::sqlite_store_command_activity_schema as command_activity;
 use crate::sqlite_store_maintenance_schema as maintenance;
 use crate::sqlite_store_receipt_schema as receipt;
 
@@ -17,6 +18,14 @@ const NOW: &str = "2025-01-02T00:00:00+00:00";
 fn three_domains(
     connection: Connection,
     fail_after_phases: bool,
+) -> StoreResult<(Connection, Option<i64>)> {
+    ordered_domains(connection, fail_after_phases, false)
+}
+
+fn ordered_domains(
+    connection: Connection,
+    fail_after_phases: bool,
+    include_command_activity: bool,
 ) -> StoreResult<(Connection, Option<i64>)> {
     let initial_changes = connection.total_changes();
     let (connection, generation) = receipt::with_schema_transaction(
@@ -34,6 +43,11 @@ fn three_domains(
             receipt::native_base(transaction)?;
             let mut clock = || NOW.to_owned();
             receipt::binding(transaction, &clock())?;
+            // The complete initializer places resume schema here, then all
+            // five command activity migrations, before evidence schema.
+            if include_command_activity {
+                command_activity::migrate(transaction, &mut clock)?;
+            }
             receipt::migrate_receipts(transaction, &mut clock)?;
             approval::migrate_requests(transaction, &mut clock)?;
             approval::outbox(transaction, NOW)?;
@@ -116,6 +130,68 @@ fn typed_failure_after_all_phases_drops_connection_and_rolls_back_every_domain()
         "historic"
     );
     let (keeper, wake) = three_domains(keeper, false).unwrap();
+    assert_eq!(wake, Some(0));
+    assert_eq!(
+        keeper
+            .query_row("select value from sentinel", [], |row| row
+                .get::<_, String>(0))
+            .unwrap(),
+        "historic"
+    );
+}
+
+#[test]
+fn four_domains_preserve_ordered_command_activity_markers_and_atomic_wake() {
+    let connection = Connection::open_in_memory().unwrap();
+    let (connection, wake) = ordered_domains(connection, false, true).unwrap();
+    assert_eq!(wake, Some(0));
+    let versions: Vec<i64> = connection
+        .prepare("select version from schema_migrations order by version")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        versions,
+        [3, 5, 6, 9, 10, 11, 12, 13, 16, 19, 20, 21, 23, 25, 26, 27, 28, 29, 35, 36]
+    );
+    let (connection, wake) = ordered_domains(connection, false, true).unwrap();
+    assert_eq!(wake, None);
+    assert_eq!(
+        connection
+            .query_row("select count(*) from command_activity_health", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn four_domain_late_typed_failure_rolls_back_command_activity_savepoints_too() {
+    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
+        | rusqlite::OpenFlags::SQLITE_OPEN_CREATE
+        | rusqlite::OpenFlags::SQLITE_OPEN_URI;
+    let uri = "file:four-domain-typed-rollback?mode=memory&cache=shared";
+    let keeper = Connection::open_with_flags(uri, flags).unwrap();
+    let connection = Connection::open_with_flags(uri, flags).unwrap();
+    keeper
+        .execute_batch("create table sentinel(value text);insert into sentinel values('historic')")
+        .unwrap();
+    assert!(matches!(
+        ordered_domains(connection, true, true),
+        Err(StoreError::Invalid("synthetic_bootstrap_failure"))
+    ));
+    let tables: Vec<String> = keeper
+        .prepare("select name from sqlite_schema where type='table' order by name")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(tables, ["sentinel"]);
+    let (keeper, wake) = ordered_domains(keeper, false, true).unwrap();
     assert_eq!(wake, Some(0));
     assert_eq!(
         keeper
