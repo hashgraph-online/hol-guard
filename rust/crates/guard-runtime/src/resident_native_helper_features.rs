@@ -193,6 +193,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "codex-hook-review-request-create-v1",
     "codex-hook-inverse-request-rebuild-v1",
     "codex-hook-repair-verification-bind-v1",
+    "codex-hook-repair-capture-check-v1",
     "codex-hook-repair-inverse-plan-v1",
     "codex-hook-repair-write-plan-v1",
     "codex-hook-recovery-prepare-v1",

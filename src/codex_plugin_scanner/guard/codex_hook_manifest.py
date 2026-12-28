@@ -9,8 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, cast
 
-from typing_extensions import NotRequired
-
 if TYPE_CHECKING:
     from .native_runtime import NativeRuntimeIdentity
     from .runtime_transition import TransitionFile
@@ -25,7 +23,6 @@ class _RepairPlanFields(TypedDict):
     files: list[dict[str, object]]
     native_runtime: dict[str, object] | None
     verification_workspace: str | None
-    verify_before: NotRequired[bool]
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,17 +85,14 @@ class PreparedCodexHookRepair:
             "verification_workspace": None if self.verification_workspace is None else str(self.verification_workspace),
         }
 
-    def _checked(self, *, verify_before: bool = False) -> dict[str, object]:
+    def _checked(self) -> dict[str, object]:
         """The runtime checks the plan and answers its payload and subject."""
         from .native_transition_files import publication
 
-        fields = self._fields()
-        if verify_before:
-            fields["verify_before"] = True
         answer = publication(
             "repair_plan",
             self.guard_home,
-            **fields,
+            **self._fields(),
         )
         if not isinstance(answer, dict) or not isinstance(answer.get("payload"), dict):
             from .runtime_transition import TransitionError
@@ -111,11 +105,6 @@ class PreparedCodexHookRepair:
 
     def subject(self) -> str:
         return str(self._checked()["subject"])
-
-    def checked_before(self) -> tuple[dict[str, object], bool]:
-        """Return the plan and whether Rust verified its live dependencies."""
-        answer = self._checked(verify_before=True)
-        return cast(dict[str, object], answer["payload"]), answer.get("before_verified") is True
 
     def bound_verification_files(
         self, native: dict[str, object], workspace: Path, deadline: float

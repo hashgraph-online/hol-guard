@@ -8,6 +8,7 @@ Factors and grants are deliberately absent from this protocol.
 from __future__ import annotations
 
 import math
+import os
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -18,6 +19,7 @@ from .codex_hook_authority_record import (
     create_review_request_file,
     read_review_request_file,
     rebuild_reviewed_inverse,
+    verify_captured_repair,
 )
 from .codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
 from .codex_hook_manifest import (
@@ -25,7 +27,6 @@ from .codex_hook_manifest import (
     PreparedCodexHookRepair,
     transition_file,
 )
-from .codex_hook_recovery import load_hook_authority_receipt
 from .codex_publication_inverse_plan import (
     PreparedCodexPublicationInverse,
     check_inverse_prepare_scope,
@@ -36,7 +37,6 @@ from .native_runtime import NativeRuntimeIdentity
 from .native_transition_files import _exception, publication, require_deadline, transition_context
 from .runtime_transition import (
     _INVERSE_DEADLINE,
-    RuntimeTransition,
     TransitionError,
     inverse_recovery_budget,
 )
@@ -97,16 +97,13 @@ def _compare(plan: RepairPlan, deadline: float) -> None:
             plan.compare_before()
             require_deadline(deadline)
             return
-        payload, verified = plan.checked_before()
-        if not verified:
-            # Older runtimes understand the plan but leave verification to the caller.
-            RuntimeTransition._compare(payload, "before")
-            load_hook_authority_receipt(
-                plan.guard_home,
-                plan.config_path,
-                require_manifest=(plan.manifest_change.after, "authority_repair_request_plan_invalid"),
-            )
-            RuntimeTransition._compare(plan.payload(), "before")
+
+        def arguments() -> dict[str, object]:
+            return {**transition_context(), "home": os.path.abspath(plan.guard_home), **plan._fields()}
+
+        answer = _native_artifact_call(lambda effective: verify_captured_repair(arguments, effective), deadline)
+        if answer.get("before_verified") is not True:
+            raise TransitionError("authority_repair_request_plan_invalid")
     require_deadline(deadline)
 
 

@@ -209,6 +209,14 @@ def plan_repair_write(arguments: Callable[[], dict[str, object]], deadline: floa
     )
 
 
+def verify_captured_repair(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
+    return _review_request_call(
+        "codex-hook-repair-capture-check-v1",
+        lambda: {"op": "verify_captured_repair", "payload": arguments()},
+        deadline,
+    )
+
+
 def bind_repair_verification(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
     """Bind a repair verifier in the launcher that advertised the operation."""
     return _review_request_call(
@@ -228,4 +236,5 @@ __all__ = [
     "prepare_recovery",
     "read_review_request_file",
     "rebuild_reviewed_inverse",
+    "verify_captured_repair",
 ]
