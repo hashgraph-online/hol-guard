@@ -181,6 +181,18 @@ fn post_tool_answered(home: &Path, activity: bool) -> (GuardHookEnvelopeV2, Guar
 #[test]
 fn a_partial_post_tool_enqueue_acknowledges_discovery_before_resuming_activity() {
     let home = store_home("post-tool-partial-evidence");
+    // Discovery now reserves durable order before enqueueing. Use the same
+    // recorded MCP schema as the store observation vectors, alongside activity.
+    let mcp: Value = serde_json::from_str(include_str!(
+        "../testdata/guard_store/local_mcp_vectors.json"
+    ))
+    .unwrap();
+    {
+        let connection = rusqlite::Connection::open(home.join("guard.db")).unwrap();
+        for statement in mcp["schema_sql"].as_array().unwrap() {
+            connection.execute_batch(statement.as_str().unwrap()).unwrap();
+        }
+    }
     start_writer(&home);
     let (mut envelope, edge) = post_tool_answered(&home, true);
     envelope.post_tool_evidence_ack = true;
