@@ -47,6 +47,22 @@ pub(crate) fn selection_args(
     offered: &Map<String, Value>,
 ) -> StoreResult<Option<Map<String, Value>>> {
     let args = Args(offered);
+    // Reject conflicting intent before selecting a write transaction. With
+    // no plan the ordinary settlement path would otherwise ignore inspection.
+    if args.raw("inspection_verdict").is_some() {
+        args.object("inspection_verdict")?;
+        if !args.flag("select_without_spend")?
+            || args.raw("pause_plan").is_none()
+            || args.raw("terminal_selection").is_some()
+            || args.flag("select_expired_retry")?
+            || args.flag("spend")?
+            || !args.flag("peek")?
+            || args.raw("spend_before_ms").is_some()
+        {
+            return Err(INVALID);
+        }
+        return Ok(None);
+    }
     let Some(selection) = args.opt_object("terminal_selection")? else {
         return Ok(None);
     };

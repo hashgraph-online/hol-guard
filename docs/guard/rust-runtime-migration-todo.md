@@ -8,6 +8,10 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [x] At `76de23fa18` on macOS arm64, the installed client preserved the block and left a one-time allow available on both 3.62.0 and 3.63.0. The new store rendered the inspection response. The earlier store returned its preview. Live revalidation and exact claim settlement passed on 3.63.0. The earlier store lacks exact claim settlement.
+- [x] On the same build, a normal upgrade and removal preserved the user hook and replaced four stale routes without duplicates. The wheel matched 1,271 Guard modules and excluded 31 retired modules. The 43 hook-named Python files still contain 11,611 lines.
+- [ ] Recheck conflicting inspection and spending requests against the installed store. Verify refusal leaves the original grant usable exactly once.
+
 - [x] Remove the standalone Python receipt reader. The source client and native runtime passed 33 receipt and inverse checks on macOS, including deadline expiry, key replacement and invalid signed recovery records.
 - [x] At `aca26ab6d7` on macOS arm64, the installed 3.63.0 writer refused the receipt, accepted the activity and retained one failed execution after restart. The 3.62.0 split protocol stopped at receipt refusal and stored no activity. Neither path retried the rejected receipt.
 - [x] On that build, upgrade and removal preserved user hooks. The wheel matched all 1,271 tracked Guard Python modules and omitted 31 retired modules. The 43 paths containing `hook` total 11,589 lines. Include workspace helper shutdown in the runtime count because it now runs during hook processing.
