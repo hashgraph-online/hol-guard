@@ -231,3 +231,69 @@ pub(super) fn evaluate_non_registry_sources(
 
     None
 }
+
+// Apply the local finding after any cache, bundle or online decision and
+// before resolving the user's direct-source preference.
+pub(super) fn blood_source_review(
+    targets: &[Map<String, Value>],
+    result: &mut PackageEvalResult,
+) -> bool {
+    if decision_rank(&result.decision) >= decision_rank("ask") {
+        return false;
+    }
+    let Some((target, source)) = targets.iter().find_map(|target| {
+        optional_string(target.get("source_url")).map(|source| (target, source))
+    }) else {
+        return false;
+    };
+    let code = if source.starts_with("file:") {
+        "local_path_dependency_source"
+    } else {
+        "git_dependency_source"
+    };
+    let package = heuristic_package_result(
+        target,
+        "ask",
+        code,
+        "Blood installs this dependency from a direct source.",
+        "medium",
+    );
+    result.reasons.extend(dict_items(package.get("reasons")));
+    result.packages.push(package);
+    true
+}
+
+#[test]
+fn blood_source_policy_and_identity() {
+    use crate::package_intent_common::build_package_request_artifact;
+    use crate::package_intent_parser::parse_package_intent;
+    let request = |source: &str, pin: &str| {
+        let command = format!("blood pkg add {source} --name lib --hash blake3:{pin}");
+        let intent = parse_package_intent(&command, None, None, None, None).unwrap();
+        let artifact = build_package_request_artifact("cli", &intent, "", "workspace");
+        let targets = super::targets::targets_from_artifact(&artifact);
+        assert!(!targets[0]["source_url"].as_str().unwrap().contains('?'));
+        for (enforcement, cache) in [("cloud", "miss"), ("bundle", "miss"), ("cloud", "hit")] {
+            let mut result = PackageEvalResult {
+                enforcement: enforcement.into(),
+                cache_status: cache.into(),
+                decision: "allow".into(),
+                ..Default::default()
+            };
+            assert!(blood_source_review(&targets, &mut result));
+            result.decision = "block".into();
+            assert!(!blood_source_review(&targets, &mut result));
+        }
+        (artifact.artifact_id, targets[0]["source_identity"].clone())
+    };
+    let source = "https://example.org/lib.git?ref=one";
+    let baseline = request(source, "a");
+    for different in [
+        request(source, "b"),
+        request("https://example.org/lib.git?ref=two", "a"),
+    ] {
+        assert_ne!(baseline.0, different.0);
+        assert_ne!(baseline.1, different.1);
+    }
+    request("../lib", "a");
+}

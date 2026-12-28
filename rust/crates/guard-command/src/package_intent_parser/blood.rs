@@ -184,7 +184,7 @@ fn add_target(
         ]
         .into_iter()
         .flatten()
-        .any(|s| s.contains(['$', '`']))
+        .any(|s| s.contains(['$', '`', '*', '?', '[', '{']))
     {
         mark_unidentified(&mut target);
     }

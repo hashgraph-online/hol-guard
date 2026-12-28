@@ -82,11 +82,19 @@ fn blood_package_workspace_inputs_and_sources() {
     let ssh = parse("blood pkg add git@example.org:team/lib.git --path pkg/ui");
     assert_eq!(ssh.targets[0].requested_specifier, None);
     assert!(ssh.targets[0].raw_spec.ends_with(" --path pkg/ui"));
-    let unknown = parse("blood pkg add $PACKAGE --name lib");
-    assert_eq!(
-        unknown.targets[0].source_invalid_reason.as_deref(),
-        Some(blood::UNIDENTIFIED)
-    );
+    for command in [
+        "blood pkg add $PACKAGE --name lib",
+        "blood pkg add github:owner/* --name lib",
+        "blood pkg add ./lib? --name lib",
+        "blood pkg add ./[ab] --name lib",
+        "blood pkg add ./{a,b} --name lib",
+    ] {
+        let unknown = parse(command);
+        assert_eq!(
+            unknown.targets[0].source_invalid_reason.as_deref(),
+            Some(blood::UNIDENTIFIED)
+        );
+    }
     let git = parse("blood pkg add https://example.org/tools.git?mode=demo --branch stable");
     assert_eq!(
         git.targets[0].raw_spec,
