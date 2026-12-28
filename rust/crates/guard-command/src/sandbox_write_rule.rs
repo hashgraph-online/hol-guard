@@ -9,12 +9,12 @@ use std::path::{Component, Path};
 ///
 /// Agents keep their linked worktrees in `<their folder>/worktrees`. Those are
 /// ordinary projects, so for one of them only what follows its own folder
-/// counts. The names alone do not show it: the repository has to know the
-/// worktree, and the worktree the repository.
+/// counts. The names alone do not show it, and neither do two files that name
+/// each other: a real repository has to have the worktree registered.
 pub fn sandbox_write_rule(root: &Path) -> fn(&Path) -> bool {
     let worktree = root
         .ancestors()
-        .find(|folder| kept_by_an_agent(folder) && linked_worktree_dirs(folder).is_some());
+        .find(|folder| kept_by_an_agent(folder) && registered(folder));
     let below = worktree
         .and_then(|folder| root.strip_prefix(folder).ok())
         .unwrap_or(root);
@@ -45,6 +45,33 @@ fn kept_by_an_agent(folder: &Path) -> bool {
                 .and_then(Path::file_name)
                 .is_some_and(|name| sandbox_write_protected(Path::new(name)))
     })
+}
+
+/// Whether a repository has `folder` as a linked worktree: they name each other,
+/// the repository is one Git can open, and its entry says what is checked out.
+fn registered(folder: &Path) -> bool {
+    linked_worktree_dirs(folder).is_some_and(|(common, admin)| {
+        head(&common)
+            && head(&admin)
+            && ["objects", "refs"].iter().all(|name| {
+                common
+                    .join(name)
+                    .symlink_metadata()
+                    .is_ok_and(|found| found.is_dir())
+            })
+    })
+}
+
+/// Whether the Git folder `git` has a `HEAD` that names a branch or a commit.
+fn head(git: &Path) -> bool {
+    let file = git.join("HEAD");
+    let plain = |found: std::fs::Metadata| found.is_file() && found.len() <= 4096;
+    file.symlink_metadata().is_ok_and(plain)
+        && std::fs::read_to_string(file).is_ok_and(|text| {
+            let text = text.trim_end();
+            text.starts_with("ref: refs/")
+                || (matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit()))
+        })
 }
 
 #[cfg(test)]
@@ -87,36 +114,82 @@ mod tests {
         assert!(!rule(Path::new("workflows/build.yml")));
     }
 
+    fn git(folder: &Path, arguments: &[&str]) {
+        let nowhere = folder.join("no-git-config");
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(arguments)
+            .current_dir(folder)
+            .env("GIT_CONFIG_GLOBAL", nowhere)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "{arguments:?}");
+    }
+
+    fn plain(path: &Path) -> String {
+        path.to_str().unwrap().replace(r"\\?\", "")
+    }
+
+    fn application() -> (tempfile::TempDir, std::path::PathBuf) {
+        let above = tempfile::Builder::new().prefix("rule").tempdir().unwrap();
+        let app = fs::canonicalize(above.path()).unwrap().join("app");
+        fs::create_dir_all(&app).unwrap();
+        (above, app)
+    }
+
     #[test]
-    fn a_worktree_is_a_project_only_when_its_repository_knows_it() {
+    fn a_worktree_git_made_is_a_project() {
         for folder in ["worktrees", "WorkTrees"] {
-            known_only_by_its_repository(folder);
+            let (_above, app) = application();
+            git(&app, &["init", "--quiet"]);
+            git(&app, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+            let worktree = app.join(".claude").join(folder).join("one");
+            let add = ["worktree", "add", "--quiet", "--detach"];
+            git(&app, &[&add[..], &[plain(&worktree).as_str()]].concat());
+            fs::create_dir_all(worktree.join("docs")).unwrap();
+            fs::create_dir_all(worktree.join(".vscode")).unwrap();
+            assert!(!whole(&worktree));
+            assert!(!whole(&worktree.join("docs")));
+            assert!(whole(&worktree.join(".vscode")));
+
+            // The entry Git keeps for it is gone or says nothing.
+            let entry = app.join(".git/worktrees/one/HEAD");
+            fs::write(&entry, "nothing\n").unwrap();
+            assert!(whole(&worktree));
+            fs::remove_file(&entry).unwrap();
+            assert!(whole(&worktree));
         }
     }
 
-    fn known_only_by_its_repository(folder: &str) {
-        let above = tempfile::Builder::new().prefix("rule").tempdir().unwrap();
-        let above = fs::canonicalize(above.path()).unwrap();
-        let app = above.join("app");
-        let worktree = app.join(".claude").join(folder).join("one");
-        fs::create_dir_all(worktree.join("docs")).unwrap();
-        fs::create_dir_all(worktree.join(".vscode")).unwrap();
+    #[test]
+    fn files_that_only_name_each_other_make_no_worktree() {
+        let (_above, app) = application();
+        let worktree = app.join(".claude/worktrees/one");
+        fs::create_dir_all(&worktree).unwrap();
         // A folder that only has the right name.
         assert!(whole(&worktree));
 
         let admin = app.join(".git/worktrees/one");
         fs::create_dir_all(&admin).unwrap();
-        let link = |path: &Path| path.to_str().unwrap().replace(r"\\?\", "");
-        fs::write(worktree.join(".git"), format!("gitdir: {}\n", link(&admin))).unwrap();
+        fs::write(
+            worktree.join(".git"),
+            format!("gitdir: {}\n", plain(&admin)),
+        )
+        .unwrap();
         fs::write(admin.join("commondir"), "../..\n").unwrap();
-        // The repository names another worktree.
-        fs::write(admin.join("gitdir"), format!("{}\n", link(&app))).unwrap();
+        // The other side names another worktree.
+        fs::write(admin.join("gitdir"), format!("{}\n", plain(&app))).unwrap();
         assert!(whole(&worktree));
 
-        let back = format!("{}\n", link(&worktree.join(".git")));
+        let back = format!("{}\n", plain(&worktree.join(".git")));
         fs::write(admin.join("gitdir"), back).unwrap();
-        assert!(!whole(&worktree));
-        assert!(!whole(&worktree.join("docs")));
-        assert!(whole(&worktree.join(".vscode")));
+        assert!(linked_worktree_dirs(&worktree).is_some());
+        assert!(whole(&worktree));
+        // Nor does it with an entry but no repository around it.
+        fs::write(admin.join("HEAD"), "ref: refs/heads/one\n").unwrap();
+        assert!(whole(&worktree));
     }
 }
