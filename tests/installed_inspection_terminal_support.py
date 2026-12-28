@@ -206,6 +206,11 @@ def exercise_installed_terminal(
             readiness = unavailable.get("readiness")
             assert isinstance(readiness, dict)
             assert readiness["state"] == "failed" and readiness["safe_verdict"] is False
+            assert readiness["reason_code"] == "inspection_terminal_rejected"
+            assert unavailable["command_model"] is None
+            classification = unavailable.get("classification")
+            assert isinstance(classification, dict)
+            assert "No verdict" in str(classification["reason"])
             assert terminal.REPLY_FIELD not in unavailable and terminal.OFFER_FIELD not in unavailable
             assert_single(True)
             corrupt = False

@@ -1,4 +1,4 @@
-use super::*;
+use super::{oracle_encoding::encode, *};
 use sha2::{Digest, Sha256};
 
 fn req<'a>(v: &'a PyVal, k: &str) -> &'a PyVal {
@@ -99,45 +99,9 @@ fn fact_outcome(v: &PyVal) -> Outcome {
         risk,
     }
 }
-/// Exactly compact, UTF-8, insertion-ordered CPython json.dumps for synthetic
-/// projection values. No arbitrary raw input enters the typed projector.
-fn encode(value: &PyVal, out: &mut Vec<u8>) {
-    match value {
-        PyVal::Null => out.extend_from_slice(b"null"),
-        PyVal::Bool(v) => out.extend_from_slice(if *v { b"true" } else { b"false" }),
-        PyVal::Int(v) => out.extend_from_slice(v.as_bytes()),
-        PyVal::Float(v) => {
-            assert!(v.is_finite());
-            out.extend_from_slice(guard_contracts::python_float_repr(*v).as_bytes());
-        }
-        PyVal::Str(v) => guard_contracts::write_json_string_utf8(v, out),
-        PyVal::List(items) => {
-            out.push(b'[');
-            for (i, v) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(b',');
-                }
-                encode(v, out);
-            }
-            out.push(b']');
-        }
-        PyVal::Dict(items) => {
-            out.push(b'{');
-            for (i, (k, v)) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(b',');
-                }
-                guard_contracts::write_json_string_utf8(k, out);
-                out.push(b':');
-                encode(v, out);
-            }
-            out.push(b'}');
-        }
-    }
-}
 fn digest(v: &PyVal) -> String {
     let mut bytes = Vec::new();
-    encode(v, &mut bytes);
+    encode(v, &mut bytes, true);
     format!("{:x}", Sha256::digest(bytes))
 }
 #[test]
@@ -216,4 +180,29 @@ fn limits_and_missing_risk_remain_conservative() {
         project("synthetic text", &outcome).unwrap_err(),
         "inspection projection missing validated risk disposition"
     );
+}
+
+#[test]
+fn rejected_terminal_reply_matches_the_explicit_python_unavailable_projection() {
+    let actual = unavailable(
+        "synthetic",
+        None,
+        false,
+        Some("inspection_terminal_rejected"),
+    );
+    assert_eq!(
+        digest(&actual),
+        "78adffdd2045ee30fbd994c9f9b2ca259b7c7ebac31cea4b23f72e60c6418526"
+    );
+}
+
+#[test]
+fn original_oracle_encoder_keeps_finite_nested_floats() {
+    let value = PyVal::List(vec![PyVal::Dict(vec![(
+        "nested".to_owned(),
+        PyVal::Float(1.25),
+    )])]);
+    let mut bytes = Vec::new();
+    encode(&value, &mut bytes, true);
+    assert_eq!(bytes.as_slice(), br#"[{"nested":1.25}]"#);
 }

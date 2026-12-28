@@ -226,6 +226,7 @@ fn each_failure_state_is_distinguishable_and_never_safe() {
             false,
         ),
         ("native_evaluation_failed", "failed", false),
+        ("inspection_terminal_rejected", "failed", false),
     ];
     let mut seen = BTreeSet::new();
     for (reason, state, retry) in cases {

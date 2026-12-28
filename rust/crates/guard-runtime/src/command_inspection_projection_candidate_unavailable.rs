@@ -3,9 +3,10 @@
 use super::{b, empty, list, obj, present, s, strings, trace, Canonical, PyVal, SCHEMA};
 
 const RECOVERY: [&str; 2] = ["hol-guard daemon status", "hol-guard daemon repair"];
-const REASONS: [&str; 6] = [
+const REASONS: [&str; 7] = [
     "native_review_unavailable",
     "native_evaluation_failed",
+    "inspection_terminal_rejected",
     "daemon_not_running",
     "daemon_start_failed",
     "daemon_start_timeout",
@@ -45,11 +46,18 @@ pub(super) fn readiness(code: &str, failed: bool, home: Option<&str>) -> PyVal {
     obj([
         (
             "state",
-            s(if failed || code == "native_evaluation_failed" {
-                "failed"
-            } else {
-                "unavailable"
-            }),
+            s(
+                if failed
+                    || matches!(
+                        code,
+                        "native_evaluation_failed" | "inspection_terminal_rejected"
+                    )
+                {
+                    "failed"
+                } else {
+                    "unavailable"
+                },
+            ),
         ),
         ("reason_code", s(code)),
         ("verdict", s("not_evaluated")),
@@ -63,12 +71,19 @@ pub(super) fn unavailable(
     failed: bool,
     code: Option<&str>,
 ) -> PyVal {
-    let reason = if failed {
+    let terminal_rejected = code == Some("inspection_terminal_rejected");
+    let canonical = if terminal_rejected { None } else { canonical };
+    let failed = failed || terminal_rejected;
+    let reason = if terminal_rejected {
+        "The native inspection completed, but its reply could not be verified. No verdict is available."
+    } else if failed {
         "Native command evaluation failed. The command remains blocked."
     } else {
         "Native inspection is unavailable. Check native runtime and command-control status."
     };
-    let recovery = if failed {
+    let recovery = if terminal_rejected {
+        "Check the native runtime and command-control status before requesting another inspection."
+    } else if failed {
         "Re-run the Guard scan or repair the native runtime; the command stays blocked until evaluation succeeds."
     } else {
         "Verify the native runtime is installed and command control is healthy, then retry."
@@ -108,7 +123,9 @@ pub(super) fn unavailable(
             list(vec![trace(
                 "native-command-evidence",
                 if failed { "failed" } else { "unavailable" },
-                if failed {
+                if terminal_rejected {
+                    "A completed inspection reply was rejected. No usable native decision or command model was accepted, and inspection was not repeated."
+                } else if failed {
                     "Native command evaluation failed; the bound native model and terminal block are preserved."
                 } else {
                     "No Python matcher fallback or target execution was performed."
@@ -120,7 +137,9 @@ pub(super) fn unavailable(
         (
             "readiness",
             readiness(
-                if failed {
+                if terminal_rejected {
+                    "inspection_terminal_rejected"
+                } else if failed {
                     "native_evaluation_failed"
                 } else {
                     present(code).unwrap_or("native_review_unavailable")

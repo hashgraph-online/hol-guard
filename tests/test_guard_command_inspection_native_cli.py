@@ -233,7 +233,10 @@ def test_completed_terminal_rejection_is_not_retried(monkeypatch, previous):
     assert clock.now == (0.5 if previous == "warming" else 0.0)
     assert payload["status"] == "native_unavailable" and payload["minimum_action"] == "block"
     assert payload["readiness"]["state"] == "failed"
+    assert payload["readiness"]["reason_code"] == "inspection_terminal_rejected"
     assert payload["readiness"]["safe_verdict"] is False
+    assert payload["command_model"] is None
+    assert "No verdict" in payload["classification"]["reason"]
 
 
 @pytest.mark.parametrize("status, code", [(503, "inspection_terminal_rejected"), (502, "other_error")])

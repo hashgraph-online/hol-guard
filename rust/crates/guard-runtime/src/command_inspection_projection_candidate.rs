@@ -2,7 +2,8 @@
 //! Neither the production projection nor its synthetic oracle evaluates policy,
 //! executes the target, acquires authority, calls a transport or mutates state.
 
-use crate::pyjson::PyVal;
+use crate::{cursor_hook_command::py_space, pyjson::PyVal};
+use guard_command::MAX_COMMAND_BYTES;
 #[cfg(test)]
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,7 +14,6 @@ use unavailable_projection::readiness;
 use unavailable_projection::unavailable;
 
 const SCHEMA: &str = "2";
-const MAX_COMMAND_BYTES: usize = 32_768;
 fn obj<const N: usize>(items: [(&str, PyVal); N]) -> PyVal {
     PyVal::Dict(items.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
 }
@@ -34,9 +34,6 @@ fn strings(items: &[String]) -> PyVal {
 }
 fn list(items: Vec<PyVal>) -> PyVal {
     PyVal::List(items)
-}
-fn py_space(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '\u{1c}'..='\u{1f}')
 }
 fn trim(command: &str) -> &str {
     command.trim_matches(py_space)
@@ -494,6 +491,9 @@ fn project(command: &str, outcome: &Outcome) -> Result<PyVal, &'static str> {
 #[path = "command_inspection_terminal_abi.rs"]
 pub(crate) mod terminal_abi;
 
+#[cfg(test)]
+#[path = "command_inspection_oracle_encoding.rs"]
+mod oracle_encoding;
 #[cfg(test)]
 #[path = "command_inspection_projection_candidate_tests.rs"]
 mod tests;

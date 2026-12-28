@@ -1,38 +1,8 @@
+use super::super::oracle_encoding::encode;
 use super::*;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-fn encode(value: &PyVal, out: &mut Vec<u8>) {
-    match value {
-        PyVal::Null => out.extend_from_slice(b"null"),
-        PyVal::Bool(v) => out.extend_from_slice(if *v { b"true" } else { b"false" }),
-        PyVal::Int(v) => out.extend_from_slice(v.as_bytes()),
-        PyVal::Float(_) => panic!("terminal ABI refuses floats"),
-        PyVal::Str(v) => guard_contracts::write_json_string_utf8(v, out),
-        PyVal::List(items) => {
-            out.push(b'[');
-            for (i, v) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(b',');
-                }
-                encode(v, out);
-            }
-            out.push(b']');
-        }
-        PyVal::Dict(items) => {
-            out.push(b'{');
-            for (i, (k, v)) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(b',');
-                }
-                guard_contracts::write_json_string_utf8(k, out);
-                out.push(b':');
-                encode(v, out);
-            }
-            out.push(b'}');
-        }
-    }
-}
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -63,7 +33,7 @@ fn terminal_replies_match_actual_legacy_output_and_existing_map_semantics() {
         branches.insert(envelope["facts"]["branch"].as_str().unwrap().to_owned());
         let projected = project(raw, command).expect("valid exact selected terminal facts");
         let mut bytes = Vec::new();
-        encode(&projected, &mut bytes);
+        encode(&projected, &mut bytes, false);
         assert_eq!(
             digest(&bytes),
             row["expected_sha256"].as_str().unwrap(),
@@ -195,7 +165,7 @@ fn exact_producer_frame_boundary_keeps_old_output_and_omits_next_byte() {
     );
     let value = project(&good, "synthetic text").unwrap();
     let mut bytes = Vec::new();
-    encode(&value, &mut bytes);
+    encode(&value, &mut bytes, false);
     assert_eq!(digest(&bytes), bound["accepted_sha256"].as_str().unwrap());
     let bad = build(bound["omitted_padding"].as_u64().unwrap() as usize);
     assert!(project(&bad, "synthetic text").is_none());
@@ -217,4 +187,14 @@ fn dictionary_key_and_value_depth_share_the_producer_boundary() {
     // Empty dictionaries have no keys or values to count.
     assert!(admissible(&nested(96, PyVal::Dict(Vec::new())), 0));
     assert!(!admissible(&nested(97, PyVal::Dict(Vec::new())), 0));
+}
+
+#[test]
+#[should_panic(expected = "terminal ABI refuses floats")]
+fn terminal_oracle_encoder_rejects_nested_floats() {
+    let value = PyVal::List(vec![PyVal::Dict(vec![(
+        "nested".to_owned(),
+        PyVal::Float(1.25),
+    )])]);
+    encode(&value, &mut Vec::new(), false);
 }

@@ -16,13 +16,14 @@ UNAVAILABLE_REASON_CODES = frozenset(
     {
         "native_review_unavailable",
         "native_evaluation_failed",
+        "inspection_terminal_rejected",
         "daemon_not_running",
         "daemon_start_failed",
         "daemon_start_timeout",
         "daemon_request_failed",
     }
 )
-FAILED_REASON_CODES = frozenset({"native_evaluation_failed"})
+FAILED_REASON_CODES = frozenset({"native_evaluation_failed", "inspection_terminal_rejected"})
 UNAVAILABLE_RECOVERY_COMMANDS = ("hol-guard daemon status", "hol-guard daemon repair")
 # Native reason codes that say only that evaluation failed. Any other reason a
 # native block carries is a decision, and inspection reports it as one.
@@ -71,6 +72,11 @@ def unavailable_command_inspection(
     command_text = command.strip()
     if not command_text:
         raise ValueError("Command text cannot be empty")
+    terminal_rejected = reason_code == "inspection_terminal_rejected"
+    failed = native_evaluation_failed or terminal_rejected
+    if terminal_rejected:
+        # A completed but rejected reply supplies neither a model nor a verdict.
+        canonical_command = None
     if canonical_command is None:
         preview = None
         normalized_command = command_text
@@ -88,12 +94,16 @@ def unavailable_command_inspection(
             "explicitly_benign": False,
             "action_class": None,
             "reason": (
-                "Native command evaluation failed. The command remains blocked."
+                "The native inspection completed, but its reply could not be verified. No verdict is available."
+                if terminal_rejected
+                else "Native command evaluation failed. The command remains blocked."
                 if native_evaluation_failed
                 else "Native inspection is unavailable. Check native runtime and command-control status."
             ),
             "recovery": (
-                "Re-run the Guard scan or repair the native runtime; the command stays blocked "
+                "Check the native runtime and command-control status before requesting another inspection."
+                if terminal_rejected
+                else "Re-run the Guard scan or repair the native runtime; the command stays blocked "
                 "until evaluation succeeds."
                 if native_evaluation_failed
                 else "Verify the native runtime is installed and command control is healthy, then retry."
@@ -102,7 +112,7 @@ def unavailable_command_inspection(
             "wrapper_chain": wrapper_chain,
         },
         "risk_classes": [],
-        "minimum_action": "block" if native_evaluation_failed else "review",
+        "minimum_action": "block" if failed else "review",
         "controlling_rule_id": None,
         "signals": [],
         "extensions": [],
@@ -111,9 +121,12 @@ def unavailable_command_inspection(
         "trace": [
             {
                 "step": "native-command-evidence",
-                "result": "failed" if native_evaluation_failed else "unavailable",
+                "result": "failed" if failed else "unavailable",
                 "detail": (
-                    "Native command evaluation failed; the bound native model and terminal block are preserved."
+                    "A completed inspection reply was rejected. No usable native decision or command model was "
+                    "accepted, and inspection was not repeated."
+                    if terminal_rejected
+                    else "Native command evaluation failed; the bound native model and terminal block are preserved."
                     if native_evaluation_failed
                     else "No Python matcher fallback or target execution was performed."
                 ),
@@ -122,8 +135,12 @@ def unavailable_command_inspection(
         "policy_evaluation": "not_run",
         "side_effects": "none",
         "readiness": inspection_readiness(
-            "native_evaluation_failed" if native_evaluation_failed else (reason_code or "native_review_unavailable"),
-            failed=native_evaluation_failed,
+            "inspection_terminal_rejected"
+            if terminal_rejected
+            else "native_evaluation_failed"
+            if native_evaluation_failed
+            else (reason_code or "native_review_unavailable"),
+            failed=failed,
         ),
     }
 

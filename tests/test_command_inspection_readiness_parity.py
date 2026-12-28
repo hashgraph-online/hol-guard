@@ -17,6 +17,7 @@ import pytest
 from codex_plugin_scanner.guard.cli import command_inspection_client
 from codex_plugin_scanner.guard.native_daemon_client import GuardDaemonRequestError
 from codex_plugin_scanner.guard.runtime.command_inspection import (
+    FAILED_REASON_CODES,
     MAX_INSPECTION_COMMAND_BYTES,
     UNAVAILABLE_REASON_CODES,
     inspection_readiness,
@@ -124,7 +125,7 @@ def test_a_failed_evaluation_is_terminal_and_is_not_asked_again(tmp_path):
     assert readiness["state"] == "failed"
 
 
-@pytest.mark.parametrize("code", sorted(UNAVAILABLE_REASON_CODES - {"native_evaluation_failed"}))
+@pytest.mark.parametrize("code", sorted(UNAVAILABLE_REASON_CODES - FAILED_REASON_CODES))
 def test_a_cold_runtime_is_asked_again_within_the_budget_and_stays_unavailable(code, tmp_path):
     client = _AlwaysAnswers(unavailable_command_inspection("git status", reason_code=code))
 
@@ -135,6 +136,21 @@ def test_a_cold_runtime_is_asked_again_within_the_budget_and_stays_unavailable(c
     readiness = payload["readiness"]
     assert isinstance(readiness, dict)
     assert readiness["recovery_commands"] == recovery_commands(tmp_path / "guard")
+
+
+def test_rejected_terminal_reply_names_the_unusable_answer_not_a_failed_evaluation(tmp_path):
+    answer = unavailable_command_inspection("git status", reason_code="inspection_terminal_rejected")
+    client = _AlwaysAnswers(answer)
+    payload = _inspect(client, tmp_path)
+    assert client.calls == 1
+    assert payload["minimum_action"] == "block" and payload["command_model"] is None
+    readiness = payload["readiness"]
+    assert isinstance(readiness, dict)
+    assert readiness["reason_code"] == "inspection_terminal_rejected" and readiness["state"] == "failed"
+    classification = payload["classification"]
+    assert isinstance(classification, dict)
+    assert "completed" in str(classification["reason"]) and "No verdict" in str(classification["reason"])
+    assert "bound native model" not in str(payload["trace"])
 
 
 def test_a_daemon_that_never_answers_is_typed_not_a_match(tmp_path):

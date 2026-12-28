@@ -95,12 +95,10 @@ def inspect_through_daemon(
             strip_display_fields(payload)
         return payload
 
-    def unavailable(code: str, *, failed: bool = False) -> dict[str, object]:
+    def unavailable(code: str) -> dict[str, object]:
         if presentation is not None:
             presentation.clear()
-        payload = unavailable_command_inspection(
-            command_text, cwd=workspace, home_dir=home, reason_code=code, native_evaluation_failed=failed
-        )
+        payload = unavailable_command_inspection(command_text, cwd=workspace, home_dir=home, reason_code=code)
         return _with_readiness(payload, code, guard_home)
 
     try:
@@ -109,7 +107,7 @@ def inspect_through_daemon(
         # The edge has a completed but rejected terminal reply. Do not repair
         # and send the command a second time merely to recover presentation.
         if _terminal_rejected(error):
-            return unavailable("native_evaluation_failed", failed=True)
+            return unavailable("inspection_terminal_rejected")
         try:
             ensure_daemon(guard_home, home_dir=home)
         except TimeoutError:
@@ -120,7 +118,7 @@ def inspect_through_daemon(
             payload = ask()
         except GuardDaemonRequestError as error:
             if _terminal_rejected(error):
-                return unavailable("native_evaluation_failed", failed=True)
+                return unavailable("inspection_terminal_rejected")
             return unavailable("daemon_request_failed")
     deadline = clock() + WARMUP_BUDGET_SECONDS
     while _still_warming(payload) and clock() + WARMUP_POLL_SECONDS < deadline:
@@ -134,7 +132,7 @@ def inspect_through_daemon(
             payload = ask(remaining)
         except GuardDaemonRequestError as error:
             if _terminal_rejected(error):
-                return unavailable("native_evaluation_failed", failed=True)
+                return unavailable("inspection_terminal_rejected")
             return unavailable("daemon_request_failed")
     return _with_readiness(payload, "native_review_unavailable", guard_home)
 
