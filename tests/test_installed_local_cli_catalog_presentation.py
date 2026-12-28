@@ -133,6 +133,8 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, synthetic_library: bool
 ) -> None:
     import io
+    import urllib.parse
+    import urllib.request
     from unittest.mock import Mock
 
     from ci.guard_daemon_harness import GuardDaemonServer
@@ -238,6 +240,11 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
         }
         inspector = Mock(return_value=fixture_body)
     else:
+        from ci.native_runtime.probe_installed_native_extensions import provision
+
+        # Enroll only this disposable, previously empty home with the existing
+        # installed test fixture's real generated authority key and revision.
+        provision(store)
         daemon = NativeGuardDaemon(store, home_dir=home)
 
     try:
@@ -256,6 +263,40 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
         assert Path(str(details["guard_home"])).resolve() == guard_home.resolve()
 
         client = GuardSurfaceDaemonClient(url, auth)
+        if inspector is None:
+            # Require the actual authenticated production control view before
+            # asking the worker to publish the workspace policy.
+            controls = client.effective_extension_controls()
+            assert controls.get("health") == "protected"
+            assert isinstance(controls.get("revision"), int)
+            assert isinstance(controls.get("catalog_digest"), str)
+            # The production daemon's hook warm-up only builds the worker.
+            # Register this exact synthetic workspace through the same
+            # authenticated readiness route that a session uses before a
+            # timed hook, and require the actual native acknowledgement.
+            query = urllib.parse.urlencode({"guard-home": guard_home, "workspace": workspace})
+            incoming = urllib.request.Request(
+                f"{url}/v1/hooks/omp/readiness?{query}",
+                data=b"{}",
+                headers={"Content-Type": "application/json", "X-Guard-Token": auth},
+                method="POST",
+            )
+            with urllib.request.urlopen(incoming, timeout=30) as answer:
+                assert answer.status == 200
+                readiness = json.load(answer)
+            assert isinstance(readiness, dict)
+            assert readiness.get("ready") is True
+            assert readiness.get("native_required") is True
+            assert readiness.get("native_route") == "native_resident"
+            assert readiness.get("workspace_acknowledged") is True
+            assert readiness.get("worker_ready") is True
+            # An acknowledged publication still does not excuse an absent
+            # authenticated extension-control snapshot in the evaluator.
+            published_controls = client.effective_extension_controls()
+            assert published_controls.get("health") == "protected"
+            assert published_controls["revision"] == controls["revision"]
+            assert published_controls["catalog_digest"] == controls["catalog_digest"]
+            assert _selected_identity(kind) == selected
         attachment = InspectionPresentation("test")
         request = attachment.inspect_offer(body, 5.0)
         assert DISPLAY_OFFER_FIELD in request
@@ -272,7 +313,11 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
         else:
             # A display plan over an unavailable result does not prove that
             # the installed production evaluator answered the inspection.
-            assert received["status"] in ("no_match", "review")
+            unavailable = received.get("readiness")
+            reason = unavailable.get("reason_code") if isinstance(unavailable, dict) else None
+            if reason not in ("native_review_unavailable", "native_evaluation_failed"):
+                reason = "unknown"
+            assert received["status"] in ("no_match", "review"), f"Production inspection reason: {reason}"
             assert isinstance(received["command_model"], dict) and received["command_model"]
             trace = received["trace"]
             assert isinstance(trace, list)
