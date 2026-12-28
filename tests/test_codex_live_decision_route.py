@@ -88,12 +88,18 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     review_calls = 0
     review_deadline = None
     fresh_review: dict[str, object] = {"decision": "block"}
-    permission_repairs: list[bool] = []
+    permission_repairs: list[GuardStore] = []
     store_effects = hook_calls._codex_live_store_effects
+    repair_permissions = GuardStore._repair_store_permissions
+
+    def record_repair(target: GuardStore) -> None:
+        permission_repairs.append(target)
+        repair_permissions(target)
 
     def record_store_effects(*args, permissions_repaired=False):
-        permission_repairs.append(permissions_repaired)
-        return store_effects(*args, permissions_repaired=permissions_repaired)
+        with monkeypatch.context() as effects:
+            effects.setattr(GuardStore, "_repair_store_permissions", record_repair)
+            return store_effects(*args, permissions_repaired=permissions_repaired)
 
     def review_once(*_args: object, **kwargs: object) -> dict[str, object]:
         nonlocal review_calls, review_deadline
@@ -108,7 +114,6 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
 
     monkeypatch.setattr(GuardStore, "prepare_codex_live_decision", unexpected_prepare)
     monkeypatch.setattr(HookWorker, "review_http_payload", review_once)
-    monkeypatch.setattr(hook_calls, "_codex_live_store_effects", record_store_effects)
     hook_payload = {"hook_event_name": "PreToolUse"}
     raw = {"hook_input": json.dumps(hook_payload)}
     args: dict[str, object] = {
@@ -126,6 +131,7 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     }
     probe = authenticated({"home_dir": str(tmp_path), "probe": True})
     assert hook_calls.codex_live_prepared(store, probe)["prepared_protocol"] == 1
+    monkeypatch.setattr(hook_calls, "_codex_live_store_effects", record_store_effects)
     for malformed in (
         {**probe, "signature": str(probe["signature"]).upper()},
         {**probe, "message": str(probe["message"]) + " "},
@@ -203,7 +209,7 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     assert isinstance(review_deadline, float)
     assert started + budget <= review_deadline <= time.monotonic() + budget
     assert reviewed == {"fresh_review": fresh_review}
-    assert permission_repairs == [projected_worker]
+    assert permission_repairs == ([] if projected_worker else [store])
     if projected_worker:
         started = time.monotonic()
         deadline = started + 0.25
