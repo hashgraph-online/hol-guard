@@ -11,9 +11,25 @@ fn no_follow_inverse_removal_preserves_symlinked_parent_target() {
     fs::create_dir(&outside).unwrap();
     let target = outside.join("user-file");
     fs::write(&target, b"preserve").unwrap();
-    let linked = fixture.path("linked");
     #[cfg(unix)]
-    std::os::unix::fs::symlink(&outside, &linked).unwrap();
+    let linked = {
+        use std::os::unix::fs::PermissionsExt;
+        // Even as root, an untrusted group-writable parent must refuse a link.
+        // Keep it below a private fixture root, not exposed to other users.
+        fs::set_permissions(&fixture.0, fs::Permissions::from_mode(0o700)).unwrap();
+        let parent = fixture.path("links");
+        fs::create_dir(&parent).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o770)).unwrap();
+        assert_ne!(
+            fs::metadata(&parent).unwrap().permissions().mode() & 0o022,
+            0
+        );
+        let linked = parent.join("linked");
+        std::os::unix::fs::symlink(&outside, &linked).unwrap();
+        linked
+    };
+    #[cfg(windows)]
+    let linked = fixture.path("linked");
     #[cfg(windows)]
     {
         let status = std::process::Command::new("cmd")
