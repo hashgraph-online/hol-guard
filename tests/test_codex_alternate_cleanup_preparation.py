@@ -11,7 +11,8 @@ from tests.codex_install_flow_support import native_groups
 from tests.codex_toml_support import dump_toml, parse_toml_object
 
 from .test_codex_publication_preparation import _context, _tree
-from .test_runtime_transition import begin, transition  # noqa: F401 -- shared pytest fixture
+from .test_runtime_transition import begin
+from .test_runtime_transition import transition as transition
 
 
 def _publish(change):
