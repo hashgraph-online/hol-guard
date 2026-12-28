@@ -112,7 +112,9 @@ pub(super) fn setup(
             };
             let mut held = None;
             let mut ask = |message: Value, deadline: Option<Instant>| {
-                if held.is_none() {
+                // Without a held lease, timed probes use client_request,
+                // which acquires its lease within the remaining budget.
+                if held.is_none() && deadline.is_none() {
                     held = crate::context_assistance_client::state_dir(&home)
                         .and_then(|dir| HeldLease::acquire(&dir).ok());
                 }
