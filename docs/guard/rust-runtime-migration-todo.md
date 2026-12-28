@@ -6,6 +6,8 @@ Status: hook migration in progress. The foundation shipped separately. Track har
 
 Keep implementation, removals, upgrade checks and review fixes in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Batch local checkpoints into one push for hosted verification. Use the final commit for the source inventory, wheel checks, review and merge.
 
+- [ ] In the same push, verify host syntax forwarding, settings refresh with and without an existing owner, and a fresh install and removal with the previous runtime selected. Check preservation of user entries and compare the installed commands with the packaged runtime.
+
 ### Implementation
 
 - [x] At `9ff465dce2` on macOS arm64, the installed launch client and the preceding 3.63.0 build agreed on partial timeout, delayed allow and block. The Rust snapshot rejected duplicate request IDs and accepted the next valid poll. The installed queue check preserved a blocked row and left missing requests pending.

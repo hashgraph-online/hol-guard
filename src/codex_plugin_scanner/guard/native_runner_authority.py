@@ -96,18 +96,17 @@ def native_runner_authority(
     }
     status = None if use_bounded_probe else _native_runtime_status_memo()
     publication = _TRANSPORT["repair_publication"]
-    repair = kind == "transition_files" and args.get("op") in publication["operations"]
-    refresh = _TRANSPORT["refresh"]
-    fresh_refresh = (
-        kind == refresh["kind"]
-        and args.get("op") == refresh["operation"]
-        and args.get("harness") == refresh["harness"]
-        and "owner" not in args
-        and args.get("held_dirs") == []
-    )
-    required = refresh["feature"] if fresh_refresh else publication["feature"] if repair else None
+    required, failure = None, "native_repair_publication_unavailable"
+    if kind == "transition_files" and args.get("op") in publication["operations"]:
+        required = publication["feature"]
+    elif "owner" not in args and args.get("held_dirs") == []:
+        for operation_kind, harness, op, feature, error in _TRANSPORT["fresh_owners"]:
+            if (kind, args.get("harness"), args.get("op")) == (operation_kind, harness, op):
+                required, failure = feature, error
+                break
     if (
-        status is not None
+        (required or kind in _TRANSPORT["snapshot_kinds"])
+        and status is not None
         and status.available
         and status.compatible
         and status.identity is not None
@@ -119,18 +118,17 @@ def native_runner_authority(
         # Select the packaged client before dispatch. Never retry a refusal.
         from .native_runtime import native_bundled_helper_status
 
-        budget = _TIMEOUT_SECONDS if timeout_seconds is None else min(timeout_seconds, _TIMEOUT_SECONDS)
-        limit = time.monotonic() + budget
+        # Bound the probe separately so it cannot truncate a publication's budget.
+        now = time.monotonic()
+        limit = now + (_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds)
         deadline_monotonic = limit if deadline_monotonic is None else min(limit, deadline_monotonic)
-        helper = native_bundled_helper_status(deadline_monotonic=deadline_monotonic)
+        helper = native_bundled_helper_status(deadline_monotonic=min(deadline_monotonic, now + _TIMEOUT_SECONDS))
         if helper.manifest is not None and helper.compatible and helper.available:
             status = helper
     # Select before claiming. A missing or changed owner may never cause a
     # second claim, a separate journal write or a client-side retirement.
     if required and (status is None or status.capabilities is None or required not in status.capabilities.features):
-        raise NativeRunnerAuthorityError(
-            "native_repair_publication_unavailable" if repair else "native_refresh_owner_unavailable"
-        )
+        raise NativeRunnerAuthorityError(failure)
     fields = dict(args)
     if (
         "windows" not in fields

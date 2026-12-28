@@ -12,6 +12,10 @@ Before launching each widened command, confirm the grant again after backend pre
 
 ### Combined delivery and recovery
 
+Use [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) for the remaining migration and its review fixes. Run focused checks locally as each change lands on the branch. Push the combined changes together for hosted verification. Record the source revision, installed wheel and platform for each result. Repeat affected checks after changes to that candidate.
+
+Select the Rust owner before starting a settings refresh, install or removal. When an older selection requires the retired probe, a fresh transaction must use the verified packaged runtime. Keep existing locks and leases with their original resident. Never retry a mutation on another runtime after dispatch.
+
 Wait for launch approvals in a separate Rust process. This keeps the resident available to resolve requests. When an older runtime lacks the command, select the verified packaged helper before dispatch. Never repeat a refused wait.
 
 Read launch approval statuses in one read-only snapshot per poll. Query 128 keys at a time and preserve request order up to the resident limit of 4,096 IDs. Release the connection and storage gate before sleeping. Reject oversized requests. Keep missing requests pending. Fetch selected rows at settlement and check their identities, statuses and actions before resuming.
