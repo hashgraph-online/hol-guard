@@ -49,6 +49,8 @@ def test_only_a_single_known_native_runner_is_accepted():
 def _native(operation: str, fields: dict[str, object], expected: object) -> object:
     if operation == "contained_expectation":
         return contained_expectation_reply(fields)
+    if operation == "contained_execution_step":
+        return {"plan": None, "refusal": None}
     if operation == "contained_program":
         # Standing in for the native lexer, whose grammar is tested in
         # `guard-command` (`contained_argv_tests.rs`). It reads a backslash

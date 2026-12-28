@@ -174,6 +174,8 @@ def test_authorized_original_input_runs_only_with_readonly_profile(
     def native(operation: str, fields: dict[str, object], _expected: object) -> object:
         if operation == "contained_expectation":
             return contained_expectation_reply(fields)
+        if operation == "contained_execution_step":
+            return {"plan": None, "refusal": None}
         if operation == "contained_program":
             return {
                 "core": str(fields["command_text"]).split(),
@@ -241,6 +243,8 @@ def test_a_workspace_receipt_runs_without_asking_for_the_expected_receipt(
         asked.append(operation)
         if operation == "contained_expectation":
             raise RestrictedPytestError("native_restricted_unavailable", "no answer")
+        if operation == "contained_execution_step":
+            return {"plan": None, "refusal": None}
         if operation == "contained_program":
             return {
                 "core": str(fields["command_text"]).split(),

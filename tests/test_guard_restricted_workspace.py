@@ -102,8 +102,8 @@ def test_a_workspace_receipt_runs_what_the_read_only_parsers_reject(
         # Each reading this run makes is answered as itself. A catch-all that
         # handed the kinds back to every question would quietly pass a screen
         # the test never thought about, so an unexpected one fails here instead.
-        if operation == "contained_target":
-            return None
+        if operation == "contained_execution_step":
+            return {"plan": None, "refusal": None}
         if operation == "contained_program":
             return {
                 "core": str(fields["command_text"]).split(),

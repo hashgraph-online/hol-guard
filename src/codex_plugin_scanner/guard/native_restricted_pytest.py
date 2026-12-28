@@ -193,6 +193,7 @@ def _dispatch(operation: str, wire_input: Mapping[str, Any], *, deadline: float 
         "contained_expectation": "contained-verification-v1",
         "contained_run_directory": "contained-verification-v1",
         "contained_plan_matches": "contained-plan-binding-v1",
+        "contained_execution_step": "contained-execution-step-v1",
         "contained_wrapper_scope": "contained-wrapper-scope-v1",
         "contained_program": "contained-program-v2",
         "contained_resolved_program": "contained-program-v2",
@@ -422,26 +423,6 @@ def _backend_result(result: Any) -> dict[str, Any]:
             raise ValueError("invalid native supervisor stream bound")
         stream["bytes"] = raw
     return result
-
-
-def contained_target(command: str, *, cwd: Path | None = None, home_dir: Path | None = None) -> str | None:
-    """The command the pre-tool pass answered for, when it read through the call's own wrapping.
-
-    The native scan owns the reading: a trailing subshell or brace group is the
-    command list inside it, and an activation has to resolve to a marked
-    environment's own script, its text has to bound the programs it can run,
-    and only then does the command after it carry the verdict. A bounded inline
-    shell such as ``bash -ec 'pytest -q'`` is the script it holds.
-    """
-    try:
-        value = restricted_native(
-            "contained_target",
-            {"text": command, "cwd": cwd, "home": home_dir},
-            (str, type(None)),
-        )
-    except RestrictedPytestError:
-        return None
-    return value if isinstance(value, str) else None
 
 
 def native_launch_plan(

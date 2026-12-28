@@ -166,6 +166,8 @@ def test_a_silent_runtime_is_reported_as_silent_not_as_a_refusal(
     monkeypatch.setattr(contained_authority.time, "sleep", lambda _seconds: None)
 
     def native(operation: str, fields: dict[str, object], _expected: object) -> object:
+        if operation == "contained_execution_step":
+            return {"plan": None, "refusal": None}
         if operation == "contained_program":
             assert fields["command_text"] == "ls src"
             return {"core": ["ls", "src"], "seconds": None, "classification": {"runner": "pytest"}}
@@ -418,7 +420,6 @@ def test_a_wrapped_retry_stays_in_the_original_project(
         return "accept" if fresh else "retry_wrapped"
 
     monkeypatch.setattr(sink, "runs_from_workspace", lambda *_args: False)
-    monkeypatch.setattr(sink, "contained_target", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
         sink,
         "peel_contained_wrapper",

@@ -12,6 +12,7 @@ from codex_plugin_scanner.guard.native_restricted_pytest import contained_plan_m
 from codex_plugin_scanner.guard.runtime.contained_authority import AUTHORITY
 from codex_plugin_scanner.guard.runtime.contained_command_prefix import read_program_kind, read_program_preflight
 from codex_plugin_scanner.guard.runtime.contained_test_request import PlanBudget, authorization_plan, wrapper_scope
+from codex_plugin_scanner.guard.runtime.contained_wrapper import OutputFilter, peel_contained_wrapper
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
 
 # Capability selection and dispatch must see the same real runtime. The default
@@ -50,6 +51,15 @@ def test_package_resolution_cannot_route_back_into_an_alias() -> None:
     # npm matches both routes. After manifest resolution only the tool remains.
     assert read_program_kind(command, resolved=True) == "node_tool"
     assert read_program_kind(["node", "--test", "example.mjs"], resolved=True) == "node_test"
+
+
+def test_installed_step_projects_before_filtering(tmp_path: Path) -> None:
+    root = tmp_path.resolve()
+    core = "pytest -q"
+    filtered = core + " | head -5"
+    assert peel_contained_wrapper(f"({filtered})", workspace=root) == filtered
+    assert peel_contained_wrapper(filtered, workspace=root) == (core, root, OutputFilter("head", 5, False))
+    assert peel_contained_wrapper(core, workspace=root) is None
 
 
 def test_wrapper_rechecks_the_live_directory_and_command(tmp_path: Path) -> None:

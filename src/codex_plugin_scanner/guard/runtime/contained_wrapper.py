@@ -180,52 +180,33 @@ def anchored_sibling_root(command: str, *, workspace: Path, cwd: Path, home: Pat
     return _root(answer, "anchored_sibling_root")
 
 
-def peels_contained_wrapper(command: str, *, workspace: Path, home: Path | None = None) -> bool:
-    """Whether native authority peels `command` run from `workspace`.
-
-    A refused or unanswerable shape counts as not peeled, so the caller keeps
-    running the text whole in the sandbox native authority chose for it.
-    """
-    try:
-        return peel_contained_wrapper(command, workspace=workspace, home=home, cwd=workspace) is not None
-    except (OSError, RuntimeError, ValueError):
-        return False
-
-
 def peel_contained_wrapper(
     command: str, *, workspace: Path, home: Path | None = None, cwd: Path | None = None
-) -> tuple[str, Path, OutputFilter | None] | None:
-    """Return the core command, its directory, and output filter, or None when nothing is wrapped.
+) -> str | tuple[str, Path, OutputFilter | None] | None:
+    """Decode one native step. A projected command needs a new authorization."""
+    from ..native_restricted_pytest import restricted_native
 
-    A cd target must lie in the workspace or, given `home`, in a sibling
-    repository (see `sibling_project_root`). A relative target is accepted only
-    when it names a sibling repository's root from `cwd`, such as a linked
-    worktree beside the checkout, when it climbs with `..` from `cwd` into a
-    repository outside the workspace and resolves to the directory it spells,
-    or, on Windows, a workspace directory joined by `&&`; after a cd into a
-    sibling root, the core may be an `&&` list of
-    plain commands, each optionally bounded by one `| head -N` or `| tail -N`,
-    which is re-authorized there. Only a cd into a sibling
-    repository may end in `;` or carry `2>/dev/null`: the directory is resolved
-    by native authority and nothing is peeled when it is gone, so the core
-    never falls back to the session directory the way the shell would after a
-    failed cd.
-
-    Raises ValueError for a wrapped shape native authority does not peel, which
-    the sink answers by running the text whole in the sandbox native authority
-    chose for it, and ContainedWrapperPlanUnavailableError when no classifier
-    is reachable to ask.
-    """
-    answer = _answer(command, workspace=workspace, cwd=cwd, home=home)
-    refusal = answer.get("refusal")
-    if refusal is not None:
-        raise ValueError(str(refusal))
-    plan = answer.get("plan")
+    answer = restricted_native(
+        "contained_execution_step",
+        {"text": command, "workspace": workspace, "cwd": cwd or workspace, "home": home},
+        dict,
+    )
+    if set(answer) == {"projected"}:
+        target = answer["projected"]
+        if isinstance(target, str) and target and target != command:
+            return target
+        raise ValueError("invalid projected command")
+    if set(answer) != {"plan", "refusal"} or answer["refusal"] is not None:
+        raise ValueError(answer.get("refusal") or "unsupported wrapper shape")
+    plan = answer["plan"]
     if plan is None:
         return None
-    if not isinstance(plan, Mapping):
+    if not isinstance(plan, dict) or set(plan) != {"core", "directory", "output"}:
         raise ValueError("unsupported wrapper shape")
-    return str(plan["core"]), Path(str(plan["directory"])), _output_filter(plan.get("output"))
+    core, directory = plan["core"], plan["directory"]
+    if not isinstance(core, str) or not core or not isinstance(directory, str) or not Path(directory).is_absolute():
+        raise ValueError("invalid wrapped command")
+    return core, Path(directory), _output_filter(plan["output"])
 
 
 def _carries_a_byte_bound(stages: tuple[Stage, ...]) -> bool:

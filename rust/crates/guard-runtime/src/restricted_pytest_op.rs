@@ -37,6 +37,11 @@ pub(crate) fn evaluate(
         }
         return Ok(result);
     }
+    if operation == "contained_execution_step" {
+        let result = crate::contained_wrapper_plan_op::execution_step(input);
+        budget.check()?;
+        return Ok(result);
+    }
     if operation == "contained_wrapper_scope" {
         let result = crate::contained_run_directory::wrapper_scope(input);
         budget.check()?;

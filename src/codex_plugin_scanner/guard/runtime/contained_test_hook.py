@@ -6,7 +6,6 @@ import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from ..native_restricted_pytest import contained_target
 from . import restricted_git, restricted_node_test, restricted_node_tool, restricted_vitest
 from .contained_authority import AUTHORITY, settled_authority
 from .contained_command_prefix import (
@@ -30,7 +29,6 @@ from .contained_wrapper import (
     anchored_sibling_root,
     bounded_output,
     peel_contained_wrapper,
-    peels_contained_wrapper,
     runs_from_workspace,
 )
 from .restricted_inline_eval import prepare_restricted_inline_eval, run_restricted_inline_eval
@@ -97,10 +95,13 @@ def run_authorized_contained_test(
             if receipt_matches(first) and isinstance(first, Mapping):
                 rooted_input = rooted["tool_input"]
                 command = str(rooted_input["command"]) if isinstance(rooted_input, dict) else None
-                if command is not None and (
-                    contained_target(command, cwd=root, home_dir=home_dir) is not None
-                    or peels_contained_wrapper(command, workspace=root, home=home_dir)
-                ):
+                try:
+                    step = (
+                        peel_contained_wrapper(command, workspace=root, home=home_dir) if command is not None else None
+                    )
+                except (OSError, RuntimeError, ValueError):
+                    step = None
+                if step is not None:
                     # Reapply wrapper planning to the rooted call without its cwd argument.
                     return run_authorized_contained_test(
                         rooted,
@@ -124,27 +125,6 @@ def run_authorized_contained_test(
                 )
         return run_authorized_contained_test(
             changed,
-            _budget=budget,
-            workspace=workspace,
-            authorize=authorize,
-            timeout_seconds=timeout_seconds,
-            cwd=cwd,
-            home_dir=home_dir,
-            merge_stderr=merge_stderr,
-        )
-
-    projected = contained_target(tool_input["command"], cwd=cwd, home_dir=home_dir)
-    if projected is not None:
-        # A trailing group runs the command list inside it, and a virtualenv
-        # activation hands its verdict to the command after it; the pre-tool
-        # pass answered for that command. The call as issued must carry the
-        # receipt; the projected command is then re-authorized on its own and
-        # planned from the text the answer named.
-        receipt = settled_authority(authorize, payload)
-        if receipt_route(receipt) not in ("workspace", "contained"):
-            raise _reject(receipt)
-        return run_authorized_contained_test(
-            {**payload, "tool_input": {**tool_input, "command": projected}},
             _budget=budget,
             workspace=workspace,
             authorize=authorize,
@@ -181,6 +161,26 @@ def run_authorized_contained_test(
         if exit_code is None:
             raise _reject(receipt) from error
         return exit_code
+    if isinstance(peeled, str):
+        # A trailing group runs the command list inside it, and a virtualenv
+        # activation hands its verdict to the command after it; the pre-tool
+        # pass answered for that command. The call as issued must carry the
+        # receipt; the projected command is then re-authorized on its own and
+        # planned from the text the answer named.
+        receipt = settled_authority(authorize, payload)
+        if receipt_route(receipt) not in ("workspace", "contained"):
+            raise _reject(receipt)
+        return run_authorized_contained_test(
+            {**payload, "tool_input": {**tool_input, "command": peeled}},
+            _budget=budget,
+            workspace=workspace,
+            authorize=authorize,
+            timeout_seconds=timeout_seconds,
+            cwd=cwd,
+            home_dir=home_dir,
+            merge_stderr=merge_stderr,
+        )
+
     if peeled is not None:
         # The wrapped original must carry the receipt; the core is then
         # re-authorized in its resolved directory by the recursive call.

@@ -63,6 +63,27 @@ pub(crate) fn evaluate(request: &ContainedWrapperPlanRequestV1) -> Value {
     encode(&plan)
 }
 
+/// Read through a group, activation or inline shell before trying a directory
+/// or output wrapper. The caller must still authorize each projected command.
+pub(crate) fn execution_step(input: &Value) -> Value {
+    let Some(text) = input["text"].as_str() else {
+        return Value::Null;
+    };
+    let (Some(workspace), Some(cwd)) = (input["workspace"].as_str(), input["cwd"].as_str()) else {
+        return Value::Null;
+    };
+    let home = input["home"].as_str();
+    let Some(target) = guard_command::contained_argv::evaluate("contained_target", input) else {
+        return Value::Null;
+    };
+    if let Some(command) = target["value"].as_str() {
+        return json!({"value": {"projected": command}});
+    }
+    let wrapper = contained_wrapper_plan(text, workspace, Some(cwd), home, None);
+    let reply = encode(&wrapper);
+    json!({"value": {"refusal": reply["refusal"], "plan": reply["plan"]}})
+}
+
 fn encode(plan: &ContainedWrapperPlan) -> Value {
     json!({
         "plan": plan.plan.as_ref().map(|core| json!({

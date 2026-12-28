@@ -10,6 +10,8 @@ Review and merge the complete migration as one change. Keep local commits for in
 
 Close the migration only after checking both the source tree and the installed wheel for remaining Python hook behavior. Follow indirect imports and commands saved by earlier versions. Verify denial, recovery and removal on the same candidate. A green build alone cannot establish that Rust owns every hook path.
 
+Rust checks grouped commands, environment activation and inline shells before directory changes or output filters. Return one step at a time. Require a live receipt for the original command and authorize the projected command separately. If Rust refuses a wrapper, only an existing workspace authorization can run the complete command.
+
 Rust reads the original command, separates environment settings, preserves the timeout and selects the runner. Recheck the original receipt even when the runner drops every setting. Resolve a package script at most once. Keep the parent directory check when a nested tool uses a carried or dropped setting.
 
 Rust selects whether a checked receipt ends the run, requires the original wrapper or requires an anchored command. A nested tool must satisfy the parent directory policy even if its local receipt matched. A retry requires a fresh matching receipt and cannot trigger another retry. Verify these rules with both runtime selections on the combined candidate.
