@@ -213,38 +213,45 @@ fn a_harness_cannot_be_both_on_and_declined() {
     assert_eq!(effective(home.path()), Gate::new(BTreeSet::new()));
 }
 
-/// Exactly the four macOS pairs are on by default; every other harness and
-/// platform pair is off.
+/// Exactly four macOS pairs and two Windows pairs are on by default; every
+/// other harness and platform pair is off.
 #[test]
-fn only_the_four_macos_pairs_are_on_by_default() {
+fn only_the_listed_macos_and_windows_pairs_are_on_by_default() {
     use guard_contracts::HarnessPlatform;
-    let expected = ["claude-code", "codex", "oh-my-pi", "omp"];
+    let listed = |harness: &str, platform: HarnessPlatform| match platform {
+        HarnessPlatform::Macos => ["claude-code", "codex", "oh-my-pi", "omp"].contains(&harness),
+        HarnessPlatform::Windows => ["claude-code", "codex"].contains(&harness),
+        HarnessPlatform::Linux => false,
+    };
     for harness in HARNESSES {
         for platform in [
             HarnessPlatform::Macos,
             HarnessPlatform::Linux,
             HarnessPlatform::Windows,
         ] {
-            let on = platform == HarnessPlatform::Macos && expected.contains(&harness);
             assert_eq!(
                 qualified_on(harness, platform, &DEFAULT_ON_PAIRS),
-                on,
+                listed(harness, platform),
                 "{harness} {platform:?}"
             );
         }
-        let here = cfg!(target_os = "macos") && expected.contains(&harness);
+        let here = host_platform().is_some_and(|platform| listed(harness, platform));
         assert_eq!(on_by_default(harness), here, "{harness}");
     }
-    assert_eq!(DEFAULT_ON_PAIRS.len(), expected.len());
+    assert_eq!(DEFAULT_ON_PAIRS.len(), 6);
 }
 
 /// Fresh and upgraded installs have no gate file, a user's off stays off, and
-/// a damaged gate is off. Only macOS pairs are on by default.
+/// a damaged gate is off.
 #[test]
 fn a_missing_gate_is_the_default_and_nothing_else_is() {
     let home = tempfile::tempdir().unwrap();
     let mac = cfg!(target_os = "macos");
-    for harness in ["claude-code", "codex", "oh-my-pi", "omp"] {
+    let listed = mac || cfg!(windows);
+    for harness in ["claude-code", "codex"] {
+        assert_eq!(enabled(Some(home.path()), harness), listed, "{harness}");
+    }
+    for harness in ["oh-my-pi", "omp"] {
         assert_eq!(enabled(Some(home.path()), harness), mac, "{harness}");
     }
     for harness in ["cursor", "grok", "pi", "qoder", "zcode"] {
@@ -253,7 +260,7 @@ fn a_missing_gate_is_the_default_and_nothing_else_is() {
     let declined = Gate::with_declined(BTreeSet::new(), names(&["codex"])).unwrap();
     write(home.path(), &declined).unwrap();
     assert!(!enabled(Some(home.path()), "codex"));
-    assert_eq!(enabled(Some(home.path()), "claude-code"), mac);
+    assert_eq!(enabled(Some(home.path()), "claude-code"), listed);
     std::fs::write(gate_path(home.path()), "not json").unwrap();
     restrict(&gate_path(home.path()));
     assert!(enabled_harnesses(home.path()).is_empty());

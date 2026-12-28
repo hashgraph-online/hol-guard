@@ -118,7 +118,8 @@ above shrinks one entry at a time.
 
 [ADR 0031](adr/0031-windows-workspace-write-box.md) designs that box: Guard reads
 the command into steps and starts each program in an AppContainer, against a private layer of each
-root, with the broker as the only network route. No shell starts in it. Windows stays advisory until its conformance run passes.
+root, with the broker as the only network route. No shell starts in it. It is on by default for Claude
+Code and Codex. Windows stays advisory until its conformance run passes.
 
 Containment is the largest platform difference but not the only one. Every
 other `#[cfg(not(unix))]` arm in the Rust tree is listed, with a verdict and a

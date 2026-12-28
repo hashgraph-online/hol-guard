@@ -124,6 +124,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("pretool_windows_user_python_base", "--nocapture"),
                 # An unproven list enters the box whole, or keeps its review.
                 ("pretool_windows_contained_entry", "--nocapture"),
+                # Folders in the user home that only the user may change.
+                ("pretool_cd_into", "--nocapture"),
                 # Absolute paths the box layer cannot move.
                 ("box_layer_paths", "--nocapture"),
             ),

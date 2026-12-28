@@ -23,6 +23,7 @@ mod constant_import;
 mod destructive_git;
 pub(in crate::pretool) mod docstrings;
 pub(in crate::pretool) mod fed;
+pub(in crate::pretool) mod fed_folder;
 pub(in crate::pretool) mod host_reach;
 mod launch;
 pub(in crate::pretool) mod launched_jobs;
@@ -827,11 +828,22 @@ fn assess_programs(
         let moved = segments[..index].iter().any(launch::changes_directory);
         let reachable = |path: &str| !moved || Path::new(path).is_absolute();
         let elsewhere = moved && !launch::enters_own_directory(&segments[..index], context);
+        // A step reader may have followed the `cd` for a fed program.
+        let followed = (elsewhere
+            && !remote
+            && language == Language::Python
+            && matches!(program, Program::Stdin))
+        .then(fed_folder::held)
+        .flatten();
+        let elsewhere = elsewhere && followed.is_none();
         // Imports resolve against the working directory for inline source,
         // and inside the container for a remote program, so they are not read.
         let imports_from = || {
             (!elsewhere && !remote)
-                .then(|| context.cwd.and_then(|cwd| std::fs::canonicalize(cwd).ok()))
+                .then(|| match &followed {
+                    Some(folder) => Some(folder.clone()),
+                    None => context.cwd.and_then(|cwd| std::fs::canonicalize(cwd).ok()),
+                })
                 .flatten()
         };
         let inline = matches!(program, Program::Inline(_)) && !remote;

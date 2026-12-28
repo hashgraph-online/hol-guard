@@ -34,7 +34,8 @@ Watch.
 - **Rungs 0 to 2** are per harness and by command: contained entry is a setting the user turns on
   with `hol-guard sandbox entry on --harness NAME`. No list in the code is involved.
 - **Rung 3** is `DEFAULT_ON_PAIRS` in `guard-command::contained_entry`. A pair listed there has
-  contained entry on unless the user declines. The list is empty.
+  contained entry on unless the user declines. Its entries are in
+  [Contained entry](../contained-entry.md#which-harnesses-have-it-on).
 - **Rung 4** is `ENFORCED_PAIRS` in `guard-command::enforcement_mode`, and the label that
   `hol-guard sandbox mode` prints follows it. The list is empty. A pair on `DEFAULT_ON_PAIRS` is
   never `enforced` as a side effect: the mode resolver reports `pair_not_qualified` until the pair

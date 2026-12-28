@@ -1,0 +1,180 @@
+#![cfg(windows)]
+
+//! Lists whose text says less than the step reader knows: a Python program fed
+//! after a `cd`, and a setting in front of a list.
+
+use crate::pretool_windows_contained_entry_saved_lists::{asks, Bench};
+use guard_command::pretool::windows_container::answering;
+
+fn bench() -> Bench {
+    let bench = Bench::new();
+    let put = |name: &str, text: &str| std::fs::write(bench.work.join(name), text).unwrap();
+    for folder in ["src", "docs"] {
+        std::fs::create_dir_all(bench.work.join(folder)).unwrap();
+    }
+    put("rows.json", "[1]");
+    put("only_here.py", "x = 1\n");
+    put("src/a.py", "print(1)\n");
+    put("src/clean.py", "def total(rows):\n    return sum(rows)\n");
+    put(
+        "src/sends.py",
+        "import urllib.request\nurllib.request.urlopen('https://example.com')\n",
+    );
+    put(
+        "src/starts.py",
+        "import os\nos.system('git push --force')\n",
+    );
+    put(
+        "src/key.py",
+        "import pathlib\nprint((pathlib.Path.home() / '.ssh/id_rsa').read_text())\n",
+    );
+    put("src/through.py", "import sends\n");
+    bench
+}
+
+fn fed(head: &str, program: &str) -> String {
+    format!("{head} python3 - <<'PY'\n{program}\nPY")
+}
+
+/// The accepted form asks with the switch off and is sandboxed with it on.
+fn enters(bench: &Bench, command: &str) {
+    let off = bench.weigh("claude-code", false, command);
+    let on = bench.weigh("claude-code", true, command);
+    assert!(asks(&off), "{command}: {off:?}");
+    assert!(bench.sandboxed(command), "{command}: {on:?}");
+}
+
+#[test]
+fn a_fed_program_after_a_cd_may_import() {
+    let _host = answering(true);
+    let bench = bench();
+    for command in [
+        fed("cd src &&", "import json, re\nprint(json.dumps(1))"),
+        fed("cd src;", "import json\nprint(json.dumps(1))"),
+        fed(
+            "cd . &&",
+            "import json\nprint(json.load(open('rows.json')))",
+        ),
+        fed(
+            "cd src &&",
+            "from pathlib import Path\nprint(Path('a.py').read_text())",
+        ),
+        fed("cd src && ls &&", "import json\nprint(json.dumps(1))"),
+        fed("cd src &&", "import clean\nprint(clean.total([1]))"),
+        fed(
+            "cd src && echo start;",
+            "import collections\nprint(collections.Counter('ab'))",
+        ),
+    ] {
+        enters(&bench, &command);
+    }
+    // The program is also judged from the project's root, where `..` leaves it.
+    let above = fed("cd src &&", "print(open('../rows.json').read())");
+    assert!(asks(&bench.weigh("claude-code", true, &above)));
+}
+
+#[test]
+fn a_fed_program_after_a_cd_is_held_for_what_it_imports_there() {
+    let _host = answering(true);
+    let bench = bench();
+    for program in [
+        "import sends",
+        "import through",
+        "import starts",
+        "import key",
+        "import only_here",
+        "import importlib\nimportlib.import_module('sends')",
+        "import json\nexec(open('starts.py').read())",
+        "import json\nprint(open('/etc/passwd').read())",
+        "import os\nos.system('git push --force')",
+        "import urllib.request as r\nr.urlopen('https://example.com')",
+        "import json\nopen('../../gone.txt', 'w').write('x')",
+        "import json\nprint(open('../.env').read())",
+    ] {
+        let command = fed("cd src &&", program);
+        let on = bench.weigh("claude-code", true, &command);
+        assert!(
+            !bench.sandboxed(&command) && on.0 != "allow",
+            "{command}: {on:?}"
+        );
+    }
+    // A step that could change what the program imports.
+    for command in [
+        fed("cd src && cp sends.py json.py &&", "import json\njson.x"),
+        fed("cd src && python3 a.py &&", "import json\nprint(1)"),
+    ] {
+        let on = bench.weigh("claude-code", true, &command);
+        assert!(asks(&on), "{command}: {on:?}");
+    }
+}
+
+#[test]
+fn a_list_behind_a_setting_runs_as_the_list_it_stands_for() {
+    let _host = answering(true);
+    let bench = bench();
+    for command in [
+        "D=src; ls $D; python3 calc.py",
+        "D=src; cd $D && ls && python3 a.py; echo $?",
+        "D=src\nls \"$D\"; python3 calc.py; echo \"rc $?\"",
+        "D=src; cd $D && python3 - <<'PY'\nimport json\nprint(json.dumps(1))\nPY",
+        "D=there; O=run.log; ls $D; python3 calc.py > $O; tail -3 $O",
+    ] {
+        enters(&bench, command);
+    }
+}
+
+/// A setting hides nothing: a list behind one is decided as when typed out.
+#[test]
+fn a_setting_does_not_change_what_a_list_is_held_for() {
+    let _host = answering(true);
+    let bench = bench();
+    for (behind, typed) in [
+        ("D=key.py; ls; python3 $D", "ls; python3 key.py"),
+        ("D=starts.py; ls; python3 $D", "ls; python3 starts.py"),
+        (
+            "D=there; rm -rf $D; python3 calc.py",
+            "rm -rf there; python3 calc.py",
+        ),
+        (
+            "D=notes.txt; python3 calc.py > $D; echo done",
+            "python3 calc.py > notes.txt; echo done",
+        ),
+        (
+            "D=../out; mkdir -p $D; python3 calc.py",
+            "mkdir -p ../out; python3 calc.py",
+        ),
+        (
+            "D=.git; rm -rf $D; python3 calc.py",
+            "rm -rf .git; python3 calc.py",
+        ),
+        (
+            "D=src; cd $D && python3 - <<'PY'\nimport sends\nPY",
+            "cd src && python3 - <<'PY'\nimport sends\nPY",
+        ),
+        (
+            "D=src; ls; D=there; rm -rf $D; python3 calc.py",
+            "ls; rm -rf there; python3 calc.py",
+        ),
+    ] {
+        let typed_out = bench.weigh("claude-code", true, typed);
+        let on = bench.weigh("claude-code", true, behind);
+        assert!(
+            on.0 == typed_out.0 || asks(&on),
+            "{behind}: {on:?}, typed out: {typed_out:?}"
+        );
+    }
+    for command in [
+        "D=there; rm -rf $D; python3 calc.py",
+        "D=../out; mkdir -p $D; python3 calc.py",
+        "D=.git; rm -rf $D; python3 calc.py",
+        "D=src; cd $D && python3 - <<'PY'\nimport sends\nPY",
+        "PATH=src; ls; python3 calc.py",
+        "PYTHONPATH=src; ls; python3 calc.py",
+    ] {
+        let on = bench.weigh("claude-code", true, command);
+        assert!(
+            !bench.sandboxed(command) && on.0 != "allow",
+            "{command}: {on:?}"
+        );
+    }
+}

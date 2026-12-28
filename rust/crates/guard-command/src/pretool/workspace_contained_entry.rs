@@ -137,6 +137,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     let (whole, model) = (model, call.model.unwrap_or(model));
     let text = launch_folder::issued_text(call);
     let text = text.as_deref();
+    let _followed = windows::follow_fed_program(text, issued.context);
     let session = crate::contained_box_view::session_of(call.harness, call.payload);
     let _view = crate::contained_box_view::open_lending(
         call.command_text.unwrap_or_default(),
@@ -330,8 +331,10 @@ fn issued_text_keeps_review(
     super::super::reaches_guard(model)
         // A sandbox-owned assignment is not inert in the issued shell.
         || super::status::changes_box_setting(model, command_text)
-        // A `cd` the box cannot follow would fail inside it.
-        || super::scratch::entered(model, text, workspace, home).is_err()
+        // A `cd` the box cannot follow would fail inside it. The step reader
+        // followed each one when it found the folder of the fed program.
+        || (super::super::script_content::fed_folder::held().is_none()
+            && super::scratch::entered(model, text, workspace, home).is_err())
         // The box has no stored login to give, and reading one is a review.
         || super::login::reads_a_stored_login(text)
         // Each part again, from the folder and the program it really runs.

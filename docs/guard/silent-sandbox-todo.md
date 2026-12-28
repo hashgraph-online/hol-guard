@@ -438,6 +438,8 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
   - 2026-12-23: no shell starts in the box. Git bash and PowerShell cannot start there, so Guard
     reads the command into steps and starts each program (ADR 0031, section 2). Open: the private
     layer for every root, the broker route and the per-call self-check.
+  - 2026-12-28: on by default for Claude Code and Codex. A command Guard cannot read into steps
+    keeps its review. Still open: the broker route.
 - [ ] **GSB-T202** Journal on the Windows filesystems, using block cloning where available.
 - [ ] **GSB-T203** Conformance on Windows. The platform stays advisory until it passes.
 

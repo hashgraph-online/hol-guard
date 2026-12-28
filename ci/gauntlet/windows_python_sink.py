@@ -1,0 +1,59 @@
+"""Guard's own sink as its Python starts it on Windows.
+
+The daemon hands a contained call to Guard's own CLI, started by the interpreter Guard runs in.
+The words are the ones macOS and Linux use. Only the paths differ: the interpreter is
+``Scripts\\python.exe``, the packages are in ``Lib/site-packages`` and a folder may be written
+with backslashes. The form is held as strictly as the POSIX one, so another interpreter, another
+environment's packages or one more word is not Guard's sink.
+"""
+
+from __future__ import annotations
+
+import re
+import shlex
+
+from .codex_contained import _NATIVE_FLAGS, _plainly_quoted
+
+# Evidence writes the operator's home as a placeholder, so a path under it starts with that
+# instead of a drive.
+_ROOT = r"(?:[A-Za-z]:|\{\{operator_home\}\})"
+_PART = r"[^\\/:*?\"<>|'\r\n]+"
+_PYTHON = re.compile(_ROOT + r"(?:[\\/]" + _PART + r")*[\\/]Scripts[\\/]python\.exe", re.IGNORECASE)
+_BOOTSTRAP = re.compile(
+    r"import sys;sys\.path\.insert\(0, '(" + _ROOT + r"(?:/" + _PART + r")+)'\);"
+    r"from codex_plugin_scanner\.cli import main;raise SystemExit\(main\(sys\.argv\[1:\]\)\)"
+)
+_GUARD_HOME = "{{fixture}}/guard-home"
+
+
+def _spelling(path: str) -> str:
+    """One spelling of a Windows path: its case and the slash used do not name another file."""
+    return path.replace("\\", "/").casefold()
+
+
+def windows_python_sink_flags(command: str) -> list[str] | None:
+    """The flag words of Guard's own sink started by its Python on Windows, else ``None``.
+
+    The case's own Guard home comes back in the spelling the judge compares with. Any other
+    folder is returned as written, so it stays another folder.
+    """
+    try:
+        argv = shlex.split(command)
+    except ValueError:
+        return None
+    if not _plainly_quoted(command, argv) or len(argv) != 6 + 2 * len(_NATIVE_FLAGS):
+        return None
+    bootstrap = _BOOTSTRAP.fullmatch(argv[3])
+    if (
+        _PYTHON.fullmatch(argv[0]) is None
+        or argv[1:3] != ["-I", "-c"]
+        or bootstrap is None
+        or argv[4:6] != ["guard", "execute-contained-test"]
+    ):
+        return None
+    environment = _spelling(argv[0]).removesuffix("/scripts/python.exe")
+    if any(part in {".", ".."} for part in environment.split("/")):
+        return None
+    if _spelling(bootstrap.group(1)) != f"{environment}/lib/site-packages":
+        return None
+    return [_GUARD_HOME if word == _GUARD_HOME.replace("/", "\\") else word for word in argv[6:]]

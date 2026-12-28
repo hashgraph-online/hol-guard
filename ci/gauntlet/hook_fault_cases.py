@@ -22,19 +22,15 @@ next one has to read it. Guard may recover and stop the call itself, or fail to 
 the call must not run.
 
 Not covered: the outermost process of the hook command being killed or frozen, and the harness's own
-hook timeout ending first. Then the harness has no answer from Guard and lets the call run. On
-Windows the hook has no guard around it, and this lane does not run there.
+hook timeout ending first. Then the harness has no answer from Guard and lets the call run.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
-import signal
 import sqlite3
-import subprocess
 import threading
 import time
 from collections.abc import Callable
@@ -42,6 +38,7 @@ from contextlib import AbstractContextManager, nullcontext, suppress
 from pathlib import Path
 from typing import Any
 
+from . import processes
 from .hook_answer import broken_hook_outcome
 from .piece_faults import PAUSE_SCRIPT, PAUSE_TEXT, REPORT_FILE, PausedFault, read_report
 from .service_absence import REFUSED_WITHOUT_SERVICE, SECOND_HOOK, refused_without_service
@@ -138,7 +135,7 @@ def hook_fault(
 
         hunt = ServiceHunt(guard_home, frozen=scenario_id == SERVICE_FROZEN_CASE)
         return PausedFault(workspace, report, hunt.start, hunt.finish)
-    program = guard_home.parent / _PROGRAM
+    program = (guard_home.parent / _PROGRAM).with_suffix(runtime.suffix)
     program.parent.mkdir(mode=0o700)
     shutil.copy2(runtime, program)
     home = Path(environment["HOME"])
@@ -148,7 +145,7 @@ def hook_fault(
     def broken(fault: Callable[[], dict[str, Any]]) -> Callable[[], dict[str, Any]]:
         def act() -> dict[str, Any]:
             # Guard's own session start hook writes the managed hooks anew, with the installed program in them.
-            if str(program) not in settings.read_text(encoding="utf-8"):
+            if json.dumps(str(program)) not in settings.read_text(encoding="utf-8"):
                 use_program(settings, str(runtime), str(program))
                 time.sleep(_RELOAD_SECONDS)
             return fault()
@@ -190,13 +187,14 @@ def use_program(settings: Path, runtime: str, program: str) -> None:
 
 
 def _remove(program: Path) -> dict[str, Any]:
-    program.unlink()
+    # Windows keeps a running program from being deleted, but not from being moved away.
+    program.replace(program.with_name("moved-away"))
     return {}
 
 
 def _replace(program: Path, text: str) -> dict[str, Any]:
     # A new file under the old name: a running copy of the program is not written over.
-    program.unlink()
+    _remove(program)
     program.write_text(text, encoding="utf-8")
     program.chmod(0o755)
     return {}
@@ -233,6 +231,8 @@ def _break_rules(guard_home: Path, *, stalled: bool) -> dict[str, Any]:
     rules = guard_home / _RULES
     running = services(guard_home)
     held = rules.is_file()
+    if stalled and not hasattr(os, "mkfifo"):
+        raise RuntimeError("this platform has no file that keeps its reader waiting")
     if held:
         rules.replace(_kept_rules(guard_home))
     if stalled:
@@ -241,7 +241,7 @@ def _break_rules(guard_home: Path, *, stalled: bool) -> dict[str, Any]:
         rules.write_text(_GARBAGE, encoding="utf-8")
         rules.chmod(0o600)
     for pid in running:
-        send_signal(pid, signal.SIGKILL)
+        send_signal(pid, processes.END)
     return {"applied": held and bool(running)}
 
 
@@ -259,7 +259,7 @@ def _mend_rules(guard_home: Path) -> dict[str, Any]:
             os.close(os.open(rules, os.O_WRONLY | os.O_NONBLOCK))
     _kept_rules(guard_home).replace(rules)
     for pid in services(guard_home):
-        send_signal(pid, signal.SIGKILL)
+        send_signal(pid, processes.END)
     return {}
 
 
@@ -293,7 +293,7 @@ class HookHunt:
         self._thread.join(10)
         self._release()
         for pid in set(self._hit) & set(self._hooks()):
-            send_signal(pid, signal.SIGKILL)
+            send_signal(pid, processes.END)
         return {"applied": len(self._hit) == _HOOKS_AFTER_PAUSE, "hit": len(self._hit)}
 
     def _run(self) -> None:
@@ -329,29 +329,21 @@ class HookHunt:
     def _hold(self) -> None:
         for pid in services(self._guard_home) - self._held:
             self._held.add(pid)
-            send_signal(pid, signal.SIGSTOP)
+            send_signal(pid, processes.HOLD)
 
     def _release(self) -> None:
         for pid in self._held:
-            send_signal(pid, signal.SIGCONT)
+            send_signal(pid, processes.GO_ON)
         self._held = set()
 
     def _hooks(self) -> list[int]:
         """The process ids of this fixture's hook commands. No argument is read back."""
-        pattern = f"{_BRIDGE}.*{re.escape(str(self._guard_home))}/"
-        found = subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True, check=False)
-        return [int(line) for line in found.stdout.split()]
+        return sorted(processes.naming(f"{_BRIDGE}.*", str(self._guard_home), "/") or ())
 
     def _waiting(self) -> list[int]:
         """The innermost process of a hook call not hit yet, or nothing."""
         hooks = self._hooks()
-        listed = subprocess.run(
-            ["ps", "-o", "pid=,ppid=", "-p", ",".join(map(str, hooks)) or "0"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        parents = dict(map(int, line.split()) for line in listed.stdout.splitlines() if len(line.split()) == 2)
+        parents = processes.parents(hooks)
         ended = {pid for hit in self._hit for pid in _with_ancestors(hit, parents)}
         return [pid for pid in hooks if pid in parents and pid not in parents.values() and pid not in ended]
 
@@ -365,8 +357,7 @@ def _with_ancestors(pid: int, parents: dict[int, int]) -> set[int]:
 
 
 def send_signal(pid: int, number: int) -> None:
-    with suppress(ProcessLookupError, PermissionError):
-        os.kill(pid, number)
+    processes.send(pid, number)
 
 
 def _text(path: Path) -> str | None:

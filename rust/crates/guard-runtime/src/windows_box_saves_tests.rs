@@ -2,8 +2,8 @@
 use super::super::super::files_tests::{run_wide, wide};
 use super::super::super::tests::{Act, Bench};
 use super::super::super::*;
-use super::{session, stamped};
-use crate::hook_env_stamp::environment_from;
+use super::stamped;
+use crate::hook_env_stamp::{current_environment, environment_from};
 
 const SAVED: [Act<'static>; 2] = [Act::Print("first line"), Act::Print("last")];
 
@@ -61,9 +61,8 @@ fn an_ignored_file_is_replaced_and_a_tracked_one_is_kept() {
     git(&["init", "--quiet"]);
     git(&["add", "--force", "kept.log"]);
     // The home folder the check itself reads, wherever this session keeps it.
-    let named = session(std::env::vars_os());
-    let home = named.iter().find(|(name, _)| name == "HOME").unwrap();
-    let home = canonical(Path::new(&home.1)).unwrap();
+    let home = stamped(&current_environment()).unwrap().home.unwrap();
+    let home = canonical(Path::new(&home)).unwrap();
     let start = |file: &str| {
         let mut input = bench.input(&format!("{tool} > {file}; echo done"));
         input["home"] = json!(home);
@@ -110,7 +109,7 @@ fn the_profile_is_the_home_folder_only_when_none_is_set() {
         let given = variables
             .iter()
             .map(|(name, value)| ((*name).into(), (*value).into()));
-        let environment = stamped(&environment_from(session(given))).unwrap();
+        let environment = stamped(&environment_from(given)).unwrap();
         (environment.path, environment.home)
     };
     let (path, profile) = ("C:\\tools", "C:\\Users\\a");

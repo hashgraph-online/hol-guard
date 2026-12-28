@@ -28,6 +28,9 @@ mod globs;
 #[path = "windows_workspace_remove.rs"]
 mod remove;
 
+#[path = "windows_workspace_assigned.rs"]
+mod assigned;
+pub(in crate::pretool) use assigned::written_out;
 #[path = "windows_workspace_control.rs"]
 mod control;
 
@@ -309,7 +312,9 @@ pub fn split(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chai
 /// the reading [`split`] gives it.
 pub fn split_boxed(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chain> {
     split(command, workspace, home).or_else(|| {
-        let marked = status::marked(command)?;
+        // A setting is written out before `$?` is looked for behind it.
+        let list = written_out(command);
+        let marked = status::marked(list.as_deref().unwrap_or(command))?;
         split_in(&marked, workspace, home, Reading::Boxed, true).filter(|chain| {
             !status::printed(chain)
                 && fallback::readable(chain)

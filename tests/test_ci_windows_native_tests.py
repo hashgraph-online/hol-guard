@@ -113,6 +113,7 @@ def test_every_original_windows_selection_still_runs() -> None:
             (integration, ("pretool_windows_container_probe", "--nocapture")),
             (integration, ("pretool_windows_user_python_base", "--nocapture")),
             (integration, ("pretool_windows_contained_entry", "--nocapture")),
+            (integration, ("pretool_cd_into", "--nocapture")),
             (integration, ("box_layer_paths", "--nocapture")),
             (
                 command_unit,

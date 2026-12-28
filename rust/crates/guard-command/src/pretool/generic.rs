@@ -36,6 +36,8 @@ mod windows_host_steps;
 mod windows_note_steps;
 #[path = "windows_saved_lists.rs"]
 mod windows_saved_lists;
+#[path = "windows_settings.rs"]
+mod windows_settings;
 #[cfg(unix)]
 pub(super) use env_prefix_projection::project_heredoc_script;
 pub use env_prefix_projection::{bindable_setting, reviewable_setting_name};
@@ -590,6 +592,9 @@ fn judged_in_directory(
                 let judged = windows_host_steps::rejudge(judged, payload, context, evaluate);
                 let judged = windows_note_steps::rejudge(judged, payload, context, call, evaluate);
                 windows_saved_lists::rejudge(judged, payload, context, call, evaluate)
+            };
+            let judge = |payload: &Value| {
+                windows_settings::rejudge(judge(payload), payload, context, (harness, event), judge)
             };
             let settle = |payload: &Value| {
                 substituted_input::rejudge(judge(payload), payload, context, judge)
