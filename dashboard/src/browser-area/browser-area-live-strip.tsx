@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HiMiniPause, HiMiniPlay, HiMiniSignal, HiMiniStop } from "react-icons/hi2";
 
-import { BrowserProtectionApiError } from "./browser-area-api";
+import { codeOf } from "./browser-area-api";
 import type { ChangeRequest } from "./browser-area-change";
 import {
   controlLive,
@@ -9,6 +9,8 @@ import {
   type BrowserLiveControl,
   type BrowserLiveSession,
   type BrowserLiveStep,
+  type BrowserPersonTurn,
+  type BrowserSignInOffer,
 } from "./browser-area-live-api";
 import { runsAtText } from "../browser-call/browser-runs-at";
 import { browserErrorMessage } from "./browser-area-model";
@@ -31,6 +33,7 @@ const VERB_LABEL: Record<string, string> = {
   act: "Clicked or typed",
   transfer: "Moved a file",
   control: "Controlled the browser",
+  moved: "The page moved to",
   pay: "Payment step",
   delete: "Delete step",
   send: "Send step",
@@ -59,15 +62,24 @@ export function browserKindLabel(browser: string): string {
   return BROWSER_LABEL[browser] ?? "Browser not known";
 }
 
-function codeOf(error: unknown): string {
-  return error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed";
-}
-
-function doneText(control: BrowserLiveControl, grantsLeft: number): string {
+export function doneText(control: BrowserLiveControl, grantsLeft: number): string {
   if (control.action === "continue") return "The session can use the browser again.";
   if (control.action === "pause") return "The session is paused. Guard refuses its browser steps until you continue it.";
+  if (control.action === "give-back") return "The agent has its browser back.";
+  if (control.action === "keep") return "Guard keeps the sign-in. It is listed under Signed-in sites when that is done.";
+  if (control.action === "no-keep") return "Guard does not keep the sign-in.";
   const stopped = "all" in control ? "Every browser session is stopped." : "The session is stopped. It cannot use the browser again.";
   return grantsLeft === 0 ? stopped : `${stopped} Some of its grants could not be removed, but a stopped session cannot use them.`;
+}
+
+/** Whether Guard could not store a sign-in the person wants to keep. */
+export function keepFailed(sessions: BrowserLiveSession[]): boolean {
+  return sessions.some((live) => live.offer?.state === "failed");
+}
+
+/** Whether Guard still stores a sign-in the person wants to keep. */
+export function isKeeping(sessions: BrowserLiveSession[]): boolean {
+  return sessions.some((live) => live.offer?.state === "keeping");
 }
 
 export type LiveStripState = {
@@ -87,6 +99,8 @@ export function useLiveStrip(onChanged: () => void): LiveStripState {
   const [message, setMessage] = useState<LiveStripState["message"]>(null);
   // A read that began before a change was made would bring the old state back.
   const generation = useRef(0);
+  // Guard stores a sign-in after its answer, so the list of signed-in sites is read again then.
+  const awaitsKeep = useRef(false);
 
   const read = useCallback(async (): Promise<void> => {
     const started = generation.current;
@@ -95,10 +109,19 @@ export function useLiveStrip(onChanged: () => void): LiveStripState {
       if (started !== generation.current) return;
       setSessions(next);
       setLoadError(null);
+      if (isKeeping(next)) {
+        // Also after the page was loaded again while Guard stores one.
+        awaitsKeep.current = true;
+      } else if (awaitsKeep.current) {
+        awaitsKeep.current = false;
+        // The offer's card says that it failed, so the promise above it goes.
+        if (keepFailed(next)) setMessage(null);
+        onChanged();
+      }
     } catch (error: unknown) {
       if (started === generation.current) setLoadError(codeOf(error));
     }
-  }, []);
+  }, [onChanged]);
 
   useEffect(() => {
     let live = true;
@@ -123,7 +146,8 @@ export function useLiveStrip(onChanged: () => void): LiveStripState {
         .then(
           ({ grantsLeft }) => {
             setMessage({ text: doneText(request, grantsLeft), tone: "done" });
-            onChanged();
+            if (request.action === "keep") awaitsKeep.current = true;
+            else onChanged();
           },
           (error: unknown) => setMessage({ text: browserErrorMessage(codeOf(error)), tone: "error" }),
         )
@@ -228,6 +252,65 @@ function PauseCard(props: Controls & { live: BrowserLiveSession }) {
   );
 }
 
+const TURN_TASK: Record<string, string> = {
+  "second-factor": "Enter the sign-in code",
+  passkey: "Use your passkey",
+  "company-login": "Sign in with your company account",
+  captcha: "Answer the check that you are a person",
+};
+
+/** After the person signed in: agents stay signed in only on a yes. No answer keeps nothing. */
+function OfferCard(props: Controls & { live: BrowserLiveSession; offer: BrowserSignInOffer }) {
+  const { offer, busy } = props;
+  const { session } = props.live;
+  const site = <span className="break-all font-mono">{offer.site}</span>;
+  if (offer.state === "keeping") return <p className="mt-3 text-sm text-brand-dark/80">Keeping the sign-in for {site}…</p>;
+  if (offer.state === "failed") {
+    return <p className="mt-3 text-sm font-medium text-brand-attention-text">Guard could not keep the sign-in for {site}. The agent needs you again next time.</p>;
+  }
+  return (
+    <div className="mt-3 rounded-lg bg-slate-100 px-4 py-3" role="group" aria-label={`Stay signed in on ${offer.site}`}>
+      <p className="text-sm font-medium text-brand-dark">Stay signed in on {site}?</p>
+      <p className="mt-1 text-sm text-brand-dark/80">Your agents start signed in there next time. You can end it under Signed-in sites.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className={ACTION} disabled={busy} onClick={() => props.onControl({ action: "keep", session, offer: offer.id })}>
+          Stay signed in here
+        </button>
+        <button type="button" className={ACTION} disabled={busy} onClick={() => props.onControl({ action: "no-keep", session, offer: offer.id })}>
+          Not now
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The person has the agent's browser. Only this button, the finished sign-in, the closed window or the time limit ends it. */
+function TurnCard(props: Controls & { live: BrowserLiveSession; turn: BrowserPersonTurn }) {
+  const { live, turn, busy } = props;
+  const { session } = live;
+  return (
+    <div className="mt-3 rounded-lg bg-brand-attention-bg px-4 py-3" role="group" aria-label={`Your turn in the browser of ${live.harness}`}>
+      <p className="text-sm font-medium text-brand-attention-text">It is your turn in the browser</p>
+      <p className="mt-1 text-sm text-brand-dark/80">
+        {(turn.reason === null ? undefined : TURN_TASK[turn.reason]) ?? "Do the step that needs you"}
+        {turn.site === null ? null : (
+          <>
+            {" "}
+            on <span className="break-all font-mono">{turn.site}</span>
+          </>
+        )}
+        . {live.harness} sees nothing until you are done.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className={ACTION} disabled={busy} onClick={() => props.onControl({ action: "give-back", session, turn: turn.id })}>
+          <HiMiniPlay className="size-4" aria-hidden="true" />
+          Give the browser back
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function LiveSession(props: Controls & { live: BrowserLiveSession }) {
   const { live, busy } = props;
   const { session } = live;
@@ -254,6 +337,8 @@ function LiveSession(props: Controls & { live: BrowserLiveSession }) {
           </div>
         ) : null}
       </div>
+      {live.turn === null ? null : <TurnCard {...props} turn={live.turn} />}
+      {live.offer === null ? null : <OfferCard {...props} offer={live.offer} />}
       {live.state === "paused" ? <PauseCard {...props} /> : null}
       {live.state === "stopped" ? (
         <p className="mt-2 text-sm text-brand-dark/75">This session cannot use the browser again. A new agent session starts fresh.</p>
@@ -281,11 +366,14 @@ function LiveSession(props: Controls & { live: BrowserLiveSession }) {
   );
 }
 
-/** Says which sessions wait for the person. It stays mounted, so a reader hears a pause that arrives later. */
-function pausedText(sessions: BrowserLiveSession[]): string {
+/** Says which sessions wait for the person. It stays mounted, so a reader hears one that arrives later. */
+function waitingText(sessions: BrowserLiveSession[]): string {
   return sessions
-    .filter((live) => live.state === "paused")
-    .map((live) => `${live.harness} is paused in the browser.`)
+    .flatMap((live) => [
+      ...(live.turn === null ? [] : [`It is your turn in the browser of ${live.harness}.`]),
+      ...(live.offer?.state === "offered" ? [`Stay signed in on ${live.offer.site}?`] : []),
+      ...(live.state === "paused" ? [`${live.harness} is paused in the browser.`] : []),
+    ])
     .join(" ");
 }
 
@@ -308,7 +396,7 @@ export function LiveStripSection(props: { state: LiveStripState; busy: boolean; 
       count={stoppable.length}
     >
       <p role="status" className="sr-only">
-        {pausedText(listed)}
+        {waitingText(listed)}
       </p>
       {loadError === null ? null : (
         <p role="alert" className="mb-3 text-sm font-medium text-brand-attention-text">

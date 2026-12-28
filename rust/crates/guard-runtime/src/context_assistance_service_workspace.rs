@@ -20,11 +20,18 @@ impl Service {
         let permitted = match &request {
             #[cfg(feature = "agent_network_mls")]
             WorkspaceRequest::AdmitNetworkContext { .. }
+            | WorkspaceRequest::StartClusterThread { .. }
+            | WorkspaceRequest::GrantClusterProjects { .. }
+            | WorkspaceRequest::SaveClusterReply { .. }
+            | WorkspaceRequest::SaveClusterBrief { .. }
             | WorkspaceRequest::LaunchNetworkWork { .. }
             | WorkspaceRequest::ApproveNetworkContextSend { .. } => grant_write,
             // Drafting uses a previously authorized project and cannot launch.
             #[cfg(feature = "agent_network_mls")]
-            WorkspaceRequest::PrepareNetworkWork { .. } => access_write,
+            WorkspaceRequest::PrepareNetworkWork { .. }
+            | WorkspaceRequest::StopClusterThread { .. } => access_write,
+            #[cfg(feature = "agent_network_mls")]
+            WorkspaceRequest::ClusterThread { .. } | WorkspaceRequest::ClusterNotes { .. } => true,
             WorkspaceRequest::Grant { .. }
             | WorkspaceRequest::AuthorizeAgent { .. }
             | WorkspaceRequest::AdmitProposal { .. } => grant_write,
@@ -42,6 +49,23 @@ impl Service {
         };
         if !permitted {
             return Err("native_context_assistance_workspace_input_invalid".into());
+        }
+        // A request can be drafted before the user enables project memory.
+        #[cfg(feature = "agent_network_mls")]
+        if let WorkspaceRequest::ClusterDraft {
+            network_id,
+            device_ref,
+            update,
+        } = request
+        {
+            return crate::context_assistance_engine::draft::access(
+                home,
+                &network_id,
+                &device_ref,
+                update,
+            )
+            .map(network_workspace_result)
+            .map_err(|_| "native_context_assistance_context_stale".to_owned());
         }
         #[cfg(feature = "agent_network_mls")]
         if matches!(

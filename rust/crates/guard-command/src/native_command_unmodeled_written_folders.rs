@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::pretool::PathContext;
 
-use super::{is_ordinary_file_path, unquoted_path, Step};
+use super::{is_ordinary_file_path, process_relative, spelled, unquoted_path, Step};
 
 /// The most folders a text may move through before its script is looked for.
 const MOST_FOLDERS: usize = 8;
@@ -27,6 +27,11 @@ pub(super) fn places(
     index: usize,
     context: PathContext<'_>,
 ) -> Option<Vec<PathBuf>> {
+    // Joined to a Windows folder, `/dev/fd/3` would gain that folder's drive
+    // and look like an ordinary file, so the words are read as written.
+    if process_relative(&spelled(Path::new(path))) {
+        return None;
+    }
     let places = if Path::new(path).is_absolute() {
         vec![PathBuf::from(path)]
     } else {
@@ -109,6 +114,9 @@ fn folders(steps: &[Step], index: usize, context: PathContext<'_>) -> Option<Fol
             return None;
         }
         let target = target(operand, context)?;
+        if process_relative(&spelled(&target)) {
+            return None;
+        }
         found.last.push(&target);
         for at in 0..found.all.len() {
             let folder = found.all[at].join(&target);

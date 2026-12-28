@@ -277,6 +277,14 @@ fn the_why_text_names_the_rule_each_fact_source_and_the_quiet_path() {
 }
 
 #[test]
+fn a_held_step_reads_as_held_and_shows_no_empty_facts() {
+    let held = json!({"why": "The address holds a file's text.", "change": "Open it."});
+    let text = render::why(&object(json!({"held": held, "facts": []})));
+    assert!(text.contains("asked nobody.\n  Why: The address holds a file's text.\n"));
+    assert!(text.contains("  To allow it: Open it.\n") && !text.contains("Facts:"));
+}
+
+#[test]
 fn a_report_prints_a_pasteable_block() {
     let answer = object(
         json!({"skeleton": {"tool": "browser_navigate", "origin": {"placeholder": "https://site-a.example.test/"}}}),
@@ -345,6 +353,7 @@ fn connect_text_hands_over_the_link_and_never_writes() {
     use crate::browser_driver_connect::{plan, Environment};
     let home = tempfile::tempdir().unwrap();
     let environment = Environment {
+        claude_commands: false,
         home: home.path().to_path_buf(),
         variables: std::collections::HashMap::new(),
     };
@@ -386,6 +395,7 @@ fn connect_json_names_why_no_link_was_made() {
     let home = guard_home.path().to_str().unwrap();
     // The settings files come from an empty home, not this host's.
     let environment = crate::browser_driver_connect::Environment {
+        claude_commands: false,
         home: user_home.path().to_path_buf(),
         variables: std::collections::HashMap::new(),
     };
@@ -438,6 +448,7 @@ fn connect_pins_a_version_by_hand_with_its_card() {
     let user_home = tempfile::tempdir().unwrap();
     let home = guard_home.path().to_str().unwrap();
     let environment = || crate::browser_driver_connect::Environment {
+        claude_commands: false,
         home: user_home.path().to_path_buf(),
         variables: std::collections::HashMap::new(),
     };

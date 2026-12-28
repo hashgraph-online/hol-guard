@@ -103,35 +103,37 @@ fn a_launch_behind_a_folder_change_is_read_only_where_the_folder_is_known() {
 /// shows in the text.
 #[test]
 fn a_folder_the_environment_could_move_needs_a_known_environment() {
-    let home = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(home.path().join("project/docs")).unwrap();
-    let project = home.path().join("project");
+    let folder = tempfile::tempdir().unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(folder.path()).unwrap();
+    std::fs::create_dir_all(home.join("project/docs")).unwrap();
+    let project = home.join("project");
     let known = |folder: &str, shell_home_matches: bool, cdpath_unset: bool| {
         super::launches_from_known_folders(
             &format!("cd {folder} && nohup node a.js &"),
             crate::pretool::PathContext {
                 cwd: project.to_str(),
-                home_dir: home.path().to_str(),
+                home_dir: home.to_str(),
                 shell_home_matches,
                 cdpath_unset,
                 ..Default::default()
             },
         )
     };
-    let absolute = project.join("docs");
-    let absolute = absolute.to_str().unwrap();
-    for folder in ["docs", "./docs", "~/project", "$HOME/project", absolute] {
+    let absolute = crate::test_shell_paths::shell_word(&project.join("docs"));
+    let absolute = absolute.as_str();
+    for folder in ["docs", "./docs", "~/project", "$HOME/project"] {
         assert!(known(folder, true, true), "{folder}");
     }
+    // A drive path is not a plain word here, so it keeps its review.
+    assert_eq!(known(absolute, true, true), !cfg!(windows), "{absolute}");
     assert!(!known("docs", true, false));
     assert!(known("docs", false, true));
     for folder in ["~/project", "$HOME/project", "~"] {
         assert!(!known(folder, false, true), "{folder}");
         assert!(known(folder, true, false), "{folder}");
     }
-    for folder in ["./docs", absolute] {
-        assert!(known(folder, false, false), "{folder}");
-    }
+    assert!(known("./docs", false, false));
+    assert_eq!(known(absolute, false, false), !cfg!(windows), "{absolute}");
 }
 
 /// `timeout --odd 5 node b.js` is a launch too, only not one read here.

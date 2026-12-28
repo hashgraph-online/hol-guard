@@ -20,7 +20,6 @@ import json
 import os
 import queue
 import re
-import resource
 import subprocess
 import threading
 import time
@@ -313,6 +312,8 @@ def run_hook_phase(cli: Path, env: dict[str, str], root: Path, *, warmup: int, s
                 else describe_hook_failure(result.returncode, result.stdout, result.stderr)
             )
             return elapsed, label, detail
+
+        import resource  # Not on Windows, where only the MCP lane of this file is used.
 
         warmup_ms = [call()[0] for _ in range(warmup)]
         before_service = service_snapshot(baseline, root)

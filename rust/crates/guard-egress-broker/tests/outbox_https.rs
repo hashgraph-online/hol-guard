@@ -84,6 +84,7 @@ fn backend_server(
                 let mut child = Command::new("git")
                     .arg("http-backend")
                     .env_clear()
+                    .envs(std::env::var_os("SystemRoot").map(|folder| ("SystemRoot", folder)))
                     .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                     .env("GIT_PROJECT_ROOT", &root)
                     .env("GIT_HTTP_EXPORT_ALL", "1")
@@ -156,7 +157,7 @@ struct Hosted {
 /// A code-host remote served by `git http-backend`, lent to the session.
 fn hosted() -> Hosted {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = resolved(dir.path());
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
     let served = root.join("served");
@@ -240,10 +241,13 @@ fn hosted() -> Hosted {
         home,
         bare: served.join("example-org/app.git"),
         work,
-        box_config: vec![
+        box_config: [
             format!("http.proxy={}", proxy.as_str()),
             format!("http.sslCAInfo={}", ca.display()),
-        ],
+        ]
+        .into_iter()
+        .chain(windows_tls())
+        .collect(),
     };
     Hosted {
         fixture,

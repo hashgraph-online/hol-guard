@@ -20,7 +20,7 @@ impl Workspace {
     }
 
     fn skill(&self, relative: &str, content: &[u8]) -> PathBuf {
-        let path = self.0.join(relative);
+        let path = self.0.join(crate::test_paths::native(relative));
         fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
         fs::write(&path, content).expect("skill");
         path

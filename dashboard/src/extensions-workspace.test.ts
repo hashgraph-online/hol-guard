@@ -314,7 +314,7 @@ assert.match(
 assert.match(workspaceHostSource, /CATALOG_PREPARATION_DEGRADED_MESSAGE/);
 assert.match(
   workspaceHostSource,
-  /const catalog = reusableCatalogModel\(previous, fresh\);/,
+  /const catalog = reusableCatalogModel\(catalogRef\.current, read\.catalog\);/,
   "model reuse compares the degraded mode too, so the notice cannot outlive the failure",
 );
 assert.match(

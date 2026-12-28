@@ -269,10 +269,11 @@ fn unsettled(simple: &Simple, text: &str) -> bool {
         .iter()
         .map(|word| &text[word.start..word.end])
         .skip_while(|word| assigns(word));
-    let Some(program) = words.next().map(unquoted) else {
+    let Some(spelling) = words.next() else {
         return false;
     };
-    program.contains('$')
+    let program = unquoted(spelling);
+    (program.contains('$') && below_home(spelling).is_none())
         || UNSETTLED.contains(&program.as_str())
         || (program == "printf" && words.next().is_some_and(may_name_a_variable))
         || (SETTERS.contains(&program.as_str()) && !words.all(sets_a_plain_name))

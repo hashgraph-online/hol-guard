@@ -89,6 +89,43 @@ pub fn steers_harness<'a>(parts: impl IntoIterator<Item = &'a str>) -> bool {
         })
 }
 
+/// True when `relative`, a file of the workspace, is harness configuration or
+/// an agent instruction file, or lies in a folder named like one. Windows
+/// drops the dots and spaces a name ends in, so they are not read.
+pub fn saved_file_steers_harness(relative: &std::path::Path) -> bool {
+    let path = relative.to_string_lossy().replace('\\', "/");
+    let parts: Vec<&str> = path
+        .split('/')
+        .map(|part| part.trim_end_matches(['.', ' ']))
+        .collect();
+    steers_harness(parts.iter().copied()) || parts.iter().any(|part| steers_harness([*part]))
+}
+
+/// True when a sandboxed run may read `relative`, a path of the workspace, but
+/// not make, change or remove it. The names are the ones the workspace profile
+/// denies on macOS: what a harness, an editor or Git loads on its own, and
+/// GitHub's workflows. An unreadable catalog protects every name.
+pub fn sandbox_write_protected(relative: &std::path::Path) -> bool {
+    use crate::host_trigger_catalog::{workspace_directories, workspace_files};
+    let (Some(files), Some(directories)) = (workspace_files(), workspace_directories()) else {
+        return true;
+    };
+    let path = relative.to_string_lossy().replace('\\', "/");
+    let parts: Vec<&str> = path
+        .split('/')
+        .map(|part| part.trim_end_matches(['.', ' ']))
+        .filter(|part| !part.is_empty())
+        .collect();
+    let named =
+        |part: &str, names: &[&str]| names.iter().any(|name| part.eq_ignore_ascii_case(name));
+    steers_harness(parts.iter().copied())
+        || parts.last().is_some_and(|last| named(last, &files))
+        || parts.iter().any(|part| named(part, &directories))
+        || parts
+            .windows(2)
+            .any(|pair| named(pair[0], &[".github"]) && named(pair[1], &["workflows"]))
+}
+
 /// True when a write to `canonical` (the resolved target) or to `supplied`
 /// (the spelling the caller used) lands on harness configuration inside
 /// `workspace`. Both count: a link such as `AGENTS.md -> docs/rules.md`
@@ -143,6 +180,54 @@ mod tests {
             "opencode.json",
         ] {
             assert!(protected(path), "{path}");
+        }
+    }
+
+    /// The macOS workspace profile denies exactly these.
+    #[cfg(unix)]
+    #[test]
+    fn a_sandboxed_run_may_not_write_what_the_macos_profile_denies() {
+        use std::path::Path;
+        let patterns: Vec<regex::Regex> =
+            crate::restricted_pytest::protected_patterns(Path::new("/w"))
+                .unwrap()
+                .iter()
+                .map(|pattern| regex::Regex::new(pattern).unwrap())
+                .collect();
+        for (path, expected) in [
+            ("AGENTS.md", true),
+            ("docs/Claude.md", true),
+            (".github/copilot-instructions.md", true),
+            (".cursorrules", true),
+            (".mcp.json", true),
+            (".claude", true),
+            ("pkg/.claude/settings.json", true),
+            (".vscode/tasks.json", true),
+            ("pkg/.devcontainer/devcontainer.json", true),
+            (".gitattributes", true),
+            (".github/workflows", true),
+            (".github/workflows/build.yml", true),
+            (".github/hooks/a.json", true),
+            (".github/dependabot.yml", false),
+            ("workflows/build.yml", false),
+            ("docs/agents/readme.md", false),
+            ("AGENTS.md.bak", false),
+            ("agents.txt", false),
+            ("run.log", false),
+            ("src/main.rs", false),
+        ] {
+            let text = format!("/w/{path}");
+            let denied = patterns.iter().any(|pattern| pattern.is_match(&text));
+            assert_eq!(denied, expected, "{path}");
+            assert_eq!(sandbox_write_protected(Path::new(path)), expected, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_sandboxed_run_may_not_write_another_spelling_windows_opens() {
+        use std::path::Path;
+        for path in ["AGENTS.md.", "docs\\AGENTS.MD ", ".vscode.\\tasks.json"] {
+            assert!(sandbox_write_protected(Path::new(path)), "{path}");
         }
     }
 

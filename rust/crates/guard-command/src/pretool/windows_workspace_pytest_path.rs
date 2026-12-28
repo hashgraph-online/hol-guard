@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 /// `read` is the program the words after the setting make. It carries the
 /// folder only when that is one pytest launcher with no setting of its own, or
-/// one inline Python program (`python3 -c <source>`) with none.
+/// one inline Python program (`python3 -c <source>`) or script with none.
 pub(super) fn carried<'a>(
     value: &str,
     read: Option<(Program, &'a [&'a str])>,
@@ -44,6 +44,27 @@ pub(super) fn carried<'a>(
                     source,
                     environment: vec![("PYTHONPATH".to_owned(), value.to_owned())],
                     timeout_seconds,
+                },
+                tail,
+            ));
+        }
+        // A script takes it the same way. `-I` makes Python ignore the
+        // setting, so with it the command does not say what it means to run.
+        Program::PythonScript {
+            interpreter,
+            runtime_arguments,
+            script,
+            python_path: None,
+        } if workspace_relative(value)
+            && !runtime_arguments.iter().any(|flag| flag.contains('I'))
+            && copied_folder(&current.join(value), current) =>
+        {
+            return Some((
+                Program::PythonScript {
+                    interpreter,
+                    runtime_arguments,
+                    script,
+                    python_path: Some(value.to_owned()),
                 },
                 tail,
             ));

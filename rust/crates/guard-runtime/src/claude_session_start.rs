@@ -61,15 +61,21 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
+use crate::claude_compact_note_hook as compact_note;
 use crate::claude_hook_bridge::home_directory;
 use crate::claude_session_start_contract::{contract, settings_current, DaemonHookTemplate};
 use crate::claude_session_start_live::{stopped_daemon_url, verified_daemon_url};
 use crate::hook_bridge_daemon_start::{start_daemon, TRANSPORT_FAILURE};
 use crate::hook_bridge_fallback::{self, Fallback};
 
+#[path = "claude_session_start_fallback.rs"]
+mod fallback;
+#[path = "claude_session_named.rs"]
+mod named;
 #[path = "claude_session_start_refresh.rs"]
 mod refresh;
 use crate::hook_env_stamp::json_string;
+pub(crate) use named::{restarted_session, started_session, warm_key, RESTARTED_SESSION_FLAG};
 
 /// argv mode and marker that select this lane, after `claude-hook-bridge`.
 pub(crate) const SESSION_START_MODE: &str = "session-start";
@@ -271,77 +277,6 @@ pub(crate) fn session_output(
     ))
 }
 
-/// The Python SessionStart command, inheriting argv order, environment,
-/// stdin, stdout and stderr.
-pub(crate) fn fallback_process(argv: &[String]) -> Command {
-    let mut command = Command::new(&argv[0]);
-    command.args(&argv[1..]);
-    command
-}
-
-/// Hand off to the Python SessionStart command with the event this lane read
-/// on its stdin, the late reader's bytes once a slow caller closes stdin, or,
-/// with neither, this process's stdin.
-fn hand_off(argv: &[String], event: &[u8], late: Option<LateEvent>) -> i32 {
-    if event.is_empty() && late.is_none() {
-        return replace(argv);
-    }
-    let mut command = fallback_process(argv);
-    command.stdin(Stdio::piped());
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(error) => {
-            let _ = writeln!(
-                io::stderr(),
-                "claude session start fallback could not start: {error}"
-            );
-            return 1;
-        }
-    };
-    if let Some(mut stdin) = child.stdin.take() {
-        let event = event.to_vec();
-        std::thread::spawn(move || {
-            if let Ok(Ok(event)) = late.map_or(Ok(Ok(event)), |late| late.recv()) {
-                let _ = stdin.write_all(&event);
-            }
-        });
-    }
-    child
-        .wait()
-        .ok()
-        .and_then(|status| status.code())
-        .unwrap_or(1)
-}
-
-/// Replace this process with the Python SessionStart command.
-#[cfg(unix)]
-fn replace(argv: &[String]) -> i32 {
-    use std::os::unix::process::CommandExt;
-
-    let error = fallback_process(argv).exec();
-    let _ = writeln!(
-        io::stderr(),
-        "claude session start fallback could not start: {error}"
-    );
-    1
-}
-
-/// Windows has no `exec`: run the Python SessionStart command with this
-/// process's stdin, stdout and stderr, and exit with its status.
-#[cfg(not(unix))]
-fn replace(argv: &[String]) -> i32 {
-    match fallback_process(argv).status() {
-        Ok(status) => status.code().unwrap_or(1),
-        Err(error) => {
-            let _ = writeln!(
-                io::stderr(),
-                "claude session start fallback could not start: {error}"
-            );
-            1
-        }
-    }
-}
-
 /// Run the lane; the exit status when this process is not replaced.
 /// Start this runtime's resident off to the side, so the session's first
 /// tool hook finds it up instead of paying for the start, and ask it to wake
@@ -352,13 +287,16 @@ fn replace(argv: &[String]) -> i32 {
 /// answer, its budget and its hand-off are exactly what they were without
 /// it. A resident another client already holds, a runtime whose restart
 /// budget is paused, and a spawn that fails all end the same way, silently.
-fn prewarm_resident(config_text: &str, restarted: Option<&str>) {
+fn prewarm_resident(config_text: &str, restarted: Option<&str>, started: Option<&str>) {
     let Ok(executable) = std::env::current_exe() else {
         return;
     };
     let Some(mut command) = prewarm_command(config_text, &executable, restarted) else {
         return;
     };
+    if let Some(session) = started {
+        command.args([named::STARTED_SESSION_FLAG, session]);
+    }
     let _ = command.spawn();
 }
 
@@ -394,8 +332,6 @@ fn prewarm_command(
     Some(command)
 }
 
-/// The prewarm argument that carries a restarted session's id.
-pub(crate) const RESTARTED_SESSION_FLAG: &str = "--restarted-session";
 /// Claude Code's SessionStart event is a few hundred bytes.
 const EVENT_LIMIT: u64 = 64 * 1024;
 /// Claude Code writes the event and closes stdin before it waits on the
@@ -424,22 +360,6 @@ fn read_event() -> (Vec<u8>, Option<LateEvent>) {
     }
 }
 
-/// The id of a session Claude Code compacted or cleared, from its
-/// SessionStart event. The agent no longer holds what the session was shown,
-/// so CIGAR must send that code again. A resumed or new session gives none.
-pub(crate) fn restarted_session(event: &[u8]) -> Option<String> {
-    let event: Value = serde_json::from_slice(event).ok()?;
-    if !matches!(
-        event.get("source").and_then(Value::as_str),
-        Some("compact" | "clear")
-    ) {
-        return None;
-    }
-    let id = event.get("session_id")?.as_str()?.trim();
-    (!id.is_empty() && id.len() <= 128 && id.bytes().all(|byte| byte.is_ascii_graphic()))
-        .then(|| id.to_owned())
-}
-
 pub(crate) fn run(config_text: &str) -> i32 {
     let started = Instant::now();
     let deadline = started + CHECK_BUDGET;
@@ -450,7 +370,11 @@ pub(crate) fn run(config_text: &str) -> i32 {
     // Before the checks, so a session that hands off to Python warms too.
     // The hand-off passes the event on to the Python command.
     let (event, late) = read_event();
-    prewarm_resident(config_text, restarted_session(&event).as_deref());
+    prewarm_resident(
+        config_text,
+        restarted_session(&event).as_deref(),
+        started_session(&event).as_deref(),
+    );
     let home = guard_home(config_text);
     let start = |command: &[String]| {
         start_daemon(
@@ -461,12 +385,21 @@ pub(crate) fn run(config_text: &str) -> i32 {
         )
     };
     let environment = SessionEnvironment::current();
+    // After the checks, so that reading a session never takes their time.
+    let notes = |event: &[u8]| compact_note::pending(event, home.as_deref(), config_text);
+    let answer = |output| {
+        let session = match &late {
+            None => notes(&event),
+            Some(late) => arrived(late).and_then(|event| notes(&event)),
+        };
+        write_output(&compact_note::added(output, session.as_ref()))
+    };
     match session_output(config_text, &environment, deadline, start) {
-        Ok(output) => write_output(&output),
+        Ok(output) => answer(output),
         Err(reason) => {
             if reason == SETTINGS_DRIFT {
                 match refresh::run(config_text, &environment, deadline) {
-                    Some(Ok(output)) => return write_output(&output),
+                    Some(Ok(output)) => return answer(output),
                     Some(Err(())) => {
                         let _ = writeln!(io::stderr(), "claude managed hook refresh failed");
                         return 2;
@@ -477,9 +410,14 @@ pub(crate) fn run(config_text: &str) -> i32 {
             if let Some(home) = &home {
                 hook_bridge_fallback::note(home, "claude-code", Fallback::ContractDrift);
             }
-            hand_off(&fallback, &event, late)
+            fallback::hand_off(&fallback, &event, late, &notes)
         }
     }
+}
+
+/// The late event, if it came in while the checks ran or shortly after.
+fn arrived(late: &LateEvent) -> Option<Vec<u8>> {
+    late.recv_timeout(fallback::ARRIVAL).ok()?.ok()
 }
 
 fn write_output(output: &str) -> i32 {

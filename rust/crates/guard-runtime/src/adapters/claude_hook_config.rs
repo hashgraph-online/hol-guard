@@ -194,6 +194,21 @@ pub(crate) fn missing_events(
         .collect())
 }
 
+/// Whether Guard's SessionStart handler runs after a summary.
+pub(crate) fn answers_summaries(
+    contract: &HookGroupsContract,
+    payload: &Map<String, Value>,
+) -> bool {
+    payload.get("disableAllHooks") != Some(&Value::Bool(true))
+        && missing(
+            contract,
+            payload,
+            &[contract.session_start_event.as_str()],
+            &matcher_parts("compact"),
+        )
+        .is_ok_and(|answer| answer["missing"] == json!([]))
+}
+
 /// The stripped, non-empty `|` parts of a matcher.
 fn matcher_parts(matcher: &str) -> BTreeSet<&str> {
     matcher

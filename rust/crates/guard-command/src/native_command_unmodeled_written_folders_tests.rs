@@ -22,11 +22,11 @@ impl Folders {
             .prefix("guard-written-folders-")
             .tempdir()
             .unwrap();
-        let base = std::fs::canonicalize(root.path()).unwrap();
+        let base = crate::runtime_read_paths::canonicalize_text(root.path()).unwrap();
         let folder = |name: &str| {
             let folder = base.join(name);
             std::fs::create_dir_all(folder.join("sub")).unwrap();
-            folder.to_str().unwrap().to_owned()
+            crate::test_shell_paths::shell_word(&folder)
         };
         Self {
             cwd: folder("project"),

@@ -5,7 +5,7 @@ use super::super::tests::guard_home;
 use crate::pretool::workspace_contained_tests::controls;
 use crate::pretool::workspace_contained_tests::{host, workspace, CONTAINED};
 use crate::pretool::PathContext;
-use guard_contracts::PreToolResultV1;
+use guard_contracts::{GuardExecutionEnvironmentV1, PreToolResultV1};
 use std::path::{Path, PathBuf};
 
 #[path = "workspace_contained_entry_harm_gap_tests.rs"]
@@ -46,6 +46,30 @@ fn decide(command: &str, ws: &Path, guard: &Path) -> PreToolResultV1 {
 }
 
 fn decide_for(harness: &str, command: &str, ws: &Path, guard: &Path) -> PreToolResultV1 {
+    decide_in(harness, command, ws, guard, None)
+}
+
+/// As a real call sends it, with the environment Guard needs to ask Git.
+#[cfg(unix)]
+fn decide_with_git(command: &str, ws: &Path, guard: &Path) -> PreToolResultV1 {
+    let environment = GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap(),
+        environment_names: vec!["GIT_CONFIG_NOSYSTEM".into()],
+        environment_digest: "0".repeat(64),
+        home: guard.join("user").to_str().map(str::to_owned),
+        git_config_no_system: true,
+        ..Default::default()
+    };
+    decide_in("omp", command, ws, guard, Some(&environment))
+}
+
+fn decide_in(
+    harness: &str,
+    command: &str,
+    ws: &Path,
+    guard: &Path,
+    environment: Option<&GuardExecutionEnvironmentV1>,
+) -> PreToolResultV1 {
     let home = guard.join("user");
     std::fs::create_dir_all(&home).unwrap();
     let context = PathContext {
@@ -59,7 +83,7 @@ fn decide_for(harness: &str, command: &str, ws: &Path, guard: &Path) -> PreToolR
         Some(&controls()),
         None,
         context,
-        None,
+        environment,
     )
 }
 

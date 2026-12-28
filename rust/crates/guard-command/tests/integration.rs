@@ -14,6 +14,9 @@ pub(crate) mod git_helper_fixture;
 #[path = "support/business_properties.rs"]
 pub(crate) mod business_properties;
 
+#[path = "support/plain_paths.rs"]
+pub(crate) mod plain_paths;
+
 #[path = "support/worktree_chain_fixture.rs"]
 pub(crate) mod worktree_chain_fixture;
 
@@ -522,8 +525,17 @@ pub mod pretool_wait_loop_chain;
 pub mod pretool_wait_loop_tails;
 pub mod pretool_windows_agent_root_listing;
 pub mod pretool_windows_compound_shapes;
+pub mod pretool_windows_compound_shapes_edits;
+pub mod pretool_windows_compound_shapes_git_bash;
 pub mod pretool_windows_compound_shapes_home_globs;
+pub mod pretool_windows_compound_shapes_python_logs;
 pub mod pretool_windows_contained_entry;
+pub mod pretool_windows_contained_entry_fallbacks;
+pub mod pretool_windows_contained_entry_git_scripts;
+pub mod pretool_windows_contained_entry_python_path;
+pub mod pretool_windows_contained_entry_replaced_files;
+pub mod pretool_windows_contained_entry_saved_lists;
+pub mod pretool_windows_contained_entry_saves;
 pub mod pretool_windows_contained_entry_wide;
 pub mod pretool_windows_container_probe;
 pub mod pretool_windows_digest_check_list;
@@ -557,7 +569,7 @@ pub mod supply_chain_bundle_loading;
 pub mod supply_chain_bundle_offline_decisions;
 pub mod supply_chain_bundle_producer_vector;
 /// Shared by the Windows workspace sandbox tests above.
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 mod windows_chains;
 pub mod workspace_sandbox_tool_path;
 pub mod workspace_write_boundaries;

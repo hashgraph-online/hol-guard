@@ -45,7 +45,7 @@ type Load<T> = { kind: "loading" } | { kind: "error"; code: string; unreachable:
  * what is on screen until the answer arrives, and if the read fails, so a focused control or an open
  * dialog is not unmounted underneath the person using it. `again` is for the error card's retries.
  */
-function useLoad<T>(read: () => Promise<T>) {
+function useLoad<T>(read: (signal: AbortSignal) => Promise<T>) {
   const [state, setState] = useState<Load<T>>({ kind: "loading" });
   const showLoading = useCallback(() => setState({ kind: "loading" }), []);
   const { fresh, again } = usePageRead(read, showLoading, (answer) => {
@@ -285,7 +285,7 @@ function MovedToBrowserSettings() {
 }
 
 function ProviderDetailPage(props: { providerId: string }) {
-  const read = useCallback(() => fetchProviderDetail(props.providerId), [props.providerId]);
+  const read = useCallback((signal: AbortSignal) => fetchProviderDetail(props.providerId, signal), [props.providerId]);
   const { state, restart, refresh, again } = useLoad(read);
   const [connecting, setConnecting] = useState(false);
   const connectingRef = useRef(false);

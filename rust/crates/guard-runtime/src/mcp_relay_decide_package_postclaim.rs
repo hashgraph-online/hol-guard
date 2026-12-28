@@ -56,6 +56,7 @@ pub(super) struct Postclaimed {
 ///
 /// `package` supplies the facts of a freshly resolved package policy, and runs
 /// only if the resident asks for them.
+#[cfg(test)]
 pub(super) fn postclaim<F>(
     tool: &Decision,
     context: McpToolContextV1,
@@ -65,6 +66,21 @@ pub(super) fn postclaim<F>(
 where
     F: FnOnce() -> Result<McpPackagePostclaimFactsV1, &'static str>,
 {
+    postclaim_with_consumed_blood(tool, context, package_artifact_present, || {
+        package().map(|facts| (facts, false))
+    })
+}
+
+/// The relay computes the extra one-shot proof within the actual claim transaction.
+pub(super) fn postclaim_with_consumed_blood<F>(
+    tool: &Decision,
+    context: McpToolContextV1,
+    package_artifact_present: bool,
+    package: F,
+) -> Result<Postclaimed, &'static str>
+where
+    F: FnOnce() -> Result<(McpPackagePostclaimFactsV1, bool), &'static str>,
+{
     let mut query = McpPackagePostclaimQueryV1 {
         tool: crate::mcp_tool_policy_proxy::facts(tool),
         tool_context: context,
@@ -73,8 +89,13 @@ where
     };
     let mut reply = crate::mcp_proxy_postclaim::package_postclaim(&query);
     if reply["need"].as_str() == Some(NEED_PACKAGE) {
-        query.package = Some(package()?);
-        reply = crate::mcp_proxy_postclaim::package_postclaim(&query);
+        let (facts, consumed_blood) = package()?;
+        query.package = Some(facts);
+        reply = if consumed_blood {
+            crate::mcp_proxy_postclaim::package_postclaim_with_consumed_blood(&query)
+        } else {
+            crate::mcp_proxy_postclaim::package_postclaim(&query)
+        };
     }
     if !reply["need"].is_null() {
         return Err(PACKAGE_POSTCLAIM_FAILED);

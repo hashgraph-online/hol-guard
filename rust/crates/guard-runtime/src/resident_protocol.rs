@@ -159,8 +159,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         #[cfg(unix)]
         features.push(crate::binding_capture_op::BINDING_CAPTURE_FEATURE.into());
     }
-    // Unpacking extracts with the pinned macOS `ditto`, so only a macOS
-    // runtime offers it.
+    // Unpacking runs the macOS `ditto`, so only a macOS runtime offers it.
     #[cfg(target_os = "macos")]
     features.push("native-desktop-core-onedir-v1".into());
     features.extend(crate::mcp_relay::RELAY_FEATURES.map(str::to_owned));
@@ -211,6 +210,7 @@ pub(crate) enum ResidentOperationV1 {
     McpRelayCommit(crate::mcp_relay_pending::McpRelayCommitRequestV1),
     McpRelayReady(crate::mcp_relay_ready::McpRelayReadyRequestV1),
     McpRelayClaim(crate::mcp_relay_claims::McpRelayClaimRequestV1),
+    BrowserLeak(crate::browser_leak::relay::Request),
     McpRelayServerReport(crate::mcp_relay_servers::McpRelayServerReportRequestV1),
     ApprovalChallenge(ApprovalChallengeRequestV3),
     ApprovalValidate(ApprovalValidateRequestV3),
@@ -488,11 +488,11 @@ pub(crate) fn safe_error_response(code: &str, retryable: bool) -> Vec<u8> {
         }))
         .unwrap_or_else(|_| error_response("native_response_encode_failed", false));
     }
-    serde_json::to_vec(&serde_json::json!({
-        "error": "native_request_invalid_json",
-        "retryable": retryable,
-    }))
-    .unwrap_or_else(|_| error_response("native_request_invalid_json", retryable))
+    invalid_request_response(retryable)
+}
+
+pub(crate) fn invalid_request_response(retryable: bool) -> Vec<u8> {
+    error_response("native_request_invalid_json", retryable)
 }
 
 #[cfg(test)]

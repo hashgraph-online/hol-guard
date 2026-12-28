@@ -134,6 +134,13 @@ def _state(store: GuardStore):
         )
 
 
+def test_installed_workspace_fix_verification_uses_current_transaction_or_pinned_prior(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.workspace_fix_installed_support import assert_installed_workspace_fix_verification
+
+    assert_installed_workspace_fix_verification(tmp_path, monkeypatch, _selected_identity)
+
 def test_installed_surface_reads_match_legacy_without_switching_runtime(tmp_path: Path) -> None:
     kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
     selected = _selected_identity(kind)

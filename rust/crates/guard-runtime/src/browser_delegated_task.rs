@@ -19,15 +19,23 @@ use guard_contracts::BrowserProfileModeV1;
 use serde_json::{Map, Value};
 use url::Url;
 
+use crate::browser_page_tool_mark::marked;
 use crate::context_digest::python_strip;
 use crate::mcp_tool_policy_grants::category_for;
 
 /// The risk, and so the grant category, of an acting delegated call.
 pub(crate) const DELEGATION_CATEGORY: &str = "browser_privileged";
+/// The risk, and so the grant category, of an upload.
+pub(crate) const TRANSFER_CATEGORY: &str = "browser_transfer";
+/// The grant category of a call to a tool the page offers. No call carries it as a risk: only
+/// `browser_page_tool_mark::mark` leads to it.
+pub(crate) const PAGE_TOOL_CATEGORY: &str = "browser_page_tool";
 #[path = "browser_delegated_task_addresses.rs"]
 mod addresses;
 
 const PRIVILEGED_INTENT: &str = "browser.privileged";
+const TRANSFER_INTENT: &str = "browser.transfer";
+pub(crate) const UPLOAD_VERB: &str = "upload";
 pub(crate) const DELEGATE_VERB: &str = "delegate";
 /// How deep the text screen looks into nested arguments; deeper ones fail it.
 const MAX_DEPTH: usize = 6;
@@ -38,7 +46,14 @@ pub(crate) fn delegates(intent: &Map<String, Value>) -> bool {
     text("intent") == Some(PRIVILEGED_INTENT) && text("verb") == Some(DELEGATE_VERB)
 }
 
-/// The category a grant for this intent is filed under: its routine one, or the delegated one.
+/// Whether a filed or scoped intent sends files to a site. A download never counts.
+pub(crate) fn uploads(intent: &Map<String, Value>) -> bool {
+    let text = |key| intent.get(key).and_then(Value::as_str);
+    text("intent") == Some(TRANSFER_INTENT) && text("verb") == Some(UPLOAD_VERB)
+}
+
+/// The category a grant for this intent is filed under: its routine one, the delegated one,
+/// that of an upload or that of a tool the page offers.
 pub(crate) fn intent_category(intent: &Map<String, Value>) -> Option<&'static str> {
     intent
         .get("intent")
@@ -46,6 +61,8 @@ pub(crate) fn intent_category(intent: &Map<String, Value>) -> Option<&'static st
         .map(python_strip)
         .and_then(category_for)
         .or_else(|| delegates(intent).then_some(DELEGATION_CATEGORY))
+        .or_else(|| uploads(intent).then_some(TRANSFER_CATEGORY))
+        .or_else(|| marked(intent).map(|_| PAGE_TOOL_CATEGORY))
 }
 
 /// Whether one answer for the site may cover this delegated call.

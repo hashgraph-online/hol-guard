@@ -108,6 +108,9 @@ impl Layer {
             let mut view = View::without(&directory, &unseen);
             for change in changes(&root.before, &after, &unseen)? {
                 // Found here, not halfway through the writes.
+                if (self.protected)(&change.path) {
+                    return Err(Hold::ProtectedName(change.path).into());
+                }
                 if [&change.before, &change.after]
                     .iter()
                     .any(|state| matches!(state, State::File { len, .. } if *len > FILE_LIMIT))

@@ -21,6 +21,7 @@ from ..runtime.command_inspection import (
     recovery_commands,
     unavailable_command_inspection,
 )
+from .inspection_presentation_wire import InspectionPresentation, strip_display_fields
 
 # A freshly started runtime may need a moment before its first native answer.
 # Inspection has no side effects, so an unavailable answer is asked again
@@ -64,6 +65,7 @@ def inspect_through_daemon(
     ensure_daemon: Callable[..., object],
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
+    presentation: InspectionPresentation | None = None,
 ) -> dict[str, object]:
     """Return the daemon's inspection, or a typed unavailable result.
 
@@ -75,12 +77,28 @@ def inspect_through_daemon(
         raise ValueError(f"Command text is longer than the {MAX_INSPECTION_COMMAND_BYTES:,} bytes Guard can inspect")
     request: dict[str, object] = {"command": command_text, "cwd": str(workspace), "home_dir": str(home)}
 
+    def ask(timeout: float | None = None) -> dict[str, object]:
+        client = client_for(guard_home)
+        sent = request
+        if presentation is not None:
+            # Endpoint resolution and authentication precede the request's
+            # display budget; neither changes the existing request timeout.
+            sent = presentation.inspect_offer(request, timeout if timeout is not None else 5.0)
+        payload = client.inspect_command(sent) if timeout is None else client.inspect_command(sent, timeout=timeout)
+        if presentation is not None:
+            presentation.take(payload)
+        else:
+            strip_display_fields(payload)
+        return payload
+
     def unavailable(code: str) -> dict[str, object]:
+        if presentation is not None:
+            presentation.clear()
         payload = unavailable_command_inspection(command_text, cwd=workspace, home_dir=home, reason_code=code)
         return _with_readiness(payload, code, guard_home)
 
     try:
-        payload = client_for(guard_home).inspect_command(request)
+        payload = ask()
     except GuardDaemonRequestError:
         try:
             ensure_daemon(guard_home, home_dir=home)
@@ -89,7 +107,7 @@ def inspect_through_daemon(
         except (RuntimeError, OSError):
             return unavailable("daemon_start_failed")
         try:
-            payload = client_for(guard_home).inspect_command(request)
+            payload = ask()
         except GuardDaemonRequestError:
             return unavailable("daemon_request_failed")
     deadline = clock() + WARMUP_BUDGET_SECONDS
@@ -101,13 +119,70 @@ def inspect_through_daemon(
         try:
             # Each retry gets only what is left of the budget, so a slow
             # answer cannot keep the CLI waiting past it.
-            payload = client_for(guard_home).inspect_command(request, timeout=remaining)
+            payload = ask(remaining)
         except GuardDaemonRequestError:
             return unavailable("daemon_request_failed")
     return _with_readiness(payload, "native_review_unavailable", guard_home)
 
 
-def effect_reach(command_text: str) -> dict[str, object]:
+def inspect_for_output(
+    command_text: str,
+    *,
+    mode: str,
+    as_json: bool,
+    guard_home: Path,
+    workspace: Path,
+    home: Path,
+    client_for: Callable[[Path], InspectionClient],
+    ensure_daemon: Callable[..., object],
+) -> tuple[dict[str, object], InspectionPresentation | None]:
+    presentation = None if as_json else InspectionPresentation(mode)
+    if presentation is None:
+        payload = inspect_through_daemon(
+            command_text,
+            guard_home=guard_home,
+            workspace=workspace,
+            home=home,
+            client_for=client_for,
+            ensure_daemon=ensure_daemon,
+        )
+    else:
+        payload = inspect_through_daemon(
+            command_text,
+            guard_home=guard_home,
+            workspace=workspace,
+            home=home,
+            client_for=client_for,
+            ensure_daemon=ensure_daemon,
+            presentation=presentation,
+        )
+    return payload, presentation
+
+
+def complete_inspection_output(
+    payload: dict[str, object],
+    mode: str,
+    command_text: str,
+    presentation: InspectionPresentation | None,
+) -> None:
+    payload["mode"] = mode
+    if mode == "explain" and payload.get("status") != "native_unavailable":
+        if presentation is None:
+            payload["effect_reach"] = effect_reach(command_text)
+        else:
+            payload["effect_reach"] = effect_reach(
+                command_text,
+                presentation=presentation,
+                inspection_payload=payload,
+            )
+
+
+def effect_reach(
+    command_text: str,
+    *,
+    presentation: InspectionPresentation | None = None,
+    inspection_payload: dict[str, object] | None = None,
+) -> dict[str, object]:
     """The effect classes the native runtime says a command can reach in enforced mode.
 
     A label for ``command explain`` only; it never feeds a decision. An answer
@@ -116,13 +191,25 @@ def effect_reach(command_text: str) -> dict[str, object]:
     from ..extension_builder.errors import BuilderError
     from .extension_builder_cloud import native_pack_request
 
+    request: dict[str, object] = {"op": "reach", "command": command_text}
+    if presentation is not None:
+        presentation.clear()
+        if inspection_payload is not None:
+            request = presentation.reach_offer(request, inspection_payload, 30.0)
     try:
-        reply = native_pack_request({"op": "reach", "command": command_text}, code="effect_reach")
+        reply = (
+            native_pack_request(request, code="effect_reach", presentation=presentation)
+            if presentation is not None
+            else native_pack_request(request, code="effect_reach")
+        )
     except (BuilderError, OSError):
         return {"status": "unavailable"}
+    strip_display_fields(reply)
     classes = reply.get("classes")
     programs = reply.get("programs")
     if reply.get("ok") is not True or not isinstance(classes, list) or not isinstance(programs, list):
+        if presentation is not None:
+            presentation.clear()
         return {"status": "unavailable"}
     return {
         "status": "ok",

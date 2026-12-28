@@ -13,6 +13,7 @@ from codex_plugin_scanner.guard.runtime import restricted_workspace_windows as w
 from codex_plugin_scanner.guard.runtime import restricted_workspace_windows_prepare as windows_prepare
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import (
     PYTEST_READ_ONLY_PROFILE_VERSION,
+    PYTHON_EVAL_READ_ONLY_PROFILE_VERSION,
     RestrictedPytestError,
 )
 from codex_plugin_scanner.guard.runtime.restricted_workspace import WORKSPACE_PROFILE, WORKSPACE_REASON
@@ -326,6 +327,18 @@ def test_a_pytest_run_step_launches_in_the_read_only_pytest_profile(windows_sink
     with pytest.raises(RestrictedPytestError):
         call()
     assert launches == []
+
+
+def test_a_script_that_only_reads_launches_in_the_read_only_python_profile(windows_sink):
+    state, launches, call, root = windows_sink
+    plan = {**_plan(root, ""), "profile_version": PYTHON_EVAL_READ_ONLY_PROFILE_VERSION}
+    state["steps"] = [{"link": "first", "kind": "run", "plan": plan, "stderr": "keep", "output": None}]
+    state["codes"] = [0]
+    assert call() == 0
+    argv = launches[0]["argv"]
+    assert argv[1:4] == ["contained-readonly-windows", "--profile", PYTHON_EVAL_READ_ONLY_PROFILE_VERSION]
+    assert "--python-path" not in argv
+    assert "--setting" not in argv
 
 
 def test_a_changed_receipt_after_planning_stops_the_run(windows_sink, monkeypatch):
@@ -713,9 +726,11 @@ def test_a_python_run_gets_its_settings_and_its_own_timeout(windows_sink):
     state["codes"] = [0]
     assert call() == 0
     (launch,) = launches
-    assert launch["env"]["TZ"] == "UTC"
-    assert launch["env"]["PYTHONUNBUFFERED"] == "1"
     argv = launch["argv"]
+    # Each setting is an option of the run, not part of the launcher's own
+    # environment, which the run does not inherit.
+    given = [argv[at + 1] for at, word in enumerate(argv[: argv.index("--")]) if word == "--setting"]
+    assert given == ["TZ=UTC", "PYTHONUNBUFFERED=1"]
     assert argv[argv.index("--timeout-seconds") + 1] == "30"
     # The import path goes to the runner as its own option, before the command.
     assert argv[argv.index("--python-path") + 1] == "src"

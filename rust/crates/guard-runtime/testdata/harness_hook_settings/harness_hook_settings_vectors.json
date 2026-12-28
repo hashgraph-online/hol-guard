@@ -196,7 +196,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 135,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -211,7 +211,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 135,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -301,7 +301,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 135,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -316,7 +316,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 135,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -486,7 +486,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 135,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -501,7 +501,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 135,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -1051,7 +1051,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -1066,7 +1066,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -1246,7 +1246,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -1261,7 +1261,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -1376,7 +1376,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -1391,7 +1391,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -1506,7 +1506,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -1521,7 +1521,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -1711,7 +1711,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -1726,7 +1726,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -1856,7 +1856,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 52,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -1871,7 +1871,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 52,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -1952,7 +1952,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 135,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -1982,7 +1982,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 135,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -2392,7 +2392,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -2407,7 +2407,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -2597,7 +2597,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -2612,7 +2612,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -2791,7 +2791,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -2806,7 +2806,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -2918,7 +2918,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -2933,7 +2933,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -3052,7 +3052,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 52,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -3067,7 +3067,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 52,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -3168,7 +3168,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 135,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -3183,7 +3183,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 135,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -3798,7 +3798,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -3813,7 +3813,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -3903,7 +3903,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -3918,7 +3918,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -4038,7 +4038,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -4053,7 +4053,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -4165,7 +4165,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 52,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -4180,7 +4180,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 52,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -4311,7 +4311,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 135,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -4326,7 +4326,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 135,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -4737,7 +4737,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -4752,7 +4752,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -4966,7 +4966,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]
@@ -4986,7 +4986,7 @@
          {
           "type": "command",
           "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/muse.py",
-          "timeout": 30,
+          "timeout": 615,
           "statusMessage": "HOL Guard is checking this action"
          }
         ]

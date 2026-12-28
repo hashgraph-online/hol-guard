@@ -168,13 +168,23 @@ pub(super) fn mark_confirmed(
 }
 
 /// Whether a site grant allowed this call on a page Guard confirmed. The relay remembers that
-/// page's site as the one the user allowed; a page confirmed for a mock or a saved secret is not.
+/// page's site as the one the user allowed; a page confirmed for a mock or a saved secret is
+/// not, and neither is one where only the clean session made the step quiet.
 pub(super) fn granted_on_confirmed(decision: &crate::mcp_tool_policy_decision::Decision) -> bool {
     decision.summary != browser_fill::BOUND
+        && decision.summary != crate::mcp_tool_policy_flow::CLEAN
+        && !signs_in(decision)
         && decision
             .signals
             .iter()
             .any(|signal| signal == CONFIRMED_SIGNAL)
+}
+
+/// Whether the call was allowed only because it presses the sign-in button after Guard's own fill.
+pub(super) fn signs_in(decision: &crate::mcp_tool_policy_decision::Decision) -> bool {
+    decision.action == GuardAction::Allow
+        && decision.source == GRANT_SOURCE
+        && decision.summary == browser_fill::SIGNS_IN
 }
 
 /// `request` without its page, decided again to see whether the page mattered.
@@ -292,10 +302,7 @@ pub(super) fn probe_mock(
 /// reads the site once more before the value goes in.
 pub(super) fn fill(request: &McpRelayDecideRequestV1) -> Option<Fill> {
     let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
-    let named = browser_fill::named(&arguments)?;
-    if !request.browser_fill_ready && !browser_fill::types_text(&identity(request), &arguments) {
-        return None;
-    }
+    let home = std::path::Path::new(&request.guard_home);
     let page = request
         .browser_page
         .as_ref()
@@ -303,13 +310,42 @@ pub(super) fn fill(request: &McpRelayDecideRequestV1) -> Option<Fill> {
             url: &page.url,
             confirmed: page.confirmed || request.inline.answer.is_some(),
         });
-    let home = std::path::Path::new(&request.guard_home);
+    let Some(named) = browser_fill::named(&arguments) else {
+        let tool = request.build.tool_name.as_str();
+        return request
+            .browser_sign_in_ready
+            .then(|| browser_fill::signing_in(home, tool, &arguments, page))?;
+    };
+    if !request.browser_fill_ready && !browser_fill::types_text(&identity(request), &arguments) {
+        return None;
+    }
     Some(browser_fill::standing(
         home,
         &named,
         request.browser_fill_ready,
         page,
     ))
+}
+
+/// Whether the call is an ordinary step in a throw-away browser, on a page Guard confirmed.
+pub(super) fn first_click(request: &McpRelayDecideRequestV1) -> bool {
+    let page = request.browser_page.as_ref();
+    request.browser_first_click
+        && page.is_some_and(|page| page.confirmed || request.inline.answer.is_some())
+}
+
+/// The page probe to send before such a step is asked about.
+pub(super) fn probe_first_click(
+    request: &McpRelayDecideRequestV1,
+    decision: &crate::mcp_tool_policy_decision::Decision,
+) -> Option<Answer> {
+    let known = request.browser_page.as_ref();
+    let unconfirmed = known.map_or(request.browser_page_probe, |page| !page.confirmed);
+    let asks = decision.action == GuardAction::Review && request.inline.answer.is_none();
+    if !request.browser_first_click || !unconfirmed || !asks {
+        return None;
+    }
+    probe(request)
 }
 
 /// The page probe to send before a saved secret is typed: whatever allows the call, its value

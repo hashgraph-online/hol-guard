@@ -19,6 +19,7 @@
 //! A call this module cannot read, or whose server is not a browser server,
 //! keeps the ordinary MCP review.
 
+use crate::browser_batch::{browser_batch_parts, browser_batch_unread, BrowserBatchPart};
 use crate::browser_first_party_drivers::first_party_delegates_task;
 use crate::browser_mcp_intent::{browser_risk_facts, is_browser_server};
 use crate::mcp_tool_policy::{loopback_dev_quiet_artifact, routine_browser, GUARD_ORIGIN};
@@ -39,6 +40,26 @@ pub struct HookBrowserMcpCall {
 }
 
 impl HookBrowserMcpCall {
+    /// The steps of a batched call, each as a call of its own. Empty for any other call and for a
+    /// batch Guard cannot read in full ([`Self::batch_unread`]).
+    pub fn batch_parts(&self) -> Vec<BrowserBatchPart> {
+        let server = self.artifact.metadata.get("server_name");
+        server
+            .and_then(Value::as_str)
+            .zip(self.artifact.command.as_deref())
+            .and_then(|(server, tool)| browser_batch_parts(server, tool, &self.arguments))
+            .unwrap_or_default()
+    }
+
+    /// Whether this call is a batch with steps Guard could not read.
+    pub fn batch_unread(&self) -> bool {
+        let server = self.artifact.metadata.get("server_name");
+        server
+            .and_then(Value::as_str)
+            .zip(self.artifact.command.as_deref())
+            .is_some_and(|(server, tool)| browser_batch_unread(server, tool, &self.arguments))
+    }
+
     /// Whether this call hands an acting task to the tool's own agent (`Delegate`), by the driver's
     /// table. A hook names no launch, so the driver's default browser decides: one that always
     /// attaches to a shared or remote browser does not count (BPN-T041a).
@@ -53,6 +74,14 @@ impl HookBrowserMcpCall {
             }
             _ => false,
         }
+    }
+
+    /// Whether this call runs a tool the page offers.
+    pub fn runs_page_tool(&self) -> bool {
+        self.artifact
+            .command
+            .as_deref()
+            .is_some_and(crate::browser_page_tool::is_page_tool)
     }
 }
 
@@ -218,24 +247,9 @@ fn launched_package(command: &str) -> Option<String> {
 /// where the launch is read from the harness configuration (`policy_enforcement_browser_launch.rs`
 /// in the runtime); a wrapper that check refuses keeps the shared-profile risk and every review.
 pub(crate) fn relayed_launch(command: &str) -> Option<String> {
-    let words: Vec<&str> = command.split_whitespace().collect();
-    let program = words.first()?.rsplit(['/', '\\']).next()?;
-    let program = program.strip_suffix(".exe").unwrap_or(program);
-    if program != RELAY_PROGRAM || words.get(1) != Some(&"mcp-relay") {
-        return None;
-    }
-    let proxy = words
-        .windows(2)
-        .position(|pair| pair[0] == "guard" && pair[1].ends_with("-mcp-proxy"))?;
     let mut launch: Option<&str> = None;
     let mut args = Vec::new();
-    let mut rest = words[proxy + 2..].iter();
-    while let Some(token) = rest.next() {
-        let (flag, value) = match token.split_once('=') {
-            Some((flag, value)) if flag.starts_with("--") => (flag, value),
-            _ if token.starts_with("--") => (*token, *rest.next()?),
-            _ => return None,
-        };
+    for (flag, value) in relay_flags(command)? {
         match flag {
             "--command" => launch = Some(value),
             "--arg" => args.push(value),
@@ -251,11 +265,45 @@ pub(crate) fn relayed_launch(command: &str) -> Option<String> {
     )
 }
 
+/// The name Guard's relay gives the server of a Cursor payload whose command is Guard's own
+/// wrapper. Cursor names no server, and a command that is not the wrapper has no relay behind it.
+pub fn cursor_relay_server(payload: &Value) -> Option<String> {
+    let command = text(payload.as_object()?, &["command"])?;
+    let mut names = relay_flags(command)?
+        .into_iter()
+        .filter_map(|(flag, value)| (flag == "--server-name").then_some(value));
+    let name = names.next().filter(|name| !name.is_empty())?;
+    names.next().is_none().then(|| name.to_owned())
+}
+
+/// The flags Guard's installer wrote after the proxy's name in the wrapper it gives Cursor.
+fn relay_flags(command: &str) -> Option<Vec<(&str, &str)>> {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let program = words.first()?.rsplit(['/', '\\']).next()?;
+    let program = program.strip_suffix(".exe").unwrap_or(program);
+    if program != RELAY_PROGRAM || words.get(1) != Some(&"mcp-relay") {
+        return None;
+    }
+    let proxy = words
+        .windows(2)
+        .position(|pair| pair[0] == "guard" && pair[1].ends_with("-mcp-proxy"))?;
+    let mut flags = Vec::new();
+    let mut rest = words[proxy + 2..].iter();
+    while let Some(token) = rest.next() {
+        flags.push(match token.split_once('=') {
+            Some((flag, value)) if flag.starts_with("--") => (flag, value),
+            _ if token.starts_with("--") => (*token, *rest.next()?),
+            _ => return None,
+        });
+    }
+    Some(flags)
+}
+
 /// The artifact the relay builds for the same call
 /// (`mcp_tool_call_identity_build.rs`): `server:tool`, with the tool as its
 /// command, and its tool identity, so a server registered under a bare name
 /// such as `playwright` is read as the relay and `browser explain` read it.
-fn named(server: &str, tool: &str) -> BrowserMcpArtifactV1 {
+pub(crate) fn named(server: &str, tool: &str) -> BrowserMcpArtifactV1 {
     let mut metadata = Map::new();
     metadata.insert("server_name".to_owned(), Value::String(server.to_owned()));
     metadata.insert("mcp_tool_identity".to_owned(), json!({ "tool_name": tool }));

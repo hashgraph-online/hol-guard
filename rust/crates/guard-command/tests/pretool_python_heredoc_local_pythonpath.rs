@@ -134,7 +134,10 @@ fn a_fed_program_behind_a_workspace_pythonpath_runs_in_the_workspace_sandbox() {
         "PYTHONPATH=.:src python3 -c \"import json; print(json.dumps(1))\"",
     ] {
         let (action, reason) = outcome(&root, command);
-        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        assert!(
+            fixture::contained_here(&action, &reason),
+            "{command}: {action} {reason}"
+        );
     }
 }
 
@@ -177,7 +180,10 @@ fn an_absolute_pythonpath_inside_the_workspace_runs_in_the_workspace_sandbox() {
         format!("PYTHONPATH={project}/src:. python3 <<'EOF'\nimport json\nprint(1)\nEOF"),
     ] {
         let (action, reason) = outcome(&root, &command);
-        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        assert!(
+            fixture::contained_here(&action, &reason),
+            "{command}: {action} {reason}"
+        );
     }
 }
 
@@ -225,7 +231,10 @@ fn a_pythonpath_that_keeps_the_inherited_value_runs_in_the_workspace_sandbox() {
         // Name the exported variables, so a PYTHONPATH in the environment
         // running the tests cannot change the verdict.
         let (action, reason) = outcome_with_exported(&root, &command, &["GIT_CONFIG_NOSYSTEM"]);
-        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        assert!(
+            fixture::contained_here(&action, &reason),
+            "{command}: {action} {reason}"
+        );
     }
 }
 
@@ -290,10 +299,9 @@ fn an_exported_inherited_pythonpath_gets_the_verdict_of_an_unset_one() {
         "PYTHONPATH=${PYTHONPATH}:src python3 -c 'import pkg; print(pkg.X)'",
     ] {
         let unset = outcome_with_exported(&root, command, &["GIT_CONFIG_NOSYSTEM"]);
-        assert_eq!(
-            (unset.0.as_str(), unset.1.as_str()),
-            CONTAINED,
-            "unset: {command}"
+        assert!(
+            fixture::contained_here(&unset.0, &unset.1),
+            "unset: {command}: {unset:?}"
         );
         let (action, reason) =
             outcome_with_exported(&root, command, &["GIT_CONFIG_NOSYSTEM", "PYTHONPATH"]);
@@ -358,7 +366,10 @@ fn a_fed_program_importing_a_library_that_mentions_dynamic_code_is_contained() {
         "python3 - <<'EOF'\nimport lazy\nEOF\ngit status --short",
     ] {
         let (action, reason) = outcome(&root, command);
-        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+        assert!(
+            fixture::contained_here(&action, &reason),
+            "{command}: {action} {reason}"
+        );
     }
 }
 

@@ -1,5 +1,7 @@
 //! Which saved package approvals may satisfy a `require-reapproval` request.
 
+use guard_command::effect_decision::GuardAction;
+use guard_contracts::PackagePolicyResolveRequestV1;
 use serde_json::{Map, Value};
 
 use super::{field_or_null, has_token, is_int, non_empty_text, text_is, LOCAL_HARNESS};
@@ -71,15 +73,7 @@ pub(super) fn is_waited_exact_cloud_package_approval(
     {
         return false;
     }
-    request.and_then(Value::as_object).is_some_and(|row| {
-        text_is(row, "request_id", request_id)
-            && text_is(row, "artifact_type", "package_request")
-            && text_is(row, "status", "resolved")
-            && text_is(row, "resolution_action", "allow")
-            && text_is(row, "resolution_scope", "artifact")
-            && field_or_null(row, "artifact_id") == field_or_null(decision, "artifact_id")
-            && field_or_null(row, "artifact_hash") == field_or_null(decision, "artifact_hash")
-    })
+    resolved_grant(decision, request).is_some_and(|row| text_is(row, "request_id", request_id))
 }
 
 pub(super) fn is_legacy_package_local_approval(
@@ -92,7 +86,14 @@ pub(super) fn is_legacy_package_local_approval(
     {
         return false;
     }
-    request.and_then(Value::as_object).is_some_and(|row| {
+    resolved_grant(decision, request).is_some()
+}
+
+fn resolved_grant<'a>(
+    decision: &Map<String, Value>,
+    request: Option<&'a Value>,
+) -> Option<&'a Map<String, Value>> {
+    request.and_then(Value::as_object).filter(|row| {
         text_is(row, "artifact_type", "package_request")
             && text_is(row, "status", "resolved")
             && text_is(row, "resolution_action", "allow")
@@ -100,4 +101,93 @@ pub(super) fn is_legacy_package_local_approval(
             && field_or_null(row, "artifact_id") == field_or_null(decision, "artifact_id")
             && field_or_null(row, "artifact_hash") == field_or_null(decision, "artifact_hash")
     })
+}
+
+/// A legacy local row is consumed only by its special local claim; the
+/// generic daemon and batch claims retain reusable package local-once rows.
+pub(super) fn consuming_blood_approval(
+    decision: Option<&Map<String, Value>>,
+    request: &PackagePolicyResolveRequestV1,
+    fresh_artifact: bool,
+    legacy_local: bool,
+    waited_exact_cloud: bool,
+    special_one_shot_claims: bool,
+    daemon_authority: bool,
+) -> bool {
+    let Some(row) = decision else {
+        return false;
+    };
+    let special =
+        special_one_shot_claims && (waited_exact_cloud || (legacy_local && !daemon_authority));
+    if !text_is(row, "action", "allow") || !update_once(row, request, special || fresh_artifact) {
+        return false;
+    }
+    special
+        || crate::approval_proof_op::claim_disposition(row)
+            .is_some_and(|d| d.as_str() == "consumed")
+}
+
+/// A fresh unresolved request still uses its ordinary Review. Only actual
+/// saved/rejected authority needs the stronger reapproval floor.
+pub(super) fn blood_review_floor(
+    request: &PackagePolicyResolveRequestV1,
+    effective: GuardAction,
+) -> GuardAction {
+    let floor = if request.decision.is_some()
+        || request.ignored_integrity
+        || request.diagnosed_reason.is_some()
+        || request.diagnosed_stored_hash.is_some()
+        || request.daemon_authority
+        || request.approval_request.is_some()
+        || request.claim_succeeded.is_some()
+    {
+        GuardAction::RequireReapproval
+    } else {
+        GuardAction::Review
+    };
+    if effective.severity() < floor.severity() {
+        floor
+    } else {
+        effective
+    }
+}
+
+fn update_once(
+    row: &Map<String, Value>,
+    request: &PackagePolicyResolveRequestV1,
+    backed_by_request: bool,
+) -> bool {
+    if !text_is(row, "artifact_id", &request.artifact_id)
+        || !text_is(row, "artifact_hash", &request.artifact_hash)
+        || !text_is(row, "scope", "artifact")
+        || non_empty_text(row, "expires_at")
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .is_none_or(|expiry| expiry <= chrono::Utc::now())
+    {
+        return false;
+    }
+    let approval = request.approval_request.as_ref();
+    // The signed local policy_decisions table has no request-id column.
+    // Require a matching harness and exact token before the atomic spend.
+    if !row.contains_key("request_id") && approval.is_none() {
+        return is_int(row.get("decision_id"))
+            && text_is(row, "source", "approval-gate")
+            && text_is(row, "harness", &request.harness)
+            && has_token(row)
+            && request
+                .artifact_id
+                .strip_prefix(&request.harness)
+                .is_some_and(|suffix| {
+                    suffix.starts_with(":project:package-request:")
+                        || suffix.starts_with(":workspace:package-request:")
+                })
+            && !row.contains_key("approval_id")
+            && !row.contains_key("authority_kind")
+            && text_is(row, "integrity_status", "valid");
+    }
+    let Some(id) = non_empty_text(row, "request_id").filter(|s| s.trim() == *s) else {
+        return false;
+    };
+    backed_by_request
+        && resolved_grant(row, approval).is_some_and(|grant| text_is(grant, "request_id", id))
 }

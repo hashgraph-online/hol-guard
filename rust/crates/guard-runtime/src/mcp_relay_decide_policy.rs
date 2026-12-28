@@ -16,9 +16,11 @@ use serde_json::{json, Value};
 /// Saved lookups one decision may name before it is left to the proxy. Each round answers one
 /// lookup, and a browser call alone can name one per site-deny selector, the driver scope, one per
 /// site-grant target (the session-site target comes first, BP-T065), the three MCP grant
-/// selectors, and then the policy, provider and claim lookups. The bound leaves room for all of
-/// them, so it only stops a pass that never settles.
-const MAX_POLICY_ROUNDS: usize = 32;
+/// selectors, and then the policy, provider and claim lookups. A batch names the site-deny
+/// selectors of every site its parts open. The bound leaves room for all of them, so it only stops
+/// a pass that never settles.
+const MAX_POLICY_ROUNDS: usize =
+    32 + guard_command::browser_batch::MAX_PARTS * crate::browser_site_deny::DENY_TARGETS.len();
 const POLICY_FAILED: &str = "mcp_relay_policy_failed";
 
 /// What the relay knows of the browser one call drives.
@@ -28,6 +30,8 @@ pub(super) struct Browser<'a> {
     pub(super) fill: Option<&'a crate::browser_fill::Fill>,
     /// Guard's protocol relay covers the browser.
     pub(super) relayed: bool,
+    /// An ordinary step in a throw-away browser, on a confirmed page.
+    pub(super) clean: bool,
 }
 
 /// Run the tool policy, answering each saved lookup it names from the store:
@@ -63,9 +67,19 @@ pub(super) fn run_policy(
     let _guard_home =
         guard_command::browser_guard_origin::scope_call_guard_home(Some(catalog.guard_home));
     let mut observations: Vec<McpToolPolicyObservationV1> = Vec::new();
+    let call =
+        crate::browser_leak::relay::Relayed::of_subject(catalog.guard_home, subject, page_url);
+    let clean = browser.clean && call.as_ref().is_some_and(|call| call.in_a_clean_session());
+    let requested = call
+        .as_ref()
+        .is_some_and(|call| call.is_on_a_requested_site());
     let memo = PassMemo::with_catalog(subject, catalog)
         .with_fill(browser.fill)
-        .with_relayed(browser.relayed);
+        .with_relayed(browser.relayed)
+        .with_clean(clean)
+        .with_leaving(call.and_then(|call| {
+            call.reason(|key| saved.is_some_and(|saved| saved.lets_leave(&subject.harness, key)))
+        }));
     for _ in 0..MAX_POLICY_ROUNDS {
         memo.reset_noise();
         let ctx = Ctx {
@@ -79,7 +93,25 @@ pub(super) fn run_policy(
         };
         let pass = evaluate_pass(&ctx, subject, Phase::Initial, false);
         match pass {
-            Ok(Pass::Final(decision)) => {
+            // Another call of the session may have read something private since the first look.
+            Ok(Pass::Final(decision))
+                if memo.clean_for(subject)
+                    && decision.summary == crate::mcp_tool_policy_flow::CLEAN
+                    && !still_clean(catalog.guard_home, subject, page_url) =>
+            {
+                memo.end_clean();
+            }
+            Ok(Pass::Final(mut decision)) => {
+                // Said on a card, never a reason to skip one (SBP D6). A leak's own reason stays as
+                // it is: its approval is found by those words.
+                if requested
+                    && decision.action == GuardAction::Review
+                    && decision.source != crate::browser_leak::REASON_CODE
+                {
+                    decision
+                        .summary
+                        .push_str(crate::browser_leak_key::REQUESTED_SITE);
+                }
                 let used = used_grants(catalog.guard_home, &decision, &observations);
                 let home = std::path::Path::new(catalog.guard_home);
                 if matches!(decision.action, GuardAction::Allow | GuardAction::Warn)
@@ -114,6 +146,15 @@ pub(super) fn run_policy(
         }
     }
     Err(POLICY_NEED)
+}
+
+fn still_clean(
+    guard_home: &str,
+    subject: &guard_contracts::McpToolPolicySubjectV1,
+    page_url: Option<&str>,
+) -> bool {
+    crate::browser_leak::relay::Relayed::of_subject(guard_home, subject, page_url)
+        .is_some_and(|call| call.in_a_clean_session())
 }
 
 /// The saved grants that allowed the call, which `settle` records once it is let through, so the

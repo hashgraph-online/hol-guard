@@ -251,3 +251,148 @@ fn a_saved_allow_is_claimed_and_applied_to_the_evaluation() {
     assert_eq!(payload["saved_approval_decision_id"], json!(11));
     let _ = std::fs::remove_dir_all(&home);
 }
+
+#[test]
+fn blood_update_decisions_cover_both_routes() {
+    use crate::package_authority_op::ResidentEvalDeps;
+    use guard_command::package_intent_common::build_package_request_artifact;
+    use guard_command::package_intent_parser::parse_package_intent;
+    use guard_command::protect_request::{evaluate_protect_request_in, parse_protect_command_in};
+    use guard_command::supply_chain_package_eval::evaluate_package_request_artifact;
+
+    let home = temp_home("blood");
+    seed_store(&home);
+    seed_saved_allow(&home);
+    let db = home.join("guard.db");
+    let store = ResidentSupplyChainStore::new(&db, &home);
+    let holder = ResidentEvalDeps::new(&db, &home);
+    let deps = holder.as_deps();
+    let _offline = crate::supply_chain_egress::deny_egress().unwrap();
+    let workspace = Some(home.as_path());
+    for lock in [
+        None,
+        Some(""),
+        Some("Lock {"),
+        Some(
+            r#"Lock {
+  deps: [
+    LockedDep {
+      name: "csv"
+      url: "https://github.com/example/csv.git"
+      version: "1.0.0"
+      ref: "refs/tags/v1.0.0"
+      commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      hash: "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      deps: []
+      caps: []
+    }
+  ]
+}"#,
+        ),
+    ] {
+        if let Some(text) = lock {
+            std::fs::write(home.join("package.lock"), text).unwrap();
+        }
+        for repo in ["example", "replacement", "$DYNAMIC"] {
+            let text = format!(
+                r#"Package {{ name: "app", version: "1.0.0", deps: [Dep {{ name: "csv", source: .Git {{ url: "https://github.com/{repo}/csv.git", tag: "v1.0.0" }} }}] }}"#
+            );
+            std::fs::write(home.join("package.blood"), text).unwrap();
+            for (cmd, direct, resident) in [
+                ("blood pkg update", "review", "ask"),
+                ("blood pkg update csv", "review", "ask"),
+                ("blood pkg update $NAME", "block", "block"),
+            ] {
+                let args: Vec<_> = cmd.split_whitespace().map(String::from).collect();
+                let request = parse_protect_command_in(&args, workspace).unwrap();
+                assert_eq!(
+                    evaluate_protect_request_in(&request, &[], workspace).action,
+                    direct,
+                    "{cmd}"
+                );
+                let intent = parse_package_intent(cmd, workspace, None, None, None).unwrap();
+                let artifact =
+                    build_package_request_artifact("cli", &intent, "hol-guard.toml", "project");
+                let result = evaluate_package_request_artifact(
+                    &artifact, &store, &deps, workspace, None, false, false,
+                )
+                .unwrap();
+                assert_eq!(result.decision, resident, "{cmd}");
+                assert!(result.reasons.iter().any(|reason| {
+                    reason.get("code").and_then(Value::as_str) == Some("blood_update_resolution")
+                }));
+                if cmd != "blood pkg update $NAME" {
+                    let mut saved = request_for(&home);
+                    saved.claim_saved_approval = true;
+                    saved.evaluation = result.to_dict();
+                    let bytes = evaluate_apply_stored_package_policy(&saved).unwrap();
+                    let applied: ApplyStoredPackagePolicyResultV1 =
+                        serde_json::from_slice(&bytes).unwrap();
+                    let payload = applied.payload.unwrap();
+                    assert_eq!(payload["decision"], resident);
+                    assert!(payload["reasons"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|reason| { reason["code"] == "blood_update_resolution" }));
+                }
+            }
+        }
+    }
+    let connection = Connection::open(db).unwrap();
+    let retained: i64 = connection
+        .query_row(
+            "select count(*) from policy_decisions where decision_id=11",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(retained, 1);
+    drop(connection);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn blood_resolution_legacy_claim_rejects_the_retained_saved_row() {
+    let home = temp_home("blood-retained");
+    seed_store(&home);
+    seed_saved_allow(&home);
+    let mut request = request_for(&home);
+    request.claim_saved_approval = true;
+    request.artifact["metadata"] = json!({
+        "package_manager": "blood", "intent_kind": "sync", "notes": ["blood pkg update"]
+    });
+    request.evaluation["decision"] = json!("ask");
+    request.evaluation["policy_action"] = json!("require-reapproval");
+    request.evaluation["reasons"] = json!([{
+        "code": "blood_update_resolution",
+        "message": "Review the new resolution.",
+        "severity": "high",
+        "source": "guard-local"
+    }]);
+    let bytes = evaluate_apply_stored_package_policy(&request).unwrap();
+    let result: ApplyStoredPackagePolicyResultV1 = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(result.status, "ok");
+    let payload = result.payload.unwrap();
+    assert_eq!(payload["policy_action"], json!("require-reapproval"));
+    assert!(payload.get("saved_approval_applied").is_none());
+    let conn = Connection::open(home.join("guard.db")).unwrap();
+    let revision: i64 = conn
+        .query_row(
+            "select revision from guard_approval_authority_revision where singleton=1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(revision, 5);
+    let count: i64 = conn
+        .query_row(
+            "select count(*) from policy_decisions where decision_id=11",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 1);
+    drop(conn);
+    std::fs::remove_dir_all(home).unwrap();
+}

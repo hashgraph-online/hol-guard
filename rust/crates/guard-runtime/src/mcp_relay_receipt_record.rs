@@ -2,14 +2,13 @@
 //! and the native decision's checks, as the Python drain's `_decode` and
 //! `_validated_decision` read them.
 
+use crate::browser_relay_cli::HARNESSES as RELAY_HARNESSES;
 use guard_contracts::{
     BrowserMcpArtifactV1, McpCallProjectionQueryV1, McpToolArgumentsV1, McpToolRiskInputV1,
 };
 use serde_json::{Map, Value};
 
 const KIND: &str = "mcp_tool_call";
-/// The harnesses whose MCP proxy the relay replaces.
-const RELAY_HARNESSES: [&str; 6] = ["cline", "codex", "copilot", "cursor", "hermes", "opencode"];
 pub(super) const RECORD_KEYS: [&str; 10] = [
     "kind",
     "harness",

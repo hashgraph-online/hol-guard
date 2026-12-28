@@ -6,7 +6,7 @@ import re
 from collections.abc import Mapping
 
 from .capabilities import public_observation
-from .mcp_stdio_protocol import MCP_PROTOCOL_VERSIONS
+from .mcp_stdio_capabilities import MCP_PROTOCOL_VERSIONS, SUPPORTED_VERSIONS
 
 _SHA256 = re.compile(r"[a-f0-9]{64}")
 _EVIDENCE_TRANSPORTS = (("behavior", "stdio"), ("remote", "streamable-http"))
@@ -27,7 +27,7 @@ def redacted_verification_traces(verification: Mapping[str, object] | None) -> l
         protocol = trace.get("protocolVersion")
         capabilities = trace.get("capabilities", [])
         # A redaction flag alone cannot make arbitrary probe metadata public.
-        if protocol is not None and protocol not in MCP_PROTOCOL_VERSIONS:
+        if protocol is not None and protocol not in SUPPORTED_VERSIONS:
             continue
         if not isinstance(capabilities, list) or any(
             not isinstance(item, str) or not public_observation(f"capability:{item}") for item in capabilities

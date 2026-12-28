@@ -8,12 +8,18 @@ import {
   ExtensionPromoteActions,
   ExtensionsAreaNav,
 } from "../protection-center/extensions-area";
-import { ExtensionsLoadError, ExtensionsLoadingState } from "../protection-center/protection-workspace-states";
+import { ExtensionsLoadError, ExtensionsLoadingState, RefreshWhileShown } from "../protection-center/protection-workspace-states";
 import { BrowserProtectionApiError, fetchBrowserArea, type BrowserAreaData } from "./browser-area-api";
 import { BrowserHero, BrowserSettingsAction, DensityControl } from "./browser-area-chrome";
 import { BrowserChangePanel, useBrowserChange, type ChangeRequest } from "./browser-area-change";
 import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserAreaDensity } from "./browser-area-model";
+import { withRouteStatus } from "./browser-area-routes";
+import { PasswordsSection } from "./browser-area-passwords-section";
+import { SignedInSection } from "./browser-area-signed-in-section";
+import { WeeklyNoteSection } from "./browser-area-weekly-note-section";
+import { RoutesSection } from "./browser-area-routes-section";
 import { ConnectionsSection } from "./browser-area-connections-section";
+import { HoldsSection } from "./browser-area-holds-section";
 import { AskAgainStatus, ExpiredAsksSection, useAskAgain } from "./browser-area-asks";
 import { ForgetDeviceSection, HistorySection } from "./browser-area-history-section";
 import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
@@ -34,15 +40,22 @@ export function BrowserAreaWorkspace() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [density, setDensity] = useState<BrowserAreaDensity>("simple");
   const showLoading = useCallback(() => setLoad({ kind: "loading" }), []);
-  const { fresh, again } = usePageRead(fetchBrowserArea, showLoading, (answer) => setLoad(
-    "value" in answer
-      ? { kind: "ready", data: answer.value }
-      : {
-          kind: "error",
-          code: answer.error instanceof BrowserProtectionApiError ? answer.error.code : "browser_request_failed",
-          unreachable: answer.error instanceof Error && guardIsUnreachable(answer.error.message),
-        },
-  ));
+  // What is on screen stays there when a later read fails, and is read again until it is up to date.
+  const [behind, setBehind] = useState(false);
+  const { fresh, again } = usePageRead(fetchBrowserArea, showLoading, (answer) => {
+    if ("value" in answer) {
+      setBehind(false);
+      setLoad({ kind: "ready", data: answer.value });
+      return;
+    }
+    const { error } = answer;
+    setBehind(true);
+    setLoad((current) => (current.kind === "ready" ? current : {
+      kind: "error",
+      code: error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed",
+      unreachable: error instanceof Error && guardIsUnreachable(error.message),
+    }));
+  });
   const reload = useCallback(() => { void fresh(); }, [fresh]);
   const change = useBrowserChange(reload);
   const asks = useAskAgain(reload);
@@ -77,11 +90,19 @@ export function BrowserAreaWorkspace() {
         <ExtensionsLoadError title="Guard could not load browser protection" detail={browserErrorMessage(load.code)} reference={load.code} unreachable={load.unreachable} onRetry={again} />
       ) : (
         <>
-          <BrowserHero summary={browserHeroSummary(load.data)} />
+          {behind ? (
+            <>
+              <RefreshWhileShown run={again} />
+              <p role="status" className="text-sm text-brand-dark/75">Guard could not refresh this page yet. It keeps trying on its own.</p>
+            </>
+          ) : null}
+          <BrowserHero summary={withRouteStatus(browserHeroSummary(load.data), load.data.routes)} />
           <div className="flex justify-end">
             <DensityControl density={density} onSelect={setDensity} />
           </div>
           <div className="space-y-10">
+            <WeeklyNoteSection revision={load.data} />
+            <RoutesSection read={load.data.routes} density={density} />
             <SessionsSection sessions={load.data.sessions} density={density} />
             <ConnectionsSection
               connections={load.data.connections}
@@ -89,6 +110,7 @@ export function BrowserAreaWorkspace() {
               density={density}
             />
             <UnlistedToolsSection tools={load.data.unlistedTools} status={load.data.unlistedStatus} />
+            <HoldsSection holds={load.data.holds} density={density} loadError={load.data.holdsError} onRetry={reload} />
             <ExpiredAsksSection
               asks={load.data.expiredAsks}
               density={density}
@@ -97,6 +119,8 @@ export function BrowserAreaWorkspace() {
               onRetry={reload}
             />
             <GrantsSection grants={load.data.grants} density={density} busy={change.busy} onChange={onChange} />
+            <PasswordsSection passwords={load.data.passwords} loadError={load.data.passwordsError} onChanged={reload} />
+            <SignedInSection revision={load.data} />
             <SitesSection
               sections={siteSections(load.data)}
               promptCounts={load.data.promptCounts}

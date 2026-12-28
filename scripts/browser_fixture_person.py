@@ -68,7 +68,7 @@ class Person:
             if re.search(pattern, page, re.MULTILINE):
                 return page
             if time.monotonic() >= deadline:
-                raise RuntimeError(f"the dashboard never showed {pattern!r}: {without_links(page)[-1500:]}")
+                raise RuntimeError(f"the dashboard never showed {pattern!r}: {outline(page)}")
             time.sleep(0.3)
 
     def press(self, name: str, *, kind: str = "button") -> None:
@@ -82,7 +82,7 @@ class Person:
                 self._call("browser_click", {"element": name, "target": target})
                 return
             if time.monotonic() >= deadline:
-                raise RuntimeError(f"no {kind} named {name!r} to press: {without_links(page)[-1500:]}")
+                raise RuntimeError(f"no {kind} named {name!r} to press: {outline(page)}")
             time.sleep(0.3)
 
     def choose(self, name: str) -> bool:
@@ -119,6 +119,14 @@ class Person:
             saved.append(path.name)
         self._call("browser_resize", {"width": WIDTHS[0], "height": 900})
         return saved
+
+
+def outline(page: str) -> str:
+    """The headings, buttons and texts of a page snapshot, for the report of a failed step."""
+
+    part = re.compile(r"- (heading|button|alert|status|paragraph)\b")
+    told = [line.strip() for line in page.splitlines() if part.search(line)]
+    return without_links("\n".join(told))[:8000]
 
 
 def control(page: str, name: str, kind: str) -> str | None:

@@ -28,7 +28,7 @@ use crate::runner_authority_detector::SKILL_CONTENT_MAX_BYTES;
 pub(super) const RESULT_SCHEMA: &str = "guard.workspace-skills.v1";
 /// Moves whenever a rule is added, removed or changed, so a stored result
 /// names the rule set that produced it.
-pub(super) const DETECTOR_VERSION: &str = "skill-content-v1";
+pub(super) const DETECTOR_VERSION: &str = "skill-content-v2";
 pub(super) const MAX_SKILL_FINDINGS: usize = 200;
 const FINDING_ID_HEX_CHARS: usize = 32;
 const SKILL_FILE: &str = "SKILL.md";

@@ -119,6 +119,8 @@ def resident_decide(
     query: Mapping[str, object],
     guard_home: Path | None,
     validate: Callable[[dict[str, Any]], None],
+    *,
+    selected_status: NativeRuntimeStatus | None = None,
 ) -> dict[str, Any]:
     """Ask the resident and return its payload once ``validate`` accepts it.
 
@@ -128,6 +130,17 @@ def resident_decide(
     of resetting the failure streak on every reply.
     """
 
+    # A caller choosing a versioned operation from an exact capability
+    # probe can pin that status. Never resolve another executable for it.
+    # Ordinary callers keep their original ambient transport semantics.
+    if selected_status is not None and (
+        not selected_status.available
+        or not selected_status.compatible
+        or selected_status.identity is None
+        or selected_status.capabilities is None
+        or spec.feature not in selected_status.capabilities.features
+    ):
+        raise spec.fail(spec.unavailable)
     try:
         home = _resolve_digest_home(guard_home)
     except (OSError, RuntimeError, ValueError):
@@ -143,13 +156,13 @@ def resident_decide(
         digest = "sha256:" + _canonical_request_sha256(request)
     except (OSError, TypeError, ValueError):
         raise spec.fail(f"{spec.prefix}_request_invalid") from None
-    # This status is a starting point for the transport, not a gate. The daemon
+    # An ordinary status is a starting point for transport, not a gate. The daemon
     # route transport pins the runtime for the duration of its own call and
     # re-resolves the status under that pin, so every read outside the transport
     # -- including this one -- reports the ambient mode. Refusing here on that
     # ambient read, as an entry gate would, fails a pinned route closed; the
     # transport applies the protocol and feature gate against the pinned status.
-    runtime_status = native_runtime_status()
+    runtime_status = native_runtime_status() if selected_status is None else selected_status
     response = transport(
         operation=spec.operation,
         request=request,

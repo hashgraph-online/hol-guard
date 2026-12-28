@@ -1,4 +1,5 @@
 use super::*;
+use crate::browser_hook_route::hook_browser_route;
 use serde_json::json;
 
 const HARNESSES: [&str; 6] = ["claude-code", "codex", "cursor", "zcode", "omp", "pi"];
@@ -252,4 +253,43 @@ fn only_an_acting_task_on_this_machine_counts_as_delegated() {
             assert!(!delegates(server, tool), "{harness} {tool}");
         }
     }
+}
+
+#[test]
+fn a_counted_call_names_its_server_and_tool_in_every_harness() {
+    for harness in HARNESSES {
+        let seen = payload(harness, "playwright", "browser_click", json!({}));
+        let route = hook_browser_route(harness, &seen);
+        let (_, tool) = route.unwrap_or_else(|| panic!("{harness}"));
+        assert!(tool.ends_with("browser_click"), "{harness}: {tool}");
+    }
+    let shell = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {}});
+    assert_eq!(hook_browser_route("claude-code", &shell), None);
+}
+
+#[test]
+fn only_guards_own_wrapper_names_the_server_its_relay_reports() {
+    let named = |command: &str| cursor_relay_server(&json!({ "command": command }));
+    let wrapped = relayed("/usr/bin/npx");
+    assert_eq!(named(&wrapped).as_deref(), Some("playwright"));
+    assert_eq!(
+        named("npx @playwright/mcp@latest --server-name playwright"),
+        None
+    );
+    let other = wrapped.replace("hol-guard-runtime", "other-runtime");
+    assert_eq!(named(&other), None);
+    assert_eq!(
+        named(&wrapped.replace("--server-name playwright ", "")),
+        None
+    );
+    // Two names say nothing about which one the relay goes by.
+    let twice = wrapped.replace("--transport", "--server-name other --transport");
+    assert_eq!(named(&twice), None);
+    // A driver's own argument is never read as the relay's.
+    let inner = wrapped.replace("--server-name playwright", "--arg=--server-name=playwright");
+    assert_eq!(named(&inner), None);
+    assert_eq!(
+        cursor_relay_server(&json!({ "tool_name": "browser_click" })),
+        None
+    );
 }

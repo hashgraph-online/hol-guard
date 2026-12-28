@@ -364,7 +364,7 @@ pub(super) fn prints_to_a_log(words: &[String], path: &str) -> bool {
 fn plain_log(target: &str, script: &str) -> bool {
     let name = |path: &str| path.rsplit('/').next().unwrap_or(path).to_lowercase();
     unquoted_path(target).is_some_and(|target| {
-        target.starts_with('/')
+        (target.starts_with('/') || (cfg!(windows) && Path::new(&target).is_absolute()))
             && inert_output(&name(&target))
             && name(&target) != name(script)
             && !is_a_link(Path::new(&target))

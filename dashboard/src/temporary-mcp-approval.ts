@@ -204,8 +204,10 @@ export function browserVerbLabel(verb: string | null | undefined): string {
     select: "Select options",
     scroll: "Scroll",
     screenshot: "Take screenshots",
+    upload: "Upload ordinary files",
     tab_control: "Manage tabs",
   };
+  if (verb.startsWith("page-tool-")) return "Use this page's tool";
   return labels[verb] ?? verb.replaceAll("_", " ");
 }
 

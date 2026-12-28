@@ -8,6 +8,9 @@
 //! | `control` | whether a session is running, paused or stopped                             |
 //! | `strip`   | the browser kind, the read list and the last actions of a session           |
 //! | `history` | what each session did, for 30 days after it ends                             |
+//! | `routes`  | which browser routes Guard has answered a call from, and how often         |
+//! | `words`   | the fixed words a call is recorded under                                    |
+//! | `queue`   | the one thread that writes them, and when                                 |
 //! | `call`    | the facts of one browser call the other modules record                      |
 //! | `hook`    | the stop, the cap and the records for calls the agent's hook reports         |
 //!
@@ -38,8 +41,13 @@ pub(crate) mod grant_uses;
 pub(crate) mod history;
 pub(crate) mod hook;
 pub(crate) mod ledger;
+pub(crate) mod offer;
+pub(crate) mod queue;
 pub(crate) mod relay;
+pub(crate) mod routes;
 pub(crate) mod strip;
+pub(crate) mod turn;
+pub(crate) mod words;
 
 /// How long a session nobody used stays listed, so `stop --all` still reaches an idle relay.
 pub(crate) const SESSION_SECONDS: i64 = 7 * 24 * 60 * 60;
@@ -47,7 +55,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_millis(500);
 /// How long a write waits for the store's gate before it gives up.
 const GATE_WAIT: Duration = Duration::from_millis(500);
 
-const CREATE: &str = "create table if not exists browser_ask_ledger (
+pub(crate) const CREATE: &str = "create table if not exists browser_ask_ledger (
     id integer primary key autoincrement,
     session_key text not null,
     harness text not null,
@@ -59,6 +67,8 @@ const CREATE: &str = "create table if not exists browser_ask_ledger (
 );
 create index if not exists idx_browser_ask_ledger_session
     on browser_ask_ledger (session_key, asked_unix);
+create index if not exists idx_browser_ask_ledger_call
+    on browser_ask_ledger (call_digest, asked_unix);
 create table if not exists browser_session_control (
     session_key text primary key,
     harness text not null,
@@ -128,6 +138,18 @@ pub(crate) fn prepare(connection: &Connection) -> rusqlite::Result<()> {
     if !has_table(connection, "browser_grant_uses")? {
         connection.execute_batch(grant_uses::CREATE)?;
     }
+    if !has_table(connection, "browser_route_answers")? {
+        connection.execute_batch(routes::CREATE)?;
+    }
+    if !has_table(connection, "browser_person_turns")? {
+        connection.execute_batch(turn::CREATE)?;
+    }
+    if !has_table(connection, turn::OFFERS)? {
+        connection.execute_batch(turn::CREATE_OFFERS)?;
+    }
+    if !has_table(connection, offer::TABLE)? {
+        connection.execute_batch(offer::CREATE)?;
+    }
     // On its own, so a start that failed once is noted by the next caller.
     if !grant_uses::started(connection)? {
         grant_uses::start(connection, now_unix())?;
@@ -137,11 +159,8 @@ pub(crate) fn prepare(connection: &Connection) -> rusqlite::Result<()> {
 
 pub(crate) fn has_table(connection: &Connection, name: &str) -> rusqlite::Result<bool> {
     connection
-        .query_row(
-            "select 1 from sqlite_master where type = 'table' and name = ?1",
-            params![name],
-            |_| Ok(()),
-        )
+        .prepare_cached("select 1 from sqlite_master where type = 'table' and name = ?1")?
+        .query_row(params![name], |_| Ok(()))
         .optional()
         .map(|found| found.is_some())
 }
@@ -173,7 +192,7 @@ pub(crate) fn aliases(
 fn pairs(connection: &Connection, now_unix: i64) -> rusqlite::Result<Vec<(String, String)>> {
     let mut pairs = Vec::new();
     if has_table(connection, "browser_session_control")? {
-        let mut statement = connection.prepare(
+        let mut statement = connection.prepare_cached(
             "select session_key, joined from browser_session_control where session_key <> joined",
         )?;
         for row in statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))? {
@@ -183,7 +202,7 @@ fn pairs(connection: &Connection, now_unix: i64) -> rusqlite::Result<Vec<(String
     if !has_table(connection, "guard_relay_session_pairs")? {
         return Ok(pairs);
     }
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare_cached(
         "select distinct relay_session, session_ref_digest from guard_relay_session_pairs \
          where expires_unix > ?1",
     )?;
@@ -212,6 +231,7 @@ pub(crate) fn now_ms() -> i64 {
 pub(crate) fn drop_expired_history(guard_home: &Path) {
     if let Some(store) = open(guard_home) {
         let _ = history::drop_expired(&store.connection, now_unix());
+        let _ = routes::drop_expired(&store.connection, now_unix());
     }
 }
 

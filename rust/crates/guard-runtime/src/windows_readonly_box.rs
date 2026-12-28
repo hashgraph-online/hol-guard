@@ -88,8 +88,9 @@ impl Prepared {
     }
 
     /// Runs against `copy`, the layer's copy of `live`, and copies the run's
-    /// changes into it. A run that left a withheld name is an error.
-    pub(crate) fn run_on(mut self, live: &Path, copy: &Path) -> Result<Ended, Unran> {
+    /// changes into it. A run that left a withheld name is an error. With
+    /// `merged` the program writes its errors to its output, as `2>&1` does.
+    pub(crate) fn run_on(mut self, live: &Path, copy: &Path, merged: bool) -> Result<Ended, Unran> {
         let moved = || {
             Unran::NotStarted(error(
                 REASON,
@@ -106,7 +107,7 @@ impl Prepared {
         self.0.workspace = copy;
         let started = std::cell::Cell::new(false);
         let refused = std::cell::Cell::new(false);
-        let output = capture(&self.0, true, &started, &refused).map_err(|error| {
+        let output = capture(&self.0, true, merged, &started, &refused).map_err(|error| {
             if started.get() {
                 Unran::Ended(error)
             } else {

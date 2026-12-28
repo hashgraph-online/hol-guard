@@ -19,7 +19,7 @@ use crate::browser_driver_connect::{
 use crate::browser_driver_running::{stale, Proc};
 
 #[path = "browser_doctor_hooks.rs"]
-mod hooks;
+pub(crate) mod hooks;
 
 #[cfg(test)]
 #[path = "browser_doctor_tests.rs"]

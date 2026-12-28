@@ -40,7 +40,7 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const REPARSE_POINT: u32 = 0x400;
 const MAX_ACTIVATION_ENTRIES: usize = 20_000;
@@ -72,7 +72,9 @@ pub struct ReadonlySnapshotRun<'a> {
     pub max_entries: usize,
     pub max_bytes: usize,
     pub output_cap: usize,
-    pub deadline: Instant,
+    /// How long the program may run. The clock starts with the program:
+    /// making its private copy takes longer than a short limit allows.
+    pub time_limit: Duration,
     pub cancel: &'a AtomicBool,
     pub job_limits: guard_runtime_windows_process::ResourceLimits,
     pub build: Option<BuildRun<'a>>,
@@ -96,6 +98,8 @@ pub struct ReadonlySnapshotRun<'a> {
     /// What the staged Node.js, and every Node.js it starts with the run's
     /// environment, loads before its program.
     pub node_preload: Option<NodePreload<'a>>,
+    /// The program's errors go to its output, as `2>&1` sends them.
+    pub errors_to_output: bool,
 }
 
 /// A CommonJS text kept beside the executable, where the run can only read it.
@@ -163,6 +167,8 @@ pub struct BuildRun<'a> {
     pub outputs: &'a [PathBuf],
     pub max_output_entries: usize,
     pub max_output_bytes: usize,
+    /// Names, by their path in the workspace, that no output may change.
+    pub protected: fn(&Path) -> bool,
     /// A workspace-contained run: whatever the run changed anywhere in the
     /// snapshot is copied back afterwards, through `publish_changes`, not only
     /// the declared outputs.
@@ -207,6 +213,19 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     run_readonly_snapshot_noted(run, &std::cell::Cell::new(false))
 }
 
+/// The temporary folder by its long name, in the plain `C:\\...` spelling; the
+/// folder as the system names it when that spelling does not exist.
+fn long_temporary_folder() -> PathBuf {
+    let named = std::env::temp_dir();
+    fs::canonicalize(&named)
+        .ok()
+        .and_then(|path| {
+            let plain = path.to_str()?.strip_prefix(r"\\?\")?.to_owned();
+            (plain.as_bytes().get(1) == Some(&b':')).then(|| PathBuf::from(plain))
+        })
+        .unwrap_or(named)
+}
+
 /// [`run_readonly_snapshot`], which also sets `started` once the program may
 /// have run, so a caller can tell a launch that failed from a run that did.
 pub fn run_readonly_snapshot_noted(
@@ -222,9 +241,11 @@ pub fn run_readonly_snapshot_noted(
     if !cwd.as_os_str().is_empty() {
         bound_fs::relative_components(&cwd)?;
     }
+    // The long name of the temporary folder: a program inside the container
+    // may not look up a short (8.3) one, and Cargo then cannot start rustc.
     let staging = tempfile::Builder::new()
         .prefix("hol-guard-readonly-")
-        .tempdir()?;
+        .tempdir_in(long_temporary_folder())?;
     let snapshot = staging.path().join("workspace");
     let home = staging.path().join("home");
     let temp = staging.path().join("tmp");
@@ -262,7 +283,10 @@ pub fn run_readonly_snapshot_noted(
         &workspace_limits,
         &mut Budget::default(),
     )?;
-    drop(workspace);
+    // A publishing run keeps the original root and its bound ancestry alive
+    // until the child has exited and all output has been applied. A pure read
+    // still releases the live side after staging.
+    let live_workspace = run.build.is_some().then_some(workspace);
     if let Some(git) = &run.git_metadata {
         git::copy_git_metadata(run.workspace, &snapshot, git);
     }
@@ -429,12 +453,13 @@ pub fn run_readonly_snapshot_noted(
         command,
         &[],
         run.output_cap,
-        run.deadline,
+        Instant::now() + run.time_limit,
         run.cancel,
         Isolation {
             app_container: Some(container),
             job_limits: Some(run.job_limits),
             output_per_stream: true,
+            errors_to_output: run.errors_to_output,
             ..Isolation::default()
         },
         started,
@@ -446,6 +471,7 @@ pub fn run_readonly_snapshot_noted(
         }
     }
     if let Some(build) = &run.build {
+        let live = live_workspace.as_ref().ok_or_else(bound_fs::changed)?;
         if let (Some(writes), Some(manifest)) = (&build.workspace_writes, &manifest) {
             // A failing run keeps the writes it made, as it does on Unix, so
             // they are copied back whatever the exit status.
@@ -459,14 +485,14 @@ pub fn run_readonly_snapshot_noted(
                 )?;
             }
             super::publish_changes::publish_changes(
-                run.workspace,
+                live,
                 &snapshot,
                 manifest,
                 run.withhold,
                 writes,
             )?;
         } else if output.exit_code == Some(0) && !output.timed_out {
-            super::publish::publish_outputs(run.workspace, &snapshot, build, run.withhold)?;
+            super::publish::publish_outputs(live, &snapshot, build, run.withhold)?;
         }
     }
     Ok(output)
@@ -748,6 +774,9 @@ pub use python::{StagedPython, PYTHON_FOLDER};
 #[cfg(test)]
 #[path = "readonly_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "readonly_time_limit_tests.rs"]
+mod time_limit_tests;
 #[cfg(test)]
 #[path = "readonly_winsock_tests.rs"]
 mod winsock_tests;

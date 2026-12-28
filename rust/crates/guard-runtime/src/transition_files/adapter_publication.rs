@@ -27,7 +27,7 @@ pub(crate) fn publish_request(
     let answer = publish(
         files,
         flag("removals"),
-        flag("rollback"),
+        flag("rollback").then(|| flag("ordered")),
         &ask,
         &mut mutation_attempted,
     );
@@ -67,7 +67,9 @@ fn write_one(
 fn publish(
     files: &[Value],
     removals: bool,
-    rollback: bool,
+    // Whether to undo a failed publish and, if so, to stop at the first file
+    // that cannot be put back because the earlier ones depend on it.
+    rollback: Option<bool>,
     ask: &Ask,
     mutation_attempted: &mut bool,
 ) -> Value {
@@ -82,15 +84,13 @@ fn publish(
     }
     let mut events = Vec::new();
     let mut written = Vec::new();
+    let mut started = false;
     let forward = (|| -> Step<()> {
         for (index, change) in files.iter().enumerate() {
-            events.extend(write_one(
-                change,
-                "before",
-                "after",
-                ask,
-                mutation_attempted,
-            )?);
+            started = false;
+            let records = write_one(change, "before", "after", ask, &mut started);
+            *mutation_attempted |= started;
+            events.extend(records?);
             written.push(index);
             events.push(json!({ "written": index }));
         }
@@ -100,12 +100,31 @@ fn publish(
         return json!({ "ok": true, "events": events });
     };
     let mut answer = json!({ "error": fault.to_json() });
-    if rollback {
+    if let Some(ordered) = rollback {
+        // The write that failed may already have replaced its file.
         let mut restore_fault = None;
+        if let Some(file) = files.get(written.len()).filter(|_| started) {
+            let file = std::slice::from_ref(file);
+            match compare(file, "after", false, ask) {
+                Ok(()) => written.push(written.len()),
+                // Neither state is certain, so the earlier files stay too.
+                Err(unknown) if ordered && compare(file, "before", false, ask).is_err() => {
+                    restore_fault = Some(unknown);
+                    written.clear();
+                }
+                Err(_) => {}
+            }
+        }
         for index in written.into_iter().rev() {
             match write_one(&files[index], "after", "before", ask, mutation_attempted) {
                 Ok(records) => events.extend(records),
-                Err(failure) => restore_fault = Some(failure),
+                Err(failure) => {
+                    restore_fault = Some(failure);
+                    let file = std::slice::from_ref(&files[index]);
+                    if ordered && compare(file, "before", false, ask).is_err() {
+                        break;
+                    }
+                }
             }
         }
         if let Some(failure) = restore_fault {

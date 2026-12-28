@@ -72,6 +72,7 @@ impl DataRemoval {
             return Err(RuntimeError::StorageOutcomeUnknown);
         }
         EvidenceGenerationStore::forget_existing(&self.home)?;
+        forget_cluster_transcripts(&self.home).map_err(|_| RuntimeError::StorageOutcomeUnknown)?;
         self.finish()
     }
     fn finish(self) -> Result<(), RuntimeError> {
@@ -87,6 +88,71 @@ impl DataRemoval {
             .map_err(|_| RuntimeError::StorageRepairRequired)
     }
 }
+// A stable build must also clear transcripts left by an earlier alpha.
+fn forget_cluster_transcripts(home: &Path) -> std::io::Result<()> {
+    let lock = crate::resident_state::private_lock_file(&home.join(".cluster-draft.lock"), home)
+        .map_err(std::io::Error::other)?;
+    #[cfg(windows)]
+    let (lock, _directory_binding) = lock;
+    crate::resident_state::try_lock_exclusive_briefly(&lock)?;
+    // Invalidate even a first edit that was queued before deletion.
+    let mut generation = [0_u8; 32];
+    getrandom::fill(&mut generation).map_err(|_| std::io::Error::other("draft generation"))?;
+    crate::policy_store::persist_private_bytes(
+        &home.join(".cluster-draft-generation"),
+        &generation,
+        32,
+        "cluster_generation",
+        home,
+    )
+    .map_err(std::io::Error::other)?;
+    let dir = home.join("secrets");
+    if !dir.try_exists()? {
+        return Ok(());
+    }
+    crate::policy_store::validate_private_directory(&dir).map_err(std::io::Error::other)?;
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(key) = name
+            .to_str()
+            .and_then(cluster_filename)
+            .and_then(|s| s.strip_prefix("cluster_round_v1_"))
+            .and_then(|s| s.strip_suffix(".enc"))
+        else {
+            continue;
+        };
+        if key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()) {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    #[cfg(unix)]
+    fs::File::open(&dir)?.sync_all()?;
+    Ok(())
+}
+// The private writer stages .<destination>.<pid>.<timestamp>.tmp.
+fn cluster_filename(name: &str) -> Option<&str> {
+    if !name.starts_with('.') {
+        return Some(name);
+    }
+    let temporary = name.strip_prefix('.')?.strip_suffix(".tmp")?;
+    let (base, stamp) = temporary.rsplit_once('.')?;
+    if let Some((destination, pid)) = base.rsplit_once('.') {
+        if pid.bytes().all(|b| b.is_ascii_digit())
+            && pid.parse::<u32>().is_ok()
+            && stamp.bytes().all(|b| b.is_ascii_digit())
+            && stamp.parse::<u128>().is_ok()
+        {
+            return Some(destination);
+        }
+    }
+    (stamp.len() == 32
+        && stamp
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')))
+    .then_some(base)
+}
+
 fn data_error(code: String) -> RuntimeError {
     if code.ends_with("_busy") {
         RuntimeError::Busy

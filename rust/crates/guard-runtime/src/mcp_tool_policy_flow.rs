@@ -23,12 +23,17 @@ use crate::mcp_tool_policy_composio::{provider_floor_blocks, requires_action_rev
 use crate::mcp_tool_policy_decision::{replaced, with_reuse, Current, Decision};
 use crate::mcp_tool_policy_grants::browser_intent;
 use crate::mcp_tool_policy_provider::{with_provider_floor, AfterFloor};
-use crate::mcp_tool_policy_site_deny::{blocked_by_site, site_denied};
+use crate::mcp_tool_policy_site_deny::{batch, blocked_by_site, site_denied};
 
+#[path = "mcp_tool_policy_clean.rs"]
+mod clean_steer;
+pub(crate) use clean_steer::CLEAN;
 #[path = "mcp_tool_policy_fill.rs"]
 mod fill_steer;
+#[path = "mcp_tool_policy_leaving.rs"]
+mod leaving;
 #[path = "mcp_tool_policy_team.rs"]
-mod team_steer;
+pub(crate) mod team_steer;
 
 #[path = "mcp_tool_policy_memo.rs"]
 mod memo;
@@ -226,6 +231,9 @@ fn apply_temporary_grant(
     if let Some(refused) = team_steer::refused(ctx, subject, intent, &current) {
         return Ok(refused);
     }
+    if let Some(refused) = batch::refused(ctx, phase, subject, &current)? {
+        return Ok(refused);
+    }
     let local_decision;
     let granted = match &subject.extension {
         Some(extension) => {
@@ -295,6 +303,7 @@ fn apply_temporary_grant(
         }
         current = team_steer::keep_quiet(ctx, subject, intent, current);
         current = fill_steer::keep_quiet(ctx, subject, current);
+        current = clean_steer::keep_quiet(ctx, subject, intent, current);
     }
     if composio {
         let action = most_restrictive(current.action, GuardAction::Review);
@@ -366,6 +375,8 @@ fn pass_over(
     let current = apply_temporary_grant(ctx, phase, subject, intent.as_ref(), current)?;
     let current = fill_steer::ask_first(ctx, subject, current);
     let current = team_steer::always_ask(ctx, subject, intent.as_ref(), current);
+    let current = batch::always_ask(ctx, subject, current)?;
+    let current = leaving::ask(ctx, subject, current);
     // What the relay decided before a provider floor. A floor that raises or upholds a review
     // adds its signal, so an unchanged action, source and signal list is a floor that kept out
     // of it.

@@ -107,11 +107,20 @@ fn a_lookup_of_the_interpreter_may_precede_the_filter() {
         assert_eq!(action(&root, &command), "allow", "{command}");
     }
     // Unqualified zsh which and Bash command -v can disclose definitions.
+    // On Windows no sandbox answers `which`, so a name the session's `PATH`
+    // holds as a program is a plain lookup there (`which_on_path`).
+    if !cfg!(windows) {
+        for command in [
+            format!("which python3; {version}"),
+            format!("which python3 2>&1; {version}"),
+            format!("which python3 2>/dev/null; {version}"),
+            format!("which -a python3 jq; {version}"),
+        ] {
+            assert_ne!(action(&root, &command), "allow", "{command}");
+        }
+    }
     for command in [
-        format!("which python3; {version}"),
-        format!("which python3 2>&1; {version}"),
-        format!("which python3 2>/dev/null; {version}"),
-        format!("which -a python3 jq; {version}"),
+        format!("which no-such-program-here; {version}"),
         format!("command -v python3 && {FILTER}"),
         format!("export PYTHONPATH=.; {version}"),
         format!("declare -x PYTHONPATH=.; {version}"),

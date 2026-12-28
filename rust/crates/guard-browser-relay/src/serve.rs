@@ -23,6 +23,7 @@ use crate::peer;
 use crate::pump::Pump;
 use crate::stop::{StopCheck, StopWatch};
 use crate::targets::Tracker;
+use crate::turn::Turn;
 use crate::upstream::{StartedBrowser, Upstream, STARTED_BROWSER_PATH};
 
 /// How long a peer has to finish its opening request, and the browser to answer one.
@@ -100,6 +101,7 @@ struct Shared {
     handlers: AtomicUsize,
     stop: OnceLock<Arc<StopCheck>>,
     fills: OnceLock<Arc<Fills>>,
+    turn: OnceLock<Arc<Turn>>,
     closed: AtomicBool,
 }
 
@@ -117,6 +119,11 @@ impl Closer {
 }
 
 impl Shared {
+    /// Whether the browser is the person's now. It then tells nobody its pages and addresses.
+    fn is_the_persons(&self) -> bool {
+        self.turn.get().is_some_and(|turn| turn.is_on())
+    }
+
     /// Whether the user stopped the session this relay serves, or it ended.
     fn stopped(&self) -> bool {
         self.closed.load(Ordering::SeqCst) || self.stop.get().is_some_and(|stopped| stopped())
@@ -151,6 +158,7 @@ impl Relay {
             handlers: AtomicUsize::new(0),
             stop: OnceLock::new(),
             fills: OnceLock::new(),
+            turn: OnceLock::new(),
             closed: AtomicBool::new(false),
         };
         Ok(Self {
@@ -169,6 +177,13 @@ impl Relay {
     /// Types the saved secrets `fills` holds orders for in place of their placeholders.
     pub fn filling(self, fills: Arc<Fills>) -> Self {
         let _ = self.shared.fills.set(fills);
+        self
+    }
+
+    /// Lets the person take their turn in the browser this relay serves.
+    #[must_use]
+    pub fn taking_turns(self, turn: Arc<Turn>) -> Self {
+        let _ = self.shared.turn.set(turn);
         self
     }
 
@@ -245,6 +260,9 @@ fn handle(shared: &Arc<Shared>, mut stream: TcpStream, decider: &Arc<DeciderFact
     match request {
         (Request::Get { path }, _) => match shared.capability.route(&path) {
             Some(_) if shared.stopped() => http::status(&mut stream, 403, "Forbidden"),
+            Some(_) if shared.is_the_persons() => {
+                http::status(&mut stream, 503, "Waiting for the person")
+            }
             Some(Route::Version) => {
                 discovery(shared, &mut stream, DiscoveryKind::Version, "/json/version")
             }
@@ -258,6 +276,9 @@ fn handle(shared: &Arc<Shared>, mut stream: TcpStream, decider: &Arc<DeciderFact
             };
             if shared.stopped() {
                 return http::status(&mut stream, 403, "Forbidden");
+            }
+            if shared.is_the_persons() {
+                return http::status(&mut stream, 503, "Waiting for the person");
             }
             if let Browser::Running(config) = &shared.browser {
                 if !browser_socket_allowed(&config.upstream, path) {
@@ -339,6 +360,7 @@ fn relay(
         tracker,
         downloads,
         fills: shared.fills.get().cloned(),
+        turn: shared.turn.get().cloned().unwrap_or_default(),
     };
     // Held until the connection ends. Without its watch, neither a stop nor the end of the session
     // could close the connection.

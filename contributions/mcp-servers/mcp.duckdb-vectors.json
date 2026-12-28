@@ -1,9 +1,9 @@
 {
   "schemaVersion": "guard.mcp-server-contribution.v1",
   "id": "mcp.duckdb-vectors",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "name": "DuckDB Vectors MCP server",
-  "description": "Serves hybrid semantic + exact-token search over a local DuckDB index as two tools: search returns ranked chunks (text and metadata), report introspects the index. Opening the store connects writable and ensures its schema, so a call can create the database file and its indexes. Embedding is local by default; a configured backend (for example Bedrock) sends the query text to that provider. External, opt-in, off until you turn it on.",
+  "description": "Lets an agent search, count, list, read and group the documents of a local DuckDB index. Some tools open the database writable, and cluster_documents saves drafts of groups in it. With a folder, index refreshes the database; with mcp.write: true, two more tools write vocabulary and label files next to the documents. Embedding is local by default; a configured backend such as Bedrock receives the text. External, opt-in, off until you turn it on.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -28,11 +28,63 @@
   ],
   "tools": [
     {
+      "name": "describe_database",
+      "state": "review"
+    },
+    {
+      "name": "describe_attributes",
+      "state": "review"
+    },
+    {
+      "name": "list_values",
+      "state": "review"
+    },
+    {
+      "name": "list_concepts",
+      "state": "review"
+    },
+    {
+      "name": "count_documents",
+      "state": "review"
+    },
+    {
+      "name": "list_documents",
+      "state": "review"
+    },
+    {
+      "name": "describe_documents",
+      "state": "review"
+    },
+    {
+      "name": "list_chunks",
+      "state": "review"
+    },
+    {
       "name": "search",
       "state": "review"
     },
     {
-      "name": "report",
+      "name": "read_document",
+      "state": "review"
+    },
+    {
+      "name": "describe_clusters",
+      "state": "review"
+    },
+    {
+      "name": "cluster_documents",
+      "state": "review"
+    },
+    {
+      "name": "index",
+      "state": "review"
+    },
+    {
+      "name": "update_vocabulary",
+      "state": "review"
+    },
+    {
+      "name": "assign_labels",
       "state": "review"
     },
     {
@@ -42,13 +94,22 @@
   ],
   "referenceUrls": [
     "https://github.com/bernard357/duckdb-vectors",
-    "https://github.com/bernard357/duckdb-vectors/blob/main/src/duckdb_vectors/mcp_server.py",
-    "https://github.com/bernard357/duckdb-vectors/blob/main/src/duckdb_vectors/store.py",
+    "https://github.com/bernard357/duckdb-vectors/blob/v261227/src/duckdb_vectors/mcp_server.py",
+    "https://github.com/bernard357/duckdb-vectors/blob/v261227/src/duckdb_vectors/store.py",
+    "https://github.com/bernard357/duckdb-vectors/blob/v261227/src/duckdb_vectors/catalog.py",
+    "https://github.com/bernard357/duckdb-vectors/blob/v261227/src/duckdb_vectors/statements.py",
+    "https://github.com/bernard357/duckdb-vectors/blob/v261227/src/duckdb_vectors/drafts.py",
+    "https://github.com/bernard357/duckdb-vectors/blob/v261227/src/duckdb_vectors/labels.py",
+    "https://github.com/bernard357/duckdb-vectors/blob/v261227/src/duckdb_vectors/vocabulary.py",
+    "https://github.com/bernard357/duckdb-vectors/tree/main/fixtures/hol-guard",
     "https://pypi.org/project/duckdb-vectors/"
   ],
   "saferAlternatives": [
-    "Both tools open the store writable and ensure its schema, so a call can create the database file (search and report are not guaranteed read-only); point the server at a pre-built index whose path is safe to create or touch.",
-    "search returns the indexed chunk text and metadata (not just match IDs) and report returns the database path and the indexed source paths, so enable only over a corpus whose contents and file layout are safe to disclose to the agent and model.",
-    "Embedding runs locally by default, but the default model downloads on first use if uncached (pre-cache for offline); the opt-in Bedrock backend instead sends each search query's text to AWS."
+    "Start the server without a folder and without mcp.write: true: index, update_vocabulary and assign_labels are then absent, and no tool writes next to the documents.",
+    "Point the server at a copy of the database, or at a file that the process cannot write: search and read_document otherwise open it writable, and can complete its schema and indexes.",
+    "The tools return the text, titles, attributes and relative paths of the indexed documents. Enable the server only for a corpus that you accept to disclose to the agent and its model.",
+    "Keep a local embedding model, cached beforehand: it downloads on first use. With Bedrock, AWS receives each query of search, the text of the documents that index reads, and the names and descriptions of labels that assign_labels compares.",
+    "Build the keyword index before you serve the file: a search that finds it out of date rebuilds it, and DuckDB may then download its fts extension.",
+    "Keep the documents and their label files in git before you allow mcp.write: true, and review what assign_labels and update_vocabulary changed."
   ]
 }

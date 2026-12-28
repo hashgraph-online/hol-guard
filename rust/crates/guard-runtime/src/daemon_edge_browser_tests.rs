@@ -42,6 +42,7 @@ impl Edge {
 
     fn file_grant(&self) -> i64 {
         let store = self.store();
+        crate::browser_notice_state::create_for_test(&store);
         store
             .execute_batch(
                 "create table if not exists policy_decisions (
@@ -105,6 +106,7 @@ fn the_routes_need_the_token_and_stay_off_the_hosted_list() {
         "/v1/browser/sites/block/preview",
         "/v1/browser/sites/block",
         "/v1/browser/drivers",
+        "/v1/browser/routes",
     ] {
         assert!(requires_header_token(path), "{path}");
         assert!(!hosted_dashboard_api_path(path), "{path}");

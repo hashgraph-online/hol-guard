@@ -8,8 +8,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::{
-    assess_programs, host_reach, launch, sent_model, structure, Fed, Findings, Language, Program,
-    Stdin,
+    assess_programs, host_reach, in_any_spelling, launch, structure, Fed, Findings, Language,
+    Program, Stdin,
 };
 use crate::pretool::PathContext;
 use crate::CanonicalCommandV1;
@@ -50,6 +50,7 @@ mod entry_node;
 mod entry_stdin;
 #[path = "entry_harm_late_import.rs"]
 mod late_import;
+pub(in crate::pretool) use late_import::runs_what_it_changed;
 #[path = "entry_lent_reads.rs"]
 mod lent_reads;
 #[path = "entry_harm_renamed.rs"]
@@ -71,7 +72,7 @@ pub(in crate::pretool) fn keeps_unsafe_inline_code(
                 .iter()
                 .any(|found| program_holds(found, context))
     };
-    holds(model) || sent_model(model, command_text).is_some_and(|sent| holds(&sent))
+    in_any_spelling(model, command_text, &holds)
 }
 
 /// Whether Python code the command spells out may change files under a name
@@ -91,7 +92,7 @@ pub(in crate::pretool) fn changes_by_another_name(
                     .is_some_and(|program| renamed::changes_by_another_name(program))
         })
     };
-    finds(model) || sent_model(model, command_text).is_some_and(|sent| finds(&sent))
+    in_any_spelling(model, command_text, &finds)
 }
 
 /// Whether the command runs one program from its standard input, and every

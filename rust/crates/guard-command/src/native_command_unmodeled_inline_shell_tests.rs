@@ -9,7 +9,7 @@ const FAILED: &str = "native_command_extension_evaluation_failed";
 fn decide(controls: &super::CompiledNativeCommandControls, command: &str) -> (String, String) {
     let root = std::env::temp_dir().join(format!("inline-shell-{}", std::process::id()));
     std::fs::create_dir_all(root.join("app")).unwrap();
-    let root = std::fs::canonicalize(root).unwrap();
+    let root = crate::runtime_read_paths::canonicalize_text(&root).unwrap();
     decision_at(controls, &root, &root, command, &[])
 }
 
@@ -181,7 +181,7 @@ fn a_script_that_a_failed_cd_leaves_behind_is_read_where_it_would_run() {
     };
     let root = temporary.join(format!("inline-shell-cd-{}", std::process::id()));
     std::fs::create_dir_all(root.join("app")).unwrap();
-    let root = std::fs::canonicalize(root).unwrap();
+    let root = crate::runtime_read_paths::canonicalize_text(&root).unwrap();
     std::fs::write(root.join("app/tool.sh"), "ls\n").unwrap();
     let decide = |command: &str| decision_at(&on, &root, &root, command, &[]);
     // The starting directory holds a script Guard stops.

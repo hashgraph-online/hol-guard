@@ -65,6 +65,31 @@ pub(crate) struct Entry {
     pub(crate) added_at: String,
     /// Whether a person approved its first use.
     pub(crate) approved: bool,
+    /// The person chose "Agents may sign in here without asking" when they saved it. A secret saved
+    /// before that choice existed has none and still asks once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) sign_in: bool,
+    /// When Guard last typed it on that choice alone, in seconds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) typed_at: Vec<i64>,
+}
+
+/// How often a secret is typed within [`TRY_SECONDS`] on the person's choice alone. The next time
+/// asks: a sign-in that needs a third try is failing, and a site may lock the account.
+pub(crate) const QUIET_TRIES: usize = 2;
+const TRY_SECONDS: i64 = 10 * 60;
+
+impl Entry {
+    /// Whether the person's choice covers one more try at `now`.
+    pub(crate) fn may_try(&self, now: i64) -> bool {
+        self.sign_in && self.tries(now) < QUIET_TRIES
+    }
+
+    fn tries(&self, now: i64) -> usize {
+        // A time ahead of the clock counts as well: a clock set back gives no new tries.
+        let recent = |at: &&i64| now.saturating_sub(**at) < TRY_SECONDS;
+        self.typed_at.iter().filter(recent).count()
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -175,6 +200,29 @@ pub(crate) fn entry(guard_home: &Path, name: &str) -> Result<Option<Entry>, Stri
         .find(|entry| entry.name == name))
 }
 
+/// The folder `dir`, private to the person, and its lock `name`. No other Guard process can change
+/// a list in it until the lock is dropped.
+pub(crate) fn hold(dir: &Path, name: &str) -> std::io::Result<fs::File> {
+    fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(name))?;
+    FileExt::lock_exclusive(&lock)?;
+    Ok(lock)
+}
+
+/// Writes the list `index` to `file` in one step.
+pub(crate) fn save(file: &Path, index: &impl Serialize) -> std::io::Result<()> {
+    write_private_atomic(file, &serde_json::to_vec_pretty(index)?)
+}
+
 /// Runs `change` on the list while no other Guard process can change it, then saves the list.
 fn update<T>(
     guard_home: &Path,
@@ -182,20 +230,7 @@ fn update<T>(
 ) -> Result<T, String> {
     let unwritable = |_| UNWRITABLE.to_owned();
     let dir = guard_home.join(DIR);
-    fs::create_dir_all(&dir).map_err(unwritable)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(unwritable)?;
-    }
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join(LOCK))
-        .map_err(unwritable)?;
-    // Released when `lock` is closed, however this returns.
-    FileExt::lock_exclusive(&lock).map_err(unwritable)?;
+    let _lock = hold(&dir, LOCK).map_err(unwritable)?;
     let mut secrets = entries(guard_home)?;
     let changed = change(&mut secrets)?;
     secrets.sort_by(|left, right| left.name.cmp(&right.name));
@@ -203,8 +238,7 @@ fn update<T>(
         schema: SCHEMA.to_owned(),
         secrets,
     };
-    let encoded = serde_json::to_vec_pretty(&index).map_err(|_| UNWRITABLE.to_owned())?;
-    write_private_atomic(&dir.join(FILE), &encoded).map_err(unwritable)?;
+    save(&dir.join(FILE), &index).map_err(unwritable)?;
     Ok(changed)
 }
 
@@ -216,6 +250,7 @@ pub(crate) fn add(
     name: &str,
     site: &str,
     value: &Zeroizing<String>,
+    sign_in: bool,
 ) -> Result<Entry, String> {
     update(guard_home, |secrets| {
         // Named here, where the folder exists and has one spelling.
@@ -236,6 +271,8 @@ pub(crate) fn add(
             site: site.to_owned(),
             added_at: vault_utc_now(),
             approved: false,
+            sign_in,
+            typed_at: Vec::new(),
         };
         secrets.push(entry.clone());
         Ok(entry)
@@ -258,6 +295,28 @@ pub(crate) fn remove(
         }
         secrets.retain(|entry| entry.name != name);
         Ok(listed)
+    })
+}
+
+/// Remembers that Guard is about to type the secret `name` at `now`, when only the person's choice
+/// lets it. `false` when the choice covers no more tries: two calls decided at the same moment both
+/// saw a free one, and the list's lock gives it to one of them. A try that cannot be remembered is
+/// an error, so it is not typed.
+pub(crate) fn note_try(guard_home: &Path, name: &str, now: i64) -> Result<bool, String> {
+    let counts = |entry: &Entry| entry.name == name && entry.sign_in && !entry.approved;
+    if !entries(guard_home)?.iter().any(counts) {
+        return Ok(true);
+    }
+    update(guard_home, |secrets| {
+        for entry in secrets.iter_mut().filter(|entry| counts(entry)) {
+            if !entry.may_try(now) {
+                return Ok(false);
+            }
+            entry.typed_at.push(now);
+            let extra = entry.typed_at.len().saturating_sub(QUIET_TRIES);
+            entry.typed_at.drain(..extra);
+        }
+        Ok(true)
     })
 }
 

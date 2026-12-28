@@ -25,6 +25,9 @@
 //! grant needed: only the relay knows whether the page is on the site the secret is bound to, and
 //! it asks before the first use whatever grant covers the page.
 //!
+//! So is Guard's own tool that calls the person to the browser, once a relay that lists it has
+//! answered this session: that relay answers the call, and no driver ever sees it.
+//!
 //! A task handed to the tool's own agent (BPN-T041a) is left to the relay on the same proof as a
 //! click. Only the relay knows the page, so only its card can offer the answer for one site.
 //!
@@ -37,17 +40,23 @@ use guard_command::hook_responses::Object;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Map, Value};
 
-use super::super::review_request::browser::HookLaunch;
+use super::super::review_request::browser::{
+    hook_server_identity_hash, session_ref_digest, HookLaunch,
+};
 use crate::browser_delegated_task::{delegates, DELEGATION_CATEGORY};
-use crate::browser_fill;
+use crate::browser_fill::{self, hook_types_saved_secret};
 use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier};
+use crate::browser_turn::tool::hook_calls;
 use crate::local_store_read::{open_read_only_cached, STORE_FILE_NAME};
 use crate::mcp_tool_policy_grants::category_for;
+use guard_command::browser_step_kind::HIGH_STAKES_STEP_CATEGORY;
 
 /// The intent of a call that reads the open page.
 const INSPECT_INTENT: &str = "browser.inspect";
 /// The intent of a call that clicks or types on the open page.
 const INTERACT_INTENT: &str = "browser.interact";
+/// How an intent names a click on a sign-in button (`BrowserStepKindV1::SignIn`).
+const SIGN_IN_STEP: &str = "sign_in";
 /// The prefix every site grant selector of a driver starts with (`browser_site_grant.rs`).
 const SELECTOR_PREFIX: &str = "browser-grant:v2:";
 /// The hook event a payload that names none is read as.
@@ -66,11 +75,14 @@ pub(crate) fn relay_decides(
     intent: &Value,
     risks: &[String],
 ) -> bool {
-    if types_saved_secret(harness, payload) {
+    if relay_answers(harness, payload, Path::new(guard_home)) {
         return launch_relayed(harness, payload, guard_home, launch);
     }
     let home = Path::new(guard_home);
     if pageless_task(intent, risks) {
+        return relay_seen(home, intent) && launch_relayed(harness, payload, guard_home, launch);
+    }
+    if sign_in_click(intent, risks) && browser_fill::any_signs_in(home) {
         return relay_seen(home, intent) && launch_relayed(harness, payload, guard_home, launch);
     }
     let Some((driver, tier)) = untargeted(intent, risks) else {
@@ -86,6 +98,8 @@ pub(crate) fn relay_decides(
         }
         // `pageless_task` answered for these above.
         GrantTier::Delegated => false,
+        // `untargeted` names no upload and no tool of a page.
+        GrantTier::Upload | GrantTier::PageTool => false,
     };
     covered && launch_relayed(harness, payload, guard_home, launch)
 }
@@ -99,6 +113,20 @@ fn pageless_task(intent: &Value, risks: &[String]) -> bool {
         && !named("target_origin")
         && !named("target_url")
         && grant_tier(DELEGATION_CATEGORY, risks) == Some(GrantTier::Delegated)
+}
+
+/// Whether the call clicks a sign-in button, names no page and carries no other risk. Only the relay
+/// knows whether Guard typed the password there; without that it asks as the hook does.
+fn sign_in_click(intent: &Value, risks: &[String]) -> bool {
+    let sign_in = intent.get("step_kind").and_then(Value::as_str) == Some(SIGN_IN_STEP);
+    let (step, rest): (Vec<String>, Vec<String>) = risks
+        .iter()
+        .cloned()
+        .partition(|risk| risk == HIGH_STAKES_STEP_CATEGORY);
+    sign_in
+        && !step.is_empty()
+        && !reads(intent)
+        && untargeted(intent, &rest).is_some_and(|(_, tier)| tier == GrantTier::Routine)
 }
 
 fn non_blank<'a>(intent: &'a Value, key: &str) -> Option<&'a str> {
@@ -142,16 +170,48 @@ pub(super) fn allowed_handoff(
     handoff(harness, payload, guard_home, launch, &intent)
 }
 
-/// Whether the call types a saved browser secret by its placeholder.
-pub(crate) fn types_saved_secret(harness: &str, payload: &Map<String, Value>) -> bool {
-    let payload = Value::Object(payload.clone());
-    guard_command::browser_hook_mcp::hook_browser_mcp_call(harness, &payload)
-        .is_some_and(|call| browser_fill::hook_types_saved_secret(&call))
+/// Whether the call types a saved browser secret by its placeholder or calls the person to the
+/// browser. Only the relay can do either, and it calls the person only for a browser it started:
+/// with any other browser the driver would get the call, so the hook keeps its review.
+pub(crate) fn relay_answers(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &Path,
+) -> bool {
+    let whole = Value::Object(payload.clone());
+    let Some(call) = guard_command::browser_hook_mcp::hook_browser_mcp_call(harness, &whole) else {
+        return false;
+    };
+    hook_types_saved_secret(&call)
+        || hook_calls(&call) && {
+            let server = call.artifact.metadata.get("server_name");
+            server
+                .and_then(Value::as_str)
+                .is_some_and(|server| calls_the_person(harness, payload, server, guard_home))
+        }
+}
+
+/// Whether the relay of this session and `server` lists Guard's tool that calls the person.
+fn calls_the_person(
+    harness: &str,
+    payload: &Map<String, Value>,
+    server: &str,
+    guard_home: &Path,
+) -> bool {
+    let Some(session) = session_ref_digest(harness, payload) else {
+        return false;
+    };
+    let server = hook_server_identity_hash(harness, server);
+    let Ok(Some(connection)) = open_read_only_cached(&guard_home.join(STORE_FILE_NAME)) else {
+        return false;
+    };
+    let now = crate::browser_live::now_unix();
+    crate::browser_live::turn::offered(&connection, &session, &server, now).unwrap_or(false)
 }
 
 /// Whether every launch the harness declares for the call's server is this runtime's own relay,
 /// bound to `guard_home`.
-fn launch_relayed(
+pub(super) fn launch_relayed(
     harness: &str,
     payload: &Map<String, Value>,
     guard_home: &str,
@@ -261,7 +321,9 @@ pub(crate) fn approved_call_admitted(
         (pageless_task(&intent, &risks) || untargeted(&intent, &risks).is_some())
             && relay_seen(Path::new(guard_home), &intent)
     };
-    if pageless && (reads(&intent) || left_to_relay()) || types_saved_secret(harness, payload) {
+    if pageless && (reads(&intent) || left_to_relay())
+        || relay_answers(harness, payload, Path::new(guard_home))
+    {
         return None;
     }
     approved_call(harness, payload, guard_home, launch)

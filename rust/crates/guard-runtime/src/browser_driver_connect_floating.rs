@@ -131,6 +131,7 @@ pub(super) fn pin_floating(
         let server = ServerPlan {
             action: "repin",
             connected_as: vec![pinned.name.clone()],
+            turned_off: false,
             problem: None,
             after: Some(after),
             entry: json!({"package": pinned.to}),

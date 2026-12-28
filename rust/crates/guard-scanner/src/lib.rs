@@ -15,6 +15,7 @@ mod code_span_value;
 mod code_value;
 mod command_value;
 mod continuation;
+mod count_value;
 mod escaped_line_break;
 mod field_copy;
 mod finding_location;
@@ -461,6 +462,7 @@ fn is_sample(
             || (!continued && status_value::is_status_value(matched))
             || (!continued
                 && number_token::is_number_token(matched, line.line_before(), rest_of_line))
+            || (!continued && count_value::is_count(matched, line.line_before(), rest_of_line))
             || result_pass::is_result_pass(matched)
             || finding_location::is_finding_location(matched, preceding, rest_of_line)
             || search_hit_location::is_search_hit_prefix(matched, preceding, rest_of_line)

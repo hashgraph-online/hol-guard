@@ -63,6 +63,10 @@ _DATABASE_FILE_NAMES = frozenset({"guard.db", "guard.db-wal", "guard.db-shm", "g
 # Serializes each barrier value change with its file operation, so a renewal
 # can never resurrect an ACK that a concurrent withdrawal just unlinked.
 _ACK_LOCK = threading.Lock()
+# The final evidence drain needs the last consumer even while native ACK
+# withdrawal is doing I/O. Writers keep ACK ordering (ACK lock first); only
+# the brief metadata access is shared with readers, never the file operation.
+_EVIDENCE_CONSUMER_LOCK = threading.Lock()
 DIRECT_LANE_OBSERVATIONS_FEATURE = "native-policy-snapshot-direct-lane-observations-v1"
 
 
@@ -384,15 +388,16 @@ class NativePolicySnapshotDirectLaneAck:
 
         The binding records whether any block rule existed, which only the
         daemon applies. Any later rule change sends hooks back to the daemon
-        until the next publish binds the new state. Returns whether the
-        revision moved to a readable new value, so the caller can queue that
-        publish; an unreadable revision (-1) only closes the lane.
+        until the next publish binds the new state. Returns whether the lane
+        closed, so the caller can queue that publish. An unreadable revision
+        (-1) queues it too: nothing compares a closed lane again, so one
+        missed read would otherwise keep it closed until the lease renews.
         """
 
         if self._direct_lane_ack_target is None or revision == self._direct_lane_local_cli_revision:
             return False
         self._close_direct_lane_ack()
-        return isinstance(revision, int) and revision >= 0
+        return isinstance(revision, int)
 
     def _close_direct_lane_ack(self) -> None:
         """Stop direct hooks without withdrawing the daemon's own ACK."""
@@ -447,24 +452,24 @@ class NativePolicySnapshotDirectLaneAck:
     def direct_evidence_consumer(self) -> tuple[int, str] | None:
         """Return the latest accepted native consumer, including after withdrawal."""
 
-        with _ACK_LOCK:
+        with _EVIDENCE_CONSUMER_LOCK:
             return self._direct_evidence_consumer
 
     def _record_direct_evidence_consumer(self, consumer: tuple[int, str] | None) -> None:
-        with _ACK_LOCK:
+        with _ACK_LOCK, _EVIDENCE_CONSUMER_LOCK:
             self._direct_evidence_consumer = consumer
             self._direct_evidence_consumer_attempt = None
 
     def direct_evidence_consumer_attempt(self) -> tuple[str, int | None] | None:
         """Return the submitted consumer whose admission still needs confirmation."""
 
-        with _ACK_LOCK:
+        with _EVIDENCE_CONSUMER_LOCK:
             return self._direct_evidence_consumer_attempt
 
     def _record_direct_evidence_consumer_attempt(
         self, publication: str | None, *, resident_generation: int | None
     ) -> None:
-        with _ACK_LOCK:
+        with _ACK_LOCK, _EVIDENCE_CONSUMER_LOCK:
             if publication is not None:
                 self._direct_evidence_consumer_attempt = (publication, resident_generation)
             elif self._direct_evidence_consumer_attempt is None and self._direct_evidence_consumer is not None:
@@ -524,6 +529,7 @@ class NativePolicySnapshotDirectLaneAck:
         if os.name == "nt":
             # The resident may now own the submitted publication even if
             # Python never received its receipt and only wrote the older ACK.
+            # Caller holds ACK ownership; writers also take the ACK lock.
             attempted = self._direct_evidence_consumer_attempt
             accepted = self._direct_evidence_consumer
             if attempted is not None:

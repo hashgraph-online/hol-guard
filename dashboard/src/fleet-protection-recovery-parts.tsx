@@ -97,7 +97,7 @@ function ProtectionGapReason({ check }: { check: GuardProtectionCheck }) {
   const reasonText = protectionReasonText(check.reason_code);
   if (reasonText === null) {
     return (
-      <span className="mt-0.5 block font-mono text-[10px] text-slate-400">
+      <span className="mt-0.5 block font-mono text-xs text-slate-600">
         Reason code: {check.reason_code}
       </span>
     );
@@ -130,7 +130,7 @@ export function ProtectionGapItem({
           <strong className="font-semibold text-brand-dark">
             {action.label}
           </strong>
-          <span className="ml-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">
+          <span className="ml-1 text-xs font-medium text-slate-600">
             {statusLabel}
           </span>
           <span className="mt-0.5 block">{action.detail}</span>
@@ -189,7 +189,7 @@ export function HarnessSettingsLink({
     <button
       type="button"
       onClick={handleOpen}
-      className="min-h-8 text-sm font-medium text-brand-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+      className="min-h-11 text-sm font-medium text-brand-dark hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
     >
       Open {harnessDisplayName(harness)} settings
     </button>

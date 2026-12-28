@@ -30,8 +30,10 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::browser_delegated_task::{intent_category, DELEGATION_CATEGORY};
-use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier, SHARED_PROFILE_RISK};
+use crate::browser_delegated_task::{intent_category, DELEGATION_CATEGORY, TRANSFER_CATEGORY};
+use crate::browser_grant_eligibility::{
+    grant_tier, surface_clean, GrantTier, PAGE_TOOL_RISKS, SHARED_PROFILE_RISK, UPLOAD_RISKS,
+};
 use crate::browser_own_gate::{
     gate_open, gate_selector, gate_targets, in_own_browser, GATE_ALWAYS_TARGET,
     GATE_SESSION_SECONDS, GATE_SESSION_TARGET,
@@ -96,15 +98,19 @@ struct Eligibility {
 impl Eligibility {
     /// The exclusions this card names. The grants a shared-profile call is
     /// offered cover that profile, so its card does not list that risk, and
-    /// the grant a delegated task is offered covers that task.
+    /// the grant a delegated task, an upload or a page's tool is offered covers just that.
     fn exclusions(&self) -> Vec<&'static str> {
         let delegated = self.tier == GrantTier::Delegated;
+        let upload = self.tier == GrantTier::Upload;
+        let page_tool = self.tier == GrantTier::PageTool;
         let shared_covered = !delegated
             && (self.tier == GrantTier::SharedSession || self.targets().contains(&"session-site"));
         HARD_RISK_EXCLUSIONS
             .into_iter()
             .filter(|risk| !shared_covered || *risk != SHARED_PROFILE_RISK)
             .filter(|risk| !delegated || *risk != DELEGATION_CATEGORY)
+            .filter(|risk| !upload || (*risk != TRANSFER_CATEGORY && !UPLOAD_RISKS.contains(risk)))
+            .filter(|risk| !page_tool || !PAGE_TOOL_RISKS.contains(risk))
             .collect()
     }
 

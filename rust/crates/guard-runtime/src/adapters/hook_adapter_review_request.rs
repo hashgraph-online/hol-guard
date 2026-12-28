@@ -103,6 +103,7 @@ pub(crate) fn build(query: &ReviewRequestQueryV1) -> Result<Built, Failure> {
             }),
         );
     }
+    crate::browser_leak_key::describe(&mut envelope, result, query.exact_token.is_some());
     let (artifact_id, artifact_type, queue_group_id) = match &query.bound_bash {
         Some(bound) => {
             let lineage = bound.get("review_lineage").ok_or_else(invalid)?;

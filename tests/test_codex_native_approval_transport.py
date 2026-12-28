@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -62,6 +63,9 @@ def test_real_codex_hook_honors_once_across_transport_changes(
             home_dir=home,
             guard_home=store.guard_home,
             workspace=workspace,
+            # The daemon always reviews against a deadline. Without one, a policy
+            # snapshot replaced mid-review cannot be refreshed and blocks.
+            deadline=time.monotonic() + 60,
             claim_saved_approval=claim_saved_approval,
             claimed_saved_allow_hash=claimed_saved_allow_hash,
             claimed_approval_request_id=claimed_approval_request_id,

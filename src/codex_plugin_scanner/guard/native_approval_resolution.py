@@ -72,6 +72,9 @@ def _envelope(value: object) -> dict[str, object] | None:
     package_approval = _package_approval(value.get("package_approval"))
     if package_approval is not None:
         result["package_approval"] = package_approval
+    browser_leaving = _text(value.get("browser_leaving"))
+    if browser_leaving is not None:
+        result["browser_leaving"] = browser_leaving
     return result
 
 

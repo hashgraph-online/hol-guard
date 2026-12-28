@@ -151,6 +151,39 @@ pub(in crate::daemon_edge) fn extension_control_args(
     args
 }
 
+/// Add an optional private display plan to the already completed inspection.
+/// The original library request and all non-opted-in replies stay identical.
+pub(in crate::daemon_edge) fn respond_extension_control(
+    config: &ReadConfig,
+    path: &str,
+    payload: Map<String, Value>,
+) -> Option<(u16, Value, bool)> {
+    respond_extension_control_with(path, payload, extension_control(config))
+}
+
+fn respond_extension_control_with(
+    path: &str,
+    mut payload: Map<String, Value>,
+    call: impl FnOnce(Value) -> Result<Value, CallError>,
+) -> Option<(u16, Value, bool)> {
+    use guard_command::command_inspection_presentation as display;
+    let offer = if path == "/v1/extension-controls/inspect" {
+        payload.remove(display::DISPLAY_OFFER_FIELD)
+    } else {
+        None
+    };
+    let (status, mut body, no_store) =
+        respond(extension_control_args("POST", path), &payload, call)?;
+    if status == 200 {
+        if let (Some(Value::String(offer)), Some(body)) = (offer, body.as_object_mut()) {
+            if let Some(plan) = display::inspection_body_plan(&offer, body) {
+                body.insert(display::DISPLAY_PLAN_FIELD.to_owned(), Value::String(plan));
+            }
+        }
+    }
+    Some((status, body, no_store))
+}
+
 const HARNESS_VERSION_WRITES: [&str; 3] = [
     "/v1/harness-versions/refresh",
     "/v1/harness-versions/acknowledge",

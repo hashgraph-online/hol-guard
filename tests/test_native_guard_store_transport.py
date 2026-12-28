@@ -446,3 +446,25 @@ def test_cloud_cli_status_only_records_health_after_validation(
     assert health.state == "healthy"
     assert health.consecutive_failures == 0
     assert health.resident_failures == 3
+
+
+@pytest.mark.parametrize(
+    "mode, missing_frame",
+    [
+        ("predispatch", False),
+        ("no-frame", True),
+        ("malformed", False),
+        ("wrong-schema", False),
+        ("wrong-id", False),
+        ("wrong-digest", False),
+        ("unknown-status", False),
+        ("bound-error", False),
+        ("other-method", False),
+    ],
+)
+def test_verification_missing_transport_frame_requires_attempt_and_no_received_frame(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, missing_frame: bool
+) -> None:
+    from tests.workspace_fix_transport_frame_support import assert_verification_missing_transport_frame
+
+    assert_verification_missing_transport_frame(tmp_path, monkeypatch, mode, missing_frame)

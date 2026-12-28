@@ -1,0 +1,19 @@
+{
+  "schema": "browser-card-ceiling.v1",
+  "about": "Most cards one job may raise on an installed Guard, as measured in the reports named here. A number may go down and never up.",
+  "measured": ["docs/guard/evidence/browser/2026-12-22-release-checks.md", "docs/guard/evidence/browser/2026-12-26-saved-sign-in.md"],
+  "standard": {"claude-code": 3, "codex": 3, "cursor": 3},
+  "routine": {
+    "shipped": {
+      "claude-code": {"local page": 0, "new site": 0, "same site again": 0, "second site": 0, "third site": 0},
+      "codex": {"local page": 0, "new site": 0, "same site again": 0, "second site": 0, "third site": 0},
+      "cursor": {"local page": 0, "new site": 0, "same site again": 0, "second site": 0, "third site": 0}
+    },
+    "ask-first": {
+      "claude-code": {"local page": 1, "new site": 1, "same site again": 0, "second site": 1, "third site": 1},
+      "codex": {"local page": 1, "new site": 1, "same site again": 0, "second site": 1, "third site": 1},
+      "cursor": {"local page": 1, "new site": 1, "same site again": 0, "second site": 1, "third site": 1}
+    }
+  },
+  "not_held": {}
+}

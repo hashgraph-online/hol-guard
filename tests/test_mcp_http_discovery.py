@@ -207,3 +207,136 @@ def test_cancellation(version, monkeypatch):
     assert len(calls) == (2 if version == LEGACY else 1)
     if version == LEGACY:
         assert calls[-1]["method"] == "notifications/cancelled" and calls[-1]["params"] == {"requestId": 3}
+
+
+_MARCH = "2025-03-26"
+_JUNE = "2025-06-18"
+
+
+def _earlier_http_replies(monkeypatch, negotiated, batch, *, sse):
+    original = transport._PinnedHTTPSConnection.getresponse
+
+    def response(self):
+        method = self.req["method"]
+        if method == "initialize":
+            reply = json.loads(original(self).getvalue())
+            reply["result"]["protocolVersion"] = negotiated
+            reply["result"]["capabilities"]["tasks"] = {"list": {}}
+            return Reply(json.dumps(reply).encode(), session="private-session")
+        if method != "tools/list":
+            return original(self)
+        result = {"tools": []}
+        if not self.req.get("params", {}).get("cursor"):
+            result["nextCursor"] = "private-cursor"
+        else:
+            result["tools"] = [{"name": "inspect", "inputSchema": {"type": "object"}}]
+        reply = {"jsonrpc": "2.0", "id": self.req["id"], "result": result}
+        notice = {
+            "jsonrpc": "2.0",
+            "method": "notifications/message",
+            "params": {"level": "info", "data": "private-batch-note"},
+        }
+        if batch == "notice":
+            value = [notice, reply]
+        elif batch == "duplicate":
+            value = [reply, reply]
+        elif batch == "invalid-notice":
+            value = [{**notice, "params": "not-an-object"}, reply]
+        else:
+            value = reply
+        body = json.dumps(value).encode()
+        if sse:
+            return Reply(b"event: message\ndata: " + body + b"\n\n", media="text/event-stream")
+        return Reply(body)
+
+    monkeypatch.setattr(transport._PinnedHTTPSConnection, "getresponse", response)
+
+
+@pytest.mark.parametrize("sse", [False, True])
+@pytest.mark.parametrize(
+    ("version", "batch", "passed"),
+    [
+        (_MARCH, "none", True),
+        (_JUNE, "none", True),
+        (_MARCH, "notice", True),
+        (_JUNE, "notice", False),
+        (LEGACY, "notice", False),
+        (_MARCH, "duplicate", False),
+        (_MARCH, "invalid-notice", False),
+    ],
+)
+def test_earlier_http_discovery_binds_session_and_batches(tmp_path, endpoint, monkeypatch, version, batch, passed, sse):
+    _earlier_http_replies(monkeypatch, version, batch, sse=sse)
+    result = verification.verify_mcp_endpoint(tmp_path, URL, version)
+    assert result.verify_pass is passed and not result.traces
+    assert "private-" not in repr(result)
+    expected = ["initialize", "notifications/initialized", "tools/list"]
+    if passed:
+        expected.append("tools/list")
+    assert [request["method"] for request, _ in endpoint] == expected
+    for request, headers in endpoint:
+        assert not {"Authorization", "Cookie", "Mcp-Method"}.intersection(headers)
+        if request["method"] == "initialize":
+            assert request["params"]["protocolVersion"] == version
+            assert "Mcp-Session-Id" not in headers and "MCP-Protocol-Version" not in headers
+        else:
+            assert headers["Mcp-Session-Id"] == "private-session"
+            assert headers["MCP-Protocol-Version"] == version
+    if passed:
+        assert endpoint[-1][0]["params"]["cursor"] == "private-cursor"
+
+
+@pytest.mark.parametrize(
+    ("selected", "negotiated"),
+    [(_MARCH, _JUNE), (_JUNE, _MARCH), (LEGACY, _MARCH), (_MARCH, "2024-11-05")],
+)
+def test_http_version_mismatch_never_initializes_or_lists(tmp_path, endpoint, monkeypatch, selected, negotiated):
+    _earlier_http_replies(monkeypatch, negotiated, "none", sse=False)
+    result = verification.verify_mcp_endpoint(tmp_path, URL, selected)
+    assert not result.verify_pass and not result.traces
+    assert [request["method"] for request, _ in endpoint] == ["initialize"]
+    assert endpoint[0][0]["params"]["protocolVersion"] == selected
+
+
+@pytest.mark.parametrize("version", [_MARCH, _JUNE])
+def test_earlier_http_cancellation_is_bound_to_list(version, monkeypatch):
+    calls = []
+
+    def post(self, frame, limit):
+        calls.append((self.version, json.loads(frame), limit))
+        if len(calls) == 1:
+            raise TimeoutError
+        return b""
+
+    monkeypatch.setattr(transport.DiscoveryTransport, "post", post)
+    client = transport.DiscoveryTransport(urlparse(URL), ADDRESS, version, time.monotonic() + 5)
+    with pytest.raises(TimeoutError):
+        client.exchange(b'{"jsonrpc":"2.0","id":9,"method":"tools/list"}', 100)
+    assert calls == [
+        (version, {"jsonrpc": "2.0", "id": 9, "method": "tools/list"}, 100),
+        (version, {"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 9}}, 1024),
+    ]
+
+
+def test_march_batched_sse_keeps_the_existing_byte_budget():
+    batch = b'[{"jsonrpc":"2.0","method":"notifications/message"},{"jsonrpc":"2.0","id":2,"result":{}}]'
+    stream = b"event: message\ndata: " + batch + b"\n\n"
+    assert transport._read_event(Reply(stream), len(stream)) == batch
+    with pytest.raises(ValueError):
+        transport._read_event(Reply(stream), len(stream) - 1)
+
+
+@pytest.mark.parametrize("program", ["hol-guard", "hol-guard.EXE"])
+def test_guard_scanner_alias_runs_selected_earlier_http_check(tmp_path, endpoint, monkeypatch, capsys, program):
+    monkeypatch.setattr("sys.argv", [program])
+    _earlier_http_replies(monkeypatch, _MARCH, "notice", sse=True)
+    args = ["scanner", "verify", str(tmp_path), "--mcp-discovery", URL, _MARCH, "--format", "json"]
+    assert main(args) == 0
+    out = capsys.readouterr().out
+    assert "private-" not in out and _MARCH in out and json.loads(out)["traces"] == []
+    assert [request["method"] for request, _ in endpoint] == [
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/list",
+    ]

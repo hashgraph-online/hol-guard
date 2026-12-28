@@ -233,7 +233,7 @@ class NativePolicySnapshotPublicationMixin:
     def _publish_and_record_consumer(self, *, renew_after_generation: int | None) -> None:
         publisher = cast("NativePolicySnapshotPublisher", self)
         with publisher._condition:
-            if publisher._closed:
+            if publisher._closed or publisher._queued_watch_retirement_epoch is not None:
                 return
             if renew_after_generation is None:
                 renew_after_generation = publisher._renewal_after_generation
@@ -250,6 +250,8 @@ class NativePolicySnapshotPublicationMixin:
             # accepting its previous epoch would also hide concurrent changes.
             for attempt in range(2):
                 with publisher._condition:
+                    if publisher._queued_watch_retirement_epoch is not None:
+                        return
                     publish_epoch = publisher._epoch
                     # Compile exactly this set. A later workspace stays pending:
                     # compiling its overlay now would make the ACKed digest disagree
@@ -480,7 +482,11 @@ class NativePolicySnapshotPublicationMixin:
                 with publisher._condition:
                     # A mutation may have invalidated the barrier in flight; an
                     # older ACK must not make that newer policy appear ready.
-                    if publisher._closed or publisher._epoch != publish_epoch:
+                    if (
+                        publisher._closed
+                        or publisher._epoch != publish_epoch
+                        or publisher._queued_watch_retirement_epoch is not None
+                    ):
                         return
                     if not source_matches:
                         publisher._acked = False

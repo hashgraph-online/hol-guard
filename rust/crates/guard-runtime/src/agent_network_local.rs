@@ -344,6 +344,28 @@ pub(crate) use agents::{
     context_action, list_agents, list_audit, recovery, register_agent, review_agent,
 };
 #[cfg(feature = "agent_network_mls")]
+pub(crate) fn draft_scope(home: &Path, network: &str, device: &str) -> Option<String> {
+    core::gate(home).ok()?;
+    let state = core::load(home);
+    if network_status::device_reference(&state, network).as_deref() != Some(device) {
+        return None;
+    }
+    let group = mls_lifecycle::restore_group(&state, network).ok()?;
+    group.require_active().ok()?;
+    let owner = broker::draft_owner(home)?;
+    let epoch = network_epoch(home).ok()?;
+    let membership = state.networks.iter().find(|n| n.network_id == network)?;
+    let scope = json!([network, device, owner, epoch, membership.created_at]);
+    Some(format!(
+        "cluster_round_v1_{:x}",
+        Sha256::new()
+            .chain_update(b"cluster-draft\0")
+            .chain_update(scope.to_string())
+            .finalize()
+    ))
+}
+
+#[cfg(feature = "agent_network_mls")]
 pub(crate) fn local_app_ids(
     home: &Path,
     network: &str,

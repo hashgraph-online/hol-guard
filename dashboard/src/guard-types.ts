@@ -1128,6 +1128,10 @@ export type GuardSettingsPayload = {
   protection_capabilities?: GuardProtectionCapability[];
 };
 
+/** Pulse enrollment can commit even when the settings view cannot be built. */
+export type GuardPulseSettingsPayload = GuardSettingsPayload | { approval_gate: GuardApprovalGatePublicConfig };
+export type GuardPulseConfirmation = GuardPulseSettingsPayload & { pulse_recovery_code: string };
+
 export type GuardNotificationSetupResult = {
   platform: string;
   supported: boolean;
@@ -1480,6 +1484,8 @@ export type GuardBrowserCallFactsV1 = {
   script_partial?: boolean;
   permissions?: GuardBrowserPermissionV1[];
   sign_in_file?: { use: "save" | "load"; file?: GuardBrowserCardFileV1; sites?: number };
+  /** A tool the page itself offers. The page wrote its name, so the name is only a claim. */
+  page_tool?: { name?: string };
 };
 
 export type GuardBrowserSecretKindV1 = "password" | "one_time_code" | "payment" | "sign_in_details";

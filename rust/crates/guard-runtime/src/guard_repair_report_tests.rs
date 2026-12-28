@@ -238,7 +238,7 @@ fn hooks_report_reinstalls_failures_and_what_stays_broken() {
 fn package_shims_and_the_queue_report_their_work() {
     let shims = only_step(
         false,
-        json!({"step": "package_shims", "managers": ["npm", "pnpm"], "restart_shell_required": true}),
+        json!({"step": "package_shims", "managers": ["npm", "pnpm"], "repaired": ["npm", "pnpm"], "restart_shell_required": true}),
     );
     assert_eq!(shims["summary"], "Regenerated shims for: npm, pnpm.");
     assert_eq!(shims["restart_shell_required"], true);
@@ -263,7 +263,9 @@ fn a_package_shim_dry_run_plans_only_shims_that_are_damaged_or_off_path() {
     assert_eq!(planned["status"], "planned");
     assert_eq!(
         planned["summary"],
-        "Would regenerate shims for: uv, pip, go."
+        "Would regenerate shims for: uv, go. This terminal finds another copy first for: pip. \
+         Guard does not check those here. Open a new terminal. If it says the same, put Guard's \
+         shim folder first on your PATH."
     );
 
     let intact = only_step(
@@ -279,6 +281,111 @@ fn a_package_shim_dry_run_plans_only_shims_that_are_damaged_or_off_path() {
 
     let unknown = only_step(true, json!({"step": "package_shims", "managers": ["npm"]}));
     assert_eq!(unknown["status"], "planned");
+}
+
+#[test]
+fn a_shim_repair_reports_only_what_it_changed() {
+    let run = |dry_run: bool, integrity: &str, on_path: bool, extra: Value| {
+        let mut result = json!({"step": "package_shims", "managers": ["npm", "uv"],
+        "shell_profile_configured": true, "restart_shell_required": true,
+        "manager_states": [
+            {"manager": "npm", "integrity": "ok", "path_active": true},
+            {"manager": "uv", "integrity": integrity, "path_active": on_path},
+        ]});
+        for (key, value) in extra.as_object().unwrap() {
+            result[key] = value.clone();
+        }
+        only_step(dry_run, result)
+    };
+    let damaged = run(false, "stale", true, json!({"repaired": ["uv"]}));
+    assert_eq!(damaged["status"], "changed");
+    assert_eq!(damaged["summary"], "Regenerated shims for: uv.");
+    // Something else mended it first, so this repair claims nothing.
+    let mended = run(false, "stale", true, json!({"repaired": []}));
+    assert_eq!(mended["status"], "ok");
+    assert_eq!(mended["restart_shell_required"], true);
+    // A shim that was only just written was not on PATH when it was read.
+    let written = run(false, "stale", false, json!({"repaired": ["uv"]}));
+    assert_eq!(written["summary"], "Regenerated shims for: uv.");
+    let profile = run(false, "ok", true, json!({"profile_changed": true}));
+    assert_eq!(profile["status"], "changed");
+    assert_eq!(
+        profile["summary"],
+        "Put Guard's package-manager shims on PATH for new terminals."
+    );
+    // Neither run plans or claims a fix for what a repair cannot settle.
+    for dry_run in [true, false] {
+        let bypassed = run(dry_run, "ok", false, json!({}));
+        assert_eq!(bypassed["status"], "skipped");
+        let summary = bypassed["summary"].as_str().unwrap();
+        assert!(
+            summary.contains("another copy first for: uv. "),
+            "{summary}"
+        );
+        let unverified = run(dry_run, "unknown", true, json!({}));
+        assert_eq!(unverified["status"], "skipped");
+        let summary = unverified["summary"].as_str().unwrap();
+        assert!(
+            summary.contains("cannot verify the shims for: uv."),
+            "{summary}"
+        );
+    }
+    // A fix for one shim does not hide the terminal problem of another.
+    let both = run(false, "ok", false, json!({"repaired": ["npm"]}));
+    assert_eq!(both["status"], "changed");
+    let summary = both["summary"].as_str().unwrap();
+    assert!(
+        summary.starts_with("Regenerated shims for: npm."),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("another copy first for: uv. "),
+        "{summary}"
+    );
+}
+
+#[test]
+fn a_dry_run_plans_a_missing_profile_entry_as_a_profile_change() {
+    let planned = only_step(
+        true,
+        json!({"step": "package_shims", "managers": ["npm"], "shell_profile_configured": false,
+            "manager_states": [{"manager": "npm", "integrity": "ok", "path_active": true}]}),
+    );
+    if cfg!(windows) {
+        assert_eq!(planned["status"], "ok");
+        return;
+    }
+    assert_eq!(planned["status"], "planned");
+    assert_eq!(
+        planned["summary"],
+        "Would put Guard's package-manager shims on PATH for new terminals."
+    );
+}
+
+#[test]
+fn a_dry_run_never_promises_a_profile_change_for_a_temporary_guard_home() {
+    let run = |on_path: bool| {
+        only_step(
+            true,
+            json!({"step": "package_shims", "managers": ["npm"],
+                "shell_profile_configured": false, "shim_dir_transient": true,
+                "manager_states": [{"manager": "npm", "integrity": "ok", "path_active": on_path}]}),
+        )
+    };
+    let on_path = run(true);
+    assert_eq!(on_path["status"], "ok");
+    assert_eq!(
+        on_path["summary"],
+        "Package-manager shims are intact and on PATH."
+    );
+    let off_path = run(false);
+    assert_eq!(off_path["status"], "skipped");
+    let summary = off_path["summary"].as_str().unwrap();
+    assert!(!summary.contains("Would put"), "{summary}");
+    assert!(
+        summary.contains("put Guard's shim folder first on your PATH"),
+        "{summary}"
+    );
 }
 
 #[test]
@@ -361,4 +468,29 @@ fn reconcile_reports_missing_status_and_failures() {
         "package": {"initial": {"manifest_state": "absent", "installed_managers": []}}
     }));
     assert_eq!(absent["errors"], json!([]));
+}
+
+#[test]
+fn the_terminal_command_step_says_which_guard_a_shell_runs() {
+    let step = |dry_run, result: Value| {
+        let mut result = result;
+        result["step"] = json!("terminal_command");
+        only_step(dry_run, result)["status"].clone()
+    };
+    assert_eq!(step(false, json!({"changed": true})), "changed");
+    assert_eq!(step(true, json!({"changed": true})), "planned");
+    assert_eq!(step(false, json!({"changed": false})), "ok");
+    assert_eq!(step(false, json!({"error": "could not write"})), "error");
+    // A separate install is named, even after a cleanup, and never looks unfinished.
+    for changed in [false, true] {
+        let result = json!([{"step": "terminal_command", "changed": changed, "other_cli": "/opt/hol-guard"}]);
+        let kept = report_of(false, result)["summary"].to_string();
+        assert!(kept.contains("separate install at /opt/hol-guard"));
+        assert!(!kept.contains("runs this app's version"));
+    }
+    // A path cannot send control characters to the terminal.
+    let odd = json!([{"step": "terminal_command", "error": "/opt/\u{1b}[2J\u{202e}\u{61c}python"}]);
+    let report = report_of(false, odd);
+    let shown = report["summary"].as_str().unwrap();
+    assert!(shown.contains("/opt/\\u{1b}[2J\\u{202e}\\u{61c}python"));
 }

@@ -715,7 +715,15 @@ def main() -> int:
             print("Submission artifact written. See the report_path output.")
             verify_pass_for_summary = verification.verify_pass
 
+        severity_failed = should_fail_for_severity(result, fail_on)
         if send_scan_comment and summary_findings is not None:
+            requirements = []
+            if result.score < min_score:
+                requirements.append(f"Raise the score from {result.score} to at least {min_score}.")
+            if severity_failed:
+                requirements.append(f"Resolve findings rated {fail_on.lower()} or higher.")
+            if not policy_eval.policy_pass:
+                requirements.append(f"The {resolved_profile} policy failed.")
             try:
                 pr_comment_body = build_scan_pr_comment_body(
                     result=replace(result, findings=summary_findings),
@@ -724,6 +732,8 @@ def main() -> int:
                     style=pr_comment_style,
                     max_findings_to_render=pr_comment_max_findings,
                     listing_hint_repository=pr_comment_listing_repository,
+                    requirements=tuple(requirements),
+                    minimum_score=min_score,
                     release_line=release_line,
                     raw_score=raw_result.score,
                     effective_score=result.score,
@@ -753,7 +763,6 @@ def main() -> int:
         output_values["report_path"] = report_path_value
 
         highest_severity = max_severity(result.findings)
-        severity_failed = should_fail_for_severity(result, fail_on)
         output_values.update(
             {
                 "score": str(result.score),
@@ -889,7 +898,7 @@ def main() -> int:
                 file=sys.stderr,
             )
             return finish(1)
-        if should_fail_for_severity(result, fail_on):
+        if severity_failed:
             print(
                 f'Findings met or exceeded the "{fail_on}" severity threshold.',
                 file=sys.stderr,
