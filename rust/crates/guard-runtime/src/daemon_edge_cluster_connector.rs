@@ -299,6 +299,10 @@ fn rpc(
             let p = &request["params"];
             let waiting = p["name"] == "wait_for_cluster_turn";
             let notify = waiting && p["arguments"]["notification_only"] == true;
+            // A passive watch must never initiate pairing.
+            if notify && link.session.lock().ok()?.is_none() {
+                return Some(error());
+            }
             if waiting
                 && p.get("arguments").is_some_and(|args| {
                     *args != json!({}) && *args != json!({"notification_only":notify})
