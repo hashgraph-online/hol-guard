@@ -175,9 +175,9 @@ pub fn evaluate_protect_request_in(
         let mut args = request.command.as_slice();
         let mut reasons = Vec::new();
         for _ in 0..4 {
-            if !args
+            if args
                 .first()
-                .is_some_and(|name| name.rsplit('/').next() == Some("thorn"))
+                .is_none_or(|name| name.rsplit('/').next() != Some("thorn"))
             {
                 break;
             }
