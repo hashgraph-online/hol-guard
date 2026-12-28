@@ -30,15 +30,20 @@ const PIP_UNINSTALL_TIMEOUT: Duration = Duration::from_secs(120);
 const USER_SITE_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const PROBE_OUTPUT_LIMIT: u64 = 64 * 1024;
 const NOT_INSTALLED_EXIT: i32 = 3;
+const ELSEWHERE_EXIT: i32 = 4;
+const OTHER_PACKAGE_EXIT: i32 = 5;
 /// Prints the user site-packages that holds hol-guard. Exits 3 when the
-/// interpreter has no hol-guard and 4 when the copy it imports lives
-/// elsewhere, so pip is never pointed at a system or distro install.
+/// interpreter has no hol-guard, 4 when the copy it imports lives elsewhere, so
+/// pip is never pointed at a system or distro install, and 5 when another
+/// package still provides the code the script starts.
 const USER_SITE_PROBE: &str = r#"
-import importlib.metadata as metadata, os, site, sys
+import importlib.metadata as metadata, importlib.util, os, site, sys
+sys.path = [entry for entry in sys.path if entry]
 try:
     location = os.path.realpath(str(metadata.distribution("hol-guard").locate_file("")))
 except metadata.PackageNotFoundError:
-    sys.exit(3)
+    spec = importlib.util.find_spec("codex_plugin_scanner")
+    sys.exit(5 if spec is not None and spec.origin else 3)
 user_site = os.path.realpath(site.getusersitepackages())
 if location != user_site:
     sys.exit(4)
@@ -56,6 +61,36 @@ struct Request {
     running_module: String,
     /// The variables each Python child runs with.
     environment: BTreeMap<String, String>,
+    #[serde(default)]
+    scope: Scope,
+}
+
+/// What a request may remove. `hol-guard repair` runs without a confirmation,
+/// so it only clears entries whose package is already gone.
+#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Scope {
+    #[default]
+    All,
+    Orphans,
+    /// List what `Orphans` would remove and change nothing.
+    OrphansPreview,
+}
+
+impl Scope {
+    /// Whether `entry` was there to remove, or why it could not be removed.
+    fn clear(self, entry: &str) -> Result<bool, String> {
+        let cleared = if self == Self::OrphansPreview {
+            fs::symlink_metadata(entry).map(|_| ())
+        } else {
+            fs::remove_file(entry)
+        };
+        match cleared {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(format!("Could not remove {entry}: {}.", strerror(&error))),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -80,6 +115,21 @@ struct Removal {
     removed: Vec<(String, String)>,
     entry_dirs: BTreeSet<String>,
     notes: Vec<String>,
+    /// Checks and deletions that did not finish, apart from deliberate keeps.
+    failed: Vec<String>,
+}
+
+impl Removal {
+    fn clear(&mut self, scope: Scope, kind: &str, entry: &str) {
+        match scope.clear(entry) {
+            Ok(true) => {
+                self.entry_dirs.insert(parent(entry));
+                self.removed.push((kind.to_owned(), entry.to_owned()));
+            }
+            Ok(false) => {}
+            Err(error) => self.failed.push(error),
+        }
+    }
 }
 
 pub(crate) fn is_command(command: &str) -> bool {
@@ -97,7 +147,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
     }
     let request: Request = serde_json::from_slice(&bytes)
         .map_err(|_| "desktop_foreign_remove_request_invalid".to_owned())?;
-    if request.schema != SCHEMA {
+    if request.schema != SCHEMA || (request.scope != Scope::All && !request.venvs.is_empty()) {
         return Err("desktop_foreign_remove_request_invalid".to_owned());
     }
     let removal = remove(&request);
@@ -110,6 +160,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
         "removed": removed,
         "removed_entry_dirs": removal.entry_dirs,
         "notes": removal.notes,
+        "failed": removal.failed,
     }))
     .map_err(|_| "desktop_foreign_remove_response_unencodable".to_owned())
 }
@@ -138,12 +189,21 @@ fn remove(request: &Request) -> Removal {
         removal.removed.push((venv.kind.clone(), venv.root.clone()));
     }
     for entry in &request.stale_entries {
-        if unlink(entry) {
-            removal.entry_dirs.insert(parent(entry));
-            removal
-                .removed
-                .push(("stale_link".to_owned(), entry.clone()));
+        let path = Path::new(entry);
+        if path.is_symlink() {
+            match path.try_exists() {
+                Ok(false) => {}
+                // Another installer brought the link back since the inventory.
+                Ok(true) => continue,
+                Err(error) => {
+                    removal
+                        .failed
+                        .push(format!("Could not check {entry}: {}.", strerror(&error)));
+                    continue;
+                }
+            }
         }
+        removal.clear(request.scope, "stale_link", entry);
     }
     for site in &request.user_site {
         remove_user_site(request, site, &mut removal);
@@ -153,22 +213,40 @@ fn remove(request: &Request) -> Removal {
 
 fn remove_user_site(request: &Request, site: &UserSite, removal: &mut Removal) {
     let interpreter = &site.interpreter;
-    let location = match user_site_location(interpreter, &request.environment) {
-        Location::NotInstalled => {
-            // The package is gone and only its console scripts remain.
+    // Repair only clears what cannot start. A Python confirmed missing is that;
+    // a folder that cannot be read is not.
+    let missing =
+        request.scope != Scope::All && matches!(Path::new(interpreter).try_exists(), Ok(false));
+    let found = if missing {
+        Location::NotInstalled
+    } else {
+        user_site_location(interpreter, &request.environment)
+    };
+    let location = match found {
+        // An app update replaces that script; repair leaves what still starts.
+        Location::OtherPackage if request.scope != Scope::All => String::new(),
+        Location::NotInstalled | Location::OtherPackage => {
+            // The package or its Python is gone and only the scripts remain.
             for entry in &site.entries {
-                if unlink(entry) {
-                    removal.entry_dirs.insert(parent(entry));
-                    removal
-                        .removed
-                        .push(("stale_script".to_owned(), entry.clone()));
-                }
+                removal.clear(request.scope, "stale_script", entry);
             }
             return;
         }
         Location::UserSite(location) => location,
-        Location::Unknown => String::new(),
+        Location::Unknown if request.scope != Scope::All => {
+            removal.failed.push(format!(
+                "Could not check whether {interpreter} still has hol-guard."
+            ));
+            return;
+        }
+        Location::Elsewhere | Location::Unknown => String::new(),
     };
+    if request.scope != Scope::All {
+        removal.notes.push(format!(
+            "Kept hol-guard for {interpreter}: it is installed."
+        ));
+        return;
+    }
     if location.is_empty() || Path::new(&request.running_module).starts_with(&location) {
         removal.notes.push(format!(
             "Kept hol-guard for {interpreter}: it is not a separate pip --user install."
@@ -207,6 +285,10 @@ fn remove_user_site(request: &Request, site: &UserSite, removal: &mut Removal) {
 enum Location {
     NotInstalled,
     UserSite(String),
+    /// Installed, but not in this interpreter's user site-packages.
+    Elsewhere,
+    /// No hol-guard, but another package provides the same code.
+    OtherPackage,
     Unknown,
 }
 
@@ -223,6 +305,12 @@ fn user_site_location(interpreter: &str, environment: &BTreeMap<String, String>)
     };
     if status.code() == Some(NOT_INSTALLED_EXIT) {
         return Location::NotInstalled;
+    }
+    if status.code() == Some(ELSEWHERE_EXIT) {
+        return Location::Elsewhere;
+    }
+    if status.code() == Some(OTHER_PACKAGE_EXIT) {
+        return Location::OtherPackage;
     }
     let location = String::from_utf8_lossy(&stdout).trim().to_owned();
     if status.success() && !location.is_empty() && Path::new(&location).is_absolute() {

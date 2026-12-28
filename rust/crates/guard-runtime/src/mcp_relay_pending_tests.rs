@@ -28,9 +28,19 @@ fn commit_ticket(
     pending: &PendingRelayEvidence,
     queue: &DirectEvidenceQueue,
 ) -> Value {
+    commit_with(ticket, false, pending, queue)
+}
+
+fn commit_with(
+    ticket: &str,
+    filled: bool,
+    pending: &PendingRelayEvidence,
+    queue: &DirectEvidenceQueue,
+) -> Value {
     let request = McpRelayCommitRequestV1 {
         guard_home: "/home".to_owned(),
         ticket: ticket.to_owned(),
+        filled,
     };
     let result: Value = serde_json::from_slice(&commit(&request, pending, queue).unwrap()).unwrap();
     assert_eq!(result["schema"], json!(COMMIT_RESULT_SCHEMA));
@@ -91,10 +101,13 @@ fn a_full_hold_refuses_until_uncommitted_tickets_expire() {
     }
     assert!(pending.hold(json!({"call": "late"}), start).is_none());
     let later = start + HOLD_TTL;
-    assert_eq!(pending.commit_into(&first, &queue, later), Commit::Unknown);
+    assert_eq!(
+        pending.commit_into(&first, false, &queue, later),
+        Commit::Unknown
+    );
     let ticket = pending.hold(json!({"call": "fresh"}), later).unwrap();
     assert_eq!(
-        pending.commit_into(&ticket, &queue, later),
+        pending.commit_into(&ticket, false, &queue, later),
         Commit::Committed
     );
     assert_eq!(drained(&queue), vec![json!({"call": "fresh"})]);
@@ -176,4 +189,33 @@ fn a_held_use_leaves_with_its_first_commit() {
     let queue = DirectEvidenceQueue::default();
     assert_eq!(commit_ticket(&ticket, &pending, &queue), json!(COMMITTED));
     assert_eq!(waiting(&pending), 0);
+}
+
+/// A saved password counts as made safe only once the relay says that Guard typed it.
+#[test]
+fn a_fill_counts_only_when_its_commit_says_guard_typed_it() {
+    let home = std::path::PathBuf::from("/nonexistent-guard-home-fill");
+    let call = crate::browser_live::call::Call::of(
+        &home,
+        "session".to_owned(),
+        "codex",
+        "relay",
+        &json!({"mcp_tool_name": "browser_type"}),
+        &serde_json::Map::new(),
+        None,
+    )
+    .expect("a browser call");
+    for filled in [false, true] {
+        let pending = PendingRelayEvidence::default();
+        let queue = DirectEvidenceQueue::default();
+        let ticket = pending.hold(json!({"call": 1}), Instant::now()).unwrap();
+        pending.note_fill(&ticket, call.clone());
+        let (outcome, counted) = crate::browser_live::call::observe_next_enqueue_for_test(
+            home.clone(),
+            |_| {},
+            || commit_with(&ticket, filled, &pending, &queue),
+        );
+        assert_eq!(outcome, json!(COMMITTED));
+        assert_eq!(counted, filled);
+    }
 }

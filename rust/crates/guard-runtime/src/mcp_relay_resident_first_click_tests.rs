@@ -224,6 +224,53 @@ fn a_saved_password_keeps_only_its_own_site() {
 }
 
 #[test]
+fn after_the_persons_turn_only_the_site_they_came_back_on_stays_ordinary() {
+    let mut relay = shown();
+    assert!(!relay.handed_over(0));
+    assert!(relay.handed_over(1));
+    // One turn counts once, and the controls Guard knew are gone with the page.
+    assert!(!relay.handed_over(1));
+    assert!(!relay.throwaway());
+    assert!(!click(&relay, "e1"));
+    relay.answered("browser_snapshot", Some(SHOP), SNAPSHOT, false);
+    assert_eq!(relay.signed_in(), site_of(SHOP).as_deref());
+    assert!(click(&relay, "e1"));
+}
+
+#[test]
+fn a_page_guard_cannot_name_after_a_turn_leaves_the_decision_to_the_next() {
+    let mut relay = shown();
+    assert!(relay.knows(0));
+    relay.handed_over(1);
+    assert!(relay.knows(1) && !relay.knows(2));
+    relay.answered("browser_snapshot", None, SNAPSHOT, false);
+    assert!(!relay.throwaway());
+    assert!(!click(&relay, "e1"));
+    relay.answered("browser_snapshot", Some(SHOP), SNAPSHOT, false);
+    assert_eq!(relay.signed_in(), site_of(SHOP).as_deref());
+    assert!(click(&relay, "e1"));
+}
+
+#[test]
+fn a_step_before_the_page_is_read_or_another_site_ends_it() {
+    let mut relay = shown();
+    relay.handed_over(1);
+    let open = call("browser_navigate", json!({"url": SHOP}));
+    relay.forwarding("playwright", &open, Some(SHOP));
+    relay.answered("browser_snapshot", Some(SHOP), SNAPSHOT, false);
+    assert!(!relay.throwaway());
+
+    // The person signed in on one site and came back on another: two sign-ins in one browser.
+    let mut relay = shown();
+    relay.handed_over(1);
+    relay.answered("browser_snapshot", Some(SHOP), SNAPSHOT, false);
+    relay.handed_over(2);
+    let other = "https://other.example.org/";
+    relay.answered("browser_snapshot", Some(other), SNAPSHOT, false);
+    assert!(!relay.throwaway());
+}
+
+#[test]
 fn where_the_person_is_signed_in_a_button_asks_whatever_it_is_called() {
     let mut relay = shown();
     let fill = call(

@@ -10,7 +10,7 @@
 //! otherwise type the placeholder itself.
 
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use guard_browser_relay::fills::{FillOrder, Fills};
 use guard_browser_relay::sign_in::SignInWords;
@@ -158,7 +158,25 @@ fn open_in(
 
 /// Closes the orders of the call `call`: it was answered or not written.
 pub(crate) fn close(call: &str) {
-    shared().close(call);
+    if shared().close(call).iter().any(|filled| filled.times > 0) {
+        let mut typed = TYPED.lock().unwrap_or_else(PoisonError::into_inner);
+        typed.truncate(MAX_TYPED - 1);
+        typed.insert(0, call.to_owned());
+    }
+}
+
+/// The closed calls in which a saved secret was typed, newest first, until the relay asks.
+static TYPED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+const MAX_TYPED: usize = 16;
+
+/// Whether Guard typed a saved secret in the closed call `message`. Says so once.
+pub(crate) fn typed(message: &Value) -> bool {
+    let Some(call) = crate::browser_relay_cover::call_key(message) else {
+        return false;
+    };
+    let mut typed = TYPED.lock().unwrap_or_else(PoisonError::into_inner);
+    let place = typed.iter().position(|typed| *typed == call);
+    place.map(|place| typed.remove(place)).is_some()
 }
 
 /// Takes every typed secret out of `response`, an answer on its way to the agent.

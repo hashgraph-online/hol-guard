@@ -220,6 +220,7 @@ pub(super) fn heuristic_result(
         policy_version: "local:none".to_string(),
         external_archive_downloads,
         external_archive_source_hashes,
+        ..Default::default()
     })
 }
 

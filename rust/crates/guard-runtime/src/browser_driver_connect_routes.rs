@@ -67,9 +67,11 @@ pub(crate) fn answer(
     };
     let answered = match path {
         CONNECTIONS => Ok(connections(environment)),
-        ROUTES => Ok(ok(crate::browser_route_status::now(
+        // Guard answers this request, so it runs.
+        ROUTES => Ok(ok(crate::browser_route_status::Status::read(
             environment,
             context.guard_home,
+            true,
         )
         .to_json())),
         UPDATES => Ok(updates(context, environment)),

@@ -5,18 +5,22 @@ each one with a short role derived from its argv, and brings a target to the
 installed steady state (daemon running) before a timed phase. Only the derived
 role is recorded, never the argv itself, which may carry paths or tokens.
 
-Linux only for resource accounting; nothing here changes product behavior.
+Resource accounting is Linux only; finding and stopping processes works on
+macOS and Windows too. Nothing here changes product behavior.
 """
 
 from __future__ import annotations
 
 import os
-import signal
 import subprocess
+import sys
 import time
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
+
+import lane_processes
+from lane_processes import alive_pids
 
 _CLK_TCK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
 _ENSURE_TIMEOUT_SECONDS = 120
@@ -31,37 +35,21 @@ _RESIDENT_ROLES = {
 _HOOK_TOKENS = frozenset({"hook", "hook-client", "pre-tool"})
 
 
-def alive_pids() -> set[int]:
-    return {int(entry) for entry in os.listdir("/proc") if entry.isdigit()}
-
-
-def _ancestors() -> set[int]:
-    chain: set[int] = {os.getpid()}
-    pid = os.getppid()
-    while pid > 1 and pid not in chain:
-        chain.add(pid)
-        try:
-            pid = int(Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[1])
-        except (OSError, ValueError, IndexError):
-            break
-    return chain
-
-
 def guard_pids(baseline: set[int], root: Path) -> set[int]:
     """Return live processes started since ``baseline`` that belong to the installed Guard."""
 
-    markers = (b"hol-guard", b"hol_guard", b"codex_plugin_scanner", str(root).encode())
-    excluded = _ancestors()
+    # Outside Linux the computer may be somebody's own, with a Guard of its own: match the lane's folder only.
+    named = ("hol-guard", "hol_guard", "codex_plugin_scanner") if sys.platform.startswith("linux") else ()
+    markers = (*named, str(root))
+    listed = lane_processes.processes()
+    excluded = lane_processes.ancestors(listed, os.getpid())
     found: set[int] = set()
-    for pid in alive_pids() - baseline - excluded:
-        try:
-            command = Path(f"/proc/{pid}/cmdline").read_bytes()
-        except OSError:
-            continue
+    for pid in set(listed) - baseline - excluded:
+        command = listed[pid].command
         # The canary fixture is the measured workload's upstream, not Guard. Identify it by its own
         # script argument (argv[1]), since its path may legitimately contain a Guard marker.
-        argv = command.split(b"\0")
-        if len(argv) > 1 and argv[1].endswith(b"mcp-canary-server.py"):
+        argv = listed[pid].argv or tuple(command.split(" ", 2))
+        if len(argv) > 1 and argv[1].endswith("mcp-canary-server.py"):
             continue
         if any(marker in command for marker in markers):
             found.add(pid)
@@ -234,15 +222,9 @@ def stop_services(cli: Path, env: dict[str, str], home: Path, guard_home: Path, 
     )
     leftovers = sorted(guard_pids(baseline, root))
     for pid in leftovers:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError:
-            continue
+        lane_processes.end(pid)
     deadline = time.monotonic() + 3.0
     while time.monotonic() < deadline and (alive_pids() & set(leftovers)):
         time.sleep(0.1)
     for pid in alive_pids() & set(leftovers):
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except OSError:
-            continue
+        lane_processes.end(pid, force=True)

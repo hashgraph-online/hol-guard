@@ -49,6 +49,8 @@ use execution_intent::*;
 mod managers_python;
 use managers_python::*;
 
+#[path = "package_intent_parser/blood.rs"]
+pub(crate) mod blood;
 #[path = "package_intent_parser/managers_other.rs"]
 mod managers_other;
 use managers_other::*;
@@ -361,6 +363,8 @@ pub fn parse_package_intent(
                 &segment.context_hash,
                 segment.context_complete,
             )
+        } else if name == "blood" {
+            blood::parse(&segment.tokens, discovery_workspace, workspace)
         } else {
             dispatch_intent(&name, &segment.tokens, discovery_workspace)
         };
@@ -382,6 +386,7 @@ pub fn parse_package_intent(
                 ManagerCwd::Inside(directory) => {
                     i = rebase_intent_paths(i, directory, workspace);
                 }
+                ManagerCwd::NotDeclared if name == "blood" && segment.context_complete => {}
                 ManagerCwd::NotDeclared => {
                     if segment.context_complete && segment_workspace.is_some() {
                         i = rebase_intent_paths(

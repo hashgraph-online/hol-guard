@@ -1739,6 +1739,7 @@ jobs:
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
           HOL_GUARD_NATIVE=force "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
       - name: Prove the explicitly selected previous stable relay using the candidate wheel
         if: matrix.runtime == 'previous'
         env:
@@ -1753,6 +1754,7 @@ jobs:
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
           HOL_GUARD_NATIVE=force "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
       - name: Prove installed consumer history on the current runtime
         if: matrix.runtime == 'current'
         env:
@@ -1801,6 +1803,28 @@ jobs:
           export HOL_GUARD_SURFACE_EXPECTED_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_SURFACE_EXPECTED_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
+
+      - name: Prove installed current settings policy view
+        if: matrix.runtime == 'current'
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_NATIVE: force
+        run: |
+          set -euo pipefail
+          HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY" \
+            "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_settings_policy_view.py --tb=short
+
+      - name: Prove installed prior stable settings policy view
+        if: matrix.runtime == 'previous'
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_NATIVE: force
+        run: |
+          set -euo pipefail
+          HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY" \
+            "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_settings_policy_view.py --tb=short
 
       - name: Prove installed current local CLI history replay
         if: matrix.runtime == 'current'
@@ -2685,6 +2709,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:HOL_GUARD_NATIVE = "force"
@@ -2695,6 +2721,11 @@ jobs:
           # Fresh pytest processes pin the runtime per consumer-history proof.
           $env:HOL_GUARD_HISTORY_INSTALLED_WHEEL = $wheels[0].FullName
           & $python -m pytest -q tests/test_installed_consumer_history.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:HOL_GUARD_NATIVE = "force"
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_settings_policy_view.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows prior stable MCP relays
         if: matrix.discovery-shard == 'mcp-retirement-prior'
@@ -2723,6 +2754,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:HOL_GUARD_NATIVE = "force"
@@ -2733,6 +2766,11 @@ jobs:
           # Fresh pytest processes pin the runtime per consumer-history proof.
           $env:HOL_GUARD_HISTORY_INSTALLED_WHEEL = $wheels[0].FullName
           & $python -m pytest -q tests/test_installed_consumer_history.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:HOL_GUARD_NATIVE = "force"
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_settings_policy_view.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows current surface read retirement
         if: matrix.discovery-shard == 'state-retirement-current'

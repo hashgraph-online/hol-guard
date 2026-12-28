@@ -1,5 +1,9 @@
 use super::*;
 
+#[path = "package_copy_uv.rs"]
+mod uv_copy;
+use uv_copy::uv_fix_prefix;
+
 /// `_normalize_package_user_copy` (:1507-1524).
 // supply_chain_package_eval.py:1507-1524
 pub(super) fn normalize_package_user_copy(
@@ -96,14 +100,6 @@ pub(super) fn package_display_name(package: &Map<String, Value>) -> String {
     }
 }
 
-/// `_uses_uv_pip_install` (:4975-4977).
-// supply_chain_package_eval.py:4975-4977
-pub(super) fn uses_uv_pip_install(package: &Map<String, Value>) -> bool {
-    let command = optional_string(package.get("redactedCommand")).unwrap_or_default();
-    let parts: Vec<&str> = command.split_whitespace().collect();
-    parts.len() >= 3 && parts[..3] == ["uv", "pip", "install"]
-}
-
 /// `_package_install_target` (:4980-4986).
 // supply_chain_package_eval.py:4980-4986
 pub(super) fn package_install_target(package: &Map<String, Value>) -> String {
@@ -132,10 +128,7 @@ pub(super) fn fix_command(package: &Map<String, Value>) -> Option<String> {
     }
     if ecosystem == "pypi" {
         return Some(match package_manager.as_str() {
-            "uv" if uses_uv_pip_install(package) => {
-                format!("uv pip install {package_name}=={fix_version}")
-            }
-            "uv" => format!("uv add {package_name}=={fix_version}"),
+            "uv" => format!("{} {package_name}=={fix_version}", uv_fix_prefix(package)?),
             "poetry" => format!("poetry add {package_name}@{fix_version}"),
             "pipenv" => format!("pipenv install {package_name}=={fix_version}"),
             _ => format!("pip install {package_name}=={fix_version}"),
@@ -147,6 +140,110 @@ pub(super) fn fix_command(package: &Map<String, Value>) -> Option<String> {
         "bun" => format!("bun add {package_name}@{fix_version}"),
         _ => format!("npm install {package_name}@{fix_version}"),
     })
+}
+
+/// Source and alias metadata that cannot be converted to a plain UV pin.
+/// Both normalized package copy and raw cloud copy facts use this check.
+pub(super) const UV_COPY_SOURCE_FIELDS: &[&str] = &[
+    "alias",
+    "namespace",
+    "sourceIdentity",
+    "sourceRepository",
+    "sourceRevisionKind",
+    "sourceUrl",
+    "sourceKind",
+    "source_identity",
+    "source_repository",
+    "source_revision_kind",
+    "source_url",
+    "source_kind",
+];
+
+pub(super) fn uv_copy_source_fields_absent(package: &Map<String, Value>) -> bool {
+    UV_COPY_SOURCE_FIELDS
+        .iter()
+        .all(|key| match package.get(*key) {
+            None | Some(Value::Null) => true,
+            Some(Value::String(value)) => value.is_empty(),
+            _ => false,
+        })
+}
+
+pub(super) fn uv_copy_reasons_are_ordinary(value: Option<&Value>, raw_cloud: bool) -> bool {
+    uv_copy::ordinary_copy_reason_rows(value, raw_cloud)
+}
+
+pub(super) fn uv_copy_draft_reasons_are_ordinary(draft: &EvaluationDraft) -> bool {
+    uv_copy::draft_reasons_are_ordinary(draft)
+}
+
+/// Private fix-context entry, only set by the local cloud response merger.
+/// It never belongs in the normalized package result or evidence payload.
+pub(super) const UV_CLOUD_COPY_FACTS: &str = "uvCloudCopyFacts";
+
+/// The fix command for `package`, with the package manager and command taken
+/// from the request where the package result does not carry its own.
+pub(super) fn fix_command_in(
+    request: &Map<String, Value>,
+    package: &Map<String, Value>,
+) -> Option<String> {
+    let mut described = package.clone();
+    // Never accept an alleged copy origin flag from a package payload.
+    described.remove(UV_CLOUD_COPY_FACTS);
+    for (key, value) in request {
+        if key.as_str() != UV_CLOUD_COPY_FACTS && optional_string(described.get(key)).is_none() {
+            described.insert(key.clone(), value.clone());
+        }
+    }
+    if let Some(facts) = request
+        .get(UV_CLOUD_COPY_FACTS)
+        .filter(|_| optional_string(described.get("packageManager")).as_deref() == Some("uv"))
+    {
+        let facts = facts.as_object()?;
+        if facts.get("sourceFree").and_then(Value::as_bool) != Some(true) {
+            return None;
+        }
+        if facts.get("explicitTransitive").and_then(Value::as_bool) != Some(true) {
+            // The normalized cloud direct flag may have been inferred
+            // from a path; only explicit raw false proves transitive.
+            described.insert("direct".to_owned(), Value::Null);
+        }
+    }
+    fix_command(&described)
+}
+
+/// What `fix_command_in` needs to know about the request.
+pub(super) fn request_fix_context(artifact: &GuardArtifact) -> Map<String, Value> {
+    [
+        ("packageManager", "package_manager"),
+        ("redactedCommand", "redacted_command"),
+    ]
+    .into_iter()
+    .filter_map(|(key, source)| {
+        let value = optional_string(artifact.metadata.get(source))?;
+        Some((key.to_owned(), Value::String(value)))
+    })
+    .collect()
+}
+
+/// Refinalizing a projected package result has lost raw cloud provenance.
+/// Do not generate a new UV hint from this projection. The finalizer may
+/// carry only a separately validated, locally minted copy witness.
+pub(super) fn rebuilt_fix_context(artifact: &GuardArtifact) -> Map<String, Value> {
+    let mut context = request_fix_context(artifact);
+    context.insert(UV_CLOUD_COPY_FACTS.to_owned(), Value::Null);
+    context
+}
+
+/// Up to two packages after the first that Guard did not simply allow.
+pub(super) fn also_flagged(packages: &[Map<String, Value>]) -> Vec<String> {
+    packages
+        .iter()
+        .skip(1)
+        .filter(|package| optional_string(package.get("decision")).as_deref() != Some("allow"))
+        .take(2)
+        .map(package_display_name)
+        .collect()
 }
 
 /// `_result_package_identity` (:5073-5099).

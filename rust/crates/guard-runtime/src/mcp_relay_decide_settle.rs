@@ -262,7 +262,13 @@ pub(super) fn settle(
                     opened.remember();
                 }
                 match acted {
-                    Some((call, true)) => call.acted_soon(),
+                    Some((call, true)) => {
+                        call.acted_soon();
+                        if filled.is_some_and(crate::browser_fill::Fill::types) {
+                            let pending = policy_store.mcp_relay_pending();
+                            pending.note_fill(&ticket, call.clone());
+                        }
+                    }
                     Some((call, false)) => call.watched_soon(),
                     None => {}
                 }

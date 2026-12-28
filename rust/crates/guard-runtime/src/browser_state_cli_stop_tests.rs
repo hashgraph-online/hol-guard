@@ -58,5 +58,8 @@ fn status_shows_the_id_a_stop_takes() {
         json!({"sessions": [{"session": "abc", "harness": "codex", "state": "paused"}]}),
     ]);
     let outcome = drive(&["status"], &mut daemon, &mut prompt(false, ""));
-    assert_eq!(outcome.out, "abc  codex  paused\nLive browser grants: 0\n");
+    // This daemon answers nothing about the routes, so the first line says the status is not known.
+    let (protection, rest) = outcome.out.split_once('\n').expect("two parts");
+    assert!(protection.starts_with("Browser protection: status not known."));
+    assert_eq!(rest, "abc  codex  paused\nLive browser grants: 0\n");
 }

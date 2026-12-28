@@ -19,6 +19,8 @@ pub(crate) struct ServerPlan {
     /// The entries that already launch this server, when `already_connected`.
     pub(crate) connected_as: Vec<String>,
     pub(crate) problem: Option<String>,
+    /// Whether the entry in the way of a `conflict` is switched off.
+    pub(crate) turned_off: bool,
     /// The whole settings text as it would be written, for `create_file`,
     /// `add` and `repin`.
     pub(crate) after: Option<String>,
@@ -90,6 +92,7 @@ pub(crate) fn plan_server_text(
         |action: &'static str, problem: Option<String>, after: Option<String>| ServerPlan {
             action,
             connected_as: Vec::new(),
+            turned_off: false,
             problem,
             after,
             entry: entry.clone(),
@@ -127,7 +130,9 @@ pub(crate) fn plan_server_text(
         } else {
             format!("An entry named {name} already exists with other settings.")
         };
-        return Some(answer("conflict", Some(problem), None));
+        let mut conflict = answer("conflict", Some(problem), None);
+        conflict.turned_off = turned_off(existing);
+        return Some(conflict);
     }
     let rendered = render_named_edit(tool, before, name, &fields)
         .and_then(|after| only_added(tool, &old, &after, name, &entry).map(|()| after));
@@ -171,6 +176,7 @@ pub(crate) fn plan_server_replace(
         Ok(after) => ServerPlan {
             action: "repin",
             connected_as: vec![name.to_owned()],
+            turned_off: false,
             problem: None,
             after: Some(after),
             entry,
@@ -178,6 +184,7 @@ pub(crate) fn plan_server_replace(
         Err(problem) => ServerPlan {
             action: "unreadable",
             connected_as: Vec::new(),
+            turned_off: false,
             problem: Some(problem),
             after: None,
             entry,

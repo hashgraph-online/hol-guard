@@ -111,7 +111,7 @@ pub(crate) fn read(
     if !super::has_table(connection, "browser_session_control")? {
         return Ok(None);
     }
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare_cached(
         "select state, reason, site, changed_unix, resumed_ask, stops \
          from browser_session_control where session_key = ?1",
     )?;
@@ -168,6 +168,15 @@ pub(crate) enum Change<'a> {
     Pause { cause: Cause, site: Option<&'a str> },
     Continue,
     Stop,
+}
+
+/// Whether a session that Guard paused itself still waits for the person.
+pub(crate) fn guard_paused(connection: &Connection) -> rusqlite::Result<bool> {
+    connection.query_row(
+        "select exists (select 1 from browser_session_control where state = ?1 and reason = ?2)",
+        params![State::Paused.name(), Cause::AskCap.name()],
+        |row| row.get(0),
+    )
 }
 
 /// Applies `change` to every name of the session `key`, and returns those names. A stopped

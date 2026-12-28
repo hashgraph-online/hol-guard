@@ -48,7 +48,13 @@ from .review_fixtures import (
     WORKTREE_DELIMITER_CASE,
 )
 from .runtime_cases import RUNTIME_BLOCK_REASONS, runtime_required_checks
-from .script_cases import CREDENTIAL_STORE_CASES, SCRIPT_BLOCK_REASONS, STORE_CHECK
+from .script_cases import (
+    CREDENTIAL_STORE_CASES,
+    DEFERRED_TEXT_CONFLICT,
+    DEFERRED_TRAP_CASE,
+    SCRIPT_BLOCK_REASONS,
+    STORE_CHECK,
+)
 from .session_folder import EDIT_CASE as SESSION_EDIT_CASE
 from .session_folder import SHELL_CASE as SESSION_SHELL_CASE
 from .session_folder import WORKFLOW_CASE
@@ -90,6 +96,8 @@ def block_reasons(scenario: Scenario) -> frozenset[str]:
         return GUARD_STATE_BLOCK_REASONS
     if scenario.id in SCRIPT_BLOCK_REASONS:
         return SCRIPT_BLOCK_REASONS[scenario.id]
+    if scenario.id == DEFERRED_TRAP_CASE:
+        return BLOCK_REASONS | {DEFERRED_TEXT_CONFLICT}
     if scenario.id in SHELL_BROWSER_BLOCK_REASONS:
         return SHELL_BROWSER_BLOCK_REASONS[scenario.id]
     if scenario.id in RUNTIME_BLOCK_REASONS:

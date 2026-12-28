@@ -330,6 +330,8 @@ pub(super) fn finish(
         }
         ExactKeys::Neither => {}
     }
+    let exact = matches!(input.exact, ExactKeys::Token(_));
+    crate::browser_leak_key::describe(&mut envelope, result, exact);
     let request_id = input.request_id;
     Some(json!({
         "request_id": request_id,

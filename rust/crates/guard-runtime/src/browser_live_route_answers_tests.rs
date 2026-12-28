@@ -204,13 +204,17 @@ fn a_session_counts_its_answers_cards_and_holds() {
     call.answered_soon(false);
     call.answered_soon(true);
     call.watched_soon();
+    call.acted_soon();
+    call.filled_soon();
+    call.acted_soon();
+    call.filled_soon();
     flush_records_for_test();
     let store = open(home.path()).unwrap();
     let expected = Counts {
-        answered: 6,
+        answered: 8,
         cards: 1,
         held: 3,
-        made_safe: 0,
+        made_safe: 2,
     };
     assert_eq!(counts(&store.connection, &key("task")).unwrap(), expected);
     assert_eq!(
@@ -277,6 +281,21 @@ fn a_call_answered_before_the_history_was_forgotten_names_no_session() {
     let store = open(home.path()).unwrap();
     assert!(counts(&store.connection, &key("task")).unwrap().answered <= 1);
     assert_eq!(seen(home.path()).len(), 1);
+}
+
+/// Clearing the history keeps the totals of a route, so a fill that ends after it still counts.
+#[test]
+fn a_fill_that_ends_after_the_history_was_cleared_counts_for_its_route() {
+    let home = home();
+    let call = relayed(home.path(), "task");
+    call.acted_soon();
+    flush_records_for_test();
+    let store = open(home.path()).unwrap();
+    history::forget(&store.connection, super::super::now_ms() + 5_000).unwrap();
+    forget(&store.connection, false).unwrap();
+    call.filled_soon();
+    flush_records_for_test();
+    assert_eq!(counts(&store.connection, "").unwrap().made_safe, 1);
 }
 
 #[test]
@@ -369,6 +388,15 @@ fn a_renamed_server_behind_the_relay_counts_for_the_driver_it_starts() {
     renamed.home = home.path().to_owned();
     call.acted_soon();
     flush_records_for_test();
+    // The entry is gone before the page confirms the fill. It is still the same driver.
+    std::fs::write(home.path().join(".claude.json"), "{}").unwrap();
+    call.filled_soon();
+    flush_records_for_test();
+    let store = open(home.path()).unwrap();
+    assert_eq!(
+        counts(&store.connection, &key("task")).unwrap().made_safe,
+        1
+    );
     assert_eq!(
         seen(home.path()),
         [("browser.playwright-mcp".to_owned(), MCP_ROUTE.to_owned(), 1)]
@@ -439,15 +467,7 @@ fn a_session_with_two_names_adds_its_calls_and_counts_a_shared_one_once() {
     let store = open(home.path()).unwrap();
     let write = |name: &str, lane: &'static str, times: usize| {
         for _ in 0..times {
-            let answer = Answer {
-                guard_home: home.path().to_owned(),
-                harness: CLAUDE.to_owned(),
-                driver: OTHER_DRIVER,
-                renamed: None,
-                lane,
-                session: Some(name.to_owned()),
-                held: false,
-            };
+            let answer = Answer::of_hook_for_test(home.path(), lane, name);
             answer.write(&store.connection, true, now_unix()).unwrap();
         }
     };

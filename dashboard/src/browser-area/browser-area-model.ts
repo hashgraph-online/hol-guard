@@ -222,6 +222,11 @@ const ERROR_COPY: Record<string, string> = {
   invalid_request: "Guard could not read that site. Use a full origin such as https://shop.example.test.",
   browser_session_not_found: "That session is no longer listed. It may have ended.",
   browser_session_already_stopped: "That session is already stopped.",
+  browser_sign_in_offer_not_found: "That sign-in was already answered, or its browser closed.",
+  browser_signed_in_site_not_found: "Guard no longer keeps that sign-in.",
+  browser_signed_in_unreadable: "Guard could not read the list of signed-in sites.",
+  browser_signed_in_unwritable: "Guard could not change the list of signed-in sites.",
+  browser_turn_not_found: "Your turn in that browser is already over.",
   browser_ask_not_found: "That card is no longer waiting. It was answered or asked again already.",
   browser_ask_already_asked_again: "Guard already asked again once. Ask the agent to try the action again.",
 };

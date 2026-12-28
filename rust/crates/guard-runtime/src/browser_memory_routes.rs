@@ -127,6 +127,7 @@ fn forget(context: &BrowserContext<'_>, uses: bool) -> rusqlite::Result<usize> {
     routes::forget(&transaction, uses)?;
     if uses {
         grant_uses::forget(&transaction, now_ms)?;
+        crate::browser_weekly_note::forget(&transaction, now_ms / 1_000)?;
     }
     transaction.commit()?;
     Ok(sessions)

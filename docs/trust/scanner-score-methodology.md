@@ -29,8 +29,11 @@ Use JSON booleans for tool hints. Hints describe what the server claims and neve
 
 For MCP 2026-07-28 lists,
 return `ttlMs` and `cacheScope` on every page. Use `0` for an immediately stale result
-and `private` for user-specific data. Keep the same scope across pages. Legacy
-2025-11-25 servers can omit both fields. The scanner never reuses these responses across users.
+and `private` for user-specific data. Keep the same scope across pages. Session
+servers (2025-11-25, 2025-06-18 and 2025-03-26) can omit both fields.
+The scanner never reuses these responses across users. A local server can
+negotiate an earlier session in its initialize reply. The trace records
+the agreed version. March and June sessions skip task discovery.
 
 ### Task discovery and runtime credit
 
@@ -45,11 +48,12 @@ that scan from earning runtime credit. Check page cursors, timestamps and
 durations before rescanning. Guard discards task IDs, status messages and
 cursors. It never requests task results or changes task state.
 
-During legacy stdio discovery, a server can cancel its own pending ping
+During stdio session discovery, a server can cancel its own pending ping
 before the scanner sends a reply. This does not cancel a scanner request
-with the same ID. Cancelled pings use no reply budget and earn no credit.
+with the same ID. Guard skips ping replies for IDs longer than 128 characters
+and keeps other valid replies in a March batch. Cancelled pings use no reply budget and earn no credit.
 If the first process times out, exits with an error or receives a fatal
-signal, the scanner records the failure and skips the legacy retry.
+signal, the scanner records the failure and skips the session retry.
 
 When comparing tool schemas, the scanner preserves numeric limits that
 would otherwise round to the same value. For example, changing a minimum
@@ -216,7 +220,7 @@ was tested. No maintenance points are awarded from publication alone.
 ### Compare static findings for the two releases
 
 Add these four inputs to the two-build command on a POSIX host.
-Use complete source trees with ordinary UTF-8 files and the raw commit
+Preserve every regular file, its bytes and Git executable bit. Supply the raw commit
 bodies from `git cat-file commit` for each pinned revision. Keep the
 commit bodies outside both trees.
 
@@ -226,10 +230,29 @@ commit bodies outside both trees.
 ```
 
 After verifying the releases, the scanner reconstructs each Git tree,
-checks the commit ID and scans a separate copy. The reader supports
-up to 2,048 files and a 4 MiB encoded request. Executable files, symlinks,
-binary content or changed files can prevent verification. The source
-snapshot digest and the downloaded archive digest cover different bytes.
+checks the commit ID and scans a separate copy with execution disabled.
+The reader supports up to 2,048 files and a 4 MiB encoded request.
+Symlinks, submodules and changed files prevent verification. Binary files
+contribute to source identity and the other changes group. This comparison
+does not analyze their behavior.
+
+To reproduce the source digest, sort by encoded path and hash each UTF-8
+path, NUL, body and NUL with SHA-256. Ordinary text stays unchanged. Prefix
+executable text paths with `:x:`. For files containing NUL or invalid UTF-8,
+use lowercase hex for the body and prefix the path with `:b:` for regular
+files or `:X:` for executables. Literal colons in paths are unsupported.
+The downloaded archive has its own digest.
+
+Check `history.sourceComparison.declarationChanges.changedGroups` even
+when the finding counts match. For example, a new install script can
+change the scripts group without triggering a rule. The comparison uses
+package declarations, common script files, npm and Python manifest fields,
+hook files and lockfiles. A lockfile edit alone does not prove a dependency
+changed. Paths, values and per-group hashes stay local.
+
+`none_detected` covers only these static inputs. Unsupported forms and
+redacted values can hide changes. If the comparison cannot run, the status
+is `unavailable`. Neither outcome establishes runtime behavior or adds points.
 
 Read `history.sourceComparison` for counts of new, retained and previously
 observed findings, including the number of new high or critical findings.

@@ -13,6 +13,7 @@ from ..browser_opener import open_browser_url
 if TYPE_CHECKING:
     from ._commands_shared import _now
     from .commands_support_hook_payload import _browser_url_with_guard_params
+    from .inspection_presentation_wire import InspectionPresentation
 
 
 from ._commands_shared import *
@@ -261,10 +262,16 @@ def _policy_write_requires_approval_gate(store: GuardStore, *, action: str, scop
         return True
     return gate.strict_all_decisions
 
-def _emit(command: str, payload: dict[str, object], as_json: bool) -> None:
+def _emit(
+    command: str, payload: dict[str, object], as_json: bool,
+    *, inspection_presentation: InspectionPresentation | None = None,
+) -> None:
     from .render import emit_guard_payload
 
-    emit_guard_payload(command, payload, as_json)
+    if inspection_presentation is None:
+        emit_guard_payload(command, payload, as_json)
+    else:
+        emit_guard_payload(command, payload, as_json, inspection_presentation=inspection_presentation)
 
 def _attach_primary_approval_link(
     response_payload: dict[str, object],

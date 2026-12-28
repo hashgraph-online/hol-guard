@@ -53,7 +53,7 @@ pub(crate) fn answer(context: &BrowserContext<'_>, path: &str, body: &[u8]) -> R
 }
 
 /// What became of a held step.
-fn outcome(status: &str, action: Option<&str>) -> &'static str {
+pub(crate) fn outcome(status: &str, action: Option<&str>) -> &'static str {
     match (status, action) {
         ("pending", _) => "held",
         (_, Some("allow")) => "allowed",

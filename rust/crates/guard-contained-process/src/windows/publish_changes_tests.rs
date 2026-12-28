@@ -29,6 +29,7 @@ fn budget(entries: usize, bytes: usize) -> WorkspaceWrites {
         max_entries: entries,
         max_bytes: bytes,
         refuse_withheld: false,
+        protected: |_| false,
     }
 }
 
@@ -53,13 +54,8 @@ fn started(trees: &Trees, files: &[(&str, &str)]) -> Manifest {
 }
 
 fn publish(trees: &Trees, before: &Manifest, writes: &WorkspaceWrites) -> io::Result<()> {
-    publish_changes(
-        trees.workspace.path(),
-        trees.snapshot.path(),
-        before,
-        &withheld,
-        writes,
-    )
+    let live = Directory::open(trees.workspace.path())?;
+    publish_changes(&live, trees.snapshot.path(), before, &withheld, writes)
 }
 
 fn junction(link: &Path, target: &Path) {
@@ -339,4 +335,61 @@ fn a_directory_replaced_by_a_file_refuses_a_live_file_in_a_removed_subdirectory(
     assert_eq!(read(live, "swap/sub/a.js"), "inner");
     assert_eq!(read(live, "swap/sub/late.txt"), "added meanwhile");
     assert_eq!(read(live, "other.txt"), "before");
+}
+
+#[test]
+fn a_protected_name_may_be_read_but_not_changed() {
+    let protected = |path: &Path| path.ends_with("AGENTS.md");
+    let writes = || WorkspaceWrites {
+        protected,
+        ..budget(1000, 1024 * 1024)
+    };
+    let files = [("docs/AGENTS.md", "rules"), ("other.txt", "before")];
+    let changes: [fn(&Path); 4] = [
+        |snapshot| write(snapshot, "docs/AGENTS.md", "changed"),
+        |snapshot| write(snapshot, "AGENTS.md", "made"),
+        |snapshot| fs::remove_file(snapshot.join("docs/AGENTS.md")).unwrap(),
+        |snapshot| fs::remove_dir_all(snapshot.join("docs")).unwrap(),
+    ];
+    for (index, change) in changes.iter().enumerate() {
+        let trees = trees();
+        let before = started(&trees, &files);
+        write(trees.snapshot.path(), "other.txt", "after");
+        change(trees.snapshot.path());
+        let error = publish(&trees, &before, &writes()).unwrap_err();
+        assert_eq!(error.to_string(), crate::PROTECTED_LEFT, "{index}");
+        let live = trees.workspace.path();
+        assert_eq!(read(live, "docs/AGENTS.md"), "rules", "{index}");
+        assert_eq!(read(live, "other.txt"), "before", "{index}");
+        assert!(!live.join("AGENTS.md").exists(), "{index}");
+    }
+    let trees = trees();
+    let before = started(&trees, &files);
+    write(trees.snapshot.path(), "other.txt", "after");
+    publish(&trees, &before, &writes()).unwrap();
+    assert_eq!(read(trees.workspace.path(), "other.txt"), "after");
+}
+
+#[test]
+fn publish_changes_keeps_the_original_workspace_bound() {
+    let trees = trees();
+    let root = trees.workspace.path();
+    let renamed = root.with_extension("renamed");
+    let before = started(&trees, &[("edit.txt", "old")]);
+    write(trees.snapshot.path(), "edit.txt", "new");
+    let live = Directory::open(root).unwrap();
+    assert!(fs::rename(root, &renamed).is_err());
+    publish_changes(
+        &live,
+        trees.snapshot.path(),
+        &before,
+        &withheld,
+        &budget(1000, 1024 * 1024),
+    )
+    .unwrap();
+    assert_eq!(read(root, "edit.txt"), "new");
+    assert!(fs::rename(root, &renamed).is_err());
+    drop(live);
+    fs::rename(root, &renamed).unwrap();
+    fs::rename(renamed, root).unwrap();
 }

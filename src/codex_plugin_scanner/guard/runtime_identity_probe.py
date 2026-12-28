@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .runtime_identity_assessment import RuntimeIdentityError, run_native_identity_command
+from .runtime_identity_launch_groups import LaunchProjection, parse_launch_projection
 
 # Launch resolution and instances are additive capabilities of the same command.
 RUNTIME_PROBE_LAUNCH_FEATURE = "runtime-identity-launch-v1"
@@ -54,6 +55,7 @@ class RuntimeProbe:
     unbound_processes: int = 0
     instance_limit_reached: bool = False
     instance_counts: RuntimeInstanceCounts | None = None
+    launch_projection: LaunchProjection | None = None
 
 
 def probe_runtime_launches(
@@ -62,6 +64,7 @@ def probe_runtime_launches(
     environment: Mapping[str, str],
     candidate_limit: int,
     instance_home: Path | None = None,
+    compact_launches: bool = False,
 ) -> RuntimeProbe:
     """Resolve configured launches and describe their executables natively, never running them.
 
@@ -82,17 +85,22 @@ def probe_runtime_launches(
         "candidate_limit": candidate_limit,
     }
     if instance_home is None:
-        return _probe(RUNTIME_PROBE_LAUNCH_FEATURE, request)
+        return _probe(RUNTIME_PROBE_LAUNCH_FEATURE, request, compact_launches=compact_launches)
     home = str(instance_home.absolute())
-    return _probe(RUNTIME_PROBE_INSTANCE_STORE_FEATURE, {**request, "instances": True, "instance_home": home})
+    return _probe(
+        RUNTIME_PROBE_INSTANCE_STORE_FEATURE,
+        {**request, "instances": True, "instance_home": home},
+        compact_launches=compact_launches,
+    )
 
 
-def _probe(feature: str, request: dict[str, object]) -> RuntimeProbe:
+def _probe(feature: str, request: dict[str, object], *, compact_launches: bool) -> RuntimeProbe:
     reply = run_native_identity_command(
         feature,
         RUNTIME_PROBE_COMMAND,
         request,
         timeout_seconds=_PROBE_TIMEOUT_SECONDS,
+        compact_launches=compact_launches,
     )
     if reply.get("ok") is not True:
         error = reply.get("error")
@@ -124,6 +132,18 @@ def _parse_result(result: object) -> RuntimeProbe:
         and isinstance(instance_limit_reached, bool)
     ):
         raise RuntimeIdentityError("runtime_identity_probe_failed")
+    projection = None
+    if "launch_projection" in result:
+        if "launches" in result or "candidate_limit_reached" not in result:
+            raise RuntimeIdentityError("runtime_identity_probe_failed")
+        projection = parse_launch_projection(result["launch_projection"], observations, locations, limit_reached)
+        # The ordinal table is bound to a single artifact per ID. Check the
+        # type before the legacy parser builds its set of artifact IDs.
+        if any(
+            not isinstance(row, dict) or not isinstance(row.get("artifact_id"), str) or not row["artifact_id"]
+            for row in artifacts
+        ) or len({row["artifact_id"] for row in artifacts}) != len(artifacts):
+            raise RuntimeIdentityError("runtime_identity_probe_failed")
     artifact_ids: set[object] = {row.get("artifact_id") for row in artifacts if isinstance(row, dict)}
     location_ids: set[object] = {row.get("location_id") for row in locations if isinstance(row, dict)}
     if not (
@@ -143,6 +163,7 @@ def _parse_result(result: object) -> RuntimeProbe:
         instances=None if instances is None else tuple(instances),
         unbound_processes=unbound,
         instance_limit_reached=instance_limit_reached,
+        launch_projection=projection,
         instance_counts=(
             _parse_instance_counts(result["instance_counts"], instances) if "instance_counts" in result else None
         ),

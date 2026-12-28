@@ -9,7 +9,7 @@
 
 #![cfg_attr(unix, allow(dead_code))]
 
-use super::super::super::windows_workspace::{self, Action, Chain, Program};
+use super::super::super::windows_workspace::{self, Action, Chain, Program, Run};
 use super::super::super::{workspace_contained, PathContext};
 use super::budget;
 use crate::{contained_box_refusal, contained_entry, CanonicalCommandV1};
@@ -64,8 +64,22 @@ fn boxable(chain: &Chain, guard_home: &Path) -> bool {
     if contained_entry::guard_home_within(&chain.root, guard_home).is_some() {
         return false;
     }
+    let cargo = chain.steps.iter().any(|step| {
+        matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Cargo { .. }))
+    });
     let mut changed = false;
     let fits = chain.steps.iter().all(|step| match &step.action {
+        // The copy has no place for a file saved in a folder it leaves out.
+        Action::Run(Run {
+            redirect: Some(file),
+            scratch_log: false,
+            ..
+        }) if !windows_workspace::existing_save_target(&chain.root, file)
+            || !copied(&chain.root, file)
+            || (cargo && in_build_folder(&chain.root, file)) =>
+        {
+            false
+        }
         Action::Run(run) => match &run.program {
             Program::Reader { stages } => !changed || !reads_past_the_copy(stages),
             // It is started from the environment the workspace holds.
@@ -92,6 +106,19 @@ fn boxable(chain: &Chain, guard_home: &Path) -> bool {
         _ => true,
     });
     fits && changed && windows_workspace::one_copy_runs(chain)
+}
+
+/// Whether `path` lies in a `target` folder at the root or beside a
+/// `Cargo.toml`, which the copy leaves out when a step runs cargo.
+fn in_build_folder(root: &Path, path: &Path) -> bool {
+    path.ancestors().any(|folder| {
+        folder
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("target"))
+            && folder.parent().is_some_and(|parent| {
+                parent.starts_with(root) && (parent == root || parent.join("Cargo.toml").is_file())
+            })
+    })
 }
 
 fn copied(root: &Path, path: &Path) -> bool {
@@ -122,6 +149,12 @@ fn refused(guard_home: &Path, root: &Path, text: &str) -> bool {
 /// The folder the launch of `text` roots its box in, or `None` when the
 /// sandbox cannot run it or refused it before.
 pub(super) fn launch_root(context: PathContext<'_>, text: &str) -> Option<PathBuf> {
+    launch_chain(context, text)
+        .map(|chain| crate::runtime_read_paths::strip_verbatim_prefix(chain.root))
+}
+
+/// The list the sandbox launches for `text`, by the same rule.
+pub(in crate::pretool) fn launch_chain(context: PathContext<'_>, text: &str) -> Option<Chain> {
     // The call may be read here without its redirects, and that text has no
     // note of its own.
     if call_refused() {
@@ -129,8 +162,7 @@ pub(super) fn launch_root(context: PathContext<'_>, text: &str) -> Option<PathBu
     }
     let guard_home = Path::new(context.guard_home?);
     let chain = boxed(text, context.cwd?, context.home_dir, guard_home)?;
-    (!refused(guard_home, &chain.root, text))
-        .then(|| crate::runtime_read_paths::strip_verbatim_prefix(chain.root))
+    (!refused(guard_home, &chain.root, text)).then_some(chain)
 }
 
 thread_local! {
@@ -184,8 +216,15 @@ pub(in crate::pretool) fn launch_refused(
     // This runs before the call is judged, so it shares the screens' time. A
     // list it could not finish reading may have a note, and keeps its review.
     let _screens = budget::begin();
-    let refused = boxed(text, cwd, context.home_dir, guard_home)
-        .is_some_and(|chain| refused(guard_home, &chain.root, text));
+    let refused = boxed(text, cwd, context.home_dir, guard_home).is_some_and(|chain| {
+        // Raw saved-list stops must survive redirect-free reevaluation.
+        let saves = chain.steps.len() > 1
+            && chain.steps.iter().any(|step| {
+                matches!(&step.action, Action::Run(run) if run.redirect.is_some() && !run.scratch_log)
+            });
+        refused(guard_home, &chain.root, text)
+            || (saves && crate::pretool::generic::saved_list_raw_keeps_review(text))
+    });
     refused || budget::spent()
 }
 
@@ -308,6 +347,37 @@ mod tests {
     }
 
     #[test]
+    fn automatic_entry_needs_an_existing_save_parent_and_preserves_cargo_withholding() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("work");
+        let guard = fixture.path().join("guard");
+        std::fs::create_dir_all(root.join("target")).unwrap();
+        std::fs::create_dir_all(&guard).unwrap();
+        let root = crate::runtime_read_paths::strip_verbatim_prefix(root.canonicalize().unwrap());
+        let guard = guard.canonicalize().unwrap();
+        let can = |relative, program| {
+            let Action::Run(mut save) = run(program) else {
+                unreachable!()
+            };
+            save.cwd = root.clone();
+            save.redirect = Some(root.join(relative));
+            let chain = Chain {
+                root: root.clone(),
+                steps: vec![Step {
+                    link: Link::First,
+                    action: Action::Run(save),
+                }],
+            };
+            boxable(&chain, &guard)
+        };
+        assert!(can("run.log", Program::Go));
+        assert!(can("target/run.log", Program::Go));
+        assert!(!can("target/run.log", Program::Cargo { toolchain: None }));
+        assert!(!can("missing/run.log", Program::Go));
+        assert!(!can("target", Program::Go));
+    }
+
+    #[test]
     fn a_folder_the_copy_lacks_is_neither_entered_nor_listed() {
         for (name, whole) in [("src", true), ("node_modules/a", false), (".git", false)] {
             let directory = Path::new("/w").join(name);
@@ -363,6 +433,18 @@ mod tests {
         // Only Windows has a box to look up.
         switch(&["claude-code"]);
         assert_eq!(asked(), cfg!(windows));
+        if cfg!(windows) {
+            std::fs::write(app.join("calc.py"), "print(1)\n").unwrap();
+            let literal = ["glsa_", "Q7mR2vY5hF9kD4cX8zN3sP6t"].concat();
+            let plain = "python3 calc.py > run.log; echo okay";
+            for (word, held) in [("okay", false), (literal.as_str(), true)] {
+                let text = plain.replace("okay", word);
+                assert!(boxed(&text, context.cwd.unwrap(), context.home_dir, &guard).is_some());
+                let _call = open_call(context, "claude-code", &payload(&text));
+                assert_eq!(call_refused(), held);
+                assert_eq!(launch_chain(context, plain).is_none(), held);
+            }
+        }
     }
 
     #[test]

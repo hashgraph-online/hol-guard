@@ -32,6 +32,8 @@ mod remote_login_connection_tests;
 mod remote_login_tests;
 #[path = "windows_host_steps.rs"]
 mod windows_host_steps;
+#[path = "windows_note_steps.rs"]
+mod windows_note_steps;
 #[cfg(unix)]
 pub(super) use env_prefix_projection::project_heredoc_script;
 pub use env_prefix_projection::{bindable_setting, reviewable_setting_name};
@@ -125,6 +127,7 @@ mod quoted_targets;
 mod read_note;
 #[path = "redirect_projection.rs"]
 mod redirect_projection;
+pub(in crate::pretool) use redirect_projection::saved_list_raw_keeps_review;
 #[path = "redirect_tee.rs"]
 mod redirect_tee;
 #[path = "restated_input.rs"]
@@ -582,7 +585,8 @@ fn judged_in_directory(
                 let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
                 let call = (harness, event);
                 let judged = contained_publish::rejudge(judged, payload, context, call, evaluate);
-                windows_host_steps::rejudge(judged, payload, context, evaluate)
+                let judged = windows_host_steps::rejudge(judged, payload, context, evaluate);
+                windows_note_steps::rejudge(judged, payload, context, call, evaluate)
             };
             let settle = |payload: &Value| {
                 substituted_input::rejudge(judge(payload), payload, context, judge)
@@ -1172,6 +1176,12 @@ fn evaluate_envelope(
                     // command into steps instead of running a shell.
                     super::workspace_contained::host_eligible(harness, event, payload)
                         || super::workspace_contained::windows_eligible(harness, event),
+                    super::workspace_contained::entry::serves(
+                        context.guard_home,
+                        harness,
+                        event,
+                        payload,
+                    ),
                 )
             {
                 return projected;

@@ -232,7 +232,7 @@ fn a_workspace_python_script_run_may_send_its_output_to_a_file_and_be_read_back(
         assert!(
             matches!(
                 &script.program,
-                Program::PythonScript { interpreter, runtime_arguments, script: name }
+                Program::PythonScript { interpreter, runtime_arguments, script: name, .. }
                     if interpreter == "python3" && runtime_arguments.is_empty() && name == "test_calc.py"
             ),
             "{command}: {:?}",

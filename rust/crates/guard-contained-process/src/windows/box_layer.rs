@@ -35,7 +35,7 @@ use std::io;
 use std::path::PathBuf;
 
 pub use copy_back::{CopiedBack, Stopped};
-pub use layer::Layer;
+pub use layer::{Folder, Layer};
 pub use restore::{restore, Restored};
 
 /// The name of a path Guard never copies in or back, relative to its root.
@@ -55,6 +55,8 @@ pub enum Hold {
     UnsafeEntry(PathBuf),
     /// The run changed a name Guard withholds.
     WithheldName(PathBuf),
+    /// The run changed a name it may only read.
+    ProtectedName(PathBuf),
     /// A live path is no longer what the copy began from.
     LiveChanged(PathBuf),
     /// A live path the run replaced or removed holds data beside its content,
@@ -74,6 +76,7 @@ impl fmt::Display for Hold {
             Self::NotLayerable => f.write_str("a root cannot be copied into a box layer"),
             Self::UnsafeEntry(_) => f.write_str("the box left an entry that cannot be copied back"),
             Self::WithheldName(_) => f.write_str("the box changed a withheld name"),
+            Self::ProtectedName(_) => f.write_str(crate::PROTECTED_LEFT),
             Self::LiveChanged(_) => f.write_str("a live file changed during the run"),
             Self::MoreThanContent(_) => {
                 f.write_str("a live file holds data the undo record cannot keep")

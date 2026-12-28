@@ -253,7 +253,7 @@ pub(super) fn project_root(
 /// Whether `directory` is a checkout: a repository directory, or the `.git`
 /// file a linked worktree carries.
 #[cfg(any(unix, windows))]
-fn checkout_marker(directory: &std::path::Path) -> bool {
+pub(super) fn checkout_marker(directory: &std::path::Path) -> bool {
     directory.join(".git").symlink_metadata().is_ok()
 }
 

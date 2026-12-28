@@ -5,6 +5,9 @@
 //! reason and the smallest grant or setup change that would have kept it quiet. `last` picks the
 //! newest stored browser approval. The store is opened read-only; nothing is written or sent,
 //! and no saved grant or setting is read as a decision.
+//!
+//! A step Guard held without asking is explained too: what would have gone where, that nobody was
+//! interrupted, and how to let it through. A held web fetch has no browser facts, only that.
 
 use std::path::Path;
 
@@ -13,6 +16,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use crate::browser_why_text::why_text;
+use crate::guard_store_approval_page_reads::NOT_HELD;
 use crate::local_store_read::{open_read_only, table_exists, STORE_FILE_NAME};
 use crate::policy_store::workspace_review_request::valid_request_id;
 
@@ -39,7 +43,7 @@ const FACT_FIELDS: [(&str, &[&str]); 7] = [
 ];
 
 const COLUMNS: &str = "request_id, harness, policy_action, status, resolution_action, \
-     created_at, browser_intent_json";
+     created_at, browser_intent_json, risk_summary";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -52,6 +56,8 @@ struct StoredRow {
     request_id: String,
     cells: [Option<String>; 5],
     intent: Option<String>,
+    /// What the step was held for, when Guard held it and asked nobody.
+    held: Option<String>,
 }
 
 pub(crate) fn run_command(bytes: &[u8]) -> Value {
@@ -92,8 +98,8 @@ fn read_row(guard_home: &Path, request_id: &str) -> Result<Option<StoredRow>, ()
         connection
             .query_row(
                 &format!(
-                    "select {COLUMNS} from approval_requests \
-                     where browser_intent_json is not null \
+                    "select {COLUMNS}, not ({NOT_HELD}) from approval_requests \
+                     where browser_intent_json is not null or not ({NOT_HELD}) \
                      order by created_at desc, rowid desc limit 1"
                 ),
                 [],
@@ -103,7 +109,10 @@ fn read_row(guard_home: &Path, request_id: &str) -> Result<Option<StoredRow>, ()
     } else {
         connection
             .query_row(
-                &format!("select {COLUMNS} from approval_requests where request_id = ?1"),
+                &format!(
+                    "select {COLUMNS}, not ({NOT_HELD}) from approval_requests \
+                     where request_id = ?1"
+                ),
                 params![request_id],
                 stored_row,
             )
@@ -123,20 +132,25 @@ fn stored_row(row: &Row<'_>) -> rusqlite::Result<StoredRow> {
             row.get(5)?,
         ],
         intent: row.get(6)?,
+        held: if row.get(8)? {
+            Some(row.get::<_, Option<String>>(7)?.unwrap_or_default())
+        } else {
+            None
+        },
     })
 }
 
 fn explain(row: &StoredRow) -> Value {
-    let Some(Value::Object(intent)) = row
-        .intent
-        .as_deref()
-        .and_then(|text| serde_json::from_str::<Value>(text).ok())
-    else {
-        return refusal(
-            "not_a_browser_call",
-            "That approval is not a browser call, so there is no browser reason to explain.",
-        );
-    };
+    let stored = row.intent.as_deref();
+    let intent =
+        match stored.and_then(|text| serde_json::from_str::<Value>(text).ok()) {
+            Some(Value::Object(intent)) => intent,
+            _ if row.held.is_some() => Map::new(),
+            _ => return refusal(
+                "not_a_browser_call",
+                "That approval is not a browser call, so there is no browser reason to explain.",
+            ),
+        };
     let [harness, policy_action, status, resolution, created_at] = &row.cells;
     let codes = reason_codes(&intent);
     let mut reasons = Vec::new();
@@ -163,9 +177,37 @@ fn explain(row: &StoredRow) -> Value {
             "action": shown(policy_action.as_deref()),
             "source": "approval_requests.policy_action",
         },
+        "held": row.held.as_deref().map(|summary| held(summary, row)),
         "facts": facts(&intent),
         "reasons": reasons,
         "other_codes": other_codes,
+    })
+}
+
+/// Why a step was held, and how the person can let it through.
+fn held(summary: &str, row: &StoredRow) -> Value {
+    let status = row.cells[2].as_deref().unwrap_or_default();
+    let change = match crate::browser_holds_routes::outcome(status, row.cells[3].as_deref()) {
+        "held" => {
+            "Open the Browser area of the dashboard. The step is listed there with \
+             Allow once, Always allow and This was wrong."
+        }
+        "allowed" => "You allowed this step. Ask the agent to do it again if it did not run.",
+        "blocked" => {
+            "You blocked this step. If that was wrong, ask the agent to do it again, then answer \
+             the new step in the Browser area of the dashboard. If you saved a block for it, \
+             remove that block first."
+        }
+        _ => {
+            "This step is too old to allow. Ask the agent to do it again, then answer the new \
+             step in the Browser area of the dashboard."
+        }
+    };
+    json!({
+        "why": shown(Some(crate::browser_leak::sentence(summary))),
+        "interrupted": false,
+        "change": change,
+        "source": "approval_requests.risk_summary",
     })
 }
 

@@ -113,4 +113,47 @@ def test_split_windows_tests_keep_all_calls_and_the_trusted_cache_fallback() -> 
     assert "RUSTC_WRAPPER" not in build["env"]
     assert "if" not in run
     assert "windows_native_tests.py run" in run["run"]
-    assert sum(len(target.runs) for targets in SUITES.values() for target in targets) == 24
+    hidden_index = next(target for target in SUITES["command"] if target.name == "guard-command-hidden-index")
+    assert hidden_index.build == ("-p", "guard-command", "--lib")
+    prefix = "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
+    inventory_prefix = "pretool::workspace_contained::removal::inner_checkouts::inventory_limits_tests::"
+    removal_prefix = "pretool::workspace_contained::removal::tests::"
+    marker_prefix = "pretool::workspace_contained::removal::inner_checkouts::search::tests::"
+    assert hidden_index.runs == (
+        ("--exact", f"{prefix}malformed_hidden_index_records_and_uncertain_metadata_keep_review"),
+        ("--exact", f"{prefix}a_missing_checkout_is_not_a_sparse_omission_but_a_missing_leaf_is"),
+        ("--exact", f"{prefix}windows_hidden_paths_reject_drive_unc_and_backslash_spellings"),
+        ("--exact", f"{prefix}a_hidden_path_beneath_a_junction_is_not_a_sparse_omission"),
+        ("--exact", f"{inventory_prefix}leaf_only_output_at_the_depth_boundary_is_complete"),
+        ("--exact", f"{inventory_prefix}entry_limit_is_incomplete_only_when_an_entry_remains"),
+        ("--exact", f"{inventory_prefix}exact_checkout_limit_does_not_discard_remaining_ordinary_entries"),
+        ("--exact", f"{inventory_prefix}a_metadata_error_is_not_an_empty_inventory_but_a_file_is"),
+        ("--exact", f"{removal_prefix}only_missing_metadata_proves_a_removal_target_absent"),
+        ("--exact", f"{marker_prefix}marker_identity_distinguishes_missing_and_different_objects"),
+        ("--exact", f"{marker_prefix}marker_identity_does_not_follow_a_junction"),
+        ("--exact", f"{marker_prefix}marker_leaf_handles_deny_rename_until_released"),
+        ("--exact", f"{marker_prefix}case_variant_marker_follows_disk_identity"),
+        ("--exact", f"{marker_prefix}distinct_case_variant_directory_is_searched_within_limits"),
+    )
+    publish = next(target for target in SUITES["runtime"] if target.name == "guard-contained-process")
+    windows_process = next(target for target in SUITES["command"] if target.name == "guard-runtime-windows-process")
+    file_identity_run = ("--exact", "windows::bound_open::tests::missing_volume_or_file_id_is_not_an_alias_identity")
+    assert windows_process.runs[-1:] == (file_identity_run,)
+    original_targets = [
+        target
+        for targets in SUITES.values()
+        for target in targets
+        if target is not hidden_index and target is not publish
+    ]
+    assert (
+        sum(
+            1
+            for target in original_targets
+            for arguments in target.runs
+            if target is not windows_process or arguments != file_identity_run
+        )
+        == 24
+    )
+    assert sum(len(target.runs) for target in SUITES["command"]) == 28
+    assert sum(len(target.runs) for target in SUITES["runtime"]) == 16
+    assert sum(len(target.runs) for targets in SUITES.values() for target in targets) == 44

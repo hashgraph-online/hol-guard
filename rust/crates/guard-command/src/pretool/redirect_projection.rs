@@ -11,6 +11,10 @@ use targets::{
     plan_note_output_target, relative_saved_reads, safe_output_target, sibling_heredoc_target,
 };
 
+// Keep the candidate path proof in tests until the launch binds its directory identity.
+#[cfg(test)]
+#[path = "redirect_entered_folder.rs"]
+mod entered_folder;
 #[path = "redirect_git_chain.rs"]
 pub(super) mod git_chain;
 #[path = "redirect_input.rs"]
@@ -113,6 +117,14 @@ pub(super) fn project(
         return None;
     }
     looped_reads(raw, context).or_else(|| project_text(raw, context))
+}
+
+/// The raw saved-list stop also guards the alternate Windows entry latch.
+/// Its caller has already parsed a multi-step workspace save, and must
+/// keep this text's review when reading the list without its redirect.
+pub(in crate::pretool) fn saved_list_raw_keeps_review(raw: &str) -> bool {
+    crate::pretool::literal_secrets::holds_literal_secret(raw)
+        || crate::native_command_controls::launch_text_hides_a_protected_path(raw)
 }
 
 /// A loop over plain words, or over the names a pattern matches, whose body

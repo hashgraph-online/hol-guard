@@ -158,16 +158,23 @@ def _localize_pending_approval_copy(response_payload: dict[str, object], *, harn
     if isinstance(user_copy, dict) and isinstance(routed_user_copy, str):
         user_copy["harness_message"] = routed_user_copy
 
-def _guard_settings_payload(config: GuardConfig) -> dict[str, object]:
+def _guard_settings_payload(config: GuardConfig, *, read_only: bool = False) -> dict[str, object]:
+    if read_only:
+        from ..settings_policy_view import read_only_cli_settings_payload
+
+        render_settings = read_only_cli_settings_payload
+    else:
+        render_settings = editable_guard_settings
     return {
         "generated_at": _now(),
         "guard_home": str(config.guard_home),
         "config_path": str(config.guard_home / "config.toml"),
-        "settings": editable_guard_settings(config),
+        "settings": render_settings(config),
     }
 
 
 def _guard_settings_explain_payload(config: GuardConfig) -> dict[str, object]:
+    from ..config import _effective_risk_actions
     from ..harness_posture import harness_posture_summary
     from ..protection_posture import (
         posture_help,
@@ -175,7 +182,8 @@ def _guard_settings_explain_payload(config: GuardConfig) -> dict[str, object]:
         protection_status_fields,
     )
 
-    effective = editable_guard_settings(config).get("risk_actions") or {}
+    # The read-only explanation must not depend on editable dashboard rows.
+    effective = _effective_risk_actions(config)
     status = protection_status_fields(posture=config.protection_posture, mode=config.mode)
     return {
         "generated_at": _now(),
@@ -228,8 +236,8 @@ def _guard_settings_doctor_payload(config: GuardConfig) -> dict[str, object]:
     }
 
 
-def _guard_cli_settings_payload(config: GuardConfig) -> dict[str, object]:
-    payload = _guard_settings_payload(config)
+def _guard_cli_settings_payload(config: GuardConfig, *, read_only: bool = False) -> dict[str, object]:
+    payload = _guard_settings_payload(config, read_only=read_only)
     settings = payload.get("settings")
     if not isinstance(settings, dict):
         return payload

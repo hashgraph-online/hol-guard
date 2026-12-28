@@ -23,8 +23,10 @@ use std::path::Path;
 #[path = "workspace_contained_edit_scripts.rs"]
 mod edit_scripts;
 #[path = "workspace_contained_ignore_probe.rs"]
-mod ignore_probe;
+pub(super) mod ignore_probe;
 use ignore_probe::IgnoreProbe;
+#[path = "workspace_contained_inner_checkouts.rs"]
+pub(super) mod inner_checkouts;
 
 pub(super) const SHELL_DESTRUCTION: &str = "command.shell-mutations.destructive-shell";
 
@@ -348,18 +350,22 @@ pub(super) fn loses_work(
                     return true;
                 }
                 let path = directory.join(operand);
-                if std::fs::symlink_metadata(&path).is_err() {
-                    return false;
+                if let Err(error) = std::fs::symlink_metadata(&path) {
+                    return metadata_error_keeps_review(&error);
                 }
                 resolved(&path)
                     .as_deref()
                     .and_then(|path| path.strip_prefix(&root).ok())
                     .and_then(Path::to_str)
                     .filter(|relative| !relative.is_empty())
-                    .is_none_or(|relative| !ignore.ignores(relative))
+                    .is_none_or(|relative| !inner_checkouts::spare(relative, &root, &mut ignore))
             })
         })
     })
+}
+
+pub(super) fn metadata_error_keeps_review(error: &std::io::Error) -> bool {
+    error.kind() != std::io::ErrorKind::NotFound
 }
 
 /// Where the entry really sits, so a `cd` through a link, a `..` step, or a

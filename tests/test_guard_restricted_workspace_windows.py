@@ -13,6 +13,7 @@ from codex_plugin_scanner.guard.runtime import restricted_workspace_windows as w
 from codex_plugin_scanner.guard.runtime import restricted_workspace_windows_prepare as windows_prepare
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import (
     PYTEST_READ_ONLY_PROFILE_VERSION,
+    PYTHON_EVAL_READ_ONLY_PROFILE_VERSION,
     RestrictedPytestError,
 )
 from codex_plugin_scanner.guard.runtime.restricted_workspace import WORKSPACE_PROFILE, WORKSPACE_REASON
@@ -326,6 +327,18 @@ def test_a_pytest_run_step_launches_in_the_read_only_pytest_profile(windows_sink
     with pytest.raises(RestrictedPytestError):
         call()
     assert launches == []
+
+
+def test_a_script_that_only_reads_launches_in_the_read_only_python_profile(windows_sink):
+    state, launches, call, root = windows_sink
+    plan = {**_plan(root, ""), "profile_version": PYTHON_EVAL_READ_ONLY_PROFILE_VERSION}
+    state["steps"] = [{"link": "first", "kind": "run", "plan": plan, "stderr": "keep", "output": None}]
+    state["codes"] = [0]
+    assert call() == 0
+    argv = launches[0]["argv"]
+    assert argv[1:4] == ["contained-readonly-windows", "--profile", PYTHON_EVAL_READ_ONLY_PROFILE_VERSION]
+    assert "--python-path" not in argv
+    assert "--setting" not in argv
 
 
 def test_a_changed_receipt_after_planning_stops_the_run(windows_sink, monkeypatch):

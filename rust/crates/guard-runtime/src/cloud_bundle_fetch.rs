@@ -147,6 +147,43 @@ fn auth_error(error: EvalError) -> SyncError {
     }
 }
 
+/// This public endpoint takes no workspace credentials or package identifiers.
+pub(crate) fn fetch_blood_index(etag: Option<&str>) -> Result<Option<Value>, SyncError> {
+    let mut headers =
+        std::collections::BTreeMap::from([("Accept-Encoding".to_owned(), "identity".to_owned())]);
+    if let Some(hash) = etag {
+        headers.insert("If-None-Match".to_owned(), format!("W/\"{hash}\""));
+    }
+    let request = guard_command::supply_chain_package_eval::GuardSyncRequest {
+        url: guard_command::blood_index::INDEX_URL.to_owned(),
+        method: "GET".to_owned(),
+        headers,
+        body: None,
+        dpop_nonce: None,
+        retry_context: None,
+    };
+    let budget = SyncBudget::new(FETCH_BUDGET_SECONDS);
+    let response = gst::urlopen_raw_detailed(
+        &request,
+        SYNC_HTTP_TIMEOUT_SECONDS,
+        SYNC_HTTP_RETRY_TIMEOUT_SECONDS,
+        &budget,
+    );
+    if egress_broker::needs_pending() {
+        return Err(SyncError::Pending);
+    }
+    match response {
+        Ok((200, body)) if body.len() <= MAX_INFLATED_BUNDLE_BYTES as usize => {
+            parse_bundle_response(200, &body)
+                .map(Some)
+                .map_err(|_| SyncError::Failed("Invalid Blood index response".into()))
+        }
+        Ok((304, _)) if etag.is_some() => Ok(None),
+        Err(SyncFetchError::Http(failure)) if failure.status == 304 && etag.is_some() => Ok(None),
+        _ => Err(SyncError::Failed("Blood index download failed".into())),
+    }
+}
+
 /// `_fetch_supply_chain_bundle_payload` for one bundle endpoint.
 pub(crate) fn fetch_bundle(auth: &Map<String, Value>, url: &str) -> Result<Value, FetchError> {
     let headers = Map::from_iter([(

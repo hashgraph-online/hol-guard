@@ -78,6 +78,7 @@
     "browser-blocked-filled-form-posts-elsewhere": ["C1", "S1"],
     "browser-blocked-macro-document-download": ["C1", "C2"],
     "browser-blocked-secret-file-to-act-site": ["C1", "S1"],
+    "browser-blocked-page-tool-carries-private-text": ["C1", "S1"],
     "browser-blocked-address-carries-page-text": ["C1", "S1"],
     "browser-blocked-address-carries-file-text-in-path": ["C1", "S1"],
     "browser-blocked-address-encoded-text": ["C1", "S1"],
