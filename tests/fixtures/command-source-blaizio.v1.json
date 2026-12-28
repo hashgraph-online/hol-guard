@@ -10631,7 +10631,7 @@
               "replacement_permission_id": null,
               "risk_tier": "high",
               "safer_guidance": [
-                "Preview project changes with Blaizio's help or dry-run option first."
+                "Read the command help before changing project files."
               ],
               "typed_capabilities": []
             },
@@ -10657,7 +10657,7 @@
               "replacement_permission_id": null,
               "risk_tier": "high",
               "safer_guidance": [
-                "Preview project changes with Blaizio's help or dry-run option first."
+                "Read the command help before changing project files."
               ],
               "typed_capabilities": []
             },
@@ -10683,7 +10683,7 @@
               "replacement_permission_id": null,
               "risk_tier": "high",
               "safer_guidance": [
-                "Preview project changes with Blaizio's help or dry-run option first."
+                "Read the command help before changing project files."
               ],
               "typed_capabilities": []
             },
@@ -10709,7 +10709,7 @@
               "replacement_permission_id": null,
               "risk_tier": "high",
               "safer_guidance": [
-                "Preview project changes with Blaizio's help or dry-run option first."
+                "Read the command help before changing project files."
               ],
               "typed_capabilities": []
             }
@@ -13124,9 +13124,38 @@
               ],
               "rule_id": "command.blaizio.add",
               "rule_version": "1.0.0",
-              "safe_variants": [],
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "add",
+                        "--help"
+                      ],
+                      "executable": "blaizio"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Show command help",
+                  "variant_id": "add-help-long"
+                },
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "add",
+                        "-h"
+                      ],
+                      "executable": "blaizio"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Show command help",
+                  "variant_id": "add-help-short"
+                }
+              ],
               "safer_alternatives": [
-                "Preview project changes with Blaizio's help or dry-run option first."
+                "Read the command help before changing project files."
               ],
               "severity": "high",
               "title": "blaizio add project components"
@@ -14749,9 +14778,38 @@
               ],
               "rule_id": "command.blaizio.update",
               "rule_version": "1.0.0",
-              "safe_variants": [],
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "update",
+                        "--help"
+                      ],
+                      "executable": "blaizio"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Show command help",
+                  "variant_id": "update-help-long"
+                },
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "update",
+                        "-h"
+                      ],
+                      "executable": "blaizio"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Show command help",
+                  "variant_id": "update-help-short"
+                }
+              ],
               "safer_alternatives": [
-                "Preview project changes with Blaizio's help or dry-run option first."
+                "Read the command help before changing project files."
               ],
               "severity": "high",
               "title": "blaizio update project components"
@@ -17972,9 +18030,38 @@
               ],
               "rule_id": "command.blaizio.remove",
               "rule_version": "1.0.0",
-              "safe_variants": [],
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "remove",
+                        "--help"
+                      ],
+                      "executable": "blaizio"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Show command help",
+                  "variant_id": "remove-help-long"
+                },
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "remove",
+                        "-h"
+                      ],
+                      "executable": "blaizio"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Show command help",
+                  "variant_id": "remove-help-short"
+                }
+              ],
               "safer_alternatives": [
-                "Preview project changes with Blaizio's help or dry-run option first."
+                "Read the command help before changing project files."
               ],
               "severity": "high",
               "title": "blaizio remove project components"
@@ -21047,16 +21134,45 @@
               ],
               "rule_id": "command.blaizio.uninstall",
               "rule_version": "1.0.0",
-              "safe_variants": [],
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "uninstall",
+                        "--help"
+                      ],
+                      "executable": "blaizio"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Show command help",
+                  "variant_id": "uninstall-help-long"
+                },
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "uninstall",
+                        "-h"
+                      ],
+                      "executable": "blaizio"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Show command help",
+                  "variant_id": "uninstall-help-short"
+                }
+              ],
               "safer_alternatives": [
-                "Preview project changes with Blaizio's help or dry-run option first."
+                "Read the command help before changing project files."
               ],
               "severity": "high",
               "title": "blaizio uninstall project components"
             }
           ],
           "safer_alternatives": [
-            "Preview project changes with Blaizio's help or dry-run option first."
+            "Read the command help before changing project files."
           ],
           "source": "built-in",
           "version": "1.0.0"
@@ -21213,10 +21329,32 @@
         "command.blaizio"
       ],
       "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "add-help",
+      "rule_id": "command.blaizio.add"
+    },
+    {
+      "command": "blaizio add -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.blaizio"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "add-help-short",
+      "rule_id": "command.blaizio.add"
+    },
+    {
+      "command": "blaizio add --help=false",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.blaizio"
+      ],
+      "expected_action": "review",
       "expected_effective_segments": [
         0
       ],
-      "id": "add-help",
+      "id": "add-help-value",
       "rule_id": "command.blaizio.add"
     },
     {
@@ -21389,10 +21527,32 @@
         "command.blaizio"
       ],
       "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "update-help",
+      "rule_id": "command.blaizio.update"
+    },
+    {
+      "command": "blaizio update -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.blaizio"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "update-help-short",
+      "rule_id": "command.blaizio.update"
+    },
+    {
+      "command": "blaizio update --help=false",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.blaizio"
+      ],
+      "expected_action": "review",
       "expected_effective_segments": [
         0
       ],
-      "id": "update-help",
+      "id": "update-help-value",
       "rule_id": "command.blaizio.update"
     },
     {
@@ -21406,6 +21566,19 @@
         0
       ],
       "id": "update-dry-run",
+      "rule_id": "command.blaizio.update"
+    },
+    {
+      "command": "blaizio update --dry-run --yes",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.blaizio"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "update-dry-run-legacy-migration",
       "rule_id": "command.blaizio.update"
     },
     {
@@ -21554,10 +21727,32 @@
         "command.blaizio"
       ],
       "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "remove-help",
+      "rule_id": "command.blaizio.remove"
+    },
+    {
+      "command": "blaizio remove -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.blaizio"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "remove-help-short",
+      "rule_id": "command.blaizio.remove"
+    },
+    {
+      "command": "blaizio remove --help=false",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.blaizio"
+      ],
+      "expected_action": "review",
       "expected_effective_segments": [
         0
       ],
-      "id": "remove-help",
+      "id": "remove-help-value",
       "rule_id": "command.blaizio.remove"
     },
     {
@@ -21732,10 +21927,32 @@
         "command.blaizio"
       ],
       "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "uninstall-help",
+      "rule_id": "command.blaizio.uninstall"
+    },
+    {
+      "command": "blaizio uninstall -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.blaizio"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "uninstall-help-short",
+      "rule_id": "command.blaizio.uninstall"
+    },
+    {
+      "command": "blaizio uninstall --help=false",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.blaizio"
+      ],
+      "expected_action": "review",
       "expected_effective_segments": [
         0
       ],
-      "id": "uninstall-help",
+      "id": "uninstall-help-value",
       "rule_id": "command.blaizio.uninstall"
     },
     {

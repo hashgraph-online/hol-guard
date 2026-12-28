@@ -37,7 +37,7 @@
         "permission_id": "command.blaizio.permission.add",
         "replacement_permission_id": null,
         "risk_tier": "high",
-        "safer_guidance": ["Preview project changes with Blaizio's help or dry-run option first."],
+        "safer_guidance": ["Read the command help before changing project files."],
         "typed_capabilities": []
       },
       {
@@ -59,7 +59,7 @@
         "permission_id": "command.blaizio.permission.update",
         "replacement_permission_id": null,
         "risk_tier": "high",
-        "safer_guidance": ["Preview project changes with Blaizio's help or dry-run option first."],
+        "safer_guidance": ["Read the command help before changing project files."],
         "typed_capabilities": []
       },
       {
@@ -81,7 +81,7 @@
         "permission_id": "command.blaizio.permission.remove",
         "replacement_permission_id": null,
         "risk_tier": "high",
-        "safer_guidance": ["Preview project changes with Blaizio's help or dry-run option first."],
+        "safer_guidance": ["Read the command help before changing project files."],
         "typed_capabilities": []
       },
       {
@@ -103,7 +103,7 @@
         "permission_id": "command.blaizio.permission.uninstall",
         "replacement_permission_id": null,
         "risk_tier": "high",
-        "safer_guidance": ["Preview project changes with Blaizio's help or dry-run option first."],
+        "safer_guidance": ["Read the command help before changing project files."],
         "typed_capabilities": []
       }
     ],
@@ -573,8 +573,25 @@
         "risk_classes": ["destructive_shell"],
         "rule_id": "command.blaizio.add",
         "rule_version": "1.0.0",
-        "safe_variants": [],
-        "safer_alternatives": ["Preview project changes with Blaizio's help or dry-run option first."],
+        "safe_variants": [
+          {
+            "variant_id": "add-help-long",
+            "title": "Show command help",
+            "matcher": {
+              "op": "reviewed-literal.v1",
+              "config": {"executable": "blaizio", "arguments": ["add", "--help"]}
+            }
+          },
+          {
+            "variant_id": "add-help-short",
+            "title": "Show command help",
+            "matcher": {
+              "op": "reviewed-literal.v1",
+              "config": {"executable": "blaizio", "arguments": ["add", "-h"]}
+            }
+          }
+        ],
+        "safer_alternatives": ["Read the command help before changing project files."],
         "severity": "high",
         "title": "blaizio add project components"
       },
@@ -1034,8 +1051,25 @@
         "risk_classes": ["destructive_shell"],
         "rule_id": "command.blaizio.update",
         "rule_version": "1.0.0",
-        "safe_variants": [],
-        "safer_alternatives": ["Preview project changes with Blaizio's help or dry-run option first."],
+        "safe_variants": [
+          {
+            "variant_id": "update-help-long",
+            "title": "Show command help",
+            "matcher": {
+              "op": "reviewed-literal.v1",
+              "config": {"executable": "blaizio", "arguments": ["update", "--help"]}
+            }
+          },
+          {
+            "variant_id": "update-help-short",
+            "title": "Show command help",
+            "matcher": {
+              "op": "reviewed-literal.v1",
+              "config": {"executable": "blaizio", "arguments": ["update", "-h"]}
+            }
+          }
+        ],
+        "safer_alternatives": ["Read the command help before changing project files."],
         "severity": "high",
         "title": "blaizio update project components"
       },
@@ -1935,8 +1969,25 @@
         "risk_classes": ["destructive_shell"],
         "rule_id": "command.blaizio.remove",
         "rule_version": "1.0.0",
-        "safe_variants": [],
-        "safer_alternatives": ["Preview project changes with Blaizio's help or dry-run option first."],
+        "safe_variants": [
+          {
+            "variant_id": "remove-help-long",
+            "title": "Show command help",
+            "matcher": {
+              "op": "reviewed-literal.v1",
+              "config": {"executable": "blaizio", "arguments": ["remove", "--help"]}
+            }
+          },
+          {
+            "variant_id": "remove-help-short",
+            "title": "Show command help",
+            "matcher": {
+              "op": "reviewed-literal.v1",
+              "config": {"executable": "blaizio", "arguments": ["remove", "-h"]}
+            }
+          }
+        ],
+        "safer_alternatives": ["Read the command help before changing project files."],
         "severity": "high",
         "title": "blaizio remove project components"
       },
@@ -2836,13 +2887,30 @@
         "risk_classes": ["destructive_shell"],
         "rule_id": "command.blaizio.uninstall",
         "rule_version": "1.0.0",
-        "safe_variants": [],
-        "safer_alternatives": ["Preview project changes with Blaizio's help or dry-run option first."],
+        "safe_variants": [
+          {
+            "variant_id": "uninstall-help-long",
+            "title": "Show command help",
+            "matcher": {
+              "op": "reviewed-literal.v1",
+              "config": {"executable": "blaizio", "arguments": ["uninstall", "--help"]}
+            }
+          },
+          {
+            "variant_id": "uninstall-help-short",
+            "title": "Show command help",
+            "matcher": {
+              "op": "reviewed-literal.v1",
+              "config": {"executable": "blaizio", "arguments": ["uninstall", "-h"]}
+            }
+          }
+        ],
+        "safer_alternatives": ["Read the command help before changing project files."],
         "severity": "high",
         "title": "blaizio uninstall project components"
       }
     ],
-    "safer_alternatives": ["Preview project changes with Blaizio's help or dry-run option first."],
+    "safer_alternatives": ["Read the command help before changing project files."],
     "source": "built-in",
     "version": "1.0.0"
   },
