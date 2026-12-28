@@ -59,21 +59,6 @@ fn hook_files(environment: &Environment, harness: &str) -> Vec<PathBuf> {
     }
 }
 
-/// When the files the AI tool reads its hooks from last changed; `None` when it has none here. Cursor
-/// keeps its browser connections in a file of their own, which counts as well.
-pub(crate) fn changed_unix(environment: &Environment, harness: &str) -> Option<i64> {
-    let mut files = hook_files(environment, harness);
-    if harness == "cursor" {
-        files.push(environment.home.join(".cursor").join("mcp.json"));
-    }
-    files
-        .iter()
-        .filter_map(|path| fs::metadata(path).ok()?.modified().ok())
-        .filter_map(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
-        .filter_map(|age| i64::try_from(age.as_secs()).ok())
-        .max()
-}
-
 /// Whether the AI tool has a settings folder here, so it is one the person uses.
 pub(crate) fn settings_here(environment: &Environment, harness: &str) -> bool {
     hook_files(environment, harness)

@@ -24,17 +24,16 @@ pub(super) fn driver_name(driver: &str) -> String {
 }
 
 impl Status {
-    /// The one line that sums the routes up. It says that protection is on only when it is.
+    /// The one line that sums up the configured routes and historical answers.
     pub(crate) fn headline(&self) -> String {
         match self.word() {
-            "on" => "Browser protection is on.".to_owned(),
             "ready" => {
                 let last = self.routes.iter().filter_map(|route| route.last.as_ref());
                 last.map(|(at, _)| *at).max().map_or_else(
                     || "Browser protection is ready. Guard has not seen a browser step yet.".into(),
                     |at| {
                         format!(
-                            "Browser protection is set up. Guard last checked a browser step on {}.",
+                            "Browser protection is set up. Guard last checked a browser step on {}; the current route is not verified.",
                             day(at)
                         )
                     },
@@ -81,12 +80,8 @@ fn day(unix: i64) -> String {
 
 fn state_words(route: &Route) -> String {
     match (route.state, &route.last) {
-        (State::Protected, Some((at, _))) => {
-            format!("Protected, last checked a step on {}", day(*at))
-        }
-        (State::Protected, None) => "Protected".to_owned(),
         (State::Ready, Some((at, version))) => format!(
-            "Set up, not checked since. Guard {version} last checked a step on {}",
+            "Set up, current route not verified. Last recorded step on {} (recorded Guard version {version})",
             day(*at)
         ),
         (State::Ready, None) => "Ready, no browser step seen yet".to_owned(),

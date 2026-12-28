@@ -6,16 +6,10 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-use crate::browser_doctor::hooks;
 use crate::browser_driver_connect::Environment;
 use crate::browser_live::routes::{answered, Answered};
 use crate::guard_config_resolve::{watch_deadlines, WatchInput};
 use crate::local_store_read::{open_read_only, STORE_FILE_NAME};
-
-/// How long one answer shows that a route works. After that the person sees its date instead.
-const PROOF_LASTS: i64 = 7 * 24 * 60 * 60;
-/// A clock that was set back a little does not make an answer unusable.
-const CLOCK_SLACK: i64 = 5 * 60;
 
 /// One AI tool Guard was installed into or removed from.
 #[derive(Debug, Clone, PartialEq)]
@@ -87,21 +81,6 @@ impl Facts {
 
     pub(super) fn only_records(&self, harness: &str) -> bool {
         *self.records_in.get(harness).unwrap_or(&self.records)
-    }
-
-    /// Whether an answer at `at` by Guard `version` still speaks for `harness` as it stands now: this
-    /// version of Guard gave it, the settings that hold the hooks have not changed since, and it is
-    /// not old. An answer from before any of these shows only what was true then.
-    pub(super) fn proves(
-        &self,
-        environment: &Environment,
-        harness: &str,
-        (at, version): (i64, &str),
-        now: i64,
-    ) -> bool {
-        version == crate::daemon_edge::package_version()
-            && (-CLOCK_SLACK..=PROOF_LASTS).contains(&(now - at))
-            && hooks::changed_unix(environment, harness).is_none_or(|changed| changed <= at)
     }
 
     /// Whether the hooks the install of `harness` recorded still stand; `None` when that cannot be
