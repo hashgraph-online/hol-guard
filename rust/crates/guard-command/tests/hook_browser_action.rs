@@ -345,12 +345,23 @@ fn a_launch_names_its_package_and_the_arguments_after_it() {
             args: args(&["--isolated"]),
         })
     );
+    for npx in ["npx.cmd", "npx.CMD", r"C:\Program Files\nodejs\npx.CMD"] {
+        assert_eq!(
+            server_launch(npx, &args(&["chrome-devtools-mcp@1"])).map(|l| l.package),
+            Some("chrome-devtools-mcp".into()),
+            "{npx}"
+        );
+    }
     assert_eq!(
-        server_launch("npx.cmd", &args(&["chrome-devtools-mcp@1"])).map(|l| l.package),
-        Some("chrome-devtools-mcp".into())
+        server_launch("npx.bat.x", &args(&["chrome-devtools-mcp@1"])).map(|l| l.package),
+        Some("npx.bat.x".into())
     );
     assert_eq!(
         server_launch("C:\\tools\\chrome-devtools-mcp.exe", &[]),
+        None
+    );
+    assert_eq!(
+        server_launch("C:\\tools\\chrome-devtools-mcp.EXE", &[]),
         None
     );
 }

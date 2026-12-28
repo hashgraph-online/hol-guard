@@ -216,8 +216,9 @@ def written_down(folders: Iterable[Path]) -> list[str]:
             except FileNotFoundError:
                 continue
             except PermissionError:
-                # Windows lets nobody read the lock file of a running Guard. Any other file counts.
-                if ON_WINDOWS and path.suffix == ".lock":
+                # Windows lets nobody read a file a running Guard has locked. Its lock files hold no
+                # text, and an empty file holds nothing at all. Any other file counts.
+                if ON_WINDOWS and (path.suffix == ".lock" or path.stat().st_size == 0):
                     continue
                 raise
             found |= {name for name, value in texts.items() if value in content}

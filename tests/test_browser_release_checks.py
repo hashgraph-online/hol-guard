@@ -398,10 +398,11 @@ def test_the_search_of_the_disk_reads_every_file(tmp_path: Path) -> None:
     assert hijack.leaks.written_down([tmp_path]) == ["command", "page"]
 
 
-def test_only_a_lock_file_on_windows_may_be_left_unread(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_only_a_locked_file_without_text_on_windows_may_be_left_unread(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "owner.lock").write_bytes(b"")
     (tmp_path / "guard.log").write_text(hijack.leaks.UNSENT["page"], encoding="utf-8")
-    locked = {"owner.lock"}
+    (tmp_path / ".workspace-readiness-0.live").write_bytes(b"")
+    locked = {"owner.lock", ".workspace-readiness-0.live"}
     read = Path.read_bytes
 
     def read_bytes(path: Path) -> bytes:
