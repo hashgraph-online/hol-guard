@@ -198,6 +198,26 @@ def unavailable_reason_fields(
     return {}
 
 
+def outage_request(
+    payload: Mapping[str, object],
+    writing: bool,
+    watch_continue: bool,
+    **fields: str | None,
+) -> dict[str, object]:
+    """Encode both transports from the packaged Rust request specification."""
+    spec = _OUTAGE["request"]
+    keys = spec["payload"][int(writing)]
+    request: dict[str, object] = {
+        "payload": dict(payload)
+        if keys is None
+        else {key: value for key in keys if isinstance(value := payload.get(key), str)}
+    }
+    request.update((key, fields[key]) for key in spec["text"] if fields.get(key) is not None)
+    if watch_continue:
+        request["watch_continue"] = True
+    return request
+
+
 def standalone_unavailable_event(
     payload: Mapping[str, object],
     harness: str,
@@ -213,22 +233,16 @@ def standalone_unavailable_event(
     """Render an outage response without the resident or tool contents."""
     from .mdm.runtime_request import runtime_answer
 
-    request: dict[str, object] = {
-        "harness": harness,
-        "payload": {
-            key: value for key in offline_availability()["event_fields"] if isinstance(value := payload.get(key), str)
-        },
-    }
-    for key, value in (
-        ("reason_code", reason_code),
-        ("reason", reason),
-        ("prompt_reason", prompt_reason),
-        ("failure_code", failure_code),
-    ):
-        if value is not None:
-            request[key] = value
-    if watch_continue:
-        request["watch_continue"] = True
+    request = outage_request(
+        payload,
+        False,
+        watch_continue,
+        reason_code=reason_code,
+        reason=reason,
+        prompt_reason=prompt_reason,
+        failure_code=failure_code,
+    )
+    request["harness"] = harness
     protocol = offline_availability()["outage_protocol"]
     attempts = protocol["attempts"][int(include_structured_outage)]
     if len(attempts) > 1:

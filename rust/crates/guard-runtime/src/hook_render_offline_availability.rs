@@ -49,6 +49,12 @@ fn outage_protocol() -> Value {
         "event_overrides": {(facts::runtime_event(&permission)): identity["event_name"]},
         "activity_owned": ([false, true].map(|direct| [false, true].map(|recorded| direct || recorded))),
         "renderers": ["resident", "standalone"],
+        // A read-only outage needs only the event aliases, even on the resident
+        // transport. Only the activity writer needs the original tool input.
+        "request": {
+            "text": ["reason_code", "reason", "prompt_reason", "failure_code"],
+            "payload": [facts::CLI_EVENT_KEYS, Value::Null],
+        },
         "command": super::CLI_COMMAND,
         "standalone_ms": 250,
         "verdict_feature": super::CLI_VERDICT_FEATURE,

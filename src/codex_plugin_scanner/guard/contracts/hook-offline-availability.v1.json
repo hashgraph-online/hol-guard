@@ -1986,6 +1986,10 @@
     "event_overrides": {"copilotPermissionRequest": "PermissionRequest"},
     "activity_owned": [[false, true], [true, true]],
     "renderers": ["resident", "standalone"],
+    "request": {
+      "text": ["reason_code", "reason", "prompt_reason", "failure_code"],
+      "payload": [["event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName"], null]
+    },
     "command": "hook-unavailable-event",
     "standalone_ms": 250,
     "verdict_feature": "native-hook-unavailable-verdict-v1",

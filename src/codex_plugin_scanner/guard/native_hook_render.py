@@ -132,26 +132,22 @@ def native_unavailable_event_response(
     evidence admission. Python only decodes this transport envelope.
     """
 
-    params: dict[str, object] = {
-        "payload": dict(payload),
-        "record_post_tool_activity": record_post_tool_activity,
-    }
+    params = _native_hook_availability.outage_request(
+        payload,
+        record_post_tool_activity or record_pre_tool_activity,
+        watch_continue,
+        reason_code=reason_code,
+        reason=reason,
+        prompt_reason=prompt_reason,
+        failure_code=failure_code,
+    )
+    params["record_post_tool_activity"] = record_post_tool_activity
     if record_pre_tool_activity:
         params["record_pre_tool_activity"] = True
     if include_structured_outage:
         params["include_structured_outage"] = True
         if workspace is not None and workspace.is_absolute():
             params["workspace"] = str(workspace)
-    if reason_code is not None:
-        params["reason_code"] = reason_code
-    if reason is not None:
-        params["reason"] = reason
-    if prompt_reason is not None:
-        params["prompt_reason"] = prompt_reason
-    if failure_code is not None:
-        params["failure_code"] = failure_code
-    if watch_continue:
-        params["watch_continue"] = True
     # A foreign pre-upgrade resident rejects the new kind before recording.
     # The installed standalone renderer can then apply the same failure code.
     rendered = native_render_cli(
@@ -161,27 +157,9 @@ def native_unavailable_event_response(
         guard_home=guard_home,
         deadline=deadline,
     )
-    if rendered is None or rendered[0] != "document" or not isinstance(rendered[1], Mapping):
-        return None
-    document = rendered[1]
-    event_name = document.get("event_name")
-    response = document.get("response")
-    if not isinstance(event_name, str) or not event_name or not isinstance(response, Mapping):
-        return None
-    result: dict[str, object] = {
-        "event_name": event_name,
-        "response": {str(key): value for key, value in response.items()},
-        "activity_recorded": document.get("activity_recorded") is True,
-    }
-    if isinstance(pending := document.get("post_tool_activity_pending"), bool):
-        result["post_tool_activity_pending"] = pending
-    if document.get("watch_continue") is True:
-        result["watch_continue"] = True
-    if include_structured_outage:
-        for key in ("structured_outage", "structured_outage_response"):
-            if isinstance(outage := document.get(key), dict):
-                result[key] = outage
-    return result
+    # The Rust reply route distinguishes a missing stamp from a malformed one.
+    # Keep event identity even when the renderer omitted the response.
+    return rendered[1] if rendered is not None and rendered[0] == "document" else None
 
 
 def native_render_cli(

@@ -53,7 +53,7 @@ def cursor_native_hook_state(context: HarnessContext) -> dict[str, object]:
 def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
     """Hand a legacy frozen Cursor launch to the native bridge."""
     from .hook_review.hook_fail_closed import CURSOR_FROZEN, CURSOR_LAUNCH, CURSOR_REPLIES
-    from .native_hook_availability import projected_route
+    from .native_hook_availability import _same_field, projected_route
     from .native_runtime import _isolated_environment_with, persistent_executable, runtime_for_call
     from .strict_json_pairs import unique_json_object
 
@@ -86,7 +86,9 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
 
     # Previous runtimes omit the launch plan. Never execute commands supplied
     # by a resident that disagree with the packaged native protocol.
-    if plan.get("transport", CURSOR_LAUNCH) != CURSOR_LAUNCH or plan.get("replies", CURSOR_REPLIES) != CURSOR_REPLIES:
+    if not _same_field(plan.get("transport", CURSOR_LAUNCH), CURSOR_LAUNCH) or not _same_field(
+        plan.get("replies", CURSOR_REPLIES), CURSOR_REPLIES
+    ):
         return unavailable()
     mode = "frozen" if getattr(sys, "frozen", False) else "source"
     for candidate in CURSOR_LAUNCH[mode]:
