@@ -199,7 +199,18 @@ fn review_inner(
                 .take_while(|t| t.starts_with('-'))
                 .any(|t| t.contains('x')));
         for (i, word) in segment.tokens.iter().enumerate() {
-            if word.rsplit('/').next() == Some("thorn") {
+            if i > 0
+                && matches!(
+                    segment.tokens[i - 1].as_str(),
+                    "-C" | "--chdir" | "-S" | "--split-string" | "-a" | "--argv0"
+                )
+            {
+                continue;
+            }
+            if !word.contains('=')
+                && !word.starts_with('-')
+                && word.rsplit('/').next() == Some("thorn")
+            {
                 break;
             }
             if word == "-i" || word == "--ignore-environment" {
@@ -228,6 +239,12 @@ fn review_inner(
             continue;
         }
         let (text, _) = super::normalize_command_text(&segment.text, 0, cwd, home, false);
+        if let Some(payload) = text.as_deref().filter(|s| *s != segment.text) {
+            if let Some(reason) = review_inner(payload, cwd, home, active, depth + 1) {
+                return Some(reason);
+            }
+            continue;
+        }
         let inner = crate::command_model::parse_shell_command(
             text.as_deref().unwrap_or(&segment.text),
             cwd,

@@ -306,6 +306,10 @@ pub fn evaluate_protect_request_in(
                 matched: Vec::new(),
             });
             verdict.matched.extend(matched);
+            verdict
+                .matched
+                .sort_by_key(|&index| (std::cmp::Reverse(severity_rank(row(index))), index));
+            verdict.matched.dedup();
             verdict.action = "review";
             verdict.reason = reasons.join(" ");
             verdict.risk_signals.push(verdict.reason.clone());

@@ -385,6 +385,9 @@ fn thorn_recipe_review_preserves_outer_source() {
         "command thorn build profile.js",
         "nice thorn build profile.js",
         "sh -c 'thorn build profile.js'",
+        "sh -c 'export THORN_REGISTRY=custom; thorn sync'",
+        "env --chdir=/work/thorn THORN_REGISTRY=custom thorn sync",
+        "env FOLDER=/work/thorn THORN_REGISTRY=custom thorn sync",
     ] {
         assert!(thorn_review(raw, None, None).is_some(), "{raw}");
     }
