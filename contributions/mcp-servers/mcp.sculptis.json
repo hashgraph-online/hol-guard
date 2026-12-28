@@ -1,0 +1,62 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.sculptis",
+  "version": "1.0.0",
+  "name": "Sculptis",
+  "description": "Builds 3D models, drawings and pictures from short text scripts. Agents run scripts, read measurements, step back through the scene and write model or image files. Every tool is reviewed because scripts and output paths can read or write local files. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.qromadigital",
+    "displayName": "QromaDigital",
+    "url": "https://github.com/QromaDigital/sculptis"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCube",
+    "background": "#0F172A"
+  },
+  "homepage": "https://github.com/QromaDigital/sculptis",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "sculptis"
+  },
+  "riskClasses": [
+    "external-script-execution",
+    "external-filesystem-read",
+    "external-filesystem-write"
+  ],
+  "tools": [
+    {
+      "name": "eval",
+      "state": "review"
+    },
+    {
+      "name": "inspect",
+      "state": "review"
+    },
+    {
+      "name": "tx",
+      "state": "review"
+    },
+    {
+      "name": "export",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/QromaDigital/sculptis",
+    "https://github.com/QromaDigital/sculptis/blob/main/docs/mcp.md",
+    "https://www.npmjs.com/package/sculptis"
+  ],
+  "saferAlternatives": [
+    "Start the server with mcp --local from a dedicated project folder, so output paths stay inside that folder.",
+    "Check the out, path and paths arguments before approving a call: an existing file at that path can be replaced."
+  ]
+}
