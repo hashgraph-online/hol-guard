@@ -49,6 +49,11 @@ def write_home_tree(home: Path) -> None:
     # A home Cargo configuration that caps parallel builds, as on a laptop
     # shared with other work. It names no program, so Cargo's manifest
     # questions keep their answer from every checkout below the home.
+    # The public browser driver, started the way its own instructions say.
+    _write(
+        home / ".claude.json",
+        '{"mcpServers": {"playwright": {"command": "npx", "args": ["@playwright/mcp@latest"]}}}\n',
+    )
     _write(home / ".cargo" / "config.toml", "[build]\njobs = 2\n")
     # A checkout whose Cargo configuration hands `rustc` a codegen backend
     # library, which `rustc` loads while it answers the target query.

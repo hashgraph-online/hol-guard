@@ -48,6 +48,7 @@ mod saved;
 use saved::blocked_or_unknown;
 #[path = "policy_enforcement_browser_opened.rs"]
 mod opened;
+use opened::on_driver_pages;
 pub(crate) use opened::{product_asked, ships_with_product};
 
 const MCP_TOOL_RISK: &str = "mcp_dangerous_tool";
@@ -72,7 +73,9 @@ pub(super) fn routine_browser_call(
     session_cwd: Option<&str>,
     home_dir: Option<&str>,
 ) -> bool {
-    if product_asked(payload, harness, session_cwd, home_dir) {
+    if product_asked(payload, harness, session_cwd, home_dir)
+        || on_driver_pages(payload, harness, event, session_cwd, home_dir)
+    {
         return true;
     }
     with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
@@ -432,9 +435,10 @@ pub(super) fn lift_unless_held(
     home_dir: Option<&str>,
 ) -> bool {
     let harness = result.action.harness.as_str();
-    let product = product_asked(payload, harness, cwd, home_dir);
     let event = result.action.event.as_str();
-    !blocked_or_unknown(payload, harness, event, cwd, home_dir, product)
+    let exact = product_asked(payload, harness, cwd, home_dir)
+        || on_driver_pages(payload, harness, event, cwd, home_dir);
+    !blocked_or_unknown(payload, harness, event, cwd, home_dir, exact)
         && lift_unless_stale(result, home_dir)
 }
 

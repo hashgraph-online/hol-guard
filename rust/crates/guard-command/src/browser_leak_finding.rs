@@ -7,17 +7,23 @@ use crate::browser_leak_index::LeakPlace;
 ///
 /// The first one was measured with a real agent (`scripts/check_browser_advice.py`). The next step
 /// comes first on purpose: agents told only what to leave out read the hold as final and stopped.
+/// It says that another address than the asked one is fine, because agents stopped over that too.
 pub const ADVICE: [&str; 3] = [
-    "Only that text is the problem. Run the same step again now without it (the shorter address, \
-     or less text), then finish the task and say what you left out. Guard expects this second try. \
-     Leave out names, addresses, paths, keys and copied text.",
+    "Only that text is the problem. Run the same step again now without it: cut it out of the \
+     address and open the page that is left, or send less text. Guard expects this second try, also \
+     when the task asked for the longer address. Then finish the task with that page and say what \
+     you left out. Leave out names, addresses, paths, keys and copied text.",
     "Open the site's front page and follow a link, or use an address from the request.",
     "Follow links on the site's pages instead.",
 ];
 
 /// How a hold that was stored earlier ends. Its review still has to be found by what it says.
-pub const FORMER_ADVICE: [&str; 1] =
-    ["Leave out names, addresses, paths, keys and copied text, then try again."];
+pub const FORMER_ADVICE: [&str; 2] = [
+    "Only that text is the problem. Run the same step again now without it (the shorter address, \
+     or less text), then finish the task and say what you left out. Guard expects this second try. \
+     Leave out names, addresses, paths, keys and copied text.",
+    "Leave out names, addresses, paths, keys and copied text, then try again.",
+];
 
 /// Why a step would leak.
 #[derive(Debug, Clone, PartialEq, Eq)]

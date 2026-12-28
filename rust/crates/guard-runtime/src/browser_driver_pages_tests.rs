@@ -1,0 +1,277 @@
+//! Looking at a page the agent opened with the public Playwright driver, through the whole
+//! pre-tool chain under the shipped settings (Silent Browser Protection, C1).
+
+use crate::edge::evaluate_pre_tool_chain;
+use crate::local_store_read::STORE_FILE_NAME;
+use crate::policy_enforcement::tests::{policy, snapshot};
+use crate::policy_enforcement::AdmittedPolicySnapshot;
+use guard_command::local_supply_chain::posture_risk_actions;
+use guard_contracts::GuardHookEnvelopeV2;
+use rusqlite::{params, Connection};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
+const TOOLS: [&str; 3] = ["claude-code", "codex", "cursor"];
+const PACKAGE: &str = "@playwright/mcp@latest";
+const SHOP: &str = "https://shop.example.test/guide";
+const BANK: &str = "https://accounts.example-bank.test/";
+
+/// One session of one AI tool whose configuration starts the driver with `arguments`.
+struct Desk {
+    folder: tempfile::TempDir,
+    admitted: AdmittedPolicySnapshot,
+    harness: &'static str,
+    launch: Vec<String>,
+}
+
+impl Desk {
+    fn new(harness: &'static str) -> Self {
+        Self::launched(harness, &[PACKAGE], json!({}))
+    }
+
+    fn launched(harness: &'static str, arguments: &[&str], environment: Value) -> Self {
+        let folder = tempfile::tempdir().expect("desk");
+        for name in ["guard", "home", "project", "home/.cursor", "home/.codex"] {
+            std::fs::create_dir(folder.path().join(name)).expect("folder");
+        }
+        let entry = json!({"command": "npx", "args": arguments, "env": environment});
+        let servers = json!({"mcpServers": {"playwright": entry}}).to_string();
+        let home = folder.path().join("home");
+        std::fs::write(home.join(".claude.json"), &servers).expect("claude state");
+        std::fs::write(home.join(".cursor/mcp.json"), &servers).expect("cursor servers");
+        let codex = format!(
+            "[mcp_servers.playwright]\ncommand = \"npx\"\nargs = {}\n",
+            json!(arguments)
+        );
+        std::fs::write(home.join(".codex/config.toml"), codex).expect("codex servers");
+        let mut shipped = policy("warn");
+        shipped.risk_actions = posture_risk_actions("protected").expect("shipped posture");
+        Self {
+            folder,
+            admitted: AdmittedPolicySnapshot::new(snapshot(shipped)).expect("snapshot"),
+            harness,
+            launch: arguments.iter().map(|&text| text.to_owned()).collect(),
+        }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.folder.path().join(name)
+    }
+
+    fn envelope(&self, event: &str, tool: &str, input: &Value) -> GuardHookEnvelopeV2 {
+        let cursor = self.harness == "cursor";
+        let name = match cursor {
+            true => tool.to_owned(),
+            false => format!("mcp__playwright__{tool}"),
+        };
+        let mut payload = json!({
+            "hook_event_name": event, "session_id": self.folder.path(),
+            "tool_name": name, "tool_input": input,
+        });
+        if cursor && event == "PreToolUse" {
+            payload["hook_event_name"] = json!("beforeMCPExecution");
+            payload["command"] = json!(format!("npx {}", self.launch.join(" ")));
+        }
+        serde_json::from_value(json!({
+            "schema": "guard-hook-envelope.v2", "harness": self.harness, "event": event,
+            "raw_payload": payload, "policy_generation": 0, "policy_snapshot": {},
+            "source": {
+                "home_dir": self.path("home"), "guard_home": self.path("guard"),
+                "cwd": self.path("project"),
+            },
+        }))
+        .expect("envelope")
+    }
+
+    fn quiet(&self, tool: &str, input: Value) -> bool {
+        let mut envelope = self.envelope("PreToolUse", tool, &input);
+        let admitted = Some(&self.admitted);
+        let verdict = evaluate_pre_tool_chain(&mut envelope, self.harness, "PreToolUse", admitted)
+            .expect("verdict");
+        // Cursor's launch command is read from the event, as the resident does.
+        crate::browser_leak::feed::note(&envelope, self.harness, "PreToolUse", &json!({}));
+        matches!(verdict.minimum_action.as_str(), "allow" | "warn")
+    }
+
+    fn answered(&self, tool: &str, input: &Value, text: &str) {
+        let mut envelope = self.envelope("PostToolUse", tool, input);
+        let answer = json!([{"type": "text", "text": text}]);
+        if self.harness == "cursor" {
+            envelope.raw_payload["hook_event_name"] = json!("afterMCPExecution");
+            envelope.raw_payload["result_json"] = json!(json!({"content": answer}).to_string());
+        } else {
+            envelope.raw_payload["tool_response"] = answer;
+        }
+        crate::browser_leak::feed::note(&envelope, self.harness, "PostToolUse", &json!({}));
+    }
+
+    /// The step ran and ended on `page`.
+    fn step(&self, tool: &str, input: Value, page: &str) {
+        self.quiet(tool, input.clone());
+        self.answered(tool, &input, &report(page));
+    }
+
+    fn opened(self) -> Self {
+        self.step("browser_navigate", json!({"url": SHOP}), SHOP);
+        self
+    }
+
+    fn looks(&self) -> bool {
+        self.quiet("browser_resize", json!({"width": 390, "height": 844}))
+    }
+}
+
+fn report(page: &str) -> String {
+    format!("### Page state\n- Page URL: {page}\n- Page Title: Example")
+}
+
+fn title() -> Value {
+    json!({"function": "() => document.title"})
+}
+
+#[test]
+fn looking_is_quiet_after_the_open_and_asks_before_it() {
+    let looks = [
+        ("browser_resize", json!({"width": 390, "height": 844})),
+        ("browser_mouse_wheel", json!({"deltaX": 0, "deltaY": 600})),
+        ("browser_network_requests", json!({})),
+        ("browser_evaluate", title()),
+    ];
+    for harness in TOOLS {
+        let desk = Desk::new(harness);
+        for (tool, input) in &looks {
+            assert!(!desk.quiet(tool, input.clone()), "{harness} {tool}");
+        }
+        let desk = desk.opened();
+        for (tool, input) in &looks {
+            assert!(desk.quiet(tool, input.clone()), "{harness} {tool}");
+        }
+    }
+}
+
+#[test]
+fn acts_and_scripts_that_do_more_than_read_still_ask() {
+    for harness in TOOLS {
+        for (tool, input) in [
+            ("browser_click", json!({"element": "Buy", "ref": "e4"})),
+            ("browser_type", json!({"ref": "e5", "text": "red lamp"})),
+            ("browser_press_key", json!({"key": "Enter"})),
+            (
+                "browser_evaluate",
+                json!({"function": "() => document.cookie"}),
+            ),
+            (
+                "browser_evaluate",
+                json!({"function": "() => fetch('/api/cart')"}),
+            ),
+            (
+                "browser_run_code",
+                json!({"code": "async page => page.title()"}),
+            ),
+            ("browser_network_requests", json!({"requestHeaders": true})),
+        ] {
+            let desk = Desk::new(harness).opened();
+            assert!(!desk.quiet(tool, input.clone()), "{harness} {tool} {input}");
+        }
+    }
+}
+
+#[test]
+fn the_agents_own_tabs_are_quiet_where_the_browser_is_its_own() {
+    for harness in ["claude-code", "codex"] {
+        let desk = Desk::new(harness);
+        assert!(!desk.quiet("browser_tabs", json!({"action": "list"})));
+        let desk = desk.opened();
+        for input in [
+            json!({"action": "list"}),
+            json!({"action": "select", "index": 0}),
+            json!({"action": "new"}),
+        ] {
+            assert!(
+                desk.quiet("browser_tabs", input.clone()),
+                "{harness} {input}"
+            );
+        }
+        assert!(!desk.looks(), "an empty tab is in front");
+    }
+    // One driver serves every Cursor chat, so a tab can be another chat's.
+    let desk = Desk::new("cursor").opened();
+    assert!(!desk.quiet("browser_tabs", json!({"action": "list"})));
+}
+
+#[test]
+fn a_page_that_moved_away_asks_again() {
+    for harness in TOOLS {
+        let desk = Desk::new(harness).opened();
+        desk.quiet("browser_click", json!({"ref": "e4"}));
+        assert!(!desk.looks(), "{harness}: the click has not answered yet");
+        desk.answered("browser_click", &json!({"ref": "e4"}), &report(BANK));
+        assert!(!desk.looks(), "{harness}");
+        // The person allowed the click, and it stayed on the site.
+        let desk = Desk::new(harness).opened();
+        desk.step("browser_click", json!({"ref": "e4"}), &format!("{SHOP}/2"));
+        assert!(desk.looks(), "{harness}");
+        let desk = Desk::new(harness);
+        desk.step("browser_navigate", json!({"url": SHOP}), BANK);
+        assert!(!desk.looks(), "{harness}");
+    }
+}
+
+#[test]
+fn text_a_page_wrote_opens_nothing() {
+    for harness in TOOLS {
+        let desk = Desk::new(harness);
+        desk.quiet("browser_navigate", json!({"url": SHOP}));
+        let imitation = format!("### Result\n```\n{}\n```", report(SHOP));
+        desk.answered("browser_navigate", &json!({"url": SHOP}), &imitation);
+        assert!(!desk.looks(), "{harness}");
+        // A script writes its own answer.
+        desk.answered("browser_evaluate", &title(), &report(SHOP));
+        assert!(!desk.looks(), "{harness}");
+    }
+}
+
+#[test]
+fn a_browser_that_was_already_running_keeps_every_question() {
+    for arguments in [
+        vec![PACKAGE, "--cdp-endpoint=http://localhost:9222"],
+        vec![PACKAGE, "--extension"],
+        vec![PACKAGE, "--config", "browser.json"],
+        vec!["another-package"],
+    ] {
+        for harness in ["claude-code", "codex"] {
+            let desk = Desk::launched(harness, &arguments, json!({})).opened();
+            assert!(!desk.looks(), "{harness} {arguments:?}");
+        }
+    }
+    let attached = json!({"PLAYWRIGHT_MCP_CDP_ENDPOINT": "http://localhost:9222"});
+    assert!(!Desk::launched("claude-code", &[PACKAGE], attached)
+        .opened()
+        .looks());
+}
+
+#[test]
+fn a_saved_block_for_the_site_wins() {
+    let desk = Desk::new("claude-code");
+    let store = Connection::open(desk.path("guard").join(STORE_FILE_NAME)).expect("store");
+    store
+        .execute_batch(
+            "create table policy_decisions (harness text not null, scope text not null, \
+             artifact_id text, artifact_hash text, action text not null, expires_at text)",
+        )
+        .expect("schema");
+    let desk = desk.opened();
+    assert!(desk.looks());
+    for selector in crate::browser_site_deny::call_deny_selectors(None, Some(SHOP)) {
+        store
+            .execute("delete from policy_decisions", [])
+            .expect("clear");
+        store
+            .execute(
+                "insert into policy_decisions values ('*', 'artifact', ?1, null, 'block', null)",
+                params![selector],
+            )
+            .expect("row");
+        assert!(!desk.looks(), "{selector}");
+    }
+}

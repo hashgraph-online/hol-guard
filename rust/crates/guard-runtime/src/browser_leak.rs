@@ -16,6 +16,8 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+use guard_command::browser_driver_pages::DriverPages;
+use guard_command::browser_driver_step::DriverCall;
 use guard_command::browser_leak_check::{LeakSession, ADVICE, FORMER_ADVICE};
 use guard_command::browser_leak_pages::Pages;
 use guard_command::browser_leak_step::Leak;
@@ -98,6 +100,8 @@ pub(crate) struct Session {
     pub(crate) pages: Pages,
     /// The tabs in which the agent opened a page, by the product browser's server.
     tabs: HashMap<String, OpenedTabs>,
+    /// The pages the agent opened in a public driver's browser, by the driver's server.
+    drivers: HashMap<String, DriverPages>,
     /// Held calls and what they were held for, oldest first. One call can be judged several times.
     held: VecDeque<(String, String)>,
     /// What the hook found in its last stopped calls, and its answer to each without the leaks.
@@ -119,6 +123,7 @@ impl Session {
             leaks: LeakSession::resumed(),
             pages: Pages::default(),
             tabs: HashMap::new(),
+            drivers: HashMap::new(),
             held: VecDeque::new(),
             stopped: VecDeque::new(),
             steering: None,
@@ -126,6 +131,11 @@ impl Session {
             launched: HashMap::new(),
             clean: Default::default(),
         }
+    }
+
+    /// The pages of the driver `call` goes to.
+    pub(crate) fn pages_of(&mut self, call: &DriverCall) -> &mut DriverPages {
+        self.drivers.entry(call.server.clone()).or_default()
     }
 
     /// The tabs of the browser `call` goes to.

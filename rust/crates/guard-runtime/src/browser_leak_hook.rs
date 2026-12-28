@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use guard_command::browser_batch::{browser_batch_parts, BrowserBatchPart};
+use guard_command::browser_driver_step::DriverCall;
 use guard_command::browser_hook_mcp::{cursor_relay_server, hook_browser_mcp_call};
 use guard_command::browser_leak_address::site_of;
 use guard_command::browser_leak_pages::Pages;
@@ -326,6 +327,9 @@ pub(crate) fn note_verdict(
         with_session(&key, |session| {
             if let Some(product) = ProductCall::read(harness, payload) {
                 session.tabs_of(&product).starts(&product);
+            }
+            if let Some(driver) = DriverCall::read(harness, payload) {
+                session.pages_of(&driver).starts(&driver);
             }
             call.note(session);
         });

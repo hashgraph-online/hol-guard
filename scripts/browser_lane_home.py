@@ -15,7 +15,6 @@ import json
 import os
 import re
 import runpy
-import shlex
 import sqlite3
 import subprocess
 import sys
@@ -34,6 +33,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bench_browser_relay import send, start
 from browser_lane_drivers import DRIVERS
+from browser_lane_windows import opener as browser_stand_in
+from browser_lane_windows import own_folders, program, split
 from warm_path_probes import _ProxySession, alive_pids, clean_env, ensure_daemon, stop_services
 
 TOOLS = ("claude-code", "codex", "cursor")
@@ -104,7 +105,7 @@ class Lane:
 
     @property
     def cli(self) -> Path:
-        return self.python.parent / "hol-guard"
+        return self.python.parent / ("hol-guard.exe" if os.name == "nt" else "hol-guard")
 
     @property
     def home(self) -> Path:
@@ -180,9 +181,7 @@ class Lane:
         opened.write_text("", encoding="utf-8")
         stub = self.root / "stub"
         stub.mkdir(exist_ok=True)
-        opener = stub / "xdg-open"
-        opener.write_text(f'#!/bin/sh\nprintf "%s\\n" "$1" >> {shlex.quote(str(opened))}\n', encoding="utf-8")
-        opener.chmod(0o755)
+        opener = browser_stand_in(stub, opened)
         path = f"{stub}{os.pathsep}{self.env['PATH']}"
         self.guard("dashboard", extra_env={"PATH": path, "DISPLAY": ":99", "BROWSER": str(opener)})
         deadline = time.monotonic() + 15
@@ -215,7 +214,7 @@ class Lane:
             argv += DRIVERS[self.driver].unseen
         extra = entry.get("env")
         env = {**self.env, **{str(k): str(v) for k, v in (extra if isinstance(extra, dict) else {}).items()}}
-        self.session = _ProxySession(argv, env, self.workspace, self.stderr)
+        self.session = _ProxySession(program(argv, env), env, self.workspace, self.stderr)
         start(self.session)
         send(self.session, 2, "tools/list", {})
 
@@ -382,7 +381,7 @@ def handler_argv(handler: dict[str, object]) -> list[str]:
     """A handler's command, kept as a list or as one shell line, with its arguments after it."""
 
     command, arguments = handler.get("command"), handler.get("args")
-    argv = shlex.split(command) if isinstance(command, str) else command
+    argv = split(command) if isinstance(command, str) else command
     return [str(part) for given in (argv, arguments) if isinstance(given, list) for part in given]
 
 
@@ -481,6 +480,7 @@ def lane(python: Path, tool: str, *, guard_config: str = "", driver: str = "play
         for directory in (made.guard_home, made.workspace):
             directory.mkdir(parents=True)
         made.guard_home.chmod(0o700)
+        own_folders(made.env, made.home)
         # By path, because `ci` also names the folder beside this file.
         keychain = Path(__file__).resolve().parents[1] / "ci/gauntlet/fixture_keychain.py"
         runpy.run_path(str(keychain))["stage_fixture_keychain"](made.home)

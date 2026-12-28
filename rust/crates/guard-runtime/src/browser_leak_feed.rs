@@ -15,6 +15,7 @@
 //! An address in a file or in a command's output does not count as given (T019). No other tool is
 //! read. The answer has already reached the agent, so nothing here can hold it back.
 
+use guard_command::browser_driver_step::DriverCall;
 use guard_command::browser_leak_address::{is_local, is_public_page, site_of};
 use guard_command::browser_leak_index::LeakPlace;
 use guard_command::browser_leak_step::{plain, stored_values};
@@ -122,6 +123,11 @@ pub(crate) fn note(
                 let moved = product
                     .as_ref()
                     .and_then(|product| session.tabs_of(product).answered(product, shown));
+                let whole = cursor_call(session, harness, payload);
+                if let Some(driver) = DriverCall::read(harness, whole.as_ref().unwrap_or(payload)) {
+                    let page = answered_page(shown);
+                    session.pages_of(&driver).answered(&driver, page.as_deref());
+                }
                 read_answer(
                     session,
                     harness,
@@ -209,7 +215,8 @@ fn read_answer(
     let answer = answer.unwrap_or(&Value::Null);
     let mut read = Read::default();
     read.value(answer, 0);
-    if let Some(call) = Call::read(harness, payload).or_else(|| answered(session, harness, payload))
+    if let Some(call) = Call::read(harness, payload)
+        .or_else(|| Call::read(harness, &cursor_call(session, harness, payload)?))
     {
         // The hook does not know how the browser was started, so it never calls it clean.
         let page = if call.web {
@@ -255,9 +262,9 @@ fn cursor_launch<'a>(harness: &str, payload: &'a Value) -> Option<(&'a str, &'a 
         .then_some(named)
 }
 
-/// The browser call behind an MCP answer of Cursor's. The answer names only the bare tool, so the
-/// command that launches its server comes from the call Guard saw before.
-fn answered(session: &Session, harness: &str, payload: &Value) -> Option<Call> {
+/// The call behind an MCP answer of Cursor's. The answer names only the bare tool, so the command
+/// that launches its server comes from the call Guard saw before.
+fn cursor_call(session: &Session, harness: &str, payload: &Value) -> Option<Value> {
     if harness != "cursor" || payload.get("result_json").is_none() {
         return None;
     }
@@ -266,11 +273,15 @@ fn answered(session: &Session, harness: &str, payload: &Value) -> Option<Call> {
         .get("command")
         .and_then(Value::as_str)
         .or_else(|| session.launched.get(tool).map(String::as_str))?;
-    let call = json!({
+    // Cursor sends the arguments as an object or as a JSON text.
+    let input = payload.get("tool_input").cloned().unwrap_or_default();
+    let written = input
+        .as_str()
+        .and_then(|text| serde_json::from_str::<Value>(text).ok());
+    Some(json!({
         "hook_event_name": "beforeMCPExecution", "tool_name": tool, "command": command,
-        "tool_input": payload.get("tool_input").cloned().unwrap_or_default(),
-    });
-    Call::read(harness, &call)
+        "tool_input": written.unwrap_or(input),
+    }))
 }
 
 /// The called tool's name in lowercase letters and digits.

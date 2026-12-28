@@ -185,8 +185,13 @@ impl Desk {
     /// The step ran, and Guard reads what the browser answered.
     fn ran(&self, tool: &Tool, call: &Call, session: &str, answer: &Value) {
         let mut payload = payload(tool, call, session);
-        payload["hook_event_name"] = json!("PostToolUse");
-        payload["tool_response"] = answer.clone();
+        if tool.harness == "cursor" {
+            payload["hook_event_name"] = json!("afterMCPExecution");
+            payload["result_json"] = json!(json!({ "content": answer }).to_string());
+        } else {
+            payload["hook_event_name"] = json!("PostToolUse");
+            payload["tool_response"] = answer.clone();
+        }
         let envelope = self.envelope(tool, "PostToolUse", &payload);
         crate::browser_leak::feed::note(&envelope, &tool.harness, "PostToolUse", &json!({}));
     }
@@ -242,6 +247,29 @@ struct Browser {
 }
 
 impl Browser {
+    /// What the public driver says. Only some tools name the page, in the driver's own section.
+    fn driver_answer(&mut self, call: &Call) -> Value {
+        if let Some(url) = call.input["url"].as_str() {
+            url.clone_into(&mut self.page);
+        }
+        let named = [
+            "browser_navigate",
+            "browser_snapshot",
+            "browser_click",
+            "browser_type",
+            "browser_press_key",
+            "browser_fill_form",
+        ];
+        let text = match named.contains(&call.tool.as_str()) {
+            true => format!(
+                "### Page state\n- Page URL: {}\n- Page Title: Page",
+                self.page
+            ),
+            false => "### Result\nDone".to_owned(),
+        };
+        json!([{"type": "text", "text": text}])
+    }
+
     fn answer(&mut self, tool: &Tool, call: &Call) -> Option<Value> {
         let batch: Vec<(&str, &Value)> = match call.input["actions"].as_array() {
             Some(parts) => parts
@@ -252,7 +280,7 @@ impl Browser {
         };
         let pane = tool.id.ends_with("desktop-pane");
         if !pane && !tool.id.ends_with("chrome") {
-            return None;
+            return Some(self.driver_answer(call));
         }
         let (last, input) = *batch.last()?;
         for (name, input) in &batch {
