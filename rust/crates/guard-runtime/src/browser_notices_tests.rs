@@ -206,9 +206,58 @@ fn pre_upgrade_tracking_and_new_unanswered_routes_stay_distinct() {
         route("cursor", State::NotProtected),
     ]);
     let (notice, gone) = lost(&store, &both).unwrap().unwrap();
-    assert_eq!(gone, vec!["codex/playwright".to_owned()]);
+    assert_eq!(
+        gone,
+        vec![LostRoute {
+            key: "codex/playwright".to_owned(),
+            last: None,
+        }]
+    );
     assert!(notice.message.contains("Codex"));
     assert!(!notice.message.contains("Cursor"));
     told(&store, &gone).unwrap();
     assert_eq!(lost(&store, &both).unwrap(), None);
+}
+
+#[test]
+fn old_answers_do_not_rearm_a_notice_but_a_new_answer_can() {
+    let store = store();
+    let broken = || status(vec![route("codex", State::NotProtected)]);
+    let original = recorded("codex");
+    assert_eq!(shown(&store, &status(vec![original.clone()])), None);
+    assert!(shown(&store, &broken()).is_some());
+
+    // Reinstalling hooks does not turn the same recorded answer into a new
+    // observation, even if the reported version changes.
+    let mut old = original.clone();
+    old.last = Some((1_800_000_000, "different-version".to_owned()));
+    assert_eq!(shown(&store, &status(vec![old])), None);
+    assert_eq!(shown(&store, &broken()), None);
+
+    let mut older = original.clone();
+    older.last = Some((1_799_999_999, "older-version".to_owned()));
+    assert_eq!(shown(&store, &status(vec![older])), None);
+    assert_eq!(shown(&store, &broken()), None);
+
+    // A new historical answer is eligible for a later hook-gap notice.
+    let mut fresh = original;
+    fresh.last = Some((1_800_000_001, "3.62.0".to_owned()));
+    assert_eq!(shown(&store, &status(vec![fresh])), None);
+    assert!(shown(&store, &broken()).is_some());
+    assert_eq!(shown(&store, &broken()), None);
+}
+
+#[test]
+fn a_later_answer_keeps_its_notice_when_an_older_one_is_delivered() {
+    let store = store();
+    let broken = || status(vec![route("codex", State::NotProtected)]);
+    let original = recorded("codex");
+    assert_eq!(shown(&store, &status(vec![original.clone()])), None);
+    let (_, old) = lost(&store, &broken()).unwrap().unwrap();
+    let mut fresh = original;
+    fresh.last = Some((1_800_000_001, "3.62.0".to_owned()));
+    assert_eq!(shown(&store, &status(vec![fresh])), None);
+    told(&store, &old).unwrap();
+    assert!(shown(&store, &broken()).is_some());
+    assert_eq!(shown(&store, &broken()), None);
 }

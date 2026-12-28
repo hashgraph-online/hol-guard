@@ -7,7 +7,7 @@
 //!
 //! The daemon shows both. What it could not show is kept and tried again.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -20,6 +20,8 @@ use crate::browser_route_status::{Route, State, Status};
 
 // Keep the existing persisted key for outstanding pre-upgrade notices.
 const PROTECTED: &str = "protected-routes";
+// A recorded answer is historical, and must not re-arm a notice twice.
+const SEEN_ANSWERS: &str = "notice-seen-answer-times";
 const PAUSED: &str = "session-paused";
 /// A pause older than this is no news.
 const PAUSED_SECONDS: i64 = 600;
@@ -32,6 +34,12 @@ pub(crate) struct Notice {
     pub(crate) message: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LostRoute {
+    key: String,
+    last: Option<i64>,
+}
+
 /// The configured connections with a recorded answer, or a pending pre-upgrade notice, that now
 /// have a hook gap. This historical tracking does not prove current protection. They stay on record
 /// until [`told`], so a notice that could not be shown comes again.
@@ -41,40 +49,77 @@ pub(crate) struct Notice {
 pub(crate) fn lost(
     connection: &Connection,
     status: &Status,
-) -> rusqlite::Result<Option<(Notice, Vec<String>)>> {
+) -> rusqlite::Result<Option<(Notice, Vec<LostRoute>)>> {
     if !status.running || status.unreadable.is_some() {
         return Ok(None);
     }
-    let before: BTreeSet<String> = state::read(connection, PROTECTED)?;
+    // Keep the legacy pending keys and the answer high-water marks together.
+    let write = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+    let before: BTreeSet<String> = state::read(&write, PROTECTED)?;
+    let mut seen: BTreeMap<String, i64> = state::read(&write, SEEN_ANSWERS)?;
     let key = |route: &Route| format!("{}/{}", route.harness, route.driver);
+    let mut changed = false;
     let mut after = BTreeSet::new();
     let mut gone = Vec::new();
     for route in &status.routes {
-        let was = before.contains(&key(route));
+        let id = key(route);
+        let was = before.contains(&id);
+        let fresh = (route.state == State::Ready || was)
+            && route.last.as_ref().is_some_and(|(at, _)| {
+                if seen.get(&id).is_none_or(|prior| at > prior) {
+                    seen.insert(id.clone(), *at);
+                    changed = true;
+                    true
+                } else {
+                    false
+                }
+            });
         match route.state {
-            // A configured route with a recorded answer can later lose its
-            // hooks. Tracking this history does not verify current identity.
-            State::Ready if was || route.last.is_some() => {
-                after.insert(key(route));
+            // A recorded answer can seed a notice once. Neither its time nor
+            // its version verifies the current route or install.
+            State::Ready if was || fresh => {
+                after.insert(id);
             }
             State::NotProtected if was => {
-                after.insert(key(route));
+                after.insert(id);
                 gone.push(route);
             }
             State::Ready | State::NotProtected | State::Off => {}
         }
     }
     if after != before {
-        state::write(connection, PROTECTED, &after)?;
+        state::write(&write, PROTECTED, &after)?;
     }
-    Ok(lost_words(&gone).map(|notice| (notice, gone.into_iter().map(key).collect())))
+    if changed {
+        state::write(&write, SEEN_ANSWERS, &seen)?;
+    }
+    write.commit()?;
+    Ok(lost_words(&gone).map(|notice| {
+        let gone = gone
+            .into_iter()
+            .map(|route| {
+                let key = key(route);
+                let last = seen.get(&key).copied();
+                LostRoute { key, last }
+            })
+            .collect();
+        (notice, gone)
+    }))
 }
 
-/// The person knows about the lost connections `gone`.
-fn told(connection: &Connection, gone: &[String]) -> rusqlite::Result<()> {
-    let mut kept: BTreeSet<String> = state::read(connection, PROTECTED)?;
-    kept.retain(|route| !gone.contains(route));
-    state::write(connection, PROTECTED, &kept)
+/// The person knows about the lost connections `gone`. A newer answer
+/// recorded while the notice was being shown must keep its own obligation.
+fn told(connection: &Connection, gone: &[LostRoute]) -> rusqlite::Result<()> {
+    let write = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+    let mut kept: BTreeSet<String> = state::read(&write, PROTECTED)?;
+    let seen: BTreeMap<String, i64> = state::read(&write, SEEN_ANSWERS)?;
+    for route in gone {
+        if seen.get(&route.key).copied() == route.last {
+            kept.remove(&route.key);
+        }
+    }
+    state::write(&write, PROTECTED, &kept)?;
+    write.commit()
 }
 
 fn lost_words(gone: &[&Route]) -> Option<Notice> {

@@ -28,7 +28,11 @@ impl Status {
     pub(crate) fn headline(&self) -> String {
         match self.word() {
             "ready" => {
-                let last = self.routes.iter().filter_map(|route| route.last.as_ref());
+                let last = self
+                    .routes
+                    .iter()
+                    .filter(|route| route.state == State::Ready)
+                    .filter_map(|route| route.last.as_ref());
                 last.map(|(at, _)| *at).max().map_or_else(
                     || "Browser protection is ready. Guard has not seen a browser step yet.".into(),
                     |at| {
