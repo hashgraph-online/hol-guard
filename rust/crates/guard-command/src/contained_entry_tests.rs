@@ -213,10 +213,10 @@ fn a_harness_cannot_be_both_on_and_declined() {
     assert_eq!(effective(home.path()), Gate::new(BTreeSet::new()));
 }
 
-/// Exactly four macOS pairs and two Windows pairs are on by default; every
-/// other harness and platform pair is off.
+/// Exactly four macOS pairs, two Linux pairs and two Windows pairs are on by
+/// default; every other harness and platform pair is off.
 #[test]
-fn only_the_listed_macos_and_windows_pairs_are_on_by_default() {
+fn only_the_listed_pairs_are_on_by_default() {
     use guard_contracts::HarnessPlatform;
     let listed = |harness: &str, platform: HarnessPlatform| match platform {
         HarnessPlatform::Macos => ["claude-code", "codex", "oh-my-pi", "omp"].contains(&harness),

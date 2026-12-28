@@ -13,6 +13,7 @@ import pytest
 
 import codex_plugin_scanner.guard.cli.approval_commands as approval_commands
 import codex_plugin_scanner.guard.cli.commands_dispatch_local as dispatch
+import codex_plugin_scanner.guard.cli.protect_approvals as protect_approvals
 import codex_plugin_scanner.guard.cli.protect_inline_approval as inline
 from codex_plugin_scanner.guard.cli.render import _plain_text_protect
 from codex_plugin_scanner.guard.package_shim_status import PACKAGE_SHIM_STATUS_FD_ENV_VAR
@@ -330,3 +331,16 @@ def test_gate_messages_reach_the_terminal_before_the_install_runs(
     shown = terminal.shown()
     assert shown.index("waiting for your authenticator code") < shown.index("Allowed once. Running the install.")
     assert "waiting for your authenticator code" not in capsys.readouterr().err
+
+
+def test_a_command_guard_ran_for_the_launcher_keeps_its_output(capsys: pytest.CaptureFixture[str]) -> None:
+    """The launcher hides Guard's report of an allowed run, never the command's own output."""
+
+    execution = {"returncode": 0, "stdout": "11.6.1\n", "stderr": "npm notice\n"}
+    protect_approvals._write_shim_execution_output({"executed": True, "execution": execution})
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("11.6.1\n", "npm notice\n")
+
+    protect_approvals._write_shim_execution_output({"executed": False})
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", "")

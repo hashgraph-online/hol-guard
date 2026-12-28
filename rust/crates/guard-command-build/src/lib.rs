@@ -208,8 +208,17 @@ pub mod launch_identity;
 #[path = "../../guard-command/src/launch_identity_common.rs"]
 mod launch_identity_common;
 #[cfg(windows)]
+#[path = "../../guard-command/src/launch_identity_node_options.rs"]
+mod launch_identity_node_options;
+#[cfg(windows)]
 #[path = "../../guard-command/src/launch_identity_windows.rs"]
 mod launch_identity_windows;
+#[cfg(windows)]
+#[path = "../../guard-command/src/launch_identity_windows_entrypoint.rs"]
+mod launch_identity_windows_entrypoint;
+#[cfg(windows)]
+#[path = "../../guard-command/src/launch_identity_windows_launcher.rs"]
+mod launch_identity_windows_launcher;
 #[path = "../../guard-command/src/lifecycle_scripts_flag.rs"]
 pub mod lifecycle_scripts_flag;
 #[path = "../../guard-command/src/local_supply_chain.rs"]

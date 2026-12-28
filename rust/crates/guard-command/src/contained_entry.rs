@@ -125,10 +125,10 @@ impl Gate {
 /// The list lives here, beside the gate, because the build crate compiles
 /// this file on its own.
 ///
-/// Only the hooks whose delivery into Guard's sink a live lane has run. Linux
-/// cannot prove every protection case there, Oh My Pi has no sink on Windows,
-/// and the other harnesses have a hook route but no contained lane. The
-/// Windows box starts no shell: a command its step reader cannot read keeps
+/// Only the hooks whose delivery into Guard's sink a live lane has run. Oh My
+/// Pi has no live lane on Linux and no sink on Windows, and the other harnesses
+/// have a hook route but no contained lane. A Linux host where the box cannot
+/// start keeps its reviews. The Windows box starts no shell: a command its step reader cannot read keeps
 /// its review there (ADR 0031).
 pub const DEFAULT_ON_PAIRS: [(&str, guard_contracts::HarnessPlatform); 8] = [
     ("claude-code", guard_contracts::HarnessPlatform::Linux),

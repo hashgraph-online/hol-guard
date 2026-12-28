@@ -10416,22 +10416,6 @@
    {
     "sha256": "94a094093078008d83b7e17d8c5a141392c741f7b1dfb4450e8aa8b50858b715",
     "reason": "Windows runs the scripted cases with the sandbox on, sends shell-line hooks to Git Bash and can stage stalled rules"
-   },
-   {
-    "sha256": "94a094093078008d83b7e17d8c5a141392c741f7b1dfb4450e8aa8b50858b715",
-    "reason": "Windows runs the scripted cases with the sandbox on, sends shell-line hooks to Git Bash and can stage stalled rules"
-   },
-   {
-    "sha256": "94a094093078008d83b7e17d8c5a141392c741f7b1dfb4450e8aa8b50858b715",
-    "reason": "Windows runs the scripted cases with the sandbox on, sends shell-line hooks to Git Bash and can stage stalled rules"
-   },
-   {
-    "sha256": "94a094093078008d83b7e17d8c5a141392c741f7b1dfb4450e8aa8b50858b715",
-    "reason": "Windows runs the scripted cases with the sandbox on, sends shell-line hooks to Git Bash and can stage stalled rules"
-   },
-   {
-    "sha256": "94a094093078008d83b7e17d8c5a141392c741f7b1dfb4450e8aa8b50858b715",
-    "reason": "Windows runs the scripted cases with the sandbox on, sends shell-line hooks to Git Bash and can stage stalled rules"
    }
   ]
  }

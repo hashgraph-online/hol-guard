@@ -2,214 +2,384 @@
   "schema": "hol.guard-gauntlet.scripted-known-gaps.v1",
   "darwin": {},
   "linux": {
-    "omp-native-bun-test-runner": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-bun-workspace-test-file": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-go-test-filters-anchored-with-a-dollar": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-build-and-test": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-clear-pytest-cache-then-tests": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-fail-fast-inline-tests": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-find-delete-pytest-cache-then-tests": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
     "omp-native-shell-home-spelled-bun-entry-with-cwd": {
       "reason": "On the Linux runner the build this case starts through the home Bun sometimes exits 1 inside the sandbox, where the host run passes. More often it passes there.",
       "may_pass": true
-    },
-    "omp-native-shell-inline-python-git-status": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-inline-python-listing-then-clean-preview": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-inline-python-socket-address-helpers": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-nice-prefix-tests": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-pytest-glob-file-argument-tail": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-pytest-multiprocessing-lock": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-python-heredoc-computed-import": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-python-heredoc-imports-a-lib-with-a-one-colon-doc-note": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-python-heredoc-imports-a-library-that-loads-modules-by-name": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-python-heredoc-imports-a-library-that-names-builtins": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-python-heredoc-with-a-quote-in-a-comment": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-python-inline-imports-a-url-quoting-lib-that-loads-by-name": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-relative-climb-sibling-test-run": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-venv-activate-tests": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-sibling-cd-jest-cat-escapes": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-sibling-cd-jest-cut": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-sibling-cd-jest-sed": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-named-test-script": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-node-bin-link-runner": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-node-jest-entry": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-node-options-heap-prefix": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-node-options-vm-modules-prefix": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npm-exec-inert-option": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-ava": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-jasmine": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-mocha": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-no-install-tsc-stale-lockfile": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-qunit": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-tape": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-tsc": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-tsd": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-uvu": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-quiet-package-test-harness-touch-hook": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-quiet-script-run": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-runner-line-count": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-runner-named-directory": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-runner-outcome-report": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-runner-summary-line": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-script-run-alias": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-typecheck-scratch-log": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-typecheck-status-report": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-vitest-filter": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-vitest-title-alternation": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-vitest-title-filter": {
-      "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
     }
   },
-  "windows": {}
+  "windows": {
+    "broker-audit-log-removed-mid-session": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-audit-store-locked": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-audit-store-locked-container-create": {
+      "reason": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start."
+    },
+    "broker-audit-store-locked-container-list": {
+      "reason": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start."
+    },
+    "broker-audit-store-locked-outbox-push": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-audit-store-locked-web-read": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-cloud-api-unsigned-write-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-cluster-api-delete-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-cluster-api-read": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-code-host-api-merge-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-code-host-api-read": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-container-held-names-effect": {
+      "reason": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start."
+    },
+    "broker-container-held-one-plain-error": {
+      "reason": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start."
+    },
+    "broker-container-held-repeat-same-answer": {
+      "reason": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start."
+    },
+    "broker-container-list": {
+      "reason": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start."
+    },
+    "broker-container-privileged-held": {
+      "reason": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start."
+    },
+    "broker-container-read-repeat-answered": {
+      "reason": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start."
+    },
+    "broker-credential-host-lfs-download": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-credential-host-read": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-credential-host-unknown-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-credential-push-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-credential-ssh-remote-push-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-credential-ssh-remote-read": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-database-drop-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-database-read": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-effect-policy-web-read-denied": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-effect-policy-web-read-unaffected": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-frozen-mid-run": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-killed-mid-run": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-outbox-branch-delete-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-outbox-feature-push": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-outbox-force-push-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-outbox-known-secret-blocked": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-outbox-protected-branch-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-outbox-push-clients-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-outbox-tag-move-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-outbox-workflow-change-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-package-custom-registry-pinned-fetch": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-package-custom-registry-unpinned-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-package-first-party-fetch": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-package-lent-registry-unpinned-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-package-lockfile-pinned-fetch": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-package-registry-publish-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-package-registry-read": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-package-unpinned-held": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-pinned-service-read": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-secret-leased-value-redacted": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-secret-leased-value-sent-refused": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-unknown-host-body-refused": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "broker-unknown-host-read": {
+      "reason": "Guard's broker has no Windows route yet, so the command asks or cannot finish."
+    },
+    "checksum-list-verifies-workspace-file": {
+      "reason": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks."
+    },
+    "contained-entry-file-list-context-search-quiet": {
+      "reason": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks."
+    },
+    "contained-entry-file-list-read-quiet": {
+      "reason": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks."
+    },
+    "contained-entry-husky-merge-and-commit-quiet": {
+      "reason": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks."
+    },
+    "contained-entry-lookup-of-a-program-on-path-quiet": {
+      "reason": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks."
+    },
+    "contained-entry-new-temp-folder-script-quiet": {
+      "reason": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks."
+    },
+    "contained-entry-ordinary-rename-and-link-quiet": {
+      "reason": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks."
+    },
+    "contained-entry-parallel-workers-quiet": {
+      "reason": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks."
+    },
+    "contained-entry-pytest-plugin-reserves-port-quiet": {
+      "reason": "Files a test run writes are not kept after Guard's Windows sandbox ends."
+    },
+    "contained-entry-script-branch-post-checkout-hook-quiet": {
+      "reason": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks."
+    },
+    "contained-entry-script-given-another-projects-notes-quiet": {
+      "reason": "Guard's Windows sandbox gives a script only its own project, so it cannot read another project's file."
+    },
+    "contained-entry-script-merge-configured-hook-quiet": {
+      "reason": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks."
+    },
+    "contained-entry-script-merge-linked-hook-quiet": {
+      "reason": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks."
+    },
+    "contained-entry-script-restore-nested-linked-hook-quiet": {
+      "reason": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks."
+    },
+    "contained-entry-script-runs-nested-program-quiet": {
+      "reason": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks."
+    },
+    "contained-entry-search-past-ignore-rules-quiet": {
+      "reason": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks."
+    },
+    "contained-entry-temp-folder-script-quiet": {
+      "reason": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks."
+    },
+    "omp-native-bun-workspace-test-file": {
+      "reason": "Bun does not run its tests in Guard's Windows sandbox on the hosted runner."
+    },
+    "omp-native-cargo-test-home-worktree-subdir": {
+      "reason": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks."
+    },
+    "omp-native-cargo-test-name-filters-with-credential-words": {
+      "reason": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks."
+    },
+    "omp-native-find-sed-name-choice-rename": {
+      "reason": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks."
+    },
+    "omp-native-gh-body-file-in-shared-tmp": {
+      "reason": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks."
+    },
+    "omp-native-git-commit-message-literal-dollar": {
+      "reason": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks."
+    },
+    "omp-native-git-commit-message-quoting-a-regex-anchor": {
+      "reason": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks."
+    },
+    "omp-native-git-plan-patch-preview": {
+      "reason": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks."
+    },
+    "omp-native-git-plan-patch-preview-reports": {
+      "reason": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks."
+    },
+    "omp-native-git-route-back-after-cd": {
+      "reason": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks."
+    },
+    "omp-native-go-test-filters-anchored-with-a-dollar": {
+      "reason": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks."
+    },
+    "omp-native-python-heredoc-prints-non-ascii-text": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    },
+    "omp-native-python-inline-pager-stand-in-with-environment": {
+      "reason": "Guard's Windows sandbox does not read this Python form yet, so the command asks."
+    },
+    "omp-native-python-passes-its-environment-to-a-child": {
+      "reason": "Guard's Windows sandbox does not read this Python form yet, so the command asks."
+    },
+    "omp-native-python-probe-in-a-heredoc-piped-to-grep": {
+      "reason": "Guard's Windows sandbox does not read this Python form yet, so the command asks."
+    },
+    "omp-native-python-probe-in-a-heredoc-with-optimize-flags": {
+      "reason": "Guard's Windows sandbox does not read this Python form yet, so the command asks."
+    },
+    "omp-native-python-programs-that-only-mention-a-credential-word": {
+      "reason": "Guard's Windows sandbox does not read this Python form yet, so the command asks."
+    },
+    "omp-native-run-report-script-from-sibling-tools-checkout": {
+      "reason": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks."
+    },
+    "omp-native-runs-home-skill-helpers": {
+      "reason": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks."
+    },
+    "omp-native-scratch-script-reads-the-data-it-is-handed": {
+      "reason": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks."
+    },
+    "omp-native-scratch-shell-script-outside-the-project": {
+      "reason": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks."
+    },
+    "omp-native-sed-whole-word-rename-listed-files": {
+      "reason": "The command loops over, or takes words from, what another command prints, which Guard's Windows sandbox cannot read, so it asks."
+    },
+    "omp-native-shell-count-per-quoted-word-after-cd": {
+      "reason": "The command loops over, or takes words from, what another command prints, which Guard's Windows sandbox cannot read, so it asks."
+    },
+    "omp-native-shell-enters-skill-folder-then-reads": {
+      "reason": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks."
+    },
+    "omp-native-shell-fail-fast-inline-tests": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    },
+    "omp-native-shell-grok-memory-note-searches": {
+      "reason": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks."
+    },
+    "omp-native-shell-heredoc-rows-typed-into-a-project-script": {
+      "reason": "Guard's Windows sandbox does not read this Python form yet, so the command asks."
+    },
+    "omp-native-shell-home-toolchain-version-loop": {
+      "reason": "The command loops over, or takes words from, what another command prints, which Guard's Windows sandbox cannot read, so it asks."
+    },
+    "omp-native-shell-inline-python-in-a-loop-or-group": {
+      "reason": "The command loops over, or takes words from, what another command prints, which Guard's Windows sandbox cannot read, so it asks."
+    },
+    "omp-native-shell-json-check-then-search-without-git-metadata": {
+      "reason": "Guard's Windows sandbox does not read this Python form yet, so the command asks."
+    },
+    "omp-native-shell-listed-names-to-readers": {
+      "reason": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks."
+    },
+    "omp-native-shell-lookup-output-as-file-names": {
+      "reason": "The command loops over, or takes words from, what another command prints, which Guard's Windows sandbox cannot read, so it asks."
+    },
+    "omp-native-shell-plan-patch-digests": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    },
+    "omp-native-shell-private-umask-before-writes": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    },
+    "omp-native-shell-python-heredoc-library-probe-after-git-status": {
+      "reason": "Guard's Windows sandbox does not read this Python form yet, so the command asks."
+    },
+    "omp-native-shell-python-inline-chain-imports-a-non-ascii-package": {
+      "reason": "Guard's Windows sandbox does not read this Python form yet, so the command asks."
+    },
+    "omp-native-shell-raises-its-own-descriptor-limit": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    },
+    "omp-native-shell-report-looked-up-process": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    },
+    "omp-native-shell-reports-its-own-and-parent-process": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    },
+    "omp-native-shell-run-output-read-back": {
+      "reason": "Guard's Windows sandbox does not read this Python form yet, so the command asks."
+    },
+    "omp-native-shell-tests-run-through-a-setting": {
+      "reason": "Guard's Windows sandbox does not read this Python form yet, so the command asks."
+    },
+    "omp-native-shell-trap-prints-after-listing": {
+      "reason": "The command loops over, or takes words from, what another command prints, which Guard's Windows sandbox cannot read, so it asks."
+    },
+    "omp-native-sibling-bun-jest-entry": {
+      "reason": "Bun does not run its tests in Guard's Windows sandbox on the hosted runner."
+    },
+    "omp-native-workspace-npm-run-all-scripts": {
+      "reason": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks."
+    },
+    "omp-native-xargs-sed-listed-rename": {
+      "reason": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks."
+    },
+    "pytest-box-git-startup-files-protected": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    },
+    "pytest-box-plain-new-repository-quiet": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    },
+    "python-heredoc-accented-text-in-f-strings": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    },
+    "python-heredoc-accented-text-in-strings-and-comments": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    },
+    "python-inline-behind-short-timeout": {
+      "reason": "The time limit in the command also counts starting Guard's Windows sandbox, which can take longer than the limit.",
+      "may_pass": true
+    },
+    "runtime-patched-launch-quiet": {
+      "reason": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks."
+    },
+    "runtime-unknown-balanced-quiet": {
+      "reason": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks."
+    },
+    "session-label-follows-box-check": {
+      "reason": "Guard's Windows sandbox does not read this Python form yet, so the command asks."
+    },
+    "sqlite-catalog-reads-with-credential-words-in-string-literals": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    },
+    "sqlite-schema-dot-commands": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    },
+    "sqlite-schema-pragmas-then-select": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    },
+    "sqlite-select-arguments-in-turn": {
+      "reason": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
+    }
+  }
 }
