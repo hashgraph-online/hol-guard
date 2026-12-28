@@ -159,6 +159,7 @@ pub(crate) fn delivery_plan() -> Value {
     expired.insert("expired");
     let mut terminal = expired.clone();
     terminal.extend(&fallback);
+    let reuse = reuse_delivery();
     json!({
         "replies": {
             "preferred": preferred,
@@ -191,15 +192,8 @@ pub(crate) fn delivery_plan() -> Value {
                 "reason_code": "native_review_reuse_completion_unavailable"
             }
         },
-        "steps": {
-            "saved_decision": ["saved"],
-            "custom_response": ["custom"],
-            "reuse": ["reuse"],
-            "containment": ["containment"],
-            "package_response": ["package", "queue"],
-            "queue": ["queue"]
-        },
-        "reuse": reuse_delivery(),
+        "dispatch": handoff::dispatch(&reuse),
+        "reuse": reuse,
         "fields": ["saved_decision", "custom_response", "containment_receipt_only", "package_response"],
         "rows": rows,
     })

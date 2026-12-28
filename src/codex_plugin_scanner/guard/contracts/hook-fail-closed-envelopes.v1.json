@@ -162,14 +162,16 @@
         "reason_code": "native_review_reuse_completion_unavailable"
       }
     },
-    "steps": {
-      "saved_decision": ["saved"],
-      "custom_response": ["custom"],
-      "reuse": ["reuse"],
-      "containment": ["containment"],
-      "package_response": ["package", "queue"],
-      "queue": ["queue"]
-    },
+    "dispatch": [
+      [["saved_decision", null], "saved"],
+      [["custom_response", null], "custom"],
+      [["containment", null], "containment"],
+      [["package_response", null], "package_then_queue"],
+      [["queue", null], "queue"],
+      [["reuse", "allowed"], "review_reuse"],
+      [["reuse", "blocked"], "review_reuse"],
+      [["reuse", "pending"], "kept_for_retry"]
+    ],
     "reuse": {
       "pending": {"operation": "kept_for_retry"},
       "allowed": {

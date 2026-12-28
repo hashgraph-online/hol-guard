@@ -8,6 +8,8 @@ Keep one combined delivery branch through removal and review. Before launching e
 
 ### Combined delivery and recovery
 
+Verify approval delivery, outage rendering and contained launches together in the combined wheel. Rust pairs each review disposition with its permitted settlement. Reject missing or contradictory pairs. Expired reviews must deny locally without starting a renderer. Only a Windows sink with a daemon marker waits for the direct lane to reopen.
+
 Keep retry policy and its installed checks in the same PR as the worker migration. Rust selects the five temporary lane refusals that allow a retry and sets the delay. An uncertain reply, an exhausted wait budget or a different refusal ends the retry loop. The CLI must never replay a request that may already have reached the store.
 
 Deferred separate discovery reliability feature (not activated by the combined migration): keep pending discovery tickets valid across restarts and retention pruning. Evict only settled history. An explicit Forget must revoke pending tickets even before the first action arrives. Verify the ticket and its observation before changing inventory. A refused, superseded or unconfirmed write must leave the observation unchanged. The owner prototype and its checks are preserved for this follow-up; they are not final verification of the smaller migration.

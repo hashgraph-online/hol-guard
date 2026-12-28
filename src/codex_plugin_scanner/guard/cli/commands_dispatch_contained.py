@@ -55,18 +55,13 @@ def _run_guard_pytest_contained_command(
 # admitted. The bound stays under the native runtime's nine-second ceiling.
 CONTAINED_SINK_AUTHORITY_SECONDS = AUTHORITY["sink_timeout_ms"] / 1000
 
-# On Windows only one process at a time holds the acknowledgement the resident
-# answers under. A sink that found it missing used to publish one of its own at
-# once, which withdrew the daemon's and sent every other sandboxed command and
-# its result check down the same path. The daemon restores its own within a few
-# seconds, so the sink asks again for that long first.
-_WINDOWS_LANE_WAIT_SECONDS = 6.0
-
 
 def _lane_wait_seconds(guard_home: Path) -> float:
     """How long to wait for a running daemon to reopen the direct lane."""
-    daemon_started = os.name == "nt" and (guard_home / "daemon-state.json").is_file()
-    return _WINDOWS_LANE_WAIT_SECONDS if daemon_started else 0.0
+    plan = AUTHORITY["lane_wait"].get(os.name)
+    if plan is None or not (guard_home / plan["marker"]).is_file():
+        return 0.0
+    return float(plan["wait_ms"]) / 1000
 
 
 def _run_guard_execute_contained_test_command(

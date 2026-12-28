@@ -91,6 +91,22 @@ fn resume_plan(preview: &str) -> Value {
     )
 }
 
+/// Only a reuse disposition may carry a settlement. Missing or unexpected
+/// pairs have no operation, even if the peer supplied a saved response.
+pub(super) fn dispatch(reuse: &Value) -> Value {
+    let mut routes = vec![
+        json!([["saved_decision", null], "saved"]),
+        json!([["custom_response", null], "custom"]),
+        json!([["containment", null], "containment"]),
+        json!([["package_response", null], "package_then_queue"]),
+        json!([["queue", null], "queue"]),
+    ];
+    for outcome in ["allowed", "blocked", "pending"] {
+        routes.push(json!([["reuse", outcome], reuse[outcome]["operation"]]));
+    }
+    Value::Array(routes)
+}
+
 pub(super) fn project() -> Value {
     let mut review = Vec::new();
     let mut selection = Vec::new();

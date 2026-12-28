@@ -11,20 +11,15 @@ from threading import Lock
 from time import monotonic
 from typing import Any, TypedDict
 
-_CLI_AVAILABILITY_FEATURE = "native-hook-availability-v1"
-_CLI_AVAILABILITY_COMMAND = "hook-availability"
-_CLI_UNAVAILABLE_VERDICT_FEATURE = "native-hook-unavailable-verdict-v1"
-_CLI_DELIVERY_FEATURE = "native-hook-availability-delivery-v1"
-_CLI_AVAILABILITY_RESPONSE_FEATURE = "native-hook-availability-response-v1"
 _WORKER_ROUTE_REQUEST = "worker_route_request"
 _RUNTIME_HARNESS_QUERY = "runtime_harness_query"
 _RUNTIME_HARNESS_VALUES = "runtime_harness_values"
-_WORKER_TOOL_NAME_MAX_CHARS = 4 * 1024
 _RUNTIME_AVAILABILITY_CACHE: dict[tuple[tuple[str, str], ...], dict[str, object]] = {}
 _RUNTIME_AVAILABILITY_LOCK = Lock()
 _OFFLINE_AVAILABILITY: dict[str, Any] = json.loads(
     (Path(__file__).resolve().parent / "contracts" / "hook-offline-availability.v1.json").read_text(encoding="utf-8")
 )
+_OUTAGE = _OFFLINE_AVAILABILITY["outage_protocol"]
 
 
 @lru_cache(maxsize=1)
@@ -110,12 +105,12 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
     # Require the route capability so the verified helper can supply it.
     route_features = (offline_availability()["worker_route_feature"],) if _WORKER_ROUTE_REQUEST in request else ()
     answer = runtime_answer(
-        _CLI_AVAILABILITY_FEATURE,
-        _CLI_AVAILABILITY_COMMAND,
+        _OUTAGE["facts_feature"],
+        _OUTAGE["facts_command"],
         request,
         extra_features=route_features,
-        output_limit=64 * 1024,
-        timeout_seconds=1.0,
+        output_limit=_OUTAGE["limit"],
+        timeout_seconds=_OUTAGE["seconds"],
         deadline=deadline,
         allow_bundled_helper=True,
     )
@@ -280,7 +275,7 @@ def standalone_fail_closed_verdict(
     }
     if approval_url:
         request["approval_url"] = approval_url
-    return _standalone_unavailable_response(_CLI_UNAVAILABLE_VERDICT_FEATURE, request, deadline=deadline)
+    return _standalone_unavailable_response(_OUTAGE["verdict_feature"], request, deadline=deadline)
 
 
 def _standalone_unavailable_response(
@@ -288,12 +283,15 @@ def _standalone_unavailable_response(
 ) -> dict[str, object] | None:
     from .mdm.runtime_request import runtime_answer
 
-    probe_deadline = monotonic() + 0.25
+    now = monotonic()
+    if deadline is not None and now >= deadline:
+        return None
+    probe_deadline = now + _OUTAGE["standalone_ms"] / 1000
     return runtime_answer(
         feature,
-        offline_availability()["outage_protocol"]["command"],
+        _OUTAGE["command"],
         request,
-        output_limit=64 * 1024,
+        output_limit=_OUTAGE["limit"],
         deadline=probe_deadline if deadline is None else min(deadline, probe_deadline),
         bounded_input=True,
         allow_bundled_helper=True,
@@ -346,7 +344,7 @@ def native_worker_event_route(
         tool_name = tool_name.strip()
         # A name over the wire limit cannot be AskUserQuestion. Send the
         # routing request without the name so Rust still routes the event.
-        if len(tool_name) <= _WORKER_TOOL_NAME_MAX_CHARS:
+        if len(tool_name) <= _OUTAGE["tool_name_chars"]:
             route_request["tool_name"] = tool_name
     request = {**fields, _WORKER_ROUTE_REQUEST: route_request}
     native = _native_availability(request, guard_home=guard_home, deadline=deadline)
@@ -399,13 +397,13 @@ def native_render_fail_closed_response(
         delivery = response.get("delivery") if response is not None else None
         if not isinstance(delivery, dict):
             document = _standalone_unavailable_response(
-                _CLI_DELIVERY_FEATURE, {"harness": harness, **params}, deadline=deadline
+                _OUTAGE["delivery_feature"], {"harness": harness, **params}, deadline=deadline
             )
             delivery = document.get("delivery") if document is not None else None
         return delivery if isinstance(delivery, dict) else None
     if response is None:
         response = _standalone_unavailable_response(
-            _CLI_AVAILABILITY_RESPONSE_FEATURE, {"harness": harness, **params}, deadline=deadline
+            _OUTAGE["response_feature"], {"harness": harness, **params}, deadline=deadline
         )
     return response
 

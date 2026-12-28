@@ -50,6 +50,13 @@ fn outage_protocol() -> Value {
         "activity_owned": ([false, true].map(|direct| [false, true].map(|recorded| direct || recorded))),
         "renderers": ["resident", "standalone"],
         "command": super::CLI_COMMAND,
+        "standalone_ms": 250,
+        "verdict_feature": super::CLI_VERDICT_FEATURE,
+        "delivery_feature": super::CLI_DELIVERY_FEATURE,
+        "response_feature": super::CLI_AVAILABILITY_FEATURE,
+        "facts_feature": facts::CLI_AVAILABILITY_FEATURE,
+        "facts_command": facts::CLI_AVAILABILITY_COMMAND,
+        "tool_name_chars": 4096,
         "limit": super::MAX_CLI_REQUEST_BYTES,
         "seconds": 1,
         "attempts": [

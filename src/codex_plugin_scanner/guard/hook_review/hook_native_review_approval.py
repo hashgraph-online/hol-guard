@@ -47,12 +47,14 @@ if TYPE_CHECKING:
     from ..store import GuardStore
 
 _LOGGER = logging.getLogger(__name__)
+_DISPATCH = {tuple(pair): operation for pair, operation in PAUSE_DELIVERY["dispatch"]}
 
 
-def _policy_binding_failed(harness: str, guard_home: Path) -> dict[str, object]:
+def _policy_binding_failed(harness: str, guard_home: Path, deadline: float | None = None) -> dict[str, object]:
     return fail_closed_pre_tool(
         harness,
         **PAUSE_DELIVERY["failures"]["binding"],
+        deadline=deadline,
         guard_home=guard_home,
     )
 
@@ -101,10 +103,10 @@ def pause_native_pre_tool_for_approval(
     facts = cast("ReviewPayloadFacts | None", review_evidence.get("payload_facts") if review_evidence else None)
     if evidence is None or facts is None:
         _LOGGER.warning("Native review for %s arrived without the edge's review evidence", harness)
-        return _policy_binding_failed(harness, guard_home)
+        return _policy_binding_failed(harness, guard_home, deadline)
     valid, identity, exact_token, once_only_reason = evidence
     if not valid:
-        return _policy_binding_failed(harness, guard_home)
+        return _policy_binding_failed(harness, guard_home, deadline)
     # A saved block on the exact command, such as a Guard Cloud policy rule,
     # wins over an exact-action allow or a pending once approval.
     command_block = native_exact_command_block_response(
@@ -160,23 +162,17 @@ def pause_native_pre_tool_for_approval(
         )
     except NativeHookReviewPauseError:
         require_review_time(deadline)
-        return _policy_binding_failed(harness, guard_home)
+        return _policy_binding_failed(harness, guard_home, deadline)
 
     if response is not None:
         return response
-    steps = PAUSE_DELIVERY["steps"].get(disposition)
-    if not steps or (reuse is not None) != (steps[0] == "reuse"):
-        return _policy_binding_failed(harness, guard_home)
-    selected = {"saved": saved, "custom": custom}.get(steps[0])
+    operation = _DISPATCH.get((disposition, reuse), "")
+    selected = {"saved": saved, "custom": custom}.get(operation)
     if selected is not None:
         return deliver(selected, pause_action=disposition)
-    if reuse is not None:
-        delivery = PAUSE_DELIVERY["reuse"].get(reuse)
-        if delivery is None:
-            return _policy_binding_failed(harness, guard_home)
-        operation = delivery["operation"]
-        if operation == "kept_for_retry":
-            return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
+    if operation == "kept_for_retry":
+        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
+    if operation == "review_reuse":
         rendered = native_render_cli(
             operation,
             harness,
@@ -187,15 +183,15 @@ def pause_native_pre_tool_for_approval(
         response = rendered[1] if rendered is not None and rendered[0] == "document" else None
         return deliver(
             response or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline),
-            pause_action="reuse",
+            pause_action=disposition,
         )
-    if steps[0] == "containment":
+    if operation == "containment":
         response = native_render_containment_review(harness, native_result, guard_home=guard_home, deadline=deadline)
         if response is not None:
             return response
         return fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
-    if steps[-1] != "queue":
-        return _policy_binding_failed(harness, guard_home)
+    if operation not in ("package_then_queue", "queue"):
+        return _policy_binding_failed(harness, guard_home, deadline)
     package_review = (
         native_package_review_response(
             store,
@@ -208,7 +204,7 @@ def pause_native_pre_tool_for_approval(
             home_dir=home_dir,
             deadline=deadline,
         )
-        if steps[0] == "package"
+        if operation == "package_then_queue"
         else None
     )
     if package_review is not None and package_review.response is not None:

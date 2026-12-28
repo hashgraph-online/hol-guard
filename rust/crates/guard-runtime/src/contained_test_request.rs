@@ -64,6 +64,9 @@ pub(crate) fn authority_plan() -> Value {
         "capability_contexts": guard_command::contained_expectation::capability_contexts(),
         "receipt_only": RECEIPT_ONLY_FIELD,
         "sink_timeout_ms": 8000,
+        // A Windows sink must give a running daemon time to restore its
+        // exclusive acknowledgement before publishing a competing one.
+        "lane_wait": {"nt": {"marker": "daemon-state.json", "wait_ms": 6000}},
         "retries_ms": RETRIES.map(|delay| delay.as_millis()),
         "answer_ms": 2500,
         "within_ms": RETRY_WITHIN.as_millis() + (2500 - 750),

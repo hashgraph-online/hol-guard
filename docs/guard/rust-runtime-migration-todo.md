@@ -8,6 +8,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [ ] Verify the Rust approval dispatch table, outage renderer limits and contained lane wait in the same installed build. With missing review evidence and an expired deadline, the previous wheel started four processes with 3.63.0 and six with 3.62.0 on macOS arm64. The revised source started none and denied both requests. Repeat with time remaining and confirm the renderer can answer again.
+
 - [x] Move the direct lane retry policy and delay into the Rust availability contract. The CLI supplies elapsed time and reply certainty and performs the wait.
 - [x] On macOS arm64 with the 3.63.0 wheel, withdraw the workspace acknowledgement. The CLI tried once without a wait budget, retried at 250 ms intervals with time available and received a native answer after the publisher reopened the lane. A timed-out send produced one attempt and no replay.
 - [ ] Verify successful reopening on the prior runtime. With the 3.62.0 binary forced into the 3.63.0 installation, workspace publication failed. With both zero and three seconds to wait, the incomplete binding produced one attempt and blocked the request with `native_pre_tool_unavailable`.
@@ -40,6 +42,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Verify mismatched events in the final wheel. Test long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failures and Watch retirement before sidecar publication.
 - [ ] Verify writer health, evidence ordering after reply, descriptor cancellation and bounded ACK retirement with and without a consumer. Saturate the delivery queue. Refuse the affected hook reply without releasing its settled verdict, retain admitted frame order and let unrelated replies proceed without waiting.
 - [ ] Verify the combined wheel waits for outstanding producers and retries lost final pages without a registered consumer. With the source adapter, both selected binaries refused a flush before verifier provisioning and confirmed a clean page after provisioning. A clean page cannot substitute for a consumer acknowledgement.
+- [x] Drop the first shutdown reply with the 3.63.0 wheel built from `3f24238093` on macOS arm64. With a registered consumer the resident reported two pages, one record and one delivery failure before closing. Without a consumer both 3.62.0 and 3.63.0 retried the lost reply and closed on the second page.
 - [x] Recheck publisher lifetime after the environment projection fix. At `f61aff68f3`, performance and all 72 native replay shards passed. At `8916db89ac` on macOS, removing a variable during collection left the publisher able to recover and stop. The forced older runtime rejected the current authority both with and without the interruption.
 
 ### Review and merge
