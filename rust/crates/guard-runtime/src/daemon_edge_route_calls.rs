@@ -186,7 +186,7 @@ fn respond_extension_control_with(
 
 /// Project the private terminal reply using the same accepted resident request.
 /// An older worker may still return the ordinary body; a delivered malformed
-/// marked reply is dropped, never relayed to a second evaluator.
+/// marked reply is rejected explicitly, never relayed to a second evaluator.
 fn respond_terminal_with(
     path: &str,
     mut payload: Map<String, Value>,
@@ -226,7 +226,15 @@ fn respond_terminal_with(
         }
     };
     let (status, mut body, no_store) = if answer.get(terminal::FIELD).is_some() {
-        terminal::reply(&answer, &command, enabled).unwrap_or((DROPPED, Value::Null, false))
+        terminal::reply(&answer, &command, enabled).unwrap_or_else(|| {
+            // This request already completed. A transport drop would make the
+            // CLI repair and repeat the inspection. Return only a fixed error.
+            (
+                502,
+                serde_json::json!({"error": "inspection_terminal_rejected"}),
+                true,
+            )
+        })
     } else {
         reply(answer)
     };

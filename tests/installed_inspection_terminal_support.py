@@ -13,9 +13,9 @@ import codex_plugin_scanner
 from ci.guard_daemon_harness import GuardDaemonServer
 from ci.native_runtime.probe_installed_native_extensions import provision
 from codex_plugin_scanner.guard import extension_control_host
+from codex_plugin_scanner.guard.cli.command_inspection_client import inspect_through_daemon
 from codex_plugin_scanner.guard.native_daemon_client import (
     GuardDaemonRequestError,
-    GuardDaemonTransportError,
     GuardSurfaceDaemonClient,
     read_guard_health_details,
 )
@@ -119,7 +119,7 @@ def exercise_installed_terminal(
             if corrupt:
                 assert marked and terminal_offer == terminal.VERSION
                 # Change only this synthetic completed marker after real
-                # production. The accepted direct request must drop.
+                # production. The accepted direct request must be rejected.
                 return {**answer, terminal.REPLY_FIELD: "invalid-terminal-fixture"}
         return answer
 
@@ -184,14 +184,29 @@ def exercise_installed_terminal(
             assert terminal.REPLY_FIELD not in actual and terminal.OFFER_FIELD not in actual
             assert_single(current and not unsupported)
 
-        # An intentional corruption in the test bridge cannot cause the
-        # already accepted direct POST to be replayed to the Python evaluator.
-        # The CLI's separate historical read-only retry is unchanged.
+        # A completed but corrupt terminal reply is a fixed HTTP rejection.
+        # Neither the direct client nor the real CLI may replay the evaluation.
         if current:
             unsupported = False
             corrupt = True
-            with pytest.raises(GuardDaemonTransportError):
+            with pytest.raises(GuardDaemonRequestError) as rejected:
                 client.inspect_command(payload)
+            assert rejected.value.status == 502 and rejected.value.code == "inspection_terminal_rejected"
+            assert_single(True)
+            unavailable = inspect_through_daemon(
+                _COMMAND,
+                guard_home=guard_home,
+                workspace=workspace,
+                home=home,
+                client_for=lambda _home: client,
+                ensure_daemon=forbidden,
+                sleep=forbidden,
+            )
+            assert unavailable["status"] == "native_unavailable" and unavailable["minimum_action"] == "block"
+            readiness = unavailable.get("readiness")
+            assert isinstance(readiness, dict)
+            assert readiness["state"] == "failed" and readiness["safe_verdict"] is False
+            assert terminal.REPLY_FIELD not in unavailable and terminal.OFFER_FIELD not in unavailable
             assert_single(True)
             corrupt = False
 

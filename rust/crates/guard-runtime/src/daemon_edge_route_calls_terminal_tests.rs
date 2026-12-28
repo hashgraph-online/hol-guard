@@ -92,7 +92,7 @@ mod tests {
     }
 
     #[test]
-    fn invalid_or_unrequested_marker_drops_without_replay() {
+    fn invalid_or_unrequested_marker_is_rejected_without_replay() {
         let mut forged = marked();
         forged["body"] = json!({"status":"no_match"});
         for (enabled, answer) in [
@@ -109,13 +109,16 @@ mod tests {
                 Ok(answer)
             });
             assert_eq!(calls, 1);
-            assert_eq!(found, Some((DROPPED, Value::Null, false)));
+            assert_eq!(
+                found,
+                Some((502, json!({"error":"inspection_terminal_rejected"}), true))
+            );
         }
         let mut wrong = request();
         wrong.insert("command".to_owned(), json!("another synthetic command"));
         assert_eq!(
             respond_terminal_with(INSPECT, wrong, true, |_| Ok(marked())),
-            Some((DROPPED, Value::Null, false))
+            Some((502, json!({"error":"inspection_terminal_rejected"}), true))
         );
     }
 

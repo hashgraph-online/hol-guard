@@ -214,6 +214,41 @@ def test_request_failure_after_start_is_typed(monkeypatch):
     assert payload["readiness"]["reason_code"] == "daemon_request_failed"
 
 
+@pytest.mark.parametrize("previous", ["none", "transport", "warming"])
+def test_completed_terminal_rejection_is_not_retried(monkeypatch, previous):
+    rejected = GuardDaemonRequestError("terminal rejected", status=502, code="inspection_terminal_rejected")
+    earlier = {
+        "none": [],
+        "transport": [GuardDaemonRequestError("down")],
+        "warming": [{"status": "native_unavailable", "minimum_action": "review"}],
+    }[previous]
+    starts = []
+
+    def ensure(*_args, **_kwargs):
+        starts.append(True)
+
+    payload, calls, clock = _inspect([*earlier, rejected], ensure=ensure, monkeypatch=monkeypatch)
+    assert len(calls) == len(earlier) + 1
+    assert len(starts) == int(previous == "transport")
+    assert clock.now == (0.5 if previous == "warming" else 0.0)
+    assert payload["status"] == "native_unavailable" and payload["minimum_action"] == "block"
+    assert payload["readiness"]["state"] == "failed"
+    assert payload["readiness"]["safe_verdict"] is False
+
+
+@pytest.mark.parametrize("status, code", [(503, "inspection_terminal_rejected"), (502, "other_error")])
+def test_other_daemon_errors_keep_existing_recovery(monkeypatch, status, code):
+    starts = []
+
+    def ensure(*_args, **_kwargs):
+        starts.append(True)
+
+    error = GuardDaemonRequestError("down", status=status, code=code)
+    result = {"status": "review", "minimum_action": "review"}
+    payload, calls, _clock = _inspect([error, result], ensure=ensure, monkeypatch=monkeypatch)
+    assert payload == result and len(calls) == 2 and starts == [True]
+
+
 def test_unavailable_rendering_cannot_be_read_as_no_match():
     from codex_plugin_scanner.guard.cli.render_command_inspection import plain_text_command_inspection
     from codex_plugin_scanner.guard.runtime.command_inspection import unavailable_command_inspection

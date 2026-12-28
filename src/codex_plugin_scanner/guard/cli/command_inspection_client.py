@@ -30,6 +30,10 @@ WARMUP_BUDGET_SECONDS = 5.0
 WARMUP_POLL_SECONDS = 0.5
 
 
+def _terminal_rejected(error: GuardDaemonRequestError) -> bool:
+    return error.status == 502 and error.code == "inspection_terminal_rejected"
+
+
 class InspectionClient(Protocol):
     def inspect_command(self, payload: dict[str, object], *, timeout: float | None = None) -> dict[str, object]: ...
 
@@ -91,15 +95,21 @@ def inspect_through_daemon(
             strip_display_fields(payload)
         return payload
 
-    def unavailable(code: str) -> dict[str, object]:
+    def unavailable(code: str, *, failed: bool = False) -> dict[str, object]:
         if presentation is not None:
             presentation.clear()
-        payload = unavailable_command_inspection(command_text, cwd=workspace, home_dir=home, reason_code=code)
+        payload = unavailable_command_inspection(
+            command_text, cwd=workspace, home_dir=home, reason_code=code, native_evaluation_failed=failed
+        )
         return _with_readiness(payload, code, guard_home)
 
     try:
         payload = ask()
-    except GuardDaemonRequestError:
+    except GuardDaemonRequestError as error:
+        # The edge has a completed but rejected terminal reply. Do not repair
+        # and send the command a second time merely to recover presentation.
+        if _terminal_rejected(error):
+            return unavailable("native_evaluation_failed", failed=True)
         try:
             ensure_daemon(guard_home, home_dir=home)
         except TimeoutError:
@@ -108,7 +118,9 @@ def inspect_through_daemon(
             return unavailable("daemon_start_failed")
         try:
             payload = ask()
-        except GuardDaemonRequestError:
+        except GuardDaemonRequestError as error:
+            if _terminal_rejected(error):
+                return unavailable("native_evaluation_failed", failed=True)
             return unavailable("daemon_request_failed")
     deadline = clock() + WARMUP_BUDGET_SECONDS
     while _still_warming(payload) and clock() + WARMUP_POLL_SECONDS < deadline:
@@ -120,7 +132,9 @@ def inspect_through_daemon(
             # Each retry gets only what is left of the budget, so a slow
             # answer cannot keep the CLI waiting past it.
             payload = ask(remaining)
-        except GuardDaemonRequestError:
+        except GuardDaemonRequestError as error:
+            if _terminal_rejected(error):
+                return unavailable("native_evaluation_failed", failed=True)
             return unavailable("daemon_request_failed")
     return _with_readiness(payload, "native_review_unavailable", guard_home)
 
