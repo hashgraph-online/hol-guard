@@ -491,6 +491,10 @@
     ],
     "reviewed_runtime": [
       {
+        "path": "src/codex_plugin_scanner/guard/native_resident_pool_selection.py",
+        "reason": "Count the complete resident pool route options, home membership, idle-stream borrowing and runtime identity matching helper. It preserves the existing bounded in-process admission, never launches or stops a resident, and does not decide request authority."
+      },
+      {
         "path": "src/codex_plugin_scanner/guard/headless_receipt_facts.py",
         "reason": "Count the complete headless receipt fact projection and exact response validation. The current native writer composes and commits the receipt; Python retains the finite producer-key catalog projection, privacy bounds and prior-runtime dispatch inputs. No runtime code or receipt authority is excluded."
       },

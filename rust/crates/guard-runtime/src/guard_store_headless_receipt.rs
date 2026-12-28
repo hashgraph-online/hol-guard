@@ -13,6 +13,7 @@ use crate::guard_store_receipt_decision::{action_value, normalized};
 use rusqlite::Connection;
 
 pub(crate) const FEATURE: &str = "guard-store-headless-receipt-v1";
+pub(crate) const BOUND_LAUNCHER_FEATURE: &str = "guard-store-headless-bound-launcher-v1";
 
 const KEY: &[u8] = b"hol-guard-stable-digest.v3";
 const RESULT_KEY_NAMES: &str = include_str!(

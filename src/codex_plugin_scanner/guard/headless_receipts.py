@@ -87,6 +87,7 @@ def record_headless_receipt(
     native = getattr(store, "record_headless_receipt_facts", None)
     if callable(native):
         from .native_guard_store import (
+            HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE,
             HEADLESS_RECEIPT_FEATURE,
             HEADLESS_RECEIPT_UNSUPPORTED,
             NativeGuardStoreUnavailable,
@@ -97,7 +98,10 @@ def record_headless_receipt(
         selected_runtime_status = status
         if not status.available or not status.compatible or status.identity is None or status.capabilities is None:
             raise NativeGuardStoreUnavailable("Guard headless receipt native runtime unavailable.")
-        if HEADLESS_RECEIPT_FEATURE in status.capabilities.features:
+        if (
+            HEADLESS_RECEIPT_FEATURE in status.capabilities.features
+            and HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE in status.capabilities.features
+        ):
             facts = project_headless_facts(
                 harness=harness,
                 operation=operation,

@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
 GUARD_STORE_FEATURE = "guard-store-v1"
 HEADLESS_RECEIPT_FEATURE = "guard-store-headless-receipt-v1"
+HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE = "guard-store-headless-bound-launcher-v1"
 # Process-local sentinel; no native JSON object can compare identical to it.
 HEADLESS_RECEIPT_UNSUPPORTED = object()
 CONSUMER_HISTORY_FEATURE = "guard-store-consumer-history-v1"
@@ -305,9 +306,13 @@ def native_guard_store_call(
         if capabilities is None or GUARD_STORE_FEATURE not in capabilities.features:
             raise _unavailable("native_guard_store_unavailable")
     elif method == "record_headless_receipt":
-        required_feature = HEADLESS_RECEIPT_FEATURE
+        required_feature = HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE
         capabilities = runtime_status.capabilities
-        if capabilities is None or GUARD_STORE_FEATURE not in capabilities.features:
+        if (
+            capabilities is None
+            or GUARD_STORE_FEATURE not in capabilities.features
+            or HEADLESS_RECEIPT_FEATURE not in capabilities.features
+        ):
             raise _unavailable("native_guard_store_unavailable")
     elif method == "consumer_artifact_history":
         required_feature = CONSUMER_HISTORY_FEATURE
@@ -336,6 +341,24 @@ def native_guard_store_call(
             "on_response": mark_received,
             "on_uncertain_response": mark_uncertain,
         }
+    receipt = args.get("receipt")
+    bound_headless = method == "record_headless_receipt" or (
+        method == "add_receipt"
+        and selected_runtime_status is not None
+        and isinstance(receipt, Mapping)
+        and receipt.get("approval_source") == "guard-cloud-headless"
+    )
+    selection: dict[str, Any] = {}
+    if (
+        bound_headless
+        and runtime_status.identity is not None
+        and runtime_status.capabilities is not None
+        and HEADLESS_RECEIPT_FEATURE in runtime_status.capabilities.features
+        and HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE in runtime_status.capabilities.features
+    ):
+        # The new launcher checks its loaded SHA before taking any lease or
+        # frame. A same-path prior stream cannot receive this current write.
+        selection["expected_runtime_sha256"] = runtime_status.identity.sha256
     response = _resident_request(
         operation="guard_store",
         request=request,
@@ -346,6 +369,7 @@ def native_guard_store_call(
         max_request_bytes=GUARD_STORE_MAX_REQUEST_BYTES + _ENVELOPE_SLACK_BYTES,
         record_success=False,
         status=runtime_status,
+        **selection,
         **observers,
     )
     identity = runtime_status.identity

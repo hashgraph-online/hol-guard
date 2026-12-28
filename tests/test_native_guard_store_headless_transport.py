@@ -27,7 +27,11 @@ def test_headless_receipt_health_requires_valid_summary_or_bound_no_write(
     runtime_status = SimpleNamespace(
         identity=SimpleNamespace(sha256=identity),
         capabilities=SimpleNamespace(
-            features={native_guard_store.GUARD_STORE_FEATURE, native_guard_store.HEADLESS_RECEIPT_FEATURE}
+            features={
+                native_guard_store.GUARD_STORE_FEATURE,
+                native_guard_store.HEADLESS_RECEIPT_FEATURE,
+                native_guard_store.HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE,
+            }
         ),
     )
     monkeypatch.setattr(native_guard_store, "native_runtime_status", lambda: runtime_status)
@@ -39,6 +43,7 @@ def test_headless_receipt_health_requires_valid_summary_or_bound_no_write(
     def request(**kwargs: Any) -> dict[str, object]:
         nonlocal calls
         calls += 1
+        assert kwargs["expected_runtime_sha256"] == identity
         sent = kwargs["request"]
         result: dict[str, object] = {
             "schema": native_guard_store._RESULT_SCHEMA,
@@ -101,3 +106,42 @@ def test_catalog_binding_normalizes_only_checkout_line_endings() -> None:
     assert hashlib.sha256(_canonical_catalog_bytes(crlf)).hexdigest() == _RESULT_KEY_CATALOG
     assert hashlib.sha256(_canonical_catalog_bytes(lf.replace(b"\n", b"\r"))).hexdigest() != _RESULT_KEY_CATALOG
     assert hashlib.sha256(_canonical_catalog_bytes(lf + b" ")).hexdigest() != _RESULT_KEY_CATALOG
+
+
+def test_feature_without_bound_launcher_keeps_legacy_receipt_before_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import native_runtime
+    from codex_plugin_scanner.guard.headless_receipts import record_headless_receipt
+
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(sha256="c" * 64),
+        capabilities=SimpleNamespace(features={native_guard_store.HEADLESS_RECEIPT_FEATURE}),
+    )
+    selections = []
+    receipts = []
+
+    def select():
+        selections.append(status)
+        return status
+
+    class Store:
+        def record_headless_receipt_facts(self, *_args, **_kwargs):
+            pytest.fail("feature without a bound launcher must not dispatch current receipt")
+
+        def add_receipt(self, receipt, *, selected_runtime_status):
+            assert selected_runtime_status is status
+            receipts.append(receipt)
+
+    monkeypatch.setattr(native_runtime, "native_runtime_status", select)
+    summary = record_headless_receipt(
+        Store(),
+        harness="package-firewall",
+        operation="status",
+        payload={},
+        result={"package_shims": {}, "installed_managers": []},
+        workspace_id=None,
+    )
+    assert selections == [status]
+    assert len(receipts) == 1 and receipts[0].receipt_id == summary["id"]
+    assert receipts[0].artifact_hash == "60fd550e25fe087fdde12eb61ad0c6bd0c217e9acfe98afc0832d8393c0dcf0a"

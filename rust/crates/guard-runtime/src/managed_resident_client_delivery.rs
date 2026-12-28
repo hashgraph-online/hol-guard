@@ -307,6 +307,13 @@ fn try_state(
         return Err(EVIDENCE_SUBMISSION_UNCERTAIN.to_owned());
     }
     match reply {
+        Ok(reply) if fallback::headless_peer_response_invalid(payload, &reply) => {
+            // A peer-supplied marker or malformed frame is not evidence of
+            // no write. End delivery without fallback or rediscovery.
+            return Ok(StateOutcome::Answered(
+                crate::resident_protocol::invalid_request_response(false),
+            ));
+        }
         Ok(reply) if preserve_owner => return Ok(StateOutcome::Answered(reply)),
         // A foreign resident that rejects this runtime's policy snapshot or
         // a request it predates never will admit it; replace it with a

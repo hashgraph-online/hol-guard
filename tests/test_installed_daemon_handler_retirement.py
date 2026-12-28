@@ -15,6 +15,9 @@ from codex_plugin_scanner.guard import native_daemon_handler as handler
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
 from tests import test_native_daemon_handler as handler_vectors
 from tests import test_native_daemon_headless as headless_vectors
+from tests.installed_headless_same_path import (
+    test_installed_headless_same_path_upgrade as test_installed_headless_same_path_upgrade,
+)
 
 pytestmark = [
     pytest.mark.skipif(
@@ -196,7 +199,10 @@ def test_installed_dashboard_routes_keep_native_static_and_session_ownership(tmp
 
 def test_installed_headless_receipt_uses_one_selected_store_transaction(tmp_path: Path, monkeypatch) -> None:
     from codex_plugin_scanner.guard.headless_receipts import record_headless_receipt
-    from codex_plugin_scanner.guard.native_guard_store import HEADLESS_RECEIPT_FEATURE
+    from codex_plugin_scanner.guard.native_guard_store import (
+        HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE,
+        HEADLESS_RECEIPT_FEATURE,
+    )
     from codex_plugin_scanner.guard.native_resident_client import close_native_residents
     from codex_plugin_scanner.guard.store import GuardStore
 
@@ -205,6 +211,7 @@ def test_installed_headless_receipt_uses_one_selected_store_transaction(tmp_path
     status = native_runtime_status()
     assert status.capabilities is not None
     assert (HEADLESS_RECEIPT_FEATURE in status.capabilities.features) is (kind == "current")
+    assert (HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE in status.capabilities.features) is (kind == "current")
     guard_home = tmp_path / "guard-home"
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
@@ -331,15 +338,33 @@ def test_installed_headless_receipt_uses_one_selected_store_transaction(tmp_path
     assert _selected_identity(kind) == selected
 
 
+def _published_owner(guard_home: Path, expected_digest: str):
+    from codex_plugin_scanner.guard.cli.doctor_native_runtime import _read_state_json
+    from codex_plugin_scanner.guard.native_resident_client import resident_state_files
+    from codex_plugin_scanner.guard.native_resident_watchdog import published_resident_process
+
+    paths = resident_state_files(guard_home / "native-runtime")
+    assert len(paths) == 1
+    state = _read_state_json(paths[0])
+    assert isinstance(state, dict) and state.get("runtime_sha256") == expected_digest
+    process = published_resident_process(state)
+    assert process is not None
+    generation = state.get("generation")
+    assert isinstance(generation, int) and not isinstance(generation, bool) and generation > 0
+    return paths[0], generation, process, state["runtime_sha256"]
+
+
 def test_installed_headless_receipt_foreign_owner_refusal_keeps_old_write(tmp_path: Path, monkeypatch) -> None:
     import time
 
     from codex_plugin_scanner.guard import native_runtime
-    from codex_plugin_scanner.guard.cli.doctor_native_runtime import _read_state_json
     from codex_plugin_scanner.guard.headless_receipts import record_headless_receipt
-    from codex_plugin_scanner.guard.native_guard_store import HEADLESS_RECEIPT_FEATURE, HEADLESS_RECEIPT_UNSUPPORTED
-    from codex_plugin_scanner.guard.native_resident_client import close_native_residents, resident_state_files
-    from codex_plugin_scanner.guard.native_resident_watchdog import published_resident_process
+    from codex_plugin_scanner.guard.native_guard_store import (
+        HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE,
+        HEADLESS_RECEIPT_FEATURE,
+        HEADLESS_RECEIPT_UNSUPPORTED,
+    )
+    from codex_plugin_scanner.guard.native_resident_client import close_native_residents
     from codex_plugin_scanner.guard.store import GuardStore
 
     if os.environ["HOL_GUARD_HANDLER_RUNTIME_KIND"] != "previous":
@@ -348,23 +373,13 @@ def test_installed_headless_receipt_foreign_owner_refusal_keeps_old_write(tmp_pa
     candidate = native_runtime.native_bundled_helper_status(deadline_monotonic=time.monotonic() + 10)
     assert candidate.available and candidate.compatible and candidate.identity and candidate.capabilities
     assert candidate.manifest and HEADLESS_RECEIPT_FEATURE in candidate.capabilities.features
+    assert HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE in candidate.capabilities.features
     assert candidate.identity.path.resolve() != prior[0]
     guard_home = tmp_path / "guard-home"
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setenv("HOL_GUARD_HOME", str(guard_home))
     writes = []
-
-    def published_owner():
-        paths = resident_state_files(guard_home / "native-runtime")
-        assert len(paths) == 1
-        state = _read_state_json(paths[0])
-        assert isinstance(state, dict) and state.get("runtime_sha256") == prior[1]
-        process = published_resident_process(state)
-        assert process is not None
-        generation = state.get("generation")
-        assert isinstance(generation, int) and not isinstance(generation, bool) and generation > 0
-        return paths[0], generation, process, state["runtime_sha256"]
 
     class ObservedStore(GuardStore):
         def _native_store_call_selected(self, method, args, **kwargs):
@@ -379,7 +394,7 @@ def test_installed_headless_receipt_foreign_owner_refusal_keeps_old_write(tmp_pa
         # The previous selected resident is active and its client remains held
         # throughout the candidate call. No user account or real project is used.
         assert store.count_receipts() == 0
-        owner = published_owner()
+        owner = _published_owner(guard_home, prior[1])
         with monkeypatch.context() as patch:
             patch.setattr(native_runtime, "native_runtime_status", lambda: candidate)
             receipt = record_headless_receipt(
@@ -399,7 +414,7 @@ def test_installed_headless_receipt_foreign_owner_refusal_keeps_old_write(tmp_pa
         assert store.count_receipts() == 1
         # The authenticated old-method refusal and subsequent store write both
         # used the same published prior owner; no candidate generation appeared.
-        assert published_owner() == owner
+        assert _published_owner(guard_home, prior[1]) == owner
         assert _selected_identity("previous") == prior
     finally:
         close_native_residents(guard_home)

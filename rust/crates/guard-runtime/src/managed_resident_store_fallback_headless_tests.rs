@@ -88,3 +88,85 @@ fn only_bound_foreign_unknown_headless_receipt_permits_legacy_write() {
         assert_eq!(ask(&changed, &rebound, soon()), rebound);
     }
 }
+
+#[test]
+fn shared_bound_refusal_keeps_each_method_marker_separate() {
+    let (headless, response) = request();
+    let soon = || Instant::now() + Duration::from_millis(500);
+    assert!(defer_unknown_fix_verification(
+        &serde_json::to_vec(&headless).unwrap(),
+        &response,
+        soon()
+    )
+    .is_none());
+    for (method, args) in [
+        (
+            "verify_workspace_fix_proposals",
+            json!({"codebase_key":"c", "worktree_key":"w", "now_ms":1}),
+        ),
+        (
+            "workspace_fix_verification_pending",
+            json!({"codebase_key":"c", "worktree_key":"w"}),
+        ),
+    ] {
+        let mut verification = headless.clone();
+        verification["request"]["method"] = json!(method);
+        verification["request"]["args"] = args;
+        let parsed: GuardStoreRequestV1 =
+            serde_json::from_value(verification["request"].clone()).unwrap();
+        let mut bound = response.clone();
+        bound["request_sha256"] = json!(crate::guard_store_op::request_digest(&parsed).unwrap());
+        assert!(defer_unknown_headless_receipt(
+            &serde_json::to_vec(&verification).unwrap(),
+            &bound,
+            soon()
+        )
+        .is_none());
+        assert_eq!(
+            ask(&verification, &bound, soon())["payload"],
+            "workspace_fix_verification_unsupported"
+        );
+    }
+}
+
+#[test]
+fn only_local_translation_can_emit_the_headless_no_write_marker() {
+    let (request, response) = request();
+    let payload = serde_json::to_vec(&request).unwrap();
+    let old_refusal = serde_json::to_vec(&response).unwrap();
+    assert!(!headless_peer_response_invalid(&payload, &old_refusal));
+    let deadline = Instant::now() + Duration::from_millis(500);
+    assert_eq!(
+        ask(&request, &response, deadline)["payload"],
+        HEADLESS_UNSUPPORTED
+    );
+
+    let mut peer = response.clone();
+    peer["status"] = json!("ok");
+    peer["code"] = json!("ok");
+    peer["payload"] = json!(HEADLESS_UNSUPPORTED);
+    let marker = serde_json::to_vec(&peer).unwrap();
+    // A peer response may reach either the same-runtime or foreign path;
+    // neither is a producer of the local compatibility marker.
+    assert!(headless_peer_response_invalid(&payload, &marker));
+    peer["payload"] =
+        json!({"id":"receipt","operation":"scan","status":"completed","timestamp":"time"});
+    assert!(!headless_peer_response_invalid(
+        &payload,
+        &serde_json::to_vec(&peer).unwrap()
+    ));
+
+    let mut duplicate = serde_json::to_vec(&peer).unwrap();
+    duplicate.pop();
+    duplicate.extend_from_slice(br#", "payload": "headless_receipt_unsupported"}"#);
+    assert!(headless_peer_response_invalid(&payload, &duplicate));
+    assert!(headless_peer_response_invalid(&payload, b"{"));
+    assert!(headless_peer_response_invalid(&payload, b"[]"));
+
+    let mut unrelated = request.clone();
+    unrelated["request"]["method"] = json!("add_receipt");
+    assert!(!headless_peer_response_invalid(
+        &serde_json::to_vec(&unrelated).unwrap(),
+        &marker
+    ));
+}

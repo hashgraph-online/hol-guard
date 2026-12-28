@@ -132,6 +132,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::hook_render_op::unavailable_event::FAILURE_REASON_FEATURE,
     guard_contracts::GUARD_STORE_FEATURE,
     crate::guard_store_receipt_writes::headless::FEATURE,
+    crate::guard_store_receipt_writes::headless::BOUND_LAUNCHER_FEATURE,
     crate::guard_store_local_cli_history_replay::FEATURE,
     crate::guard_store_policy_projection::FEATURE,
     crate::guard_store_sync_state::fleet_posture_state::CLI_STATUS_FEATURE,
