@@ -4,7 +4,9 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 ## Objective
 
-Finish the remaining hook work in a single PR. Include the worker, launchers, evidence, repair and upgrade paths in one candidate. Keep review fixes on the same branch and batch pushes after local verification. Completion requires removing Python hook behavior and verifying the installed candidate, including denial and recovery.
+Finish the hook migration in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Use one branch and one installed candidate for the worker, CLI, launchers, control plane, evidence, repair and upgrades. Batch local changes before starting hosted CI. If review or CI requires fixes, group them on the same branch and repeat the affected checks. Record the revision, wheel, runtime selection and platform in the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion).
+
+Close the migration only after checking both the source tree and the installed wheel for remaining Python hook behavior. Follow indirect imports and commands saved by earlier versions. Verify denial, recovery and removal on the same candidate.
 
 Use the same Rust grant and script checks for both Unix launchers. The installed launcher must receive an explicit verdict covering the workspace, command, backend, grant, read roots and linked Git paths. A command-only reply cannot authorize a launch. Verify widening against the original action without forwarding the caller environment a second time.
 
@@ -18,7 +20,7 @@ Rust must choose the final response after a worker callback. An exact denial tak
 
 Exercise nested launches with each package and its matching runtime, then repeat with a stale runtime path in automatic mode. A forced runtime whose command catalog or trust digest differs from the installed package must refuse the request before launch. Never copy the older digests into a new policy to obtain a successful run.
 
-Keep the worker, CLI, launcher, control plane, evidence, repair and upgrade changes in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Test local commits together against one installed build before pushing. Batch review fixes on the same branch and repeat affected checks on the resulting commit. Record the revision, wheel, runtime selection and platform in the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion).
+On Windows, pass the profile, home drive, home path and roaming application data directory through the Rust CLI input contract. Verify the packaged contract agrees with the native reader and that only the default Cargo directory receives the default marker.
 
 Select the Rust owner before starting a settings refresh, install or removal. When an older selection requires the retired probe, a fresh transaction must use the verified packaged runtime. Keep existing locks and leases with their original resident. Never retry a mutation on another runtime after dispatch.
 
