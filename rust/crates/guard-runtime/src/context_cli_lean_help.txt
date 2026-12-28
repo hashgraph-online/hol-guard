@@ -9,8 +9,8 @@ Codex: sets model_auto_compact_token_limit. Unless you pick a size, Guard takes 
 when your own recent chats already hold a lot at the start or right after a summary.
 
 Claude Code: sets autoCompactWindow and CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in ~/.claude/settings.json.
-Unless you pick a size, Guard takes 48,000, or more for larger chats. After a summary Guard gives
-the chat its latest messages from you and the state of the current job back.
+Unless you pick a size, Guard takes 48,000, or more for larger chats. After a summary Guard hands
+your latest messages and the state of the current job back to the chat.
 
 options:
   --app {codex,claude-code}  the app to change (default: codex)

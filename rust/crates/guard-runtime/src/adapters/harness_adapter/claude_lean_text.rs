@@ -12,9 +12,9 @@ pub(super) fn state(state: &Value, changed: bool) -> String {
             let limit = grouped(state["limit"].as_u64().unwrap_or_default());
             let mut text = format!(
                 "Lean sessions are on for Claude Code: it sums up older turns once a session \
-                 passes about {limit} tokens, and Guard then gives it back your own messages and \
-                 where the current job stands. The rest of the older turns it knows only from \
-                 the summary.\n"
+                 passes about {limit} tokens. Guard then hands back your latest messages and the \
+                 state of the current job. The rest of the older turns it knows only from the \
+                 summary.\n"
             );
             text.push_str(if state["subagents"] == Value::Bool(false) {
                 "Sub-agents are off: Claude Code cannot use its Agent and Workflow tools.\n"
