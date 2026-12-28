@@ -122,6 +122,28 @@ struct Publishing {
     write: bool,
 }
 
+// Outside quoted scalars, YAML comments require a preceding separator.
+fn mapping_value(raw: &str) -> &str {
+    let value = raw.trim();
+    let mut quote = None;
+    let mut chars = value.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        match quote {
+            Some('"') if c == '\\' => {
+                chars.next();
+            }
+            Some('\'') if c == '\'' && chars.next_if(|(_, n)| *n == '\'').is_some() => (),
+            Some(q) if q == c => quote = None,
+            None if c == '#' && (i == 0 || value[..i].ends_with(char::is_whitespace)) => {
+                return value[..i].trim_end()
+            }
+            None if matches!(c, '"' | '\'') => quote = Some(c),
+            _ => (),
+        }
+    }
+    value
+}
+
 fn publishing(lines: &[&str]) -> Publishing {
     static RUN_PUBLISH: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^(?:npm\s+publish|cargo\s+publish|gh\s+release\s+(?:create|upload))\b")
@@ -150,8 +172,7 @@ fn publishing(lines: &[&str]) -> Publishing {
         let entry = text.strip_prefix("- ").unwrap_or(text);
         let (raw, value) = entry.split_once(':').unwrap_or((entry, ""));
         let key = raw.trim().trim_matches(['\'', '"']);
-        let value = value.trim();
-        let value = if value.starts_with('#') { "" } else { value };
+        let value = mapping_value(value);
         if (top.is_none() && key == "on") || (parent == Some("on") && parents.len() == 1) {
             let events = if top.is_none() { value } else { key };
             result.public |= events.split([',', '[', ']', '{', '}']).any(|event| {
@@ -176,7 +197,8 @@ fn publishing(lines: &[&str]) -> Publishing {
         } else if parent == Some("permissions")
             && (parents.len() == 1 || (parents.len() == 3 && top == Some("jobs")))
         {
-            result.write |= PUBLISH.is_match(text);
+            result.write |= matches!(key, "packages" | "contents" | "id-token")
+                && value.trim_matches(['\'', '"']) == "write";
         }
         if top == Some("jobs") && parents.len() == 1 {
             cache = false;
