@@ -230,6 +230,34 @@ pub trait EvidenceJournalApi {
     /// journal rather than leaving a record whose preview was never stored.
     /// `Err` = `OSError`.
     fn append_journal(&self, path: &Path, record: &EvidenceRecord) -> Result<(), io::Error>;
+
+    /// Sync an activity before acknowledging it. False means it is in the
+    /// private pending journal and still needs the normal batch append.
+    fn admit_activity(
+        &self,
+        path: &Path,
+        record: &EvidenceRecord,
+        _max_bytes: usize,
+    ) -> io::Result<bool> {
+        self.append_journal(path, record).map(|()| true)
+    }
+
+    fn recover_pending_activities(
+        &self,
+        _path: &Path,
+        _max_bytes: usize,
+    ) -> io::Result<(Vec<Map<String, Value>>, u64)> {
+        Ok((Vec::new(), 0))
+    }
+
+    fn retire_pending_activities(
+        &self,
+        _path: &Path,
+        _ids: &[String],
+        _max_bytes: usize,
+    ) -> io::Result<u64> {
+        Ok(0)
+    }
     /// Preserve each record's append result; native journals may sync one
     /// bounded batch atomically instead of syncing each record separately.
     fn append_journal_batch(
@@ -1001,6 +1029,10 @@ struct EvidenceState {
     records: VecDeque<EvidenceRecord>,
     appending: usize,
     appending_bytes: usize,
+    /// Reservations remain visible while a producer syncs outside the mutex.
+    admitting: usize,
+    admitting_bytes: usize,
+    pending_activities: HashSet<String>,
     /// A retryable record reached the drain deadline without a journal copy.
     append_lost: bool,
     /// `_queued_bytes`.
@@ -1184,6 +1216,8 @@ impl RuntimeHookEvidenceWriter {
         RuntimeHookEvidenceSettlement {
             writer: self.instance,
             settled: state.records.is_empty()
+                && state.admitting == 0
+                && state.pending_activities.is_empty()
                 && state.durable.is_empty()
                 && !state.in_flight
                 && !state.skipped,
@@ -1196,8 +1230,8 @@ impl RuntimeHookEvidenceWriter {
     pub fn stats(&self) -> RuntimeHookEvidenceWriterStats {
         let state = self.lock_state();
         RuntimeHookEvidenceWriterStats {
-            queued: state.records.len(),
-            queued_bytes: state.queued_bytes,
+            queued: state.records.len() + state.admitting,
+            queued_bytes: state.queued_bytes + state.admitting_bytes,
             accepted: state.accepted,
             processed: state.processed,
             dropped: state.dropped,
@@ -1247,7 +1281,7 @@ impl RuntimeHookEvidenceWriter {
         if !state.durable.is_empty() {
             state.degraded = true;
         }
-        exited && !state.append_lost
+        exited && !state.append_lost && state.pending_activities.is_empty() && state.admitting == 0
     }
 
     /// Whether the worker has left its loop. A writer whose worker is gone
@@ -1292,11 +1326,19 @@ impl RuntimeHookEvidenceWriter {
 
     /// `_recover_journal` (:468-490) — replay durable records after restart.
     fn _recover_journal(&self) {
-        let recovered = match self
-            .deps
-            .journal
-            .recover_journal_records(&self.journal_path, self.max_bytes)
-        {
+        for pending in [false, true] {
+            self.recover_records(pending);
+        }
+    }
+
+    fn recover_records(&self, pending: bool) {
+        let journal = &self.deps.journal;
+        let result = if pending {
+            journal.recover_pending_activities(&self.journal_path, self.max_bytes)
+        } else {
+            journal.recover_journal_records(&self.journal_path, self.max_bytes)
+        };
+        let recovered = match result {
             Ok(records) => records,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return,
             Err(_) => {
@@ -1320,6 +1362,23 @@ impl RuntimeHookEvidenceWriter {
                 state.failures += 1;
                 continue;
             };
+            if pending {
+                if !matches!(record, EvidenceRecord::CommandActivity(_)) {
+                    state.degraded = true;
+                    state.failures += 1;
+                    continue;
+                }
+                // Promotion may have synced just before process death.
+                if let Some(active) = state.durable.get(&record.record_id()) {
+                    if active.serialized() == record.serialized() {
+                        state.pending_activities.insert(record.record_id());
+                    } else {
+                        state.degraded = true;
+                        state.failures += 1;
+                    }
+                    continue;
+                }
+            }
             if state.records.len() >= self.max_records
                 || state.queued_bytes + record.payload_bytes() > self.max_bytes
             {
@@ -1337,7 +1396,13 @@ impl RuntimeHookEvidenceWriter {
                 state.receipt_seen.insert(receipt_id.clone());
                 state.receipt_seen_order.push_back(receipt_id);
             }
-            state.durable.insert(record.record_id(), record.clone());
+            if pending {
+                if !state.pending_activities.insert(record.record_id()) {
+                    continue;
+                }
+            } else {
+                state.durable.insert(record.record_id(), record.clone());
+            }
             state.queued_bytes += record.payload_bytes();
             state.records.push_back(record);
             state.recovered += 1;
@@ -1633,6 +1698,14 @@ impl EvidenceWorker {
     fn next_batch(&self) -> Vec<EvidenceRecord> {
         let mut state = self.lock_state();
         loop {
+            if state.stopping && state.records.is_empty() && state.admitting != 0 {
+                state = self
+                    .condition
+                    .1
+                    .wait(state)
+                    .unwrap_or_else(|e| e.into_inner());
+                continue;
+            }
             let now = Instant::now();
             let drain_over =
                 state.stopping && state.drain_deadline.is_none_or(|deadline| now >= deadline);
@@ -1840,25 +1913,14 @@ impl EvidenceWorker {
 }
 
 /// `uuid4().hex` — 32 lowercase hex characters.
-fn uuid4_hex() -> String {
+fn uuid4_hex() -> Option<String> {
     let mut bytes = [0u8; 16];
-    let mut filled = 0usize;
-    while filled < bytes.len() {
-        match std::fs::File::open("/dev/urandom") {
-            Ok(mut file) => {
-                use std::io::Read;
-                if file.read_exact(&mut bytes[filled..]).is_ok() {
-                    filled = bytes.len();
-                } else {
-                    break;
-                }
-            }
-            Err(_) => break,
-        }
-    }
-    bytes[6] = (bytes[6] & 0x0f) | 0x40; // version 4
-    bytes[8] = (bytes[8] & 0x3f) | 0x80; // variant 10
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    // Every supported host must supply fresh entropy. A constant fallback
+    // lets settlement of one record remove another from the journal.
+    getrandom::fill(&mut bytes).ok()?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Some(hex::encode(bytes))
 }
 
 /// `persist_native_decision_receipt` (:47-53). Persist a validated receipt

@@ -209,6 +209,58 @@ def _check_post_tool_drain(tmp_path: Path, *, recover: bool) -> None:
     with sqlite3.connect(store.path) as db:
         rows = db.execute("SELECT policy_action, execution_status FROM command_activity").fetchall()
     assert rows == [("warn", "confirmed_success" if recover else "allowed_unconfirmed")]
+    if not recover:
+        journal.rmdir()
+        restarted = _writer(store)
+        try:
+            assert restarted.start()
+        finally:
+            assert restarted.stop(timeout_seconds=5)
+        with sqlite3.connect(store.path) as db:
+            assert db.execute("SELECT execution_status FROM command_activity").fetchall() == [("confirmed_success",)]
+
+
+def test_activity_requires_durable_admission_and_replays_once(native_hook_force: Path, tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard", prime_policy_integrity=False, allow_system_keyring=False)
+    journal = store.guard_home / "runtime-hook-evidence.jsonl"
+    pending = store.guard_home / "runtime-hook-evidence.jsonl.pending.jsonl"
+    writer = _writer(store)
+
+    def submit() -> bool:
+        return _command(
+            writer, harness="codex", event="PostToolUse", payload={"command": "echo example"}, succeeded=True
+        )
+
+    try:
+        assert writer.start()
+        journal.mkdir()
+        pending.mkdir()
+        assert not submit()
+        pending.rmdir()
+        assert submit()
+        snapshot = pending.read_bytes()
+        assert json.loads(snapshot)["event"] == "PostToolUse"
+        assert b"echo example" not in snapshot
+        journal.rmdir()
+    finally:
+        assert writer.stop(timeout_seconds=5)
+    with sqlite3.connect(store.path) as db:
+        original = db.execute("SELECT activity_id FROM command_activity").fetchall()
+    assert len(original) == 1
+    # Simulate interruption after promotion and commit, before either copy was retired.
+    for path in (journal, pending):
+        path.touch(mode=0o600)
+        path.write_bytes(snapshot)
+    restarted = _writer(store)
+    try:
+        assert restarted.start()
+    finally:
+        assert restarted.stop(timeout_seconds=5)
+    assert restarted.stats()["failures"] == 0
+    with sqlite3.connect(store.path) as db:
+        assert db.execute("SELECT activity_id FROM command_activity").fetchall() == original
+    for path in (journal, pending):
+        assert not path.exists() or not path.read_bytes()
 
 
 def test_native_receipt_link_records_the_edge_receipt() -> None:

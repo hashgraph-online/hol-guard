@@ -112,8 +112,11 @@ impl RuntimeHookEvidenceWriter {
             .build_invocation_preview_from_payload(&snapshot)
             .ok()
             .flatten();
+        let Some(record_id) = uuid4_hex() else {
+            return self.activity_refused(EvidenceSubmission::Retryable, legacy, true);
+        };
         let activity = CommandActivityRecord {
-            record_id: uuid4_hex(),
+            record_id,
             harness: harness.to_string(),
             event: event.to_string(),
             correlation: correlation_probe,
@@ -151,10 +154,34 @@ impl RuntimeHookEvidenceWriter {
             state.degraded = true;
             return EvidenceSubmission::Retryable;
         }
+        state.admitting += 1;
+        state.admitting_bytes += record.payload_bytes();
+        drop(state);
+        let admission =
+            self.deps
+                .journal
+                .admit_activity(&self.journal_path, &record, self.max_bytes);
+        let mut state = self.lock_state();
+        state.admitting -= 1;
+        state.admitting_bytes -= record.payload_bytes();
+        self.condition.1.notify_all();
+        match admission {
+            Ok(true) => {
+                state.durable.insert(record.record_id(), record.clone());
+            }
+            Ok(false) => {
+                state.pending_activities.insert(record.record_id());
+            }
+            Err(_) => {
+                state.degraded = true;
+                state.failures += 1;
+                state.dropped += u64::from(legacy);
+                return EvidenceSubmission::Retryable;
+            }
+        }
         state.queued_bytes += record.payload_bytes();
         state.records.push_back(record);
         state.accepted += 1;
-        self.condition.1.notify_one();
         EvidenceSubmission::Accepted
     }
 
@@ -202,8 +229,11 @@ impl RuntimeHookEvidenceWriter {
             .composio
             .composio_workflow_proposals(tool_name, &tool_response)
             .unwrap_or_default();
+        let Some(record_id) = uuid4_hex() else {
+            return self.activity_refused(EvidenceSubmission::Retryable, legacy, true);
+        };
         let record = EvidenceRecord::McpDiscovery(McpDiscoveryRecord {
-            record_id: uuid4_hex(),
+            record_id,
             // The record carries the canonical names the lookup resolved, not
             // the caller's spelling: replay re-runs that same lookup and drops
             // a record whose stored harness does not match what it returns.

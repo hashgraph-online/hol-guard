@@ -10,6 +10,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [ ] Verify durable command activity admission in the combined wheel. Block both journals, retry with only the pending journal available, restart after an interrupted drain and replay both copies after a store commit. Confirm a single stored activity and empty journals.
+
 - [x] At `9ff465dce2` on macOS arm64, the installed launch client and the preceding 3.63.0 build agreed on partial timeout, delayed allow and block. The Rust snapshot rejected duplicate request IDs and accepted the next valid poll. The installed queue check preserved a blocked row and left missing requests pending.
 - [x] At the same commit, both selected runtimes rejected a short tool ID and accepted opaque IDs. After a refused receipt and restart, the current writer retained five activities and 3.62.0 retained three, matching the earlier build. The upgrade preserved user hooks. All 1,271 Guard modules matched and 31 retired modules were absent.
 - [x] At `b632ff3915` on macOS arm64, the preceding and current 3.63.0 builds preserved both partitions of a 131-ID launch. The new resident accepted 4,096 IDs, rejected 4,097 and a duplicate, then completed a valid launch decision. Its installed worker used the acknowledged workspace generation and did not repeat a committed review after a lost reply.

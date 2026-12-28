@@ -52,7 +52,7 @@ impl GuardEventRecord {
         occurred_at: &str,
     ) -> Option<Self> {
         Self {
-            record_id: uuid4_hex(),
+            record_id: uuid4_hex()?,
             event_name: event_name.to_owned(),
             payload,
             occurred_at: occurred_at.to_owned(),

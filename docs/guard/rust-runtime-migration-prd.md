@@ -12,6 +12,8 @@ Before launching each widened command, confirm the grant again after backend pre
 
 ### Combined delivery and recovery
 
+Before Rust acknowledges a command activity, sync the record to a private journal. If neither journal is writable, return a retryable refusal. Replay must preserve the original activity identity and timestamp even when the process stops after the store commit but before journal cleanup. Keep command previews separate from both journals.
+
 Rust must choose the final response after a worker callback. An exact denial takes precedence over an unavailable containment rewrite. A failed lookup must withhold the command even if a response accompanies the failure. Only the original edge response or its custom rule can reuse the recorded activity.
 
 Exercise nested launches with each package and its matching runtime, then repeat with a stale runtime path in automatic mode. A forced runtime whose command catalog or trust digest differs from the installed package must refuse the request before launch. Never copy the older digests into a new policy to obtain a successful run.

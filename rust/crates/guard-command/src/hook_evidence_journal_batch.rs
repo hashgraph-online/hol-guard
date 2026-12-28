@@ -18,6 +18,16 @@ fn append_lines(file: &mut File, original: u64, lines: &[u8]) -> io::Result<()> 
 }
 
 impl NativeEvidenceJournal {
+    pub(super) fn try_admit(
+        &self,
+        path: &Path,
+        record: &EvidenceRecord,
+        max_bytes: usize,
+    ) -> io::Result<()> {
+        let _lock = JournalLock::try_acquire(path)?;
+        self.append_locked(path, &[record], max_bytes, File::sync_all)
+    }
+
     pub(super) fn append_records(
         &self,
         path: &Path,
@@ -36,6 +46,16 @@ impl NativeEvidenceJournal {
             return Ok(());
         }
         let _lock = JournalLock::acquire(path)?;
+        self.append_locked(path, records, self.max_bytes, sync_journal)
+    }
+
+    fn append_locked(
+        &self,
+        path: &Path,
+        records: &[&EvidenceRecord],
+        max_bytes: usize,
+        sync_journal: impl FnOnce(&File) -> Result<(), io::Error>,
+    ) -> Result<(), io::Error> {
         let mut body = Vec::new();
         let mut previews = Vec::new();
         for record in records {
@@ -59,6 +79,21 @@ impl NativeEvidenceJournal {
             let original = file.metadata()?.len();
             Some((file, original))
         };
+        // Leave space for the separator needed after a torn final line.
+        let fits = |size: u64, len: usize| {
+            size.saturating_add(len as u64)
+                .saturating_add(u64::from(size != 0))
+                <= max_bytes as u64
+        };
+        if !fits(original_size, body.len())
+            || sidecar
+                .as_ref()
+                .is_some_and(|(_, size)| !fits(*size, previews.len()))
+        {
+            return Err(io::Error::other(
+                "evidence admission exceeds recovery bound",
+            ));
+        }
         let appended = (|| {
             append_lines(&mut file, original_size, &body)?;
             if let Some((preview_file, original)) = sidecar.as_mut() {

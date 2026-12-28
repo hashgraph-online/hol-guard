@@ -19,8 +19,12 @@ impl EvidenceState {
         max_records: usize,
         max_bytes: usize,
     ) -> bool {
-        self.records.len() + self.appending < max_records
-            && self.queued_bytes + self.appending_bytes + record.payload_bytes() <= max_bytes
+        self.records.len() + self.appending + self.admitting < max_records
+            && self.queued_bytes
+                + self.appending_bytes
+                + self.admitting_bytes
+                + record.payload_bytes()
+                <= max_bytes
     }
 
     fn retry_append_later(&mut self, record: &EvidenceRecord) -> bool {
@@ -105,6 +109,34 @@ impl EvidenceWorker {
     pub(super) fn settle_journal_batch(&self, settled: &[String]) {
         if settled.is_empty() {
             return;
+        }
+        // Remove the pending copy first. On interruption the primary still
+        // provides the durable replay identity for every settled record.
+        let pending: Vec<_> = {
+            let state = self.lock_state();
+            settled
+                .iter()
+                .filter(|id| state.pending_activities.contains(*id))
+                .cloned()
+                .collect()
+        };
+        if !pending.is_empty() {
+            let result = self.deps.journal.retire_pending_activities(
+                &self.journal_path,
+                &pending,
+                self.max_bytes,
+            );
+            let mut state = self.lock_state();
+            let Ok(invalid) = result else {
+                state.degraded = true;
+                state.failures += 1;
+                return;
+            };
+            state.failures += invalid;
+            state.degraded |= invalid != 0;
+            for id in &pending {
+                state.pending_activities.remove(id);
+            }
         }
         // Completed store writes remain replayable until this single atomic
         // rewrite succeeds. Existing store identities dedupe any replay.
