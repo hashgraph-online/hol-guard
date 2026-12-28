@@ -101,48 +101,64 @@ fn stored(home: &Path, key: &str) -> Result<Value, RuntimeError> {
     serde_json::from_str(&raw).map_err(|_| RuntimeError::TransportFailed)
 }
 
-fn journal(key: &str) -> String {
-    key.replacen("cluster_round_v1_", "cluster_commit_v1_", 1)
-}
-
 pub(super) fn transcript(home: &Path, key: &str) -> Result<Value, RuntimeError> {
     locked(home, || round(home, key))
 }
 
-fn round(home: &Path, key: &str) -> Result<Value, RuntimeError> {
-    let record = stored(home, key)?;
-    if let Some(id) = record.get("publication") {
-        let mut state = stored(home, &journal(key))?;
-        if state["writing"] == *id {
-            return Ok(state["previous"].take());
-        }
-        if state["confirmed"] != *id && state["previous"] != record {
-            return Err(RuntimeError::StorageRepairRequired);
-        }
-    }
-    Ok(record)
+fn pointer(key: &str) -> String {
+    key.replacen("cluster_round_v1_", "cluster_commit_v1_", 1)
 }
 
-// The previous transcript stays authoritative until the candidate is durable.
-// A failed publication needs no rollback write, even after replacement.
-fn publish(home: &Path, key: &str, prior: Value, mut candidate: Value) -> Result<(), RuntimeError> {
-    // Never reuse the journal while the rejected file still depends on it.
-    if stored(home, key)? != prior {
-        persist(home, key, &prior, 512 * 1024)?;
+fn slot(key: &str, side: bool) -> String {
+    let prefix = if side {
+        "cluster_right_v2_"
+    } else {
+        "cluster_left_v2_"
+    };
+    key.replacen("cluster_round_v1_", prefix, 1)
+}
+
+// Finish any interrupted directory sync before trusting a visible pointer,
+// including after a process restart. Only ever read the legacy file.
+fn active(home: &Path, key: &str) -> Result<Option<bool>, RuntimeError> {
+    let marker = stored(home, &pointer(key))?;
+    if marker.is_null() {
+        return Ok(None);
     }
-    let journal = journal(key);
-    let id = hex::encode(random_bytes(32));
-    let state = json!({"writing":id, "previous":prior});
-    candidate["publication"] = json!(id);
-    persist(home, &journal, &state, 512 * 1024)?;
-    persist(home, key, &candidate, 512 * 1024)?;
-    // At this point the transcript itself has passed every durability check.
-    // If retiring the journal was interrupted, only a verified publication
-    // can be reported as complete.
-    if let Err(error) = persist(home, &journal, &json!({"confirmed":id}), 512 * 1024) {
-        if round(home, key)? != candidate {
+    #[cfg(unix)]
+    std::fs::File::open(home.join("secrets"))
+        .and_then(|directory| directory.sync_all())
+        .map_err(|_| RuntimeError::StorageRepairRequired)?;
+    marker
+        .as_bool()
+        .map(Some)
+        .ok_or(RuntimeError::StorageRepairRequired)
+}
+
+fn round(home: &Path, key: &str) -> Result<Value, RuntimeError> {
+    let Some(side) = active(home, key)? else {
+        return stored(home, key);
+    };
+    let value = stored(home, &slot(key, side))?;
+    if !value.is_object() {
+        return Err(RuntimeError::StorageRepairRequired);
+    }
+    Ok(value)
+}
+
+// Two full-size slots keep a failed candidate out of the current transcript.
+// A pointer replacement must itself pass the durability barrier before wake.
+fn publish(home: &Path, key: &str, candidate: &Value) -> Result<(), RuntimeError> {
+    let next = !active(home, key)?.unwrap_or(true);
+    persist(home, &slot(key, next), candidate, 512 * 1024)?;
+    let marker = pointer(key);
+    let value = Value::Bool(next);
+    if let Err(error) = persist(home, &marker, &value, 4096) {
+        if active(home, key)? != Some(next) {
             return Err(error);
         }
+        #[cfg(not(unix))]
+        persist(home, &marker, &value, 4096).map_err(|_| RuntimeError::StorageRepairRequired)?;
     }
     Ok(())
 }
@@ -185,15 +201,8 @@ pub(super) fn save_round(
             record["retry_revision"] = json!(hex::encode(random_bytes(32)));
             record["pending"] = json!(accepted);
             record["accepted"] = Value::Null;
-            if let Err(error) = persist(home, key, &record, 512 * 1024) {
-                if stored(home, key)? == record {
-                    let _ = persist(home, key, &prior, 512 * 1024);
-                }
-                return Err(error);
-            }
-        } else {
-            publish(home, key, prior, record)?;
         }
+        publish(home, key, &record)?;
         Ok(accepted)
     })
 }
