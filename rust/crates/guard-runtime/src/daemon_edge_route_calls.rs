@@ -219,7 +219,16 @@ fn respond_terminal_with(
     }
     let answer = match call(Value::Object(args)) {
         Ok(answer) => answer,
-        // Only the pre-delivery failure can be relayed by the existing edge.
+        // Only Unavailable proves this call did not reach an evaluator. The
+        // current edge has no inspection replay route, so report that specific
+        // pre-dispatch failure; do not infer it from an arbitrary 404.
+        Err(CallError::Unavailable) if enabled => {
+            return Some((
+                503,
+                serde_json::json!({"error": "inspection_pre_dispatch_unavailable"}),
+                true,
+            ));
+        }
         Err(CallError::Unavailable) => return None,
         Err(CallError::Raised(_) | CallError::NoAnswer) if enabled => {
             // The accepted inspection may have run. Do not expose the error

@@ -90,6 +90,38 @@ def unavailable_command_inspection(
         preview = canonical_command
         normalized_command = preview.normalized_text
         wrapper_chain = list(preview.wrapper_chain)
+    if terminal_rejected:
+        reason = "The native inspection completed, but its reply could not be verified. No verdict is available."
+        detail = (
+            "A completed inspection reply was rejected. No usable native decision or command model was "
+            "accepted, and inspection was not repeated."
+        )
+    elif result_unavailable:
+        reason = "The native inspection may have run, but no usable reply was received. No verdict is available."
+        detail = (
+            "The inspection outcome is uncertain. No usable native decision or command model "
+            "was accepted, and inspection was not repeated."
+        )
+    elif native_evaluation_failed:
+        reason = "Native command evaluation failed. The command remains blocked."
+        detail = "Native command evaluation failed; the bound native model and terminal block are preserved."
+    else:
+        reason = "Native inspection is unavailable. Check native runtime and command-control status."
+        detail = "No Python matcher fallback or target execution was performed."
+    if unusable:
+        recovery = "Check the native runtime and command-control status before requesting another inspection."
+    elif native_evaluation_failed:
+        recovery = (
+            "Re-run the Guard scan or repair the native runtime; the command stays blocked until evaluation succeeds."
+        )
+    else:
+        recovery = "Verify the native runtime is installed and command control is healthy, then retry."
+    if unusable and reason_code is not None:
+        readiness_code = reason_code
+    elif native_evaluation_failed:
+        readiness_code = "native_evaluation_failed"
+    else:
+        readiness_code = reason_code or "native_review_unavailable"
     return {
         "schema_version": COMMAND_EXTENSION_SCHEMA_VERSION,
         "status": "native_unavailable",
@@ -98,23 +130,8 @@ def unavailable_command_inspection(
             "matched": False,
             "explicitly_benign": False,
             "action_class": None,
-            "reason": (
-                "The native inspection completed, but its reply could not be verified. No verdict is available."
-                if terminal_rejected
-                else "The native inspection may have run, but no usable reply was received. No verdict is available."
-                if result_unavailable
-                else "Native command evaluation failed. The command remains blocked."
-                if native_evaluation_failed
-                else "Native inspection is unavailable. Check native runtime and command-control status."
-            ),
-            "recovery": (
-                "Check the native runtime and command-control status before requesting another inspection."
-                if unusable
-                else "Re-run the Guard scan or repair the native runtime; the command stays blocked "
-                "until evaluation succeeds."
-                if native_evaluation_failed
-                else "Verify the native runtime is installed and command control is healthy, then retry."
-            ),
+            "reason": reason,
+            "recovery": recovery,
             "normalized_command": normalized_command,
             "wrapper_chain": wrapper_chain,
         },
@@ -129,29 +146,12 @@ def unavailable_command_inspection(
             {
                 "step": "native-command-evidence",
                 "result": "failed" if failed else "unavailable",
-                "detail": (
-                    "A completed inspection reply was rejected. No usable native decision or command model was "
-                    "accepted, and inspection was not repeated."
-                    if terminal_rejected
-                    else "The inspection outcome is uncertain. No usable native decision or command model "
-                    "was accepted, and inspection was not repeated."
-                    if result_unavailable
-                    else "Native command evaluation failed; the bound native model and terminal block are preserved."
-                    if native_evaluation_failed
-                    else "No Python matcher fallback or target execution was performed."
-                ),
+                "detail": detail,
             }
         ],
         "policy_evaluation": "not_run",
         "side_effects": "none",
-        "readiness": inspection_readiness(
-            reason_code
-            if unusable and reason_code is not None
-            else "native_evaluation_failed"
-            if native_evaluation_failed
-            else (reason_code or "native_review_unavailable"),
-            failed=failed,
-        ),
+        "readiness": inspection_readiness(readiness_code, failed=failed),
     }
 
 

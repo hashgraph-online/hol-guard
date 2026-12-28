@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import subprocess
 import time
 from collections.abc import Mapping
@@ -145,6 +146,33 @@ def _valid_inspection_reply(body: dict[str, object], command: object) -> bool:
     )
 
 
+def _run_phase_aware_inspection(argv: list[str], data: bytes, timeout: float) -> subprocess.CompletedProcess[bytes]:
+    """Separate a failed creation from an exchange that may have reached the daemon."""
+    from .native_daemon_client import GuardDaemonTransportError
+
+    try:
+        process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError as error:
+        # No daemon-client executable started. The old repair/retry is safe.
+        raise GuardDaemonTransportError("Guard daemon request failed") from error
+    # Match subprocess.run's cleanup: kill and drain on Windows timeout,
+    # wait on POSIX timeout, and always reap on any other exceptional exit.
+    with process:
+        try:
+            stdout, stderr = process.communicate(data, timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            process.kill()
+            if os.name == "nt":
+                error.stdout, error.stderr = process.communicate()
+            else:
+                process.wait()
+            raise
+        except BaseException:
+            process.kill()
+            raise
+        return subprocess.CompletedProcess(argv, process.wait(), stdout, stderr)
+
+
 def exchange(daemon_url: str, auth: str, op: str, timeout: float, **fields: object) -> dict[str, object]:
     # The existing public exception types and mockable selected-runtime seam
     # remain in native_daemon_client; this module only owns the exchange.
@@ -172,13 +200,14 @@ def exchange(daemon_url: str, auth: str, op: str, timeout: float, **fields: obje
     phase_aware = False
     try:
         runtime, phase_aware = _inspection_runtime_path() if inspection else (_runtime_path(), False)
-        completed = subprocess.run(
-            [runtime, "daemon-client", "--stdin"],
-            input=json.dumps(request).encode("utf-8"),
-            capture_output=True,
-            timeout=timeout + _PROCESS_MARGIN_S,
-            check=False,
-        )
+        argv = [runtime, "daemon-client", "--stdin"]
+        data = json.dumps(request).encode("utf-8")
+        if phase_aware:
+            completed = _run_phase_aware_inspection(argv, data, timeout + _PROCESS_MARGIN_S)
+        else:
+            completed = subprocess.run(
+                argv, input=data, capture_output=True, timeout=timeout + _PROCESS_MARGIN_S, check=False
+            )
     except subprocess.TimeoutExpired as error:
         if phase_aware:
             raise _inspection_result_unavailable() from error
@@ -230,7 +259,8 @@ def exchange(daemon_url: str, auth: str, op: str, timeout: float, **fields: obje
             if action is None and (
                 (status == 401 and code == "unauthorized")
                 or (status == 403 and code == "forbidden_origin")
-                or (status == 503 and code is None)
+                or (status == 503 and code in (None, "inspection_pre_dispatch_unavailable"))
+                or (status == 400 and code in ("invalid_cwd", "invalid_home_dir", "invalid_inspection_command"))
                 or (
                     status == 502
                     and isinstance(code, str)

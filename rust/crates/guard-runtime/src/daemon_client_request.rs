@@ -90,6 +90,8 @@ fn inspection_http_failure(reply: &Reply) -> Value {
     match (reply.status, code.as_deref()) {
         (401, Some("unauthorized"))
         | (403, Some("forbidden_origin"))
+        | (503, Some("inspection_pre_dispatch_unavailable"))
+        | (400, Some("invalid_cwd" | "invalid_home_dir" | "invalid_inspection_command"))
         | (502, Some("inspection_terminal_rejected" | "inspection_result_unavailable")) => {
             http_failure(reply)
         }

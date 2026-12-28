@@ -321,6 +321,11 @@ fn inspection_only_recognizes_explicit_predelivery_or_terminal_http_and_bound_co
         http("502 Bad Gateway", "[]"),
         http("500 Internal Server Error", r#"{"error":"unexpected"}"#),
         http("400 Bad Request", r#"{"error":"invalid_arguments"}"#),
+        http("404 Not Found", ""),
+        http(
+            "404 Not Found",
+            r#"{"error":"inspection_pre_dispatch_unavailable"}"#,
+        ),
         http("503 Service Unavailable", r#"{"error":"unexpected"}"#),
         http(
             "502 Bad Gateway",
@@ -355,9 +360,19 @@ fn inspection_only_recognizes_explicit_predelivery_or_terminal_http_and_bound_co
         http("401 Unauthorized", r#"{"error":"unauthorized"}"#),
         http("403 Forbidden", r#"{"error":"forbidden_origin"}"#),
         http("503 Service Unavailable", "daemon overload\n"),
+        http(
+            "503 Service Unavailable",
+            r#"{"error":"inspection_pre_dispatch_unavailable"}"#,
+        ),
+        http("400 Bad Request", r#"{"error":"invalid_cwd"}"#),
+        http("400 Bad Request", r#"{"error":"invalid_home_dir"}"#),
+        http(
+            "400 Bad Request",
+            r#"{"error":"invalid_inspection_command"}"#,
+        ),
     ];
     let (url, server) = serve_inspection(responses);
-    for _ in 0..10 {
+    for _ in 0..12 {
         assert_uncertain(call(inspect_request(&url, 1024)));
     }
     assert_eq!(call(inspect_request(&url, 1024))["ok"], cold);
@@ -367,13 +382,17 @@ fn inspection_only_recognizes_explicit_predelivery_or_terminal_http_and_bound_co
         (401, Some("unauthorized")),
         (403, Some("forbidden_origin")),
         (503, None),
+        (503, Some("inspection_pre_dispatch_unavailable")),
+        (400, Some("invalid_cwd")),
+        (400, Some("invalid_home_dir")),
+        (400, Some("invalid_inspection_command")),
     ] {
         let answer = call(inspect_request(&url, 1024));
         assert_eq!(answer["error"], "http");
         assert_eq!(answer["status"], status);
         assert_eq!(answer["code"].as_str(), code);
     }
-    assert_eq!(server.join().unwrap().len(), 16);
+    assert_eq!(server.join().unwrap().len(), 22);
 }
 
 #[test]

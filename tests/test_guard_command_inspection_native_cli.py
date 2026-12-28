@@ -377,3 +377,79 @@ def test_unhashable_native_action_is_fail_safe(monkeypatch, minimum_action):
         command="ls",
     )
     assert decoded is None
+
+
+def test_proven_resident_predispatch_failure_uses_existing_safe_retry(monkeypatch):
+    starts = []
+
+    def ensure(*_args, **_kwargs):
+        starts.append(True)
+
+    unavailable = GuardDaemonRequestError("not delivered", status=503, code="inspection_pre_dispatch_unavailable")
+    result = {"status": "review", "minimum_action": "review"}
+    payload, calls, clock = _inspect([unavailable, result], ensure=ensure, monkeypatch=monkeypatch)
+    assert payload == result and len(calls) == 2 and starts == [True] and clock.now == 0.0
+
+
+@pytest.mark.parametrize("code", ["invalid_cwd", "invalid_home_dir", "invalid_inspection_command"])
+@pytest.mark.parametrize("earlier", ["none", "transport", "warming"])
+def test_known_inspection_validation_error_does_not_retry(monkeypatch, code, earlier):
+    from codex_plugin_scanner.guard.cli import command_inspection_client
+
+    starts = []
+    requests = []
+    answers = {
+        "none": [],
+        "transport": [GuardDaemonRequestError("down")],
+        "warming": [{"status": "native_unavailable", "minimum_action": "review"}],
+    }[earlier]
+    answers.append(GuardDaemonRequestError("invalid request", status=400, code=code))
+
+    class Client:
+        def inspect_command(self, payload, timeout=None):
+            requests.append(payload)
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+    clock = _FakeClock()
+    monkeypatch.setattr(command_inspection_client, "WARMUP_BUDGET_SECONDS", 5.0)
+    with pytest.raises(ValueError, match=code):
+        command_inspection_client.inspect_through_daemon(
+            "echo synthetic",
+            guard_home=Path("/guard-home"),
+            workspace=Path("/workspace"),
+            home=Path("/home"),
+            client_for=lambda _home: Client(),
+            ensure_daemon=lambda *_a, **_k: starts.append(True),
+            clock=clock,
+            sleep=clock.sleep,
+        )
+    assert len(requests) == (1 if earlier == "none" else 2)
+    assert starts == ([True] if earlier == "transport" else [])
+    assert not answers
+
+
+@pytest.mark.parametrize("code", ["invalid_cwd", "invalid_home_dir", "invalid_inspection_command"])
+def test_cli_displays_known_inspection_validation_rejection_once(monkeypatch, tmp_path, capsys, code):
+    from codex_plugin_scanner.guard import native_daemon_manage
+
+    requests = []
+
+    class Client:
+        def inspect_command(self, payload, timeout=None):
+            requests.append(payload)
+            raise GuardDaemonRequestError("invalid request", status=400, code=code)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("validation rejection must not start or emit another inspection")
+
+    monkeypatch.setattr(controls, "_client", lambda _: Client())
+    monkeypatch.setattr(native_daemon_manage, "ensure_guard_daemon", forbidden)
+    monkeypatch.setattr(dispatch, "_emit", forbidden, raising=False)
+    args = Namespace(command_command="test", command_text="git status", guard_home=str(tmp_path), json=True)
+
+    assert dispatch._run_guard_command_inspection_command(args) == 2
+    assert len(requests) == 1
+    assert code in capsys.readouterr().err

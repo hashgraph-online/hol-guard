@@ -162,6 +162,19 @@ def exercise_installed_terminal(
         assert refused.value.status in (401, 403)
         assert offers == [] and reviews == []
 
+        # These real validation errors are returned before any inert evaluator.
+        # Both current and prior keep the direct API's exact public status/code.
+        for field, invalid, code in (
+            ("cwd", "relative", "invalid_cwd"),
+            ("home_dir", "relative", "invalid_home_dir"),
+            ("command", " ", "invalid_inspection_command"),
+        ):
+            with pytest.raises(GuardDaemonRequestError) as rejected:
+                client.inspect_command({**payload, field: invalid})
+            assert rejected.value.status == 400 and rejected.value.code == code
+            assert offers == [(terminal.VERSION if current else None, False)] and not reviews
+            offers.clear()
+
         def assert_single(expected_marked: bool) -> None:
             assert offers == [(terminal.VERSION if current else None, expected_marked)]
             assert len(reviews) == 1

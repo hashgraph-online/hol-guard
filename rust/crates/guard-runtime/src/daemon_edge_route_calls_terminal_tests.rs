@@ -125,10 +125,22 @@ mod tests {
     #[test]
     fn existing_unavailable_and_delivered_failure_semantics_remain_distinct() {
         for enabled in [false, true] {
-            assert_eq!(
-                respond_terminal_with(INSPECT, request(), enabled, |_| Err(CallError::Unavailable)),
+            let mut calls = 0;
+            let unavailable = respond_terminal_with(INSPECT, request(), enabled, |_| {
+                calls += 1;
+                Err(CallError::Unavailable)
+            });
+            assert_eq!(calls, 1);
+            let expected_unavailable = if enabled {
+                Some((
+                    503,
+                    json!({"error":"inspection_pre_dispatch_unavailable"}),
+                    true,
+                ))
+            } else {
                 None
-            );
+            };
+            assert_eq!(unavailable, expected_unavailable);
             let expected = if enabled {
                 Some((502, json!({"error":"inspection_result_unavailable"}), true))
             } else {
