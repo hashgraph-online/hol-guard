@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "windows_box_files.rs"]
 mod files;
+#[path = "windows_box_saves.rs"]
+pub(super) mod saves;
 
 const REPARSE_POINT: u32 = 0x400;
 const READ_ONLY: u32 = 0x1;

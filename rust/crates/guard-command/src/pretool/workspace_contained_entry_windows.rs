@@ -69,14 +69,16 @@ fn boxable(chain: &Chain, guard_home: &Path) -> bool {
     });
     let mut changed = false;
     let fits = chain.steps.iter().all(|step| match &step.action {
-        // The copy has no place for a file saved in a folder it leaves out.
+        // The copy has no place for a file saved in a folder it leaves out,
+        // and a build folder the list makes for itself gives a save none.
         Action::Run(Run {
             redirect: Some(file),
             scratch_log: false,
             ..
-        }) if !windows_workspace::existing_save_target(&chain.root, file)
+        }) if !windows_workspace::planned_save_target(chain, file)
             || !copied(&chain.root, file)
-            || (cargo && in_build_folder(&chain.root, file)) =>
+            || ((cargo || !file.parent().is_some_and(Path::is_dir))
+                && in_build_folder(&chain.root, file)) =>
         {
             false
         }

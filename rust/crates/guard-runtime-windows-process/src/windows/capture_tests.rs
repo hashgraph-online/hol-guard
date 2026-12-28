@@ -233,3 +233,15 @@ fn system_executable_can_run_from_a_volume_root_without_directory_write_access()
     assert_eq!(output.exit_code, Some(7));
     assert!(!output.timed_out && !output.cancelled && !output.output_limited);
 }
+
+#[test]
+fn a_longer_request_keeps_back_more_time_to_stop_its_child() {
+    for (request, reserve) in [(0, 0), (400, 100), (800, 200), (4_000, 200)] {
+        let reserved = cleanup_reserve(Duration::from_millis(request));
+        assert_eq!(reserved, Duration::from_millis(reserve), "{request}");
+    }
+    for (request, reserve) in [(8, 400), (20, 1_000), (600, 1_000)] {
+        let reserved = cleanup_reserve(Duration::from_secs(request));
+        assert_eq!(reserved, Duration::from_millis(reserve), "{request}");
+    }
+}

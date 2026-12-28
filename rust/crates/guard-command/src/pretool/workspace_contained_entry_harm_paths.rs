@@ -385,7 +385,7 @@ pub(super) fn loses_work(losses: Losses, call: &Call<'_>, workspace: &Path) -> b
 }
 
 /// Whether Git ignores the one existing file `operand` names in `folder`.
-fn git_ignores(
+pub(super) fn git_ignores(
     folder: &Path,
     operand: &str,
     workspace: &Path,

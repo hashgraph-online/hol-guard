@@ -412,7 +412,7 @@ pub use read_only_step::read_only_script;
 mod run_step;
 #[path = "windows_workspace_save_target.rs"]
 mod save_target;
-pub(in crate::pretool) use save_target::existing_save_target;
+pub(in crate::pretool) use save_target::planned_save_target;
 #[path = "windows_workspace_scratch.rs"]
 mod scratch;
 pub use scratch::is_scratch_target;

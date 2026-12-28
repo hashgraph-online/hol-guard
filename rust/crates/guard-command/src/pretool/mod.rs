@@ -121,6 +121,8 @@ pub fn contained_matcher_stage(program: &str, arguments: &[String]) -> bool {
     contained_wrapper::output_filters::matcher_stage(program, arguments)
 }
 #[cfg(windows)]
+pub use workspace_contained::entry::replaceable_saves;
+#[cfg(windows)]
 pub use workspace_contained::entry::windows::{fits_command_line, reads_past_the_copy};
 pub(crate) use workspace_contained::entry::ENTRY_REASON_TEXT;
 mod claude_session_outputs;
