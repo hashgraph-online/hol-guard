@@ -105,6 +105,7 @@ enum Request {
     SystemExecutable {
         filename: String,
     },
+    InspectSessions(crate::hook_launch_sessions::Inspection),
     CheckSurvivors {
         pids: Vec<u32>,
         #[serde(default)]
@@ -410,6 +411,7 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
             Ok(path) => json!({ "path": path.to_string_lossy() }),
             Err(message) => json!({ "error": message }),
         },
+        Request::InspectSessions(request) => request.observe(),
         Request::CheckSurvivors {
             pids,
             groups,
@@ -419,7 +421,7 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
                 crate::hook_launch_groups::stop_lost(&groups, &sessions);
             let stopped: Vec<_> = pids
                 .into_iter()
-                .filter(|pid| survivor_stopped(*pid))
+                .filter(|pid| crate::hook_launch_sessions::survivor_stopped(*pid))
                 .collect();
             json!({
                 // This runtime writes launch lines, so a launch of this same
@@ -431,14 +433,6 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
             })
         }
     }
-}
-
-fn survivor_stopped(pid: u32) -> bool {
-    // The existing quarantine only confirms survivors on POSIX. Keep the
-    // Windows latch set when the original Job Object can no longer be queried.
-    cfg!(unix)
-        && (1..=i32::MAX as u32).contains(&pid)
-        && crate::resident_process_identity::process_is_definitively_gone(pid) == Ok(true)
 }
 
 #[cfg(windows)]

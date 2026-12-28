@@ -29,6 +29,7 @@ from .hook_launcher_transport import (
     LaunchTrace,
     decode_answer,
     held_job,
+    inspect_reaped_sessions,
     launcher_popen_options,
     named_survivors,
     raw_stream,
@@ -40,13 +41,8 @@ from .native_process_stop_scope import scoped_native_stop_event
 _HOOK_SUBPROCESS_OUTPUT_LIMIT: int = offline_availability()["launcher"]["output_limit"]
 _SHORT_OP_TIMEOUT_SECONDS: float = offline_availability()["launcher"]["short_op_ms"] / 1000
 
-# Survivors a launch reported that the launcher could not settle, by pid. A
-# later launch that contained its own child says nothing about them, so an entry
-# leaves only once its process is confirmed gone (the old quarantine kept the
-# handle and cleared only when the retry reaped it). ``_UNKNOWN_SURVIVOR`` is a
-# survivor the launcher could not name: nothing can confirm it stopped.
-# ``_LOST_LAUNCHES`` holds launches whose launcher had to be killed: what it
-# wrote, read again later, can settle one instead of latching for good.
+# A later successful launch cannot clear an earlier survivor. Retain each
+# trace until its launcher or a session inspection confirms containment.
 _UNKNOWN_SURVIVOR = -1
 _LOST_LAUNCHES: list[LaunchTrace] = []
 _HOOK_PROCESS_SURVIVORS: set[int] = set()
@@ -173,9 +169,12 @@ def _check_survivors(launcher: str | os.PathLike[str], deadline: float) -> bool:
     if sessions and (answer is None or not {"stopped", "ended_sessions"}.intersection(answer)):
         # A runtime from before sessions refuses the whole request over them,
         # and can still settle the rest.
-        sessions.clear()
         known = {key: value for key, value in operation.items() if key != "sessions"}
         answer = native_launcher_call(known, launcher=launcher, deadline=deadline)
+        if answer is None:
+            answer = inspect_reaped_sessions(list(sessions), deadline)
+        else:
+            sessions.clear()
     stopped = answer.get("stopped") if answer is not None else None
     if isinstance(stopped, list) and all(type(pid) is int and pid in _HOOK_PROCESS_SURVIVORS for pid in stopped):
         _HOOK_PROCESS_SURVIVORS.difference_update(stopped)
@@ -211,10 +210,6 @@ def _track_lost_launch(trace: LaunchTrace, answer: Mapping[str, object] | None =
     else:
         _track_survivors(answer)
     return True
-
-
-def _note_lost_launch(trace: LaunchTrace) -> None:
-    _ = _track_lost_launch(trace)
 
 
 def _track_survivors(answer: Mapping[str, object] | None) -> None:
@@ -386,6 +381,16 @@ def _result_from_answer(answer: Mapping[str, object] | None) -> tuple[BoundedHoo
     )
 
 
+def _settle_launch(trace: LaunchTrace, answer: Mapping[str, object] | None) -> BoundedHookProcessResult:
+    """Apply the same Rust quarantine disposition on return and interruption."""
+    result, action = _result_from_answer(answer)
+    if action == "unknown":
+        _track_survivors(None)
+    elif action == "track":
+        return replace(result, containment_failed=_track_lost_launch(trace, answer))
+    return result
+
+
 def run_isolated_hook_process(
     command: Sequence[str],
     *,
@@ -467,7 +472,7 @@ def run_isolated_hook_process(
         deadline=deadline,
         stop_event=stop_event,
         popen_options=launcher_popen_options,
-        note_unknown_survivor=lambda: _note_lost_launch(trace),
+        on_interruption=functools.partial(_settle_launch, trace),
         trace=trace,
         **exchange_options,
     )
@@ -478,12 +483,7 @@ def run_isolated_hook_process(
     if answer is None and time.monotonic() >= deadline + ANSWER_GRACE_SECONDS:
         # The launcher itself stopped answering: only its launch lines vouch for its child.
         return BoundedHookProcessResult(None, "", False, True, containment_failed=_track_lost_launch(trace))
-    result, action = _result_from_answer(answer)
-    if action == "unknown":
-        _track_survivors(None)
-    elif action == "track":
-        return replace(result, containment_failed=_track_lost_launch(trace, answer))
-    return result
+    return _settle_launch(trace, answer)
 
 
 __all__ = [

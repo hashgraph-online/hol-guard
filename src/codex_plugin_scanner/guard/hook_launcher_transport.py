@@ -16,6 +16,7 @@ from typing import TypedDict
 
 from .launcher_input_pipe import open_pipe_writer, write_to_pipe
 from .native_hook_availability import offline_availability, projected_route
+from .strict_json_pairs import unique_json_object
 
 _TRANSPORT = offline_availability()["launcher"]
 _TRACE = _TRANSPORT["trace"]
@@ -133,10 +134,35 @@ def named_survivors(answer: Mapping[str, object] | None) -> list[int]:
 
 def decode_answer(payload: bytes) -> dict[str, object] | None:
     try:
-        answer = json.loads(payload)
+        answer = json.loads(payload, object_pairs_hook=unique_json_object)
     except (ValueError, RecursionError):
         return None
     return answer if isinstance(answer, dict) else None
+
+
+def inspect_reaped_sessions(reaped_leaders: list[int], deadline: float) -> dict[str, object] | None:
+    """Read session membership without launching a capability probe through the held latch."""
+    from .codex_hook_launch_runtime import native_launcher_call
+    from .native_runtime import _bundled_runtime_candidate, _manifest_for_bundled_identity, _validate_binary
+
+    if os.name == "nt" or time.monotonic() >= deadline:
+        return None
+    identity = _validate_binary(_bundled_runtime_candidate())
+    if identity is None:
+        return None
+    manifest, error = _manifest_for_bundled_identity(identity)
+    if error is not None or manifest is None:
+        return None
+    return native_launcher_call(
+        {
+            "op": "inspect_sessions",
+            "reaped_leaders": reaped_leaders,
+            "source_sha": manifest.source_sha,
+            "package_version": manifest.package_version,
+        },
+        launcher=identity.path,
+        deadline=deadline,
+    )
 
 
 def _close_stdin(process: subprocess.Popen[bytes]) -> None:
@@ -166,7 +192,7 @@ def exchange_launch(
     deadline: float,
     stop_event: threading.Event | None,
     popen_options: Callable[[], PopenOptions],
-    note_unknown_survivor: Callable[[], None],
+    on_interruption: Callable[[dict[str, object] | None], object],
     bounded_input: bool = False,
     trace: LaunchTrace | None = None,
 ) -> tuple[dict[str, object] | None, bool]:
@@ -265,9 +291,16 @@ def exchange_launch(
         # Do not infer containment from a missing launcher answer after the
         # request could have committed. Allow the native stop path to settle.
         _close_stdin(process)
-        if may_have_launched and not answered.wait(ANSWER_GRACE_SECONDS):
-            note_unknown_survivor()
-        _reap_launcher(process, graceful_seconds=2.0)
+        try:
+            if may_have_launched:
+                answered.wait(ANSWER_GRACE_SECONDS)
+            _reap_launcher(process, graceful_seconds=2.0)
+        finally:
+            # EOF alone says nothing about containment. Apply the launcher's
+            # quarantine disposition even when the caller cannot take a result.
+            if may_have_launched:
+                complete = answered.is_set() and process.returncode == 0 and bool(chunks)
+                on_interruption(decode_answer(chunks[0]) if complete else None)
         raise
     got_answer = answered.is_set()
     graceful = 1.0 if got_answer else 0.0

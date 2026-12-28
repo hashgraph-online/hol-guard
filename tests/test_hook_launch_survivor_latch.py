@@ -228,7 +228,7 @@ def test_cancelled_partial_frame_cannot_commit(
         deadline=time.monotonic() + 5,
         stop_event=stop,
         popen_options=launch.launcher_popen_options,
-        note_unknown_survivor=lambda: pytest.fail("incomplete request"),
+        on_interruption=lambda _reply: pytest.fail("incomplete request"),
         bounded_input=bounded_input,
     ) == (None, False)
     assert frames[-1] == b"}"
@@ -252,6 +252,6 @@ def test_launcher_transport_does_not_spawn_after_cancellation(monkeypatch: pytes
         deadline=time.monotonic() + 5,
         stop_event=stop,
         popen_options=launch.launcher_popen_options,
-        note_unknown_survivor=unexpected,
+        on_interruption=unexpected,
         bounded_input=bounded_input,
     ) == (None, False)
