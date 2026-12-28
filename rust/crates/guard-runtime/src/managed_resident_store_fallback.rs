@@ -49,6 +49,9 @@ pub(super) fn reply(payload: &[u8], response: Vec<u8>, deadline: Instant) -> Vec
     if let Some(answer) = defer_unknown_fix_verification(payload, &decoded, deadline) {
         return answer;
     }
+    if let Some(answer) = defer_unknown_headless_receipt(payload, &decoded, deadline) {
+        return answer;
+    }
     match answer_unknown_read(payload, &decoded, deadline) {
         Some(answer) => {
             crate::resident_diagnostics::note("client_state_foreign_store_read_local", 1);
@@ -109,6 +112,49 @@ fn defer_unknown_fix_verification(
     // The same finite compatibility marker on both methods distinguishes
     // an authenticated foreign refusal from a real current native false.
     refusal.payload = Some(Value::from("workspace_fix_verification_unsupported"));
+    serde_json::to_vec(&refusal).ok()
+}
+
+/// The caller may use the existing receipt write only after this authenticated
+/// foreign owner refused the new method before starting any transaction.
+fn defer_unknown_headless_receipt(
+    payload: &[u8],
+    response: &Value,
+    deadline: Instant,
+) -> Option<Vec<u8>> {
+    if Instant::now() >= deadline || !reports_unknown_method(response) {
+        return None;
+    }
+    let envelope = crate::strict_json_value(payload).ok()?;
+    if envelope["operation"] != STORE_OPERATION {
+        return None;
+    }
+    let request: GuardStoreRequestV1 =
+        serde_json::from_value(envelope.get("request")?.clone()).ok()?;
+    if request.schema != GUARD_STORE_REQUEST_SCHEMA
+        || request.method != "record_headless_receipt"
+        || request.args.len() != 4
+        || !request.args.get("facts").is_some_and(Value::is_object)
+        || !request
+            .args
+            .get("new_device_id")
+            .is_some_and(Value::is_string)
+        || !request.args.get("now").is_some_and(Value::is_string)
+        || !request
+            .args
+            .get("event_queue_limit")
+            .is_some_and(Value::is_i64)
+    {
+        return None;
+    }
+    let digest = crate::guard_store_op::request_digest(&request).ok()?;
+    if !bound_cloud_cli_refusal(response, &request, &digest) || Instant::now() >= deadline {
+        return None;
+    }
+    let mut refusal: GuardStoreResultV1 = serde_json::from_value(response.clone()).ok()?;
+    refusal.status = "ok".to_owned();
+    refusal.code = "ok".to_owned();
+    refusal.payload = Some(Value::from("headless_receipt_unsupported"));
     serde_json::to_vec(&refusal).ok()
 }
 
@@ -265,3 +311,7 @@ mod tests;
 #[cfg(test)]
 #[path = "managed_resident_store_fallback_fix_verify_tests.rs"]
 mod fix_verify_tests;
+
+#[cfg(test)]
+#[path = "managed_resident_store_fallback_headless_tests.rs"]
+mod headless_tests;

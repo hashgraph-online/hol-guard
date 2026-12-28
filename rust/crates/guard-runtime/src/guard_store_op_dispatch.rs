@@ -371,7 +371,7 @@ pub(crate) fn dispatch(
         "next_aibom_trust_attestation_sequence" => {
             inventory::next_attestation_sequence(connection, args)
         }
-        "add_receipt" => receipt_writes::add_receipt(connection, args),
+        m if receipt_writes::handles(m) => receipt_writes::dispatch(connection, m, args),
         "record_tool_call_evidence" => {
             tool_call_evidence::record_tool_call_evidence(connection, args)
         }

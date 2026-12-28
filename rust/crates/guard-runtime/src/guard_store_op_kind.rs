@@ -328,6 +328,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "upsert_provenance_cache"
         | "next_aibom_trust_attestation_sequence"
         | "add_receipt"
+        | "record_headless_receipt"
         | "record_tool_call_evidence"
         | "record_native_decision_receipt"
         | "set_receipt_action_envelope"
