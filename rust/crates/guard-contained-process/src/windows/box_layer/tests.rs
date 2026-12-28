@@ -9,6 +9,8 @@ use std::process::Command;
 
 #[path = "test_bench.rs"]
 mod bench;
+#[path = "folder_tests.rs"]
+mod folders;
 #[path = "root_tests.rs"]
 mod roots;
 #[path = "safety_tests.rs"]
@@ -119,6 +121,26 @@ fn a_link_or_a_second_name_is_left_out_of_the_copy() {
         let kept = [("secret.txt".to_owned(), Some("outside".to_owned()))];
         assert_eq!(tree(outside.path()), kept);
     }
+}
+
+/// Only a folder the copy held, or one that is nowhere, is known to be gone.
+#[test]
+fn a_folder_is_gone_only_when_that_is_known() {
+    let (bench, _outside) = linked_bench("/J");
+    let (layer, copy) = bench.stage();
+    let live = bench.live.path();
+    let folder = |name: &str| layer.folder(&live.join(name));
+    assert_eq!(folder("dir"), Folder::There);
+    assert_eq!(folder("DIR"), Folder::There);
+    assert_eq!(folder("dir/Link"), Folder::Unsure);
+    assert_eq!(folder("edit.txt"), Folder::Unsure);
+    assert_eq!(folder("never"), Folder::Gone);
+    assert_eq!(layer.folder(bench.scratch.path()), Folder::Unsure);
+    fs::remove_dir_all(copy.join("dir")).unwrap();
+    assert_eq!(folder("Dir"), Folder::Gone);
+    assert_eq!(folder("dir/Link"), Folder::Unsure);
+    write(&copy, "dir", "a file now");
+    assert_eq!(folder("dir"), Folder::Unsure);
 }
 
 #[test]

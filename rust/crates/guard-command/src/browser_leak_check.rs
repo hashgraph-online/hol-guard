@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::browser_leak_address::{
     address_key, addresses_in, is_local, readings, runs, start_of, Outgoing, MAX_TEXT,
 };
-pub use crate::browser_leak_finding::{LeakFinding, ADVICE};
+pub use crate::browser_leak_finding::{LeakFinding, ADVICE, FORMER_ADVICE};
 use crate::browser_leak_index::{LeakPlace, PrivateTextIndex, MAX_FEED_BYTES, PROSE_BYTES};
 use crate::browser_leak_memory::{Recent, Streams, KEPT_ADDRESSES, KEPT_STREAMS, TYPED};
 use crate::browser_leak_random::has_random_part;

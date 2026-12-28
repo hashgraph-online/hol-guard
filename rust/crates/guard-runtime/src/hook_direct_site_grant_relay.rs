@@ -98,8 +98,8 @@ pub(crate) fn relay_decides(
         }
         // `pageless_task` answered for these above.
         GrantTier::Delegated => false,
-        // `untargeted` names no upload.
-        GrantTier::Upload => false,
+        // `untargeted` names no upload and no tool of a page.
+        GrantTier::Upload | GrantTier::PageTool => false,
     };
     covered && launch_relayed(harness, payload, guard_home, launch)
 }

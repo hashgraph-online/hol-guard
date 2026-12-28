@@ -37,7 +37,7 @@ mod text;
 
 use lines::{claude_line, codex_line, read_lines, Seen};
 pub(crate) use op::dispatch;
-pub(crate) use restart::largest_restart;
+pub(crate) use restart::{largest_claude_restart, largest_restart};
 #[cfg(test)]
 use summary::summarize;
 pub(crate) use summary::{empty, read};

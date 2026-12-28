@@ -220,7 +220,7 @@ was tested. No maintenance points are awarded from publication alone.
 ### Compare static findings for the two releases
 
 Add these four inputs to the two-build command on a POSIX host.
-Use complete source trees with ordinary UTF-8 files and the raw commit
+Preserve every regular file, its bytes and Git executable bit. Supply the raw commit
 bodies from `git cat-file commit` for each pinned revision. Keep the
 commit bodies outside both trees.
 
@@ -230,10 +230,18 @@ commit bodies outside both trees.
 ```
 
 After verifying the releases, the scanner reconstructs each Git tree,
-checks the commit ID and scans a separate copy. The reader supports
-up to 2,048 files and a 4 MiB encoded request. Executable files, symlinks,
-binary content or changed files can prevent verification. The source
-snapshot digest and the downloaded archive digest cover different bytes.
+checks the commit ID and scans a separate copy with execution disabled.
+The reader supports up to 2,048 files and a 4 MiB encoded request.
+Symlinks, submodules and changed files prevent verification. Binary files
+contribute to source identity and the other changes group. This comparison
+does not analyze their behavior.
+
+To reproduce the source digest, sort by encoded path and hash each UTF-8
+path, NUL, body and NUL with SHA-256. Ordinary text stays unchanged. Prefix
+executable text paths with `:x:`. For files containing NUL or invalid UTF-8,
+use lowercase hex for the body and prefix the path with `:b:` for regular
+files or `:X:` for executables. Literal colons in paths are unsupported.
+The downloaded archive has its own digest.
 
 Check `history.sourceComparison.declarationChanges.changedGroups` even
 when the finding counts match. For example, a new install script can

@@ -59,6 +59,15 @@ pub struct BrowserSignInFileV1 {
     pub sites: Option<usize>,
 }
 
+/// A tool the page itself offers. The page wrote it, so its name is only a claim.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserPageToolV1 {
+    /// Absent when the call names no tool, or the name is too long or was hidden.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 /// What Guard read in one call's own arguments.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -74,6 +83,8 @@ pub struct BrowserCallFactsV1 {
     pub permissions: Vec<BrowserPermissionV1>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sign_in_file: Option<BrowserSignInFileV1>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_tool: Option<BrowserPageToolV1>,
 }
 
 impl BrowserCallFactsV1 {

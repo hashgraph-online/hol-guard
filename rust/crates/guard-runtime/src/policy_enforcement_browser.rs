@@ -34,7 +34,7 @@ use super::policy_enforcement_helpers::{policy_floor_with_cause_and_delivery, Fl
 use super::policy_enforcement_mcp_provider::mcp_tool_name;
 use super::policy_enforcement_policy::policy_map_action;
 use super::AdmittedPolicySnapshot;
-use crate::browser_delegated_task::{DELEGATION_CATEGORY, TRANSFER_CATEGORY};
+use crate::browser_delegated_task::{DELEGATION_CATEGORY, PAGE_TOOL_CATEGORY, TRANSFER_CATEGORY};
 use crate::browser_fill::hook_types_saved_secret;
 use crate::browser_grant_eligibility::grant_tier;
 use crate::browser_turn::tool::hook_calls;
@@ -348,6 +348,7 @@ fn site_grantable(harness: &str, payload: &Value) -> bool {
             ]
             .into_iter()
             .chain(delegated.then_some(DELEGATION_CATEGORY))
+            .chain(call.runs_page_tool().then_some(PAGE_TOOL_CATEGORY))
             .any(|category| grant_tier(category, &risks).is_some())
         }
         Some(HookBrowserDecision::GuardOrigin) | None => false,

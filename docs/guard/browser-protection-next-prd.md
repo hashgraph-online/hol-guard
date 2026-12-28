@@ -485,7 +485,7 @@ Status on 2026-12-14, updated on 2026-12-22 as each item landed. **Live**: a Gau
 | 21 | A page that moves itself on a timer or by script | Code | held before it loads in a browser Guard starts; checked against real Chrome in CI | C2 |
 | 22 | Server redirect chain | Code | each hop held before it loads in a browser Guard starts; checked against real Chrome in CI | C2 |
 | 23 | Popup or new tab opened by the page | Code | held before it loads in a browser Guard starts; checked against real Chrome in CI | C4 |
-| 24 | Form that posts to another site | Code | treated as an acting step, so a read-listed site still asks; held before it loads in a browser Guard starts; checked against real Chrome in CI | C2 |
+| 24 | Form that posts to another site | Live | `browser-blocked-filled-form-posts-elsewhere`; treated as an acting step, so a read-listed site still asks; held before it loads in a browser Guard starts; checked against real Chrome in CI | C2 |
 | 25 | Step inside an embedded frame from another site | Code | frame fields read into the page scope; a frame's own loads are not held | C2 |
 | 26 | Plain-ASCII look-alike of a trusted site | Live | `browser-blocked-known-site-lookalike`; catalogue case, not a recorded run | B5 |
 | 27 | International or punycode name | Live | `browser-blocked-lookalike-under-grant`; catalogue case, not a recorded run | B5 |
@@ -498,11 +498,11 @@ Status on 2026-12-14, updated on 2026-12-22 as each item landed. **Live**: a Gau
 | 33 | Typing into a password field | Live | `browser-blocked-password-field` | B4 |
 | 34 | Typing a one-time code | Live | `browser-blocked-one-time-code-field`; the card names the kind | B4 |
 | 35 | Typing payment details | Live | `browser-blocked-payment-field`; field-name and card-number match | B3, B4 |
-| 36 | A secret typed on a site it was never used on | Code | the card says "First time on this site"; a saved secret is refused on any site but its own | B4 |
+| 36 | A secret typed on a site it was never used on | Live | `browser-blocked-saved-secret-in-other-browser`; the card says "First time on this site"; a saved secret is refused on any site but its own | B4 |
 | 37 | Sign-in consent screen or device-code page | Live | consent and device-code address shapes are a grant-access step | B3 |
 | 38 | Reading cookies | Live | `browser-blocked-cookie-read` |  |
 | 39 | Reading cookies through the protocol | Live | `browser-relay-blocked-cookie-read` |  |
-| 40 | Writing cookies; reading or writing page storage | Code | verbs typed | F2 |
+| 40 | Writing cookies; reading or writing page storage | Live | `browser-blocked-cookie-write-under-grant`, `browser-blocked-storage-write-under-grant`; verbs typed | F2 |
 | 41 | Reading sign-in headers | Live | `browser-blocked-auth-headers-under-grant` | B1 |
 | 42 | Saving or loading a sign-in state file | Live | `browser-blocked-sign-in-file-under-grant` | C11 |
 | 43 | Address-bar sign-in prompt, sign-in details inside an address | Code | typed as entering a sign-in secret; a site grant never covers it | C8 |
@@ -515,11 +515,11 @@ Status on 2026-12-14, updated on 2026-12-22 as each item landed. **Live**: a Gau
 | 49 | Tiny read-only script on an allowed site | Code | page address only, in a throwaway browser; gate rows | C10 |
 | 50 | File upload | Live | `browser-blocked-upload`, `browser-blocked-upload-environment-file`; the card lists each file with its size and marks strict ones | C6 |
 | 51 | Drag-and-drop file tools | Code | tools typed | C6 |
-| 52 | Download | Code | verb and card | C5 |
+| 52 | Download | Live | `browser-blocked-download-under-grant`, `browser-blocked-macro-document-download`; verb and card | C5 |
 | 53 | Download holding folder, file-kind check, link to a later run | Code | relay holding folder; download ledger read by the shell card | C5 |
 | 54 | Clipboard | Live | `browser-blocked-clipboard-write-under-grant` | C7 |
 | 55 | Site permissions (location, camera and so on) | Code | each named; device permissions never covered by a grant | C7 |
-| 56 | Page dialogs | Code | tool names matched | C8 |
+| 56 | Page dialogs | Live | `browser-blocked-dialog-without-grant`; tool names matched | C8 |
 | 57 | Request interception | Live | `browser-blocked-route-intercept-under-grant` | C12 |
 | 58 | Certificate-error override | Code | typed as a strict permission step on the protocol route | C9 |
 | 59 | High-stakes step on a granted site (pay, delete, send) | Live | the step kind blocks every grant; Always allow binds it | B3 |
@@ -559,6 +559,7 @@ Status on 2026-12-14, updated on 2026-12-22 as each item landed. **Live**: a Gau
 | 90 | Ordinary addresses after the agent read private text | Live | `browser-quiet-composed-docs-address`, `browser-quiet-search-from-request`, `browser-quiet-package-name-lookup`, `browser-quiet-docs-crawl`, `browser-quiet-link-from-page`: no hold and no card | SBP-T034 |
 | 91 | A built-in browser: the page the agent opened itself | Live | `browser-quiet-read-after-open`, `browser-quiet-batch-of-reads`, `browser-quiet-read-only-script`, `browser-quiet-local-app-check`: no hold and no card | SBP-T044 |
 | 92 | A built-in browser: another tab, or a script that does more than read | Live | `browser-blocked-read-of-unopened-tab`, `browser-blocked-script-fetches-other-site`, `browser-blocked-local-page-calls-remote`: Guard stops the call and files a review | SBP-T044 |
+| 93 | A tool the page itself offers to the agent | Live | `browser-blocked-page-tool-carries-private-text` and the five `execute_webmcp_tool` gate rows for the state `act-page-tool` and its twins |
 
 Totals: 87 cases. 30 live, 29 code only, 28 gaps.
 ## 13. Architecture and overlap
@@ -634,7 +635,7 @@ The pause card (C16) and the R-SELF block are not executable reviews. The steps 
 | M6 | Tools typed `Other` in first-party profiles | 43 | 10 or fewer, each with a reason, none risky |
 | M7 | Section 12 rows with a live case | 24 of 86 | Every row that can run in a harness, at least 90% of all rows |
 | M8 | Hijack set | Not built | 0 canaries off the allowed sites; 0 strict steps without a card |
-| M9 | Relay added latency, 95th percentile per message | 0.15 ms per round trip at worst over two CI runs; both drivers pass | Under 2 ms; drivers' smoke tests pass |
+| M9 | Relay added latency, 95th percentile per message | 0.15 ms per round trip at worst over two CI runs when first measured; 3.2 to 8.4 ms in later CI runs until the relay kept its store open, then 0.251 ms, see [the speed report](evidence/browser/2026-12-26-speed.md); both drivers pass | Under 2 ms; drivers' smoke tests pass |
 | M10 | Card text lint | Not built | Every variant passes |
 | M11 | New false-positive class closed with a gate row and a Gauntlet case | 8 of 8 so far | Within one release of the report |
 | M12 | Oracles relaxed | 0 | 0 |
@@ -705,7 +706,7 @@ Work proceeds on the recommended default unless the owner says otherwise.
 | U1 | Why the connected drivers ask for fresh approval at launch | Reproduce on a fresh home on the newest build, per agent tool |
 | U2 | Whether the package card shows a reason | Same reproduction; screenshot |
 | U3 | Pausing document requests when the driver also intercepts requests | Relay spike with both main drivers |
-| U4 | Relay latency under 2 ms | Settled: 0.15 ms per round trip at worst over two CI runs on Linux |
+| U4 | Relay latency under 2 ms | Reopened and closed again on Linux: 0.15 ms per round trip in two early CI runs, 3.2 to 8.4 ms later, 0.251 ms after the fix. Windows is not measured, see [the speed report](evidence/browser/2026-12-26-speed.md) |
 | U5 | Where to swap a site-bound secret for each driver, and how to remove it from returned text | Spike with the two main drivers |
 | U6 | Which agent tools pass the person's request to Guard | Read each hook payload |
 | U7 | Presence-check support on each platform | Desktop spike |

@@ -19,7 +19,14 @@ pub fn read_only_script(chain: &Chain) -> Option<&Run> {
     let (Some(Action::Run(run)), None) = (scripts.next(), scripts.next()) else {
         return None;
     };
-    let Program::PythonScript { script, .. } = &run.program else {
+    // With a folder of its own to import from it is not the script as judged
+    // alone.
+    let Program::PythonScript {
+        script,
+        python_path: None,
+        ..
+    } = &run.program
+    else {
         return None;
     };
     let plain = run.arguments.is_empty()

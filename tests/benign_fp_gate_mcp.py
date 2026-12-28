@@ -41,6 +41,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.benign_fp_gate_browser import (
     PENDING_SAME_CALL,
     lead_case,
+    private_page_lead,
     row_counts,
     seed_call,
     site_grant_cleared,
@@ -112,7 +113,7 @@ def mcp_cases(document: dict[str, Any]) -> list[McpCase]:
 
 
 def _identity(case: McpCase, fixture: McpFixture) -> McpServerIdentity:
-    command, *args = server_command(fixture.home, case.server)
+    command, *args = server_command(fixture.home, case.server, case.state)
     return build_mcp_server_identity(
         config_path=_config_path(fixture),
         command=command,
@@ -128,7 +129,7 @@ def _config_path(fixture: McpFixture) -> str:
 
 def installer_relay_command(case: McpCase, fixture: McpFixture) -> list[str]:
     """The relay command an installer writes for ``case.server`` in the Codex config."""
-    command, *args = server_command(fixture.home, case.server)
+    command, *args = server_command(fixture.home, case.server, case.state)
     options = argparse.Namespace(
         home=str(fixture.home),
         workspace=str(fixture.worktree),
@@ -238,7 +239,7 @@ def assert_ready_connection_grant(
 
 def _messages(case: McpCase) -> list[dict[str, Any]]:
     """The session's messages; the case's call is the last, after the call a row leads with."""
-    leads = (lead_case(case), first_task(case))
+    leads = (private_page_lead(case), lead_case(case), first_task(case))
     calls = [*provider_leads(case), *(lead for lead in leads if lead is not None), case]
     return [
         {

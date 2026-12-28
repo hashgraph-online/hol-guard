@@ -196,6 +196,16 @@ fn cleanup(
     Ok(())
 }
 
+/// The time kept back to stop a child and see that all of its job has ended.
+/// It lies inside the inherited deadline and is never added to it. A busy
+/// machine can need more than the least, so a longer request keeps back more;
+/// a short one keeps back at most a quarter.
+fn cleanup_reserve(remaining: Duration) -> Duration {
+    (remaining / 20)
+        .clamp(Duration::from_millis(200), Duration::from_secs(1))
+        .min(remaining / 4)
+}
+
 pub fn capture_owned_child(
     mut child: ChildJobGuard,
     pipes: CapturePipes,
@@ -231,10 +241,9 @@ pub fn capture_owned_child(
         cancelled: false,
     };
     let remaining = deadline.saturating_duration_since(Instant::now());
-    // The old bounded cleanup constant is reserved inside, never added to,
-    // the inherited deadline. Short requests reserve at most one quarter.
-    let reserve = Duration::from_millis(200).min(remaining / 4);
-    let work_deadline = deadline.checked_sub(reserve).unwrap_or(deadline);
+    let work_deadline = deadline
+        .checked_sub(cleanup_reserve(remaining))
+        .unwrap_or(deadline);
     let mut input_offset = 0;
     let mut root_exited = false;
     let work_result = (|| -> io::Result<()> {

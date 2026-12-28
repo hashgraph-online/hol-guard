@@ -167,6 +167,15 @@ pub fn evaluate_protect_request_in(
     advisories: &[Value],
     cwd: Option<&Path>,
 ) -> ProtectVerdict {
+    evaluate_at_depth(request, advisories, cwd, 0)
+}
+
+fn evaluate_at_depth(
+    request: &ProtectRequest,
+    advisories: &[Value],
+    cwd: Option<&Path>,
+    depth: usize,
+) -> ProtectVerdict {
     let risk_signals = request_risk_signals(request, cwd);
     let identities: Vec<Value> = request
         .targets
@@ -252,6 +261,72 @@ pub fn evaluate_protect_request_in(
             risk_signals,
             matched,
         };
+    }
+    if request
+        .command
+        .first()
+        .is_some_and(|name| name.rsplit('/').next() == Some("thorn"))
+    {
+        if depth >= 32 {
+            return ProtectVerdict {
+                action: "block",
+                reason: "Thorn recipe nesting exceeds the inspection limit.".to_owned(),
+                risk_signals,
+                matched,
+            };
+        }
+        let mut reasons = Vec::new();
+        let args = if let Some(invocation) =
+            crate::shell_command_wrappers::thorn::parse(&request.command[1..])
+        {
+            if let Some(reason) = invocation.review(false) {
+                reasons.push(reason.to_owned());
+            }
+            invocation.child
+        } else {
+            reasons.push("Unsupported Thorn invocation. Review the full command.".to_owned());
+            &[]
+        };
+        let mut child = None;
+        if !args.is_empty() {
+            if let Ok(parsed) = super::parse_protect_command_in(args, cwd) {
+                if let Some(reason) = crate::shell_command_wrappers::thorn::review_child(args, cwd)
+                {
+                    reasons.push(reason.to_owned());
+                }
+                child = Some(evaluate_at_depth(&parsed, advisories, cwd, depth + 1));
+            } else {
+                reasons.push("Thorn child command could not be parsed.".to_owned());
+            }
+        }
+        if let Some(verdict) = &mut child {
+            verdict.matched.extend(matched.iter().copied());
+            verdict
+                .matched
+                .sort_by_key(|&index| (std::cmp::Reverse(severity_rank(row(index))), index));
+            verdict.matched.dedup();
+            if verdict.action == "block" {
+                return child.unwrap();
+            }
+        }
+        if let Some(index) = first_with("review") {
+            reasons.push(advisory_headline(row(index)));
+        }
+        if !reasons.is_empty() {
+            let mut verdict = child.unwrap_or_else(|| ProtectVerdict {
+                action: "review",
+                reason: String::new(),
+                risk_signals,
+                matched,
+            });
+            verdict.action = "review";
+            verdict.reason = reasons.join(" ");
+            verdict.risk_signals.push(verdict.reason.clone());
+            return verdict;
+        }
+        if let Some(verdict) = child {
+            return verdict;
+        }
     }
     let review = first_with("review");
     if !risk_signals.is_empty() || review.is_some() {

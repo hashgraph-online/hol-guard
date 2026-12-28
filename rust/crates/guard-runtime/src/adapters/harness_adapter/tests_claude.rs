@@ -10,6 +10,8 @@ use super::{after, dispatch, shim, Home};
 #[cfg(unix)]
 #[path = "tests_claude_guarded.rs"]
 mod guarded;
+#[path = "tests_claude_lean.rs"]
+mod lean;
 #[path = "tests_claude_render.rs"]
 mod render;
 #[path = "tests_claude_round_trip.rs"]

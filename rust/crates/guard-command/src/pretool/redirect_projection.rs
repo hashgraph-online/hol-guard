@@ -142,6 +142,16 @@ fn looped_reads(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
 }
 
 fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<RedirectProjection> {
+    project_list(raw, context, false)
+}
+
+/// `planned_save` is for [`super::windows_saved_lists`] alone: the plain
+/// projection drops no save out of a list.
+pub(super) fn project_list(
+    raw: &str,
+    context: super::super::PathContext<'_>,
+    planned_save: bool,
+) -> Option<RedirectProjection> {
     // `$(cmd < path)` reads like `$(cat path | cmd)`; see [`substituted_input`].
     let substituted = super::substituted_input::rewrite(raw);
     let text = substituted.as_deref().unwrap_or(raw);
@@ -363,6 +373,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
         || model.uncertainty_reason.is_some()
         || model.segments.is_empty()
         || (chain
+            && !planned_save
             && git_chain.is_none()
             && !leading_write
             && !init_chain

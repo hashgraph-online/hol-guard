@@ -7,7 +7,7 @@ use super::output::{print, Filter, Sinks};
 use super::{failed, invalid, unavailable, Refusal};
 use crate::windows_readonly::box_run::{Ended, Prepared, Unran, Withholding, READS_A_PROGRAM};
 use guard_command::saved_file_steers_harness;
-use guard_contained_process::box_layer::Layer;
+use guard_contained_process::box_layer::{Folder, Layer};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::io;
@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "windows_box_files.rs"]
 mod files;
+#[path = "windows_box_saves.rs"]
+pub(super) mod saves;
 
 const REPARSE_POINT: u32 = 0x400;
 const READ_ONLY: u32 = 0x1;
@@ -30,7 +32,8 @@ pub(super) struct Steps<'a> {
     pub(super) changed: bool,
     /// Whether a program of the list was started.
     pub(super) started: bool,
-    /// Whether a `cd` found no folder. Every later step was planned for it.
+    /// Whether a `cd` found no folder. Every later step was planned for it, and
+    /// only a printed line does not depend on where it runs.
     pub(super) lost: bool,
 }
 
@@ -48,10 +51,15 @@ impl Steps<'_> {
                     }
                     continue;
                 }
-                Some("first" | "and" | "then") => {}
+                // Only a printed line is planned behind `||`.
+                Some("or") if !matches!(step["kind"].as_str(), Some("print" | "status")) => {
+                    return Err(invalid());
+                }
+                Some("or") if status == 0 => continue,
+                Some("first" | "and" | "then" | "or") => {}
                 _ => return Err(invalid()),
             }
-            if self.lost {
+            if self.lost && !matches!(step["kind"].as_str(), Some("print" | "status")) {
                 return Err(failed("A folder the command changed to is not there"));
             }
             let words = || step["text"].as_str().ok_or_else(invalid);
@@ -129,10 +137,18 @@ impl Steps<'_> {
     fn enter(&mut self, step: &Value, sinks: &mut Sinks<'_>) -> Result<i32, Refusal> {
         let live = path(step, "directory")?;
         let folder = shown(&live).replace('\\', "/");
-        if !self.layer.inside(&live).is_some_and(|copy| copy.is_dir()) {
-            self.lost = true;
-            sinks.err(format!("bash: cd: {folder}: No such file or directory\n").as_bytes());
-            return Ok(1);
+        match self.layer.folder(&live) {
+            Folder::There => {}
+            Folder::Gone => {
+                self.lost = true;
+                sinks.err(format!("bash: cd: {folder}: No such file or directory\n").as_bytes());
+                return Ok(1);
+            }
+            Folder::Unsure => {
+                return Err(failed(
+                    "Guard could not tell whether a folder the command changes to is there",
+                ))
+            }
         }
         if step["announce"] == true {
             sinks.out(format!("{folder}\n").as_bytes());

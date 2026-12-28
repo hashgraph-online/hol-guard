@@ -35,7 +35,7 @@ use std::io;
 use std::path::PathBuf;
 
 pub use copy_back::{CopiedBack, Stopped};
-pub use layer::Layer;
+pub use layer::{Folder, Layer};
 pub use restore::{restore, Restored};
 
 /// The name of a path Guard never copies in or back, relative to its root.

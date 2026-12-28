@@ -32,13 +32,22 @@ pub(super) enum Action {
     History,
     HistoryForget,
     ForgetDevice,
+    /// Close the weekly note, or turn it on or off.
+    WeeklyNote(WeeklyNote),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WeeklyNote {
+    On,
+    Off,
+    Seen,
 }
 
 const USAGE: &str =
-    "usage: hol-guard browser {status,asks,sites,grants,stop,state,forget-device} ...";
+    "usage: hol-guard browser {status,asks,sites,grants,stop,state,forget-device,weekly-note} ...";
 
 const HELP: &str =
-    "usage: hol-guard browser {status,asks,sites,grants,stop,state,forget-device} ...
+    "usage: hol-guard browser {status,asks,sites,grants,stop,state,forget-device,weekly-note} ...
 
 What Guard remembers about browser use, and removing it. The daemon owns every rule: which rows
 are live, what a block or forget covers, and the one-use proofs. Each change previews first,
@@ -58,6 +67,8 @@ commands:
   state                  Print each browser session of the last 30 days as text
   state --forget         Remove that history
   forget-device          Remove every browser grant, the history and connected providers
+  weekly-note on|off     Turn the weekly note on or off
+  weekly-note seen       Close the weekly note that is showing
 
 SESSION is the id status shows. A stop drops the browser connection, refuses every later browser
 call of that session and removes its session grants. A new agent session starts afresh.
@@ -149,6 +160,10 @@ fn action(words: &[&str]) -> Result<Action, String> {
             .map_err(|_| format!("argument decision_id: invalid int value: '{id}'")),
         ["state"] => Ok(Action::History),
         ["forget-device"] => Ok(Action::ForgetDevice),
+        ["weekly-note", "on"] => Ok(Action::WeeklyNote(WeeklyNote::On)),
+        ["weekly-note", "off"] => Ok(Action::WeeklyNote(WeeklyNote::Off)),
+        ["weekly-note", "seen"] => Ok(Action::WeeklyNote(WeeklyNote::Seen)),
+        ["weekly-note"] => Err("the following arguments are required: {on,off,seen}".into()),
         ["stop", session] => Ok(Action::Stop(Some((*session).to_owned()))),
         ["stop"] => Err("the following arguments are required: SESSION or --all".into()),
         ["sites", "allow" | "block" | "forget"] => {
@@ -158,7 +173,7 @@ fn action(words: &[&str]) -> Result<Action, String> {
         ["sites"] => Err("the following arguments are required: {list,allow,block,forget}".into()),
         ["grants"] => Err("the following arguments are required: {list,revoke}".into()),
         [] => Err(
-            "the following arguments are required: {status,asks,sites,grants,stop,state,forget-device}"
+            "the following arguments are required: {status,asks,sites,grants,stop,state,forget-device,weekly-note}"
                 .into(),
         ),
         _ => Err(format!("unrecognized arguments: {}", words.join(" "))),

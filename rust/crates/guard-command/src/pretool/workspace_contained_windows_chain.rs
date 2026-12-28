@@ -102,4 +102,6 @@ pub(super) fn windows_list_keeps_review(
         || windows_content_keeps_review(result, model, text, context)
         || windows_python_steps_keep_review(result, model, chain, context)
         || windows_pytest_steps_keep_review(model, chain)
+        // Last, because it may ask Git about the file.
+        || entry::saves_over_work(chain, context, execution_environment)
 }

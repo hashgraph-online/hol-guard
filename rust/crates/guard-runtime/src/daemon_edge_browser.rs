@@ -36,6 +36,7 @@ use crate::browser_signed_in_routes as signed_in_routes;
 use crate::browser_site_block_routes as site_block;
 use crate::browser_sites_routes as sites;
 use crate::browser_unlisted_tools as unlisted;
+use crate::browser_weekly_note as weekly_note;
 use crate::hook_evidence_store_gate::hold_storage_gate;
 
 pub(super) fn owns(method: &str, path: &str) -> bool {
@@ -43,6 +44,7 @@ pub(super) fn owns(method: &str, path: &str) -> bool {
         || connect_routes::owns(method, path)
         || secrets_routes::owns(method, path)
         || signed_in_routes::owns(method, path)
+        || weekly_note::owns(method, path)
 }
 
 /// The driver connect routes read the AI tools' settings, not the store, so
@@ -194,6 +196,9 @@ pub(super) fn serve(
         let guard_home = Path::new(&config.guard_home);
         let vault = &crate::browser_kept_sites::SystemVault;
         return signed_in_routes::answer(guard_home, vault, method, path, body);
+    }
+    if weekly_note::owns(method, path) {
+        return weekly_note::answer(Path::new(&config.guard_home), method, body);
     }
     if secrets_routes::owns(method, path) {
         let guard_home = Path::new(&config.guard_home);

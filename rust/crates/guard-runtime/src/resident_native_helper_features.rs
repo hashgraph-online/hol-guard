@@ -237,6 +237,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::scanner_release_diff::FEATURE,
     crate::scanner_ci_report::FEATURE,
     crate::run_presentation::FEATURE,
+    guard_command::command_inspection_presentation::DISPLAY_FEATURE,
     crate::aibom_instruction_trust::FEATURE,
     crate::aibom_mcp_surface_trust::FEATURE,
     crate::aibom_stored_export_wire::FEATURE,
@@ -273,4 +274,5 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-exact-cloud-review-v1",
     "native-verified-github-read-v2",
     "daemon-reliability-text-v1",
+    crate::runtime_identity_probe::COMPACT_LAUNCH_FEATURE,
 ];
