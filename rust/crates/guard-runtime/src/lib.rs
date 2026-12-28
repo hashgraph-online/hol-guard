@@ -1614,6 +1614,8 @@ mod sqlite_store_command_activity_schema;
 #[cfg(test)]
 mod sqlite_store_general_schema;
 #[cfg(test)]
+mod sqlite_store_local_cli_legacy_oracle;
+#[cfg(test)]
 mod sqlite_store_maintenance_schema;
 mod sqlite_store_probe;
 #[cfg(test)]
