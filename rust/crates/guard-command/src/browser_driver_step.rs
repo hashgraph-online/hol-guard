@@ -52,6 +52,16 @@ const REPORTING: [&str; 11] = [
     "browser_mouse_wheel",
 ];
 
+/// Tools whose answer is written by the page or by a script. A page named in there may be made up.
+const PAGE_WRITTEN: [&str; 6] = [
+    "browser_evaluate",
+    "browser_run_code",
+    "browser_run_code_unsafe",
+    "browser_console_messages",
+    "browser_network_requests",
+    "browser_network_request",
+];
+
 /// A flag that reads the browser's settings from a file, where Guard does not see what they say.
 const SETTINGS_FILE: &str = "--config";
 /// How the driver's own environment variables start. They can name another browser to attach to.
@@ -85,14 +95,17 @@ pub struct DriverCall {
     pub step: DriverStep,
     /// Whether the answer names the page the call ended on.
     pub reports: bool,
+    /// Whether the page, or a script, writes the answer.
+    pub page_written: bool,
     /// Whether one server can serve several sessions, so that a tab may be another session's.
     pub shared_server: bool,
 }
 
 impl DriverCall {
-    /// Whether the call reads a page and the answer does not say which one it was.
+    /// Whether the call reads a page and the driver does not say which one it was. A page that the
+    /// answer names all the same proves nothing.
     pub fn leaves_its_page_unsaid(&self) -> bool {
-        self.step == DriverStep::Look && !self.reports
+        self.page_written || (self.step == DriverStep::Look && !self.reports)
     }
 
     /// Whether another session in the same browser can end up on another page after this call.
@@ -116,6 +129,7 @@ impl DriverCall {
             server: server.to_lowercase(),
             step: step(tool, call.arguments.as_object()?),
             reports: REPORTING.contains(&tool),
+            page_written: PAGE_WRITTEN.contains(&tool),
             shared_server: harness == "cursor",
         })
     }

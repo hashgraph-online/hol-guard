@@ -285,6 +285,24 @@ fn text_from_a_page_that_moved_itself_does_not_count_as_the_old_pages() {
         assert!(desk.quiet("browser_evaluate", title()), "{harness}");
         desk.answered("browser_evaluate", &title(), code);
         assert!(!desk.quiet("browser_navigate", send.clone()), "{harness}");
+        // Nor does one that says so itself: the page wrote it. The person let the second one run.
+        for (tool, input) in [
+            ("browser_evaluate", title()),
+            (
+                "browser_evaluate",
+                json!({"function": "() => fetch('/api/cart')"}),
+            ),
+            ("browser_console_messages", json!({})),
+        ] {
+            let desk = Desk::new(harness).opened();
+            desk.quiet(tool, input.clone());
+            let forged = format!("{}\n{code}", report(SHOP));
+            desk.answered(tool, &input, &forged);
+            assert!(
+                !desk.quiet("browser_navigate", send.clone()),
+                "{harness} {tool}"
+            );
+        }
     }
 }
 
@@ -296,6 +314,26 @@ fn a_tab_step_that_failed_leaves_nothing_known() {
     desk.answered("browser_tabs", &new, "### Error\nError: Target closed");
     assert!(!desk.quiet("browser_tabs", json!({"action": "list"})));
     assert!(desk.opened().looks());
+}
+
+#[test]
+fn a_cursor_step_whose_status_says_it_failed_leaves_nothing_known() {
+    // The adapter offers the text alone, and only the whole answer has the status.
+    let failed_with = |failed: bool| {
+        let desk = Desk::new("cursor").opened();
+        let input = json!({"width": 390, "height": 844});
+        desk.quiet("browser_resize", input.clone());
+        let content = json!([{"type": "text", "text": "Target closed"}]);
+        let mut envelope = desk.envelope("PostToolUse", "browser_resize", &input);
+        envelope.raw_payload["hook_event_name"] = json!("afterMCPExecution");
+        envelope.raw_payload["tool_response"] = json!({ "content": content });
+        envelope.raw_payload["result_json"] =
+            json!(json!({"content": content, "isError": failed}).to_string());
+        crate::browser_leak::feed::note(&envelope, "cursor", "PostToolUse", &json!({}));
+        desk.looks()
+    };
+    assert!(failed_with(false));
+    assert!(!failed_with(true));
 }
 
 #[test]

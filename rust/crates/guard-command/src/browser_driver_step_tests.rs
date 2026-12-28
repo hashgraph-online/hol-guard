@@ -72,6 +72,46 @@ fn a_script_that_does_more_than_read_is_no_look() {
 }
 
 #[test]
+fn an_answer_the_page_writes_never_says_which_page_it_was() {
+    let unsaid = |tool: &str, input: Value| {
+        let payload = json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": format!("mcp__playwright__{tool}"),
+            "tool_input": input,
+        });
+        DriverCall::read("codex", &payload)
+            .expect("a call")
+            .leaves_its_page_unsaid()
+    };
+    for (tool, input) in [
+        (
+            "browser_evaluate",
+            json!({"function": "() => document.title"}),
+        ),
+        (
+            "browser_evaluate",
+            json!({"function": "() => fetch('/api')"}),
+        ),
+        (
+            "browser_run_code",
+            json!({"code": "async page => page.title()"}),
+        ),
+        ("browser_run_code_unsafe", json!({"code": "1"})),
+        ("browser_console_messages", json!({})),
+        ("browser_network_requests", json!({"requestBody": true})),
+        ("browser_network_request", json!({"index": 1})),
+    ] {
+        assert!(unsaid(tool, input.clone()), "{tool} {input}");
+    }
+    for tool in ["browser_snapshot", "browser_click", "browser_navigate"] {
+        assert!(
+            !unsaid(tool, json!({"url": "https://shop.example.test/"})),
+            "{tool}"
+        );
+    }
+}
+
+#[test]
 fn the_tabs_tool_is_read_by_its_action() {
     let tabs = |input| read("browser_tabs", input);
     assert_eq!(tabs(json!({"action": "list"})), DriverStep::List);

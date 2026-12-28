@@ -127,7 +127,7 @@ pub(crate) fn note(
                 let driver = DriverCall::read(harness, whole.as_ref().unwrap_or(payload));
                 if let Some(driver) = &driver {
                     let pages = session.pages_of(driver);
-                    match says_it_failed(shown) {
+                    match says_it_failed(shown) || cursor_says_it_failed(payload) {
                         true => pages.failed(driver),
                         false => pages.answered(driver, answered_page(shown).as_deref()),
                     }
@@ -309,7 +309,7 @@ pub(super) fn page_answer(
     read: &Read,
     clean: bool,
 ) {
-    let mixed = call.mixes_sites(&session.pages) || (call.unsaid && page.is_none());
+    let mixed = call.mixes_sites(&session.pages) || call.unsaid;
     // The step ran, after an approval if Guard had held it.
     call.note(session);
     if call.web {
@@ -361,6 +361,14 @@ fn says_it_failed(answer: &Value) -> bool {
     flagged("isError")
         || flagged("is_error")
         || text.is_some_and(|text| text.trim_start().starts_with("### Error"))
+}
+
+/// The same for Cursor. Its adapter offers the text alone, without the status beside it.
+fn cursor_says_it_failed(payload: &Value) -> bool {
+    let whole = payload.get("result_json").and_then(Value::as_str);
+    whole
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .is_some_and(|answer| says_it_failed(&answer))
 }
 
 /// The page the browser says it is on after the call.

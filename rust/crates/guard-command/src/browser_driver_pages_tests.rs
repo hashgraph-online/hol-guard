@@ -8,6 +8,7 @@ fn call(step: DriverStep) -> DriverCall {
         server: "playwright".to_owned(),
         step,
         reports: true,
+        page_written: false,
         shared_server: false,
     }
 }

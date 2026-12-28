@@ -130,9 +130,9 @@ their question, on a local page too. So does everything when the server is start
 attaches to a browser that is already running, or runs under a name Guard does not know. Other public
 drivers are not covered.
 
-A page can send itself to another site. When an answer does not name its page, as with a script, Guard does
-not count the text as coming from the page that was opened, so private text in it is not free to go back
-there.
+A page can send itself to another site. The page or a script writes the answer of a script and the lists of
+console messages and requests, so a page named in such an answer proves nothing. Guard does not count that
+text as coming from the page that was opened, so private text in it is not free to go back there.
 
 Several Cursor windows can share one server, so in Cursor the steps on tabs keep their question, and a step
 in one window that could move the page ends what Guard knew in the others.
