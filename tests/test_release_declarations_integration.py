@@ -69,7 +69,9 @@ def _compare_revisions(tmp_path: Path, layout: str) -> None:
         return git("rev-parse", "HEAD").decode().strip(), [root, commit]
 
     skill = "---\nname: notes\ndescription: Take notes\nallowed-tools: >-\n  Read\n  {}\n---\nTake notes.\n"
+    alias = "---\nname: alias\ndescription: Example\nallowed-tools: &t Read\nmetadata:\n  copy: *t\n---\nNotes\n"
     if layout == "embedded":
+        files["skills/alias/SKILL.md"] = alias
         files["skills/notes/SKILL.md"] = skill.format("Search")
         files["skills/drafts/SKILL.md"] = skill.format("Write").replace("name: notes", "name: drafts")
     if layout == "marketplace":
@@ -83,7 +85,11 @@ def _compare_revisions(tmp_path: Path, layout: str) -> None:
         files["alpha/main.js"] = "const value = 1;"
     previous, paths = snapshot(0)
     for index, (name, value, groups) in enumerate(
-        [("skills/notes/SKILL.md", skill.format("Write"), ["tools"])]
+        [
+            ("skills/notes/SKILL.md", skill.format("Write"), ["tools"]),
+            ("skills/alias/SKILL.md", alias + "More prose\n", []),
+            ("skills/alias/SKILL.md", alias.replace("&t Read", "&t Write"), ["tools"]),
+        ]
         if layout == "embedded"
         else [("alpha/main.js", "const value = 2;", ["scripts"])]
         if layout == "marketplace"

@@ -167,7 +167,17 @@ impl Groups {
                     header.push_str(line);
                     header.push('\n');
                 }
-                let entries = crate::hermes_inspect::parse_yaml_mapping(&header).ok()??;
+                let Ok(Some(entries)) = crate::hermes_inspect::parse_yaml_mapping(&header) else {
+                    // An alias can refer anywhere in the header. Keep the bounded parser's
+                    // refusal and bind just the header to this skill, never its prose.
+                    let group = if header.contains("allowed-tools") {
+                        "tools"
+                    } else {
+                        "other"
+                    };
+                    self.add(group, path, "unparsed-header", &header);
+                    return Some(());
+                };
                 for (key, value) in entries {
                     if key == "allowed-tools" {
                         self.add("tools", path, &key, &value.canonical_key());
