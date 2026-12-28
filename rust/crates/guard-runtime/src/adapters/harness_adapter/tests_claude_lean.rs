@@ -288,8 +288,16 @@ fn settings_do_not_come_back_without_their_record() {
     );
     assert_eq!(fs::read(settings(&home)).unwrap(), before);
     assert_eq!(switch(&home, "status", json!({}))["state"]["state"], "off");
-    // When the record can be put back, so are the settings.
+    // Nor while it is unknown what the record holds.
     switch(&home, "enable", json!({}));
+    let record = fs::read(home.guard().join(RECORD)).unwrap();
+    plan(RECORD, &[When::Changed]);
+    let answer = switch(&home, "disable", json!({}));
+    assert_eq!((left(), answer["ok"].as_bool()), (0, Some(false)));
+    assert_eq!(fs::read(settings(&home)).unwrap(), before);
+    // When the record can be put back, so are the settings.
+    fs::write(home.guard().join(RECORD), record).unwrap();
+    fs::write(settings(&home), &on).unwrap();
     plan(RECORD, &[When::After]);
     let answer = switch(&home, "disable", json!({}));
     assert_eq!(

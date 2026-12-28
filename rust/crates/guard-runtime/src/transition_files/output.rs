@@ -194,11 +194,13 @@ pub(crate) mod faults {
     use std::cell::RefCell;
     use std::path::Path;
 
-    /// Before the file is replaced, or once it has been.
+    /// Before the file is replaced, once it has been, or once it has been
+    /// and something else wrote to it.
     #[derive(Clone, Copy, PartialEq)]
     pub(crate) enum When {
         Before,
         After,
+        Changed,
     }
 
     thread_local! {
@@ -221,8 +223,12 @@ pub(crate) mod faults {
             let mut list = list.borrow_mut();
             let due = list
                 .first()
-                .is_some_and(|(file, when)| path.ends_with(file) && *when == now);
-            if due {
+                .map(|(file, when)| (path.ends_with(file), *when));
+            let changed = due == Some((true, When::Changed)) && now == When::After;
+            if changed {
+                std::fs::write(path, "changed")?;
+            }
+            if changed || due == Some((true, now)) {
                 list.remove(0);
                 return Err(std::io::Error::other("planned failure"));
             }

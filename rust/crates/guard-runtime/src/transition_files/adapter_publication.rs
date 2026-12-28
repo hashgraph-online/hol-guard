@@ -102,13 +102,19 @@ fn publish(
     let mut answer = json!({ "error": fault.to_json() });
     if let Some(ordered) = rollback {
         // The write that failed may already have replaced its file.
-        let failed = files.get(written.len()).filter(|_| started);
-        if failed
-            .is_some_and(|file| compare(std::slice::from_ref(file), "after", false, ask).is_ok())
-        {
-            written.push(written.len());
-        }
         let mut restore_fault = None;
+        if let Some(file) = files.get(written.len()).filter(|_| started) {
+            let file = std::slice::from_ref(file);
+            match compare(file, "after", false, ask) {
+                Ok(()) => written.push(written.len()),
+                // Neither state is certain, so the earlier files stay too.
+                Err(unknown) if ordered && compare(file, "before", false, ask).is_err() => {
+                    restore_fault = Some(unknown);
+                    written.clear();
+                }
+                Err(_) => {}
+            }
+        }
         for index in written.into_iter().rev() {
             match write_one(&files[index], "after", "before", ask, mutation_attempted) {
                 Ok(records) => events.extend(records),
