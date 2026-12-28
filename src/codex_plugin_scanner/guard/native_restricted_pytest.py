@@ -158,16 +158,20 @@ def restricted_error(payload: object) -> RestrictedPytestError | None:
     return None
 
 
+def contained_plan_matches(request: Mapping[str, object], reply: Mapping[str, object]) -> bool:
+    return _request("contained_plan_matches", {"request": request, "reply": reply}, bool) is True
+
+
 def _dispatch(operation: str, wire_input: Mapping[str, Any]) -> object:
     body = {"operation": operation, "input": wire_input}
-    if operation in {"contained_expectation", "contained_run_directory"}:
+    if operation in {"contained_expectation", "contained_run_directory", "contained_plan_matches"}:
         from .mdm.runtime_request import runtime_answer
         from .native_runtime import _verified_selection, native_runtime_status
 
         # Select before sending any input. A refusal or malformed answer from
         # either verifier is final. The resident still supplies every decision.
         status = native_runtime_status()
-        feature = "contained-verification-v1"
+        feature = "contained-plan-binding-v1" if operation == "contained_plan_matches" else "contained-verification-v1"
         if _verified_selection(status) is None:
             return NativeRequestContextFailure("native_request_context_transport_failed")
         if _verified_selection(status, feature) is None:

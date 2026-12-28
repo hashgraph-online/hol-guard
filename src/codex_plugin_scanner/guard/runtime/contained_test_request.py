@@ -218,11 +218,13 @@ def authorization_plan(
     operation: str, command: tuple[str, ...] | list[str], **fields: object
 ) -> tuple[str, list[str | None], str]:
     from ..mdm.runtime_request import runtime_answer
+    from ..native_restricted_pytest import contained_plan_matches
 
+    request = {"operation": operation, "command": tuple(command), **fields}
     result = runtime_answer(
         "contained-authorization-plan-v1",
         "contained-authorization-plan",
-        {"operation": operation, "command": command, **fields},
+        request,
         output_limit=2 * 1024 * 1024,
         timeout_seconds=9.0,
         allow_bundled_helper=True,
@@ -242,15 +244,10 @@ def authorization_plan(
         or (operation != "runner" and mode != "live")
     ):
         raise _reject()
-    rule = AUTHORITY["runner_rechecks"].get(fields.get("kind")) if operation == "runner" else None
-    if operation == "runner" and (not rule or mode != rule["receipt"]):
-        raise _reject()
-    scoped = operation == "capability" or (rule is not None and rule["scope"] == "capabilities")
-    if scoped:
-        if directories[0] != fields.get("workspace") or not all(
-            isinstance(path, str) and path and "\x00" not in path for path in directories
-        ):
-            raise _reject()
-    elif directories != [None]:
+    try:
+        matches = contained_plan_matches(request, result)
+    except RestrictedPytestError as error:
+        raise _reject() from error
+    if matches is not True:
         raise _reject()
     return text, directories, mode

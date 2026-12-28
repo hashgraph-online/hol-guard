@@ -21,6 +21,7 @@ pub(crate) fn verify(bytes: &[u8]) -> Result<Value, String> {
     let request: Verification =
         serde_json::from_slice(bytes).map_err(|_| "Invalid verification request".to_owned())?;
     match request.operation.as_str() {
+        "contained_plan_matches" => Ok(matches_plan(&request.input)),
         "contained_expectation" => {
             guard_command::contained_argv::evaluate("contained_expectation", &request.input)
                 .ok_or_else(|| "Missing contained receipt".to_owned())
@@ -30,6 +31,15 @@ pub(crate) fn verify(bytes: &[u8]) -> Result<Value, String> {
         )),
         _ => Err("Unsupported contained verification".to_owned()),
     }
+}
+
+/// Recompute from the launcher's original arguments. Never derive scope from
+/// the candidate reply. A changed path between anchoring and use fails closed.
+pub(crate) fn matches_plan(input: &Value) -> Value {
+    let expected = serde_json::from_value::<Request>(input["request"].clone())
+        .ok()
+        .and_then(|request| request.answer());
+    json!({"value": expected.is_some_and(|plan| input.get("reply") == Some(&plan))})
 }
 
 #[derive(Deserialize)]
