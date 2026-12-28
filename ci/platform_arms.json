@@ -1019,6 +1019,14 @@
    "body": "98cfde19fa1d"
   },
   {
+   "verdict": "other-platform",
+   "note": "Windows has its own no-follow handle identity comparison and ordinary Windows tests for distinct objects, junctions and rename denial while the leaf handles are held. Unix compares device and inode metadata. This arm is only for platforms Guard does not ship for; it returns Unsupported, so the case-variant marker check reports incomplete metadata and retains Review rather than skipping the directory.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_checkout_search.rs",
+   "item": "fn marker_alias(_literal: &Path, _variant: &Path) -> std::io::Result<bool>",
+   "cfg": "not(any(unix, windows))",
+   "body": "378f808ec5f4"
+  },
+  {
    "verdict": "windows-unsupported",
    "note": "No sink runs a workspace shell on Windows, so a command that asks for the status of one pipeline stage is taken as unreadable there and keeps its review. Fails closed.",
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_dollar.rs",
