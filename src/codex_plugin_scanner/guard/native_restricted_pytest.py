@@ -158,17 +158,39 @@ def restricted_error(payload: object) -> RestrictedPytestError | None:
     return None
 
 
+def _dispatch(operation: str, wire_input: Mapping[str, Any]) -> object:
+    body = {"operation": operation, "input": wire_input}
+    if operation in {"contained_expectation", "contained_run_directory"}:
+        from .mdm.runtime_request import runtime_answer
+        from .native_runtime import _verified_selection, native_runtime_status
+
+        # Select before sending any input. A refusal or malformed answer from
+        # either verifier is final. The resident still supplies every decision.
+        status = native_runtime_status()
+        feature = "contained-verification-v1"
+        if _verified_selection(status) is None:
+            return NativeRequestContextFailure("native_request_context_transport_failed")
+        if _verified_selection(status, feature) is None:
+            return runtime_answer(
+                feature,
+                "contained-verification",
+                body,
+                output_limit=2 * 1024 * 1024,
+                timeout_seconds=9.0,
+                bounded_input=True,
+                allow_bundled_helper=True,
+            )
+    return _call(
+        {"kind": "restricted_pytest", "body": body},
+        source="direct_command",
+        guard_home=None,
+        budget_ms=9_000,
+    )
+
+
 def _request(operation: str, wire_input: Mapping[str, Any], expected: type | tuple[type, ...]) -> Any:
     try:
-        payload = _call(
-            {
-                "kind": "restricted_pytest",
-                "body": {"operation": operation, "input": wire_input},
-            },
-            source="direct_command",
-            guard_home=None,
-            budget_ms=9_000,
-        )
+        payload = _dispatch(operation, wire_input)
     except (OSError, RuntimeError, TypeError, ValueError):
         payload = NativeRequestContextFailure("native_request_context_transport_failed")
     failure = restricted_error(payload)

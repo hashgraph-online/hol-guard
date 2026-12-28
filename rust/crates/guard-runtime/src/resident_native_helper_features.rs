@@ -271,6 +271,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-contained-output-match-v1",
     crate::contributor_review_projection::FEATURE,
     "contained-authorization-plan-v1",
+    "contained-verification-v1",
     "native-contained-run-directory-v1",
     "native-agent-safety-guidance-v1",
     "native-guard-shim-profile-v1",

@@ -8,6 +8,30 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
 
+/// An older resident can issue a live decision without understanding the newer
+/// receipt projection. Only inspect the projection or resolve its directory here.
+/// Never ask for a decision, consume an approval or dispatch a runner.
+pub(crate) fn verify(bytes: &[u8]) -> Result<Value, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Verification {
+        operation: String,
+        input: Value,
+    }
+    let request: Verification =
+        serde_json::from_slice(bytes).map_err(|_| "Invalid verification request".to_owned())?;
+    match request.operation.as_str() {
+        "contained_expectation" => {
+            guard_command::contained_argv::evaluate("contained_expectation", &request.input)
+                .ok_or_else(|| "Missing contained receipt".to_owned())
+        }
+        "contained_run_directory" => Ok(crate::contained_run_directory::directory_request(
+            &request.input,
+        )),
+        _ => Err("Unsupported contained verification".to_owned()),
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {

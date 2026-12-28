@@ -8,7 +8,9 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
-- [ ] Verify the Rust recheck plan in the combined wheel. Exercise a nested project, separate workspace and caller denials, quoted arguments, a wrapped retry and a missing plan. Keep the launcher callback until native execution can consume every live answer.
+- [x] At `1e433f0044` both runtime selections passed the installed planner checks for quoting, path anchoring, distinct directories, missing plans and recovery. With the matching runtime the nested Vitest project ran, refused invalid workspace and project policies separately, then ran again. The wheel matched 1,271 modules and excluded 31 retired modules.
+- [ ] Verify the complete wrapped retry after a live review. Keep the launcher callback until native execution can consume every live answer.
+- [ ] Check the older resident with its matching policy publisher. At `1e433f0044` the resident issued a contained decision but could not interpret the new receipt projection. Select a verified reader before dispatch. Never retry a refusal.
 
 - [x] Compare the combined branch at `7d08a6a656` with `main` at `3f0cf7fdf5`. A local trial merge was clean. Guard has 43 Python paths containing `hook` on the branch and 67 on main. The branch deletes 31 Guard Python modules in total, including modules outside that filename filter.
 - [x] At `9b8ab7b4f8` on macOS arm64, seven installed approval and replay cases passed with each of 3.63.0 and 3.62.0. The current runtime passed 20 capture and inverse cases and 12 journal recovery cases. A contained report saved under 3.62.0 produced one event after upgrade to 3.63.0 and still one after reopening.
