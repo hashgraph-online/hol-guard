@@ -1347,7 +1347,7 @@ export async function fetchBrowserProtectionApi(input: string, init?: RequestIni
     }
     return fetchWithGuardAuth(input, init);
   }
-  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|holds(?:\/wrong)?|secrets(?:\/remove)?|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
+  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|holds(?:\/wrong)?|weekly-note|secrets(?:\/remove)?|signed-in(?:\/forget)?|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);
@@ -2660,6 +2660,7 @@ export type AgentNetworkLocalStatus = {
     device_enrollment_ref?: string;
     local_app_setup?: boolean;
     can_start_codex?: boolean;
+    can_start_omp?: boolean;
     display_name: string;
     can_invite: boolean;
     membership_removed?: boolean;

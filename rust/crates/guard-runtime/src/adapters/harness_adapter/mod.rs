@@ -31,6 +31,7 @@ mod claude;
 mod claude_argv;
 mod claude_install_target;
 mod claude_install_target_text;
+pub(crate) mod claude_lean;
 mod claude_live_refresh;
 mod claude_mcp;
 mod claude_sandbox_exclusion;

@@ -49,9 +49,12 @@ use crate::runtime_identity_probe_layout::hint_for;
 
 #[path = "runtime_identity_probe_counts.rs"]
 mod counts;
+#[path = "runtime_identity_probe_launch_groups.rs"]
+mod launch_groups;
 
 pub(crate) const COMMAND: &str = "runtime-identity-probe";
 pub(crate) const FEATURE: &str = "runtime-identity-probe-v1";
+pub(crate) const COMPACT_LAUNCH_FEATURE: &str = "runtime-identity-launch-groups-v1";
 const RESULT_SCHEMA: &str = "guard.runtime-identity-probe.v1";
 
 const MAX_PATHS: usize = 128;
@@ -68,6 +71,9 @@ struct Request {
     paths: Vec<String>,
     #[serde(default)]
     launches: Vec<LaunchSpec>,
+    /// Opt-in observation-ordinal projection for launch inventory callers.
+    #[serde(default)]
+    compact_launches: bool,
     /// Process environment values launches may read; never echoed back.
     #[serde(default)]
     environment: BTreeMap<String, String>,
@@ -105,6 +111,9 @@ enum Outcome {
 }
 
 fn probe(request: &Request) -> Result<Value, String> {
+    if request.compact_launches && (!request.paths.is_empty() || request.launches.is_empty()) {
+        return Err("runtime_identity_probe_request_invalid".to_owned());
+    }
     if request.paths.len() > MAX_PATHS {
         return Err("runtime_identity_probe_too_many_paths".to_owned());
     }
@@ -195,13 +204,26 @@ fn probe(request: &Request) -> Result<Value, String> {
         let location_ids = seen.keys().map(String::as_str).collect();
         instances::enumerate(&probed, &location_ids, known)
     });
+    let projection = if request.compact_launches {
+        Some(launch_groups::project(
+            &observations,
+            &collected.launches,
+            collected.truncated,
+        )?)
+    } else {
+        None
+    };
     let mut reply = json!({
         "schema": RESULT_SCHEMA,
         "locations": locations,
         "observations": observations,
-        "launches": collected.launches,
         "candidate_limit_reached": collected.truncated,
     });
+    if let Some(projection) = projection {
+        reply["launch_projection"] = projection;
+    } else {
+        reply["launches"] = json!(collected.launches);
+    }
     if let Some(running) = running {
         for artifact in running.artifacts {
             let id = artifact["artifact_id"]

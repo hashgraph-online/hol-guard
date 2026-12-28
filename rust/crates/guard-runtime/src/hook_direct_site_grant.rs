@@ -163,7 +163,12 @@ pub(crate) fn site_selectors(
         super::review_request::browser::browser_intent(harness, payload, guard_home, launch)
     else {
         page::forget(harness, payload, guard_home);
-        return SiteSelectors::default();
+        // The call that hands the browser to the person is no browser step, so it has no intent.
+        return SiteSelectors {
+            relay: relay::relay_answers(harness, payload, Path::new(guard_home))
+                && relay::launch_relayed(harness, payload, guard_home, launch),
+            ..SiteSelectors::default()
+        };
     };
     let risks = relay::risks(&intent);
     let read = relay::untargeted_read(&intent, &risks).is_some();

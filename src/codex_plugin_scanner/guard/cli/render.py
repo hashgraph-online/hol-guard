@@ -113,6 +113,8 @@ if TYPE_CHECKING:
     from rich.table import Table
     from rich.text import Text
 
+    from .inspection_presentation_wire import InspectionPresentation
+
     _rich_available = True
 else:
     try:
@@ -352,6 +354,8 @@ def emit_guard_payload(
     payload: PayloadDict,
     as_json: bool,
     output_stream: TextIO | None = None,
+    *,
+    inspection_presentation: InspectionPresentation | None = None,
 ) -> None:
     """Render Guard payloads as JSON or human-friendly rich output.
 
@@ -360,6 +364,11 @@ def emit_guard_payload(
 
     stream = output_stream if output_stream is not None else sys.stdout
 
+    display_plain, display_rich = None, None
+    if command == "command-inspection":
+        from .inspection_presentation_wire import display_output
+
+        payload, display_plain, display_rich = display_output(payload, None if as_json else inspection_presentation)
     if as_json:
         redacted_output = redact_text(_safe_json_output_text(command, payload))
         stream.write(redacted_output.text)
@@ -369,7 +378,7 @@ def emit_guard_payload(
     redacted_payload = _coerce_object_dict(_sanitize_payload_for_output(payload, command=command))
     _restore_ephemeral_signed_approval_output(payload, redacted_payload, command=command)
     if not _RICH_AVAILABLE:
-        plain_renderer = _PLAIN_TEXT_RENDERERS.get(command)
+        plain_renderer = display_plain or _PLAIN_TEXT_RENDERERS.get(command)
         if plain_renderer is None:
             redacted_output = redact_text(_safe_json_output_text(command, payload))
             stream.write(redacted_output.text)
@@ -385,7 +394,7 @@ def emit_guard_payload(
         legacy_windows=None,
         safe_box=not unicode_console,
     )
-    renderer = _RENDERERS.get(command, _render_fallback)
+    renderer = display_rich or _RENDERERS.get(command, _render_fallback)
     if command == "doctor":
         carry_redacted_lifecycle_note(
             payload, redacted_payload, lambda text: str(_redact_payload(text, command=command))

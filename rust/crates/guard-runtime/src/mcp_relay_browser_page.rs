@@ -103,6 +103,11 @@ impl BrowserPage {
         }
     }
 
+    /// The person had the browser, so no page is known until the driver names one again.
+    pub(crate) fn moved_by_the_person(&mut self) {
+        (self.url, self.confirmed) = (None, false);
+    }
+
     /// The page the next decide carries, if known. Spends the confirmation (`take_confirmed`).
     pub(crate) fn for_decide(&mut self) -> Option<SentPage<'_>> {
         let confirmed = self.take_confirmed();
@@ -234,7 +239,8 @@ impl BrowserPage {
         self.seen_origins.push(origin);
     }
 
-    /// A decided call was not written after all; the page did not change.
+    /// A decided call was not written after all, or its answer is kept from the agent. Either way
+    /// it is over and says nothing about the page.
     pub(crate) fn not_written(&mut self) {
         self.in_flight = self.in_flight.saturating_sub(1);
     }

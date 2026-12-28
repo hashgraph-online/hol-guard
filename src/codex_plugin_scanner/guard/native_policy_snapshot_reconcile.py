@@ -6,7 +6,7 @@ import logging
 import sqlite3
 import threading
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .native_guard_store import NativeGuardStoreUnavailable
 from .native_policy_snapshot_constants import NativePolicySnapshotError
@@ -33,9 +33,9 @@ _RECHECK_INTERVAL_SECONDS = 1.0
 _RECHECK_IDLE_FACTOR = 2.0
 _RECHECK_MAX_IDLE_SECONDS = 4.0
 
-# A read the store never answered is repeated before the policy is withdrawn.
-# Hooks keep the acknowledged policy for this long at most; one slow read may
-# already hold it for longer. A pass takes over two seconds during a hook burst.
+# Retry only ancillary unanswered reads, not a failed policy comparison.
+# Hooks keep the acknowledged policy for this long at most on that path;
+# one slow read may already hold it for longer.
 _REREAD_BUDGET_SECONDS = 5.0
 _REREAD_PAUSES_SECONDS = (0.05, 0.25)
 
@@ -69,9 +69,10 @@ def reconcile_policy_inputs(publisher: NativePolicySnapshotPublisher) -> None:
     the direct lane closes, a republish is queued, and the next poll reads
     again.
 
-    A store that gave no answer at all is first asked again, within a short
-    budget. A burst of hooks can drop a single reply, and withdrawing the
-    policy for that refuses every hook until the next publish completes.
+    An ancillary read that gave no answer may be asked again, within a short
+    budget. A failed policy comparison cannot prove the acknowledged policy
+    still applies, so withdraw it before a republish rather than retrying it
+    while hooks can use it.
     """
 
     before = publisher._input_fingerprint
@@ -102,7 +103,12 @@ def _may_read_again(
     queued renewal compiles every input itself, so a repeat only delays it.
     """
 
-    if not store_gave_no_answer(error) or before is None or publisher._renewal_after_generation is not None:
+    if (
+        publisher._policy_unread
+        or not store_gave_no_answer(error)
+        or before is None
+        or publisher._renewal_after_generation is not None
+    ):
         return False
     try:
         # Looked at again here: the pass sampled the files before it read the
@@ -166,7 +172,111 @@ def _read_again(publisher: NativePolicySnapshotPublisher, before: tuple[Any, Any
         expiry.cancel()
 
 
+class _QueuedWatchRenewal(NamedTuple):
+    epoch: int
+    snapshot: dict[str, object]
+    generation: int
+    retry: tuple[str | None, int, float | None]
+
+
+def _queued_watch_renewal(
+    publisher: NativePolicySnapshotPublisher,
+) -> _QueuedWatchRenewal | None:
+    """Capture pending work, not authority to keep an acknowledged policy."""
+    with publisher._condition:
+        snapshot = publisher._snapshot
+        generation = snapshot.get("generation") if snapshot is not None else None
+        if (
+            publisher._closed
+            or not publisher._acked
+            or publisher._policy_unread
+            or snapshot is None
+            or snapshot.get("mode") != "observe"
+            or type(generation) is not int
+            or generation <= 0
+            or publisher._renewal_after_generation != generation
+        ):
+            return None
+        return _QueuedWatchRenewal(
+            publisher._epoch,
+            snapshot,
+            generation,
+            (publisher._last_error, publisher._failure_count, publisher._retry_not_before_monotonic),
+        )
+
+
+def _withdraw_keeping_queued_renewal(
+    publisher: NativePolicySnapshotPublisher,
+    queued: _QueuedWatchRenewal | None,
+) -> bool:
+    """A later unread input revokes the ACK, even after a good comparison.
+
+    A still-queued renewal compiles all inputs itself. Keep its existing
+    backoff rather than resetting it; the epoch fences any older publication.
+    This does not preserve Watch readiness or authorize an old snapshot.
+    """
+    if queued is None:
+        return False
+    epoch, snapshot, generation, retry = queued
+    with publisher._condition:
+        if (
+            publisher._closed
+            or not publisher._acked
+            or publisher._epoch != epoch
+            or publisher._snapshot is not snapshot
+            or snapshot.get("generation") != generation
+            or snapshot.get("mode") != "observe"
+            or publisher._renewal_after_generation != generation
+        ):
+            return False
+        publisher._epoch += 1
+        retirement_epoch = publisher._epoch
+        # Expose withdrawal before either the publication or direct-file
+        # lock can wait on evidence shutdown. A pending retirement fences
+        # publication admission, epoch recapture and the final ACK commit.
+        publisher._queued_watch_retirement_epoch = retirement_epoch
+        publisher._acked_value = False
+        publisher._renewal_due_monotonic = None
+        publisher._queued_unread_retry = None
+        if (
+            retry[0] == "native_policy_snapshot_runtime_unavailable"
+            and retry[1] > 0
+            and retry[2] is not None
+            and retry == (publisher._last_error, publisher._failure_count, publisher._retry_not_before_monotonic)
+        ):
+            # A bounded waiter can see the queued recovery, but its nudge
+            # must still be allowed to advance the exact old retry timer.
+            publisher._last_error = None
+            publisher._queued_unread_retry = (retirement_epoch, generation, retry[1], retry[2])
+        publisher._condition.notify_all()
+    # Ordinarily this is the publishing worker, and no publication is in
+    # flight. Do not wait for evidence flushing to release its lock: even
+    # a failed earlier POSIX unlink must be retried now. The pending epoch
+    # above prevents a publication arriving meanwhile from committing.
+    publish_lock = publisher._direct_evidence_publish_lock
+    acquired = publish_lock.acquire(blocking=False)
+    completed = False
+    try:
+        # Both existing physical retirement steps remain under _ACK_LOCK.
+        publisher._acked = False
+        publisher._close_direct_lane_ack()
+        completed = True
+    finally:
+        with publisher._condition:
+            if publisher._queued_watch_retirement_epoch == retirement_epoch:
+                publisher._queued_watch_retirement_epoch = None
+                if completed:
+                    publisher._policy_unread = False
+        if acquired:
+            publish_lock.release()
+        # A nudge during physical retirement can move the retry timer, but
+        # the worker is not awakened until the old file retirement settles.
+        publisher._publish_event.set()
+    return True
+
+
 def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
+    compared_renewal = None
     fingerprint = publisher._current_input_fingerprint()
     # Registering a workspace clears the field from another thread, so the
     # comparisons share one read of it. An error here would end this thread.
@@ -184,16 +294,21 @@ def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
             if previous_inputs.get(path) != current_inputs.get(path)
         }
         publisher._input_fingerprint = fingerprint
+        queued = _queued_watch_renewal(publisher)
         if publisher._policy_input_changed(changed_paths):
             publisher._republish_preserving_watch()
+        else:
+            compared_renewal = queued
     started = publisher._monotonic_clock()
     if started >= publisher._reconcile_due_monotonic:
         publisher._reconcile_due_monotonic = started + _RECHECK_INTERVAL_SECONDS
+        scope_entered = False
         try:
             # These checks make about ten store reads per pass. A read outside
             # a scope opens its own connection and parses the whole schema, so
             # the pass shares one connection.
             with publisher.store.connection_scope():
+                scope_entered = True
                 if publisher._policy_input_changed():
                     publisher._republish_preserving_watch()
                 # A changed rule (such as an MCP server allowed in the
@@ -207,6 +322,14 @@ def _reconcile(publisher: NativePolicySnapshotPublisher) -> None:
                 publisher._recheck_direct_lane_structured_output()
                 publisher._recheck_direct_lane_mcp_relay()
                 publisher._recheck_direct_lane_saved_state()
+        except _UNREADABLE_INPUT_ERRORS:
+            if not scope_entered:
+                # No policy comparison was possible when the scope could not open.
+                publisher._policy_unread = True
+                if _withdraw_keeping_queued_renewal(publisher, compared_renewal):
+                    logger.debug("Native policy inputs could not be read; republishing", exc_info=True)
+                    return
+            raise
         finally:
             _schedule_next_recheck(publisher, started)
 

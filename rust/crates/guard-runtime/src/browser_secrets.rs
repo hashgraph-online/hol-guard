@@ -200,6 +200,29 @@ pub(crate) fn entry(guard_home: &Path, name: &str) -> Result<Option<Entry>, Stri
         .find(|entry| entry.name == name))
 }
 
+/// The folder `dir`, private to the person, and its lock `name`. No other Guard process can change
+/// a list in it until the lock is dropped.
+pub(crate) fn hold(dir: &Path, name: &str) -> std::io::Result<fs::File> {
+    fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(name))?;
+    FileExt::lock_exclusive(&lock)?;
+    Ok(lock)
+}
+
+/// Writes the list `index` to `file` in one step.
+pub(crate) fn save(file: &Path, index: &impl Serialize) -> std::io::Result<()> {
+    write_private_atomic(file, &serde_json::to_vec_pretty(index)?)
+}
+
 /// Runs `change` on the list while no other Guard process can change it, then saves the list.
 fn update<T>(
     guard_home: &Path,
@@ -207,20 +230,7 @@ fn update<T>(
 ) -> Result<T, String> {
     let unwritable = |_| UNWRITABLE.to_owned();
     let dir = guard_home.join(DIR);
-    fs::create_dir_all(&dir).map_err(unwritable)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(unwritable)?;
-    }
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join(LOCK))
-        .map_err(unwritable)?;
-    // Released when `lock` is closed, however this returns.
-    FileExt::lock_exclusive(&lock).map_err(unwritable)?;
+    let _lock = hold(&dir, LOCK).map_err(unwritable)?;
     let mut secrets = entries(guard_home)?;
     let changed = change(&mut secrets)?;
     secrets.sort_by(|left, right| left.name.cmp(&right.name));
@@ -228,8 +238,7 @@ fn update<T>(
         schema: SCHEMA.to_owned(),
         secrets,
     };
-    let encoded = serde_json::to_vec_pretty(&index).map_err(|_| UNWRITABLE.to_owned())?;
-    write_private_atomic(&dir.join(FILE), &encoded).map_err(unwritable)?;
+    save(&dir.join(FILE), &index).map_err(unwritable)?;
     Ok(changed)
 }
 

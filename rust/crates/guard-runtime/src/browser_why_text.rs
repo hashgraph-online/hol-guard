@@ -44,14 +44,20 @@ const TEXTS: [(&str, WhyText); 18] = [
         "browser_transfer",
         WhyText {
             why: "The call uploads or downloads a file.",
-            quieter: "No grant covers a file transfer. Answer each one on its card.",
+            quieter:
+                "For ordinary files, choose Always allow uploads on this site when the agent uses \
+                 its own browser. Guard still reads every file. Other files and downloads are \
+                 answered on their card.",
         },
     ),
     (
         "browser_privileged",
         WhyText {
             why: "The call runs script in the page or uses a privileged browser control.",
-            quieter: "No grant covers privileged browser access. Answer each one on its card.",
+            quieter:
+                "Let the agent read the page instead of running a script. A tool the page itself \
+                 offers can be allowed for good on its site, in the agent's own browser. Answer \
+                 the others on their card.",
         },
     ),
     (

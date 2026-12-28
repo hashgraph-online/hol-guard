@@ -110,6 +110,8 @@ pub(crate) use adapter_publication::{publish_request, AdapterPublication};
 pub(crate) use config_scope::{with_lifecycle_locks, within as within_config_scope, HeldDirectory};
 pub(crate) use inspect::resolve_lenient;
 pub(crate) use lease::{hold_install_lock, hold_opencode_lock};
+#[cfg(test)]
+pub(crate) use output::faults;
 pub(crate) use output::{managed_write, remove_no_follow, write_no_follow};
 pub(crate) use owned::{recover as recover_publication, with_owned, Owner, Spec as OwnedSpec};
 pub(crate) use owned_locks::Failure as OwnedFailure;

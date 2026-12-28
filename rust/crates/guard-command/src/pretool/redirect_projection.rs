@@ -119,6 +119,14 @@ pub(super) fn project(
     looped_reads(raw, context).or_else(|| project_text(raw, context))
 }
 
+/// The raw saved-list stop also guards the alternate Windows entry latch.
+/// Its caller has already parsed a multi-step workspace save, and must
+/// keep this text's review when reading the list without its redirect.
+pub(in crate::pretool) fn saved_list_raw_keeps_review(raw: &str) -> bool {
+    crate::pretool::literal_secrets::holds_literal_secret(raw)
+        || crate::native_command_controls::launch_text_hides_a_protected_path(raw)
+}
+
 /// A loop over plain words, or over the names a pattern matches, whose body
 /// reads each word through a redirect, `for f in a b; do wc -l < $f; done`,
 /// is the list it writes out, `wc -l < a; wc -l < b`, and each `<` there
@@ -134,6 +142,16 @@ fn looped_reads(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
 }
 
 fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<RedirectProjection> {
+    project_list(raw, context, false)
+}
+
+/// `planned_save` is for [`super::windows_saved_lists`] alone: the plain
+/// projection drops no save out of a list.
+pub(super) fn project_list(
+    raw: &str,
+    context: super::super::PathContext<'_>,
+    planned_save: bool,
+) -> Option<RedirectProjection> {
     // `$(cmd < path)` reads like `$(cat path | cmd)`; see [`substituted_input`].
     let substituted = super::substituted_input::rewrite(raw);
     let text = substituted.as_deref().unwrap_or(raw);
@@ -355,6 +373,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
         || model.uncertainty_reason.is_some()
         || model.segments.is_empty()
         || (chain
+            && !planned_save
             && git_chain.is_none()
             && !leading_write
             && !init_chain

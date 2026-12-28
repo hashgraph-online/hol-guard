@@ -4,7 +4,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { BrowserProtectionApiError } from "./browser-area-api";
 import { MAX_LIVE_ACTIONS, normalizeLiveSessions } from "./browser-area-live-api";
-import { browserKindLabel, LiveStripSection, type LiveStripState } from "./browser-area-live-strip";
+import {
+  browserKindLabel,
+  doneText,
+  isKeeping,
+  keepFailed,
+  LiveStripSection,
+  type LiveStripState,
+} from "./browser-area-live-strip";
 
 const SHOP = "https://shop.example.test";
 const DOCS = "https://docs.example.test";
@@ -52,6 +59,23 @@ function strip(state: Partial<LiveStripState>, busy = false): string {
   return renderToStaticMarkup(createElement(LiveStripSection, { state: full, busy, onChange: () => undefined }));
 }
 
+// A person's turn is shown with its step and site, announced, and can be given back. Unknown reasons still show.
+const turns = normalizeLiveSessions({
+  sessions: [
+    { session: "six", harness: "codex", state: "running", turn: { id: "t1", reason: "second-factor", site: "shop.example.test", expires_unix: 1, code: "123456" } },
+    { session: "seven", harness: "cursor", state: "running", turn: { id: "t2", reason: "later-reason", site: null } },
+    { session: "eight", harness: "cursor", state: "running", turn: { reason: "captcha", site: null } },
+  ],
+});
+assert.deepEqual(turns.map((live) => live.turn), [{ id: "t1", reason: "second-factor", site: "shop.example.test" }, { id: "t2", reason: null, site: null }, null]);
+assert.equal(sessions[0].turn, null);
+const turn = strip({ sessions: [turns[0]] });
+assert.match(turn, /Enter the sign-in code[\s\S]*shop\.example\.test[\s\S]*codex sees nothing until you are done\./);
+assert.match(turn, /It is your turn in the browser of codex\./);
+assert.match(turn, /Give the browser back/);
+assert.match(strip({ sessions: [turns[1]] }), /Do the step that needs you\. cursor sees nothing/);
+assert.doesNotMatch(strip({ sessions: [sessions[0]] }), /Give the browser back/);
+
 assert.match(strip({ sessions: [sessions[2]] }), /This browser runs at Browserbase, not on this computer\./);
 
 // A running session shows its browser, both lists, its steps and asks, and can be paused or stopped.
@@ -94,5 +118,37 @@ assert.match(strip({}), /No agent used a browser in the last hour/);
 const failed = strip({ sessions: [sessions[0]], loadError: "browser_store_unavailable" });
 assert.match(failed, /could not refresh live activity/);
 assert.match(failed, /aria-label="Stop claude-code"/);
+
+
+// After a sign-in Guard asks whether agents stay signed in there. A row without a known state shows nothing.
+const offers = normalizeLiveSessions({
+  sessions: ["offered", "keeping", "failed", "later-state"].map((state) => ({
+    session: state,
+    harness: "codex",
+    state: "running",
+    offer: { id: `offer-${state}`, site: "example-shop.com", state, cookies: "planted-value" },
+  })),
+});
+assert.deepEqual(offers[0].offer, { id: "offer-offered", site: "example-shop.com", state: "offered" });
+// Without its name an offer could not be answered, so it is not shown.
+assert.equal(
+  normalizeLiveSessions({
+    sessions: [{ session: "one", harness: "codex", state: "running", offer: { site: "example-shop.com", state: "offered" } }],
+  })[0].offer,
+  null,
+);
+assert.equal(offers[3].offer, null);
+const offer = strip({ sessions: [offers[0]] });
+assert.match(offer, /Stay signed in here/);
+assert.match(offer, /Not now/);
+assert.match(offer, /Stay signed in on example-shop\.com\?/);
+assert.match(strip({ sessions: [offers[1]] }), /Keeping the sign-in/);
+assert.match(strip({ sessions: [offers[2]] }), /could not keep the sign-in/);
+// An answer to the offer never reads as a stopped session, and the list waits until Guard is done.
+assert.match(doneText({ action: "keep", session: "one", offer: "a" }, 0), /keeps the sign-in/);
+assert.match(doneText({ action: "no-keep", session: "one", offer: "a" }, 0), /does not keep the sign-in/);
+assert.match(doneText({ action: "stop", session: "one" }, 0), /session is stopped/);
+assert.deepEqual(offers.map((live) => isKeeping([live])), [false, true, false, false]);
+assert.deepEqual(offers.map((live) => keepFailed([live])), [false, false, true, false]);
 
 console.log("browser-area-live-strip tests passed");

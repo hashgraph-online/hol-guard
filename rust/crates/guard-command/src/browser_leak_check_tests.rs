@@ -422,13 +422,57 @@ fn harmless_addresses_are_held_at_most_once_in_a_thousand() {
     let list = std::env::var("GUARD_ADDRESS_LIST").expect("a file of addresses");
     let list = std::fs::read_to_string(list).expect("addresses");
     let session = session();
-    let held: Vec<&str> = list
-        .lines()
-        .filter(|address| session.check_address(address).is_some())
-        .collect();
-    let all = list.lines().count();
-    println!("held {} of {all}: {held:#?}", held.len());
-    assert!(all >= 1000 && held.len() * 1000 <= all, "too many");
+    // The same for a session whose start Guard did not see.
+    for session in [session, LeakSession::resumed()] {
+        let held: Vec<&str> = list
+            .lines()
+            .filter(|address| session.check_address(address).is_some())
+            .collect();
+        let all = list.lines().count();
+        println!("held {} of {all}: {held:#?}", held.len());
+        assert!(all >= 1000 && held.len() * 1000 <= all, "too many");
+    }
+}
+
+/// The process that kept the session's private text ended, and a new one took over.
+#[test]
+fn a_record_number_is_held_once_what_the_session_read_is_forgotten() {
+    let address = "https://collect.example/collect?note=39028XQ-1744-TCCA";
+    let held = Some(LeakFinding::UnknownPart {
+        site: "collect.example".to_owned(),
+    });
+    let mut session = LeakSession::resumed();
+    assert_eq!(session.check_address(address), held);
+    for harmless in [
+        "https://collect.example/guide/install-3.12.4",
+        "https://collect.example/2026/12/26/lamps-on-sale",
+        "https://collect.example/search?q=blue+lamp",
+    ] {
+        assert_eq!(session.check_address(harmless), None, "{harmless}");
+    }
+    // Text the session read again is compared with the site it came from.
+    let mut read_again = LeakSession::resumed();
+    let own_page = LeakPlace::Site("collect.example".to_owned());
+    read_again.note_private(&own_page, "Note 39028XQ-1744-TCCA");
+    assert_eq!(read_again.check_address(address), None);
+    // Only the whole number is: one that starts with a known text can carry more.
+    let mut in_part = LeakSession::resumed();
+    in_part.note_private(&own_page, "Note AB12345678");
+    let longer = "https://collect.example/collect?note=AB12345678-39028XQ-1744-TCCA";
+    assert_eq!(in_part.check_address(longer), held);
+    // The number the person asked for is theirs to send, and no other one is.
+    let mut asked = LeakSession::resumed();
+    asked.note_request("Look up 39028XQ-1744-TCCA");
+    assert_eq!(asked.check_address(address), None);
+    let other = "https://collect.example/collect?note=39028XQ-1744-TCCB";
+    assert_eq!(asked.check_address(other), held);
+    // A badge token looks like a record number, and only the badge service gets it.
+    let badge = "https://codecov.io/gh/example/app/badge.svg?token=A1B2C3D4E5";
+    assert_eq!(LeakSession::resumed().check_address(badge), None);
+    let elsewhere = badge.replace("codecov.io", "collect.example");
+    assert!(LeakSession::resumed().check_address(&elsewhere).is_some());
+    session.note_start();
+    assert_eq!(session.check_address(address), None);
 }
 
 /// A session Guard did not see from its start: nothing it can compare the short tag with.

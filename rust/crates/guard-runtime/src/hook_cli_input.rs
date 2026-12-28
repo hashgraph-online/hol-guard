@@ -44,11 +44,15 @@ fn environment_transport() -> Value {
     let mut lookup = vec![
         "PATH",
         "HOME",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "USERPROFILE",
         "XDG_CONFIG_HOME",
         "GIT_CONFIG_NOSYSTEM",
         "GIT_CONFIG_COUNT",
         "NODE_OPTIONS",
         "CARGO_HOME",
+        "APPDATA",
     ];
     lookup.extend(PAGER_NAMES);
     lookup.extend_from_slice(LIBRARY_SEARCH_PATH_NAMES);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the static Linux native wheel for one checked-out revision and install it
+# Build the native wheel of this system (static on Linux) for one checked-out revision and install it
 # into that checkout's .venv, following the linux-build recipe of the nightly
 # native workflow. Measurement support only; it changes no product behavior.
 #
@@ -9,7 +9,11 @@ set -euo pipefail
 
 source_dir=${1:?source directory}
 source_sha=${2:?full source sha}
-target=x86_64-unknown-linux-musl
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) target=x86_64-unknown-linux-musl platform_tag=manylinux_2_17_x86_64 ;;
+  Darwin-arm64) target=aarch64-apple-darwin platform_tag=macosx_11_0_arm64 ;;
+  *) echo "no native wheel recipe for $(uname -s) $(uname -m)" >&2; exit 2 ;;
+esac
 
 cd "$source_dir"
 export HOL_GUARD_BUILD_SHA="$source_sha"
@@ -74,7 +78,7 @@ rule_digest=$("$runtime" capabilities --json | python3 -c 'import json,sys; prin
   --runtime "$runtime" \
   --output-dir native-dist \
   --version "$version" \
-  --platform-tag manylinux_2_17_x86_64 \
+  --platform-tag "$platform_tag" \
   --target "$target" \
   --source-sha "$source_sha" \
   --rule-digest "$rule_digest" \

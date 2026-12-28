@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from .capability_snapshot import public_observation as public_observation
 from .capability_snapshot import valid_snapshot
 from .plugin_release_evidence import launcher_identity, registry_launch_identity, server_binding
+from .task_coverage import TASK_LABEL
 
 if TYPE_CHECKING:
     from .ecosystems.types import NormalizedPackage
@@ -349,8 +350,10 @@ def capability_digest(declared: Iterable[str]) -> str | None:
 def observed_capability_drift(
     snapshot: Mapping[str, object] | None,
     previous: Mapping[str, object] | None,
+    *,
+    current_task_absence: Callable[[], bool] | None = None,
 ) -> dict[str, object]:
-    """Compare the observed capabilities in two scanner snapshots."""
+    """Compare observations; a v1 snapshot alone cannot prove task absence."""
     if snapshot is None or not valid_snapshot(snapshot):
         return {"status": "unknown", "changedCapabilities": []}
     observed = snapshot.get("observed")
@@ -372,7 +375,20 @@ def observed_capability_drift(
     previous_set = set(previous_observed)
     added = sorted(current_set - previous_set)
     removed = sorted(previous_set - current_set)
-    result["status"] = "unchanged" if not added and not removed else "changed"
+    # A prior positive task observation is usable, but an absent label in a
+    # historical v1 snapshot cannot establish that tasks were measured then.
+    task_unknown = TASK_LABEL in added or (
+        TASK_LABEL in removed
+        and ("transport:stdio" not in previous_set or current_task_absence is None or not current_task_absence())
+    )
+    if task_unknown:
+        added = [label for label in added if label != TASK_LABEL]
+        removed = [label for label in removed if label != TASK_LABEL]
+        result["status"] = "unknown"
+    elif added or removed:
+        result["status"] = "changed"
+    else:
+        result["status"] = "unchanged"
     result["changedCapabilities"] = [*(f"added:{item}" for item in added), *(f"removed:{item}" for item in removed)]
     result["baselineCapabilityDigest"] = previous["digest"]
     return result

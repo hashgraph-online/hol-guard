@@ -5,8 +5,8 @@
 use std::path::Path;
 
 use guard_contracts::{
-    BrowserCallFactsV1, BrowserCardFileV1, BrowserSignInFileUseV1, BrowserSignInFileV1,
-    BrowserUploadStrictV1,
+    BrowserCallFactsV1, BrowserCardFileV1, BrowserPageToolV1, BrowserSignInFileUseV1,
+    BrowserSignInFileV1, BrowserUploadStrictV1,
 };
 use serde_json::{Map, Value};
 
@@ -98,6 +98,12 @@ pub fn call_facts(
             .filter(|name| !name.is_empty());
         sign_in_file(direction, name, places)
     });
+    facts.page_tool =
+        crate::browser_page_tool::is_page_tool(matched.tool_name).then(|| BrowserPageToolV1 {
+            name: crate::browser_page_tool::given_name(arguments)
+                .filter(|name| !(places.secret)(name))
+                .map(str::to_owned),
+        });
     facts
 }
 

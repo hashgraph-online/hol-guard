@@ -68,5 +68,9 @@ export function parseCallFacts(detail: Record<string, unknown>): Pick<GuardBrows
       ...(typeof sites === "number" && Number.isSafeInteger(sites) && sites >= 0 ? { sites } : {}),
     };
   }
+  const pageTool = recordOf(facts.page_tool);
+  if (pageTool !== null) {
+    parsed.page_tool = typeof pageTool.name === "string" && pageTool.name !== "" ? { name: pageTool.name } : {};
+  }
   return Object.keys(parsed).length === 0 ? {} : { facts: parsed };
 }

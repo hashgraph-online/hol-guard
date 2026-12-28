@@ -14,6 +14,7 @@ import contextlib
 import json
 import os
 import re
+import runpy
 import shlex
 import sqlite3
 import subprocess
@@ -183,7 +184,7 @@ class Lane:
         opener.write_text(f'#!/bin/sh\nprintf "%s\\n" "$1" >> {shlex.quote(str(opened))}\n', encoding="utf-8")
         opener.chmod(0o755)
         path = f"{stub}{os.pathsep}{self.env['PATH']}"
-        self.guard("dashboard", extra_env={"PATH": path, "DISPLAY": ":99"})
+        self.guard("dashboard", extra_env={"PATH": path, "DISPLAY": ":99", "BROWSER": str(opener)})
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             lines = opened.read_text(encoding="utf-8").split()
@@ -480,8 +481,10 @@ def lane(python: Path, tool: str, *, guard_config: str = "", driver: str = "play
         for directory in (made.guard_home, made.workspace):
             directory.mkdir(parents=True)
         made.guard_home.chmod(0o700)
-        # Playwright only starts a visible browser when it sees a display. The lane has none.
-        made.env.pop("DISPLAY", None)
+        # By path, because `ci` also names the folder beside this file.
+        keychain = Path(__file__).resolve().parents[1] / "ci/gauntlet/fixture_keychain.py"
+        runpy.run_path(str(keychain))["stage_fixture_keychain"](made.home)
+        made.env.pop("DISPLAY", None)  # The lane has none, and Playwright must not think so.
         baseline = alive_pids()
         try:
             made.guard("install", tool, "--workspace", str(made.workspace), "--json")

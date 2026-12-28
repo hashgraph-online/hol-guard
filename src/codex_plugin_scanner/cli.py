@@ -328,6 +328,11 @@ def main(argv: list[str] | None = None) -> int:
         return plugin_telemetry_main(requested_argv[1:], program_name=f"{program_name} telemetry")
     if _is_guard_program(program_name):
         program_mode = "guard"
+    elif _is_hol_guard_program(program_name) and requested_argv[:1] == ["scanner"]:
+        # Keep Guard's existing scan and plugin verify commands independent.
+        program_mode = "scanner"
+        program_name = f"{program_name} scanner"
+        requested_argv = requested_argv[1:] or ["--help"]
     elif _is_hol_guard_program(program_name):
         program_mode = "hol-guard"
     elif _is_scanner_program(program_name) and (not requested_argv or requested_argv[0] != "guard"):

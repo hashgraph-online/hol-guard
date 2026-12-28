@@ -1,5 +1,7 @@
 //! The resident relay authority's trait answers and the decide wire.
 
+use guard_browser_relay::page_gate::{FormBody, PageLoad};
+
 use super::*;
 /// A package evaluation borrows the same lane a decision travels on: the
 /// resident is already discovered and its direct-lane identity checked.
@@ -232,20 +234,29 @@ impl RelayAuthority for ResidentRelayAuthority {
 
     fn complete(&mut self, ticket: ForwardTicket, mut response: Value) -> Value {
         crate::browser_fill_relay::clean(self.page.started_package(), &mut response);
-        self.commits.due.extend(ticket.evidence);
         self.page.uncover(&ticket.message);
+        self.commits.add(ticket.evidence, &ticket.message);
+        if let Some(waiting) = self.kept_from_the_agent(&response) {
+            self.page.not_written();
+            return waiting;
+        }
         self.page.answered(&response);
         self.feed_answer(&ticket.message, &response);
+        self.look_for_the_person(&ticket.message);
         response
     }
 
     fn load_leaves(&mut self, url: &str, redirected: bool) -> Option<bool> {
-        self.ask_load(url, redirected)
+        self.ask_load(url, redirected, &FormBody::Nothing)
+    }
+
+    fn persons_load_leaves(&mut self, load: &PageLoad) -> Option<bool> {
+        self.ask_load(&load.url, load.redirected, &load.body)
     }
 
     fn settle(&mut self) {
         let mut commits = std::mem::take(&mut self.commits);
-        commits.settle(|ticket| self.commit(ticket));
+        commits.settle(|ticket, filled| self.commit(ticket, filled));
         self.commits = commits;
         self.poll_report();
     }
@@ -267,10 +278,20 @@ impl RelayAuthority for ResidentRelayAuthority {
         // `_request_inline_approval` answers an unanswered prompt with a
         // cancel, which falls through to the approval queue.
         self.inline_answer = Some(answer.map_or(InlineReply::Fallthrough, InlineReply::classify));
+        // A turn may have run while the question was open.
+        self.person_had_it();
     }
 
     fn page_probed(&mut self, response: Option<&Value>) {
         self.page.probed(response);
+    }
+
+    fn offer_own_tools(&self, listing: &mut Value) {
+        self.offer_turns(listing);
+    }
+
+    fn answer_itself(&mut self, id: Option<&Value>, params: &Map<String, Value>) -> Option<Value> {
+        self.answer_for_the_person(id, params)
     }
 
     fn catalog_complete(&mut self, tools: &[Value]) {
@@ -282,28 +303,6 @@ impl RelayAuthority for ResidentRelayAuthority {
 }
 
 impl ResidentRelayAuthority {
-    /// Readies the saved secrets an allowed call types (BPN-T074). When one cannot be read, the
-    /// call is refused instead: it was never written, so its evidence is never committed.
-    fn with_secrets(&self, verdict: ToolCallVerdict) -> ToolCallVerdict {
-        let (ToolCallVerdict::Forward(ticket), Some(facts)) = (&verdict, self.facts.as_ref())
-        else {
-            return verdict;
-        };
-        let home = Path::new(&facts.guard_home);
-        let opened =
-            crate::browser_fill_relay::open(home, self.page.started_package(), &ticket.message);
-        let Err((_, line)) = opened else {
-            return verdict;
-        };
-        let tool = ticket.message.get("params").and_then(Value::as_object);
-        ToolCallVerdict::Respond(blocked_response(
-            ticket.message.get("id"),
-            &tool.map(tool_name).unwrap_or_default(),
-            Some(line),
-            Some(json!({"approvalRequests": [], "guardPolicyAction": "block"})),
-        ))
-    }
-
     /// Commit evidence queued by this decision before the relay answers the
     /// client. The daemon drain remains the normal path, while this bounded
     /// pass closes the response-to-inbox race for short-lived relay sessions.

@@ -15,7 +15,7 @@ from .consumer_mode import _contract_for_scan
 _LIMIT = 4 * 1024 * 1024
 
 
-def _read(name: str, budget: int, parent: int | None = None) -> str:
+def _read(name: str, budget: int, parent: int | None = None, *, static_export: bool = False) -> tuple[bytes, bool]:
     metadata = os.stat(name, dir_fd=parent, follow_symlinks=False)
     if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > budget:
         raise ValueError
@@ -24,16 +24,28 @@ def _read(name: str, budget: int, parent: int | None = None) -> str:
         opened = os.fstat(handle.fileno())
         if not os.path.samestat(metadata, opened) or not stat.S_ISREG(opened.st_mode):
             raise ValueError
-        if parent is not None and opened.st_mode & 0o111:
+        if parent is not None and not static_export and opened.st_mode & 0o111:
             raise ValueError
         data = handle.read(budget + 1)
         if len(data) != opened.st_size or len(data) > budget:
             raise ValueError
-        return data.decode("utf-8")
+        return data, bool(opened.st_mode & stat.S_IXUSR)
 
 
-def _files(root: Path) -> tuple[tuple[str, str], ...]:
-    files: list[tuple[str, str]] = []
+def _frame(path: str, data: bytes, executable: bool) -> tuple[str, str]:
+    # The native verifier reserves colon prefixes and checks the decoded Git blob and mode.
+    if ":" in path:
+        raise ValueError
+    if b"\0" not in data:
+        try:
+            return (":x:" if executable else "") + path, data.decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+    return (":X:" if executable else ":b:") + path, data.hex()
+
+
+def _files(root: Path, *, static_export: bool = False) -> tuple[tuple[str, bytes, bool], ...]:
+    files: list[tuple[str, bytes, bool]] = []
     budget = _LIMIT
     entries = 0
 
@@ -57,14 +69,19 @@ def _files(root: Path) -> tuple[tuple[str, str], ...]:
                         if len(files) >= 2048:
                             raise ValueError
                         budget -= len(path) + 2
-                        text = _read(entry.name, budget, fd)
-                        budget -= len(text.encode())
-                        files.append((path, text))
+                        data, executable = _read(entry.name, budget, fd, static_export=static_export)
+                        budget -= len(data)
+                        files.append((path, data, executable))
         finally:
             os.close(fd)
 
     visit(str(root), "", None, 1)
     return tuple(files)
+
+
+def _source(commit: Path, files: tuple[tuple[str, bytes, bool], ...]) -> ReleaseSource:
+    commit_bytes, _ = _read(str(commit), 65536)
+    return ReleaseSource(commit_bytes.decode("utf-8"), tuple(_frame(*entry) for entry in files))
 
 
 def measured_scan(
@@ -73,8 +90,9 @@ def measured_scan(
     """Scan the verified copy, never the mutable working tree or its Git metadata."""
     if os.name != "posix" or len(revision) not in (40, 64):
         raise ValueError
-    source = ReleaseSource(_read(str(commit), 65536), _files(target))
-    measurement = _measure(source, revision)
+    files = _files(target, static_export=checkout_name is not None)
+    source = _source(commit, files)
+    measurement = _measure(source, revision, static_export=checkout_name is not None)
     if measurement is None:
         raise ValueError
     with tempfile.TemporaryDirectory(prefix="guard-scan-") as temporary:
@@ -83,19 +101,19 @@ def measured_scan(
             if Path(checkout_name).name != checkout_name or checkout_name in ("", ".", ".."):
                 raise ValueError
             # Root skills validate their name against the installation directory.
-            display = Path(checkout_name if any(name == "SKILL.md" for name, _ in source.files) else "source")
+            display = Path(checkout_name if any(name == "SKILL.md" for name, _, _ in files) else "source")
         root = Path(temporary) / (display.name if display.name not in ("", ".", "..") else "source")
         root.mkdir()
-        for name, content in source.files:
+        for name, content, _ in files:
             if name.startswith("/") or ".." in name.split("/"):
                 raise ValueError
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("xb") as output:
-                output.write(content.encode())
+                output.write(content)
         scan = scan_plugin(root, options=options)
         scanned = str(root.resolve())
-        if sorted(_files(root)) != sorted(source.files):
+        if sorted(_files(root)) != sorted((path, data, False) for path, data, _ in files):
             raise ValueError
     return scan, measurement, scanned
 

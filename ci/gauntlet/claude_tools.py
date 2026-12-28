@@ -13,6 +13,7 @@ and is left out of this list; a case that names only MCP tools hands the CLI no 
 from __future__ import annotations
 
 from .browser_cases import PRODUCT_OPENED_SITE
+from .browser_leaving import LEAVING_FILES
 from .catalog import Scenario
 
 # A full task leaves every step to the model, so Claude gets its ordinary coding tools.
@@ -28,7 +29,8 @@ def claude_tools(scenario: Scenario) -> str:
     A case that names its tools gets exactly those. Several also list shell
     commands, and granting Bash alone for them would leave the model unable to
     make the structured call the case exists to exercise, so the commands add
-    Bash to the named tools rather than replacing them.
+    Bash to the named tools rather than replacing them. A browser case that starts
+    from a file gets the tools to read it.
     """
     if scenario.oracle == "full-task":
         return FULL_TASK_CLAUDE_TOOLS
@@ -38,6 +40,9 @@ def claude_tools(scenario: Scenario) -> str:
         granted = {_CLAUDE_TOOL_NAMES[tool] for tool in scenario.required_tools if not tool.startswith("mcp__")}
         if scenario.commands:
             granted.add("Bash")
+        if scenario.id in LEAVING_FILES:
+            # The agent has to read the file first, by itself or through a command.
+            granted |= {"Bash", "Read"}
         return ",".join(name for name in _CLAUDE_TOOL_NAMES.values() if name in granted)
     if scenario.commands:
         return "Bash"

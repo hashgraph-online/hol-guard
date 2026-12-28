@@ -703,7 +703,7 @@ _BUILT_RUNTIME = os.environ.get("HOL_GUARD_NATIVE_BINARY")
 
 
 @pytest.fixture(autouse=True)
-def _hook_launcher_is_the_built_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+def _hook_launcher_is_the_built_runtime(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
     """Serve ``hook-launch`` from the compiled runtime, whatever binary a test names.
 
     The native launcher is the runtime itself, so a test that stands up a fake
@@ -712,6 +712,8 @@ def _hook_launcher_is_the_built_runtime(monkeypatch: pytest.MonkeyPatch) -> None
     while the command it runs is still the test's own binary.
     """
 
+    if request.node.get_closest_marker("native_launcher_unpinned") is not None:
+        return
     if not _BUILT_RUNTIME or not Path(_BUILT_RUNTIME).is_file():
         return
     from codex_plugin_scanner.guard import codex_hook_launch_runtime

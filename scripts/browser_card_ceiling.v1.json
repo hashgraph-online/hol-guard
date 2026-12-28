@@ -5,14 +5,14 @@
   "standard": {"claude-code": 3, "codex": 3, "cursor": 3},
   "routine": {
     "shipped": {
-      "claude-code": {"local page": 0, "new site": 0, "same site again": 0, "second site": 0},
-      "codex": {"local page": 0, "new site": 0, "same site again": 0, "second site": 0},
-      "cursor": {"local page": 0, "new site": 0, "same site again": 0, "second site": 0}
+      "claude-code": {"local page": 0, "new site": 0, "same site again": 0, "second site": 0, "third site": 0},
+      "codex": {"local page": 0, "new site": 0, "same site again": 0, "second site": 0, "third site": 0},
+      "cursor": {"local page": 0, "new site": 0, "same site again": 0, "second site": 0, "third site": 0}
     },
     "ask-first": {
-      "claude-code": {"local page": 1, "new site": 1, "same site again": 0, "second site": 1},
-      "codex": {"local page": 1, "new site": 1, "same site again": 0, "second site": 1},
-      "cursor": {"local page": 1, "new site": 1, "same site again": 0, "second site": 1}
+      "claude-code": {"local page": 1, "new site": 1, "same site again": 0, "second site": 1, "third site": 1},
+      "codex": {"local page": 1, "new site": 1, "same site again": 0, "second site": 1, "third site": 1},
+      "cursor": {"local page": 1, "new site": 1, "same site again": 0, "second site": 1, "third site": 1}
     }
   },
   "not_held": {}

@@ -99,6 +99,10 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers",
         "native_route_unpinned: exercise the real route transport, skipping the default-off route pinning",
     )
+    config.addinivalue_line(
+        "markers",
+        "native_launcher_unpinned: exercise real native launcher selection, skipping the built-runtime test pin",
+    )
 
 
 @pytest.fixture(autouse=True)

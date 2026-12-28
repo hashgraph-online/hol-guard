@@ -15,6 +15,7 @@ from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.store import GuardStore
+from tests import retired_preloaded_policy_clients as legacy_clients
 
 
 @pytest.fixture(autouse=True)
@@ -96,7 +97,9 @@ def test_guard_config_sends_loaded_fields_and_requests_defaults(monkeypatch, tmp
 def test_compose_sends_every_config_in_order(monkeypatch) -> None:
     seen = _install(monkeypatch, {"ok": True, "policy": {"mode": "enforce"}})
 
-    result = client.compose_effective_native_policies(({**_BASE, "mode": "enforce"}, {**_BASE, "mode": "observe"}))
+    result = legacy_clients.compose_effective_native_policies(
+        ({**_BASE, "mode": "enforce"}, {**_BASE, "mode": "observe"})
+    )
 
     assert result == {"mode": "enforce"}
     assert seen[0]["op"] == "compose"
@@ -108,7 +111,7 @@ def test_compose_hands_the_stored_mcp_choices_to_the_composer(monkeypatch) -> No
     seen = _install(monkeypatch, {"ok": True, "policy": {"mode": "enforce"}})
     observed = {"mcp_tool_actions": {"codex:mcp__server__read": "block"}, "mcp_provider_actions": {}}
 
-    client.compose_effective_native_policies((dict(_BASE),), observed=observed)
+    legacy_clients.compose_effective_native_policies((dict(_BASE),), observed=observed)
 
     assert seen[0]["observed"] == observed
 
@@ -116,7 +119,7 @@ def test_compose_hands_the_stored_mcp_choices_to_the_composer(monkeypatch) -> No
 def test_compose_requires_a_config(monkeypatch) -> None:
     seen = _install(monkeypatch, {"ok": True, "policy": {}})
     with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_policy_invalid"):
-        client.compose_effective_native_policies(())
+        legacy_clients.compose_effective_native_policies(())
     assert seen == []
 
 
@@ -217,7 +220,9 @@ def test_mixed_loaded_and_mapping_configs_are_rejected(monkeypatch, tmp_path: Pa
     seen = _install(monkeypatch, {"ok": True, "policy": {}})
 
     with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_policy_invalid"):
-        client.compose_effective_native_policies((GuardConfig(guard_home=tmp_path, workspace=None), dict(_BASE)))
+        legacy_clients.compose_effective_native_policies(
+            (GuardConfig(guard_home=tmp_path, workspace=None), dict(_BASE))
+        )
 
     assert seen == []
 
@@ -230,7 +235,7 @@ def test_publish_returns_the_policy_and_the_views_rust_derived(monkeypatch, tmp_
     seen = _install(monkeypatch, {"ok": True, "policy": {"mode": "enforce"}, "views": _VIEWS}, status=_PUBLISH_STATUS)
     config = GuardConfig(guard_home=tmp_path, workspace=None, blocked_request_mode="ask")
 
-    policy, mode, harnesses = client.compose_native_publication((config,), observed={"mcp_tool_actions": {}})
+    policy, mode, harnesses = legacy_clients.compose_native_publication((config,), observed={"mcp_tool_actions": {}})
 
     assert (policy, mode, harnesses) == ({"mode": "enforce"}, "ask", _VIEWS["mcp_relay_harnesses"])
     request = seen[0]
@@ -300,7 +305,7 @@ def test_workspace_publisher_refuses_missing_native_settings(monkeypatch, tmp_pa
 def test_publish_needs_its_own_capability(monkeypatch, tmp_path: Path) -> None:
     seen = _install(monkeypatch, {"ok": True, "policy": {}, "views": _VIEWS})
     with pytest.raises(NativePolicySnapshotError, match="native_policy_effective_unavailable"):
-        client.compose_native_publication((GuardConfig(guard_home=tmp_path, workspace=None),))
+        legacy_clients.compose_native_publication((GuardConfig(guard_home=tmp_path, workspace=None),))
     assert seen == []
 
 
@@ -317,15 +322,15 @@ def test_publish_needs_its_own_capability(monkeypatch, tmp_path: Path) -> None:
 def test_malformed_views_fail_closed(monkeypatch, tmp_path: Path, views: object) -> None:
     _install(monkeypatch, {"ok": True, "policy": {}, "views": views}, status=_PUBLISH_STATUS)
     with pytest.raises(NativePolicySnapshotError, match="native_policy_effective_invalid"):
-        client.compose_native_publication((GuardConfig(guard_home=tmp_path, workspace=None),))
+        legacy_clients.compose_native_publication((GuardConfig(guard_home=tmp_path, workspace=None),))
 
 
 def test_publish_refuses_mapping_configs_before_spawning(monkeypatch) -> None:
     seen = _install(monkeypatch, {"ok": True, "policy": {}, "views": _VIEWS}, status=_PUBLISH_STATUS)
     with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_policy_invalid"):
-        client.compose_native_publication((dict(_BASE),))
+        legacy_clients.compose_native_publication((dict(_BASE),))
     with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_policy_invalid"):
-        client.compose_native_publication(())
+        legacy_clients.compose_native_publication(())
     assert seen == []
 
 
@@ -362,7 +367,7 @@ def test_publication_takes_an_idle_resident_answer_without_spawning(monkeypatch)
     spawned = _install(monkeypatch, None, status=_status(features=_RESIDENT_STATUS))
     sent = _resident(monkeypatch, json.dumps(_PUBLISHED).encode())
 
-    policy, mode, harnesses = client.compose_native_publication(
+    policy, mode, harnesses = legacy_clients.compose_native_publication(
         (GuardConfig(guard_home=Path("/guard-home"), workspace=None),), guard_home=Path("/guard-home")
     )
 
@@ -415,7 +420,7 @@ def test_publication_spawns_when_the_resident_cannot_answer(monkeypatch, reply: 
     spawned = _install(monkeypatch, _PUBLISHED, status=_status(features=_RESIDENT_STATUS))
     _resident(monkeypatch, reply)
 
-    policy, _mode, _harnesses = client.compose_native_publication(
+    policy, _mode, _harnesses = legacy_clients.compose_native_publication(
         (GuardConfig(guard_home=Path("/guard-home"), workspace=None),), guard_home=Path("/guard-home")
     )
 
@@ -430,12 +435,12 @@ def test_resident_is_not_asked_without_its_feature_or_a_guard_home(monkeypatch) 
         status=_status(features=(client.POLICY_EFFECTIVE_FEATURE, client.POLICY_PUBLISH_FEATURE)),
     )
     sent = _resident(monkeypatch, json.dumps(_PUBLISHED).encode())
-    client.compose_native_publication(
+    legacy_clients.compose_native_publication(
         (GuardConfig(guard_home=Path("/guard-home"), workspace=None),), guard_home=Path("/guard-home")
     )
     client._MEMO.clear()
     _install(monkeypatch, _PUBLISHED, status=_status(features=_RESIDENT_STATUS))
-    client.compose_native_publication((GuardConfig(guard_home=Path("/guard-home"), workspace=None),))
+    legacy_clients.compose_native_publication((GuardConfig(guard_home=Path("/guard-home"), workspace=None),))
 
     assert sent == []
     assert len(spawned) == 1
@@ -446,7 +451,7 @@ def test_a_failed_resident_composition_is_reported_like_the_command(monkeypatch)
     _resident(monkeypatch, b'{"ok":false,"error":"native_policy_snapshot_policy_invalid"}')
 
     with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_policy_invalid"):
-        client.compose_native_publication(
+        legacy_clients.compose_native_publication(
             (GuardConfig(guard_home=Path("/guard-home"), workspace=None),), guard_home=Path("/guard-home")
         )
 
@@ -477,3 +482,9 @@ def test_snapshot_ignores_an_idle_resident_with_a_different_runtime_digest(monke
     assert result == {"default_action": "warn"}
     assert sent == []
     assert len(spawned) == 1
+
+
+def test_retired_preloaded_clients_are_not_runtime_entrypoints() -> None:
+    assert not hasattr(client, "compose_effective_native_policies")
+    assert not hasattr(client, "compose_native_publication")
+    assert not hasattr(client, "_compose_publication")

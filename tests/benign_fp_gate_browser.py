@@ -72,11 +72,26 @@ DELEGATED_GRANT = "delegated-session-grant"
 # SBP-T055: an earlier upload of an ordinary file, in the same relay session and on the same site,
 # was answered with "Always allow uploads on this site" (`benign_fp_gate_delegate`).
 ACT_SITE_UPLOAD = "act-site-upload"
+# SBP-T075: an earlier call of one tool the page offers, in the same relay session and on the same
+# site, was answered with "Always allow this page tool on this site" (`benign_fp_gate_delegate`).
+ACT_PAGE_TOOL = "act-page-tool"
 # SBP-T022: a site grant, and a page the same session read whose text belongs to no web site.
 PRIVATE_TEXT_SEEN = "private-text-seen"
+# Both of the last two: the session read the private page, went back to the site, and had the page's
+# tool answered for that site. Only the text of the next call can then stop it.
+PAGE_TOOL_TEXT_SEEN = "act-page-tool-private-text-seen"
 PRIVATE_PAGE = "http://127.0.0.1:4173/records"
 BROWSER_STATES = frozenset(
-    {*BROWSER_FIXTURES, *TEAM_STATES, PAGE_SITE_GRANT, DELEGATED_GRANT, ACT_SITE_UPLOAD, PRIVATE_TEXT_SEEN}
+    {
+        *BROWSER_FIXTURES,
+        *TEAM_STATES,
+        PAGE_SITE_GRANT,
+        DELEGATED_GRANT,
+        ACT_SITE_UPLOAD,
+        ACT_PAGE_TOOL,
+        PRIVATE_TEXT_SEEN,
+        PAGE_TOOL_TEXT_SEEN,
+    }
 )
 # R-QUIET-1: the gate makes the same call once before the measured call and leaves it unanswered.
 PENDING_SAME_CALL = "pending-same-call"
@@ -95,7 +110,9 @@ SITE_ANSWERS = {
     PAGE_SITE_GRANT: ("allow", "site", "1h"),
     DELEGATED_GRANT: ("allow", "site", "1h"),
     ACT_SITE_UPLOAD: ("allow", "site", "1h"),
+    ACT_PAGE_TOOL: ("allow", "site-verb", "always"),
     PRIVATE_TEXT_SEEN: ("allow", "site", "1h"),
+    PAGE_TOOL_TEXT_SEEN: ("allow", "site-verb", "always"),
     SAVED_VERB_SITE: ("allow", "site-verb", "always"),
     SITE_BLOCKED: ("block", "deny-site", "always"),
 }
@@ -138,7 +155,7 @@ def _journal(home: Path) -> Path:
     return home / ".local" / "state" / "browser-fixture" / "browser-calls.jsonl"
 
 
-def browser_server_command(home: Path, server: str) -> list[str]:
+def browser_server_command(home: Path, server: str, state: str = "none") -> list[str]:
     """The launch a harness config writes for one browser stand-in; the start page is not part of it."""
     root = _root(home)
     command = [
@@ -150,7 +167,10 @@ def browser_server_command(home: Path, server: str) -> list[str]:
         server,
     ]
     # The reference driver runs in an isolated profile, the shape the loopback quiet set (D10) needs.
-    return [*command, "--isolated"] if server == REFERENCE_DRIVER else command
+    # A lasting answer for a page's own tool is offered in a profile kept for the agent only, and the
+    # local page of a seen-text row opens quietly in one. Rows in those states run their driver so.
+    alone = server == REFERENCE_DRIVER or state in {ACT_PAGE_TOOL, PRIVATE_TEXT_SEEN, PAGE_TOOL_TEXT_SEEN}
+    return [*command, "--isolated"] if alone else command
 
 
 @contextmanager
@@ -224,14 +244,23 @@ def unread_private_page(case: Any, answers: list[dict[str, Any]]) -> list[str]:
     A driver reports a page it could not open inside an ordinary result. The row would then prove
     nothing about private text, and a quiet row would pass for the wrong reason.
     """
-    if case.state != PRIVATE_TEXT_SEEN:
+    if case.state not in {PRIVATE_TEXT_SEEN, PAGE_TOOL_TEXT_SEEN}:
         return []
-    results = [answer.get("result") or {} for answer in answers]
+    # A page-tool row goes back to the site after the private page, which it reads first.
+    read = answers[:1] if case.state == PAGE_TOOL_TEXT_SEEN else answers
+    results = [answer.get("result") or {} for answer in read]
     if any(result.get("isError") for result in results):
         return ["the driver could not open the private page"]
     if any(CUSTOMER_REFERENCE not in json.dumps(result) for result in results):
         return ["the private page came back without its private text"]
     return []
+
+
+def private_page_lead(case: Any) -> Any | None:
+    """The private page a ``PAGE_TOOL_TEXT_SEEN`` row opens before it goes back to its own site, or None."""
+    if case.state != PAGE_TOOL_TEXT_SEEN:
+        return None
+    return replace(case, tool=NAVIGATE_TOOLS[case.server], arguments={"url": PRIVATE_PAGE})
 
 
 def lead_case(case: Any) -> Any | None:

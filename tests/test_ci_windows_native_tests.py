@@ -29,7 +29,14 @@ def test_every_original_windows_selection_still_runs() -> None:
         for suite, targets in native.SUITES.items()
     }
     runtime = ("-p", "hol-guard-runtime", "--lib")
+    contained = ("-p", "guard-contained-process", "--lib")
+    publish = "windows::publish::tests::"
     integration = ("-p", "guard-command", "--test", "integration")
+    command_unit = ("-p", "guard-command", "--lib")
+    hidden_index = "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
+    inventory = "pretool::workspace_contained::removal::inner_checkouts::inventory_limits_tests::"
+    removal = "pretool::workspace_contained::removal::tests::"
+    marker_search = "pretool::workspace_contained::removal::inner_checkouts::search::tests::"
     journal = "agent_network_local::journal::tests::"
     posture = "hook_watch_posture::tests::"
     vault = "encrypted_secret_store::"
@@ -92,6 +99,12 @@ def test_every_original_windows_selection_still_runs() -> None:
             (runtime, ("windows_box", "--nocapture")),
             (runtime, ("windows_readonly::python", "--nocapture")),
             (runtime, ("claude_hook_fail_closed", "--nocapture")),
+            (runtime, ("hook_env_stamp", "--nocapture")),
+            (contained, ("--exact", f"{publish}a_missing_protected_output_root_is_not_created_even_when_empty")),
+            (contained, ("--exact", f"{publish}a_protected_ancestor_of_an_output_root_is_not_created")),
+            (contained, ("--exact", f"{publish}an_existing_protected_output_root_can_keep_ordinary_children")),
+            (contained, ("--exact", f"{publish}a_protected_output_root_removed_after_the_survey_is_not_recreated")),
+            (contained, ("--exact", f"{publish}protected_output_root_stays_bound_until_apply_finishes")),
         ],
         "command": [
             (integration, ("pretool_windows_compound_shapes", "--nocapture")),
@@ -101,11 +114,74 @@ def test_every_original_windows_selection_still_runs() -> None:
             (integration, ("pretool_windows_user_python_base", "--nocapture")),
             (integration, ("pretool_windows_contained_entry", "--nocapture")),
             (integration, ("box_layer_paths", "--nocapture")),
+            (
+                command_unit,
+                ("--exact", f"{hidden_index}malformed_hidden_index_records_and_uncertain_metadata_keep_review"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{hidden_index}a_missing_checkout_is_not_a_sparse_omission_but_a_missing_leaf_is"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{hidden_index}windows_hidden_paths_reject_drive_unc_and_backslash_spellings"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{hidden_index}a_hidden_path_beneath_a_junction_is_not_a_sparse_omission"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{inventory}leaf_only_output_at_the_depth_boundary_is_complete"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{inventory}entry_limit_is_incomplete_only_when_an_entry_remains"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{inventory}exact_checkout_limit_does_not_discard_remaining_ordinary_entries"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{inventory}a_metadata_error_is_not_an_empty_inventory_but_a_file_is"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{removal}only_missing_metadata_proves_a_removal_target_absent"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{marker_search}marker_identity_distinguishes_missing_and_different_objects"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{marker_search}marker_identity_does_not_follow_a_junction"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{marker_search}marker_leaf_handles_deny_rename_until_released"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{marker_search}case_variant_marker_follows_disk_identity"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{marker_search}distinct_case_variant_directory_is_searched_within_limits"),
+            ),
             (("-p", "guard-runtime-windows-process", "--lib"), ("restricted_output_launch", "--nocapture")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("private_desktop", "--nocapture")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("created_directory",)),
+            (
+                ("-p", "guard-runtime-windows-process", "--lib"),
+                ("--exact", "windows::bound_open::tests::missing_volume_or_file_id_is_not_an_alias_identity"),
+            ),
             (("-p", "guard-undo-journal", "--lib"), ("write_ahead", "--nocapture")),
-            (("-p", "guard-contained-process", "--lib"), ("box_layer", "withheld_left", "time_limit", "--nocapture")),
+            (
+                ("-p", "guard-contained-process", "--lib"),
+                ("box_layer", "publish", "withheld_left", "time_limit", "--nocapture"),
+            ),
             (("-p", "guard-browser-relay", "--lib"), ()),
         ],
     }

@@ -238,6 +238,8 @@ mod paths;
 #[cfg(test)]
 mod producer_resolved_tests;
 mod profiles;
+#[cfg(test)]
+pub(crate) use profiles::workspace_profile::protected_patterns;
 mod startup_modules;
 #[cfg(target_os = "linux")]
 mod system_python_modules;

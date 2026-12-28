@@ -1,9 +1,5 @@
-//! Host-side compile surface for the command catalog compiler. The lib
-//! root reaches only the modules that `native_command_program` and
-//! `source_cli` import, path-mounting the production sources instead of
-//! copying any lowering or admission algorithm. `command_parse_surface`
-//! carries the crate-root model and parser entry points that reachable
-//! modules import through `crate::` paths.
+//! Host-side catalog compiler. Path mounts share the production parser and
+//! lowering code with the command runtime.
 #![forbid(unsafe_code)]
 // This unit is a reachability mirror: reachable modules legitimately keep
 // public items that only the production crate's wider surface calls.
@@ -354,6 +350,10 @@ use guard_hook_payload::{
 pub use guard_hook_payload::{
     hook_adapter_prepare, hook_adapter_prepare_cline, hook_adapter_value,
 };
+#[path = "../../guard-command/src/blood_index.rs"]
+pub mod blood_index;
+#[path = "../../guard-command/src/blood_releases.rs"]
+mod blood_releases;
 #[path = "../../guard-command/src/command_parse_surface.rs"]
 mod command_parse_surface;
 #[path = "../../guard-command/src/harness_delivery.rs"]

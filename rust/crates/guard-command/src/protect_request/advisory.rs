@@ -136,7 +136,8 @@ pub(super) fn request_risk_signals(request: &ProtectRequest, cwd: Option<&Path>)
             continue;
         }
         let spec = target.raw_spec.as_deref().unwrap_or("");
-        if starts_with_url(spec)
+        if (target.ecosystem == "blood" && target.source_url.is_some())
+            || starts_with_url(spec)
             || spec.starts_with("./")
             || spec.starts_with("../")
             || spec.starts_with('/')
@@ -166,6 +167,15 @@ pub fn evaluate_protect_request_in(
     advisories: &[Value],
     cwd: Option<&Path>,
 ) -> ProtectVerdict {
+    evaluate_at_depth(request, advisories, cwd, 0)
+}
+
+fn evaluate_at_depth(
+    request: &ProtectRequest,
+    advisories: &[Value],
+    cwd: Option<&Path>,
+    depth: usize,
+) -> ProtectVerdict {
     let risk_signals = request_risk_signals(request, cwd);
     let identities: Vec<Value> = request
         .targets
@@ -194,13 +204,36 @@ pub fn evaluate_protect_request_in(
             .copied()
             .find(|index| advisory_action(row(*index)) == action)
     };
+    let operation = match request.install_kind.as_str() {
+        "package_remove" => Some("removal"),
+        "package_update" => Some("update"),
+        _ => None,
+    };
     if let Some(index) = first_with("block") {
         return ProtectVerdict {
             action: "block",
-            reason: format!(
-                "{} Guard blocked the install before the artifact landed locally.",
-                advisory_headline(row(index))
-            ),
+            reason: match operation {
+                Some(op) => format!(
+                    "{} Guard blocked the package {op}.",
+                    advisory_headline(row(index))
+                ),
+                None => format!(
+                    "{} Guard blocked the install before the artifact landed locally.",
+                    advisory_headline(row(index))
+                ),
+            },
+            risk_signals,
+            matched,
+        };
+    }
+    if request
+        .targets
+        .iter()
+        .any(|target| target.ecosystem == "blood" && target.source_invalid_reason.is_some())
+    {
+        return ProtectVerdict {
+            action: "block",
+            reason: "Guard could not identify the Blood package. Specify a literal source and package name.".into(),
             risk_signals,
             matched,
         };
@@ -219,12 +252,89 @@ pub fn evaluate_protect_request_in(
             matched,
         };
     }
+    if request.package_manager.as_deref() == Some("blood")
+        && request.install_kind == "package_update"
+    {
+        return ProtectVerdict {
+            action: "review",
+            reason: "Blood resolves dependencies from manifests again. Review the new sources before updating.".into(),
+            risk_signals,
+            matched,
+        };
+    }
+    if request
+        .command
+        .first()
+        .is_some_and(|name| name.rsplit('/').next() == Some("thorn"))
+    {
+        if depth >= 32 {
+            return ProtectVerdict {
+                action: "block",
+                reason: "Thorn recipe nesting exceeds the inspection limit.".to_owned(),
+                risk_signals,
+                matched,
+            };
+        }
+        let mut reasons = Vec::new();
+        let args = if let Some(invocation) =
+            crate::shell_command_wrappers::thorn::parse(&request.command[1..])
+        {
+            if let Some(reason) = invocation.review(false) {
+                reasons.push(reason.to_owned());
+            }
+            invocation.child
+        } else {
+            reasons.push("Unsupported Thorn invocation. Review the full command.".to_owned());
+            &[]
+        };
+        let mut child = None;
+        if !args.is_empty() {
+            if let Ok(parsed) = super::parse_protect_command_in(args, cwd) {
+                if let Some(reason) = crate::shell_command_wrappers::thorn::review_child(args, cwd)
+                {
+                    reasons.push(reason.to_owned());
+                }
+                child = Some(evaluate_at_depth(&parsed, advisories, cwd, depth + 1));
+            } else {
+                reasons.push("Thorn child command could not be parsed.".to_owned());
+            }
+        }
+        if let Some(verdict) = &mut child {
+            verdict.matched.extend(matched.iter().copied());
+            verdict
+                .matched
+                .sort_by_key(|&index| (std::cmp::Reverse(severity_rank(row(index))), index));
+            verdict.matched.dedup();
+            if verdict.action == "block" {
+                return child.unwrap();
+            }
+        }
+        if let Some(index) = first_with("review") {
+            reasons.push(advisory_headline(row(index)));
+        }
+        if !reasons.is_empty() {
+            let mut verdict = child.unwrap_or_else(|| ProtectVerdict {
+                action: "review",
+                reason: String::new(),
+                risk_signals,
+                matched,
+            });
+            verdict.action = "review";
+            verdict.reason = reasons.join(" ");
+            verdict.risk_signals.push(verdict.reason.clone());
+            return verdict;
+        }
+        if let Some(verdict) = child {
+            return verdict;
+        }
+    }
     let review = first_with("review");
     if !risk_signals.is_empty() || review.is_some() {
         let reason = if let Some(index) = review {
             format!(
-                "{} Guard paused this install for review.",
-                advisory_headline(row(index))
+                "{} Guard paused this {} for review.",
+                advisory_headline(row(index)),
+                operation.unwrap_or("install")
             )
         } else if risk_signals
             .iter()
@@ -249,8 +359,13 @@ pub fn evaluate_protect_request_in(
     }
     ProtectVerdict {
         action: "allow",
-        reason: "Guard found no blocking advisory or risky install signal for this request."
-            .to_owned(),
+        reason: match operation {
+            Some(op) => {
+                format!("Guard found no blocking advisory or risk signal for this package {op}.")
+            }
+            None => "Guard found no blocking advisory or risky install signal for this request."
+                .to_owned(),
+        },
         risk_signals,
         matched,
     }

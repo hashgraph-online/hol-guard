@@ -58,6 +58,43 @@ fn numeric_material_digest_survives_byte_and_resident_decoding() {
 }
 
 #[test]
+fn blood_approval_token_binds_source_and_pin() {
+    use guard_command::package_approval::{
+        package_approval_identity, PackageApprovalIdentityInput,
+    };
+    use guard_command::package_execution_context::PackageExecutionContext;
+    use guard_command::package_intent_common::build_package_request_artifact;
+    use guard_command::package_intent_parser::parse_package_intent;
+
+    let token = |query: &str, pin: &str| {
+        let command =
+            format!("blood pkg add https://example.org/lib.git?ref={query} --hash blake3:{pin}");
+        let intent = parse_package_intent(&command, None, None, None, None).unwrap();
+        let artifact = build_package_request_artifact("cli", &intent, "", "workspace");
+        let identity = package_approval_identity(&PackageApprovalIdentityInput {
+            artifact_metadata: &artifact.metadata,
+            evaluation: &json!({}),
+            execution_context: &PackageExecutionContext {
+                digest: "d".repeat(64),
+                portable: false,
+                components: Vec::new(),
+                non_portable_reason: None,
+            },
+        });
+        let input = components_of(&json!({"identity": identity}), &"a".repeat(64));
+        Value::String(build_context_token(&input).unwrap())
+    };
+    let first = token("one", "a");
+    assert_eq!(validate_context_tokens(&first, &token("one", "a")), None);
+    for changed in [token("two", "a"), token("one", "b")] {
+        assert_eq!(
+            validate_context_tokens(&first, &changed).as_deref(),
+            Some("approval_reuse_identity_changed")
+        );
+    }
+}
+
+#[test]
 fn component_cases_match_python_tokens() {
     for case in corpus()["component_cases"].as_array().unwrap() {
         let components = components_of(

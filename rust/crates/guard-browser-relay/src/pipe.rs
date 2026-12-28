@@ -27,8 +27,8 @@ use crate::message::{to_frame, Message};
 use crate::pipe_message::Members;
 use crate::pipe_socket::private_pair;
 use crate::pipe_writer::PipeWriter;
-use crate::pump::Reader;
 use crate::upstream::STARTED_BROWSER_PATH;
+use crate::wire::Reader;
 
 const READ_CHUNK: usize = 64 * 1024;
 /// The session member the browser adds to a message, on top of the message itself.

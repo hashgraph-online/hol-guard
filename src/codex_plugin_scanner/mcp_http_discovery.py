@@ -6,11 +6,12 @@ import json
 import time
 from pathlib import Path
 
+from .mcp_discovery_frames import _is_notification
 from .mcp_http_transport import DiscoveryStatusError, DiscoveryTransport
 from .mcp_remote_verification import RemoteURLValidator
+from .mcp_stdio_capabilities import SESSION_VERSIONS, SUPPORTED_VERSIONS
 from .mcp_stdio_protocol import (
     _MAX_DISCOVERY_OUTPUT_BYTES,
-    MCP_PROTOCOL_VERSIONS,
     _mcp_probe_input,
     _mcp_responses_by_id,
     _McpDiscoveryPages,
@@ -36,9 +37,13 @@ def _discover(client: DiscoveryTransport, version: str) -> set[str]:
             body = client.exchange(frame, _MAX_DISCOVERY_OUTPUT_BYTES - len(transcript) - 1)
             if method == "notifications/initialized":
                 continue
-            if not body.lstrip().startswith(b"{"):
+            march_response = version == "2025-03-26" and method.endswith("/list")
+            if not body.lstrip().startswith((b"{", b"[") if march_response else b"{"):
                 raise ValueError
-            (reply,) = _parse_mcp_messages(body)
+            messages = _parse_mcp_messages(body, march_response=march_response)
+            if march_response:
+                messages = [message for message in messages if not _is_notification(message)]
+            (reply,) = messages
             if (
                 type(reply.get("id")) is not int
                 or reply["id"] != request["id"]
@@ -50,6 +55,8 @@ def _discover(client: DiscoveryTransport, version: str) -> set[str]:
             if request["id"] == 1:
                 result = reply["result"]
                 assert isinstance(result, dict)
+                if version in SESSION_VERSIONS and result.get("protocolVersion") != version:
+                    raise ValueError
                 caps = result.get("capabilities")
                 if not isinstance(caps, dict):
                     raise ValueError
@@ -64,7 +71,7 @@ def _discover(client: DiscoveryTransport, version: str) -> set[str]:
             advertised.add("tasks")
         if done or not outgoing:
             break
-    messages = _parse_mcp_messages(bytes(transcript))
+    messages = _parse_mcp_messages(bytes(transcript), session=version in SESSION_VERSIONS)
     replies = _mcp_responses_by_id(messages)
     complete = pages.completed_fields(replies, messages)
     if "tools" in complete:
@@ -91,7 +98,7 @@ def verify_selected_endpoint(
 
     remotes = payload.get("remotes") if isinstance(payload, dict) else None
     if (
-        version not in MCP_PROTOCOL_VERSIONS
+        version not in SUPPORTED_VERSIONS
         or not isinstance(remotes, list)
         or not any(isinstance(row, dict) and row.get("url") == url for row in remotes)
         or len(url) > 2048

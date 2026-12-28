@@ -10,7 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.native_payload_facts import collect_hook_execution_environment
+from codex_plugin_scanner.guard.native_payload_facts import (
+    cli_hook_environment_inputs,
+    collect_hook_execution_environment,
+)
 from tests import pi_extension_support as pi_extension_source
 
 # Mirrors the cases in guard-contracts' execution_environment_tests.rs, which
@@ -43,7 +46,7 @@ def _pi_execution_environment(
     end = source.index("  let serializedPayload = '';", start)
     prelude = "".join(
         f"process.env.{name} = {json.dumps(value)};\n" if value is not None else f"delete process.env.{name};\n"
-        for name, value in (("HOME", home), ("CARGO_HOME", cargo_home), ("APPDATA", appdata))
+        for name, value in (("HOME", home), ("USERPROFILE", home), ("CARGO_HOME", cargo_home), ("APPDATA", appdata))
     )
     script = tmp_path / "pi-environment.mjs"
     script.write_text(
@@ -65,7 +68,8 @@ def test_python_senders_mark_only_a_default_cargo_home(
     cargo_home: str | None,
     expected: bool,
 ) -> None:
-    for name, value in (("HOME", home), ("CARGO_HOME", cargo_home)):
+    # On Windows the mark counts only for the profile Guard reads.
+    for name, value in (("HOME", home), ("USERPROFILE", home), ("CARGO_HOME", cargo_home)):
         if value is None:
             monkeypatch.delenv(name, raising=False)
         else:
@@ -106,5 +110,22 @@ def test_a_windows_spelling_of_the_default_cargo_home_is_marked(
 ) -> None:
     """Windows names one directory with either separator and any letter case."""
     monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("USERPROFILE", home)
     monkeypatch.setenv("CARGO_HOME", cargo_home)
     assert collect_hook_execution_environment().get("cargo_home_default", False) is (expected and os.name == "nt")
+
+
+def test_the_command_line_route_sends_what_names_a_windows_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    named = {
+        "HOMEDRIVE": "C:",
+        "HOMEPATH": "\\Users\\sample",
+        "USERPROFILE": "C:\\Users\\sample",
+        "APPDATA": "C:\\Users\\sample\\AppData\\Roaming",
+    }
+    for name, value in named.items():
+        monkeypatch.setenv(name, value)
+
+    captured = cli_hook_environment_inputs()
+
+    assert captured is not None
+    assert named.items() <= captured[0].items()

@@ -2,13 +2,12 @@
 //! Membership is fixed by the dashboard grant. No agent can choose recipients.
 use super::*;
 use crate::agent_network_local::local_app_ids;
-use crate::context_assistance_agents::Input;
-use crate::encrypted_secret_store::EncryptedFileSecretStore;
+use crate::context_assistance_agents::{valid_thread_text as valid, Input};
 use std::time::Instant;
 
 #[cfg(unix)]
-#[path = "context_assistance_codex_round.rs"]
-mod codex;
+#[path = "context_assistance_local_round.rs"]
+mod local;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +25,7 @@ struct Attachment {
 }
 
 pub(super) struct Conversation {
+    accepted: Option<(String, String)>,
     id: String,
     device: String,
     ids: Vec<String>,
@@ -38,28 +38,45 @@ pub(super) struct Conversation {
     replies: Vec<String>,
     requested: bool,
     #[cfg(unix)]
-    local: Option<codex::Turn>,
+    pending_turns: BTreeMap<String, local::Turn>,
+    #[cfg(unix)]
+    stopped: local::Stop,
+}
+#[cfg(unix)]
+impl Drop for Conversation {
+    fn drop(&mut self) {
+        local::cancel(&self.stopped);
+    }
 }
 impl Conversation {
-    fn wake(&mut self, _home: &std::path::Path) {
+    fn wake(
+        &mut self,
+        _home: &std::path::Path,
+        _sessions: &mut crate::context_assistance_agents::Sessions,
+    ) {
         #[cfg(unix)]
-        if self
-            .apps
-            .get(self.replies.len())
-            .is_some_and(|a| a == "codex")
-        {
-            if let Some(turn) = self.local.take() {
-                turn.start(_home.to_owned(), self.id.clone());
+        if let Some((session, _)) = self.participants.get(self.replies.len()) {
+            if let Some(turn) = self.pending_turns.remove(session) {
+                _sessions.start_turn(session);
+                turn.start(_home.to_owned(), self.id.clone(), self.stopped.clone());
             }
         }
     }
     // Only a dashboard transcript survives restart. Never restore session
     // identifiers, grants or a right to send from disk.
-    fn save(&self, home: &std::path::Path, network: &str) -> Result<(), RuntimeError> {
-        let record = json!({"network":network,"device":self.device,"ids":self.ids,"roots":self.roots,"thread":self.dashboard_view()});
-        EncryptedFileSecretStore::new(home)
-            .set_secret(&record_key(network), &record.to_string())
-            .map_err(|_| RuntimeError::TransportFailed)
+    fn save_and_wake(
+        &mut self,
+        home: &std::path::Path,
+        network: &str,
+        initial: bool,
+        sessions: &mut crate::context_assistance_agents::Sessions,
+    ) -> Result<(), RuntimeError> {
+        let record = json!({"network":network,"device":self.device,"ids":self.ids,"roots":self.roots,"thread":self.dashboard_view(),"accepted":self.accepted});
+        if let Some(accepted) = draft::save_round(home, &record_key(network), record, initial)? {
+            self.accepted = Some(accepted);
+        }
+        self.wake(home, sessions);
+        Ok(())
     }
     fn dashboard_view(&self) -> Value {
         let mut view = self.view();
@@ -83,23 +100,15 @@ impl Conversation {
         json!({"thread_id":self.id,"participants":self.apps,"message":self.message,"note":note,"replies":replies,"next":self.apps.get(replies.len())})
     }
 }
-fn record_key(network: &str) -> String {
+pub(super) fn record_key(network: &str) -> String {
     format!("cluster_round_v1_{:x}", Sha256::digest(network.as_bytes()))
 }
 
 fn latest_record(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
-    let mut store = EncryptedFileSecretStore::new(home);
-    let path = store.path_for(&record_key(network));
-    let Some(bytes) =
-        crate::policy_store::read_private_file(&path, 512 * 1024, "cluster_round", home)
-            .map_err(|_| RuntimeError::TransportFailed)?
-    else {
+    let record = draft::transcript(home, &record_key(network))?;
+    if record.is_null() {
         return Ok(Value::Null);
-    };
-    let raw = store
-        .open_authenticated_bytes(&bytes)
-        .ok_or(RuntimeError::TransportFailed)?;
-    let record: Value = serde_json::from_str(&raw).map_err(|_| RuntimeError::TransportFailed)?;
+    }
     let apps = record["thread"]["participants"]
         .as_array()
         .ok_or(RuntimeError::ContextStale)?
@@ -152,10 +161,6 @@ fn previous(engine: &Engine, network: &str) -> Result<Value, RuntimeError> {
     Ok(thread)
 }
 
-fn valid(text: &str) -> bool {
-    !text.trim().is_empty() && text.len() <= 4096 && !text.contains('\0')
-}
-
 #[path = "context_assistance_thread_notes.rs"]
 mod notes;
 use notes::save_note;
@@ -187,12 +192,15 @@ impl Engine {
         }
         Ok(())
     }
-    pub(super) fn turn_due(&self, session: &str) -> bool {
-        self.threads.values().any(|t| {
-            t.participants
-                .get(t.replies.len())
-                .is_some_and(|(s, _)| s == session)
-        })
+    pub(super) fn turn_due(&self, session: &str) -> Option<&str> {
+        self.threads
+            .values()
+            .find(|t| {
+                t.participants
+                    .get(t.replies.len())
+                    .is_some_and(|(s, _)| s == session)
+            })
+            .map(|t| t.id.as_str())
     }
     pub(super) fn thread_for(&self, session: &str) -> Option<String> {
         self.threads
@@ -206,7 +214,7 @@ impl Engine {
         network: String,
         device: String,
         participants: Vec<(String, String)>,
-        message: String,
+        (message, accepted): (String, Option<(String, String)>),
         attachment: Option<Selection>,
     ) -> Result<Value, RuntimeError> {
         if !(2..=8).contains(&participants.len()) || !valid(&message) {
@@ -274,21 +282,29 @@ impl Engine {
         #[cfg(unix)]
         let (participants, local) = {
             let mut participants = participants;
-            let mut local = None;
+            let mut local = BTreeMap::new();
             for ((session, scope), app) in participants.iter_mut().zip(&apps) {
-                if session == "start:codex" && app == "codex" {
-                    let (id, turn) = codex::Turn::prepare(self, runtime, scope)?;
-                    *session = id.clone();
-                    local = Some((id, turn));
+                if session.strip_prefix("start:") == Some(app.as_str()) {
+                    match local::Turn::prepare(self, runtime, scope, app) {
+                        Ok((id, turn)) => {
+                            session.clone_from(&id);
+                            local.insert(id, turn);
+                        }
+                        Err(error) => {
+                            for id in local.keys() {
+                                let _ = self.revoke_agent(runtime, id);
+                            }
+                            return Err(error);
+                        }
+                    }
                 }
             }
             (participants, local)
         };
-        #[cfg(unix)]
-        let cleanup = local.as_ref().map(|(id, _)| id.clone());
         let old = self.threads.insert(
             network.clone(),
             Conversation {
+                accepted,
                 id,
                 device,
                 ids,
@@ -301,7 +317,9 @@ impl Engine {
                 replies: Vec::new(),
                 requested: false,
                 #[cfg(unix)]
-                local: local.map(|(_, turn)| turn),
+                pending_turns: local,
+                #[cfg(unix)]
+                stopped: Default::default(),
             },
         );
         let result = self.check_thread(runtime, &network).and_then(|()| {
@@ -309,16 +327,11 @@ impl Engine {
                 .threads
                 .get_mut(&network)
                 .ok_or(RuntimeError::ScopeDenied)?;
-            t.save(&self.home, &network)?;
-            t.wake(&self.home);
+            t.save_and_wake(&self.home, &network, true, &mut self.agents)?;
             Ok(json!({"thread":t.dashboard_view()}))
         });
         if result.is_err() {
-            #[cfg(unix)]
-            if let Some(id) = cleanup {
-                let _ = self.revoke_agent(runtime, &id);
-            }
-            self.threads.remove(&network);
+            self.remove_thread(runtime, &network);
             if let Some(t) = old {
                 self.threads.insert(network, t);
             }
@@ -329,11 +342,13 @@ impl Engine {
         let Some(_thread) = self.threads.remove(network) else {
             return;
         };
-        // A deferred local turn has no running worker to close its session.
         #[cfg(unix)]
-        if _thread.local.is_some() {
-            if let Some(i) = _thread.apps.iter().position(|app| app == "codex") {
-                let _ = self.revoke_agent(_runtime, &_thread.participants[i].0);
+        {
+            local::cancel(&_thread.stopped);
+            for (id, _) in &_thread.participants {
+                if self.agents.single_turn(id) {
+                    let _ = self.revoke_agent(_runtime, id);
+                }
             }
         }
     }
@@ -412,6 +427,8 @@ impl Engine {
             .iter()
             .position(|(s, _)| s == session)
             .ok_or(RuntimeError::ScopeDenied)?;
+        // A delayed pickup or reply must never save the next task's brief.
+        input.check_turn(&t.id, pos == t.replies.len())?;
         let scope_id = &t.participants[pos].1;
         if pos > t.replies.len() {
             return Err(RuntimeError::ScopeDenied);
@@ -448,19 +465,15 @@ impl Engine {
             note.saved.insert(t.apps[pos].clone());
         }
         if let Input::ReplyClusterThread { arguments, .. } = input {
-            if arguments.thread_id != t.id || !valid(&arguments.text) || pos > t.replies.len() {
-                return Err(RuntimeError::RequestInvalid);
-            }
             if pos == t.replies.len() {
                 let requested = t.requested;
                 t.requested = false;
                 t.replies.push(arguments.text);
-                if let Err(error) = t.save(&self.home, &network) {
+                if let Err(error) = t.save_and_wake(&self.home, &network, false, &mut self.agents) {
                     t.requested = requested;
                     t.replies.pop();
                     return Err(error);
                 }
-                t.wake(&self.home);
             } else if t.replies[pos] != arguments.text {
                 return Err(RuntimeError::ScopeDenied);
             }

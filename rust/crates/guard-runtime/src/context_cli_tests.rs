@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::args::{parse, Action, Parsed};
+use super::args::{parse, Action, Lean, LeanApp, Parsed};
 use super::render;
 
 fn argv(items: &[&str]) -> Vec<String> {
@@ -71,21 +71,35 @@ fn version_subcommands_frame_their_input() {
 }
 
 #[test]
-fn lean_reads_its_action_and_limit() {
-    match command(&["lean", "on", "--limit", "50000"]).action {
-        Action::Lean { action, limit } => {
-            assert_eq!(action, "enable");
-            assert_eq!(limit, Some(50_000));
-        }
+fn lean_reads_its_app_action_and_limit() {
+    let lean = |items: &[&str]| match command(items).action {
+        Action::Lean(lean) => lean,
         _ => panic!("not lean"),
-    }
-    assert!(matches!(
-        command(&["lean"]).action,
-        Action::Lean {
-            action: "status",
-            limit: None
+    };
+    let codex = Lean {
+        app: LeanApp::Codex,
+        action: "status",
+        limit: None,
+        subagents: true,
+    };
+    assert_eq!(lean(&["lean"]), codex);
+    assert_eq!(
+        lean(&["lean", "on", "--limit", "50000", "--app", "codex"]),
+        Lean {
+            action: "enable",
+            limit: Some(50_000),
+            ..codex
         }
-    ));
+    );
+    assert_eq!(
+        lean(&["lean", "on", "--app=claude-code", "--no-subagents"]),
+        Lean {
+            app: LeanApp::ClaudeCode,
+            action: "enable",
+            limit: None,
+            subagents: false,
+        }
+    );
 }
 
 #[test]
@@ -98,6 +112,10 @@ fn bad_arguments_are_refused() {
         vec!["commit", "j1"],
         vec!["lean", "sideways"],
         vec!["lean", "on", "--limit", "many"],
+        vec!["lean", "on", "--app", "grok"],
+        vec!["lean", "on", "--no-subagents"],
+        vec!["lean", "off", "--app", "claude-code", "--no-subagents"],
+        vec!["status", "--app", "codex"],
         vec!["status", "--limit", "5"],
         vec!["status", "--unknown"],
         vec!["--guard-home"],
@@ -155,7 +173,10 @@ fn version_text_lists_jobs() {
 
 #[test]
 fn a_lost_lean_answer_does_not_claim_nothing_changed() {
-    let lost = super::codex::lean_failure("codex_config_unconfirmed");
+    let lost = super::codex::lean_failure(LeanApp::Codex, "codex_config_unconfirmed");
     assert!(!lost.contains("Nothing was changed"), "{lost}");
-    assert!(super::codex::lean_failure("codex_config_busy").ends_with("Nothing was changed."));
+    assert!(
+        super::codex::lean_failure(LeanApp::Codex, "codex_config_busy")
+            .ends_with("Nothing was changed.")
+    );
 }

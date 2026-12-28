@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect } from "react";
 import {
+  contextAgentAvailability,
   listContextAgentSessions,
   listContextWorkspaces,
   type ContextWorkspaceScope,
@@ -20,7 +21,7 @@ export function useWaitingBots(
 ) {
   const bots = selected.filter(cloud);
   const key = JSON.stringify([network, device, ...bots.map((p) => [p.scope_id, sessions.get(p.scope_id)])]);
-  const [checkResult, setCheckResult] = useState<{ key: string; states: string[]; chats: Map<string, ChatSnapshot> }>();
+  const [checkResult, setCheckResult] = useState<{ key: string; states: string[]; next?: number; chats: Map<string, ChatSnapshot> }>();
   useEffect(() => {
     if (!bots.length) {
       setCheckResult(undefined);
@@ -39,7 +40,7 @@ export function useWaitingBots(
         bots.map(async (p) => {
           if (!live || !rows) return "unknown";
           try {
-            const { review: _privateReview, ...status } = await connectorStatus(network, device, p, signal);
+            const status = await connectorStatus(network, device, p, signal);
             const session = rows.find((s) => s.session_id === status.session_id &&
               s.expires_in_seconds * 1000 > Date.now() - started);
             chats.set(p.scope_id, { status, session, observedAt });
@@ -51,39 +52,52 @@ export function useWaitingBots(
             )
               return "disconnected";
             if (status.waiting) return "ready";
-            return status.personal ? "starting" : "idle";
+            return "idle";
           } catch {
             return "unknown";
           }
         }),
       );
       if (controller.signal.aborted) return;
-      setCheckResult({ key, states: active, chats });
+      setCheckResult((previous) => {
+        // A missed poll must not replace a pending approval with a different chat.
+        const prior = previous?.key === key ? previous.next : undefined;
+        const next = prior !== undefined && ["unknown", "disconnected"].includes(active[prior])
+          ? prior : active.findIndex((state) => state === "disconnected");
+        return { key, states: active, chats, next: next < 0 ? undefined : next };
+      });
       timer = window.setTimeout(check, 2000);
     }
     void check();
     return () => {
       controller.abort();
+      setCheckResult(undefined);
       window.clearTimeout(timer);
     };
   }, [network, device, key]);
   const states = checkResult?.key === key ? checkResult.states : [];
   return {
     snapshots: checkResult?.key === key ? checkResult.chats : undefined,
-    checking: (bots.length > 0 && !states.length) || states.includes("starting"),
+    checking: (bots.length > 0 && !states.length),
     missing: bots.filter((_, i) => states[i] === "idle"),
     disconnected: bots.filter((_, i) => states[i] === "disconnected"),
+    next: checkResult?.key === key && checkResult.next !== undefined ? bots[checkResult.next] : undefined,
     retrying: bots.filter((_, i) => states[i] === "unknown"),
   };
 }
 
-export function useProjects(nativeSetup: boolean, canStart: boolean) {
+export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: boolean, canStartOmp = false) {
   const [failed, setFailed] = useState(false);
   const [revision, reload] = useState(0);
   const [approval, setApproval] = useState<GuardApprovalGatePublicConfig | null>();
+  const [open, setOpen] = useState(new Map<string, string>());
+  const [occupied, setOccupied] = useState(0);
   const [sessions, setSessions] = useState(new Map<string, string>());
+  const [loaded, setLoaded] = useState(false);
+  useLayoutEffect(() => { setLoaded(false); }, [enabled]);
   const [projects, setProjects] = useState<ContextWorkspaceScope[]>([]);
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     const { signal } = controller;
     let request = 0;
@@ -95,17 +109,22 @@ export function useProjects(nativeSetup: boolean, canStart: boolean) {
       try {
         const [all, active, settings] = await Promise.all([
           listContextWorkspaces(signal),
-          listContextAgentSessions(signal),
+          contextAgentAvailability(signal),
           nativeSetup ? fetchSettings() : undefined,
         ]);
         if (signal.aborted || current !== request) return;
+        setLoaded(true);
         setApproval(settings?.settings.approval_gate ?? null);
         setFailed(false);
-        const { ids, next } = projectSessions(active, started);
+        const { ids, next } = projectSessions(active.sessions, started);
+        setOpen(new Map(ids));
+        setOccupied(active.occupied);
         timer = window.setTimeout(refresh, next);
         for (const project of all) {
-          if (canStart && project.app === "codex" && !ids.has(project.scope_id)) {
-            ids.set(project.scope_id, "start:codex");
+          const fresh = (canStart && project.app === "codex") || (canStartOmp && project.app === "omp");
+          // An existing terminal session need not be listening for work.
+          if (fresh) {
+            ids.set(project.scope_id, `start:${project.app}`);
           }
         }
         setSessions(ids);
@@ -133,13 +152,14 @@ export function useProjects(nativeSetup: boolean, canStart: boolean) {
       window.removeEventListener("focus", refresh);
       window.clearTimeout(timer);
     };
-  }, [revision, nativeSetup, canStart]);
+  }, [revision, nativeSetup, canStart, enabled, canStartOmp]);
 
   return {
     projects,
+    loaded: enabled && loaded && !failed,
     failed,
     retry: () => reload((v) => v + 1),
-    sessions,
+    sessions, open, occupied,
     connection: nativeSetup ? { approval, refresh: () => reload((v) => v + 1) } : undefined,
   };
 }

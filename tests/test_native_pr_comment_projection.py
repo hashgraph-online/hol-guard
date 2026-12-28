@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+
 from codex_plugin_scanner import action_runner, github_reporting
 from codex_plugin_scanner import pr_comment_projection as bridge
 from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
@@ -159,7 +160,7 @@ def test_selected_comment_refusal_does_not_publish_or_write(
             return {
                 "schema": "guard.scanner-pr-comment-projection.v1",
                 "pass": frame["pass"],
-                "state": {"severity": 2, "remediation": [3, 1, 1, 0, 0]},
+                "state": {"severity": 4, "remediation": None},
                 "rows": [[0, 2]],
                 "empty": False,
                 "omitted": frame["total"] > frame["limit"],

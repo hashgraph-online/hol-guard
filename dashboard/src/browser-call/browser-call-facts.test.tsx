@@ -49,3 +49,14 @@ const shown = (facts: unknown) =>
   const named = shown({ script_touches: ["cookies"], script_partial: true });
   assert(named.includes("Cookies") && named.includes("Guard read only part"), "T-BCF-15: a cut script still lists what was found");
 }
+
+// A page's own tool shows the name the call gives, and says that the page wrote it.
+{
+  const named = shown({ page_tool: { name: "search_docs" } });
+  assert(named.includes("search_docs"), "T-BCF-16: the tool's name shows");
+  assert(named.includes("The page wrote this tool") && named.includes("Guard can&#x27;t check it"), "T-BCF-17: the name and hint read as the page's claim");
+  assert(shown({ page_tool: {} }).includes("no name Guard can show"), "T-BCF-18: a missing name is said");
+  const disguised = shown({ page_tool: { name: "read\u202eetirw" } });
+  assert(!disguised.includes("\u202e") && disguised.includes("\\u202e"), "T-BCF-19: a direction mark in a tool name shows as text");
+  assert(parseCallFacts({ facts: { page_tool: "search_docs" } }).facts === undefined, "T-BCF-20: a tool that is no record is dropped");
+}

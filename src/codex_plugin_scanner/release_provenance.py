@@ -345,4 +345,8 @@ def _run_history(
                 f"Static findings: {summary['new']} new, {summary['retained']} retained, "
                 f"{summary['noLongerObserved']} no longer observed"
             )
+            changes = summary.get("declarationChanges")
+            if isinstance(changes, dict):
+                labels = ", ".join(changes["changedGroups"])
+                print("Static changes: " + (labels or changes["status"].replace("_", " ")))
     return 0 if status == "verified" else 1

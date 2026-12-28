@@ -100,6 +100,31 @@ fn display_suffix(id: &Value) -> Option<String> {
     .then(|| suffix.to_owned())
 }
 
+pub(crate) fn draft_owner(home: &Path) -> Option<Option<Binding>> {
+    use guard_command::local_supply_chain::SupplyChainStore;
+    let store =
+        ResidentSupplyChainStore::new(&home.join(crate::local_store_read::STORE_FILE_NAME), home);
+    if store.checked_local_credentials().ok()?.is_none() {
+        return Some(None);
+    }
+    match store.get_oauth_local_credential_health()?["state"].as_str()? {
+        "healthy" => {
+            // Use the existing pairing only as a local scope. Typing
+            // must never refresh credentials or contact a service.
+            let credentials =
+                crate::package_authority_op::read_guard_oauth_credentials(&store).ok()?;
+            let claims = claims(
+                credentials["access_token"].as_str()?,
+                "local-daemon",
+                credentials["dpop_public_jwk_thumbprint"].as_str()?,
+                chrono::Utc::now().timestamp(),
+            )?;
+            Some(Some(binding(&claims)?))
+        }
+        _ => None,
+    }
+}
+
 impl Pairing {
     fn read(home: &Path) -> Result<Self, Failure> {
         let store = ResidentSupplyChainStore::new(

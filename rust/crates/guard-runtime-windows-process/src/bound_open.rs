@@ -38,6 +38,12 @@ pub struct FileId {
 }
 
 impl FileId {
+    /// Whether the filesystem supplied a nonzero volume and file identity.
+    /// Callers comparing aliases can refuse a missing/placeholder identifier.
+    pub fn has_nonzero_identity(self) -> bool {
+        self.volume_serial != 0 && self.id != [0; 16]
+    }
+
     /// Volume serial and file ID as lowercase hex, for identity records.
     pub fn to_hex(self) -> String {
         let id: String = self.id.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -370,4 +376,28 @@ fn open_leaf(path: &Path, single_link: bool, share: DWORD) -> io::Result<std::fs
         return Err(changed("reopened placeholder is a different file"));
     }
     Ok(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FileId;
+
+    #[test]
+    fn missing_volume_or_file_id_is_not_an_alias_identity() {
+        let missing_file = FileId {
+            volume_serial: 1,
+            id: [0; 16],
+        };
+        let missing_volume = FileId {
+            volume_serial: 0,
+            id: [1; 16],
+        };
+        let complete = FileId {
+            volume_serial: 1,
+            id: [1; 16],
+        };
+        assert!(!missing_file.has_nonzero_identity());
+        assert!(!missing_volume.has_nonzero_identity());
+        assert!(complete.has_nonzero_identity());
+    }
 }

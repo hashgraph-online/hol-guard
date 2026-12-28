@@ -12,15 +12,15 @@ import { FolderPickerDialog } from "./context-assistance/folder-picker";
 import { ProjectFilesPicker } from "./context-assistance/project-files-picker";
 import { forgetProject, readRecentProjects, rememberProject } from "./context-assistance/recent-projects";
 import { grantContextWorkspace, listContextWorkspaces, manageContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import {setupClusterTeam} from "./network-project-sessions";
+import { canEnableNotes, setupClusterTeam } from "./network-project-sessions";
 import { fetchSettings } from "./guard-api";
-import type { GuardApprovalGatePublicConfig, GuardSettings } from "./guard-types";
+import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { ClusterAppSetup } from "./network-app-setup";
 import { CloudConnector } from "./network-cloud-connector";
 const NO_PROJECT_FILES: string[] = [];
-export function ProjectConnection({ scope, name, settings, checking, reload, draft, removed, network, device, approved, onApproved, nativeSetup }: {
-  nativeSetup?: boolean;
+export function ProjectConnection({ scope, name, settings, checking, reload, draft, removed, network, device, approved, onApproved, nativeSetup, onConnecting }: {
+  nativeSetup?: boolean; onConnecting?: (active: boolean) => void;
   approved?: ApprovedSuggestion; onApproved: (note: ApprovedSuggestion) => void;
   network: string; device: string;
   removed: () => void;
@@ -88,7 +88,7 @@ export function ProjectConnection({ scope, name, settings, checking, reload, dra
   return <>
     <p>{noteAccess} {scope.sources.length ? "Selected files are included." : "No project files selected."}</p>
     {nativeSetup && ["grok-bot", "muse-cloud"].includes(scope.app)
-      ? <CloudConnector key={scope.scope_id} scope={scope} name={name} network={network} device={device} gate={gate} disabled={checking} />
+      ? <CloudConnector onConnecting={onConnecting} key={scope.scope_id} scope={scope} name={name} network={network} device={device} gate={gate} disabled={checking} />
       : <ContextAgentsPanel key={scope.scope_id} target={name} ready enabled dirty={checking} generation={scope.policy_revision}
       setup={nativeSetup && ["claude-code", "cursor", "codex", "gemini", "grok", "muse", "omp"].includes(scope.app)
         ? help => <ClusterAppSetup key={scope.scope_id} app={scope.app} name={name} network={network} device={device} gate={gate} disabled={checking}>{help}</ClusterAppSetup>
@@ -109,25 +109,20 @@ export function ProjectConnection({ scope, name, settings, checking, reload, dra
   </>;
 }
 
-function canEnableNotes(status: ContextAssistanceStatus, settings: GuardSettings) {
-  return !status.job && !status.restriction && !status.diagnostic && status.verification_permitted
-    && status.capabilities?.shared_agents && status.capabilities.private_persistence
-    && (!status.preferences.runtime_id || status.preferences.runtime_id === "builtin")
-    && !settings.managed_locked_settings?.some(k => k === "context_assistance" || k.startsWith("context_assistance."));
-}
-
-export default function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder, previousFolder, additional, team }: {
+export default function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder: suggestion, previousFolder, additional, onExpand, team }: {
   team?: {network:string;device:string;apps:string[]};
   additional?: boolean;
+  onExpand?: () => void;
   previousFolder?: string;
   existing?: ContextWorkspaceScope;
   suggestedFolder?: string;
   refreshing: boolean;
-  app: string; name: string; settings: () => void; ready: (scope: ContextWorkspaceScope) => void;
+  app: string; name: string; settings: () => void; ready: (scope: ContextWorkspaceScope, team?: ContextWorkspaceScope[]) => void;
 }) {
   const sending = app === "dashboard";
   const [recent, setRecent] = useState(() => sending ? [] : readRecentProjects());
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState<string>();
+  const suggestedFolder = expanded ?? suggestion;
   const shortcut = !team && !additional && !existing && !previousFolder && !suggestedFolder
     ? recent.find(item => item.app === app && !item.files.length)?.workspace : undefined;
   const [remember, setRemember] = useState(false);
@@ -308,7 +303,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       if (team && step !== "revoked") {
         const result=await setupClusterTeam(team,path,step==="unknown",proof,signal);
         if (signal.aborted) return;
-        if (typeof result==="string") setStep(result); else ready(result);
+        if (typeof result==="string") setStep(result); else ready(result[0], result);
         return;
       }
       if (step === "revoked") {
@@ -363,14 +358,14 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     }
     setStep("unknown");
   }
-
+  const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : "Choose one folder for all three";
   const label = team ? "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
   function canExpand(status: ContextAssistanceStatus) {
     return status.preferences.resource_profile === "balanced"
       && status.preferences.limits.max_active_workspaces === 2;
   }
   if (prior) {
-    const extra = "Make room for three apps and Guard. This raises the limit from two to four active projects and can use more memory.";
+    const extra = "Make room for more apps. This raises the limit from two to four active projects and can use more memory.";
     const addingRoom = sending || (prior.effective_enabled && prior.effective_preferences.features.agent_context
       && prior.effective_preferences.features.shared_agents && prior.effective_preferences.storage.mode === "sqlite");
     const action = addingRoom ? "Make room for " + name : "Turn on project notes";
@@ -417,7 +412,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     <p role="alert">Couldn’t confirm project access. Check the project list before trying again.</p>
     <ActionButton disabled={refreshing} onClick={() => void save()}>Refresh projects</ActionButton>
     <ActionButton variant="quiet" onClick={cancel}>Cancel project setup</ActionButton>
-    <ActionButton variant="quiet" onClick={settings}>Open CIGAR settings</ActionButton>
+    <ActionButton variant="quiet" onClick={settings}>Open CIGAR settings in a new tab</ActionButton>
   </div>;
   if (step === "review" || step === "proof" || step === "approving" || step === "saving") return <div className="space-y-2 py-2">
     <p className="break-all font-semibold" dir="auto">{path}</p>
@@ -463,8 +458,8 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       detail={path + " · " + detail + (sending ? "" : fileAccess) + access} confirmLabel={label} error={proofError} pending={refreshing || step === "approving"}
       onCancel={() => { setProofError(null); setStep("review"); }} onConfirm={credentials => void save(credentials)} />
   </div>;
-  if (additional && !expanded) return <ActionButton variant="quiet" disabled={refreshing}
-    onClick={() => { setExpanded(true); if (!suggestedFolder) void start(); }}>
+  if (additional && expanded === undefined) return <ActionButton variant="quiet" disabled={refreshing}
+    onClick={() => { setExpanded(suggestedFolder ?? ""); onExpand?.(); if (!suggestedFolder) void start(); }}>
     Add another folder for {name}
   </ActionButton>;
   return <>
@@ -475,7 +470,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setRecent(forgetProject(shortcut))}>Remove from recent projects</ActionButton>
     </div>}
     {existing && !help && <p>Project notes are off. You may need to approve this folder again after restarting them.</p>}
-    {help && <><p role="status">{help}</p><ActionButton onClick={settings}>Open CIGAR settings</ActionButton></>}
+    {help && <><p role="status">{help}</p><ActionButton onClick={settings}>Open CIGAR settings in a new tab</ActionButton></>}
     {previousFolder && !help ? <div className="my-2 space-y-2">
       <p role="status">Access ended. Choose new permissions to reconnect {name}.</p>
       <p className="break-all font-medium"><bdi>{previousFolder}</bdi></p>
@@ -496,9 +491,9 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         const sameFolder = reviewedFolder.current === (previousFolder || suggestedFolder || shortcut);
         (sameFolder && reviewButton.current ? reviewButton.current : node).focus();
       }}>
-      {team ? "Choose one folder for all three" : setupLabel}
+      {team ? folderLabel : setupLabel}
     </ActionButton>
-    {additional && <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setExpanded(false)}>Cancel</ActionButton>}
+    {additional && <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setExpanded(undefined)}>Cancel</ActionButton>}
     <FolderPickerDialog forCluster open={step === "pick"} initialPath={null} onCancel={cancel}
       onChoose={folder => void chooseFolder(folder)} />
   </>;

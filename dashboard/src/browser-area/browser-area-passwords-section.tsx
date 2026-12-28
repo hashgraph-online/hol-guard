@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { HiMiniArrowPath, HiMiniKey, HiMiniPlus } from "react-icons/hi2";
 
-import { BrowserProtectionApiError, removePassword, savePassword } from "./browser-area-api";
+import { codeOf, removePassword, savePassword } from "./browser-area-api";
 import { browserErrorMessage } from "./browser-area-model";
 import { passwordUse, suggestedName, type NewPassword, type SavedPassword } from "./browser-area-passwords";
 import { ACTION, Empty, Row, RowList, Section } from "./browser-area-rows";
@@ -10,8 +10,6 @@ const FIELD =
   "mt-1 min-h-11 w-full rounded-lg border border-brand-dark/15 bg-white px-3 text-base text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 sm:text-sm";
 const PRIMARY =
   "inline-flex min-h-11 items-center justify-center rounded-lg bg-brand-blue px-4 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60";
-
-const codeOf = (failure: unknown) => (failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed");
 
 /** The form for a new password. The sign-in choice is ticked, and only a person can send it. */
 export function PasswordForm(props: { onSaved: (name: string) => void; onCancel: () => void }) {
