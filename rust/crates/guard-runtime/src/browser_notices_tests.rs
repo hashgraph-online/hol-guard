@@ -11,6 +11,12 @@ fn route(harness: &str, state: State) -> Route {
     }
 }
 
+fn recorded(harness: &str) -> Route {
+    let mut route = route(harness, State::Ready);
+    route.last = Some((1_800_000_000, "3.62.0".to_owned()));
+    route
+}
+
 fn status(routes: Vec<Route>) -> Status {
     Status {
         running: true,
@@ -45,24 +51,24 @@ fn a_week_raises_one_notice_for_the_connection_that_broke() {
     let mut notices = Vec::new();
     for hour in 0..24 * 7 {
         let codex = if (50..90).contains(&hour) {
-            State::NotProtected
+            route("codex", State::NotProtected)
         } else {
-            State::Protected
+            recorded("codex")
         };
         let cursor = if hour < 100 {
-            State::Protected
+            recorded("cursor")
         } else {
-            State::Off
+            route("cursor", State::Off)
         };
         let never = route("opencode", State::NotProtected);
-        let now = status(vec![route("codex", codex), route("cursor", cursor), never]);
+        let now = status(vec![codex, cursor, never]);
         notices.extend(shown(&store, &now).map(|words| (hour, words)));
     }
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].0, 50);
     assert_eq!(
         notices[0].1,
-        "Guard no longer checks the browser in Codex. Open Guard to fix it."
+        "Guard found a browser connection in Codex that needs attention. Open Guard to fix it."
     );
 }
 
@@ -70,10 +76,7 @@ fn a_week_raises_one_notice_for_the_connection_that_broke() {
 fn a_stopped_guard_or_unread_records_say_nothing_and_forget_nothing() {
     let store = store();
     let broken = || status(vec![route("codex", State::NotProtected)]);
-    assert_eq!(
-        shown(&store, &status(vec![route("codex", State::Protected)])),
-        None
-    );
+    assert_eq!(shown(&store, &status(vec![recorded("codex")])), None);
     let mut stopped = broken();
     stopped.running = false;
     assert_eq!(shown(&store, &stopped), None);
@@ -87,8 +90,8 @@ fn a_stopped_guard_or_unread_records_say_nothing_and_forget_nothing() {
 #[test]
 fn a_connection_waiting_for_its_first_call_is_still_watched() {
     let store = store();
-    for state in [State::Protected, State::Ready] {
-        assert_eq!(shown(&store, &status(vec![route("codex", state)])), None);
+    for row in [recorded("codex"), route("codex", State::Ready)] {
+        assert_eq!(shown(&store, &status(vec![row])), None);
     }
     let both = vec![
         route("codex", State::NotProtected),
@@ -117,7 +120,10 @@ fn no_notice_names_a_page_or_uses_a_long_line() {
 fn a_notice_that_could_not_be_shown_comes_again() {
     let store = store();
     let now = |state| status(vec![route("codex", state)]);
-    assert_eq!(lost(&store, &now(State::Protected)).expect("store"), None);
+    assert_eq!(
+        lost(&store, &status(vec![recorded("codex")])).expect("store"),
+        None
+    );
     let first = lost(&store, &now(State::NotProtected)).expect("store");
     assert!(first.is_some());
     let again = lost(&store, &now(State::NotProtected)).expect("store");
@@ -173,4 +179,36 @@ fn a_pause_stays_owed_until_it_is_shown_or_old() {
     set("paused", "ask-cap");
     settle(&store, AT + 60).expect("settle");
     assert_eq!(owed_at(AT + 61), None);
+}
+
+#[test]
+fn pre_upgrade_tracking_and_new_unanswered_routes_stay_distinct() {
+    let store = store();
+    // An older runtime recorded this route before the current-state proof
+    // changed. Keep its existing notification obligation without reasserting
+    // current protection or requiring a new answer.
+    state::write(
+        &store,
+        PROTECTED,
+        &BTreeSet::from(["codex/playwright".to_owned()]),
+    )
+    .expect("pre-upgrade tracking");
+    let waiting = status(vec![
+        route("codex", State::Ready),
+        route("cursor", State::Ready),
+    ]);
+    assert_eq!(shown(&store, &waiting), None);
+    let tracked: BTreeSet<String> = state::read(&store, PROTECTED).unwrap();
+    assert_eq!(tracked, BTreeSet::from(["codex/playwright".to_owned()]));
+
+    let both = status(vec![
+        route("codex", State::NotProtected),
+        route("cursor", State::NotProtected),
+    ]);
+    let (notice, gone) = lost(&store, &both).unwrap().unwrap();
+    assert_eq!(gone, vec!["codex/playwright".to_owned()]);
+    assert!(notice.message.contains("Codex"));
+    assert!(!notice.message.contains("Cursor"));
+    told(&store, &gone).unwrap();
+    assert_eq!(lost(&store, &both).unwrap(), None);
 }

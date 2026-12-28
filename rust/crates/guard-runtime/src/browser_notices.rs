@@ -18,6 +18,7 @@ use crate::browser_live;
 use crate::browser_notice_state as state;
 use crate::browser_route_status::{Route, State, Status};
 
+// Keep the existing persisted key for outstanding pre-upgrade notices.
 const PROTECTED: &str = "protected-routes";
 const PAUSED: &str = "session-paused";
 /// A pause older than this is no news.
@@ -31,8 +32,9 @@ pub(crate) struct Notice {
     pub(crate) message: String,
 }
 
-/// The connections that were protected and no longer are, and the notice about them. They stay on
-/// record until [`told`], so a notice that could not be shown comes again.
+/// The configured connections with a recorded answer, or a pending pre-upgrade notice, that now
+/// have a hook gap. This historical tracking does not prove current protection. They stay on record
+/// until [`told`], so a notice that could not be shown comes again.
 ///
 /// A connection the person turned off or removed is not a loss. While Guard is stopped or cannot
 /// read its records nothing is known, so nothing is said and nothing is forgotten.
@@ -50,10 +52,9 @@ pub(crate) fn lost(
     for route in &status.routes {
         let was = before.contains(&key(route));
         match route.state {
-            State::Protected => {
-                after.insert(key(route));
-            }
-            State::Ready if was => {
+            // A configured route with a recorded answer can later lose its
+            // hooks. Tracking this history does not verify current identity.
+            State::Ready if was || route.last.is_some() => {
                 after.insert(key(route));
             }
             State::NotProtected if was => {
@@ -80,11 +81,11 @@ fn lost_words(gone: &[&Route]) -> Option<Notice> {
     let message = match gone {
         [] => return None,
         [route] => format!(
-            "Guard no longer checks the browser in {}. Open Guard to fix it.",
+            "Guard found a browser connection in {} that needs attention. Open Guard to fix it.",
             crate::browser_route_status::harness_name(&route.harness)
         ),
         more => format!(
-            "Guard no longer checks {} browser connections. Open Guard to fix them.",
+            "Guard found {} browser connections that need attention. Open Guard to fix them.",
             more.len()
         ),
     };
