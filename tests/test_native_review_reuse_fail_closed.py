@@ -6,6 +6,7 @@ resident unavailable, none may allow, and the single-use grant stays unspent.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -119,6 +120,8 @@ def test_a_peek_still_reports_keep_blocked(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("action", ["block", "allow"])
+@pytest.mark.native_route_unpinned
+@pytest.mark.usefixtures("native_hook_force")
 def test_read_only_review_renders_without_consuming_a_grant(tmp_path: Path, action: str) -> None:
     from codex_plugin_scanner.guard.native_hook_review_pause import PausePreview, native_hook_review_pause_preview
     from codex_plugin_scanner.guard.native_runtime import native_runtime_status
@@ -140,7 +143,14 @@ def test_read_only_review_renders_without_consuming_a_grant(tmp_path: Path, acti
     )
     runtime = native_runtime_status()
     assert runtime.capabilities is not None
-    if "hook-review-inspection-response-v1" not in runtime.capabilities.features:
+    inspection = "hook-review-inspection-response-v1" in runtime.capabilities.features
+    if os.environ.get("HOL_GUARD_TEST_USE_INSTALLED") == "1" and "HOL_GUARD_MCP_RUNTIME_KIND" in os.environ:
+        selection = os.environ["HOL_GUARD_MCP_RUNTIME_KIND"]
+        assert selection in {"current", "previous"}
+        assert runtime.identity is not None
+        assert runtime.identity.path == Path(os.environ["HOL_GUARD_NATIVE_BINARY"]).resolve(strict=True)
+        assert inspection is (selection == "current")
+    if not inspection:
         assert isinstance(result, PausePreview)
     else:
         assert isinstance(result, PauseSelection)
