@@ -165,6 +165,7 @@ fn cli_admission_projects_lookup_fields_without_stamping_a_partial_environment_i
         "execution_environment_inputs": {
             "PATH": "/example/bin",
             "HOME": "/example",
+            "USERPROFILE": "/example",
             "XDG_CONFIG_HOME": "",
             "GIT_PAGER": "",
             "PAGER": "less -R",
