@@ -114,10 +114,11 @@ pub(super) fn check(
         true,
     );
     let mut known_context = super::Known::default();
-    let mut directory = Some(cwd.to_path_buf());
+    let mut directory = cwd.to_path_buf();
+    let mut uncertain = false;
     let mut launches = Vec::new();
     for segment in &model.segments {
-        let env = directory.as_deref().and_then(|dir| segment.env_launch(dir));
+        let env = segment.env_launch(&directory);
         let launch = match &env {
             Some((argv, _, _)) => argv.split_first().map(|(exe, args)| (exe.as_str(), args)),
             None => launched(segment),
@@ -130,38 +131,38 @@ pub(super) fn check(
                 args.first().map(String::as_str),
                 Some("check" | "test" | "run" | "build")
             ) {
-                if let Some(dir) = directory.as_ref() {
-                    launches.push((
-                        exe.to_owned(),
-                        env.as_ref().map_or(dir, |(_, dir, _)| dir).clone(),
-                        known_context.path
-                            && !segment.path_overridden
-                            && env.as_ref().is_none_or(|(_, _, inherit)| *inherit),
-                    ));
-                    if launches.len() >= super::MAX_LAUNCHES {
-                        break;
-                    }
+                let dir = env.as_ref().map_or(&directory, |(_, dir, _)| dir);
+                launches.push((
+                    exe.to_owned(),
+                    dir.clone(),
+                    known_context.path
+                        && !uncertain
+                        && !segment.path_overridden
+                        && env.as_ref().is_none_or(|(_, _, inherit)| *inherit),
+                ));
+                if uncertain && dir != cwd && launches.len() < super::MAX_LAUNCHES {
+                    launches.push((exe.to_owned(), cwd.to_path_buf(), false));
+                }
+                if launches.len() >= super::MAX_LAUNCHES {
+                    break;
                 }
             }
         }
         match segment.executable.as_deref() {
-            Some("cd") => {
-                directory = match segment.arguments.as_slice() {
-                    [path] if !path.starts_with('-') && !path.contains(['$', '~']) => {
-                        let target = Path::new(path);
-                        let next = if target.is_absolute() {
-                            Some(target.to_owned())
-                        } else {
-                            directory.as_ref().map(|d| d.join(target))
-                        };
-                        // A failed cd leaves the shell in the preceding directory.
-                        next.filter(|dir| DirHandle::open_root(dir).is_some())
-                            .or(directory)
+            Some("cd") => match segment.arguments.as_slice() {
+                [path] if !path.starts_with('-') && !path.contains(['$', '~']) => {
+                    let next = directory.join(path);
+                    // A failed cd leaves the shell in the preceding directory.
+                    if DirHandle::open_root(&next).is_some() {
+                        uncertain &= !Path::new(path).is_absolute();
+                        directory = next;
                     }
-                    _ => None,
                 }
-            }
-            Some("pushd" | "popd" | "source" | "." | "eval") => directory = None,
+                // Never expand shell variables. Retain the last known directory
+                // and check the starting project too when they differ.
+                _ => uncertain = true,
+            },
+            Some("pushd" | "popd" | "source" | "." | "eval") => uncertain = true,
             _ => (),
         }
         known_context = known_context.after(segment);
