@@ -11,22 +11,13 @@ from codex_plugin_scanner.guard.native_rich_command_model import NativeCommandMo
 from codex_plugin_scanner.guard.native_sensitive_request import NativeSensitiveRequestError
 from codex_plugin_scanner.guard.native_tool_action_identity import NativeToolActionIdentityError
 from codex_plugin_scanner.guard.risk import NativeArtifactRiskError, artifact_risk_signals_v2
+from codex_plugin_scanner.guard.runtime import command_inspection_terminal_wire as terminal
 from codex_plugin_scanner.guard.runtime.command_evaluation import evaluate_command
 from codex_plugin_scanner.guard.runtime.command_extensions import (
     BUILT_IN_COMMAND_EXTENSION_REGISTRY,
     COMMAND_EXTENSION_SCHEMA_VERSION,
     CommandSafetyExtensionRegistry,
 )
-from codex_plugin_scanner.guard.runtime.command_model import CanonicalCommand as CanonicalCommand
-from codex_plugin_scanner.guard.runtime.command_model import parse_shell_command as parse_shell_command
-from codex_plugin_scanner.guard.runtime.extension_control_runtime import ExtensionControlRuntimeSnapshot
-from codex_plugin_scanner.guard.runtime.native_command_evaluation import review_command_native
-from codex_plugin_scanner.guard.runtime.secret_file_requests import (
-    build_tool_action_request_artifact,
-    extract_sensitive_tool_action_request,
-)
-
-from codex_plugin_scanner.guard.runtime import command_inspection_terminal_wire as terminal
 from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
     FAILED_REASON_CODES as FAILED_REASON_CODES,
 )
@@ -49,6 +40,14 @@ from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
 )
 from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
     unavailable_command_inspection as unavailable_command_inspection,
+)
+from codex_plugin_scanner.guard.runtime.command_model import CanonicalCommand as CanonicalCommand
+from codex_plugin_scanner.guard.runtime.command_model import parse_shell_command as parse_shell_command
+from codex_plugin_scanner.guard.runtime.extension_control_runtime import ExtensionControlRuntimeSnapshot
+from codex_plugin_scanner.guard.runtime.native_command_evaluation import review_command_native
+from codex_plugin_scanner.guard.runtime.secret_file_requests import (
+    build_tool_action_request_artifact,
+    extract_sensitive_tool_action_request,
 )
 
 # Inspection enforces nothing, so it can wait for a native runtime that is still
