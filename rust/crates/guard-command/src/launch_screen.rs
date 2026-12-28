@@ -242,12 +242,21 @@ impl Screen {
 
 /// Check every executable operand, including modules loaded before the main script.
 fn runs_download(name: &str, args: &[String], downloaded: impl Fn(&str) -> bool) -> bool {
+    let name = if name
+        .strip_prefix("python3.")
+        .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+    {
+        "python3"
+    } else {
+        name
+    };
     if !matches!(name, "python" | "python3" | "node" | "nodejs" | "ruby") {
         return false;
     }
     let mut words = args.iter().map(String::as_str);
     let mut preload = false;
     let mut inline = false;
+    let mut local_modules = true;
     while let Some(word) = words.next() {
         let (flag, attached) = word
             .split_once('=')
@@ -273,8 +282,34 @@ fn runs_download(name: &str, args: &[String], downloaded: impl Fn(&str) -> bool)
                     words.next();
                 }
             }
-            ("python" | "python3", w) if w.starts_with("-c") || w.starts_with("-m") => {
-                return false
+            ("python" | "python3", w) if w.starts_with('-') && !w.starts_with("--") => {
+                for (i, flag) in word.char_indices().skip(1) {
+                    match flag {
+                        'I' | 'P' => local_modules = false,
+                        'c' => return false,
+                        'W' | 'X' => {
+                            if i + 1 == word.len() {
+                                words.next();
+                            }
+                            break;
+                        }
+                        'm' => {
+                            let module = if i + 1 == word.len() {
+                                words.next().unwrap_or_default()
+                            } else {
+                                &word[i + 1..]
+                            };
+                            // Bound prefix expansion before deriving package initializers.
+                            return local_modules
+                                && module.len() <= 4096
+                                && module.split('.').take(129).count() <= 128
+                                && crate::browser_download_ledger::module_files(module)
+                                    .iter()
+                                    .any(|p| downloaded(p));
+                        }
+                        _ => {}
+                    }
+                }
             }
             ("node" | "nodejs", "-e" | "--eval" | "-p" | "--print") | ("ruby", "-e") => {
                 inline = true;
