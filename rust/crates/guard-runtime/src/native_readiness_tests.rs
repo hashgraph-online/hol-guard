@@ -226,7 +226,6 @@ fn each_failure_state_is_distinguishable_and_never_safe() {
             false,
         ),
         ("native_evaluation_failed", "failed", false),
-        ("inspection_terminal_rejected", "failed", false),
     ];
     let mut seen = BTreeSet::new();
     for (reason, state, retry) in cases {
@@ -246,6 +245,26 @@ fn each_failure_state_is_distinguishable_and_never_safe() {
         seen.insert(state);
     }
     assert_eq!(seen.len(), cases.len());
+}
+
+#[test]
+fn a_rejected_inspection_reply_is_failed_without_a_verdict() {
+    let payload = readiness_payload("inspection_terminal_rejected");
+    assert_eq!(payload["state"], "failed");
+    assert_eq!(payload["reason_code"], "inspection_terminal_rejected");
+    assert_eq!(payload["verdict"], "not_evaluated");
+    assert_eq!(payload["safe_verdict"], false);
+    assert_eq!(payload["retry"], false);
+    let evaluation_failed = readiness_payload("native_evaluation_failed");
+    assert_ne!(payload["reason_code"], evaluation_failed["reason_code"]);
+    assert_eq!(
+        payload["recovery_commands"],
+        evaluation_failed["recovery_commands"]
+    );
+    assert!(!payload["recovery_commands"]
+        .as_array()
+        .expect("recovery")
+        .is_empty());
 }
 
 #[test]
