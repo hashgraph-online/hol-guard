@@ -36,6 +36,7 @@ export async function connectorStatus(
     state: "open" | "closed";
     session_id?: string;
     waiting?: boolean;
+    discovery?: "waiting" | "initializing" | "tools_requested";
   };
 }
 
@@ -78,6 +79,7 @@ export function CloudConnector({
   const [pending, setPending] = useState<string>();
   const [paired, setPaired] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [discovery, setDiscovery] = useState<ChatSnapshot["status"]["discovery"] | "unconfirmed">();
   const [retrying, setRetrying] = useState(false);
   const [message, setMessage] = useState("");
   // A pending session or a one-time connector token belongs to this panel.
@@ -93,6 +95,7 @@ export function CloudConnector({
   if (typeof proof === "object") actionTitle = "Connect " + name;
   function showConnection({ status: result, session }: ChatSnapshot) {
     setRetrying(false);
+    setDiscovery(result.session_id && !session ? "unconfirmed" : result.discovery);
     setWaiting(result.waiting === true);
     setOpen(result.state === "open");
     setPending(result.state === "open" && session?.phase === "pending" ? session.session_id : undefined);
@@ -197,6 +200,7 @@ export function CloudConnector({
         /^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(result.url) &&
         /^[a-f0-9]{64}$/.test(result.token)
       ) {
+        setDiscovery("waiting");
         setLink({ url: result.url, token: result.token });
         setOpen(true);
       } else throw new Error();
@@ -267,33 +271,48 @@ export function CloudConnector({
           </ActionButton>
         </div>
       )}
-      {snapshot !== null && open && !pending && !paired && !link && (
-        <p role="status">Waiting for the connector. If you lost the setup details, stop this connection and create a new one.</p>
+      {snapshot !== null && !retrying && open && !pending && !paired && (
+        <p role="status">
+          {discovery === "unconfirmed" ? (
+            <>Checking project access. If this continues, disconnect {name} and try again. Your draft stays here.</>
+          ) : discovery === "tools_requested" ? (
+            <>Ask {name} to check Guard for work. When it requests access, you can review it here.</>
+          ) : discovery === "initializing" ? (
+            <>The connector reached Guard. Check {name} for a permission request to finish setup.</>
+          ) : link ? (
+            <>Waiting for the connector. Use the details below in your trusted connector settings.</>
+          ) : (
+            <>Waiting for the connector. If you lost the setup details, stop this connection and create a new one.</>
+          )}
+        </p>
       )}
       {link && (
-        <ol className="list-decimal space-y-3 pl-5">
-          <li>
-            Name the connector Guard. Use this address <code className="break-all">{link.url}</code>
-            <div>
-              <ActionButton variant="outline" onClick={() => void copy(link.url, "Address")}>
-                Copy address
-              </ActionButton>
-            </div>
-          </li>
-          <li>
-            Add a header named <code>Authorization</code>. Paste the private value only into that header.
-            Never put it in a chat.
-            <div>
-              <ActionButton
-                variant="outline"
-                onClick={() => void copy("Bearer " + link.token, "Private value")}
-              >
-                Copy private value
-              </ActionButton>
-            </div>
-          </li>
-          <li>Call get_context_status from your {scope.app === "grok-bot" ? "Grok adapter" : "local client"}, then confirm the session here.</li>
-        </ol>
+        <details open={!discovery || discovery === "waiting"}>
+          <summary className="cursor-pointer py-2">Connection details</summary>
+          <ol className="list-decimal space-y-3 pl-5">
+            <li>
+              Name the connector Guard. Use this address <code className="break-all">{link.url}</code>
+              <div>
+                <ActionButton variant="outline" onClick={() => void copy(link.url, "Address")}>
+                  Copy address
+                </ActionButton>
+              </div>
+            </li>
+            <li>
+              Add a header named <code>Authorization</code>. Paste the private value only into that header.
+              Never put it in a chat.
+              <div>
+                <ActionButton
+                  variant="outline"
+                  onClick={() => void copy("Bearer " + link.token, "Private value")}
+                >
+                  Copy private value
+                </ActionButton>
+              </div>
+            </li>
+            <li>Call get_context_status from your {scope.app === "grok-bot" ? "Grok adapter" : "local client"}, then confirm the session here.</li>
+          </ol>
+        </details>
       )}
       {open && (
         <ActionButton type="button" variant="outline" disabled={disabled || busy} onClick={() => start("stop")}>

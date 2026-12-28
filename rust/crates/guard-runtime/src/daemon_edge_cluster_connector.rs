@@ -7,11 +7,14 @@ use crate::{context_mcp, managed_resident::HeldLease, resident_transport::consta
 use serde_json::{json, Map, Value};
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 struct Link {
     key: String,
+    // Local setup progress only. Neither discovery step authorizes a project.
+    discovery: AtomicU8,
     stop: std::sync::atomic::AtomicBool,
     session: Mutex<Option<String>>,
     waiting: std::sync::atomic::AtomicBool,
@@ -50,7 +53,12 @@ pub(super) fn setup(
         return Some((
             200,
             json!({"state":"open","session_id":*link.session.lock().ok()?,
-                "waiting":link.waiting.load(std::sync::atomic::Ordering::Acquire)}),
+                "discovery":match link.discovery.load(Ordering::Relaxed) {
+                    2 => "tools_requested",
+                    1 => "initializing",
+                    _ => "waiting",
+                },
+                "waiting":link.waiting.load(Ordering::Acquire)}),
         ));
     }
     if let Some((status, body, _)) = settings_gate(input, config) {
@@ -87,6 +95,7 @@ pub(super) fn setup(
     let result = json!({"state":"waiting","url":format!("http://{host}/mcp"),"token":token});
     let link = Arc::new(Link {
         key,
+        discovery: AtomicU8::new(0),
         stop: false.into(),
         session: Mutex::new(None),
         waiting: std::sync::atomic::AtomicBool::new(false),
@@ -273,6 +282,7 @@ fn rpc(
     };
     let result = match request["method"].as_str() {
         Some("initialize") => {
+            link.discovery.fetch_max(1, Ordering::Relaxed);
             json!({"protocolVersion":match request["params"]["protocolVersion"].as_str(){
             Some("2025-11-25")=>"2025-11-25",Some("2025-06-18")=>"2025-06-18",_=>"2025-03-26"
         },"capabilities":{"tools":{}},"serverInfo":{"name":"Guard Clusters","version":"1"}})
@@ -308,6 +318,7 @@ fn rpc(
                     "type":"boolean","default":false,
                     "description":"For an authorized connector waiting to notify an agent. Wait up to 3 seconds for a thread ID without fetching the assignment or saving a note. The agent must still call read_cluster_thread."
                 }},"additionalProperties":false}}));
+            link.discovery.store(2, Ordering::Relaxed);
             list
         }
         Some("tools/call") => {

@@ -38,6 +38,7 @@ function CloudConnector({
   const [pending, setPending] = reactExports.useState();
   const [paired, setPaired] = reactExports.useState(false);
   const [waiting, setWaiting] = reactExports.useState(false);
+  const [discovery, setDiscovery] = reactExports.useState();
   const [retrying, setRetrying] = reactExports.useState(false);
   const [message, setMessage] = reactExports.useState("");
   const connecting = busy || !!proof || !!link || open === true && !paired;
@@ -52,6 +53,7 @@ function CloudConnector({
   if (typeof proof === "object") actionTitle = "Connect " + name;
   function showConnection({ status: result, session }) {
     setRetrying(false);
+    setDiscovery(result.session_id && !session ? "unconfirmed" : result.discovery);
     setWaiting(result.waiting === true);
     setOpen(result.state === "open");
     setPending(result.state === "open" && session?.phase === "pending" ? session.session_id : void 0);
@@ -148,6 +150,7 @@ function CloudConnector({
         setMessage("Disconnected.");
         onChange?.();
       } else if (action === "open" && result.state === "waiting" && /^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(result.url) && /^[a-f0-9]{64}$/.test(result.token)) {
+        setDiscovery("waiting");
         setLink({ url: result.url, token: result.token });
         setOpen(true);
       } else throw new Error();
@@ -220,30 +223,45 @@ function CloudConnector({
             name
           ] })
         ] }),
-        snapshot !== null && open && !pending && !paired && !link && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Waiting for the connector. If you lost the setup details, stop this connection and create a new one." }),
-        link && /* @__PURE__ */ jsxRuntimeExports.jsxs("ol", { className: "list-decimal space-y-3 pl-5", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
-            "Name the connector Guard. Use this address ",
-            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all", children: link.url }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => void copy(link.url, "Address"), children: "Copy address" }) })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
-            "Add a header named ",
-            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { children: "Authorization" }),
-            ". Paste the private value only into that header. Never put it in a chat.",
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-              ActionButton,
-              {
-                variant: "outline",
-                onClick: () => void copy("Bearer " + link.token, "Private value"),
-                children: "Copy private value"
-              }
-            ) })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
-            "Call get_context_status from your ",
-            scope.app === "grok-bot" ? "Grok adapter" : "local client",
-            ", then confirm the session here."
+        snapshot !== null && !retrying && open && !pending && !paired && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: discovery === "unconfirmed" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          "Checking project access. If this continues, disconnect ",
+          name,
+          " and try again. Your draft stays here."
+        ] }) : discovery === "tools_requested" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          "Ask ",
+          name,
+          " to check Guard for work. When it requests access, you can review it here."
+        ] }) : discovery === "initializing" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          "The connector reached Guard. Check ",
+          name,
+          " for a permission request to finish setup."
+        ] }) : link ? /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: "Waiting for the connector. Use the details below in your trusted connector settings." }) : /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: "Waiting for the connector. If you lost the setup details, stop this connection and create a new one." }) }),
+        link && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { open: !discovery || discovery === "waiting", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-2", children: "Connection details" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("ol", { className: "list-decimal space-y-3 pl-5", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
+              "Name the connector Guard. Use this address ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all", children: link.url }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => void copy(link.url, "Address"), children: "Copy address" }) })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
+              "Add a header named ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("code", { children: "Authorization" }),
+              ". Paste the private value only into that header. Never put it in a chat.",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                ActionButton,
+                {
+                  variant: "outline",
+                  onClick: () => void copy("Bearer " + link.token, "Private value"),
+                  children: "Copy private value"
+                }
+              ) })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
+              "Call get_context_status from your ",
+              scope.app === "grok-bot" ? "Grok adapter" : "local client",
+              ", then confirm the session here."
+            ] })
           ] })
         ] }),
         open && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "outline", disabled: disabled || busy, onClick: () => start("stop"), children: busy ? "Working…" : disconnectTitle }),
