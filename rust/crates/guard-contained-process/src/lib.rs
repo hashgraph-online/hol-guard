@@ -417,7 +417,7 @@ pub use windows::readonly::{
     REFUSAL_FILE, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
 };
 #[cfg(windows)]
-pub use windows::withheld_left::WITHHELD_LEFT;
+pub use windows::withheld_left::{PROTECTED_LEFT, WITHHELD_LEFT};
 #[cfg(windows)]
 pub use windows::AppContainer;
 
