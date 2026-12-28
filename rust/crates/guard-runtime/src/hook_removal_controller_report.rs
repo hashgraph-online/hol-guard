@@ -4,6 +4,48 @@ use serde_json::{json, Value};
 
 const MAX_ERROR_CHARS: usize = 160;
 
+/// A recovered prefix, even one covering every target, never authorizes
+/// retirement. The same rules bind replies from older launchers.
+pub(in super::super) fn delivery_contract(recovery: bool, uncertain: bool) -> Value {
+    match (recovery, uncertain) {
+        (_, true) => json!({"partial": {"prefix": true, "ack": false}}),
+        (true, false) => json!({}),
+        (false, false) => {
+            let full = json!({"prefix": false, "ack": true});
+            json!({"removed": full, "partial": full})
+        }
+    }
+}
+
+pub(super) fn validate_delivery<'a>(
+    answer: &Value,
+    mut expected: impl ExactSizeIterator<Item = &'a str>,
+    recovery: bool,
+) -> Result<(), String> {
+    use super::invalid;
+
+    let report = &answer["report"];
+    let uncertain = match report.get("outcome_unconfirmed") {
+        None => false,
+        Some(value) => value.as_bool().ok_or_else(invalid)?,
+    };
+    let status = report["status"].as_str().ok_or_else(invalid)?;
+    let rules = delivery_contract(recovery, uncertain);
+    let rule = rules.get(status).ok_or_else(invalid)?;
+    let rows = report["harnesses"].as_array().ok_or_else(invalid)?;
+    if (rule["ack"] != true
+        && (answer.get("acknowledgement").is_some() || answer.get("completed_workflow").is_some()))
+        || rows.len() > expected.len()
+        || (rule["prefix"] != true && rows.len() != expected.len())
+        || rows.iter().any(|row| {
+            row.get("adapter_failure").is_some() || row["harness"].as_str() != expected.next()
+        })
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 fn transition_message(reason: &str, detail: Option<&str>) -> String {
     let message = format!("Runtime transition requires recovery: {reason}");
     match detail.filter(|detail| !detail.is_empty()) {

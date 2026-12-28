@@ -14,6 +14,7 @@ use super::{absolute, invalid};
 
 #[path = "hook_removal_controller_report.rs"]
 mod report;
+pub(super) use report::delivery_contract;
 use report::{display_report, display_unconfirmed_report};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-controller-v1";
@@ -71,6 +72,21 @@ struct Transport {
 }
 
 impl Controller {
+    pub(super) fn answer(&self, operation: &str) -> Result<Value, String> {
+        let answer = match operation {
+            "run-workflow" => self.run(false)?,
+            "run-workflow-local" => self.run(true)?,
+            "recover-workflow" => self.recover()?,
+            _ => return Err(invalid()),
+        };
+        report::validate_delivery(
+            &answer,
+            self.workflow.initial_harnesses()?,
+            operation == "recover-workflow",
+        )?;
+        Ok(answer)
+    }
+
     fn validate(&self) -> Result<(), String> {
         absolute(&self.home)?;
         self.workspace.as_deref().map(absolute).transpose()?;
@@ -98,7 +114,7 @@ impl Controller {
         Ok(())
     }
 
-    pub(super) fn run(&self, local_targets: bool) -> Result<Value, String> {
+    fn run(&self, local_targets: bool) -> Result<Value, String> {
         self.validate()?;
         let transport = self.transport.as_ref().ok_or_else(invalid)?;
         // An earlier resident may lack removal receipts. The local launcher
@@ -204,7 +220,7 @@ impl Controller {
 
     /// An unanswered controller may have finished more than one target.
     /// Observe all contiguous committed receipts without opening any new claims.
-    pub(super) fn recover(&self) -> Result<Value, String> {
+    fn recover(&self) -> Result<Value, String> {
         self.validate()?;
         if self.transport.is_some() {
             return Err(invalid());

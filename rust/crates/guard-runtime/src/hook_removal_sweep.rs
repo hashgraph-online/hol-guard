@@ -229,11 +229,7 @@ fn answer(request: &Request) -> Result<Value, String> {
                 && !request.dry_run =>
         {
             let controller = request.controller.as_ref().ok_or_else(invalid)?;
-            match request.op.as_str() {
-                "run-workflow" => controller.run(false),
-                "run-workflow-local" => controller.run(true),
-                _ => controller.recover(),
-            }
+            controller.answer(&request.op)
         }
         "next-target"
             if request.path.is_none()

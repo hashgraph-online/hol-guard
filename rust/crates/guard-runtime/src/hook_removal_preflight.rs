@@ -167,16 +167,6 @@ fn incomplete_report(rows: &[PlanRow<'_>]) -> Value {
 
 const SCAN_ERROR: &str = "native hook removal plan unavailable";
 
-/// Recovery only observes a prefix of the original write. No prefix, even
-/// one containing all targets, authorizes retirement of the receipts.
-fn controller_delivery(recovery: bool, uncertain: bool) -> Value {
-    match (recovery, uncertain) {
-        (_, true) => json!({"partial": "display"}),
-        (true, false) => json!({}),
-        (false, false) => json!({"removed": "acknowledge", "partial": "acknowledge"}),
-    }
-}
-
 /// Project fixed failure responses for a launcher that cannot start the
 /// controller or recover its receipts. Never infer zero changes after dispatch.
 pub(crate) fn offline_reports() -> Value {
@@ -223,7 +213,7 @@ pub(crate) fn offline_reports() -> Value {
         "presence": crate::hook_removal_presence::terminal_contract(),
         "preflight": [["nothing_to_remove", "partial"], ["nothing_to_remove", "planned"]],
         "controller": ([false, true].map(|recovery| {
-            [false, true].map(|uncertain| controller_delivery(recovery, uncertain))
+            [false, true].map(|uncertain| super::super::controller::delivery_contract(recovery, uncertain))
         })),
         "unknown_reasons": [unknown_reasons(false), unknown_reasons(true)],
         "preview": {

@@ -274,7 +274,7 @@ def _dispatch(context: HarnessContext, plans: list[HarnessPlan], prepared: dict[
 
     try:
         answer = run_removal_controller(request, target_count=len(plans), on_dispatch=on_dispatch)
-        report, delivery = _validated_report(answer, plans)
+        report, acknowledgement = _validated_report(answer, plans)
     except (OSError, RuntimeError, ValueError):
         action = _WIRE["after_failure"][int(dispatched)]
         if action != "recover":
@@ -284,8 +284,7 @@ def _dispatch(context: HarnessContext, plans: list[HarnessPlan], prepared: dict[
             return recovered
         except (OSError, RuntimeError, ValueError):
             return _failure(plans, "unconfirmed")
-    acknowledgement = answer.get("acknowledgement")
-    if delivery == "acknowledge" and isinstance(acknowledgement, str):
+    if acknowledgement is not None:
         with suppress(OSError, RuntimeError, ValueError):
             retire_removal_workflow(controller, acknowledgement)
     return report
@@ -293,7 +292,7 @@ def _dispatch(context: HarnessContext, plans: list[HarnessPlan], prepared: dict[
 
 def _validated_report(
     answer: dict[str, object], plans: list[HarnessPlan], *, recovery: bool = False
-) -> tuple[dict[str, object], str]:
+) -> tuple[dict[str, object], str | None]:
     report = answer.get("report")
     if not isinstance(report, dict):
         raise SweepUnavailableError("native removal controller report malformed")
@@ -302,7 +301,7 @@ def _validated_report(
     if not isinstance(uncertain, bool) or not isinstance(status, str):
         raise SweepUnavailableError("native removal controller report malformed")
     delivery = _OFFLINE["controller"][int(recovery)][int(uncertain)].get(status)
-    if not isinstance(delivery, str):
+    if not isinstance(delivery, dict):
         raise SweepUnavailableError("native removal controller report malformed")
     rows = report.get("harnesses")
     if not isinstance(rows, list) or any(
@@ -311,9 +310,10 @@ def _validated_report(
         raise SweepUnavailableError("native removal controller report malformed")
     names = [row["harness"] for row in rows]
     expected = [plan.harness for plan in plans]
-    if names != expected[: len(names)] or (not uncertain and names != expected):
+    if names != (expected[: len(names)] if delivery["prefix"] else expected):
         raise SweepUnavailableError("native removal controller scope mismatch")
-    return report, delivery
+    binding = answer.get("acknowledgement") if delivery["ack"] else None
+    return report, binding if isinstance(binding, str) else None
 
 
 __all__ = [

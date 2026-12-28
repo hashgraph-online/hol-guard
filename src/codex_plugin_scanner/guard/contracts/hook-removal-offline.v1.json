@@ -161,8 +161,11 @@
   },
   "preflight": [["nothing_to_remove", "partial"], ["nothing_to_remove", "planned"]],
   "controller": [
-    [{"removed": "acknowledge", "partial": "acknowledge"}, {"partial": "display"}],
-    [{}, {"partial": "display"}]
+    [
+      {"removed": {"prefix": false, "ack": true}, "partial": {"prefix": false, "ack": true}},
+      {"partial": {"prefix": true, "ack": false}}
+    ],
+    [{}, {"partial": {"prefix": true, "ack": false}}]
   ],
   "unknown_reasons": [
     [
