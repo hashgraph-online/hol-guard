@@ -125,12 +125,16 @@ fn commits_elsewhere(
     // says nothing about that: one made here looks like one that was fetched.
     let removed = std::fs::canonicalize(removed).ok()?;
     let mut fetched = fetched(&own);
-    fetched.extend(cloned(&own, &removed));
-    let mut kept = vec!["--not", "--remotes"];
+    fetched.extend(cloned(&own));
+    let mut kept = vec!["--not"];
+    // A repository that stays keeps its remote branches with it.
+    if !common.starts_with(&removed) || remotes_elsewhere(checkout, ignore) {
+        kept.push("--remotes");
+    }
     kept.extend(fetched.iter().map(String::as_str));
     // A linked worktree or a submodule keeps its branches and stash in a
     // repository that may well stay.
-    if common.starts_with(removed) {
+    if common.starts_with(&removed) {
         if !ask(
             checkout,
             &["for-each-ref", "--count=1", "refs/stash"],
@@ -281,7 +285,41 @@ fn index_parent_is_directory(metadata: &std::fs::Metadata) -> bool {
     true
 }
 
-/// The commits the last fetch brought in.
+/// Whether every remote of `checkout` names another machine. The branches of
+/// one on this machine may have their only other copy in the removed folder.
+/// SwiftPM clones from a mirror in the same folder; a mirror holds what its own
+/// remote has.
+fn remotes_elsewhere(checkout: &Path, ignore: &mut IgnoreProbe<'_>) -> bool {
+    remotes(checkout, "url", ignore).is_some_and(|sources| {
+        sources.iter().all(|source| {
+            let mirror = Path::new(source);
+            elsewhere(source)
+                || mirror.is_absolute()
+                    && remotes(mirror, "mirror", ignore)
+                        .is_some_and(|set| set.iter().all(|value| value == "true"))
+                    && remotes(mirror, "url", ignore)
+                        .is_some_and(|urls| urls.len() == 1 && elsewhere(&urls[0]))
+        })
+    })
+}
+
+/// What the remotes of `checkout` have set for `name`. None without any.
+fn remotes(checkout: &Path, name: &str, ignore: &mut IgnoreProbe<'_>) -> Option<Vec<String>> {
+    let pattern = format!(r"^remote\..*\.{name}$");
+    let set = ask(
+        checkout,
+        &["config", "-z", "--get-regexp", &pattern],
+        ignore,
+    )?;
+    let set = String::from_utf8(set).ok()?;
+    let values = set
+        .split_terminator('\0')
+        .map(|entry| Some(entry.split_once('\n')?.1.to_owned()))
+        .collect::<Option<Vec<_>>>()?;
+    (!values.is_empty()).then_some(values)
+}
+
+/// The commits the last fetch brought in from another machine.
 fn fetched(git: &Path) -> Vec<String> {
     let mut text = String::new();
     if let Ok(file) = std::fs::File::open(git.join("FETCH_HEAD")) {
@@ -289,7 +327,12 @@ fn fetched(git: &Path) -> Vec<String> {
         let _ = file.take(FETCHED_BYTES).read_to_string(&mut text);
     }
     text.lines()
-        .filter_map(|line| line.split('\t').next())
+        .filter_map(|line| {
+            // `ID`, whether it is merged, and `branch 'main' of SOURCE`.
+            let mut parts = line.splitn(3, '\t');
+            let (id, what) = (parts.next()?, parts.nth(1)?);
+            elsewhere(what.split_once(" of ").map_or(what, |(_, source)| source)).then_some(id)
+        })
         .filter(|id| object_id(id))
         .take(FETCHED)
         .map(str::to_owned)
@@ -297,9 +340,9 @@ fn fetched(git: &Path) -> Vec<String> {
 }
 
 /// The commit a clone started from, as the first line of the log says. A clone
-/// of one release has no remote branch that names it. A source on this disk
-/// has to be there still, and outside `removed`.
-fn cloned(git: &Path, removed: &Path) -> Option<String> {
+/// of one release has no remote branch that names it. A source on this machine
+/// says nothing: it may have moved, or keep its data in the removed folder.
+fn cloned(git: &Path) -> Option<String> {
     let mut text = Vec::new();
     std::fs::File::open(git.join("logs/HEAD"))
         .ok()?
@@ -312,27 +355,19 @@ fn cloned(git: &Path, removed: &Path) -> Option<String> {
     let mut ids = entry.split(' ');
     let (before, id) = (ids.next()?, ids.next()?);
     let source = message.strip_prefix("clone: from ")?;
-    (before.bytes().all(|b| b == b'0') && object_id(id) && outlives(source, removed))
-        .then(|| id.to_owned())
+    (before.bytes().all(|b| b == b'0') && object_id(id) && elsewhere(source)).then(|| id.to_owned())
 }
 
-/// Whether what `source` names is still there once `removed` is gone. One on
-/// this machine must still be a repository.
-fn outlives(source: &str, removed: &Path) -> bool {
-    let file = source.strip_prefix("file://");
-    if file.is_none() && !source.starts_with(['/', '\\']) && !Path::new(source).is_absolute() {
-        return true;
+/// Whether `source` names another machine: a URL, or `host:path`. Git writes a
+/// source on this one as a full path or a `file` URL.
+fn elsewhere(source: &str) -> bool {
+    match source.split_once("://") {
+        Some((scheme, _)) => !scheme.eq_ignore_ascii_case("file"),
+        // One letter before the colon is a Windows drive.
+        None => source
+            .split_once(':')
+            .is_some_and(|(host, _)| host.len() > 1 && !host.contains(['/', '\\'])),
     }
-    let path = file.unwrap_or(source);
-    // `file:///C:/source` names a drive.
-    let path = path
-        .strip_prefix('/')
-        .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
-        .unwrap_or(path);
-    std::fs::canonicalize(path).is_ok_and(|source| {
-        let repository = source.join(".git").exists() || source.join("HEAD").is_file();
-        repository && !source.starts_with(removed)
-    })
 }
 
 fn object_id(id: &str) -> bool {
@@ -351,6 +386,10 @@ use search::{below_with_limits, Incomplete};
 #[cfg(test)]
 #[path = "workspace_contained_inner_checkouts_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workspace_contained_inner_checkouts_sources_tests.rs"]
+mod sources_tests;
 
 #[cfg(test)]
 #[path = "workspace_contained_hidden_index_tests.rs"]

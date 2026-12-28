@@ -5,15 +5,15 @@ use super::{lose_work, search::CHECKOUTS};
 use crate::pretool::PathContext;
 use std::path::PathBuf;
 
-struct Bench {
+pub(super) struct Bench {
     _fixture: tempfile::TempDir,
     home: PathBuf,
-    repo: PathBuf,
+    pub(super) repo: PathBuf,
 }
 
 impl Bench {
     /// A project that ignores `build/`.
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let fixture = tempfile::TempDir::new().unwrap();
         let base = fixture.path().canonicalize().unwrap();
         let bench = Self {
@@ -28,13 +28,13 @@ impl Bench {
         bench
     }
 
-    fn put(&self, file: &str, text: &str) {
+    pub(super) fn put(&self, file: &str, text: &str) {
         let path = self.repo.join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
 
-    fn git(&self, folder: &str, arguments: &[impl AsRef<std::ffi::OsStr>]) {
+    pub(super) fn git(&self, folder: &str, arguments: &[impl AsRef<std::ffi::OsStr>]) {
         let identity = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
         assert!(std::process::Command::new("git")
             .current_dir(self.repo.join(folder))
@@ -50,15 +50,29 @@ impl Bench {
     }
 
     /// A checkout with one commit.
-    fn checkout(&self, folder: &str) {
+    pub(super) fn checkout(&self, folder: &str) {
         self.put(&format!("{folder}/kept.txt"), "1");
         self.git(folder, &["init", "--quiet"]);
         self.git(folder, &["add", "kept.txt"]);
         self.git(folder, &["commit", "--quiet", "-m", "one"]);
     }
 
-    /// A clean clone of a checkout kept outside the project.
-    fn clone(&self, folder: &str) {
+    /// Says that what `folder` cloned or fetched came from another machine.
+    pub(super) fn name_a_server_for(&self, folder: &str) {
+        let url = "https://example.com/source";
+        let git = self.repo.join(folder).join(".git");
+        if git.join("refs/remotes").exists() {
+            self.git(folder, &["config", "remote.origin.url", url]);
+        }
+        if let Ok(text) = std::fs::read_to_string(git.join("FETCH_HEAD")) {
+            let source = self.repo.join("../source").display().to_string();
+            assert!(text.contains(&source), "{text}");
+            std::fs::write(git.join("FETCH_HEAD"), text.replace(&source, url)).unwrap();
+        }
+    }
+
+    /// A clean clone of a repository on another machine.
+    pub(super) fn clone(&self, folder: &str) {
         if !self.repo.join("../source").exists() {
             self.checkout("../source");
         }
@@ -67,9 +81,10 @@ impl Bench {
         let words = ["clone", "--quiet"];
         let paths = [source.to_str().unwrap(), target.to_str().unwrap()];
         self.git("", &[&words[..], &paths[..]].concat());
+        self.name_a_server_for(folder);
     }
 
-    fn asks(&self, folder: &str) -> bool {
+    pub(super) fn asks(&self, folder: &str) -> bool {
         self.asks_with(folder, &std::env::var("PATH").unwrap())
     }
 
@@ -115,6 +130,8 @@ fn a_folder_of_output_and_clean_clones_holds_no_work() {
     let fetch = ["fetch", "--quiet", source.to_str().unwrap(), "HEAD"];
     bench.git("build/fetched", &fetch);
     bench.git("build/fetched", &["checkout", "--quiet", "FETCH_HEAD"]);
+    assert!(bench.asks("build"), "fetched from this machine");
+    bench.name_a_server_for("build/fetched");
     assert!(!bench.asks("build"));
 }
 
@@ -257,27 +274,6 @@ fn a_repository_kept_in_the_removed_folder_goes_with_it() {
     assert!(bench.asks("build"));
 }
 
-/// A clone of one release names its source alone, so that has to stay.
-#[test]
-fn a_release_cloned_from_the_removed_folder_goes_with_it() {
-    let bench = Bench::new();
-    bench.checkout("../source");
-    bench.git("../source", &["tag", "v1"]);
-    let mirror = bench.repo.join("build/source.git");
-    let copy = ["clone", "--quiet", "--bare", "../source"];
-    bench.git("", &[&copy[..], &[mirror.to_str().unwrap()]].concat());
-    let source = format!("file://{}", mirror.display());
-    let clone = ["clone", "--quiet", "--depth", "1", "--branch", "v1"];
-    bench.git(
-        "",
-        &[&clone[..], &[source.as_str(), "build/release"]].concat(),
-    );
-    assert!(bench.asks("build"));
-    assert!(!bench.asks("build/release"));
-    std::fs::rename(&mirror, bench.repo.join("moved.git")).unwrap();
-    assert!(bench.asks("build/release"));
-}
-
 #[test]
 fn more_checkouts_than_are_asked_keep_the_review() {
     let bench = Bench::new();
@@ -289,8 +285,7 @@ fn more_checkouts_than_are_asked_keep_the_review() {
     assert!(bench.asks("build"));
 }
 
-/// A tag is no proof that a commit is anywhere else. The one a clone was made
-/// from is, as its log says.
+/// A tag is no proof that a commit is anywhere else.
 #[test]
 fn a_tag_of_its_own_does_not_keep_a_commit() {
     let bench = Bench::new();
@@ -306,17 +301,6 @@ fn a_tag_of_its_own_does_not_keep_a_commit() {
     bench.git("build/inner", &["checkout", "--quiet", "--detach"]);
     bench.git("build/inner", &["branch", "--quiet", "-D", "@{-1}"]);
     assert!(bench.asks("build"));
-
-    let bench = Bench::new();
-    bench.checkout("../source");
-    bench.git("../source", &["tag", "v1"]);
-    let source = format!("file://{}", bench.repo.join("../source").display());
-    let clone = ["clone", "--quiet", "--depth", "1", "--branch", "v1"];
-    bench.git(
-        "",
-        &[&clone[..], &[source.as_str(), "build/release"]].concat(),
-    );
-    assert!(!bench.asks("build"));
 
     // A commit made after that is only here, tagged or not.
     for logged in [true, false] {
@@ -364,37 +348,6 @@ fn an_operation_that_waits_is_asked_about() {
     }
 }
 
-/// Every branch a fetch without a remote brought in is somewhere else too.
-#[test]
-fn every_fetched_commit_counts_as_kept_elsewhere() {
-    let bench = Bench::new();
-    bench.checkout("../source");
-    bench.git("../source", &["checkout", "--quiet", "-b", "side"]);
-    bench.put("../source/kept.txt", "2");
-    bench.git("../source", &["commit", "--quiet", "-am", "two"]);
-    bench.git("../source", &["branch", "third", "HEAD~1"]);
-    std::fs::create_dir_all(bench.repo.join("build/fetched")).unwrap();
-    bench.git("build/fetched", &["init", "--quiet"]);
-    let source = bench.repo.join("../source");
-    let fetch = ["fetch", "--quiet", source.to_str().unwrap()];
-    bench.git("build/fetched", &[&fetch[..], &["third", "side"]].concat());
-    bench.git("build/fetched", &["checkout", "--quiet", "FETCH_HEAD"]);
-    assert!(!bench.asks("build"));
-    let tip = [
-        "fetch",
-        "--quiet",
-        source.to_str().unwrap(),
-        "third",
-        "side",
-    ];
-    bench.git("build/fetched", &tip);
-    let fetched = std::fs::read_to_string(bench.repo.join("build/fetched/.git/FETCH_HEAD"));
-    let fetched = fetched.unwrap();
-    let last = fetched.lines().last().unwrap().split('\t').next().unwrap();
-    bench.git("build/fetched", &["checkout", "--quiet", last]);
-    assert!(!bench.asks("build"));
-}
-
 /// Git writes the folder of a submodule into its configuration.
 #[test]
 fn a_clean_submodule_holds_no_work() {
@@ -406,7 +359,11 @@ fn a_clean_submodule_holds_no_work() {
     bench.git("build/inner", &[&add[..], &what[..]].concat());
     bench.git("build/inner", &["commit", "--quiet", "-m", "two"]);
     let push = ["push", "--quiet", "origin", "HEAD:refs/heads/other"];
+    let near = ["config", "remote.origin.pushurl", source.to_str().unwrap()];
+    bench.git("build/inner", &near);
     bench.git("build/inner", &push);
+    let part = ["config", "remote.origin.url", "https://example.com/part"];
+    bench.git("build/inner/part", &part);
     assert!(!bench.asks("build"));
     bench.put("build/inner/part/kept.txt", "changed");
     assert!(bench.asks("build"));
