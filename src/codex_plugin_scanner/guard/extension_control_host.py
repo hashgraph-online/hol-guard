@@ -24,6 +24,7 @@ from typing import Any
 from .installed_authority_migration_turn import installed_authority_migration_turn
 from .native_policy_snapshot_constants import NativePolicySnapshotError
 from .runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY, CommandSafetyExtensionRegistry
+from .runtime import command_inspection_terminal_wire as terminal
 from .runtime.extension_control_authority import AuthorityHealth, ExtensionControlAuthorityView
 from .runtime.extension_control_runtime import ExtensionControlRuntime, ExtensionControlRuntimeSnapshot
 from .runtime_health import background_loop_gate
@@ -324,13 +325,23 @@ class ExtensionControlHost:
         except NativeCommandControlAuthorityUnavailableError:
             return self.runtime.current()
 
-    def respond(self, method: str, path: str, payload: dict[str, object]) -> dict[str, object]:
+    def respond(
+        self, method: str, path: str, payload: dict[str, object], *, terminal_offer: str | None = None
+    ) -> dict[str, object]:
         """The whole reply for one extension-control request."""
 
         from .extension_controls.extension_control_api import ExtensionControlApiError
 
         try:
-            if method == "GET" and path in _READS:
+            if (
+                method == "POST"
+                and path == "/v1/extension-controls/inspect"
+                and terminal_offer == terminal.VERSION
+            ):
+                body = self.api.inspect_command_terminal(payload, offer=terminal_offer)
+                if isinstance(body, terminal.TerminalInspection):
+                    return {"status": 200, terminal.REPLY_FIELD: body.wire, "no_store": True}
+            elif method == "GET" and path in _READS:
                 body = getattr(self.api, _READS[path])()
             elif method == "POST" and path in _WRITES:
                 body = getattr(self.api, _WRITES[path])(payload)
@@ -384,6 +395,12 @@ def extension_control(store: GuardStore, args: Mapping[str, Any]) -> dict[str, o
     payload = args.get("payload", {})
     if method not in {"GET", "POST"} or not isinstance(path, str) or not isinstance(payload, dict):
         raise LibraryCallError("invalid_arguments")
+    # This field belongs to the authenticated internal library arguments, not
+    # the public HTTP payload. Older workers ignore it; the native edge does
+    # not opt in until the exact current/prior contract is proven.
+    offer = args.get(terminal.OFFER_FIELD)
+    if method == "POST" and path == "/v1/extension-controls/inspect" and offer == terminal.VERSION:
+        return host_for(store).respond(method, path, payload, terminal_offer=terminal.VERSION)
     return host_for(store).respond(method, path, payload)
 
 

@@ -425,7 +425,7 @@ fn project(raw: &str, command: &str) -> Option<PyVal> {
     Some(output)
 }
 /// Models only the same internal reply handoff, not an HTTP route.
-fn reply(wire: &Value, command: &str, offered: bool) -> Option<(u16, Value, bool)> {
+pub(crate) fn reply(wire: &Value, command: &str, offered: bool) -> Option<(u16, Value, bool)> {
     let object = wire.as_object()?;
     let status = u16::try_from(object.get("status")?.as_u64()?)
         .ok()

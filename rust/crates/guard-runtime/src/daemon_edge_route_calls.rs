@@ -297,3 +297,7 @@ pub(in crate::daemon_edge) fn call_library<'a>(
 #[cfg(all(test, unix))]
 #[path = "daemon_edge_route_calls_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "daemon_edge_route_calls_terminal_tests.rs"]
+mod terminal_tests;

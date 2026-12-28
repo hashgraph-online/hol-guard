@@ -478,7 +478,7 @@ fn project(command: &str, outcome: &Outcome) -> Result<PyVal, &'static str> {
 
 #[cfg(test)]
 #[path = "command_inspection_terminal_abi.rs"]
-mod terminal_abi;
+pub(crate) mod terminal_abi;
 
 #[cfg(test)]
 #[path = "command_inspection_projection_candidate_tests.rs"]
