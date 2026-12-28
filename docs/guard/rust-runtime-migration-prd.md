@@ -12,6 +12,10 @@ Before launching each widened command, confirm the grant again after backend pre
 
 ### Combined delivery and recovery
 
+Rust must choose the final response after a worker callback. An exact denial takes precedence over an unavailable containment rewrite. A failed lookup must withhold the command even if a response accompanies the failure. Only the original edge response or its custom rule can reuse the recorded activity.
+
+Exercise nested launches with each package and its matching runtime, then repeat with a stale runtime path in automatic mode. A forced runtime whose command catalog or trust digest differs from the installed package must refuse the request before launch. Never copy the older digests into a new policy to obtain a successful run.
+
 Keep the worker, CLI, launcher, control plane, evidence, repair and upgrade changes in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Test local commits together against one installed build before pushing. Batch review fixes on the same branch and repeat affected checks on the resulting commit. Record the revision, wheel, runtime selection and platform in the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion).
 
 Select the Rust owner before starting a settings refresh, install or removal. When an older selection requires the retired probe, a fresh transaction must use the verified packaged runtime. Keep existing locks and leases with their original resident. Never retry a mutation on another runtime after dispatch.
