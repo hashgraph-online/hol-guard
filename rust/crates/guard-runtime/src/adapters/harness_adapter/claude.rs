@@ -80,6 +80,17 @@ fn read_lenient(ctx: &Ctx, path: &std::path::Path) -> Step<Object> {
     })
 }
 
+/// Whether `path` is missing or holds an object `read_lenient` can read.
+fn readable(ctx: &Ctx, path: &std::path::Path) -> bool {
+    match std::fs::read(ctx.absolute(path)) {
+        Ok(bytes) => matches!(
+            std::str::from_utf8(&bytes).ok().and_then(Object::parse),
+            Some(Ok(_))
+        ),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
 /// The settings' `hooks` object, when it is one.
 fn hooks_of(payload: &Object) -> Option<Doc> {
     match payload.entries.iter().find(|(key, _)| key == "hooks") {
@@ -202,7 +213,9 @@ fn prepare_uninstall(ctx: &Ctx) -> Step<Value> {
     }
     let record = lean::Record::read(&ctx.guard_home, &path);
     let unlean = record.is_some_and(|record| lean::turn_off(&mut payload, &record));
-    let deletes = lean::record_ends_with(&ctx.guard_home, &path)
+    // Settings that cannot be read keep what Guard wrote, so the record of it
+    // stays for a later `lean off`.
+    let deletes = (readable(ctx, &path) && lean::record_ends_with(&ctx.guard_home, &path))
         .then(|| path_text(&lean::record_path(&ctx.guard_home)));
     let unshimmed = shim::settings_env(ctx, HARNESS, &mut payload, None, None)?;
     let unexcluded = sandbox_exclusion::wire(ctx, &mut payload, false, None)?;

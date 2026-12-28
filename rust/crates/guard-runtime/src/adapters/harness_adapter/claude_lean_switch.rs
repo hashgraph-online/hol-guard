@@ -1,6 +1,7 @@
 //! Reading and changing the Claude Code lean switch, under the same
 //! ownership and publisher as Guard's other changes to `settings.json`. The
-//! record and the settings change together or not at all.
+//! record and the settings change together. Should a change stop halfway,
+//! the record still covers everything Guard left in the settings.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,7 +19,7 @@ use crate::claude_hook_config::{answers_summaries, missing_events};
 use crate::claude_session_start_contract::contract;
 use crate::codex_hook_identity::current_process_identity;
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
-use crate::transition_files::{with_owned, Budget, OwnedFailure, OwnedSpec};
+use crate::transition_files::{with_owned, Budget, OwnedFailure, OwnedSpec, Owner};
 
 pub(super) const BUSY: &str = "claude_settings_busy";
 pub(super) const ELSEWHERE: &str = "claude_config_elsewhere";
@@ -168,18 +169,17 @@ fn run(ctx: &Ctx, action: &Action) -> Result<(Value, bool), &'static str> {
         let Some(changes) = plan.changes else {
             return Ok((plan.view, false));
         };
-        let wire: Vec<Value> = changes.iter().map(Change::wire).collect();
-        let changes = install_apply::payloads(&json!({ "files": wire }))
-            .map_err(stopped)?
-            .ok_or(INVALID)?;
-        let wait = LOCK_WAIT.as_millis() as u64;
-        let fields = json!({"transition": {
-            "budget": {"inverse_ms": wait, "hook_ms": wait},
-            "package_roots": [],
-        }});
-        let answer = install_apply::publish(changes, false, fields.as_object().ok_or(INVALID)?)
-            .map_err(stopped)?;
-        published(owner, Some(&answer))?;
+        // A new limit replaces the old one through off: no record covers both.
+        if matches!(action, Action::On { .. }) {
+            let off = self::plan(ctx, &path, &Action::Off).map_err(|_| INVALID)?;
+            if let Some(off) = off.changes {
+                write(owner, &off)?;
+                let on = self::plan(ctx, &path, action).map_err(|_| INVALID)?;
+                write(owner, &on.changes.ok_or(INVALID)?)?;
+                return Ok((on.view, true));
+            }
+        }
+        write(owner, &changes)?;
         Ok((plan.view, true))
     });
     done.map_err(|failure| match (refused, failure) {
@@ -187,6 +187,21 @@ fn run(ctx: &Ctx, action: &Action) -> Result<(Value, bool), &'static str> {
         (None, OwnedFailure::Timeout(_)) => BUSY,
         _ => UNAVAILABLE,
     })
+}
+
+fn write(owner: &mut Owner, changes: &[Change]) -> Result<(), OwnedFailure> {
+    let wire: Vec<Value> = changes.iter().map(Change::wire).collect();
+    let changes = install_apply::payloads(&json!({ "files": wire }))
+        .map_err(stopped)?
+        .ok_or(INVALID)?;
+    let wait = LOCK_WAIT.as_millis() as u64;
+    let fields = json!({"transition": {
+        "budget": {"inverse_ms": wait, "hook_ms": wait},
+        "package_roots": [],
+    }});
+    let answer = install_apply::publish(changes, false, fields.as_object().ok_or(INVALID)?)
+        .map_err(stopped)?;
+    published(owner, Some(&answer))
 }
 
 struct Plan {
@@ -270,17 +285,36 @@ fn plan(ctx: &Ctx, path: &Path, action: &Action) -> Result<Plan, &'static str> {
         });
     }
     let mode = files::mode(ctx, path).ok_or(UNREADABLE)?;
+    let turns_on = matches!(action, Action::On { .. });
+    let mut changes = vec![
+        Change::at(
+            ctx,
+            &record_file,
+            record_before,
+            Some(record_after),
+            PRIVATE_MODE,
+        ),
+        Change::at(ctx, path, Some(before), Some(after), mode),
+    ];
+    // They are written in this order: the record comes first and goes last.
+    if !turns_on {
+        changes.reverse();
+    }
     Ok(Plan {
         view,
-        changes: Some(vec![
-            Change::at(
-                ctx,
-                &record_file,
-                record_before,
-                Some(record_after),
-                PRIVATE_MODE,
-            ),
-            Change::at(ctx, path, Some(before), Some(after), mode),
-        ]),
+        changes: Some(changes),
     })
+}
+
+/// The files turning the switch off writes, in order.
+#[cfg(test)]
+pub(in super::super) fn off_order(home: &Path, guard_home: &str) -> Vec<Value> {
+    let ctx = context(home, guard_home, None).unwrap();
+    let path = home.join(".claude").join("settings.json");
+    let plan = plan(&ctx, &path, &Action::Off).unwrap();
+    let changes = plan.changes.unwrap();
+    changes
+        .iter()
+        .map(|change| change.wire()["path"].clone())
+        .collect()
 }

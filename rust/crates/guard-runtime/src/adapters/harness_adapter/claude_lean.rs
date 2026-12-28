@@ -24,6 +24,8 @@ mod switch;
 mod text;
 
 pub(crate) use switch::dispatch;
+#[cfg(test)]
+pub(super) use switch::off_order;
 
 const SCHEMA: &str = "guard-claude-lean-sessions.v1";
 const RECORD_NAME: &str = "claude-lean-sessions.json";

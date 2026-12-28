@@ -243,3 +243,48 @@ fn a_limit_of_the_users_counts_before_the_size_of_their_sessions() {
     let answer = switch(&home, "enable", json!({}));
     assert_eq!(answer["code"], "claude_sessions_too_large", "{answer}");
 }
+
+#[test]
+fn a_change_that_stops_halfway_can_still_be_taken_back() {
+    let home = guarded(json!({}));
+    let before = fs::read(settings(&home)).unwrap();
+    switch(&home, "enable", json!({}));
+    let record = fs::read(home.guard().join(RECORD)).unwrap();
+    // `off` cleans the settings while the record still stands.
+    let guard = home.guard();
+    let order = claude_lean::off_order(&home.home(), guard.to_str().unwrap());
+    let names: Vec<_> = order.iter().map(|path| path.as_str().unwrap()).collect();
+    assert!(names[0].ends_with("settings.json"), "{names:?}");
+    assert!(names[1].ends_with(RECORD), "{names:?}");
+    switch(&home, "disable", json!({}));
+    fs::write(guard.join(RECORD), record).unwrap();
+    assert_eq!(switch(&home, "status", json!({}))["state"]["state"], "off");
+    assert_eq!(switch(&home, "disable", json!({}))["ok"], true);
+    assert_eq!(fs::read(settings(&home)).unwrap(), before);
+}
+
+#[test]
+fn a_new_limit_replaces_the_old_one() {
+    let home = guarded(json!({"env": {}}));
+    let before = fs::read(settings(&home)).unwrap();
+    switch(&home, "enable", json!({"subagents": false}));
+    let answer = switch(&home, "enable", json!({"limit": 60_000}));
+    assert_eq!(answer["state"]["limit"], 60_000, "{answer}");
+    assert_eq!(answer["state"]["subagents"], true);
+    assert_eq!(saved(&home)["autoCompactWindow"], 120_000);
+    switch(&home, "disable", json!({}));
+    assert_eq!(fs::read(settings(&home)).unwrap(), before);
+}
+
+#[test]
+fn uninstall_keeps_the_record_of_settings_it_cannot_read() {
+    let home = guarded(json!({}));
+    switch(&home, "enable", json!({}));
+    let on = fs::read(settings(&home)).unwrap();
+    fs::write(settings(&home), "{ \"env\": ").unwrap();
+    let answer = ask(&home, "prepare_uninstall", &Map::new());
+    assert_eq!(answer["deletes"], json!([]));
+    fs::write(settings(&home), on).unwrap();
+    assert_eq!(switch(&home, "disable", json!({}))["state"]["state"], "off");
+    assert_eq!(saved(&home).get("autoCompactWindow"), None);
+}

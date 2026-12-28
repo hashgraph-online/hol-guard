@@ -70,7 +70,7 @@ What these numbers do not show:
 - These were long chats with many separate tasks. A chat that never reaches the size gets no notes and no summary, and saves only what Guard's hooks save by themselves.
 - Only Haiku was measured. More tasks came out right here, but a larger model may gain less or nothing.
 - No task in the test used a sub-agent, with or without the option. What losing them costs on work that needs them was not measured.
-- The measured setup used separate hook scripts with the same kind of notes. The version in Guard sends slightly shorter ones through its own hook. It was run in one more chat of 36 tasks: 63% fewer tokens and 43% less paid, or 72% and 57% with `--no-subagents`, with 24 tasks right in both against 20 without Guard. One chat is too few to say more than that it behaves alike.
+- The measured setup used separate hook scripts with the same kind of notes. The version in Guard sends slightly shorter ones through its own hook. It was run in two more chats of 36 tasks: 63% fewer tokens and 45% less paid, or 71% and 56% with `--no-subagents`, with 46 of 72 tasks right in both against 42 without Guard. Two chats are too few to say more than that it behaves alike.
 
 ### A long list of jobs in one message
 

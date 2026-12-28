@@ -387,7 +387,13 @@ pub(crate) fn run(config_text: &str) -> i32 {
     let environment = SessionEnvironment::current();
     // After the checks, so that reading a session never takes their time.
     let notes = |event: &[u8]| compact_note::pending(event, home.as_deref(), config_text);
-    let answer = |output| write_output(&compact_note::added(output, notes(&event).as_ref()));
+    let answer = |output| {
+        let session = match &late {
+            None => notes(&event),
+            Some(late) => arrived(late).and_then(|event| notes(&event)),
+        };
+        write_output(&compact_note::added(output, session.as_ref()))
+    };
     match session_output(config_text, &environment, deadline, start) {
         Ok(output) => answer(output),
         Err(reason) => {
@@ -407,6 +413,11 @@ pub(crate) fn run(config_text: &str) -> i32 {
             fallback::hand_off(&fallback, &event, late, &notes)
         }
     }
+}
+
+/// The late event, if it came in while the checks ran or shortly after.
+fn arrived(late: &LateEvent) -> Option<Vec<u8>> {
+    late.recv_timeout(fallback::ARRIVAL).ok()?.ok()
 }
 
 fn write_output(output: &str) -> i32 {
