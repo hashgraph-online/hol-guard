@@ -14,6 +14,7 @@ pub struct VerifiedIndex<'a> {
     pub issued_at: u64,
     pub expires_at: u64,
     pub packages: &'a [Value],
+    pub(crate) releases: Option<&'a Value>,
 }
 
 /// Use an expired but authentic cache for warnings only. A stale result cannot
@@ -73,6 +74,7 @@ pub fn verify<'a>(
         issued_at,
         expires_at: expires,
         packages: payload["index"]["packages"].as_array()?,
+        releases: payload["index"].get("releases"),
     })
 }
 
@@ -80,8 +82,9 @@ pub fn verify<'a>(
 /// Include the local catalog reason without replacing that decision.
 pub fn protect_warning(
     read: impl Fn(&str) -> Option<Value>,
+    bundle: impl Fn(&str) -> Option<Value>,
     targets: impl Iterator<Item = Value>,
-) -> Option<String> {
+) -> Option<(bool, String)> {
     let raw = read(CACHE_KEY);
     let now = crate::supply_chain_bundle::now_seconds() as u64;
     let index = raw.as_ref().and_then(|raw| {
@@ -90,7 +93,14 @@ pub fn protect_warning(
         let keys = read("supply_chain_bundle_keyring")?;
         verify(raw, &keys, workspace, now, true)
     });
+    let policy = read("oauth_local_credentials")
+        .and_then(|scope| {
+            let id = scope["workspace_id"].as_str()?;
+            crate::blood_releases::policy(id, &bundle(id)?, &read, now)
+        })
+        .unwrap_or_default();
     let mut warnings = Vec::new();
+    let mut block = false;
     for mut value in targets {
         if value["ecosystem"] != "blood"
             || value["source_url"]
@@ -99,9 +109,6 @@ pub fn protect_warning(
         {
             continue;
         }
-        let Some(index) = index.as_ref() else {
-            return Some("No verified Blood index is available for this version.".into());
-        };
         value["requested_specifier"] = value["version"].clone();
         for word in value["raw_spec"]
             .as_str()
@@ -113,17 +120,33 @@ pub fn protect_warning(
                 break;
             }
         }
-        if let Some((_, reason)) = finding(index, value.as_object()?, now) {
+        let target = value.as_object()?;
+        if let Some((code, reason)) =
+            crate::blood_releases::warning(index.as_ref(), target, now, &policy).or_else(|| {
+                match index.as_ref() {
+                    Some(index) => finding(index, target, now),
+                    None => Some((
+                        "blood_unknown",
+                        "No verified Blood index is available for this version.".into(),
+                    )),
+                }
+            })
+        {
+            let stop = matches!(code, "blood_unchecked" | "blood_stop");
+            if stop && !block {
+                warnings.clear();
+            }
+            block |= stop;
+            if warnings.len() >= 4 || block != stop {
+                continue;
+            }
             warnings.push(format!(
                 "{}: {reason}",
                 value["package_name"].as_str().unwrap_or("Blood")
             ));
-            if warnings.len() == 4 {
-                break;
-            }
         }
     }
-    (!warnings.is_empty()).then(|| warnings.join(" "))
+    (!warnings.is_empty()).then(|| (block, warnings.join(" ")))
 }
 
 /// Findings are local inputs to the existing package review policy.
@@ -330,6 +353,7 @@ mod tests {
                 issued_at: 10,
                 expires_at: 3600,
                 packages: data,
+                releases: None,
             };
             finding(&index, target.as_object().unwrap(), 100).map(|v| v.0)
         };
@@ -351,6 +375,7 @@ mod tests {
             issued_at: 10,
             expires_at: 3600,
             packages: &packages,
+            releases: None,
         };
         assert_eq!(
             finding(&index, pinned.as_object().unwrap(), 100).unwrap().0,

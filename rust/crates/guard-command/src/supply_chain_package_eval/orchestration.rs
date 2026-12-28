@@ -29,7 +29,7 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         .unwrap_or_else(|| crate::local_supply_chain::Timestamp::now_utc().isoformat());
     let now_timestamp = parse_evaluation_timestamp(&now_value);
     let targets = evaluation_targets(deps, artifact, workspace_dir);
-    let cloud_targets = cloud_evaluation_targets(deps, artifact, workspace_dir);
+    let mut cloud_targets = cloud_evaluation_targets(deps, artifact, workspace_dir);
     let package_intent_hash = artifact
         .artifact_id
         .rsplit(':')
@@ -80,6 +80,24 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         .as_deref()
         .and_then(|id| store.get_cached_supply_chain_bundle(id))
         .unwrap_or(Value::Null);
+    if artifact.metadata["package_manager"] == "blood"
+        && workspace_id
+            .as_deref()
+            .and_then(|id| {
+                crate::blood_releases::policy(
+                    id,
+                    &bundle_payload,
+                    |key| store.get_sync_payload(key),
+                    crate::supply_chain_bundle::now_seconds() as u64,
+                )
+            })
+            .is_some_and(|p| p.report)
+    {
+        cloud_targets = targets
+            .iter()
+            .filter_map(crate::blood_releases::cloud_target)
+            .collect();
+    }
     let bundle_response = if bundle_payload.is_null() {
         None
     } else {

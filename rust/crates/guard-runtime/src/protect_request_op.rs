@@ -153,13 +153,25 @@ fn evaluate(
                 .ok()?;
             serde_json::from_str(&text).ok()
         };
-        if let Some(warning) = guard_command::blood_index::protect_warning(
+        let bundle = |workspace: &str| -> Option<Value> {
+            let text:String=connection.as_ref()?.query_row(
+                "SELECT response_json FROM guard_supply_chain_bundle_cache WHERE workspace_id = ?1 LIMIT 1",
+                [workspace], |row| row.get(0)).ok()?;
+            serde_json::from_str(&text).ok()
+        };
+        if let Some((block, warning)) = guard_command::blood_index::protect_warning(
             read,
+            bundle,
             parsed.targets.iter().map(ProtectTarget::to_value),
         ) {
             let warning = format!("Blood index: {warning}");
             verdict.risk_signals.push(warning.clone());
-            verdict.reason = format!("{warning} {}", verdict.reason);
+            if block {
+                verdict.action = "block".into();
+                verdict.reason = warning;
+            } else {
+                verdict.reason = format!("{warning} {}", verdict.reason);
+            }
         }
     }
     crate::protect_broker_hold::apply(request, &mut verdict);

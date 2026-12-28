@@ -36,6 +36,7 @@ fn trigger_key(code: &str) -> Option<&'static str> {
     Some(match code {
         "no_cached_match"
         | "blood_unknown"
+        | "blood_ask"
         | "blood_unknown_installed"
         | "unidentified_package"
         | "bun_lockfile_binary_fallback"
@@ -114,6 +115,11 @@ impl ReviewTriggers {
                 continue;
             }
             let mut decision = self.decision(trigger_key(&code)?);
+            // A known release problem needs a decision even when ordinary
+            // unknown sources are only monitored. Honor a stricter setting.
+            if code == "blood_ask" && decision_rank(decision) < decision_rank("ask") {
+                decision = "ask";
+            }
             if code == LIFECYCLE_SCRIPTS_ENABLED_CODE {
                 // The install could run package code: a package-script setting
                 // that asks for review holds it, a quieter one leaves it to

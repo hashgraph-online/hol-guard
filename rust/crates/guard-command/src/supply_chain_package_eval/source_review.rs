@@ -399,6 +399,18 @@ pub(super) fn apply_blood_findings(
         let keys = store.get_sync_payload("supply_chain_bundle_keyring")?;
         crate::blood_index::verify(raw, &keys, &workspace, now, true)
     });
+    let policy = store
+        .get_cloud_workspace_id()
+        .and_then(|id| {
+            crate::blood_releases::policy(
+                &id,
+                &store.get_cached_supply_chain_bundle(&id)?,
+                |key| store.get_sync_payload(key),
+                now,
+            )
+        })
+        .unwrap_or_default();
+    let mut required = "ask";
     let mut changed = false;
     for target in super::targets::targets_from_artifact(artifact) {
         if target.get("ecosystem").and_then(Value::as_str) != Some("blood")
@@ -409,13 +421,14 @@ pub(super) fn apply_blood_findings(
         {
             continue;
         }
-        let finding = match index.as_ref() {
-            Some(index) => crate::blood_index::finding(index, &target, now),
-            None => Some((
-                "blood_unknown",
-                "No verified Blood index is available for this version.".to_owned(),
-            )),
-        };
+        let finding = crate::blood_releases::warning(index.as_ref(), &target, now, &policy)
+            .or_else(|| match index.as_ref() {
+                Some(index) => crate::blood_index::finding(index, &target, now),
+                None => Some((
+                    "blood_unknown",
+                    "No verified Blood index is available for this version.".to_owned(),
+                )),
+            });
         let Some((code, message)) = finding else {
             continue;
         };
@@ -428,8 +441,13 @@ pub(super) fn apply_blood_findings(
         } else {
             format!("Blood index: {name}: {message}")
         };
-        let package = heuristic_package_result(&target, "ask", code, &message, "high");
-        result.reasons.extend(dict_items(package.get("reasons")));
+        let action = if matches!(code, "blood_unchecked" | "blood_stop") {
+            required = "block";
+            "block"
+        } else {
+            "ask"
+        };
+        let package = heuristic_package_result(&target, action, code, &message, "high");
         let existing = result.packages.iter_mut().find(|entry| {
             entry.get("direct") == Some(&Value::Bool(true))
                 && [
@@ -454,9 +472,9 @@ pub(super) fn apply_blood_findings(
                     .get("decision")
                     .and_then(Value::as_str)
                     .unwrap_or_default(),
-            ) < decision_rank("ask")
+            ) < decision_rank(action)
             {
-                entry.insert("decision".into(), Value::String("ask".into()));
+                entry.insert("decision".into(), Value::String(action.into()));
             }
         } else {
             result.packages.push(package);
@@ -466,10 +484,10 @@ pub(super) fn apply_blood_findings(
     if !changed {
         return result;
     }
-    let decision = if decision_rank(&result.decision) > decision_rank("ask") {
+    let decision = if decision_rank(&result.decision) > decision_rank(required) {
         result.decision.clone()
     } else {
-        "ask".to_owned()
+        required.to_owned()
     };
     super::review_triggers::refinalize(deps, artifact, result, decision)
 }

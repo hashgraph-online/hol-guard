@@ -436,6 +436,8 @@ pub use guard_hook_payload::{
 };
 #[path = "../../guard-command/src/blood_index.rs"]
 pub mod blood_index;
+#[path = "../../guard-command/src/blood_releases.rs"]
+mod blood_releases;
 #[path = "../../guard-command/src/command_parse_surface.rs"]
 mod command_parse_surface;
 #[path = "../../guard-command/src/harness_delivery.rs"]

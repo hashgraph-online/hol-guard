@@ -1,0 +1,306 @@
+//! Signed release facts and workspace preferences. The catalog lookup is always local.
+use crate::blood_index::VerifiedIndex;
+use crate::supply_chain_bundle::{
+    load_supply_chain_bundle_response, parse_iso_timestamp, SupplyChainBundlePolicyRule as Rule,
+};
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+
+type Target = Map<String, Value>;
+const DEVICE: &str = "blood-device-v1";
+
+#[derive(Default)]
+pub(crate) struct Policy {
+    pub report: bool,
+    checked: bool,
+    days: u64,
+    access: bool,
+    exceptions: Vec<(String, String)>,
+}
+
+pub(crate) fn policy(
+    workspace: &str,
+    raw: &Value,
+    read: impl Fn(&str) -> Option<Value>,
+    now: u64,
+) -> Option<Policy> {
+    let bundle = load_supply_chain_bundle_response(raw).ok()?;
+    let keys = read("supply_chain_bundle_keyring")?;
+    let entitlement = read("supply_chain_bundle_entitlement")?;
+    if entitlement["workspace_id"] != workspace {
+        return None;
+    }
+    let version = entitlement["bundle_version"].as_str()?;
+    if !crate::supply_chain_bundle_cache_trust::validate_cached_supply_chain_bundle(
+        &bundle,
+        workspace,
+        Some(now as f64),
+        Some(&keys),
+        Some(version),
+    )
+    .ok()?
+    {
+        return None;
+    }
+    Some(preferences(&bundle.bundle.policy_rules, now))
+}
+
+fn preferences(rules: &[Rule], now: u64) -> Policy {
+    let mut policy = Policy::default();
+    for rule in rules {
+        if rule.enabled != Some(true)
+            || rule
+                .expires_at
+                .as_deref()
+                .is_some_and(|s| !parse_iso_timestamp(s, "expiresAt").is_ok_and(|t| t > now as f64))
+        {
+            continue;
+        }
+        // Only an exact, unexpired workspace exception can lift a preset.
+        // Keep catalog findings and other direct-source checks independent.
+        if rule.ecosystem_selector.as_deref() == Some("blood")
+            && rule.action == "allow"
+            && rule.rule_id.starts_with("exception:")
+            && rule.expires_at.is_some()
+            && rule.harness_selector.is_none()
+            && rule.severity_threshold.is_none()
+        {
+            if let (Some(package), Some(tag)) =
+                (&rule.package_selector, &rule.version_range_selector)
+            {
+                policy
+                    .exceptions
+                    .push((package.clone(), tag.trim_start_matches('=').to_owned()));
+            }
+        }
+        if rule.ecosystem_selector.as_deref() != Some(DEVICE) {
+            continue;
+        }
+        match rule.package_selector.as_deref().unwrap_or("") {
+            "report" if rule.rule_id == "blood-device-report-v1" => policy.report = true,
+            "unchecked" if rule.action == "block" => policy.checked = true,
+            "access" if rule.action == "ask" => policy.access = true,
+            s if rule.action == "ask" => {
+                if let Some(n) = s
+                    .strip_prefix("recent-")
+                    .and_then(|n| n.parse::<u64>().ok())
+                    .filter(|n| (1..=365).contains(n))
+                {
+                    policy.days = policy.days.max(n);
+                }
+            }
+            _ => {}
+        }
+    }
+    policy
+}
+
+fn address(target: &Target) -> Option<(String, &str, &str)> {
+    let field = |key: &str| target.get(key)?.as_str();
+    if field("source_invalid_reason").is_some() || field("source_revision_kind")? != "tag" {
+        return None;
+    }
+    let url = field("source_url")?;
+    let repo = url
+        .strip_prefix("github:")
+        .or_else(|| url.strip_prefix("https://github.com/"))
+        .or_else(|| url.strip_prefix("git@github.com:"))?;
+    let repo = repo.strip_suffix(".git").unwrap_or(repo);
+    let (owner, name) = repo.split_once('/')?;
+    let tag = field("requested_specifier")?;
+    let words = field("raw_spec")?
+        .split_ascii_whitespace()
+        .collect::<Vec<_>>();
+    let folder = words
+        .windows(2)
+        .find(|p| p[0] == "--path")
+        .map_or("", |p| p[1]);
+    let word = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-');
+    let segment =
+        |s: &str| !matches!(s, "" | "." | "..") && s.bytes().all(|c| word(c) || c == b'.');
+    if owner.is_empty()
+        || owner.len() > 39
+        || !owner.bytes().all(word)
+        || !segment(name)
+        || name.len() > 100
+        || folder.len() > 200
+        || (!folder.is_empty() && !folder.split('/').all(segment))
+        || tag.is_empty()
+        || tag.len() > 512
+        || !tag
+            .bytes()
+            .all(|c| word(c) || matches!(c, b'.' | b'/' | b'+'))
+    {
+        return None;
+    }
+    Some((repo.to_ascii_lowercase(), folder, tag))
+}
+
+pub(crate) fn cloud_target(target: &Target) -> Option<Target> {
+    let (repo, folder, tag) = address(target)?;
+    let (owner, name) = repo.split_once('/')?;
+    let name = if folder.is_empty() {
+        name.into()
+    } else {
+        format!("{name}/{folder}")
+    };
+    Some(
+        json!({"ecosystem":"blood","namespace":owner,"name":name,"version":tag})
+            .as_object()?
+            .clone(),
+    )
+}
+
+pub(crate) fn warning(
+    index: Option<&VerifiedIndex<'_>>,
+    target: &Target,
+    now: u64,
+    policy: &Policy,
+) -> Option<(&'static str, String)> {
+    use base64ct::{Base64, Encoding};
+    let row = address(target).and_then(|(repo, folder, tag)| {
+        let digest = Sha256::digest(format!("{repo}\0{folder}\0{tag}").as_bytes());
+        let releases = index?.releases?;
+        let issue = &releases["problems"][hex::encode(digest)];
+        let bucket =
+            Base64::decode_vec(releases["facts"][usize::from(digest[0])].as_str()?).ok()?;
+        let bytes = bucket.chunks_exact(21).find(|r| r[..16] == digest[..16])?;
+        let observed = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
+        Some((u64::from(observed), bytes[20], issue))
+    });
+    let mut review = None;
+    if let Some((_, _, issue)) = row {
+        if let Some(answer @ ("ask" | "stop")) = issue[0].as_str() {
+            let code = if answer == "stop" {
+                "blood_stop"
+            } else {
+                "blood_ask"
+            };
+            let reason = issue[1]
+                .as_str()
+                .unwrap_or("Review this release before installing.");
+            review = Some((code, format!("Blood release ({answer}): {reason}")));
+            if answer == "stop" {
+                return review;
+            }
+        }
+    }
+    if let Some((repo, folder, tag)) = address(target) {
+        let name = if folder.is_empty() {
+            repo
+        } else {
+            format!("{repo}/{folder}")
+        };
+        if policy
+            .exceptions
+            .iter()
+            .any(|(package, version)| package == &name && version == tag)
+        {
+            return review;
+        }
+    }
+    let fresh = index.is_some_and(|i| now.saturating_sub(i.issued_at) < 86400);
+    if policy.checked && !(fresh && row.is_some_and(|r| r.1 & 1 != 0)) {
+        return Some((
+            "blood_unchecked",
+            "Workspace requires a checked Blood release.".into(),
+        ));
+    }
+    if review.is_some() {
+        return review;
+    }
+    let row = row?;
+    if policy.access && row.1 & 2 != 0 {
+        return Some((
+            "blood_access",
+            "Workspace asks before granting new access.".into(),
+        ));
+    }
+    if policy.days > 0 && row.0 > now.saturating_sub(policy.days * 86400) {
+        return Some((
+            "blood_recent",
+            format!(
+                "Workspace asks about releases newer than {} days.",
+                policy.days
+            ),
+        ));
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn tagged() -> Target {
+        json!({"ecosystem":"blood","source_url":"github:Example/Repo","raw_spec":"github:Example/Repo --tag V2 --path Lib","source_revision_kind":"tag","requested_specifier":"V2"}).as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn only_explicit_github_tags_are_reportable() {
+        let mut target = tagged();
+        assert_eq!(
+            Value::Object(cloud_target(&target).unwrap()),
+            json!({"ecosystem":"blood","namespace":"example","name":"repo/Lib","version":"V2"})
+        );
+        for url in [
+            "file:local",
+            "github:owner/repo?query",
+            "https://example.org/a/b",
+            "github:owner/repo/folder",
+        ] {
+            target.insert("source_url".into(), json!(url));
+            assert!(cloud_target(&target).is_none());
+        }
+        for kind in ["rev", "branch", "default"] {
+            let mut target = tagged();
+            target.insert("source_revision_kind".into(), json!(kind));
+            assert!(cloud_target(&target).is_none());
+        }
+    }
+
+    #[test]
+    fn local_rules_match_only_the_selected_release() {
+        let key = hex::encode(Sha256::digest(b"example/repo\0Lib\0V2"));
+        let evaluate = |row: Value, policy: &Policy, now| {
+            use base64ct::{Base64, Encoding};
+            let mut bytes = hex::decode(&key[..32]).unwrap();
+            bytes.extend_from_slice(&(row[0].as_u64().unwrap() as u32).to_be_bytes());
+            bytes.push(u8::from(row[1] == true) | (u8::from(row[2] == true) << 1));
+            let mut facts = vec![String::new(); 256];
+            facts[usize::from(bytes[0])] = Base64::encode_string(&bytes);
+            let releases = json!({"facts":facts,"problems":{(key.clone()):[row[3],row[4]]}});
+            let index = VerifiedIndex {
+                packages: &[],
+                issued_at: 100000,
+                releases: Some(&releases),
+            };
+            warning(Some(&index), &tagged(), now, policy).map(|w| w.0)
+        };
+        let mut policy = Policy::default();
+        assert_eq!(evaluate(json!([100000, true, true]), &policy, 100001), None);
+        policy.checked = true;
+        policy.access = true;
+        policy.days = 1;
+        for (row, expected) in [
+            (json!([100000, true, false]), Some("blood_recent")),
+            (json!([100000, true, true]), Some("blood_access")),
+            (json!([100000, false, false]), Some("blood_unchecked")),
+            (
+                json!([100000, true, true, "stop", "Review"]),
+                Some("blood_stop"),
+            ),
+            (
+                json!([100000, true, true, "ask", "Review"]),
+                Some("blood_ask"),
+            ),
+            (json!([13601, true, false]), None),
+        ] {
+            assert_eq!(evaluate(row, &policy, 100001), expected);
+        }
+        assert_eq!(
+            evaluate(json!([100000, true, false]), &policy, 186400),
+            Some("blood_unchecked")
+        );
+        assert!(!preferences(&[], 100001).report);
+    }
+}
