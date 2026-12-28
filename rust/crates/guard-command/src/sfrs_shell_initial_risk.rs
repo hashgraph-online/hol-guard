@@ -325,6 +325,15 @@ pub(crate) fn direct_shell_risk_match(inputs: &RiskInputs) -> Option<ToolActionR
             )
         });
     }
+    if let Some(reason) = thorn_review(
+        inputs
+            .raw_command_text
+            .unwrap_or(&inputs.canonical_command.raw_text),
+        cwd,
+        home_dir,
+    ) {
+        return Some(inputs.request(LOCAL_SCRIPT_ACTION_CLASS, reason));
+    }
     let search_executes_code =
         search_command_executes_unreviewed_code(inputs.canonical_command, ctx);
     if assessment.requires_review() {
@@ -339,6 +348,54 @@ pub(crate) fn direct_shell_risk_match(inputs: &RiskInputs) -> Option<ToolActionR
         return Some(inputs.reviewed_script(None));
     }
     None
+}
+
+fn thorn_review(raw: &str, cwd: Option<&Path>, home: Option<&Path>) -> Option<&'static str> {
+    if !raw.contains("thorn") {
+        return None;
+    }
+    // Preserve the recipe source even when the command was projected onto its child.
+    let outer = crate::command_model::parse_shell_command(
+        raw,
+        cwd,
+        home,
+        "posix",
+        "shell_string",
+        "direct",
+        false,
+    );
+    outer.segments.iter().find_map(|segment| {
+        if segment.executable.as_deref()?.rsplit('/').next()? != "thorn" {
+            return None;
+        }
+        let invocation = crate::shell_command_wrappers::thorn::parse(&segment.arguments)?;
+        invocation.review(
+            segment
+                .environment_names
+                .iter()
+                .any(|key| matches!(key.as_str(), "THORN_REGISTRY_URL" | "THORN_REGISTRY")),
+        )
+    })
+}
+
+#[test]
+fn thorn_recipe_review_preserves_outer_source() {
+    for raw in [
+        "thorn restore ./cache digest",
+        "thorn run github.com/example/widget@main -- node --version",
+        "THORN_REGISTRY=./mirror thorn sync",
+        "env THORN_REGISTRY_URL=https://example.org thorn registry update",
+        "thorn build profile.js",
+    ] {
+        assert!(thorn_review(raw, None, None).is_some(), "{raw}");
+    }
+    for raw in [
+        "echo thorn restore",
+        "thorn run node -- node --version",
+        "thorn install github.com/example/widget@0123456789abcdef0123456789abcdef01234567",
+    ] {
+        assert!(thorn_review(raw, None, None).is_none(), "{raw}");
+    }
 }
 
 /// `_github_shell_risk_match`.

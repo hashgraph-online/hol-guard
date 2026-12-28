@@ -6,6 +6,22 @@ fn normalize(command: &str) -> ShellCommandNormalization {
 }
 
 #[test]
+fn thorn_child_keeps_the_direct_command() {
+    for child in ["node --version", "cat .env"] {
+        let normalized = normalize(&format!("thorn run node@22 -- {child}"));
+        assert_eq!(normalized.wrapper_chain, ["thorn"]);
+        assert_eq!(
+            normalized.normalized_command,
+            normalize(child).normalized_command
+        );
+    }
+    assert!(normalize("thorn run node --help").wrapper_chain.is_empty());
+    assert!(normalize("./thorn run node -- node --version")
+        .wrapper_chain
+        .is_empty());
+}
+
+#[test]
 fn an_env_prefixed_wrapper_chain_is_unwrapped_and_its_assignments_kept() {
     let normalized =
         normalize("env FOO=bar lean-ctx -c 'rg -n \"service_principal|reauthorization\" src app'");

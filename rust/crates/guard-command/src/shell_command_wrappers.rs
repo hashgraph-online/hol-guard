@@ -8,6 +8,8 @@ pub(crate) use interpreter_options::legacy_shell_interpreter_command_payload;
 pub use interpreter_options::shell_interpreter_command_payload;
 #[path = "shell_command_wrappers_paths.rs"]
 mod paths;
+#[path = "shell_command_wrappers_thorn.rs"]
+pub(crate) mod thorn;
 pub use paths::is_trusted_absolute_command_path;
 
 #[cfg(test)]
@@ -106,6 +108,21 @@ fn normalize_parts(
             }
         }
         let command_name = command_name(&current[0], &preserved_env, cwd, home_dir);
+        if command_name == "thorn" {
+            let Some(invocation) = thorn::parse(&current[1..]) else {
+                break;
+            };
+            if invocation.child.is_empty()
+                || current
+                    .iter()
+                    .any(|s| matches!(s.as_str(), ";" | "|" | "&&" | "||" | "&"))
+            {
+                break;
+            }
+            wrappers.push(command_name);
+            current = invocation.child.to_vec();
+            continue;
+        }
         if LEAN_CTX_BINARIES.contains(&command_name.as_str()) {
             let normalized = unwrap_lean_ctx(&current);
             let Some((inner_command, suffix)) = normalized else {

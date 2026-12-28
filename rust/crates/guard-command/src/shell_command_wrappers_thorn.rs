@@ -1,0 +1,118 @@
+//! Observe Thorn arguments only. Recipe files and registry scripts are never evaluated.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Recipe<'a> {
+    Registry(&'a str, Option<&'a str>),
+    Local(&'a str),
+    Github(&'a str, Option<&'a str>),
+}
+
+pub(crate) struct Invocation<'a> {
+    pub verb: &'a str,
+    pub sources: Vec<Recipe<'a>>,
+    pub child: &'a [String],
+}
+
+pub(crate) fn parse(args: &[String]) -> Option<Invocation<'_>> {
+    let mut words = args.iter().map(String::as_str);
+    let verb = words.find(|w| !matches!(*w, "--json" | "--quiet" | "-q"))?;
+    match verb {
+        "registry" if words.next()? == "update" => (),
+        "run" | "install" | "build" | "shell" | "lock" | "update" | "sync" | "restore" => (),
+        _ => return None,
+    }
+    let mut sources = Vec::new();
+    let mut child = &args[args.len()..];
+    let separator = args.iter().position(|s| s == "--");
+    while let Some(word) = words.next() {
+        match word {
+            "--" => {
+                if verb == "run" {
+                    child = &args[separator? + 1..];
+                }
+                break;
+            }
+            "--help" | "-h" if sources.is_empty() => return None,
+            "--platform" | "--only" | "--jobs" | "-j" => {
+                words.next()?;
+                continue;
+            }
+            _ if word.starts_with('-') => continue,
+            _ if verb == "restore" => break,
+            _ => (),
+        }
+        let (name, version) = word
+            .split_once('@')
+            .map_or((word, None), |(n, v)| (n, Some(v)));
+        sources.push(if name.starts_with("github.com/") {
+            Recipe::Github(name, version)
+        } else if word.contains('/') || word.ends_with(".js") {
+            Recipe::Local(word)
+        } else {
+            Recipe::Registry(name, version)
+        });
+        if verb == "run" && separator.is_none() {
+            break;
+        }
+    }
+    Some(Invocation {
+        verb,
+        sources,
+        child,
+    })
+}
+
+impl Invocation<'_> {
+    pub(crate) fn review(&self, overridden: bool) -> Option<&'static str> {
+        if self.verb == "restore" {
+            return Some("Thorn will restore a cache. Its contents can replace builds, including the compiler. Check who supplied the cache.");
+        }
+        if overridden {
+            return Some("Thorn selects a custom recipe registry through THORN_REGISTRY or THORN_REGISTRY_URL. Check its source.");
+        }
+        if self.sources.iter().any(|source| {
+            matches!(source, Recipe::Github(_, rev)
+            if !rev.is_some_and(|s| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())))
+        }) {
+            return Some(
+                "Thorn uses a GitHub recipe without a pinned commit. A branch or tag can change.",
+            );
+        }
+        if self
+            .sources
+            .iter()
+            .any(|source| matches!(source, Recipe::Local(_)))
+        {
+            return Some("Thorn uses a local recipe. Review the file and its imports.");
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thorn_sources_and_cache_review() {
+        for verb in ["run", "install", "build", "shell", "sync", "lock", "update"] {
+            let args = [verb.to_owned(), "node@22".to_owned()];
+            let cmd = parse(&args).unwrap();
+            assert_eq!(cmd.sources, [Recipe::Registry("node", Some("22"))]);
+            assert!(cmd.review(false).is_none());
+            assert!(cmd.review(true).unwrap().contains("custom"));
+        }
+        for (line, expected) in [
+            ("registry update", "custom"),
+            ("restore ./cache digest", "compiler"),
+            ("install github.com/example/widget@main", "branch"),
+            ("lock ./recipe.js", "local"),
+        ] {
+            let args: Vec<_> = line.split_whitespace().map(str::to_owned).collect();
+            let cmd = parse(&args).unwrap();
+            assert!(cmd
+                .review(line.starts_with("registry"))
+                .unwrap()
+                .contains(expected));
+        }
+    }
+}
