@@ -100,7 +100,7 @@ fn plain(word: &str) -> bool {
 pub(super) fn enters_cwd(projected: &str, context: PathContext<'_>) -> bool {
     context
         .cwd
-        .and_then(|cwd| std::fs::canonicalize(cwd).ok())
+        .and_then(|cwd| crate::runtime_read_paths::canonicalize_text(cwd.as_ref()).ok())
         .is_some_and(|cwd| verified_target(projected, context) == Some(cwd))
 }
 
@@ -132,7 +132,7 @@ mod tests {
             .join(format!("python-after-cd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("project/sub")).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = crate::runtime_read_paths::canonicalize_text(&root).unwrap();
         let ws = root.join("project");
         let cwd = ws.to_str().unwrap();
         let context = PathContext {

@@ -4,7 +4,10 @@ use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, 
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
-/// A home holding a project and a `bin` directory with a stand-in `bun`. The
+/// Where Bun's own installer puts it. A sandboxed run starts no other copy in a home.
+const BUN_FOLDER: &str = ".bun/bin";
+
+/// A home holding a project and a stand-in `bun`, which is a real program image. The
 /// root stays below the target directory: `$TMPDIR` on macOS resolves under
 /// `/private/var`, which the sensitive-root screen rejects.
 fn home() -> PathBuf {
@@ -18,9 +21,9 @@ fn home() -> PathBuf {
     let home = root.join("home");
     std::fs::create_dir_all(home.join("project/sub")).unwrap();
     std::fs::create_dir_all(home.join("project/.git")).unwrap();
-    std::fs::create_dir_all(home.join("bin")).unwrap();
-    let bun = home.join("bin/bun");
-    std::fs::write(&bun, "#!/bin/sh\n").unwrap();
+    std::fs::create_dir_all(home.join(BUN_FOLDER)).unwrap();
+    let bun = home.join(BUN_FOLDER).join("bun");
+    std::fs::copy("/usr/bin/true", &bun).unwrap();
     set_executable(&bun);
     std::fs::canonicalize(home).unwrap()
 }
@@ -83,7 +86,11 @@ const PRINTS: &[&str] = &[
 #[test]
 fn constant_prints_proceed_without_a_preload() {
     let home = home();
-    let plain = environment(&home, &home.join("bin"), &["HOME", "PATH", "BUN_INSTALL"]);
+    let plain = environment(
+        &home,
+        &home.join(BUN_FOLDER),
+        &["HOME", "PATH", "BUN_INSTALL"],
+    );
     for harness in ["omp", "zcode", "claude-code", "codex"] {
         for command in PRINTS {
             let result = classify(&home, "project", Some(&plain), harness, command);
@@ -111,7 +118,7 @@ fn constant_prints_proceed_without_a_preload() {
 fn any_preload_source_keeps_the_review() {
     let home = home();
     let command = PRINTS[0];
-    let plain = environment(&home, &home.join("bin"), &["HOME", "PATH"]);
+    let plain = environment(&home, &home.join(BUN_FOLDER), &["HOME", "PATH"]);
     assert_eq!(
         classify(&home, "project", Some(&plain), "zcode", command).decision,
         "allow"
@@ -122,7 +129,11 @@ fn any_preload_source_keeps_the_review() {
         classify(&home, "project", None, "zcode", command).decision,
         "allow"
     );
-    let options = environment(&home, &home.join("bin"), &["HOME", "PATH", "BUN_OPTIONS"]);
+    let options = environment(
+        &home,
+        &home.join(BUN_FOLDER),
+        &["HOME", "PATH", "BUN_OPTIONS"],
+    );
     assert_ne!(
         classify(&home, "project", Some(&options), "zcode", command).decision,
         "allow"
@@ -155,7 +166,7 @@ fn any_preload_source_keeps_the_review() {
         "allow"
     );
     // A relative or empty PATH entry can hide a repository `bun`.
-    let relative = format!(".:{}", home.join("bin").display());
+    let relative = format!(".:{}", home.join(BUN_FOLDER).display());
     let relative = environment(&home, Path::new(&relative), &["HOME", "PATH"]);
     assert_ne!(
         classify(&home, "project", Some(&relative), "zcode", command).decision,
@@ -187,7 +198,7 @@ fn any_preload_source_keeps_the_review() {
         "allow"
     );
     for name in ["LD_PRELOAD", "LD_AUDIT", "DYLD_INSERT_LIBRARIES"] {
-        let injected = environment(&home, &home.join("bin"), &["HOME", "PATH", name]);
+        let injected = environment(&home, &home.join(BUN_FOLDER), &["HOME", "PATH", name]);
         assert_ne!(
             classify(&home, "project", Some(&injected), "zcode", command).decision,
             "allow",
@@ -201,7 +212,7 @@ fn any_preload_source_keeps_the_review() {
         "preload = [\"./x.js\"]\n",
     )
     .unwrap();
-    let mut stamped_environment = environment(&home, &home.join("bin"), &["HOME", "PATH"]);
+    let mut stamped_environment = environment(&home, &home.join(BUN_FOLDER), &["HOME", "PATH"]);
     stamped_environment.home = Some(stamped.to_str().unwrap().to_owned());
     assert_ne!(
         classify(
@@ -219,7 +230,7 @@ fn any_preload_source_keeps_the_review() {
 #[test]
 fn node_prints_accept_the_same_constants() {
     let home = home();
-    let plain = environment(&home, &home.join("bin"), &["HOME", "PATH"]);
+    let plain = environment(&home, &home.join(BUN_FOLDER), &["HOME", "PATH"]);
     for command in [
         "node -e \"console.log('node-ok', 1+1)\"",
         "node -e 'console.log(process.version)'",
@@ -232,7 +243,11 @@ fn node_prints_accept_the_same_constants() {
         let result = classify(&home, "project", Some(&plain), "codex", command);
         assert_eq!(result.decision, "allow", "{command}");
     }
-    let preloaded = environment(&home, &home.join("bin"), &["HOME", "PATH", "NODE_OPTIONS"]);
+    let preloaded = environment(
+        &home,
+        &home.join(BUN_FOLDER),
+        &["HOME", "PATH", "NODE_OPTIONS"],
+    );
     assert_ne!(
         classify(
             &home,
@@ -311,7 +326,7 @@ const SCREENED: &[&str] = &[
 #[test]
 fn bun_inline_eval_shares_the_node_eval_boundary() {
     let home = home();
-    let plain = environment(&home, &home.join("bin"), &["HOME", "PATH"]);
+    let plain = environment(&home, &home.join(BUN_FOLDER), &["HOME", "PATH"]);
     for harness in ["omp", "zcode", "claude-code", "codex"] {
         for command in CONTAINED {
             let result = classify(&home, "project", Some(&plain), harness, command);

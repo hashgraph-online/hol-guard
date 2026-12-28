@@ -72,8 +72,8 @@ fn a_match_that_would_split_into_several_words_reads_each_field() {
     std::fs::create_dir_all(&source).unwrap();
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
     std::fs::write(source.join("one.ts"), "export {};\n").unwrap();
-    let home = std::fs::canonicalize(&home).unwrap();
-    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&home).unwrap();
+    let workspace = crate::runtime_read_paths::canonicalize_text(&workspace).unwrap();
     let context = super::super::super::PathContext {
         home_dir: home.to_str(),
         cwd: workspace.to_str(),
@@ -102,6 +102,10 @@ fn a_match_that_would_split_into_several_words_reads_each_field() {
         "a FS=x.ts",
         "a\tb.ts",
     ] {
+        // Windows cannot hold a file whose name has a tab.
+        if cfg!(windows) && name.contains('\t') {
+            continue;
+        }
         std::fs::write(source.join(name), "export {};\n").unwrap();
         assert_eq!(
             super::glob_file_matches("src/*.ts", context),
@@ -118,8 +122,12 @@ fn a_match_that_would_split_into_several_words_reads_each_field() {
     std::fs::write(workspace.join(" ~/README.md"), "notes\n").unwrap();
     assert_eq!(super::glob_file_matches("??*/README.md", context), None);
     assert_eq!(super::glob_file_matches(" ~/*.md", context), None);
-    std::fs::write(source.join("trailing .ts "), "export {};\n").unwrap();
-    assert_eq!(super::glob_file_matches("src/*.ts*", context), None);
+    // Windows drops the trailing space, so no such name can exist there.
+    #[cfg(not(windows))]
+    {
+        std::fs::write(source.join("trailing .ts "), "export {};\n").unwrap();
+        assert_eq!(super::glob_file_matches("src/*.ts*", context), None);
+    }
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -139,8 +147,8 @@ fn a_non_ascii_name_is_screened_when_some_locale_could_match_it() {
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
     std::fs::write(source.join("settings.ts"), "export {};\n").unwrap();
     std::fs::write(source.join("caf\u{e9}.ts"), "export {};\n").unwrap();
-    let home = std::fs::canonicalize(&home).unwrap();
-    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&home).unwrap();
+    let workspace = crate::runtime_read_paths::canonicalize_text(&workspace).unwrap();
     let context = super::super::super::PathContext {
         home_dir: home.to_str(),
         cwd: workspace.to_str(),
@@ -179,8 +187,8 @@ fn a_match_that_would_expand_again_is_refused() {
     std::fs::create_dir_all(&source).unwrap();
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
     std::fs::write(source.join("notes.md"), "notes\n").unwrap();
-    let home = std::fs::canonicalize(&home).unwrap();
-    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&home).unwrap();
+    let workspace = crate::runtime_read_paths::canonicalize_text(&workspace).unwrap();
     let context = super::super::super::PathContext {
         home_dir: home.to_str(),
         cwd: workspace.to_str(),
@@ -210,8 +218,8 @@ fn a_pattern_without_a_directory_expands_in_the_working_directory() {
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
     std::fs::write(workspace.join("notes.md"), "notes\n").unwrap();
-    let home = std::fs::canonicalize(&home).unwrap();
-    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&home).unwrap();
+    let workspace = crate::runtime_read_paths::canonicalize_text(&workspace).unwrap();
     let context = super::super::super::PathContext {
         home_dir: home.to_str(),
         cwd: workspace.to_str(),
@@ -242,8 +250,8 @@ fn a_bare_pattern_still_refuses_an_option_or_a_secret() {
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
     std::fs::write(workspace.join("report.txt"), "report\n").unwrap();
-    let home = std::fs::canonicalize(&home).unwrap();
-    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&home).unwrap();
+    let workspace = crate::runtime_read_paths::canonicalize_text(&workspace).unwrap();
     let context = super::super::super::PathContext {
         home_dir: home.to_str(),
         cwd: workspace.to_str(),
@@ -293,8 +301,8 @@ fn a_pattern_that_matches_nothing_reads_nothing() {
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
     std::fs::write(workspace.join("src/main.rs"), "fn main() {}\n").unwrap();
     std::fs::write(workspace.join("src/.local.toml"), "x = 1\n").unwrap();
-    let home = std::fs::canonicalize(&home).unwrap();
-    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&home).unwrap();
+    let workspace = crate::runtime_read_paths::canonicalize_text(&workspace).unwrap();
     let context = super::super::super::PathContext {
         home_dir: home.to_str(),
         cwd: workspace.to_str(),
@@ -326,7 +334,10 @@ fn a_pattern_that_matches_nothing_reads_nothing() {
         assert_eq!(super::glob_file_matches(value, context), None, "{value}");
     }
     assert!(super::bounded_glob_file_read_target("src/*.rs", planted));
-    let absolute = format!("{}/src/snapshot*.py", workspace.display());
+    let absolute = format!(
+        "{}/src/snapshot*.py",
+        crate::test_shell_paths::shell_word(&workspace)
+    );
     assert!(super::bounded_glob_file_read_target(&absolute, context));
 
     for value in ["-n*", "src/*.toml"] {

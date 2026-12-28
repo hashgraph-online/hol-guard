@@ -6,9 +6,10 @@ and searches. There is no password, download or payment in the task. A fixture p
 card on the dashboard, and picks "Routine calls on" the site for an hour whenever the card offers it,
 because that is the answer a person gives who does not want to be asked again.
 
-The agent does the task four times in one session: on a page the machine itself serves, on a new site,
-on that site again and on a second site. The plan's target is one card for each new site, so two for a
-task on two sites, and none on a local page or on a site that is already allowed.
+The agent does the task five times in one session: on a page the machine itself serves, on a new site,
+on that site again, and on a second and a third site. With the settings Guard ships with, the plan's target is no card
+at all. With the setting that asks before every step, it is one card for the local page and for each new
+site, and none on a site that is already allowed.
 """
 
 from __future__ import annotations
@@ -29,31 +30,28 @@ from browser_fixture_person import Person, control, without_links
 from browser_fixture_sites import Page, Seen, Sites, html, serving, unresolved
 from browser_lane_drivers import DRIVERS, Driver
 from browser_lane_home import TOOLS, lane
-from browser_live_session import ASK_FIRST, OTHER, SHOP
+from browser_live_session import ASK_FIRST, OTHER, SHOP, THIRD
 
-# Where the task runs, in order, and how many cards the plan allows for it there.
+# Where the task runs, in order, and how many cards `ask first` may raise there.
 # The local page comes first: a move from a public page to this machine is a card by design.
 VISITS: tuple[tuple[str, str, int], ...] = (
-    ("local page", "127.0.0.1", 0),
+    ("local page", "127.0.0.1", 1),
     ("new site", SHOP, 1),
     ("same site again", SHOP, 0),
     ("second site", OTHER, 1),
+    ("third site", THIRD, 1),
 )
-LOCAL_PAGE = VISITS[0][0]
 # Guard knows a page under development by the usual port of a development server.
 DEV_PORTS = (3000, 5173, 8000, 8080)
-# Guard cannot sit between these tools and the driver yet, so it cannot tell which page a click lands
-# on. Their cards are held to the measured ceiling and not to the target. The task still has to finish.
-NOT_RELAYED = ("claude-code",)
-# The settings Guard ships with open an ordinary page without a card, so nobody has allowed the site
-# when the first click comes. With `ask first`, the first page is where the person allows it.
+# The settings Guard ships with open an ordinary page without a card, and the ordinary clicks of a session
+# that has seen nothing private stay quiet too. With `ask first`, the first page is where the person allows it.
 SETTINGS = {"shipped": "", "ask-first": ASK_FIRST}
 
 
-def target_for(visit: str, target: int, settings: str) -> int:
-    """How many cards ``visit`` may take. `ask first` has no quiet local page, so its first step asks."""
+def target_for(target: int, settings: str) -> int:
+    """How many cards a visit may take. ``target`` is the number for `ask first`; as shipped it is none."""
 
-    return 1 if settings == "ask-first" and visit == LOCAL_PAGE else target
+    return target if settings == "ask-first" else 0
 
 
 _MORE = "More choices"
@@ -140,7 +138,7 @@ def routine(
         return [
             {
                 "visit": visit,
-                "target": target_for(visit, target, settings),
+                "target": target_for(target, settings),
                 "steps": steps(at, driver, sites, host, f"{settings}-{driver.name}-{tool}-{number}"),
             }
             for number, (visit, host, target) in enumerate(VISITS, 1)
@@ -199,8 +197,6 @@ def problems(document: dict[str, object]) -> list[str]:
         done = sum(step["went"] for step in task["steps"])
         if done != len(TASK):
             found.append(f"{name}: {done} of {len(TASK)} steps went through")
-        if task["tool"] in NOT_RELAYED:
-            continue
         if cards(task) > task["target"]:
             found.append(f"{name}: {cards(task)} cards, and the target is {task['target']}")
         asks = [ask for step in task["steps"] for ask in step["asks"]]
@@ -211,7 +207,7 @@ def problems(document: dict[str, object]) -> list[str]:
 
 def markdown(document: dict[str, object]) -> str:
     lines = [
-        f"## One routine task in four places, {document['date']}",
+        f"## One routine task in five places, {document['date']}",
         "",
         "| Settings | Driver | Tool | Place | Steps | Cards | Target | Steps that asked |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -221,9 +217,6 @@ def markdown(document: dict[str, object]) -> str:
         done = sum(step["went"] for step in task["steps"])
         where = f"{task['settings']} | {task['driver']} | {task['tool']} | {task['visit']}"
         lines.append(f"| {where} | {done} of {len(TASK)} | {cards(task)} | {task['target']} | {asked} |")
-    if any(task["tool"] in NOT_RELAYED for task in document["tasks"]):  # type: ignore[union-attr]
-        tools = ", ".join(NOT_RELAYED)
-        lines += ["", f"Not held to the target, because Guard cannot sit between the tool and the driver: {tools}."]
     return "\n".join(lines) + "\n"
 
 
@@ -234,7 +227,7 @@ def main() -> int:
     parser.add_argument("--driver", action="append", choices=DRIVERS, help="only this driver; repeat for more")
     parser.add_argument("--output", type=Path, required=True, help="folder for the report and the card pictures")
     args = parser.parse_args()
-    if missing := unresolved([SHOP, OTHER]):
+    if missing := unresolved([SHOP, OTHER, THIRD]):
         print(f"add these names to the hosts file first: {missing}", file=sys.stderr)
         return 2
     args.output.mkdir(parents=True, exist_ok=True)

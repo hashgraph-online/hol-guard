@@ -30,7 +30,8 @@ pub(in crate::pretool) fn settings_carry_admits(raw: &PreToolResultV1) -> bool {
 /// Move `projected`, the contained verdict for `command` without its
 /// settings (`projected_command`), to the workspace sandbox when its launcher
 /// admits `command` as written and `sandbox_host` says this hook runs the
-/// workspace sandbox (`host_eligible`). Returns whether it did.
+/// workspace sandbox (`host_eligible`). `entry_serves` says contained entry is
+/// on for this call. Returns whether it did.
 pub(in crate::pretool) fn carry_settings(
     projected: &mut PreToolResultV1,
     command: &str,
@@ -38,6 +39,7 @@ pub(in crate::pretool) fn carry_settings(
     context: PathContext<'_>,
     execution_environment: Option<&GuardExecutionEnvironmentV1>,
     sandbox_host: bool,
+    entry_serves: bool,
 ) -> bool {
     let contained = projected.minimum_action == "sandbox-required"
         && projected.reason_code.starts_with("native_")
@@ -81,7 +83,9 @@ pub(in crate::pretool) fn carry_settings(
     // settings already proved read-only (`PYTHONPATH=src python3 -c ...`),
     // or for a lone pytest run the read-only pytest route claimed.
     if cfg!(windows) {
-        let admitted = windows_carry_admits(projected, command, context, plain_python);
+        let admitted = windows_carry_admits(projected, command, context, plain_python)
+            || (entry_serves
+                && windows_entry_carry_admits(projected, command, context, execution_environment));
         if admitted {
             mark_contained(projected);
         }
@@ -134,6 +138,64 @@ fn windows_carry_admits(
             || plain_python
             || lone_pytest_behind_local_path(projected, command, context))
         && super::windows_settings_admitted(projected, command, context)
+}
+
+/// Whether contained entry takes `command`, a list whose Python script has a
+/// `PYTHONPATH` in front of it. Entry judged the list without the setting,
+/// and never sees the text as sent, so what the setting can change is asked
+/// here: whether the launch can run the text, and what the script imports.
+fn windows_entry_carry_admits(
+    projected: &PreToolResultV1,
+    command: &str,
+    context: PathContext<'_>,
+    execution_environment: Option<&GuardExecutionEnvironmentV1>,
+) -> bool {
+    use crate::pretool::windows_workspace::{Action, Program};
+    if projected.reason_code != super::REASON
+        && projected.reason_code != "native_python_eval_readonly_containment_required"
+    {
+        return false;
+    }
+    let _screens = super::entry::budget::begin();
+    // None when a launch refused the call before.
+    let Some(chain) = super::entry::windows::launch_chain(context, command) else {
+        return false;
+    };
+    // Nothing ties a saved file to the one checked here.
+    if chain
+        .steps
+        .iter()
+        .any(|step| matches!(&step.action, Action::Run(run) if run.redirect.is_some()))
+    {
+        return false;
+    }
+    let behind_a_setting = chain.steps.iter().any(|step| {
+        matches!(
+            &step.action,
+            Action::Run(run) if matches!(
+                run.program,
+                Program::PythonScript { python_path: Some(_), .. }
+            )
+        )
+    });
+    let Some(model) = behind_a_setting
+        .then(|| super::posix_model(command))
+        .flatten()
+    else {
+        return false;
+    };
+    let mut scratch = projected.clone();
+    !super::credential_names::names_credential_path(&model, &chain.root)
+        && !super::windows_list_keeps_review(
+            &mut scratch,
+            &model,
+            &chain,
+            command,
+            context,
+            execution_environment,
+        )
+        && !super::windows_set_scripts_keep_review(&mut scratch, &chain, context)
+        && !super::entry::budget::spent()
 }
 
 /// Whether `command` is one virtual-environment pytest run behind a

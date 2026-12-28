@@ -6,7 +6,8 @@
 use super::output::{print, Filter, Sinks};
 use super::{failed, invalid, unavailable, Refusal};
 use crate::windows_readonly::box_run::{Ended, Prepared, Unran, Withholding, READS_A_PROGRAM};
-use guard_contained_process::box_layer::Layer;
+use guard_command::saved_file_steers_harness;
+use guard_contained_process::box_layer::{Folder, Layer};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::io;
@@ -15,6 +16,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "windows_box_files.rs"]
 mod files;
+#[path = "windows_box_saves.rs"]
+pub(super) mod saves;
 
 const REPARSE_POINT: u32 = 0x400;
 const READ_ONLY: u32 = 0x1;
@@ -29,7 +32,8 @@ pub(super) struct Steps<'a> {
     pub(super) changed: bool,
     /// Whether a program of the list was started.
     pub(super) started: bool,
-    /// Whether a `cd` found no folder. Every later step was planned for it.
+    /// Whether a `cd` found no folder. Every later step was planned for it, and
+    /// only a printed line does not depend on where it runs.
     pub(super) lost: bool,
 }
 
@@ -47,10 +51,15 @@ impl Steps<'_> {
                     }
                     continue;
                 }
-                Some("first" | "and" | "then") => {}
+                // Only a printed line is planned behind `||`.
+                Some("or") if !matches!(step["kind"].as_str(), Some("print" | "status")) => {
+                    return Err(invalid());
+                }
+                Some("or") if status == 0 => continue,
+                Some("first" | "and" | "then" | "or") => {}
                 _ => return Err(invalid()),
             }
-            if self.lost {
+            if self.lost && !matches!(step["kind"].as_str(), Some("print" | "status")) {
                 return Err(failed("A folder the command changed to is not there"));
             }
             let words = || step["text"].as_str().ok_or_else(invalid);
@@ -128,10 +137,18 @@ impl Steps<'_> {
     fn enter(&mut self, step: &Value, sinks: &mut Sinks<'_>) -> Result<i32, Refusal> {
         let live = path(step, "directory")?;
         let folder = shown(&live).replace('\\', "/");
-        if !self.layer.inside(&live).is_some_and(|copy| copy.is_dir()) {
-            self.lost = true;
-            sinks.err(format!("bash: cd: {folder}: No such file or directory\n").as_bytes());
-            return Ok(1);
+        match self.layer.folder(&live) {
+            Folder::There => {}
+            Folder::Gone => {
+                self.lost = true;
+                sinks.err(format!("bash: cd: {folder}: No such file or directory\n").as_bytes());
+                return Ok(1);
+            }
+            Folder::Unsure => {
+                return Err(failed(
+                    "Guard could not tell whether a folder the command changes to is there",
+                ))
+            }
         }
         if step["announce"] == true {
             sinks.out(format!("{folder}\n").as_bytes());
@@ -210,7 +227,6 @@ impl Steps<'_> {
 
     fn start(&mut self, step: &Value, sinks: &mut Sinks<'_>) -> Result<i32, Refusal> {
         let prepared = self.runs.next().ok_or_else(invalid)?;
-        let plan = &step["plan"];
         let stderr = streams(step)?;
         let filter = Filter::read(step.get("output")).map_err(|()| invalid())?;
         let scratch = step["scratch_log"].as_bool().unwrap_or(false);
@@ -236,7 +252,8 @@ impl Steps<'_> {
             }
         }
         let copy = self.layer.inside(self.root).ok_or_else(invalid)?;
-        let ended = with_settings(&plan["environment"], || prepared.run_on(self.root, &copy))?;
+        let merged = stderr == "merge" || filter.as_ref().is_some_and(Filter::merges);
+        let ended = prepared.run_on(self.root, &copy, merged);
         let ended = match ended {
             Ok(ended) => ended,
             // The list may be asked about again: nothing of it has run.
@@ -374,28 +391,6 @@ fn writable(entry: &Path, found: &std::fs::Metadata) -> io::Result<()> {
     std::fs::set_permissions(entry, permissions)
 }
 
-/// The settings a command put in front of a run, for that run only.
-fn with_settings<T>(settings: &Value, run: impl FnOnce() -> T) -> Result<T, Refusal> {
-    let mut before = Vec::new();
-    if !settings.is_null() {
-        for (name, value) in settings.as_object().ok_or_else(invalid)? {
-            let value = value.as_str().ok_or_else(invalid)?;
-            before.push((name, value, std::env::var_os(name)));
-        }
-    }
-    for (name, value, _) in &before {
-        std::env::set_var(name, value);
-    }
-    let result = run();
-    for (name, _, earlier) in before {
-        match earlier {
-            Some(earlier) => std::env::set_var(name, earlier),
-            None => std::env::remove_var(name),
-        }
-    }
-    Ok(result)
-}
-
 fn path(step: &Value, name: &str) -> Result<PathBuf, Refusal> {
     step[name].as_str().map(PathBuf::from).ok_or_else(invalid)
 }
@@ -452,4 +447,28 @@ fn scratch_log(file: &Path) -> Option<PathBuf> {
     let parent = std::fs::canonicalize(file.parent()?).ok()?;
     let plain = file.is_absolute() && !name.to_string_lossy().starts_with('.');
     (plain && parent == temporary && folder("TMP")? == temporary).then(|| temporary.join(name))
+}
+
+/// The folder of a saved file that is checked against the root. Only a list
+/// the box runs whole may save into a folder it makes first: the planner found
+/// the step that makes it, so the nearest folder that is there is the one.
+pub(crate) fn save_folder(file: &Path, boxed: bool) -> Option<&Path> {
+    let absent = |folder: &Path| {
+        std::fs::symlink_metadata(folder)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    };
+    file.ancestors()
+        .skip(1)
+        .find(|folder| !boxed || !absent(folder))
+}
+
+/// Whether `step` saves its output where the copy has no place for it, or in a
+/// file an agent reads as instructions.
+pub(super) fn saves_past(step: &Value, root: &Path, withholding: &Withholding) -> bool {
+    step["scratch_log"] != true
+        && step["redirect"].as_str().is_some_and(|file| {
+            !Path::new(file)
+                .strip_prefix(root)
+                .is_ok_and(|file| !withholding.names(file) && !saved_file_steers_harness(file))
+        })
 }

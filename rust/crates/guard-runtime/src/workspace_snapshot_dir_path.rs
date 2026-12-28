@@ -25,10 +25,15 @@ impl DirHandle {
     }
 
     pub(crate) fn names(&mut self) -> Vec<Option<OsString>> {
+        self.names_up_to(usize::MAX)
+    }
+
+    pub(crate) fn names_up_to(&mut self, limit: usize) -> Vec<Option<OsString>> {
         let Ok(reader) = fs::read_dir(&self.path) else {
             return vec![None];
         };
         reader
+            .take(limit)
             .map(|entry| entry.ok().map(|entry| entry.file_name()))
             .collect()
     }

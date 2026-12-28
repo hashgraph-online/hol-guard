@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use super::windows_container;
 use super::workspace_contained::entry::budget as entry_budget;
 
 #[path = "git_probe_repository.rs"]
@@ -17,6 +18,10 @@ pub(super) use repository::{bisect_log_inert, repository_inert};
 /// caller's overall deadline still caps it and an expired probe still reviews.
 pub(super) const PROBE_BUDGET: Duration = Duration::from_secs(5);
 
+/// The same while a test answers for the host, so that a busy machine does
+/// not change the decision the test sees.
+const TEST_PROBE_BUDGET: Duration = Duration::from_secs(60);
+
 /// Time a probe leaves on the hook's deadline. The extension check runs after
 /// the probes on the same deadline, so a probe that took all of it turned a
 /// slow `git status` into a timed-out check instead of an unanswered probe,
@@ -26,7 +31,12 @@ pub(super) const HOOK_RESERVE: Duration = Duration::from_millis(200);
 /// When a probe started now has to stop: within its own budget, and early
 /// enough that the work after it still fits inside the caller's deadline.
 pub(super) fn probe_deadline(deadline: Option<Instant>) -> Instant {
-    let budget = Instant::now() + PROBE_BUDGET;
+    let budget = Instant::now()
+        + if windows_container::answered_for_the_host() {
+            TEST_PROBE_BUDGET
+        } else {
+            PROBE_BUDGET
+        };
     // A probe asked for by the contained-entry screens stops with them.
     let budget = entry_budget::within(Some(budget)).unwrap_or(budget);
     deadline.map_or(budget, |limit| {

@@ -25,7 +25,7 @@ use super::skills::walked;
 pub(super) const RESULT_SCHEMA: &str = "guard.workspace-instructions.v1";
 /// Moves whenever a rule is added, removed or changed, so a stored result
 /// names the rule set that produced it.
-pub(super) const DETECTOR_VERSION: &str = "instruction-file-v1";
+pub(super) const DETECTOR_VERSION: &str = "instruction-file-v2";
 pub(super) const MAX_INSTRUCTION_FINDINGS: usize = 200;
 /// Larger than any hand-written instruction file.
 const MAX_INSTRUCTION_BYTES: usize = 512 * 1024;

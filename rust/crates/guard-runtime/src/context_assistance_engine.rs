@@ -58,8 +58,14 @@ pub(crate) use execution::Lane as ExecutionLane;
 mod request;
 pub(crate) use request::Request;
 #[cfg(feature = "agent_network_mls")]
+#[path = "context_assistance_engine_draft.rs"]
+pub(crate) mod draft;
+#[cfg(feature = "agent_network_mls")]
 #[path = "context_assistance_engine_network_work.rs"]
 mod network_work;
+#[cfg(feature = "agent_network_mls")]
+#[path = "context_assistance_engine_thread.rs"]
+mod thread;
 
 struct Scope {
     root: SourceRoot,
@@ -123,6 +129,8 @@ pub(crate) struct Engine {
     notifications: Option<Arc<Notifications>>,
     receipt_epoch: Epoch,
     agents: crate::context_assistance_agents::Sessions,
+    #[cfg(feature = "agent_network_mls")]
+    threads: BTreeMap<String, thread::Conversation>,
     #[cfg(target_os = "macos")]
     execution_lane: Option<execution::Lane>,
     cache: Option<guard_context_assistance::EvidenceCache>,
@@ -192,6 +200,8 @@ impl Engine {
             notifications,
             receipt_epoch: Epoch::default(),
             agents: Default::default(),
+            #[cfg(feature = "agent_network_mls")]
+            threads: Default::default(),
             #[cfg(target_os = "macos")]
             execution_lane: None,
             cache: None,
@@ -234,8 +244,75 @@ impl Engine {
             self.drain_receipts(runtime)?;
         }
         let result = match request {
+            #[cfg(feature = "agent_network_mls")]
+            Request::GrantClusterProjects {
+                network_id,
+                device_ref,
+                workspace,
+                apps,
+                previous_thread,
+            } => self.grant_cluster_projects(
+                runtime,
+                &network_id,
+                &device_ref,
+                workspace,
+                apps,
+                previous_thread.as_deref(),
+            ),
+            #[cfg(feature = "agent_network_mls")]
+            Request::ClusterDraft { .. } => Err(RuntimeError::ScopeDenied),
+            #[cfg(feature = "agent_network_mls")]
+            Request::StartClusterThread {
+                draft_revision,
+                network_id,
+                device_ref,
+                participants,
+                message,
+                attachment,
+            } => {
+                let draft = draft_revision
+                    .map(|revision| {
+                        draft::checked(&self.home, &network_id, &device_ref, &revision, &message)
+                    })
+                    .transpose()?;
+                self.start_thread(
+                    runtime,
+                    network_id,
+                    device_ref,
+                    participants,
+                    (message, draft),
+                    attachment,
+                )
+            }
+            #[cfg(feature = "agent_network_mls")]
+            Request::ClusterThread { network_id } => self.thread_status(runtime, &network_id),
+            #[cfg(feature = "agent_network_mls")]
+            Request::StopClusterThread {
+                network_id,
+                thread_id,
+            } => self.stop_thread(runtime, &network_id, &thread_id),
+            #[cfg(feature = "agent_network_mls")]
+            Request::SaveClusterBrief {
+                network_id,
+                device_ref,
+                scope_id,
+                text,
+            } => self.save_cluster_brief(runtime, &network_id, &device_ref, &scope_id, &text),
+            #[cfg(feature = "agent_network_mls")]
+            Request::SaveClusterReply {
+                network_id,
+                thread_id,
+                app,
+                text,
+            } => self.save_cluster_reply(runtime, &network_id, &thread_id, &app, &text),
+            #[cfg(feature = "agent_network_mls")]
+            Request::ClusterNotes { scope_id } => self.cluster_notes(runtime, &scope_id),
             Request::ListAgents => {
-                Ok(json!({"agent_sessions":self.agents.metadata(std::time::Instant::now())}))
+                let now = std::time::Instant::now();
+                Ok(json!({
+                    "agent_sessions": self.agents.metadata(now),
+                    "occupied_sessions": self.agents.occupied(now),
+                }))
             }
             Request::Data
             | Request::ForgetHistory
@@ -323,6 +400,8 @@ impl Engine {
                 #[cfg(target_os = "macos")]
                 self.close_execution_lane(runtime)?;
                 self.scopes.clear();
+                #[cfg(feature = "agent_network_mls")]
+                self.threads.clear();
                 self.forget_saved(removal)?;
                 self.forget_picks();
                 self.agents = Default::default();

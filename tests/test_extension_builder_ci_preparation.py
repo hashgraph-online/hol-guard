@@ -430,10 +430,15 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
             "test_installed_policy_projection",
             "test_installed_policy_snapshot_hook_observations",
             "test_installed_policy_claim_binding",
+            "test_installed_runtime_identity_launch_groups",
             "test_installed_policy_trust_bundle_pages",
             "test_installed_consumer_history",
+            "test_installed_extension_control_prepare",
+            "test_installed_settings_policy_view",
         }
     )
+    assert all(lane.count("test_installed_settings_policy_view") == 1 for lane in files)
+    assert all(lane.count("test_installed_runtime_identity_launch_groups") == 1 for lane in files)
     for step, kind in zip(relays, ("current", "previous"), strict=True):
         assert "continue-on-error" not in step
         assert step["env"]["HOL_GUARD_MCP_RUNTIME_KIND"] == step["env"]["HOL_GUARD_HISTORY_RUNTIME_KIND"] == kind

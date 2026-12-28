@@ -394,13 +394,20 @@ fn a_wrapper_and_an_alias_get_the_same_class() {
         .arg(&script)
         .args(&args)
         .env_clear()
+        .envs(std::env::var_os("SystemRoot").map(|folder| ("SystemRoot", folder)))
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", &fixture.home)
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        // Git for Windows' shell rewrites words that look like Unix paths.
+        .env("MSYS_NO_PATHCONV", "1")
+        .env("MSYS2_ARG_CONV_EXCL", "*")
         .current_dir(&fixture.work)
         .output()
         .unwrap();
-    assert!(stderr(&output).contains("held by Guard for approval (git.push.workflow-change"));
+    assert!(
+        stderr(&output).contains("held by Guard for approval (git.push.workflow-change"),
+        "{output:?}"
+    );
     // A client that is not git at all: the same ref update and pack, sent
     // by hand.
     let old = fixture.remote_ref("main").unwrap();

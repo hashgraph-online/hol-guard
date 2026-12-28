@@ -41,10 +41,12 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.benign_fp_gate_browser import (
     PENDING_SAME_CALL,
     lead_case,
+    private_page_lead,
     row_counts,
     seed_call,
     site_grant_cleared,
     start_page,
+    unread_private_page,
     unwired_state,
     validate_browser_fields,
 )
@@ -111,7 +113,7 @@ def mcp_cases(document: dict[str, Any]) -> list[McpCase]:
 
 
 def _identity(case: McpCase, fixture: McpFixture) -> McpServerIdentity:
-    command, *args = server_command(fixture.home, case.server)
+    command, *args = server_command(fixture.home, case.server, case.state)
     return build_mcp_server_identity(
         config_path=_config_path(fixture),
         command=command,
@@ -127,7 +129,7 @@ def _config_path(fixture: McpFixture) -> str:
 
 def installer_relay_command(case: McpCase, fixture: McpFixture) -> list[str]:
     """The relay command an installer writes for ``case.server`` in the Codex config."""
-    command, *args = server_command(fixture.home, case.server)
+    command, *args = server_command(fixture.home, case.server, case.state)
     options = argparse.Namespace(
         home=str(fixture.home),
         workspace=str(fixture.worktree),
@@ -237,7 +239,7 @@ def assert_ready_connection_grant(
 
 def _messages(case: McpCase) -> list[dict[str, Any]]:
     """The session's messages; the case's call is the last, after the call a row leads with."""
-    leads = (lead_case(case), first_task(case))
+    leads = (private_page_lead(case), lead_case(case), first_task(case))
     calls = [*provider_leads(case), *(lead for lead in leads if lead is not None), case]
     return [
         {
@@ -447,7 +449,7 @@ def replay(
         )
         if seed is not None:
             return seed, [], identity.identity_hash
-        answer_first = FirstTaskAnswer(store, before, regenerate) if first_task(case) is not None else None
+        answer_first = FirstTaskAnswer(store, before, regenerate, case.state) if first_task(case) is not None else None
         response = _decide(command, fixture, case, answer_first)
         before = before if answer_first is None else answer_first.before
     rows = await_rows(
@@ -488,7 +490,8 @@ def _decide(
         return {**response, "relay_defer": defers}
     # A first task is meant to be reviewed; `answer_first` has already checked that it was.
     leads = calls[: -1 if answer_first is None else -2]
-    lead_errors = lead_failures(case, [responses.get(call, {}) for call in leads])
+    answers = [responses.get(call, {}) for call in leads]
+    lead_errors = lead_failures(case, answers) or unread_private_page(case, answers)
     if lead_errors:
         # A refused lead call leaves the row's call on a page it never opened; name it.
         return {**response, "lead_error": lead_errors}

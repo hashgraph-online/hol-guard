@@ -70,7 +70,7 @@ fn a_project_hook_that_runs_downloaded_code_is_reported_without_its_command() {
     let hooks = scan(root.path());
 
     assert_eq!(hooks["schema"], "guard.workspace-hooks.v1");
-    assert_eq!(hooks["detector_version"], "hook-config-v1");
+    assert_eq!(hooks["detector_version"], "hook-config-v2");
     assert_eq!(hooks["status"], "complete");
     assert_eq!(hooks["files_scanned"], 1);
     assert_eq!(hooks["commands_scanned"], 2);

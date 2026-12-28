@@ -49,6 +49,9 @@ test("device selection and removal stay scoped when session discovery is unavail
 
 for (const gated of [false, true]) test("a closed app can open a private project without sharing files or starting a task, approval " + gated, async ({ page }) => {
   const { calls } = await openNetwork(page);
+  const ready = JSON.parse(readFileSync(new URL("../src/context-assistance/fixtures/intent-state.json", import.meta.url), "utf8")).native_test.ready_observation;
+  const preferences = { ...ready.preferences, features: { ...ready.preferences.features, agent_context: true, shared_agents: true },
+    storage: { ...ready.preferences.storage, mode: "sqlite" } };
   if (gated) await page.route("**/v1/settings", route => route.fulfill({ json: {
     ...defaultSettingsPayload,
     settings: { ...defaultSettingsPayload.settings, network_alpha_eligible: true, experimental_agent_networks_enabled: true,
@@ -56,9 +59,6 @@ for (const gated of [false, true]) test("a closed app can open a private project
       approval_gate: { enabled: true, configured: true, cooldown_seconds: 0, totp_enabled: false } },
   } }));
   await page.setViewportSize({ width: 375, height: 812 });
-  const ready = JSON.parse(readFileSync(new URL("../src/context-assistance/fixtures/intent-state.json", import.meta.url), "utf8")).native_test.ready_observation;
-  const preferences = { ...ready.preferences, features: { ...ready.preferences.features, agent_context: true, shared_agents: true },
-    storage: { ...ready.preferences.storage, mode: "sqlite" } };
   let sharing = false;
   let reads = 0;
   await page.route(/\/v1\/context-assistance(?:\/installations)?$/, route => route.fulfill({ json: {
@@ -135,6 +135,7 @@ for (const gated of [false, true]) test("a closed app can open a private project
   await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeFocused();
   await expect(add).toHaveCount(0);
   await page.reload();
+  await page.getByText("Manage apps and project access", { exact: true }).press("Enter");
   await page.getByRole("button", { name: "Manage Codex", exact: true }).press("Enter");
   await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeFocused();
   const setup = page.getByRole("button", { name: "Set up a project for Codex" });
@@ -146,7 +147,7 @@ for (const gated of [false, true]) test("a closed app can open a private project
   const use = page.getByRole("button", { name: "Use this folder" });
   await use.click();
   await expect(page.getByText(workspace, { exact: true })).toBeVisible();
-  const readNotes = page.getByRole("radio", { name: /^Read only/ });
+  const readNotes = page.getByRole("radio", { name: /^Read without replying/ });
   const suggest = page.getByRole("radio", { name: /^Read and reply/ });
   const noNotes = page.getByRole("radio", { name: /^Keep notes off/ });
   await expect(page.getByRole("button", { name: "Use project for Codex" })).toBeDisabled();

@@ -25,7 +25,7 @@ Run it locally without an account. Use the CLI and local dashboard to manage pro
 #### Platinum sponsors
 
 <p align="center">
-<a href="https://www.godaddy.com/"><img src="https://raw.githubusercontent.com/hashgraph-online/hol-guard/6d144296a3731812ffbd9ba210abaf00b6e2de39/assets/godaddy-sponsor-platinum.svg" alt="GoDaddy" width="240" height="96" /></a>
+<a href="https://ansinfo.ai/"><img src="https://raw.githubusercontent.com/hashgraph-online/hol-guard/8554728615fcd1a3f6a4ffb50af679634e5cea17/assets/ans-sponsor-platinum.svg" alt="ANS" width="240" height="96" /></a>&nbsp;&nbsp;&nbsp;<a href="https://www.godaddy.com/"><img src="https://raw.githubusercontent.com/hashgraph-online/hol-guard/6d144296a3731812ffbd9ba210abaf00b6e2de39/assets/godaddy-sponsor-platinum.svg" alt="GoDaddy" width="240" height="96" /></a>
 </p>
 
 #### Gold sponsors
@@ -47,6 +47,11 @@ Run it locally without an account. Use the CLI and local dashboard to manage pro
 <a href="https://hol.org/advertise"><img src="https://img.shields.io/badge/Become_a_sponsor-hol.org%2Fadvertise-1e3970?style=flat" alt="Become a sponsor" height="22"></a>
 </p>
 <!-- hol-sponsors:end -->
+
+<p align="center">
+<a href="https://hol.org/ans/kickoff?from=hol-guard&amp;at=readme"><img src="https://raw.githubusercontent.com/hashgraph-online/awesome-blood/6bf8645f3695defb32cc01a788546cf28c1b4d0a/assets/ans-community-kickoff.png" alt="ANS Community Kickoff, a free online event on January 13, 2027, 12–2 PM ET. RSVP on Luma." width="720"></a><br>
+<sub>Hosted by the Agent Name Service (ANS) Technical Steering Committee and HOL.</sub>
+</p>
 
 ## Install HOL Guard
 

@@ -17,7 +17,7 @@ impl Fixture {
             crate::unique_nanos::unique_nanos()
         ));
         fs::create_dir_all(&root).unwrap();
-        Self(fs::canonicalize(root).unwrap())
+        Self(crate::test_paths::real(root))
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -169,6 +169,59 @@ fn publish_can_report_the_same_generation_error_after_a_write() {
     );
     assert!(publication.answer.get("restore_error").is_none());
     assert_eq!(fs::read(target).unwrap(), b"a");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_write_that_fails_after_replacing_its_file_is_rolled_back() {
+    let fixture = Fixture::new();
+    let first = fixture.path("one.json");
+    let folder = fixture.path("unsynced");
+    let second = folder.join("two.json");
+    fs::create_dir(&folder).unwrap();
+    for file in [&first, &second] {
+        fs::write(file, b"a").unwrap();
+        set_mode(file, 0o600);
+    }
+    // Files can be replaced in this folder, but it cannot be opened to sync.
+    set_mode(&folder, 0o300);
+    if fs::File::open(&folder).is_ok() {
+        return; // Root opens it anyway.
+    }
+    let answer = ask(&json!({"op": "publish", "rollback": true, "files": [
+        change(&first, Some(b"a"), Some(b"b"), false),
+        change(&second, Some(b"a"), Some(b"b"), false),
+    ]}));
+    set_mode(&folder, 0o700);
+    assert!(answer.get("error").is_some(), "{answer}");
+    assert_eq!(fs::read(&first).unwrap(), b"a");
+    assert_eq!(fs::read(&second).unwrap(), b"a");
+}
+
+#[test]
+fn an_ordered_undo_stops_at_a_file_in_an_unknown_state() {
+    use super::faults::{plan, When};
+
+    let fixture = Fixture::new();
+    let first = fixture.path("one.json");
+    let second = fixture.path("two.json");
+    for (ordered, kept) in [(true, b"b"), (false, b"a")] {
+        for file in [&first, &second] {
+            fs::write(file, b"a").unwrap();
+            set_mode(file, 0o600);
+        }
+        plan("two.json", &[When::Changed]);
+        let files = [
+            change(&first, Some(b"a"), Some(b"b"), false),
+            change(&second, Some(b"a"), Some(b"b"), false),
+        ];
+        let answer =
+            ask(&json!({"op": "publish", "rollback": true, "ordered": ordered, "files": files}));
+        assert!(answer.get("error").is_some(), "{answer}");
+        assert_eq!(answer.get("restore_error").is_some(), ordered, "{answer}");
+        assert_eq!(fs::read(&first).unwrap(), kept);
+        assert_eq!(fs::read(&second).unwrap(), b"changed");
+    }
 }
 
 #[test]

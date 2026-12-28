@@ -398,3 +398,6 @@ fn malformed_inputs_fail_closed() {
     }
     assert!(rejected(&json!({})));
 }
+
+#[path = "hook_decision_artifact_blood_reuse_tests.rs"]
+mod blood;

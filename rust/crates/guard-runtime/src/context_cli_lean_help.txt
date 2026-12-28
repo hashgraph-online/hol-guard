@@ -1,0 +1,22 @@
+usage: hol-guard context lean [-h] [--app {codex,claude-code}] [--limit LIMIT]
+                              [--no-subagents] [{on,off,status}]
+
+Every request sends the whole chat again, so a long chat costs less when the app sums up older
+turns sooner. After a summary the app knows those turns only from the summary. Short chats do not
+change. Guard never turns this on by itself, and off only takes back what Guard wrote.
+
+Codex: sets model_auto_compact_token_limit. Unless you pick a size, Guard takes 60,000, or more
+when your own recent chats already hold a lot at the start or right after a summary.
+
+Claude Code: sets autoCompactWindow and CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in ~/.claude/settings.json.
+Unless you pick a size, Guard takes 48,000, or more for larger chats. After a summary Guard hands
+your latest messages and the state of the current job back to the chat.
+
+options:
+  --app {codex,claude-code}  the app to change (default: codex)
+  --limit LIMIT              with on: sum up once a session passes this many tokens
+                             (Codex: 10,000 to 10,000,000, Claude Code: 48,000 to 500,000)
+  --no-subagents             with on, Claude Code only: also turn off its Agent and Workflow
+                             tools, which makes every request smaller. Skills or commands that
+                             need sub-agents stop working until you run on without this option
+                             or off

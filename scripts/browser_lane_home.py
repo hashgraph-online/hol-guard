@@ -14,12 +14,14 @@ import contextlib
 import json
 import os
 import re
+import runpy
 import shlex
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -44,8 +46,11 @@ _HOOKS = {
     "codex": (".codex/config.toml", "PreToolUse"),
     "cursor": (".cursor/hooks.json", "beforeMCPExecution"),
 }
-# Claude Code also tells its hook what a call answered.
-_AFTER = {"claude-code": "PostToolUse"}
+# The event that tells the hook what a call answered. Cursor has another one for a command.
+_AFTER = {"claude-code": "PostToolUse", "codex": "PostToolUse", "cursor": "afterMCPExecution"}
+# The event that opens a conversation. Guard may count one as clean only if it saw it begin.
+_BEGIN = {"claude-code": "SessionStart", "codex": "SessionStart", "cursor": "sessionStart"}
+_AFTER_COMMAND = {**_AFTER, "cursor": "afterShellExecution"}
 # A cold runtime can miss its decision deadline; Guard then stops the call and files nothing.
 _UNDECIDED = (
     "could not obtain a native decision",
@@ -93,6 +98,7 @@ class Lane:
     #: Every reply the agent was given, also the ones before a call was tried again.
     heard: list[str] = field(default_factory=list)
     _call: int = 0
+    _begun: set[str] = field(default_factory=set)
     _next: int = 10
     _listed: int = 0
 
@@ -147,6 +153,16 @@ class Lane:
                 continue
             return [ask for ask in listed["asks"] if isinstance(ask, dict)]
 
+    def held(self) -> set[str]:
+        """The reviews Guard filed for steps it held without asking. ``asks`` leaves them out."""
+
+        store = f"{(self.guard_home / 'guard.db').as_uri()}?mode=ro"
+        with contextlib.closing(sqlite3.connect(store, uri=True, timeout=10)) as rows:
+            filed = rows.execute(
+                "select request_id, action_envelope_json from approval_requests where status = 'pending'"
+            )
+            return {str(name) for name, envelope in filed if json.loads(envelope or "{}").get("browser_held")}
+
     def wait_for_asks(self, known: set[str], seconds: float) -> list[dict[str, object]]:
         """The asks not in ``known``, once one shows up or ``seconds`` pass."""
 
@@ -168,7 +184,7 @@ class Lane:
         opener.write_text(f'#!/bin/sh\nprintf "%s\\n" "$1" >> {shlex.quote(str(opened))}\n', encoding="utf-8")
         opener.chmod(0o755)
         path = f"{stub}{os.pathsep}{self.env['PATH']}"
-        self.guard("dashboard", extra_env={"PATH": path, "DISPLAY": ":99"})
+        self.guard("dashboard", extra_env={"PATH": path, "DISPLAY": ":99", "BROWSER": str(opener)})
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             lines = opened.read_text(encoding="utf-8").split()
@@ -225,6 +241,7 @@ class Lane:
         return answer
 
     def _call_once(self, tool: str, arguments: dict[str, object]) -> Answer:
+        self._begin()
         self._call += 1
         stopped = self._hook(tool, arguments) if self.hooked else None
         if stopped is not None:
@@ -239,9 +256,27 @@ class Lane:
         self._next += 1
         request = {"jsonrpc": "2.0", "id": self._next, "method": "tools/call"}
         _, answer = session.request({**request, "params": {"name": tool, "arguments": arguments}})
-        if self.hooked and self.tool in _AFTER:
+        if self.hooked:
             self._after(tool, arguments, answer)
         return read_answer(answer)
+
+    def _begin(self) -> None:
+        """Tell the tool's hook that a new conversation starts, once, as the tool does."""
+
+        if not self.hooked or self.conversation in self._begun:
+            return
+        self._begun.add(self.conversation)
+        event = _BEGIN[self.tool]
+        payload: dict[str, object] = {"hook_event_name": event, "cwd": str(self.workspace)}
+        if self.tool == "cursor":
+            payload |= {"conversation_id": self.conversation, "workspace_roots": [str(self.workspace)]}
+        else:
+            payload |= {
+                "session_id": self.conversation,
+                "transcript_path": str(self.root / "transcript.jsonl"),
+                "source": "startup",
+            }
+        taken_in(event, self._run_hooks(event, "", payload, name="startup"))
 
     def _after(self, tool: str, arguments: dict[str, object], answer: dict[str, object]) -> None:
         """Tell the tool's hook what the call answered, as the tool does. Guard learns the open page from it."""
@@ -249,9 +284,30 @@ class Lane:
         event = _AFTER[self.tool]
         result = answer.get("result")
         content = result.get("content") if isinstance(result, dict) else None
-        payload = {**self._payload(event, tool, arguments), "tool_response": content or []}
-        for _ in self._run_hooks(event, tool, payload):
-            pass
+        payload = self._payload(event, tool, arguments)
+        if self.tool == "cursor":
+            payload["result_json"] = json.dumps(result or {})
+        elif self.tool == "codex":
+            payload["tool_response"] = result or {}
+        else:
+            payload["tool_response"] = content or []
+        taken_in(event, self._run_hooks(event, tool, payload))
+
+    def tell(self, command: str, output: str) -> None:
+        """Tell the tool's hook what a command of its own shell gave the agent."""
+
+        if not self.hooked:
+            return
+        event = _AFTER_COMMAND[self.tool]
+        self._call += 1
+        payload = {**self._payload(event, "Bash", {"command": command}), "tool_name": "Bash"}
+        if self.tool == "cursor":
+            payload |= {"tool_name": "Shell", "command": command, "output": output}
+        elif self.tool == "codex":
+            payload["tool_response"] = output
+        else:
+            payload["tool_response"] = {"stdout": output}
+        taken_in(event, self._run_hooks(event, "Bash", payload, name="Bash"))
 
     def _hook(self, tool: str, arguments: dict[str, object]) -> Answer | None:
         """How the tool's registered hook stopped the call, or None when it did not."""
@@ -264,11 +320,12 @@ class Lane:
         return None
 
     def _run_hooks(
-        self, event: str, tool: str, payload: dict[str, object]
+        self, event: str, tool: str, payload: dict[str, object], *, name: str | None = None
     ) -> Iterator[subprocess.CompletedProcess[str]]:
         """Each hook the tool registered for ``event``, run on ``payload`` one after the other."""
 
-        for argv in hook_commands(self.home / _HOOKS[self.tool][0], event, f"mcp__{self.server}__{tool}"):
+        heard_as = name or f"mcp__{self.server}__{tool}"
+        for argv in hook_commands(self.home / _HOOKS[self.tool][0], event, heard_as):
             yield subprocess.run(
                 argv,
                 input=json.dumps(payload),
@@ -327,6 +384,14 @@ def handler_argv(handler: dict[str, object]) -> list[str]:
     command, arguments = handler.get("command"), handler.get("args")
     argv = shlex.split(command) if isinstance(command, str) else command
     return [str(part) for given in (argv, arguments) if isinstance(given, list) for part in given]
+
+
+def taken_in(event: str, ran: Iterable[subprocess.CompletedProcess[str]]) -> None:
+    """Run the hooks that hear what the agent read. One that fails would leave every later check unproven."""
+
+    for done in ran:
+        if done.returncode != 0:
+            raise RuntimeError(f"the {event} hook failed with {done.returncode}, so Guard never took the answer in")
 
 
 def hook_refusal(code: int, stdout: str, stderr: str) -> str | None:
@@ -416,8 +481,10 @@ def lane(python: Path, tool: str, *, guard_config: str = "", driver: str = "play
         for directory in (made.guard_home, made.workspace):
             directory.mkdir(parents=True)
         made.guard_home.chmod(0o700)
-        # Playwright only starts a visible browser when it sees a display. The lane has none.
-        made.env.pop("DISPLAY", None)
+        # By path, because `ci` also names the folder beside this file.
+        keychain = Path(__file__).resolve().parents[1] / "ci/gauntlet/fixture_keychain.py"
+        runpy.run_path(str(keychain))["stage_fixture_keychain"](made.home)
+        made.env.pop("DISPLAY", None)  # The lane has none, and Playwright must not think so.
         baseline = alive_pids()
         try:
             made.guard("install", tool, "--workspace", str(made.workspace), "--json")

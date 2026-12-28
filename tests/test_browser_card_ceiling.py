@@ -9,14 +9,16 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+_SCRIPTS = str(ROOT / "scripts")
+sys.path.insert(0, _SCRIPTS)
 try:
     import browser_card_ceiling as ceiling
     import browser_lane_home as home
     import browser_live_session as live
     import browser_routine_task as routine
 finally:
-    sys.path.pop(0)
+    # The loaded scripts add the directory again, and `scripts/ci` would then hide the `ci` package.
+    sys.path[:] = [entry for entry in sys.path if entry != _SCRIPTS]
 
 FILE = ceiling.load()
 ROUTINE = [

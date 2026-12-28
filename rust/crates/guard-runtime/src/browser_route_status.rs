@@ -2,13 +2,14 @@
 //!
 //! | State           | Means                                                             |
 //! | --------------- | ----------------------------------------------------------------- |
-//! | `protected`     | set up, and Guard has answered a call from this route             |
-//! | `ready`         | set up, and no call from this route seen yet                      |
+//! | `protected`     | set up, and an answer from this route shows that it works now     |
+//! | `ready`         | set up, and no such answer: none yet, or only an earlier one      |
 //! | `not_protected` | something keeps the route's calls from Guard; names the one fix   |
 //! | `off`           | the person turned Guard off for this AI tool, so nothing warns    |
 //!
 //! `hol-guard status`, `hol-guard doctor`, `hol-guard browser doctor` and the dashboard all read
-//! this module, so they cannot disagree. A settings file alone never makes a route `protected`,
+//! this module, so they cannot disagree. A settings file alone never makes a route `protected`, nor
+//! does an answer from before the last change to Guard or to the AI tool's hooks (`Facts::proves`),
 //! and a store that cannot be read is a problem to name, not a route nobody used. Nothing here
 //! writes.
 
@@ -21,6 +22,7 @@ use crate::browser_doctor::hooks::{self, Gap};
 use crate::browser_driver_connect::{plan, Environment, DRIVERS, HARNESSES, SETTINGS_VARIABLES};
 use crate::browser_live::routes::Answered;
 use crate::browser_live::words::OTHER_DRIVER;
+use crate::claude_direct_browsers::{self, Direct};
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
 #[path = "browser_route_status_facts.rs"]
@@ -30,6 +32,7 @@ mod facts;
 mod tests;
 #[path = "browser_route_status_text.rs"]
 mod text;
+pub(crate) use text::harness_name;
 
 use facts::Facts;
 pub(crate) use text::render;
@@ -97,6 +100,10 @@ pub(crate) struct Status {
     /// Guard's records or settings are there and cannot be read, so the routes may not be all.
     pub(crate) unreadable: Option<&'static str>,
     pub(crate) routes: Vec<Route>,
+    /// Browser servers Claude Code starts outside Guard's connection. Only the hooks see them.
+    pub(crate) direct: Vec<Direct>,
+    /// Whether Guard's hooks stand in Claude Code for the tools of those servers.
+    pub(crate) direct_checked: bool,
 }
 
 impl Status {
@@ -108,25 +115,60 @@ impl Status {
             running,
             unreadable: facts.unread(),
             routes: routes(environment, &facts),
+            direct: claude_direct_browsers::outside(
+                &environment.home,
+                environment
+                    .variables
+                    .get("CLAUDE_CONFIG_DIR")
+                    .map(Path::new),
+                environment.variables.get("PWD").map(Path::new),
+            ),
+            direct_checked: hooks::gap(
+                environment,
+                "claude-code",
+                &ANY_BROWSER_TOOLS.map(str::to_owned),
+            )
+            .is_none(),
         }
     }
 
+    /// The same status for one AI tool only.
+    pub(crate) fn only(mut self, harness: &str) -> Self {
+        self.routes.retain(|route| route.harness == harness);
+        if harness != "claude-code" {
+            self.direct.clear();
+        }
+        self
+    }
+
     pub(crate) fn to_json(&self) -> Value {
-        json!({
+        let mut status = json!({
             "state": self.word(),
             "headline": self.headline(),
             "running": self.running,
             "routes": self.routes.iter().map(Route::to_json).collect::<Vec<_>>(),
-        })
+        });
+        if !self.direct.is_empty() {
+            status["starts_directly"] = json!(claude_direct_browsers::named(&self.direct));
+            status["starts_directly_checked"] = json!(self.direct_checked);
+        }
+        status
     }
 
     fn any(&self, state: State) -> bool {
         self.routes.iter().any(|route| route.state == state)
     }
 
-    /// `on` only when Guard runs, has answered a browser and no other route is open.
+    /// Whether Claude Code starts a browser server that neither the relay nor a hook sees.
+    pub(crate) fn has_open_direct(&self) -> bool {
+        !self.direct.is_empty() && !self.direct_checked
+    }
+
+    /// `on` only when Guard runs, a current answer shows that a route works and none is open.
     pub(crate) fn word(&self) -> &'static str {
-        if self.routes.is_empty() {
+        if self.has_open_direct() {
+            "attention"
+        } else if self.routes.is_empty() {
             if self.unreadable.is_some() {
                 "attention"
             } else {
@@ -176,7 +218,7 @@ fn routes(environment: &Environment, facts: &Facts) -> Vec<Route> {
         let mut seen: BTreeSet<String> = BTreeSet::new();
         for (driver, tools) in drivers(environment, harness, facts) {
             let gap = hooks::gap(environment, harness, &tools);
-            routes.push(route(facts, harness, &driver, gap.as_ref()));
+            routes.push(route(environment, facts, harness, &driver, gap.as_ref()));
             seen.insert(driver);
         }
     }
@@ -200,7 +242,7 @@ fn routes(environment: &Environment, facts: &Facts) -> Vec<Route> {
             drivers.insert(OTHER_DRIVER);
         }
         for driver in drivers {
-            routes.push(route(facts, harness, driver, gap.as_ref()));
+            routes.push(route(environment, facts, harness, driver, gap.as_ref()));
         }
     }
     routes
@@ -247,7 +289,13 @@ fn drivers(environment: &Environment, harness: &str, facts: &Facts) -> Vec<(Stri
 }
 
 /// The state of one route, from what stands between its calls and Guard and what Guard answered.
-fn route(facts: &Facts, harness: &str, driver: &str, gap: Option<&Gap>) -> Route {
+fn route(
+    environment: &Environment,
+    facts: &Facts,
+    harness: &str,
+    driver: &str,
+    gap: Option<&Gap>,
+) -> Route {
     let tool = text::harness_name(harness);
     let last = facts
         .answered()
@@ -298,7 +346,10 @@ fn route(facts: &Facts, harness: &str, driver: &str, gap: Option<&Gap>) -> Route
     } else if facts.only_records(harness) {
         let reason = format!("Guard only records in {tool} (Watch mode).");
         (State::Off, Some(reason), None)
-    } else if last.is_some() {
+    } else if last.as_ref().is_some_and(|(at, version)| {
+        let now = chrono::Utc::now().timestamp();
+        facts.proves(environment, harness, (*at, version), now)
+    }) {
         (State::Protected, None, None)
     } else {
         (State::Ready, None, None)
@@ -347,7 +398,12 @@ pub(crate) fn dispatch(args: &Value, guard_home: &str) -> KindResult {
             Some((name.clone(), value))
         })
         .collect();
+    let mut variables: std::collections::HashMap<String, String> = variables;
+    if let Some(folder) = folder {
+        variables.insert("PWD".to_owned(), folder.to_string_lossy().into_owned());
+    }
     let environment = Environment {
+        claude_commands: false,
         home: named("home")?.into(),
         variables,
     };

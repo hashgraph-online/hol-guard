@@ -110,6 +110,21 @@ def test_portable_openai_inline_hooks_include_declared_events(tmp_path):
     assert "hooks:SessionStart" in result.declared_capabilities
 
 
+def test_manifest_cannot_claim_verified_portable_hooks(tmp_path):
+    _write_plugin(
+        tmp_path,
+        capabilities={
+            "portable_hook_execution": ["PostToolUse/host"],
+            " portable_hook_input ": ["tool_result"],
+        },
+    )
+
+    result = scan_plugin(tmp_path, OPTIONS)
+
+    assert result.ecosystems == ("agent-plugins",)
+    assert not any("portable_hook_" in capability for capability in result.declared_capabilities)
+
+
 def test_portable_openai_hooks_keep_local_evidence_and_skip_external_files(tmp_path):
     package_root = tmp_path / "guide"
     _write_plugin(
@@ -544,8 +559,10 @@ def test_wrong_plugin_spec_has_a_redacted_conformance_finding(tmp_path, monkeypa
     )
     assert finding.file_path == str(Path("nested") / "plugin.json")
     assert "Contents supplied by the package" not in finding.description
-    assert result.integrations[0].status == "completed"
-    assert result.integrations[0].metadata["conformant"] == "false"
+    assert result.integrations[0].status == "partial"
+    assert "conformant" not in result.integrations[0].metadata
+    check = next(c for group in result.categories for c in group.checks if c.name == "Agent Plugins 1.0 conformance")
+    assert not check.completed and not check.passed
 
 
 def test_missing_native_validator_is_a_universal_coverage_gap(tmp_path, monkeypatch):

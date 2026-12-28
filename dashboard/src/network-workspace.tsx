@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Activity, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniBeaker } from "react-icons/hi2";
 import { AgentDestinations, agentDestinations, NetworkStart, focusNetworkName, focusSetupError } from "./network-start";
@@ -23,8 +23,9 @@ import { NetworkSwarm } from "./network-swarm";
 import { useNetworkDraft } from "./use-network-draft";
 import { NetworkProfiles, useEnrollmentScope } from "./network-profiles";
 
-// The lazy workspace can remount while a save is in flight. Only its current
-// instance may react to completion. No membership or credentials are retained.
+const OverviewConversation = lazy(() => import("./network-thread"));
+
+// Only the mounted workspace handles a late save. Keep no membership or credentials here.
 let notifyNetworkSaved: ((uncertainRoute?: string) => void) | undefined;
 // Only the two setup paths can be marked. Acknowledge each via All Clusters.
 const unconfirmedSetup = new Set<string>();
@@ -35,6 +36,8 @@ function subscribeSetup(listener: () => void) {
 }
 
 const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" };
+
+function openCigarSettings() { window.open("/cigar?section=runtime", "_blank", "noopener,noreferrer"); }
 
 export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (harness: string) => void; cloudWorkspace?: string | null; cloudProfile?: GuardCloudUserProfile | null; enrollmentAgent?: string; alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
   const enrollmentScope = useEnrollmentScope(props.cloudProfile, props.cloudWorkspace);
@@ -62,7 +65,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const [pairing, setPairing] = useState(false);
   const [agentForm, setAgentForm] = useState(emptyAgentForm);
   useNetworkDraft(!!name || Object.entries(emptyAgentForm).some(([key, value]) => agentForm[key as keyof typeof agentForm] !== value));
-  const [section, setSection] = useState<{ route: string; project?: ContextWorkspaceScope; inviteSetup?: boolean; owner?: number; suggestion?: ApprovedSuggestion; tab: 'swarm' | 'activity' | 'agents' | 'context' | 'work' | 'policies' | 'audit' }>();
+  const [section, setSection] = useState<{ route: string; team?: Pick<ContextWorkspaceScope, "app" | "scope_id">[]; manageApp?: string; project?: ContextWorkspaceScope; inviteSetup?: boolean; owner?: number; suggestion?: ApprovedSuggestion; tab: 'swarm' | 'activity' | 'agents' | 'context' | 'work' | 'policies' | 'audit' }>();
   const route = props.route ?? '/clusters';
   const uncertain = useSyncExternalStore(subscribeSetup, () => unconfirmedSetup.has(route), () => false);
   let routeNetworkId: string | null = null;
@@ -100,7 +103,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
   const canEnroll = status?.enrollment_available;
   const localPicker = status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(selectedNetwork?.device_enrollment_ref);
-  const showAgents = useCallback((target: string) => setSection({ route: target, tab: "agents" }), []);
+  const showAgents = useCallback((target: string, manageApp?: string) => setSection({ route: target, tab: "agents", manageApp }), []);
   const openAgentPicker = useClusterAgentPicker(route, !!routeNetworkId && props.alphaEligible && props.enabled, activeTab === "agents" && canAdd, workspaceNode, props.onNavigate, showAgents);
   // Swarm's generic Add has no session to register. Use the same local picker as Overview.
   const destinations = props.enrollmentAgent === "" && route === "/clusters" && !section && !statusUnavailable
@@ -109,8 +112,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   useEffect(() => {
     if (onlyDestination) openAgentPicker("/clusters/" + encodeURIComponent(onlyDestination));
   }, [onlyDestination, openAgentPicker]);
-  // Keep the draft mounted through a failed refresh. Only live status supplies
-  // recipients and the epoch, so a stale review cannot start delivery.
+  // A failed refresh keeps the draft mounted. Only live status supplies recipients and the epoch.
   const contextNetwork = activeTab === "context" ? savedNetwork : undefined;
   const contextUnavailable = !!contextNetwork && statusUnavailable;
   const [destination, setDestination] = useState('');
@@ -176,7 +178,6 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     }
     props.onNavigate("/clusters");
   }
-
   async function createNetwork() {
     if (creating || !name.trim() || !status?.enabled || statusUnavailable || status.recovery_required) return;
     setCreating(true);
@@ -252,7 +253,6 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   useEffect(() => {
     if (!props.alphaEligible || !props.enabled || !rosterVisible) return;
     setRosterState('loading');
-    setAgents([]);
     const request = ++collectionRequests.current.agents;
     void fetchAgentNetworkAgents().then((response) => {
       if (request !== collectionRequests.current.agents) return;
@@ -414,23 +414,27 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     {routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && <p role="status">
       {status ? "This Cluster is no longer on this device." : "Checking membership…"}
     </p>}
-    {activeTab === 'swarm' && selectedNetwork && (
+    {savedNetwork && <Activity mode={selectedNetwork && activeTab === 'swarm' ? 'visible' : 'hidden'} key={JSON.stringify([enrollmentScope, savedNetwork.network_id, savedNetwork.device_enrollment_ref])}>
       <section className="space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-3 sm:p-8" aria-label="Cluster overview">
-        <NetworkSwarm key={selectedNetwork.network_id} clusterName={networkLabel(selectedNetwork)} agents={roster}
+        <div className="flex flex-wrap items-center gap-3">
+          {canAdd && <ActionButton type="button" onClick={() => openAgentPicker(route)} variant={roster.some(a => a.state === "local") ? "outline" : "primary"}>Add an agent</ActionButton>}
+          {savedNetwork.can_invite && <InviteShortcut key={savedNetwork.network_id} />}
+        </div>
+        {status?.enrollment_auth === "cloud_dpop_v1" && !savedNetwork.mls_epoch_update_required && isDeviceRef(savedNetwork.device_enrollment_ref) && savedNetwork.device_enrollment_ref &&
+          <Suspense fallback={null}><OverviewConversation team={section?.route === route && section.owner === enrollmentScope ? section.team : undefined} network={savedNetwork.network_id}
+            canStart={savedNetwork.can_start_codex === true} canStartOmp={savedNetwork.can_start_omp === true}
+            rosterReady={rosterState==="ready"} nativeSetup={savedNetwork.local_app_setup === true} device={savedNetwork.device_enrollment_ref} apps={roster.filter(a=>a.state==="local").map(a=>a.provider)} /></Suspense>}
+        <NetworkSwarm key={savedNetwork.network_id} clusterName={networkLabel(savedNetwork)} agents={roster}
           canAdd={canAdd} manageApp={localPicker && canAdd ? app => openAgentPicker(route, app) : undefined} retry={() => setRosterRevision(v => v + 1)}
           loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
-        <div className="flex flex-wrap items-center gap-3">
-          {canAdd && <ActionButton type="button" onClick={() => openAgentPicker(route)} className="bg-blue-700! hover:bg-blue-800!">Add an agent</ActionButton>}
-          {selectedNetwork.can_invite && <InviteShortcut key={selectedNetwork.network_id} />}
-        </div>
-        {needsPeer && selectedNetwork.messaging_setup &&
+        {needsPeer && savedNetwork.messaging_setup &&
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-blue-100 pt-3 text-sm text-slate-700">
             <p>Once both devices have joined, connect them to share notes.</p>
             <ActionButton variant="outline" onClick={() => openContext()}>Connect devices</ActionButton>
           </div>}
-        {selectedNetwork.mls_epoch_update_required && <p role="status">{keyStatus(selectedNetwork)}</p>}
+        {savedNetwork.mls_epoch_update_required && <p role="status">{keyStatus(savedNetwork)}</p>}
       </section>
-    )}
+    </Activity>}
     {!firstUse && activeTab !== 'swarm' && (!routeNetworkId || selectedNetwork || contextUnavailable) && (
     <section hidden={contextUnavailable} inert={contextUnavailable} className={selectedNetwork && activeTab === "agents" ? "sr-only" : "rounded-2xl border border-brand-dark/10 bg-white p-3 sm:p-6"}>
       <SectionLabel>{tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity"}</SectionLabel>
@@ -451,18 +455,19 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           refresh={refreshNetworkStatus} status={status ?? undefined} cloudProfile={props.cloudProfile} />}
       {activeTab === "agents" && !routeNetworkId && !statusUnavailable && !props.enrollmentAgent &&
         <AgentDestinations status={status} open={openAgentPicker} />}
-      {contextNetwork && <NetworkContextPanel setup={() => props.onNavigate("/cigar?section=runtime")} suggestion={section?.owner === enrollmentScope ? section.suggestion : undefined} initialProject={section?.owner === enrollmentScope ? section.project : undefined} epoch={sendEpoch} rekeyRequired={contextNetwork.mls_epoch_update_required} key={`${enrollmentScope}:${contextNetwork.network_id}`} proposals={proposals} networkId={contextNetwork.network_id} recipients={selectedNetwork?.context_recipients ?? []} pendingSends={contextNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
+      {contextNetwork && <NetworkContextPanel setup={openCigarSettings} suggestion={section?.owner === enrollmentScope ? section.suggestion : undefined} initialProject={section?.owner === enrollmentScope ? section.project : undefined} epoch={sendEpoch} rekeyRequired={contextNetwork.mls_epoch_update_required} key={`${enrollmentScope}:${contextNetwork.network_id}`} proposals={proposals} networkId={contextNetwork.network_id} recipients={selectedNetwork?.context_recipients ?? []} pendingSends={contextNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
       <NetworkWorkPanel key={routeNetworkId ?? ""} networkId={routeNetworkId} onNavigate={props.onNavigate} active={activeTab === 'work' && (!routeNetworkId || !!selectedNetwork)} />
     </section>
     )}
     {activeTab === 'agents' && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork)
       ? <div hidden={statusUnavailable} inert={statusUnavailable}>
-          <NetworkEnrollmentPanel key={enrollmentScope} suggestion={props.cloudProfile?.display_name ?? undefined} initialAgent={route === "/clusters" ? props.enrollmentAgent : undefined} scope={routeNetworkId ?? undefined} status={status}
+          <NetworkEnrollmentPanel inactive={statusUnavailable} key={enrollmentScope} suggestion={props.cloudProfile?.display_name ?? undefined} initialAgent={route === "/clusters" ? props.enrollmentAgent : undefined} scope={routeNetworkId ?? undefined} status={status}
             continueMessaging={inviteSetup ? reviewClusterRequest : undefined} continueLabel={inviteSetup ? "Return to join request" : undefined}
-            selection={!inviteSetup && selectedNetwork ? { choose: openContext, setup: () => props.onNavigate("/cigar?section=runtime"), apps: props.localApps, failed: rosterState === "failed",
-              roster: rosterState === "ready" ? roster : undefined, refresh: () => setRosterRevision(v => v + 1) } : undefined}
+            selection={!inviteSetup && selectedNetwork ? { choose: openContext, setup: openCigarSettings, apps: props.localApps, failed: rosterState === "failed",
+              manageApp: section?.route === route ? section.manageApp : undefined, onManageOpened: () => setSection(s => s === section && s?.manageApp ? { ...s, manageApp: undefined } : s),
+              openConversation: team => setSection({ route, tab: "swarm", owner: enrollmentScope, team }), roster: rosterState === "ready" ? roster : undefined, refresh: () => setRosterRevision(v => v + 1) } : undefined}
             checks={props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp }} onNavigate={props.onNavigate} />
-          <DesktopAppHints apps={status.desktop_apps} onReview={selectedNetwork ? () => openContext() : undefined} />
+          {!selectedNetwork?.local_app_setup && <DesktopAppHints apps={status.desktop_apps} onReview={selectedNetwork ? () => openContext() : undefined} />}
         </div> : null}
     {savedNetwork && activeTab === "agents" && profiles}
     {activeTab === 'agents' && !localPicker && rosterState === 'failed' && <div role="status">

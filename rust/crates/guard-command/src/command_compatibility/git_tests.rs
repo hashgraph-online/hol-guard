@@ -682,7 +682,7 @@ fn the_unstaged_index_comparison_reads_what_diff_owns() {
 #[test]
 fn a_home_variable_route_needs_a_home_that_reaches_git_as_one_word() {
     let root = tempfile::tempdir().unwrap();
-    let root = std::fs::canonicalize(root.path()).unwrap();
+    let root = crate::runtime_read_paths::canonicalize_text(root.path()).unwrap();
     let route = |home: &str| {
         let home = root.join(home);
         let project = home.join("proj");
@@ -711,7 +711,10 @@ fn a_home_variable_route_needs_a_home_that_reaches_git_as_one_word() {
         Some(vec!["status".to_owned(), "--short".to_owned()])
     );
     assert_eq!(route("guard home"), None);
-    assert_eq!(route("guard*home"), None);
+    // Windows cannot hold a folder whose name has a `*`.
+    if cfg!(unix) {
+        assert_eq!(route("guard*home"), None);
+    }
 }
 
 /// `git-stage(1)` is documented as a synonym of `git-add(1)`. The rule owner

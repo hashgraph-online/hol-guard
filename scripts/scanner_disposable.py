@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 
 from mcp.types import CallToolResult, InitializeResult
 
-from codex_plugin_scanner.guard.schemas.release_scan import _files, _read
+from codex_plugin_scanner.guard.schemas.release_scan import _files, _source
 from codex_plugin_scanner.mcp_stdio_protocol import _parse_mcp_messages
 from codex_plugin_scanner.release_binding import compare_release_write
 from codex_plugin_scanner.release_measurement import ReleaseSource
@@ -54,7 +54,8 @@ os.chdir('/tmp')
 with open('server.py', 'xb') as f:
     f.write(base64.b64decode(sys.stdin.buffer.readline(400000).strip(), validate=True))
 print('ready', flush=True)
-os.execve('/usr/local/bin/python3', ['python','-I','server.py'], {'HOME':'/tmp','PATH':'/usr/bin','LANG':'C.UTF-8'})
+python = '/usr/local/bin/python3'
+os.execve(python, [python,'-I','server.py'], {'HOME':'/tmp','PATH':'/usr/bin','LANG':'C.UTF-8'})
 """
 
 
@@ -386,7 +387,7 @@ async def _run_container(script: bytes, root: Path, image: str, status: ProbeDia
 
 
 def _snapshot(root: Path, commit: Path) -> ReleaseSource:
-    return ReleaseSource(_read(str(commit), 65536), _files(root))
+    return _source(commit, _files(root))
 
 
 def main(argv=None) -> int:

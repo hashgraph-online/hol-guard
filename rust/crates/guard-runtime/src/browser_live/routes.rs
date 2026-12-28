@@ -15,14 +15,15 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use guard_command::browser_hook_route::hook_browser_route;
 use guard_contracts::GuardHookEnvelopeV2;
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
-use super::call::{Call, HOOK_ROUTE};
-use super::history::KEPT_SECONDS;
+use super::call::{since, Call, HOOK_ROUTE};
+use super::history::{self, KEPT_SECONDS};
 use super::words::OTHER_DRIVER;
 use crate::browser_driver_connect::{plan, Environment, DRIVERS, SETTINGS_VARIABLES};
 use crate::hook_direct::saved_decision::review_request::browser::session_ref_digest;
@@ -65,6 +66,9 @@ pub(crate) struct Renamed {
     pub(super) home: PathBuf,
     /// The settings variables of the process that relayed the call. `None` when nothing said them.
     pub(super) variables: Option<HashMap<String, String>>,
+    /// The driver the first look found. Every record of one call names the same one, also when the
+    /// settings change between two of them.
+    pub(super) found: Arc<OnceLock<Option<&'static str>>>,
 }
 
 impl Renamed {
@@ -77,16 +81,22 @@ impl Renamed {
             server,
             home,
             variables: None,
+            found: Arc::default(),
         })
     }
 
     /// The first-party driver the settings of `harness` start under this name.
     fn driver(&self, harness: &str) -> Option<&'static str> {
+        *self.found.get_or_init(|| self.look_up(harness))
+    }
+
+    fn look_up(&self, harness: &str) -> Option<&'static str> {
         let environment = Environment {
             home: self.home.clone(),
             variables: self.variables.clone().unwrap_or_else(|| {
                 Environment::current().map_or_else(Default::default, |own| own.variables)
             }),
+            claude_commands: false,
         };
         DRIVERS.iter().find_map(|driver| {
             let plan = plan(driver.id, harness, &environment).ok()?;
@@ -145,6 +155,7 @@ pub(crate) fn note_hook_answer(
             server,
             home: PathBuf::from(&source.home_dir),
             variables: None,
+            found: Arc::default(),
         }),
         lane: HOOK_ROUTE,
         session: envelope
@@ -156,6 +167,61 @@ pub(crate) fn note_hook_answer(
 }
 
 impl Answer {
+    /// The same call, with the driver of a server the user named themselves looked up.
+    pub(super) fn named(mut self) -> Self {
+        let renamed = self.renamed.take();
+        self.driver = renamed
+            .and_then(|renamed| renamed.driver(&self.harness))
+            .unwrap_or(self.driver);
+        self
+    }
+
+    /// Counts a call that happened at `at_ms`, unless the user cleared this device's browser
+    /// memory since.
+    pub(super) fn write_unless_forgotten(
+        &self,
+        connection: &Connection,
+        at_ms: i64,
+    ) -> rusqlite::Result<()> {
+        if since(history::device_forgotten_ms(connection), at_ms) {
+            return Ok(());
+        }
+        let listed = !since(history::forgotten_ms(connection), at_ms);
+        self.write(connection, listed, at_ms / 1_000)
+    }
+
+    #[cfg(test)]
+    pub(super) fn of_hook_for_test(guard_home: &Path, lane: &'static str, session: &str) -> Self {
+        Self {
+            guard_home: guard_home.to_owned(),
+            harness: "claude-code".to_owned(),
+            driver: OTHER_DRIVER,
+            renamed: None,
+            lane,
+            session: Some(session.to_owned()),
+            held: false,
+        }
+    }
+
+    /// Counts the call, which its route already lists, as made safe. When the history was cleared
+    /// since, the call is in the row without a session.
+    pub(super) fn made_safe_in(&self, connection: &Connection) -> rusqlite::Result<()> {
+        connection
+            .execute(
+                "update browser_route_answers set made_safe = made_safe + 1 \
+                 where harness = ?1 and driver = ?2 and lane = ?3 and session_key = \
+                 (select max(session_key) from browser_route_answers where harness = ?1 \
+                 and driver = ?2 and lane = ?3 and session_key in (?4, ''))",
+                params![
+                    self.harness,
+                    self.driver,
+                    self.lane,
+                    self.session.as_deref().unwrap_or(NO_SESSION),
+                ],
+            )
+            .map(drop)
+    }
+
     /// Adds the call to its route. `listed` is false once the user forgot the history since the
     /// call: the route still counts it, under no session.
     pub(super) fn write(

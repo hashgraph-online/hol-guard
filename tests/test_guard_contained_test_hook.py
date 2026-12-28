@@ -92,6 +92,8 @@ def test_execution_authority_uses_the_prepared_test_working_directory(tmp_path, 
     )
     assert [call["workspace"] for call in calls] == [tmp_path.resolve(), target.resolve()]
     assert [call["deadline"] for call in calls] == projection_deadlines
+    # The Git questions of one host step do not fit the lane's 0.75 s on Windows.
+    assert [call["direct_answer_seconds"] for call in calls] == [2.5, 2.5]
     assert all(call["payload"]["guard_execution_environment"] == projected for call in calls)
 
 

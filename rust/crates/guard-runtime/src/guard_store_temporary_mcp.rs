@@ -277,7 +277,10 @@ fn covers(item: &Value, grant: &Grant<'_>) -> bool {
             && (grant.whole_server || candidate_category == grant.category);
     };
     let clean = intent.as_object().is_some_and(surface_clean);
-    if !tier.allows(target, clean) {
+    // The files of a waiting upload may have changed since Guard read them, so one answer never
+    // settles another upload that waits.
+    // A tool of a page waits for its own answer too: its arguments differ from call to call.
+    if matches!(tier, GrantTier::Upload | GrantTier::PageTool) || !tier.allows(target, clean) {
         return false;
     }
     site_scope(intent).is_some_and(|candidate| {

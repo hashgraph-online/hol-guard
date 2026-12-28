@@ -29,6 +29,7 @@ impl Home {
         Environment {
             home: self.path().to_path_buf(),
             variables: HashMap::new(),
+            claude_commands: false,
         }
     }
 
@@ -56,6 +57,8 @@ impl Home {
             running,
             unreadable: facts.unread(),
             routes: routes(&self.environment(), facts),
+            direct: Vec::new(),
+            direct_checked: true,
         }
     }
 }
@@ -78,6 +81,11 @@ fn installed(rows: &[(&str, bool)]) -> Facts {
     }
 }
 
+/// A moment after the settings the test just wrote.
+fn soon() -> i64 {
+    chrono::Utc::now().timestamp() + 60
+}
+
 fn answer(harness: &str, driver: &str) -> Answered {
     Answered {
         harness: harness.to_owned(),
@@ -86,8 +94,8 @@ fn answer(harness: &str, driver: &str) -> Answered {
         answered: 3,
         held: 0,
         made_safe: 0,
-        last_unix: 1_750_000_000,
-        version: "9.9.9".to_owned(),
+        last_unix: soon(),
+        version: crate::daemon_edge::package_version().to_owned(),
     }
 }
 
@@ -111,14 +119,72 @@ fn a_route_is_ready_until_guard_answers_it_and_then_protected() {
     facts.answered = Some(vec![answer("claude-code", PANE)]);
     let on = home.status(&facts, true);
     assert_eq!(pane(&on).state, State::Protected);
+    let given = &facts.answered.as_ref().unwrap()[0];
     assert_eq!(
         pane(&on).last,
-        Some((1_750_000_000, "9.9.9".to_owned())),
+        Some((given.last_unix, given.version.clone())),
         "the date and the version come from the answer"
     );
     assert_eq!(on.headline(), "Browser protection is on.");
     // The other built-in browser was never answered, and says so.
     assert!(on.any(State::Ready));
+}
+
+/// An answer from before Guard or the hooks changed, or from long ago, is history. The route keeps
+/// its date and version, and nothing says that protection is on.
+#[test]
+fn an_answer_that_no_longer_speaks_for_the_route_is_only_history() {
+    let home = Home::new().claude_with_guard();
+    let current = answer("claude-code", PANE);
+    let now = chrono::Utc::now().timestamp();
+    let day = 24 * 60 * 60;
+    let other_version = Answered {
+        version: "9.9.9".to_owned(),
+        ..current.clone()
+    };
+    let before_the_hooks = Answered {
+        last_unix: now - 60,
+        ..current.clone()
+    };
+    let mut facts = installed(&[("claude-code", true)]);
+    for old in [other_version, before_the_hooks] {
+        facts.answered = Some(vec![old.clone()]);
+        let status = home.status(&facts, true);
+        assert_eq!(pane(&status).state, State::Ready, "{old:?}");
+        assert_eq!(status.word(), "ready");
+        assert_eq!(pane(&status).last, Some((old.last_unix, old.version)));
+        let text = super::render(&status);
+        assert!(text.starts_with("Browser protection is set up. Guard last checked"));
+        assert!(text.contains("not checked since") && !text.contains("Protected"));
+    }
+
+    // The same hooks, written long ago: only the age of the answer counts now.
+    let settings = home.path().join(".claude/settings.json");
+    let written = std::time::SystemTime::now() - std::time::Duration::from_secs(30 * 24 * 60 * 60);
+    let file = fs::File::options().write(true).open(settings).unwrap();
+    file.set_modified(written).unwrap();
+    for (age, state) in [(6 * day, State::Protected), (8 * day, State::Ready)] {
+        facts.answered = Some(vec![Answered {
+            last_unix: now - age,
+            ..current.clone()
+        }]);
+        assert_eq!(pane(&home.status(&facts, true)).state, state, "{age}");
+    }
+}
+
+/// Cursor keeps its browser connections apart from its hooks, and a new one has answered nothing.
+#[test]
+fn a_changed_cursor_connection_makes_an_answer_history() {
+    let home = Home::new();
+    let folder = home.path().join(".cursor");
+    fs::create_dir_all(&folder).unwrap();
+    let facts = installed(&[("cursor", true)]);
+    let version = crate::daemon_edge::package_version();
+    let now = chrono::Utc::now().timestamp();
+    let proves = || facts.proves(&home.environment(), "cursor", (now - 60, version), now);
+    assert!(proves());
+    fs::write(folder.join("mcp.json"), "{}").unwrap();
+    assert!(!proves());
 }
 
 #[test]
@@ -339,4 +405,45 @@ fn the_operation_reads_only_the_guard_home_that_was_checked() {
     // The relative settings folder was found from where the command ran.
     assert_eq!(status["routes"][0]["driver"], PANE);
     assert!(super::dispatch(&args, "/another/home").is_err());
+}
+
+#[test]
+fn a_browser_claude_code_starts_past_guard_is_named() {
+    let home = Home::new().claude_with_guard();
+    let guard_home = home.path().join(".hol-guard");
+    let read = || Status::read(&home.environment(), &guard_home, true).to_json();
+    assert_eq!(read().get("starts_directly"), None);
+
+    home.write(
+        ".claude.json",
+        &json!({"projects": {"/work/example": {"mcpServers": {
+            "playwright": {"command": "npx", "args": ["@playwright/mcp@latest"]},
+            "notes": {"command": "notes-server"},
+        }}}}),
+    );
+    let named = read()["starts_directly"].as_str().unwrap().to_owned();
+    assert!(named.starts_with("playwright ("), "{named}");
+    assert!(!named.contains("notes"), "{named}");
+    assert_eq!(read()["starts_directly_checked"], true);
+    let shown = super::render(&Status::read(&home.environment(), &guard_home, true));
+    assert!(shown.contains("Guard's hooks check them."), "{shown}");
+
+    home.write(".claude/settings.json", &json!({"disableAllHooks": true}));
+    assert_eq!(read()["starts_directly_checked"], false);
+    assert_eq!(read()["state"], "attention");
+    let shown = super::render(&Status::read(&home.environment(), &guard_home, true));
+    assert!(!shown.contains("hooks check them."), "{shown}");
+
+    // Asked about another AI tool, what Claude Code starts is not part of the answer.
+    let only = |harness: &str| {
+        let status = Status::read(&home.environment(), &guard_home, true).only(harness);
+        status.to_json()
+    };
+    assert_eq!(only("claude-code")["state"], "attention");
+    assert_eq!(only("codex")["state"], "none");
+    assert_eq!(only("codex").get("starts_directly"), None);
+    assert!(
+        shown.contains("does not protect the browser in Claude Code"),
+        "{shown}"
+    );
 }

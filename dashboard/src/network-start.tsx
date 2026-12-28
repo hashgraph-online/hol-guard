@@ -38,7 +38,11 @@ export function focusAfterRender(node: HTMLElement, previous: Element | null, do
   document.addEventListener("focusin", onFocus, { once: true });
   const timer = window.setTimeout(() => {
     document.removeEventListener("focusin", onFocus);
-    if (!moved && node.isConnected && document.activeElement === previous) node.focus();
+    // Hiding the overview keeps the draft mounted but can blur its button
+    // after the picker has rendered. Respect any focus the user chose.
+    const blurred = document.activeElement === document.body &&
+      previous instanceof HTMLElement && !previous.getClientRects().length;
+    if (!moved && node.isConnected && (document.activeElement === previous || blurred)) node.focus();
     done?.();
   }, 120);
   return () => {

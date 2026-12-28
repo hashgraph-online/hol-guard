@@ -341,6 +341,8 @@ pub(crate) fn scoped_intent(
     let mut scoped = fields.clone();
     // Only the projection below names the verb a durable allow binds.
     scoped.remove("verb");
+    // Only `browser_site_upload::mark` says what Guard found in the files.
+    scoped.remove(crate::browser_site_upload::UPLOAD_FILES);
     if let Some(origin) = crate::browser_page_scope::page_origin(fields, arguments, page_url) {
         scoped.insert("target_origin".to_owned(), json!(origin));
         scoped.insert(
@@ -371,6 +373,7 @@ pub(crate) fn scoped_intent(
     if delegates(&scoped) && !stays_on_site(&scoped, arguments) {
         scoped.insert("element".to_owned(), json!("off_site_task"));
     }
+    crate::browser_page_tool_mark::mark(&mut scoped, arguments);
     Value::Object(scoped)
 }
 

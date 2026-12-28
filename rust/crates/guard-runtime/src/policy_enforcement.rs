@@ -477,10 +477,10 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
 mod alternative;
 #[path = "policy_enforcement_browser.rs"]
 mod browser;
-pub(crate) use browser::BROWSER_REAPPROVAL_REASON;
+pub(crate) use browser::{ships_with_product, BROWSER_REAPPROVAL_REASON};
 #[path = "policy_enforcement_browser_launch.rs"]
 mod browser_launch;
-pub(crate) use browser_launch::{every_entry as every_server_entry, relayed_launch, Relayed};
+pub(crate) use browser_launch::{every_server_entry, relayed_launch, starts_own_browser, Relayed};
 #[path = "policy_enforcement_omp_eval.rs"]
 mod eval_output;
 #[path = "policy_enforcement_post.rs"]

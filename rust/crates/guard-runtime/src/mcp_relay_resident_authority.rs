@@ -1,10 +1,10 @@
-//! The resident relay authority's trait answers and the decide wire: how a
-//! `tools/call` becomes a decide request and how the resident's reply is read.
+//! The resident relay authority's trait answers and the decide wire.
+
+use guard_browser_relay::page_gate::{FormBody, PageLoad};
 
 use super::*;
 /// A package evaluation borrows the same lane a decision travels on: the
-/// resident is already discovered, its direct-lane identity already checked,
-/// and an evaluation's rounds are requests like any other.
+/// resident is already discovered and its direct-lane identity checked.
 impl crate::supply_chain_eval_transport::ResidentLane for ResidentRelayAuthority {
     fn exchange_until(&mut self, payload: &[u8], deadline: Instant) -> Option<Vec<u8>> {
         let guard_home = PathBuf::from(&self.facts.as_ref()?.guard_home);
@@ -28,6 +28,10 @@ impl RelayAuthority for ResidentRelayAuthority {
     ) -> ToolCallVerdict {
         let id = message.get("id");
         let no_decision = || ToolCallVerdict::Respond(no_decision_response(id, params));
+        if !self.await_feed() {
+            defer::note(defer::ANSWER_UNRECORDED);
+            return no_decision();
+        }
         let Some(facts) = self.facts.as_ref() else {
             defer::note(defer::FACTS_UNAVAILABLE);
             return no_decision();
@@ -46,6 +50,7 @@ impl RelayAuthority for ResidentRelayAuthority {
         let started = self.page.started_package();
         let relayed = self.page.relayed();
         let page = self.page.for_decide();
+        let open_page = page.map(|page| page.url.to_owned());
         // The site to remember as allowed, when the answer says a site grant
         // allowed the call: a mock or a saved secret is probed for as well.
         let confirmed_page = page
@@ -58,9 +63,11 @@ impl RelayAuthority for ResidentRelayAuthority {
             return no_decision();
         };
         // BPN-T074: sent only when set, so every other request reads as it did before.
-        if crate::browser_fill_relay::ready(started, params) {
-            request["browser_fill_ready"] = Value::Bool(true);
-        }
+        let open_page = open_page.as_deref();
+        let button = self.first_click.button(params, open_page);
+        crate::browser_fill_relay::note(started, params, open_page, button, &mut request);
+        self.first_click
+            .note(started, params, open_page, &mut request);
         if relayed
             && crate::guard_config_load::browser_team_policy(Path::new(&facts.guard_home))
                 .relay_required
@@ -91,7 +98,14 @@ impl RelayAuthority for ResidentRelayAuthority {
         }
         let mut granted_page = None;
         let verdict = match output.as_deref().and_then(reply) {
-            Some(Reply::Forward { ticket, site_grant }) => {
+            Some(Reply::Forward {
+                ticket,
+                site_grant,
+                sign_in,
+            }) => {
+                if sign_in {
+                    crate::browser_fill_relay::arm(&message);
+                }
                 granted_page = confirmed_page.filter(|_| site_grant);
                 ToolCallVerdict::Forward(ForwardTicket {
                     message,
@@ -130,7 +144,7 @@ impl RelayAuthority for ResidentRelayAuthority {
         match &verdict {
             ToolCallVerdict::Respond(_) => self.flush_direct_evidence(&guard_home),
             ToolCallVerdict::Forward(ticket) => {
-                self.page.cover(&ticket.message);
+                self.forwarding(&ticket.message);
                 match granted_page {
                     Some(url) => self.page.forwarding_on_confirmed(&url),
                     None => self.page.forwarding(),
@@ -172,7 +186,7 @@ impl RelayAuthority for ResidentRelayAuthority {
                     evidence: Some(evidence),
                 }));
                 if let ToolCallVerdict::Forward(ticket) = &verdict {
-                    self.page.cover(&ticket.message);
+                    self.forwarding(&ticket.message);
                     self.page.forwarding();
                 }
                 verdict
@@ -220,15 +234,29 @@ impl RelayAuthority for ResidentRelayAuthority {
 
     fn complete(&mut self, ticket: ForwardTicket, mut response: Value) -> Value {
         crate::browser_fill_relay::clean(self.page.started_package(), &mut response);
-        self.commits.due.extend(ticket.evidence);
         self.page.uncover(&ticket.message);
+        self.commits.add(ticket.evidence, &ticket.message);
+        if let Some(waiting) = self.kept_from_the_agent(&response) {
+            self.page.not_written();
+            return waiting;
+        }
         self.page.answered(&response);
+        self.feed_answer(&ticket.message, &response);
+        self.look_for_the_person(&ticket.message);
         response
+    }
+
+    fn load_leaves(&mut self, url: &str, redirected: bool) -> Option<bool> {
+        self.ask_load(url, redirected, &FormBody::Nothing)
+    }
+
+    fn persons_load_leaves(&mut self, load: &PageLoad) -> Option<bool> {
+        self.ask_load(&load.url, load.redirected, &load.body)
     }
 
     fn settle(&mut self) {
         let mut commits = std::mem::take(&mut self.commits);
-        commits.settle(|ticket| self.commit(ticket));
+        commits.settle(|ticket, filled| self.commit(ticket, filled));
         self.commits = commits;
         self.poll_report();
     }
@@ -250,10 +278,20 @@ impl RelayAuthority for ResidentRelayAuthority {
         // `_request_inline_approval` answers an unanswered prompt with a
         // cancel, which falls through to the approval queue.
         self.inline_answer = Some(answer.map_or(InlineReply::Fallthrough, InlineReply::classify));
+        // A turn may have run while the question was open.
+        self.person_had_it();
     }
 
     fn page_probed(&mut self, response: Option<&Value>) {
         self.page.probed(response);
+    }
+
+    fn offer_own_tools(&self, listing: &mut Value) {
+        self.offer_turns(listing);
+    }
+
+    fn answer_itself(&mut self, id: Option<&Value>, params: &Map<String, Value>) -> Option<Value> {
+        self.answer_for_the_person(id, params)
     }
 
     fn catalog_complete(&mut self, tools: &[Value]) {
@@ -265,28 +303,6 @@ impl RelayAuthority for ResidentRelayAuthority {
 }
 
 impl ResidentRelayAuthority {
-    /// Readies the saved secrets an allowed call types (BPN-T074). When one cannot be read, the
-    /// call is refused instead: it was never written, so its evidence is never committed.
-    fn with_secrets(&self, verdict: ToolCallVerdict) -> ToolCallVerdict {
-        let (ToolCallVerdict::Forward(ticket), Some(facts)) = (&verdict, self.facts.as_ref())
-        else {
-            return verdict;
-        };
-        let home = Path::new(&facts.guard_home);
-        let opened =
-            crate::browser_fill_relay::open(home, self.page.started_package(), &ticket.message);
-        let Err((_, line)) = opened else {
-            return verdict;
-        };
-        let tool = ticket.message.get("params").and_then(Value::as_object);
-        ToolCallVerdict::Respond(blocked_response(
-            ticket.message.get("id"),
-            &tool.map(tool_name).unwrap_or_default(),
-            Some(line),
-            Some(json!({"approvalRequests": [], "guardPolicyAction": "block"})),
-        ))
-    }
-
     /// Commit evidence queued by this decision before the relay answers the
     /// client. The daemon drain remains the normal path, while this bounded
     /// pass closes the response-to-inbox race for short-lived relay sessions.
@@ -385,6 +401,8 @@ pub(super) enum Reply {
         ticket: String,
         /// A site grant allowed the call on the page Guard confirmed.
         site_grant: bool,
+        /// The call may only press the sign-in button of the form Guard filled.
+        sign_in: bool,
     },
     Claim {
         ticket: String,
@@ -442,6 +460,7 @@ pub(super) fn reply(output: &[u8]) -> Option<Reply> {
         "forward" => Some(Reply::Forward {
             ticket: ticket()?,
             site_grant: result.get("site_grant").and_then(Value::as_bool) == Some(true),
+            sign_in: result.get("browser_sign_in").and_then(Value::as_bool) == Some(true),
         }),
         "claim" => Some(Reply::Claim { ticket: ticket()? }),
         "evaluate" => Some(Reply::Evaluate { ticket: ticket() }),

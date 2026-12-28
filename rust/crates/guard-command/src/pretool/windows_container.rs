@@ -20,9 +20,15 @@ pub(in crate::pretool) fn available() -> bool {
             .unwrap_or_else(guard_runtime_windows_process::private_desktop_available)
 }
 
+/// Whether a test answers for the host on this thread.
+pub(in crate::pretool) fn answered_for_the_host() -> bool {
+    ANSWER.get().is_some()
+}
+
 /// Judges on this thread as if the host had given `answer`, until the guard
 /// drops. For tests: a wrong yes still meets the launch's own refusal, and a
-/// no only leaves the review in place.
+/// no only leaves the review in place. The contained-entry screens also get
+/// more time, so a slow machine does not change what a test sees.
 #[doc(hidden)]
 pub fn answering(answer: bool) -> Answering {
     Answering(ANSWER.replace(Some(answer)))

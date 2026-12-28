@@ -232,13 +232,13 @@ async function readProviderJson(response: Response): Promise<unknown> {
   return payload;
 }
 
-export async function fetchProviderList(): Promise<ProviderSummary[]> {
-  return normalizeProviderList(await readProviderJson(await fetchProviderIntegrationApi("/v1/integrations/providers")));
+export async function fetchProviderList(signal?: AbortSignal): Promise<ProviderSummary[]> {
+  return normalizeProviderList(await readProviderJson(await fetchProviderIntegrationApi("/v1/integrations/providers", { signal })));
 }
 
-export async function fetchProviderDetail(providerId: string): Promise<ProviderDetail> {
+export async function fetchProviderDetail(providerId: string, signal?: AbortSignal): Promise<ProviderDetail> {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
-  const response = await fetchProviderIntegrationApi(`/v1/integrations/providers/${providerId}`);
+  const response = await fetchProviderIntegrationApi(`/v1/integrations/providers/${providerId}`, { signal });
   return normalizeProviderDetail(await readProviderJson(response));
 }
 

@@ -27,6 +27,13 @@ use std::path::{Component, Path, PathBuf};
 /// The largest manifest or workspace file read.
 const MAX_FILE_BYTES: u64 = 1 << 20;
 
+const NO_PROJECT: &str = "HOL Guard: no project of this workspace matches the filter";
+
+/// Whether `action` is the answer for a filter that matches no project.
+pub(super) fn answers_no_project(action: &Action) -> bool {
+    matches!(action, Action::Print { text } if text.starts_with(NO_PROJECT))
+}
+
 /// The action a manager run with one `--filter` is planned as, or `None`.
 pub(super) fn filtered_run(tokens: &[Token], current: &Path, root: &Path) -> Option<Action> {
     if tokens
@@ -69,7 +76,7 @@ pub(super) fn filtered_run(tokens: &[Token], current: &Path, root: &Path) -> Opt
     match matched.as_slice() {
         [] => Some(Action::Print {
             text: format!(
-                "HOL Guard: no project of this workspace matches the filter {}, so {} had nothing to run.\n",
+                "{NO_PROJECT} {}, so {} had nothing to run.\n",
                 selector.text,
                 manager.name(),
             ),

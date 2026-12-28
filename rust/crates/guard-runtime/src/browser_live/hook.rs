@@ -46,6 +46,23 @@ pub(crate) fn call(
     )
 }
 
+/// Adds to the session's activity that a page the agent opened now shows the site of `address`.
+pub(crate) fn moved(envelope: &GuardHookEnvelopeV2, harness: &str, address: &str) {
+    let source = &envelope.source;
+    let launch = HookLaunch {
+        workspace: source.cwd.as_deref(),
+        home_dir: Some(&source.home_dir),
+    };
+    let ran = envelope
+        .raw_payload
+        .as_object()
+        .and_then(|payload| call(Path::new(&source.guard_home), harness, payload, launch));
+    let site = guard_browser_relay::targets::origin(address);
+    if let Some((ran, site)) = ran.zip(site) {
+        ran.moved_to(site).acted_soon();
+    }
+}
+
 /// The refusal a stop or a pause leaves for the browser call `payload` reports. A state that
 /// cannot be read refuses the call too.
 pub(crate) fn held(

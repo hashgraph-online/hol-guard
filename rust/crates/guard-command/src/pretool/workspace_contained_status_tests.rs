@@ -87,11 +87,13 @@ fn a_literal_no_other_word_names_only_binds() {
         "rc=$?; python3 src/a.py",
         "LABEL='a>b'; python3 src/a.py",
         "LABEL=\"a > \\\"b\\\" | c\"; python3 src/a.py",
-        "LABEL=a\\>b; python3 src/a.py",
         "SEP=$'\\''; python3 src/a.py",
     ] {
         assert!(first_step_only_binds(command), "{command}");
     }
+    // On Windows an unquoted `\` may be part of a path.
+    let escaped = "LABEL=a\\>b; python3 src/a.py";
+    assert_eq!(first_step_only_binds(escaped), cfg!(unix));
 }
 
 #[test]
@@ -177,4 +179,102 @@ fn a_name_the_sandbox_sets_keeps_the_step_unread() {
         assert!(!first_step_only_binds(command), "{command}");
     }
     assert!(first_step_only_binds("rc=$?; python3 src/a.py"));
+}
+
+#[test]
+fn a_box_setting_is_seen_on_the_issued_text_without_executing_it() {
+    for (command, expected) in [
+        ("UV_CACHE_DIR=.cache; python3 test_calc.py", true),
+        ("UV_CACHE_DIR=$?; python3 test_calc.py", true),
+        ("A=1 UV_CACHE_DIR=.cache; python3 test_calc.py", true),
+        ("COREPACK_ENABLE_NETWORK=1; ls", true),
+        ("D=1; python3 test_calc.py", false),
+        ("echo 'UV_CACHE_DIR=.cache'", false),
+    ] {
+        let model = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "pre-tool-generic".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            super::changes_box_setting(&model, Some(command)),
+            expected,
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn only_a_proved_whole_quoted_word_is_not_a_box_assignment() {
+    let parse = |command: &str| {
+        crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "pre-tool-generic".into(),
+        })
+        .unwrap()
+    };
+    for command in [
+        "'UV_CACHE_DIR=.cache' || ls",
+        "\"UV_CACHE_DIR=.cache\" || ls",
+    ] {
+        let model = parse(command);
+        // Exercise the actual ambiguity: the parser erased the quotes.
+        assert!(model.segments[0].executable.is_none(), "{command}");
+        assert_eq!(model.segments[0].environment_names, ["UV_CACHE_DIR"]);
+        assert_eq!(model.segments[0].tokens, ["UV_CACHE_DIR=.cache"]);
+        assert!(
+            !super::changes_box_setting(&model, Some(command)),
+            "{command}"
+        );
+        assert!(super::changes_box_setting(&model, None), "{command}");
+
+        // Never trust a projected model, a stale raw spelling or a changed span.
+        let mut uncertain = model.clone();
+        uncertain.exact_raw_text = false;
+        assert!(super::changes_box_setting(&uncertain, Some(command)));
+        uncertain = model.clone();
+        uncertain.confidence = "uncertain".into();
+        assert!(super::changes_box_setting(&uncertain, Some(command)));
+        uncertain = model.clone();
+        uncertain.segments[0].span.start += 1;
+        assert!(super::changes_box_setting(&uncertain, Some(command)));
+        assert!(super::changes_box_setting(
+            &model,
+            Some("UV_CACHE_DIR=.cache || ls")
+        ));
+        uncertain = model.clone();
+        uncertain.segments[0].text = "UV_CACHE_DIR=.cache".into();
+        assert!(super::changes_box_setting(&uncertain, Some(command)));
+        uncertain = model.clone();
+        uncertain.uncertainty_reason = Some("fixture".into());
+        assert!(super::changes_box_setting(&uncertain, Some(command)));
+    }
+    for command in [
+        "UV_CACHE_DIR='.cache'; ls",
+        "UV_CACHE_DIR=\".cache\"; ls",
+        "'UV_CACHE_DIR'=.cache || ls",
+        "UV_CACHE_DIR'=.cache' || ls",
+        "'UV_CACHE_DIR=.cache''x' || ls",
+        "'UV_CACHE_DIR=.cache' A=1; ls",
+        "A=1 UV_CACHE_DIR='.cache'; ls",
+        "'UV_CACHE_DIR=.cache' || UV_CACHE_DIR='.cache'; ls",
+    ] {
+        let model = parse(command);
+        assert!(model.segments[0].executable.is_none(), "{command}");
+        assert!(
+            model.segments[0]
+                .environment_names
+                .iter()
+                .any(|name| name == "UV_CACHE_DIR"),
+            "{command}"
+        );
+        assert!(
+            super::changes_box_setting(&model, Some(command)),
+            "{command}"
+        );
+    }
 }

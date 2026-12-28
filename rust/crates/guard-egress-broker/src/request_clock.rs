@@ -110,9 +110,9 @@ mod tests {
     fn only_the_first_ready_mark_counts() {
         start();
         ready();
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(300));
         ready();
-        assert!(finish(false).expect("timed") < 20_000);
+        assert!(finish(false).expect("timed") < 300_000);
     }
 
     #[test]

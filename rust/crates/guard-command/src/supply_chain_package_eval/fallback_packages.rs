@@ -86,7 +86,13 @@ pub(super) fn fallback_package_results(
 pub(super) fn with_additional_reason_result(
     mut evaluation: PackageEvalResult,
     reason: Map<String, Value>,
+    locally_generated: bool,
 ) -> PackageEvalResult {
+    let witness = if locally_generated {
+        super::finalization::UvCopyWitness::appended_fallback(&evaluation, &reason)
+    } else {
+        None
+    };
     evaluation.reasons.push(reason.clone());
     for package in evaluation.packages.iter_mut() {
         match package.get_mut("reasons") {
@@ -99,6 +105,7 @@ pub(super) fn with_additional_reason_result(
             }
         }
     }
+    evaluation.uv_copy_witness = witness.filter(|witness| witness.matches_result(&evaluation));
     evaluation
 }
 

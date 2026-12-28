@@ -192,6 +192,7 @@ fn each_rule_is_reported_once_in_rule_order() {
             "ci.workflow.untrusted-checkout",
             "ci.workflow.write-all-permissions",
             "ci.workflow.unpinned-action",
+            "ci.workflow.public-publish",
         ]
     );
 }

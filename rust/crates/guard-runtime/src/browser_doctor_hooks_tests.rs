@@ -11,6 +11,7 @@ use crate::browser_driver_connect::{driver, Environment};
 fn covered(home: &Path, harness: &str) -> bool {
     let managed = home.join("managed-settings.json");
     let environment = Environment {
+        claude_commands: false,
         home: home.to_path_buf(),
         variables: HashMap::from([(
             "HOL_GUARD_TEST_CLAUDE_MANAGED_SETTINGS".to_owned(),
@@ -191,5 +192,13 @@ fn cursor_needs_the_event_it_raises_before_an_mcp_call() {
         ".cursor/hooks.json",
         &hooks("beforeMCPExecution"),
     );
+    assert!(covered(home.path(), "cursor"));
+    // The command Guard's own setup writes today.
+    let native = json!({
+        "command": "/guard/native/hol-guard-runtime cursor-hook-bridge --descriptor /home/hooks/guard.v1.json",
+        "failClosed": true,
+    });
+    let hooks = json!({"version": 1, "hooks": {"beforeMCPExecution": [native]}});
+    write(home.path(), ".cursor/hooks.json", &hooks.to_string());
     assert!(covered(home.path(), "cursor"));
 }

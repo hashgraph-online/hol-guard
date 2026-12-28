@@ -29,10 +29,7 @@ fn connections_say_whether_the_protocol_is_protected() {
     assert_eq!(direct["connected"], true, "{direct}");
     assert_eq!(direct["protocol_protection"]["state"], "off", "{direct}");
     let claude = row(&rows, "claude-code");
-    assert_eq!(
-        claude["protocol_protection"]["state"], "not_available",
-        "{claude}"
-    );
+    assert_eq!(claude["protocol_protection"]["state"], "off", "{claude}");
 
     let own = std::env::current_exe().unwrap();
     let mut args = vec![

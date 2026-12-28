@@ -12,6 +12,7 @@ const PLAYWRIGHT: &str = "browser.playwright-mcp";
 
 fn environment(home: &Path) -> Environment {
     Environment {
+        claude_commands: false,
         home: home.to_path_buf(),
         variables: HashMap::new(),
     }

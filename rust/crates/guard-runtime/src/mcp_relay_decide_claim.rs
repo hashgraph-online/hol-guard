@@ -93,6 +93,8 @@ pub(crate) fn claim(
     policy_store: &PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
     let _producer = policy_store.direct_evidence().track_producer();
+    let _guard_home =
+        guard_command::browser_guard_origin::scope_call_guard_home(Some(&request.guard_home));
     let started = Instant::now();
     let answer = policy_store
         .mcp_relay_claims()

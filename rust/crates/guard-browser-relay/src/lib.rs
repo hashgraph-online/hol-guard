@@ -27,13 +27,23 @@ pub mod pipe;
 mod pipe_message;
 mod pipe_socket;
 mod pipe_writer;
+mod plain_file;
+mod plain_office;
+mod plain_pdf;
+mod plain_picture;
+pub use plain_picture::is_whole as is_whole_picture;
 mod pump;
 mod scrub;
 mod scrub_escape;
 pub mod serve;
+pub mod sign_in;
 pub mod stop;
 pub mod targets;
+pub mod turn;
+mod turn_fields;
+mod turn_replay;
 pub mod upstream;
+mod wire;
 
 /// Caps from ADR 0017. Each one fails closed.
 pub mod caps {
@@ -91,6 +101,10 @@ mod peer_tests;
 #[cfg(test)]
 mod pipe_tests;
 #[cfg(test)]
+mod plain_file_tests;
+#[cfg(test)]
+mod plain_picture_tests;
+#[cfg(test)]
 mod scripts_tests;
 #[cfg(test)]
 mod scrub_tests;
@@ -99,10 +113,20 @@ mod serve_started_tests;
 #[cfg(test)]
 mod serve_tests;
 #[cfg(test)]
+mod sign_in_tests;
+#[cfg(test)]
 mod soak_tests;
 #[cfg(test)]
 mod stop_tests;
 #[cfg(test)]
+mod targets_shown_tests;
+#[cfg(test)]
 mod targets_tests;
+#[cfg(test)]
+mod turn_change_tests;
+#[cfg(test)]
+mod turn_replay_tests;
+#[cfg(test)]
+mod turn_tests;
 #[cfg(test)]
 mod upstream_tests;

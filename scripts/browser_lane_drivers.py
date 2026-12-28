@@ -47,7 +47,8 @@ class Driver:
 
         for line in snapshot.splitlines():
             found = re.search(self.element, line)
-            if found and found["name"] == name:
+            # The DevTools driver keeps the space a label ends with, which no person sees.
+            if found and found["name"].strip() == name:
                 return found["ref"]
         raise RuntimeError(f"the page has no element named {name!r}")
 

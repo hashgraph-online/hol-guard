@@ -121,6 +121,8 @@ pub fn contained_matcher_stage(program: &str, arguments: &[String]) -> bool {
     contained_wrapper::output_filters::matcher_stage(program, arguments)
 }
 #[cfg(windows)]
+pub use workspace_contained::entry::replaceable_saves;
+#[cfg(windows)]
 pub use workspace_contained::entry::windows::{fits_command_line, reads_past_the_copy};
 pub(crate) use workspace_contained::entry::ENTRY_REASON_TEXT;
 mod claude_session_outputs;
@@ -288,6 +290,7 @@ mod listed_commits;
 mod listing_reads;
 mod listing_temporary;
 mod liveness_probes;
+pub(crate) mod local_page_picture;
 mod lookup_reads;
 mod manager_usage;
 mod media_reads;
@@ -479,6 +482,7 @@ mod workspace_contained_xargs_sed_tests;
 mod worktree_add;
 mod worktree_maintenance;
 mod worktree_writes;
+pub(crate) use worktree_writes::linked_worktree_dirs;
 mod wrangler_reads;
 mod yaml_query_reads;
 
@@ -577,7 +581,9 @@ pub(super) fn normalized_haystack(value: &str) -> String {
 /// Whether `command` runs `rm -rf` on the filesystem root, a system
 /// directory, a home or a direct child of one.
 pub(crate) fn removes_a_root(command: &str) -> bool {
-    root_removal::removes_a_root(&normalized_haystack(command))
+    root_removal::removes_a_root(&normalized_haystack(
+        &root_removal::without_find_terminator(command),
+    ))
 }
 
 /// Floors no extension permission can settle: Guard self-protection, secret
@@ -1180,7 +1186,7 @@ fn pathspec_magic_path(value: &str) -> &str {
 
 pub(crate) fn destructive_command(value: &str) -> bool {
     let lowered = normalized_haystack(value);
-    if root_removal::removes_a_root(&lowered) {
+    if removes_a_root(value) {
         return true;
     }
     let basename_tokens: Vec<&str> = lowered

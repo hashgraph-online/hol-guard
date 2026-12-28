@@ -9,6 +9,7 @@
 //! kept; a failed evaluation is repeated, and a memo whose lock cannot be
 //! taken evaluates afresh.
 
+use std::cell::Cell;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
@@ -38,6 +39,9 @@ pub(crate) struct PassMemo<'s> {
     team: OnceLock<Option<Team>>,
     /// Guard's protocol relay covers the browser this call drives.
     relayed: bool,
+    /// Why the call may not send its text where it goes (`browser_leak_relay.rs`).
+    leaving: Option<String>,
+    clean: Cell<bool>,
 }
 
 impl<'s> PassMemo<'s> {
@@ -51,6 +55,8 @@ impl<'s> PassMemo<'s> {
             fill: None,
             team: OnceLock::new(),
             relayed: false,
+            leaving: None,
+            clean: Cell::new(false),
         }
     }
 
@@ -58,6 +64,31 @@ impl<'s> PassMemo<'s> {
     pub(crate) fn with_relayed(mut self, relayed: bool) -> Self {
         self.relayed = relayed;
         self
+    }
+
+    /// The call is an ordinary step in a clean session (`mcp_tool_policy_clean.rs`).
+    pub(crate) fn with_clean(mut self, clean: bool) -> Self {
+        self.clean = Cell::new(clean);
+        self
+    }
+
+    /// The session read something private while the call was decided.
+    pub(crate) fn end_clean(&self) {
+        self.clean.set(false);
+    }
+
+    pub(crate) fn clean_for(&self, subject: &McpToolPolicySubjectV1) -> bool {
+        self.clean.get() && self.covers(subject)
+    }
+
+    pub(crate) fn with_leaving(mut self, leaving: Option<String>) -> Self {
+        self.leaving = leaving;
+        self
+    }
+
+    /// Why `subject` may not send its text where it goes.
+    pub(crate) fn leaving_for(&self, subject: &McpToolPolicySubjectV1) -> Option<&str> {
+        self.leaving.as_deref().filter(|_| self.covers(subject))
     }
 
     /// The memo with `team` in place of the home's own policy.

@@ -1,11 +1,12 @@
 //! The words of the route status, for the terminal and the dashboard alike.
 
+use crate::claude_direct_browsers;
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 
 use super::{Route, State, Status};
 use crate::browser_live::words::OTHER_DRIVER;
 
-pub(super) fn harness_name(harness: &str) -> String {
+pub(crate) fn harness_name(harness: &str) -> String {
     match crate::approval_browser_card::agent_name(harness) {
         "The agent" => harness.to_owned(),
         name => name.to_owned(),
@@ -28,7 +29,16 @@ impl Status {
         match self.word() {
             "on" => "Browser protection is on.".to_owned(),
             "ready" => {
-                "Browser protection is ready. Guard has not seen a browser step yet.".to_owned()
+                let last = self.routes.iter().filter_map(|route| route.last.as_ref());
+                last.map(|(at, _)| *at).max().map_or_else(
+                    || "Browser protection is ready. Guard has not seen a browser step yet.".into(),
+                    |at| {
+                        format!(
+                            "Browser protection is set up. Guard last checked a browser step on {}.",
+                            day(at)
+                        )
+                    },
+                )
             }
             "stopped" => "Guard is not running. No browser step runs until it answers.".to_owned(),
             "off" => "Browser protection is off by your choice.".to_owned(),
@@ -40,6 +50,10 @@ impl Status {
                     .filter(|route| route.state == State::NotProtected)
                     .map(|route| harness_name(&route.harness))
                     .collect();
+                if self.has_open_direct() {
+                    tools.insert(0, harness_name("claude-code"));
+                }
+                tools.sort();
                 tools.dedup();
                 if tools.is_empty() {
                     let what = self.unreadable.unwrap_or("records");
@@ -71,7 +85,11 @@ fn state_words(route: &Route) -> String {
             format!("Protected, last checked a step on {}", day(*at))
         }
         (State::Protected, None) => "Protected".to_owned(),
-        (State::Ready, _) => "Ready, no browser step seen yet".to_owned(),
+        (State::Ready, Some((at, version))) => format!(
+            "Set up, not checked since. Guard {version} last checked a step on {}",
+            day(*at)
+        ),
+        (State::Ready, None) => "Ready, no browser step seen yet".to_owned(),
         (State::NotProtected, _) => "Not protected".to_owned(),
         (State::Off, _) => "Off by your choice".to_owned(),
     }
@@ -99,6 +117,17 @@ pub(super) fn lines(status: &Status) -> Vec<String> {
             None if !reason.is_empty() => lines.push(format!("  {reason}")),
             None => {}
         }
+    }
+    if !status.direct.is_empty() {
+        lines.push(format!(
+            "Claude Code starts these browser servers itself: {}. {}",
+            claude_direct_browsers::named(&status.direct),
+            if status.direct_checked {
+                "Guard's hooks check them."
+            } else {
+                "Nothing checks them while Guard's hooks are off."
+            }
+        ));
     }
     lines
 }

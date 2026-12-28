@@ -238,7 +238,10 @@ fn oh_my_pi_hashline_edits_get_the_file_write_proof() {
         patch(&["[ghost/../src/a.ts#0AC4]\nPUT 1.=1:\n+x\n"]),
     ] {
         let result = evaluate("omp", &input);
-        assert_eq!(result.minimum_action, "review", "{input} {result:?}");
+        // Windows drops `ghost/..` before it opens a path too, so the file the
+        // check sees is the one Oh My Pi writes.
+        let expected = if cfg!(windows) { "allow" } else { "review" };
+        assert_eq!(result.minimum_action, expected, "{input} {result:?}");
     }
     // Only Oh My Pi's edit tool takes a hashline patch.
     let result = evaluate("claude-code", &patch(&[put_a]));

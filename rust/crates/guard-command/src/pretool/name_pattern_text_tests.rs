@@ -100,11 +100,13 @@ fn a_runner_title_alternation_is_not_a_sensitive_target() {
         "node ./node_modules/vitest/vitest.mjs run x --silent -t \"keeps the order|keeps the secret\"",
         "npx vitest run --testNamePattern='password|token'",
         "npx jest -t 'stores the token|drops the token'",
-        "npx vitest run -t secret\\|password",
         "npx vitest run -t \"rejects|password\" | tail -20",
     ] {
         assert!(!sensitive(command), "{command} still reads as sensitive");
     }
+    // On Windows an unquoted `\` may be part of a path, so this one asks.
+    let escaped = "npx vitest run -t secret\\|password";
+    assert_eq!(sensitive(escaped), cfg!(windows));
 }
 
 /// An alternation does not unlock anything else the filter could reach: a

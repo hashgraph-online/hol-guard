@@ -204,6 +204,7 @@ def test_ci_fetches_only_the_history_required_by_each_consumer():
         # well. The cache warmer has to run the very same steps.
         ("ci", "1000000", "20"),
         ("native-ci-cache-warm", "1000000", "20"),
+        ("protection-stop-change", "1000000", "20"),
         ("pull-request-compiler-state", "1000", "45"),
         ("publish", "1000", "45"),
     ],
@@ -228,7 +229,7 @@ def test_every_checkout_gives_up_on_a_stalled_download(name: str, limit: str, se
         assert len(step["env"]) == 2
 
 
-@pytest.mark.parametrize("name", ["ci", "native-ci-cache-warm"])
+@pytest.mark.parametrize("name", ["ci", "native-ci-cache-warm", "protection-stop-change"])
 def test_a_download_that_stays_slow_delays_a_job_but_does_not_fail_it(name: str) -> None:
     """Slow connections come together, so all three quick tries can meet one."""
     jobs = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8"))["jobs"]
