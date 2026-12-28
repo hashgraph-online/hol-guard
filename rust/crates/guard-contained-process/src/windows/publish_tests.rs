@@ -212,3 +212,130 @@ fn a_protected_file_that_changed_after_the_survey_is_not_touched() {
         assert!(live == "dist/AGENTS.md" || !root.join("dist/AGENTS.md").exists());
     }
 }
+
+fn publish_roots(
+    trees: &Trees,
+    outputs: &[PathBuf],
+    protected: fn(&Path) -> bool,
+) -> io::Result<()> {
+    let nothing = |_: &Path| false;
+    publish_outputs(
+        trees.workspace.path(),
+        trees.snapshot.path(),
+        &BuildRun {
+            dependencies: &[],
+            withhold_dependency: &nothing,
+            max_dependency_entries: 100,
+            max_dependency_bytes: 1024 * 1024,
+            outputs,
+            max_output_entries: 100,
+            max_output_bytes: 1024 * 1024,
+            workspace_writes: None,
+            executable_in_place: false,
+            protected,
+        },
+        &nothing,
+    )
+}
+
+#[test]
+fn a_missing_protected_output_root_is_not_created_even_when_empty() {
+    let trees = trees();
+    write(trees.workspace.path(), "dist/out.js", "old");
+    write(trees.snapshot.path(), "dist/out.js", "new");
+    fs::create_dir_all(trees.snapshot.path().join("AGENTS.md")).unwrap();
+    let outputs = [PathBuf::from("dist"), PathBuf::from("AGENTS.md")];
+    let error = publish_roots(&trees, &outputs, |path| path == Path::new("AGENTS.md"))
+        .unwrap_err();
+    assert_eq!(error.to_string(), crate::PROTECTED_LEFT);
+    assert_eq!(
+        fs::read_to_string(trees.workspace.path().join("dist/out.js")).unwrap(),
+        "old"
+    );
+    assert!(!trees.workspace.path().join("AGENTS.md").exists());
+}
+
+#[test]
+fn a_protected_ancestor_of_an_output_root_is_not_created() {
+    let trees = trees();
+    fs::create_dir_all(trees.snapshot.path().join("AGENTS.md/sub")).unwrap();
+    let outputs = [PathBuf::from("AGENTS.md/sub")];
+    let error = publish_roots(&trees, &outputs, |path| path == Path::new("AGENTS.md"))
+        .unwrap_err();
+    assert_eq!(error.to_string(), crate::PROTECTED_LEFT);
+    assert!(!trees.workspace.path().join("AGENTS.md").exists());
+}
+
+#[test]
+fn an_existing_protected_output_root_can_keep_ordinary_children() {
+    let trees = trees();
+    fs::create_dir_all(trees.workspace.path().join("AGENTS.md")).unwrap();
+    write(trees.snapshot.path(), "AGENTS.md/sub/out.js", "new");
+    let outputs = [PathBuf::from("AGENTS.md/sub")];
+    publish_roots(&trees, &outputs, |path| path == Path::new("AGENTS.md")).unwrap();
+    assert_eq!(
+        fs::read_to_string(trees.workspace.path().join("AGENTS.md/sub/out.js")).unwrap(),
+        "new"
+    );
+}
+
+#[test]
+fn a_protected_output_root_removed_after_the_survey_is_not_recreated() {
+    let trees = trees();
+    fs::create_dir_all(trees.workspace.path().join("AGENTS.md")).unwrap();
+    fs::create_dir_all(trees.snapshot.path().join("AGENTS.md")).unwrap();
+    let live = Directory::open(trees.workspace.path()).unwrap();
+    let staged = Directory::open(trees.snapshot.path()).unwrap();
+    let mut publish = Publish {
+        live: &live,
+        staged: &staged,
+        withhold: &|_| false,
+        protected: |path| path == Path::new("AGENTS.md"),
+        max_entries: 100,
+        max_bytes: 1024,
+        budget: Budget {
+            entries: 0,
+            bytes: 0,
+        },
+    };
+    let output = Path::new("AGENTS.md");
+    drop(publish.output_root(output, false).unwrap());
+    publish.survey(output).unwrap();
+    fs::remove_dir(trees.workspace.path().join(output)).unwrap();
+    let error = publish.output_root(output, true).err().unwrap();
+    assert_eq!(error.to_string(), crate::PROTECTED_LEFT);
+    assert!(!trees.workspace.path().join(output).exists());
+}
+
+#[test]
+fn protected_output_root_stays_bound_until_apply_finishes() {
+    let trees = trees();
+    fs::create_dir_all(trees.workspace.path().join("AGENTS.md")).unwrap();
+    fs::create_dir_all(trees.snapshot.path().join("AGENTS.md")).unwrap();
+    let live = Directory::open(trees.workspace.path()).unwrap();
+    let staged = Directory::open(trees.snapshot.path()).unwrap();
+    let mut publish = Publish {
+        live: &live,
+        staged: &staged,
+        withhold: &|_| false,
+        protected: |path| path == Path::new("AGENTS.md"),
+        max_entries: 100,
+        max_bytes: 1024,
+        budget: Budget {
+            entries: 0,
+            bytes: 0,
+        },
+    };
+    let output = Path::new("AGENTS.md");
+    let live_output = trees.workspace.path().join(output);
+    drop(publish.output_root(output, false).unwrap());
+    publish.survey(output).unwrap();
+    let protected_root = publish.output_root(output, true).unwrap().unwrap();
+    assert!(fs::remove_dir(&live_output).is_err());
+    assert!(live_output.is_dir());
+    publish.apply(output).unwrap();
+    assert!(fs::remove_dir(&live_output).is_err());
+    drop(protected_root);
+    fs::remove_dir(&live_output).unwrap();
+    assert!(!live_output.exists());
+}

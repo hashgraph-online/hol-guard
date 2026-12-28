@@ -80,11 +80,12 @@ pub(super) fn publish_outputs(
         if linked(&metadata) || !metadata.is_dir() {
             return Err(bound_fs::changed());
         }
+        drop(publish.output_root(output, false)?);
         publish.survey(output)?;
         planned.push(output);
     }
     for output in planned {
-        live.mkdir_all(output)?;
+        let _protected_root = publish.output_root(output, true)?;
         publish.apply(output)?;
     }
     Ok(())
@@ -99,6 +100,39 @@ fn missing(error: &io::Error) -> bool {
 }
 
 impl Publish<'_> {
+    /// An output can itself be a protected directory, even when it is empty.
+    /// The survey never creates it; application can only open it as it exists.
+    /// Begin creation below any protected ancestor, never through it. Hold
+    /// the returned binding throughout apply so a protected ancestor cannot
+    /// disappear before a descendant's mkdir_all reopens the path.
+    fn output_root(&self, relative: &Path, create: bool) -> io::Result<Option<Directory>> {
+        let protected = relative
+            .ancestors()
+            .find(|part| !part.as_os_str().is_empty() && (self.protected)(part));
+        if let Some(anchor) = protected {
+            let directory = match self.live.directory(anchor) {
+                Ok(directory) => directory,
+                Err(error) => {
+                    refuse_protected(anchor, self.protected)?;
+                    return Err(error);
+                }
+            };
+            if create {
+                let tail = relative
+                    .strip_prefix(anchor)
+                    .map_err(|_| bound_fs::changed())?;
+                if !tail.as_os_str().is_empty() {
+                    directory.mkdir_all(tail)?;
+                }
+            }
+            return Ok(Some(directory));
+        }
+        if create {
+            self.live.mkdir_all(relative)?;
+        }
+        Ok(None)
+    }
+
     /// Weighs everything one output directory would write and remove, without
     /// touching the live side. Whatever this pass refuses, `apply` never sees.
     fn survey(&mut self, relative: &Path) -> io::Result<()> {
