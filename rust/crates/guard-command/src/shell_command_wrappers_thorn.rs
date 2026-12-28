@@ -130,8 +130,25 @@ pub(crate) fn review_command(
     cwd: Option<&std::path::Path>,
     home: Option<&std::path::Path>,
 ) -> Option<&'static str> {
+    review_inner(raw, cwd, home, [false; 2], 0)
+}
+
+pub(crate) fn review_child(args: &[String], cwd: Option<&std::path::Path>) -> Option<&'static str> {
+    review_command(&super::join_shell_tokens(args), cwd, None)
+}
+
+fn review_inner(
+    raw: &str,
+    cwd: Option<&std::path::Path>,
+    home: Option<&std::path::Path>,
+    mut registry: [bool; 2],
+    depth: usize,
+) -> Option<&'static str> {
     if !raw.contains("thorn") {
         return None;
+    }
+    if depth >= 4 {
+        return Some("Thorn recipe nesting could not be resolved. Review the full command.");
     }
     let outer = crate::command_model::parse_shell_command(
         raw,
@@ -142,7 +159,7 @@ pub(crate) fn review_command(
         "direct",
         false,
     );
-    let mut registry = [false; 2];
+
     let mut segments = outer.segments;
     for (index, embedded) in outer
         .embedded_commands
@@ -224,24 +241,17 @@ pub(crate) fn review_command(
             if cmd.executable.as_deref().and_then(|s| s.rsplit('/').next()) != Some("thorn") {
                 continue;
             }
-            let mut args = cmd.arguments.as_slice();
-            for depth in 0..4 {
-                let Some(call) = parse(args) else { break };
-                if let Some(reason) = call.review(active.contains(&true)) {
+            let Some(call) = parse(&cmd.arguments) else {
+                continue;
+            };
+            if let Some(reason) = call.review(active.contains(&true)) {
+                return Some(reason);
+            }
+            if call.child.iter().any(|arg| arg.contains("thorn")) {
+                let child = super::join_shell_tokens(call.child);
+                if let Some(reason) = review_inner(&child, cwd, home, active, depth + 1) {
                     return Some(reason);
                 }
-                let Some((child, rest)) = call.child.split_first() else {
-                    break;
-                };
-                if child.rsplit('/').next() != Some("thorn") {
-                    break;
-                }
-                if depth == 3 {
-                    return Some(
-                        "Thorn recipe nesting could not be resolved. Review the full command.",
-                    );
-                }
-                args = rest;
             }
         }
     }

@@ -375,6 +375,8 @@ fn thorn_recipe_review_preserves_outer_source() {
         "THORN_REGISTRY=./mirror thorn sync",
         "THORN_REGISTRY=custom /usr/bin/thorn run node -- env -i true",
         "thorn run node -- thorn run github.com/o/r@main -- node --version",
+        "thorn run node -- command thorn run github.com/o/r@main -- git --version",
+        "thorn run node -- env THORN_REGISTRY=custom thorn sync",
         "env THORN_REGISTRY_URL=https://example.org thorn registry update",
         "thorn build profile.js",
         "echo $(thorn run github.com/example/widget@main -- node --version)",

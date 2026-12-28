@@ -283,6 +283,10 @@ pub fn evaluate_protect_request_in(
                         .to_owned(),
                 );
             } else if let Ok(parsed) = super::parse_protect_command_in(args, cwd) {
+                if let Some(reason) = crate::shell_command_wrappers::thorn::review_child(args, cwd)
+                {
+                    reasons.push(reason.to_owned());
+                }
                 child = Some(evaluate_protect_request_in(&parsed, advisories, cwd));
             } else {
                 reasons.push("Thorn child command could not be parsed.".to_owned());
