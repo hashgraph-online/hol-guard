@@ -227,6 +227,15 @@ def pause_actions(inputs: Mapping[str, object]) -> tuple[str, str]:
     raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
 
 
+def legacy_claim_preview(inputs: Mapping[str, object], outcome: object) -> dict[str, object]:
+    """Decode a bound non-consuming lookup using the packaged Rust preview table."""
+    if outcome not in (None, "allowed", "blocked"):
+        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+    absent, _ = pause_actions(inputs)
+    action, fallback = _reply_contract()["previews"][absent][int(outcome is not None)]
+    return {"action": action, "reuse": outcome, "without_reuse": fallback}
+
+
 def _pause_preview(
     result: Mapping[str, object], inputs: Mapping[str, object], *, select_without_spend: bool = False
 ) -> PausePreview:

@@ -404,6 +404,18 @@ def test_installed_retained_bounded_hook_entrypoints(tmp_path: Path) -> None:
     check_retained_bounded_hook_entrypoints(tmp_path)
 
 
+def test_installed_live_lookup_is_bound_and_does_not_spend(tmp_path: Path) -> None:
+    from tests.test_native_review_reuse_fail_closed import _claim_result, _record_once, _resolved_allow
+
+    store = GuardStore(tmp_path / "guard-home")
+    _record_once(store, tmp_path)
+    assert _claim_result(store, tmp_path, claim=False, claimed_approval_request_id="another-request") is None
+    assert _claim_result(store, tmp_path, claim=False) == "allowed"
+    assert _claim_result(store, tmp_path, claim=False) == "allowed"
+    _resolved_allow(store, str(tmp_path), action="block")
+    assert _claim_result(store, tmp_path, claim=False) == "blocked"
+
+
 def test_contained_failure_survives_writer_upgrade_once(tmp_path: Path) -> None:
     from codex_plugin_scanner.guard.cli.contained_failure_note import record_contained_failure
     from codex_plugin_scanner.guard.native_runtime import native_bundled_helper_status
