@@ -29,6 +29,8 @@ def test_every_original_windows_selection_still_runs() -> None:
         for suite, targets in native.SUITES.items()
     }
     runtime = ("-p", "hol-guard-runtime", "--lib")
+    contained = ("-p", "guard-contained-process", "--lib")
+    publish = "windows::publish::tests::"
     integration = ("-p", "guard-command", "--test", "integration")
     journal = "agent_network_local::journal::tests::"
     posture = "hook_watch_posture::tests::"
@@ -92,6 +94,11 @@ def test_every_original_windows_selection_still_runs() -> None:
             (runtime, ("windows_box", "--nocapture")),
             (runtime, ("windows_readonly::python", "--nocapture")),
             (runtime, ("claude_hook_fail_closed", "--nocapture")),
+            (contained, ("--exact", f"{publish}a_missing_protected_output_root_is_not_created_even_when_empty")),
+            (contained, ("--exact", f"{publish}a_protected_ancestor_of_an_output_root_is_not_created")),
+            (contained, ("--exact", f"{publish}an_existing_protected_output_root_can_keep_ordinary_children")),
+            (contained, ("--exact", f"{publish}a_protected_output_root_removed_after_the_survey_is_not_recreated")),
+            (contained, ("--exact", f"{publish}protected_output_root_stays_bound_until_apply_finishes")),
         ],
         "command": [
             (integration, ("pretool_windows_compound_shapes", "--nocapture")),
