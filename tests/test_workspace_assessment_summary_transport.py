@@ -70,8 +70,10 @@ def test_summary_compatibility_marker_is_not_an_ambiguous_retry(
     monkeypatch.setattr(bridge, "ensure_resident_prerequisite", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(bridge.time, "monotonic", lambda: 100.0)
     monkeypatch.setattr(bridge, "native_runtime_status", lambda: status)
-    monkeypatch.setattr(bridge, "native_record_resident_failure", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(bridge, "native_record_resident_success", lambda *_args, **_kwargs: None)
+    failures: list[str] = []
+    successes: list[str] = []
+    monkeypatch.setattr(bridge, "native_record_resident_failure", lambda *_args, reason: failures.append(reason))
+    monkeypatch.setattr(bridge, "native_record_resident_success", lambda identity, _home: successes.append(identity))
     observed: list[dict[str, Any]] = []
 
     def resident(**kwargs: Any):
@@ -179,3 +181,13 @@ def test_summary_compatibility_marker_is_not_an_ambiguous_retry(
             4 if case == "summary-generation" else None,
         )
     assert len(observed) == requests
+    if case in {"old-selected", "unavailable-selected", "incompatible-selected", "no-frame"}:
+        assert failures == [] and successes == []
+    elif case in {"wrong-request", "wrong-digest"}:
+        assert failures == ["native_guard_store_binding"] and successes == []
+    elif case == "wrong-error" or expected != "refuse":
+        # A correctly bound, well-formed native error is a usable transport
+        # response even though the operation itself raises.
+        assert failures == [] and successes == ["a" * 64]
+    else:
+        assert failures == ["native_guard_store_response_invalid"] and successes == []
