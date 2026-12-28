@@ -68,7 +68,7 @@ fn a_privileged_workflow_that_runs_pull_request_code_is_reported_without_its_tex
     let workflows = scan(root.path());
 
     assert_eq!(workflows["schema"], "guard.workspace-workflows.v1");
-    assert_eq!(workflows["detector_version"], "ci-workflow-v1");
+    assert_eq!(workflows["detector_version"], "ci-workflow-v2");
     assert_eq!(workflows["status"], "complete");
     assert_eq!(workflows["files_scanned"], 1);
     let path = ".github/workflows/ci.yml".to_owned();

@@ -107,6 +107,58 @@ static CHECKOUT_TARGET: LazyLock<Regex> = LazyLock::new(|| {
 static COMMIT_SHA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[0-9a-fA-F]{40}$").expect("valid sha pattern"));
 
+static PUBLISH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)\b(?:packages|contents|id-token)["']?\s*:\s*["']?write\b"#).expect("publish")
+});
+static PUBLIC_EVENT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:on:\s*\[?\s*|[ \t]+-?\s*)(?:pull_request_target|issue_comment|issues|pull_request_review_comment)\b").expect("external trigger")
+});
+static OUTSIDE_TEXT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\$\{\{\s*github\.event\.(?:issue|comment|pull_request|review)\.(?:title|body|head\.ref)\b").expect("external text")
+});
+
+fn release_cache(lines: &[&str]) -> bool {
+    let mut job_indent = None;
+    let mut cache = false;
+    let mut publish = false;
+    for line in lines {
+        let text = line.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if indent == 0 {
+            job_indent = text.starts_with("jobs:").then_some(0);
+            continue;
+        }
+        let Some(level) = &mut job_indent else {
+            continue;
+        };
+        if *level == 0 || indent <= *level {
+            *level = indent;
+            cache = false;
+            publish = false;
+        }
+        cache |= USES.captures(line).is_some_and(|c| {
+            c[1].starts_with("actions/cache@") || c[1].starts_with("actions/cache/restore@")
+        });
+        publish |= [
+            "npm publish",
+            "cargo publish",
+            "gh release create",
+            "gh release upload",
+            "pypa/gh-action-pypi-publish@",
+            "softprops/action-gh-release@",
+        ]
+        .iter()
+        .any(|s| text.contains(s));
+        if cache && publish {
+            return true;
+        }
+    }
+    false
+}
+
 /// The rules a workflow's `text` matches, in rule order and each at most once.
 pub fn detect_ci_workflow_risk(text: &str) -> Vec<CiWorkflowRule> {
     let lines: Vec<&str> = text
@@ -128,6 +180,46 @@ pub fn detect_ci_workflow_risk(text: &str) -> Vec<CiWorkflowRule> {
         (untrusted_checkout, UNTRUSTED_CHECKOUT),
         (write_all, WRITE_ALL_PERMISSIONS),
         (unpinned, UNPINNED_ACTION),
+        (
+            release_cache(&lines),
+            CiWorkflowRule {
+                id: "ci.workflow.release-cache",
+                category: "supply_chain",
+                title: "A release job uses a shared cache",
+                reason: "Check who can populate the cache before publishing its contents.",
+                false_positive_hint: Some(
+                    "A cache restricted to trusted builds may be intentional.",
+                ),
+                ..UNPINNED_ACTION
+            },
+        ),
+        (
+            lines.iter().any(|line| {
+                line.contains("GITHUB_ENV") && line.contains(">>") && OUTSIDE_TEXT.is_match(line)
+            }),
+            CiWorkflowRule {
+                id: "ci.workflow.external-environment",
+                title: "Outside text can change the environment of later steps",
+                reason: "A step writes event text directly into the workflow environment file.",
+                false_positive_hint: Some(
+                    "Check whether the value is constrained to a single safe line.",
+                ),
+                ..UNTRUSTED_CHECKOUT
+            },
+        ),
+        (
+            any(&PUBLIC_EVENT)
+                && (write_all || outside_action_inputs(&lines).any(|line| PUBLISH.is_match(line))),
+            CiWorkflowRule {
+                id: "ci.workflow.public-publish",
+                title: "An outside event can start a workflow with write permissions",
+                reason: "Check the event source and job conditions before granting publish access.",
+                false_positive_hint: Some(
+                    "A job may require approval or be limited to another event.",
+                ),
+                ..WRITE_ALL_PERMISSIONS
+            },
+        ),
     ]
     .into_iter()
     .filter_map(|(found, rule)| found.then_some(rule))

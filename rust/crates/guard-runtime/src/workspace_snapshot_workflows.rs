@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 pub(super) const RESULT_SCHEMA: &str = "guard.workspace-workflows.v1";
 /// Moves whenever a rule is added, removed or changed, so a stored result
 /// names the rule set that produced it.
-pub(super) const DETECTOR_VERSION: &str = "ci-workflow-v1";
+pub(super) const DETECTOR_VERSION: &str = "ci-workflow-v2";
 pub(super) const MAX_WORKFLOW_FINDINGS: usize = 200;
 /// Larger than any hand-written workflow.
 const MAX_WORKFLOW_BYTES: usize = 1024 * 1024;

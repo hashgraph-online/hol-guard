@@ -34,6 +34,21 @@ fn result(minimum_action: &str) -> PreToolResultV1 {
     }
 }
 
+#[test]
+fn old_blood_only_adds_a_hint() {
+    let warned = super::blood_project::hint(result("allow"), [0, 0, 22]);
+    assert_eq!(warned.decision, "allow");
+    assert_eq!(warned.minimum_action, "warn");
+    let held = result("review");
+    let reason = held.reason.clone();
+    let code = held.reason_code.clone();
+    let reviewed = super::blood_project::hint(held, [0, 0, 22]);
+    assert_eq!(reviewed.minimum_action, "review");
+    assert_eq!(reviewed.reason_code, code);
+    assert!(reviewed.reason.contains("Blood 0.0.22"));
+    assert!(reviewed.reason.contains(&reason));
+}
+
 fn rule(id: &str, severity: &str, fixed: &str) -> Value {
     json!({
         "advisory_id": id,

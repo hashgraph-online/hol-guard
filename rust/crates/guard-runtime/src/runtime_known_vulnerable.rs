@@ -22,6 +22,9 @@ use crate::policy_enforcement::{risk_action, ActionFloor, AdmittedPolicySnapshot
 use crate::runtime_identity::LaunchAdvisories;
 use crate::runtime_known_vulnerable_source as source;
 
+#[path = "blood_project_notice.rs"]
+mod blood_project;
+
 pub(crate) const RISK_KEY: &str = "runtime_known_vulnerable";
 const FINDING: &str = "native_runtime_known_vulnerable";
 /// The finding over a call already held for review for another reason, which
@@ -117,6 +120,17 @@ pub(crate) fn apply_to_envelope(
         return result;
     };
     let source_info = &envelope.source;
+    let result = if command.contains("blood") {
+        blood_project::check(
+            envelope,
+            &command,
+            result,
+            &action,
+            snapshot.mode == "observe",
+        )
+    } else {
+        result
+    };
     let launches = runtime_launches(
         &command,
         source_info.cwd.as_deref().map(Path::new),
@@ -444,8 +458,17 @@ pub(crate) fn assessed(
 /// Raises `result` to the configured action for a finding. Observe mode, and
 /// a `warn` setting, record it as a warning over an otherwise allowed call.
 pub(crate) fn raise(
-    mut result: PreToolResultV1,
+    result: PreToolResultV1,
     finding: &Finding,
+    action: &str,
+    observe: bool,
+) -> PreToolResultV1 {
+    raise_notice(result, finding.describe(), action, observe)
+}
+
+fn raise_notice(
+    mut result: PreToolResultV1,
+    description: String,
     action: &str,
     observe: bool,
 ) -> PreToolResultV1 {
@@ -470,9 +493,9 @@ pub(crate) fn raise(
         (configured, action, FINDING)
     };
     let reason = if reason_code == OBSERVED && configured > ActionFloor::Warn {
-        format!("{} Guard would have required {action}.", finding.describe())
+        format!("{description} Guard would have required {action}.")
     } else {
-        finding.describe()
+        description
     };
     if minimum > floor {
         // In watch mode a stronger intrinsic result, such as a workspace

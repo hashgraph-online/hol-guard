@@ -38,6 +38,7 @@ from .verification import (
     verify_mcp_skill,
     verify_plugin,
 )
+from .workspace_scan_display import with_workspace_report
 
 RuleSpecLookup = Callable[[str], RuleSpec | None]
 
@@ -203,6 +204,8 @@ def run_scan(args: argparse.Namespace) -> int:
             return 2
     else:
         output = build_plain_text(result)
+    output = with_workspace_report(resolved, output_format, output)
+    if output_format == "text":
         print(output)
 
     if args.output:

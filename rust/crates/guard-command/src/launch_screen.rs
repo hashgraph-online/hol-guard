@@ -106,9 +106,49 @@ impl Screen {
             return;
         };
         let chars: Vec<char> = script.chars().collect();
+        let mut downloads = std::collections::BTreeSet::new();
         for command in commands {
             let text: String = chars[command.start..command.end].iter().collect();
             if let Ok(words) = shell_tokens(&text, preserve_backslash) {
+                let argv = after_assignments(&words);
+                if let Some((exe, args)) = argv.split_first() {
+                    let name = program(exe);
+                    let target = if SHELLS.contains(&name)
+                        || matches!(name, "python" | "python3" | "node" | "ruby")
+                    {
+                        args.iter()
+                            .find(|w| !w.starts_with('-'))
+                            .map(String::as_str)
+                    } else {
+                        exe.contains('/').then_some(exe.as_str())
+                    };
+                    if let Some(path) = target {
+                        self.risk.remote_code |=
+                            downloads.contains(path.strip_prefix("./").unwrap_or(path));
+                    }
+                    if matches!(name, "curl" | "wget")
+                        && args.iter().any(|w| {
+                            w.split_once("://").is_some_and(|(scheme, host)| {
+                                !host.is_empty()
+                                    && (scheme.eq_ignore_ascii_case("https")
+                                        || scheme.eq_ignore_ascii_case("http"))
+                            })
+                        })
+                    {
+                        let flags = if name == "curl" {
+                            ["-o", "--output"]
+                        } else {
+                            ["-O", "--output-document"]
+                        };
+                        for pair in args.windows(2) {
+                            if flags.contains(&pair[0].as_str()) && pair[1] != "-" {
+                                downloads.insert(
+                                    pair[1].strip_prefix("./").unwrap_or(&pair[1]).to_owned(),
+                                );
+                            }
+                        }
+                    }
+                }
                 self.argv(&words);
             }
         }
