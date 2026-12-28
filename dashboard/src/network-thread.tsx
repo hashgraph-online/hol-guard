@@ -28,6 +28,7 @@ export default function OverviewConversation({
   const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
   const [choices, setChoices] = useState<Recipient[]>([]);
+  const [connecting, setConnecting] = useState(false);
   const order = choices.map((p) => p.scope_id);
   const codex = choices.find((p) => p.app === "codex")?.scope_id;
   const [terminal, setTerminal] = useState<string>();
@@ -307,7 +308,7 @@ export default function OverviewConversation({
               Remove unavailable agents
             </ActionButton>
           )}
-          {enough && <ThreadRecipients projects={projects} sessions={sessions} recipients={choices} change={choose} />}
+          {enough && <ThreadRecipients projects={projects} sessions={sessions} recipients={choices} change={choose} connecting={connecting} />}
           {draft.field}
           {canStart && codex && (available || terminal) && (
             <label className="flex min-h-11 items-center gap-2 text-sm">
@@ -318,9 +319,7 @@ export default function OverviewConversation({
             </label>
           )}
           {tooLong && <p role="alert">Shorten your request before sending.</p>}
-          {localProject &&
-            !attachment &&
-            (!writing ? (
+          {localProject && !attachment && (!writing ? (
               <ActionButton variant="outline" onClick={() => setWriting(true)}>
                 Write a brief
               </ActionButton>
@@ -416,6 +415,7 @@ export default function OverviewConversation({
               <div className="grid min-w-0 gap-2 text-sm">
                 <CloudConnector
                   key={nextChat.scope_id}
+                  onConnecting={setConnecting}
                   scope={nextChat}
                   name={name(nextChat.app)}
                   network={network}

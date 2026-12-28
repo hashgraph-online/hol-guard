@@ -1,5 +1,5 @@
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-gfdHE2zu.js";
+import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-9Puo35_y.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-CrCh6xdf.js";
 import "./connect-guard-cloud-button-CU7930F7.js";
 import "./app-catalog-QSejsdJy.js";
@@ -352,7 +352,7 @@ function useConfirmedTeam(team, choose) {
     if (team && applied.current !== team && choose(team)) applied.current = team;
   }, [team, choose]);
 }
-function ThreadRecipients({ projects, sessions, recipients, change }) {
+function ThreadRecipients({ projects, sessions, recipients, change, connecting }) {
   const apps = [...new Set(projects.map((p) => p.app))];
   const position = (app) => recipients.findIndex((p) => p.app === app);
   const rank = (app) => position(app) < 0 ? recipients.length : position(app);
@@ -369,9 +369,9 @@ function ThreadRecipients({ projects, sessions, recipients, change }) {
     else if (index >= 0) next.splice(index, 1);
     change(next);
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: connecting, className: "min-w-0 space-y-2", children: [
     team.length === 3 && new Set(team.map((p) => p.app)).size === 3 && !recipients.length && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => change(team), children: "Ask Grok Bot, Muse and Codex" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2", children: apps.sort((a, b) => rank(a) - rank(b)).map((app) => {
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2", children: [...apps].sort((a, b) => rank(a) - rank(b)).map((app) => {
       const options = projects.filter((p) => p.app === app);
       const index = position(app);
       const chosen = options.find((p) => p.scope_id === recipients[index]?.scope_id);
@@ -407,6 +407,22 @@ function ThreadRecipients({ projects, sessions, recipients, change }) {
         )
       ] }, app);
     }) }),
+    recipients.length > 1 && recipients.every((p) => projects.some((project) => project.app === p.app && project.scope_id === p.scope_id)) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
+      "Who goes first?",
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "select",
+        {
+          className: "min-h-11 max-w-full rounded-lg border border-slate-300 bg-white px-3",
+          value: recipients[0].app,
+          onChange: (event) => {
+            const first = recipients.find((p) => p.app === event.target.value);
+            if (first) change([first, ...recipients.filter((p) => p !== first)]);
+          },
+          children: apps.filter((app) => position(app) >= 0).map((app) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: app, children: name(app) }, app))
+        }
+      )
+    ] }),
+    connecting && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm", children: "Finish setup or disconnect the agent before changing who replies." }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm text-slate-600", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer break-all py-1", children: folders.length === 1 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         "Project · ",
@@ -661,6 +677,7 @@ function OverviewConversation({
   const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
   const [choices, setChoices] = reactExports.useState([]);
+  const [connecting, setConnecting] = reactExports.useState(false);
   const order = choices.map((p) => p.scope_id);
   const codex = choices.find((p) => p.app === "codex")?.scope_id;
   const [terminal, setTerminal] = reactExports.useState();
@@ -912,7 +929,7 @@ function OverviewConversation({
           children: "Remove unavailable agents"
         }
       ),
-      enough && /* @__PURE__ */ jsxRuntimeExports.jsx(ThreadRecipients, { projects, sessions, recipients: choices, change: choose }),
+      enough && /* @__PURE__ */ jsxRuntimeExports.jsx(ThreadRecipients, { projects, sessions, recipients: choices, change: choose, connecting }),
       draft.field,
       canStart && codex && (available || terminal) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2 text-sm", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -1019,6 +1036,7 @@ function OverviewConversation({
         connection && nextChat && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid min-w-0 gap-2 text-sm", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
           CloudConnector,
           {
+            onConnecting: setConnecting,
             scope: nextChat,
             name: name(nextChat.app),
             network,
