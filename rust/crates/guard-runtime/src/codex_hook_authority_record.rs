@@ -206,11 +206,6 @@ fn answer(request: &Request) -> Result<Value, String> {
     Ok(match request.op.as_str() {
         "seal" | "seal_review_request" => seal(request)?,
         "open" => open(request)?,
-        "open_live_prepared" => crate::daemon_edge::prepared_authority::open(
-            request.guard_home.as_deref().ok_or_else(invalid)?,
-            request.payload.as_ref().ok_or_else(invalid)?,
-        )
-        .ok_or_else(invalid)?,
         "review_request_file" => review_file::answer(request)?,
         "finalize_review_request" => review_file::finalize(request)?,
         "create_review_request_file" => review_file::create(request)?,

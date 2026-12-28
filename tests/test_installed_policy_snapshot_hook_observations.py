@@ -315,18 +315,29 @@ def test_installed_hook_job_retires_descendant_on_owner_loss(tmp_path: Path) -> 
     """Observe the live holder and child through the same handles before and after owner loss."""
     if sys.platform != "win32":
         pytest.skip("Windows Job Object lifetime")
+    for entry in ("current", "stored"):
+        directory = tmp_path / entry
+        directory.mkdir()
+        _check_windows_job_owner_loss(directory, entry)
+
+
+def _check_windows_job_owner_loss(tmp_path: Path, entry: str) -> None:
     import _winapi
 
     owner = """
 import json, os, subprocess, sys, time
 from pathlib import Path
-from codex_plugin_scanner.guard.native_process_stop_scope import windows_process_lease
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 
+if sys.argv[1] == "stored":
+    from codex_plugin_scanner.guard.codex_hook_windows_job import assign_current_process_to_windows_hook_job
+    holder = assign_current_process_to_windows_hook_job()
 status = native_runtime_status()
 assert status.compatible and status.identity
 assert status.identity.path == Path(os.environ["HOL_GUARD_NATIVE_BINARY"]).resolve()
-holder = windows_process_lease(verified_runtime=status.identity)
+if sys.argv[1] == "current":
+    from codex_plugin_scanner.guard.native_process_stop_scope import windows_process_lease
+    holder = windows_process_lease(verified_runtime=status.identity)
 child = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"])
 Path("pending").write_text(json.dumps([holder.pid, child.pid]))
 Path("pending").replace("started")
@@ -334,7 +345,7 @@ time.sleep(60)
 """
     marker = tmp_path / "started"
     handles = []
-    with subprocess.Popen([sys.executable, "-I", "-c", owner], cwd=tmp_path) as process:
+    with subprocess.Popen([sys.executable, "-I", "-c", owner, entry], cwd=tmp_path) as process:
         try:
             deadline = time.monotonic() + 30
             while not marker.exists() and process.poll() is None and time.monotonic() < deadline:

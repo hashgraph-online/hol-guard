@@ -18,6 +18,7 @@ use super::{
 };
 
 pub(super) const CODEX_LIVE_PREPARED: &str = "hook.codex_live_prepared";
+const CODEX_LIVE_PREPARED_DOMAIN: &[u8] = b"hol-guard:codex-live-prepared:v1\0";
 const OUTBOX_WAKE_WAIT: Duration = Duration::from_secs(5);
 
 pub(super) fn call_codex_live_store(
@@ -162,11 +163,34 @@ pub(super) fn codex_live_projected_review(prepared: &Value, request_id: &str) ->
 
 pub(super) fn signed_prepared_args(
     config: &ReadConfig,
-    message: Value,
+    mut message: Value,
 ) -> Result<Value, CallError> {
-    let encoded = serde_json::to_string(&message).map_err(|_| CallError::NoAnswer)?;
+    // Bind the step to this exact request. Omit it at the forwarding limit
+    // just as an earlier producer would.
+    if let Some(review) = message.get("projected_review") {
+        let route = match (review.is_object(), message.get("fresh_review")) {
+            (false, _) => "skip",
+            (true, Some(_)) => "settle",
+            (true, None) => "review",
+        };
+        message["worker_step"] = json!(route);
+    }
+    let mut encoded = serde_json::to_string(&message).map_err(|_| CallError::NoAnswer)?;
+    if message.get("worker_step").is_some()
+        && encoded.len() > (CODEX_LIVE_FORWARD_LIMIT - 2) / 2
+        && serde_json::to_string(&encoded)
+            .map_err(|_| CallError::NoAnswer)?
+            .len()
+            > CODEX_LIVE_FORWARD_LIMIT
+    {
+        message
+            .as_object_mut()
+            .ok_or(CallError::NoAnswer)?
+            .remove("worker_step");
+        encoded = serde_json::to_string(&message).map_err(|_| CallError::NoAnswer)?;
+    }
     let mut mac = Hmac::<Sha256>::new_from_slice(&config.token).map_err(|_| CallError::NoAnswer)?;
-    mac.update(crate::daemon_edge::prepared_authority::DOMAIN);
+    mac.update(CODEX_LIVE_PREPARED_DOMAIN);
     mac.update(encoded.as_bytes());
     Ok(json!({"message": encoded, "signature": hex::encode(mac.finalize().into_bytes())}))
 }

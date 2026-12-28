@@ -16,7 +16,6 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -132,6 +131,8 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
         {**probe, "message": str(probe["message"]) + " "},
         authenticated({"store_effects": True, "outbox_generation": True}),
         authenticated({"store_effects": True, "failure": "unknown"}),
+        authenticated({**args, "worker_step": "settle"}),
+        authenticated({**args, "worker_step": "review", "fresh_review": None}),
         authenticated({**args, "original": {"home_dir": "different"}}),
         authenticated(
             {
@@ -191,7 +192,7 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
         {
             **args,
             "payload": review_payload,
-            "review_step": {"action": "skip"},
+            "worker_step": "review",
             "prepared": {"authority_resolved": False},
             "review_only": True,
         }
@@ -204,22 +205,20 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     assert reviewed == {"fresh_review": fresh_review}
     assert permission_repairs == [projected_worker]
     if projected_worker:
-        with monkeypatch.context() as context:
-            started = time.monotonic()
-            context.setattr(hook_calls, "time", SimpleNamespace(monotonic=lambda: started))
-            deadline = started + 0.65
-            reset = LIBRARY_CALL_DEADLINE.set(deadline)
-            try:
-                assert hook_calls.codex_live_prepared(store, review_args) == reviewed
-                assert review_deadline == deadline
-            finally:
-                LIBRARY_CALL_DEADLINE.reset(reset)
-            reset = LIBRARY_CALL_DEADLINE.set(started)
-            try:
-                with pytest.raises(LibraryCallError, match="invalid_arguments"):
-                    hook_calls.codex_live_prepared(store, review_args)
-            finally:
-                LIBRARY_CALL_DEADLINE.reset(reset)
+        started = time.monotonic()
+        deadline = started + 0.25
+        reset = LIBRARY_CALL_DEADLINE.set(deadline)
+        try:
+            assert hook_calls.codex_live_prepared(store, review_args) == reviewed
+            assert time.monotonic() < deadline
+            assert review_deadline == deadline
+        finally:
+            LIBRARY_CALL_DEADLINE.reset(reset)
+        reset = LIBRARY_CALL_DEADLINE.set(started)
+        try:
+            assert hook_calls.codex_live_prepared(store, review_args) == {"fresh_review": None}
+        finally:
+            LIBRARY_CALL_DEADLINE.reset(reset)
     resume = store.get_request_resume(request_id)
     assert resume is not None
     assert resume["status"] == "pending"

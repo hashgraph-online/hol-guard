@@ -249,7 +249,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     then records the terminal decision the bridge answers the harness with.
     """
 
-    return _codex_live_decision(store, args, prepared_route=None)
+    return _codex_live_decision(store, args, prepared_by_edge=False)
 
 
 def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
@@ -257,23 +257,21 @@ def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
 
     from ..library_calls import LibraryCallError
 
-    route, decoded = decode_prepared(store, args)
-    if route == "notify":
+    decoded = decode_prepared(store, args)
+    if decoded.get("store_effects") is True:
         _codex_live_store_effects(store, decoded.get("outbox_generation"), decoded.get("failure"))
         return {"notified": True}
-    if route == "probe":
+    if decoded.get("probe") is True:
         from ..project_identity import _process_directory
 
         home_dir = _server(store, decoded).home_dir
         if not isinstance(home_dir, Path) or decoded.get("home_dir") != str(home_dir):
             raise LibraryCallError("invalid_arguments")
         return {"prepared_protocol": 1, "cwd": _process_directory(), "projected_hook_payload": True}
-    return _codex_live_decision(store, decoded, prepared_route=route)
+    return _codex_live_decision(store, decoded, prepared_by_edge=True)
 
 
-def _codex_live_decision(
-    store: GuardStore, args: Mapping[str, Any], *, prepared_route: str | None
-) -> dict[str, object]:
+def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared_by_edge: bool) -> dict[str, object]:
     from ..codex_live_decision_revalidation import codex_live_store_input, review_codex_live_allow
     from ..hook_review.hook_fail_closed import WORKSPACE_STEPS
     from ..library_calls import LibraryCallError
@@ -285,21 +283,49 @@ def _codex_live_decision(
     server = _server(store, args)
     home_dir: Path = server.home_dir
 
-    prepared_by_edge = prepared_route is not None
-    step = args["review_step"] if prepared_by_edge else {}
-    budget_ms = step.get("review_budget_ms", WORKSPACE_STEPS["protocol"]["live"]["budget_ms"])
+    live = WORKSPACE_STEPS["protocol"]["live"]
+    budget_ms: int = live["budget_ms"]
+    projected_hook_payload = prepared_by_edge and "projected_hook_payload" in payload
+    if projected_hook_payload:
+        supplied = payload.get("review_budget_ms")
+        facts = {
+            "$edge": prepared_by_edge,
+            "$review": args.get("review_only") is True and isinstance(args.get("projected_review"), dict),
+            "$payload": isinstance(payload.get("projected_hook_payload"), list),
+        }
+        if (
+            projected_route(live["projection"], payload, facts) != "review"
+            or type(supplied) is not int
+            or not 0 < supplied <= budget_ms
+        ):
+            raise LibraryCallError("invalid_arguments")
+        budget_ms = supplied
     review_budget = budget_ms / 1000
     if prepared_by_edge:
         if not isinstance(home_dir, Path) or args.get("home_dir") != str(home_dir):
             raise LibraryCallError("invalid_arguments")
-        now = args["now"]
-        original = args["original"]
-        prepared = args["prepared"]
+        now = args.get("now")
+        original = args.get("original")
+        prepared = args.get("prepared")
+        if (
+            not isinstance(now, str)
+            or not isinstance(original, dict)
+            or (not projected_hook_payload and not isinstance(payload.get("hook_input"), str))
+            or original.get("home_dir") != args.get("home_dir")
+            or "prepared" not in args
+            or (
+                prepared is not None
+                and (not isinstance(prepared, dict) or not isinstance(prepared.get("authority_resolved"), bool))
+            )
+        ):
+            raise LibraryCallError("invalid_arguments")
+        if not projected_hook_payload:
+            original = {**original, "hook_input": payload["hook_input"]}
         _codex_live_store_effects(
             store,
             args.get("outbox_generation"),
             args.get("failure"),
-            permissions_repaired=step.get("store_permissions_repaired") is True,
+            permissions_repaired=projected_hook_payload and payload.get("store_permissions_repaired") is True,
         )
     else:
         now = datetime.now(timezone.utc).isoformat()
@@ -317,7 +343,7 @@ def _codex_live_decision(
         nonlocal reviewed_payload, reviewed_workspace
         now_monotonic = time.monotonic()
         review_deadline = now_monotonic + review_budget
-        if step.get("worker_route") is not None:
+        if projected_hook_payload:
             # The daemon's resident-call budget already covers queueing. Keep
             # the payload budget as a cap for older daemons and direct calls.
             caller_deadline = LIBRARY_CALL_DEADLINE.get()
@@ -333,28 +359,34 @@ def _codex_live_decision(
             guard_home=store.guard_home,
             workspace=workspace,
             deadline=review_deadline,
-            event_name=step.get("event_name"),
-            worker_route=step.get("worker_route"),
+            event_name=payload["event_name"] if projected_hook_payload else None,
+            worker_route=payload["worker_route"] if projected_hook_payload else None,
             claim_saved_approval=False,
             claimed_saved_allow_hash=claimed_hash,
             claimed_approval_request_id=claimed_request_id,
-            workspace_policy_observed=step.get("workspace_policy_observed") is True,
+            workspace_policy_observed=projected_hook_payload and payload.get("workspace_policy_observed") is True,
         )
         reviewed_payload = dict(hook_payload)
         reviewed_workspace = workspace
         return result
 
-    if prepared_by_edge and step["action"] != "precheck":
-        from ..codex_live_decision_revalidation import _unpack_native_input
+    if prepared_by_edge and "projected_review" in args:
+        from ..codex_live_decision_revalidation import _project_input, _unpack_native_input
 
         reviewed_response = None
-        if step["action"] in ("review", "settle"):
+        projected = args["projected_review"]
+        if isinstance(projected, dict):
             try:
-                hook_payload, _ = _unpack_native_input({"precheck": {}, "hook_payload": step["hook_payload"]})
+                if projected_hook_payload:
+                    hook_payload, _ = _unpack_native_input(
+                        {"precheck": {}, "hook_payload": payload["projected_hook_payload"]}
+                    )
+                else:
+                    hook_payload, _ = _project_input(payload["hook_input"], guard_home=store.guard_home)
                 if hook_payload is not None:
-                    workspace = step["workspace"]
+                    workspace = projected["workspace"]
                     workspace_path = Path(workspace) if workspace else None
-                    if step["action"] == "settle":
+                    if args["worker_step"] == "settle":
                         # The Rust edge already ran the worker for this signed input.
                         reviewed_payload = hook_payload
                         reviewed_workspace = workspace_path
@@ -363,8 +395,8 @@ def _codex_live_decision(
                         answer = review(
                             hook_payload,
                             workspace_path,
-                            step["claimed_saved_allow_hash"],
-                            step["claimed_approval_request_id"],
+                            projected["claimed_saved_allow_hash"],
+                            projected["claimed_approval_request_id"],
                         )
                     if isinstance(answer, Mapping):
                         reviewed_response = dict(answer)
