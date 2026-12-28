@@ -235,6 +235,13 @@ fn read_folders(folders: &[PathBuf], bounds: Bounds<'_>) -> Result<Seen, Incompl
         if Instant::now() >= bounds.until {
             return Err(Incomplete::TimeLimit);
         }
+        // It was listed a level ago and may have been swapped for a link since.
+        let metadata = folder
+            .symlink_metadata()
+            .map_err(|_| Incomplete::Metadata)?;
+        if !index_parent_is_directory(&metadata) {
+            return Err(Incomplete::Metadata);
+        }
         let mut checkout = false;
         for entry in std::fs::read_dir(folder).map_err(|_| Incomplete::ReadDirectory)? {
             let entry = entry.map_err(|_| Incomplete::ReadDirectory)?;
@@ -257,12 +264,7 @@ fn read_folders(folders: &[PathBuf], bounds: Bounds<'_>) -> Result<Seen, Incompl
             if kind.is_symlink() || !kind.is_dir() {
                 continue;
             }
-            let child = entry.path();
-            let metadata = child.symlink_metadata().map_err(|_| Incomplete::Metadata)?;
-            if !index_parent_is_directory(&metadata) {
-                return Err(Incomplete::Metadata);
-            }
-            seen.folders.push(child);
+            seen.folders.push(entry.path());
         }
         if checkout {
             seen.checkouts.push(folder.clone());
@@ -296,6 +298,25 @@ mod tests {
             case_variant_is_marker(root, &root.join("missing")),
             Err(Incomplete::Metadata)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_swapped_for_a_link_is_not_read() {
+        use super::{read_folders, Bounds, ENTRIES, TIME};
+
+        let temp = tempfile::TempDir::new().unwrap();
+        let (other, link) = (temp.path().join("other"), temp.path().join("link"));
+        std::fs::create_dir(&other).unwrap();
+        std::os::unix::fs::symlink(&other, &link).unwrap();
+        let read = std::sync::atomic::AtomicUsize::new(0);
+        let bounds = Bounds {
+            read: &read,
+            entries: ENTRIES,
+            until: std::time::Instant::now() + TIME,
+        };
+        let seen = read_folders(&[link], bounds);
+        assert_eq!(seen.err(), Some(Incomplete::Metadata));
     }
 
     #[cfg(unix)]

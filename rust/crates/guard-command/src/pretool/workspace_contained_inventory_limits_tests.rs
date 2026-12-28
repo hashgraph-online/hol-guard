@@ -89,7 +89,10 @@ fn a_search_out_of_time_is_not_a_complete_one() {
 }
 
 #[test]
-fn one_call_searches_a_folder_once() {
+fn one_decision_reads_a_folder_once_and_the_next_reads_it_again() {
+    // The readings of one command share an answer. The command starts only
+    // after the last of them, so a new search between two of them would not
+    // see more of what changes before it runs.
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path();
     super::search::call_began();

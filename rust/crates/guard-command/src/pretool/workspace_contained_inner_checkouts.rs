@@ -316,7 +316,8 @@ fn cloned(git: &Path, removed: &Path) -> Option<String> {
         .then(|| id.to_owned())
 }
 
-/// Whether what `source` names is still there once `removed` is gone.
+/// Whether what `source` names is still there once `removed` is gone. One on
+/// this machine must still be a repository.
 fn outlives(source: &str, removed: &Path) -> bool {
     let file = source.strip_prefix("file://");
     if file.is_none() && !source.starts_with(['/', '\\']) && !Path::new(source).is_absolute() {
@@ -328,7 +329,10 @@ fn outlives(source: &str, removed: &Path) -> bool {
         .strip_prefix('/')
         .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
         .unwrap_or(path);
-    std::fs::canonicalize(path).is_ok_and(|source| !source.starts_with(removed))
+    std::fs::canonicalize(path).is_ok_and(|source| {
+        let repository = source.join(".git").exists() || source.join("HEAD").is_file();
+        repository && !source.starts_with(removed)
+    })
 }
 
 fn object_id(id: &str) -> bool {
