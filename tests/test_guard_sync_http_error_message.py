@@ -22,11 +22,7 @@ from codex_plugin_scanner.guard.runtime.runner import (
     _refresh_guard_oauth_access_token_once,
     _sync_http_error_message,
 )
-from tests.support.cloud_transport_error_oracles import (
-    _cloud_edge_block_from_http_error,
-    _is_guard_cloud_unreachable_error,
-    _is_timeout_error,
-)
+from tests.support.cloud_transport_error_oracles import _cloud_edge_block_from_http_error
 
 
 def _http_error(body: str, *, code: int = 500, reason: str = "Error") -> urllib.error.HTTPError:
@@ -191,6 +187,8 @@ def _refresh_with_urlopen_failure(monkeypatch: pytest.MonkeyPatch, reason: BaseE
         ConnectionResetError(54, "Connection reset by peer"),
         socket.gaierror(8, "nodename nor servname provided, or not known"),
         TimeoutError("timed out"),
+        urllib.error.URLError("request timed out"),
+        OSError(errno.ENETUNREACH, "network unavailable"),
     ],
 )
 def test_oauth_refresh_reports_unreachable_guard_cloud_as_retryable(
@@ -322,24 +320,23 @@ def test_an_unread_http_error_claims_no_verdict_the_runtime_never_gave(monkeypat
     )
 
 
-def test_legacy_transport_oracle_distinguishes_outage_and_tls_failure() -> None:
-    for error in (
-        TimeoutError(),
-        ConnectionRefusedError(),
-        socket.gaierror(),
-        OSError(errno.ENETUNREACH, "network unavailable"),
-        urllib.error.URLError("request timed out"),
-    ):
-        assert _is_guard_cloud_unreachable_error(error)
-    for error in (ssl.SSLCertVerificationError(), OSError(errno.EACCES, "permission denied")):
-        assert not _is_guard_cloud_unreachable_error(error)
-        assert not _is_timeout_error(error)
+def test_oauth_refresh_keeps_non_network_os_failures_non_retryable(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(RuntimeError) as exc_info:
+        _refresh_with_urlopen_failure(monkeypatch, OSError(errno.EACCES, "permission denied"))
+    assert not isinstance(exc_info.value, GuardSyncNotAvailableError)
+    assert "permission denied" in str(exc_info.value)
 
 
-def test_legacy_transport_oracle_finds_nested_proxy_failure_without_looping() -> None:
+def test_oauth_refresh_handles_nested_proxy_failures_without_looping(monkeypatch: pytest.MonkeyPatch) -> None:
     wrapped = urllib.error.URLError("managed_proxy_request_failed")
     wrapped.__cause__ = RuntimeError("proxy transport")
     wrapped.__cause__.__context__ = wrapped
-    assert not _is_guard_cloud_unreachable_error(wrapped)
+    with pytest.raises(RuntimeError) as exc_info:
+        _refresh_with_urlopen_failure(monkeypatch, wrapped)
+    assert not isinstance(exc_info.value, GuardSyncNotAvailableError)
+
     wrapped.__cause__.__cause__ = ConnectionResetError()
-    assert _is_guard_cloud_unreachable_error(wrapped)
+    with pytest.raises(GuardSyncNotAvailableError) as retryable:
+        _refresh_with_urlopen_failure(monkeypatch, wrapped)
+    assert retryable.value.retryable is True
+    assert str(retryable.value) == "Guard Cloud could not be reached. Local Guard keeps protecting this machine."

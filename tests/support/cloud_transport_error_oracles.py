@@ -1,8 +1,9 @@
-"""Legacy urllib cloud transport error classification for test doubles only.
+"""Synthetic transport error responses for Cloud runner test doubles.
 
-Native cloud-event-sync now owns request retries and OAuth transport outcomes.
-These predecessor functions preserve the outcome shapes of mocked urllib
-requests without reintroducing an installed-runtime fallback.
+The native cloud-event-sync command owns real retries and OAuth outcomes.
+These helpers translate mocked urllib failures into the current native response
+contract so tests can exercise the installed runner without network requests.
+The module is not installed and is never a runtime fallback.
 """
 
 from __future__ import annotations
