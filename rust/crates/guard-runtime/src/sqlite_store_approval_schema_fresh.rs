@@ -1,11 +1,40 @@
 //! Fresh-only outbox declaration within the private recovery transaction.
 
 use super::{
-    finish_outbox, has_column, invalid, outbox_base, preflight, sql, table_exists, BINDING,
-    RETIRED_MARKER,
+    applied, finish_outbox, has_column, invalid, outbox_base, preflight, record, request_columns,
+    sql, statements, table_exists, BINDING, RETIRED_MARKER,
 };
 use crate::guard_store_db::StoreResult;
 use rusqlite::Transaction;
+
+/// A new approval base has no historical requests to reclassify/backfill.
+/// Keep all columns, indexes and marker clocks, and refuse any old queue state.
+pub(super) fn requests(
+    transaction: &Transaction<'_>,
+    now: &mut impl FnMut() -> String,
+) -> StoreResult<()> {
+    preflight(transaction)?;
+    for version in [23, 3, 9] {
+        if applied(transaction, version)? {
+            return Err(invalid());
+        }
+    }
+    if transaction
+        .prepare("select 1 from approval_requests limit 1")?
+        .exists([])?
+        || transaction
+            .prepare(
+                "select 1 from sqlite_schema where name='idx_approval_group_status' collate nocase",
+            )?
+            .exists([])?
+    {
+        return Err(invalid());
+    }
+    request_columns(transaction)?;
+    record(transaction, 23, &now())?;
+    record(transaction, 3, &now())?;
+    statements(transaction, sql::APPROVAL_INDEXES)
+}
 
 /// No historical rows or marker may enter the fresh recovery-stage route.
 /// Keep the same declarations, retired marker and trigger order, without

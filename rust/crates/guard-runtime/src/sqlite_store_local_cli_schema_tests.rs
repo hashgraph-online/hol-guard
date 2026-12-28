@@ -271,3 +271,35 @@ fn unrepresentable_provider_row_rolls_back_digest_and_marker() {
         "stale-digest"
     );
 }
+
+#[test]
+fn fresh_current_requires_the_single_exact_typed_marker() {
+    let db = Connection::open_in_memory().unwrap();
+    assert!(!fresh_current(&db).unwrap());
+    db.execute(sql::MARKER, []).unwrap();
+    assert!(!fresh_current(&db).unwrap());
+    db.execute(
+        "insert into local_cli_schema_migration values (1, 14, ?)",
+        [checksum(14)],
+    )
+    .unwrap();
+    assert!(fresh_current(&db).unwrap());
+    db.execute(
+        "update local_cli_schema_migration set checksum=cast(x'ff' as text)",
+        [],
+    )
+    .unwrap();
+    assert!(!fresh_current(&db).unwrap());
+    db.execute(
+        "update local_cli_schema_migration set checksum=?",
+        [checksum(13)],
+    )
+    .unwrap();
+    assert!(!fresh_current(&db).unwrap());
+    db.execute(
+        "update local_cli_schema_migration set checksum=?, version=13",
+        [checksum(14)],
+    )
+    .unwrap();
+    assert!(!fresh_current(&db).unwrap());
+}

@@ -2,10 +2,14 @@
 //! Historical authority rebuilds remain test-only; never use this phase
 //! as a live store operation.
 
+#[cfg(test)]
 use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+#[cfg(test)]
+use rusqlite::OptionalExtension;
+use rusqlite::{params, Connection, Transaction};
 use sha2::{Digest, Sha256};
 
+#[cfg(test)]
 use crate::guard_store_db::StoreError;
 #[cfg(test)]
 use crate::sqlite_store_local_cli_legacy_oracle::{provider_digest, tool_plan};
@@ -17,6 +21,7 @@ mod sql;
 
 const VERSION: i64 = 14;
 
+#[cfg(test)]
 #[derive(Debug)]
 pub(super) enum LocalCliError {
     Store(StoreError),
@@ -27,18 +32,21 @@ pub(super) enum LocalCliError {
     UnknownMarker(i64),
 }
 
+#[cfg(test)]
 impl From<rusqlite::Error> for LocalCliError {
     fn from(error: rusqlite::Error) -> Self {
         Self::Store(error.into())
     }
 }
 
+#[cfg(test)]
 impl From<StoreError> for LocalCliError {
     fn from(error: StoreError) -> Self {
         Self::Store(error)
     }
 }
 
+#[cfg(test)]
 type Result<T> = std::result::Result<T, LocalCliError>;
 
 pub(super) fn checksum(version: i64) -> String {
@@ -47,6 +55,7 @@ pub(super) fn checksum(version: i64) -> String {
     ))
 }
 
+#[cfg(test)]
 fn marker(connection: &Connection) -> Result<Option<(i64, String)>> {
     let raw = connection
         .query_row(
@@ -71,6 +80,7 @@ fn marker(connection: &Connection) -> Result<Option<(i64, String)>> {
 
 /// Current check is read-only; a current authorization read must not issue
 /// INSERT OR IGNORE or acquire the bootstrap writer lock.
+#[cfg(test)]
 pub(super) fn current(connection: &Connection) -> Result<bool> {
     let exists = connection.prepare(
         "select 1 from sqlite_master where type = 'table' and name = 'local_cli_schema_migration'",
@@ -166,6 +176,7 @@ fn provider_catalog(connection: &Connection) -> rusqlite::Result<()> {
 }
 
 /// Own an SQLite cell without lossy coercion or a panic on invalid TEXT.
+#[cfg(test)]
 fn owned_cell(value: ValueRef<'_>, index: usize) -> rusqlite::Result<SqlValue> {
     Ok(match value {
         ValueRef::Null => SqlValue::Null,
@@ -337,6 +348,27 @@ pub(super) fn migrate(transaction: &Transaction<'_>, verifier_ready: bool) -> Re
     }
     ensure_current_tables(transaction)?;
     Ok(())
+}
+
+/// Verify the new marker without decoding historical arbitrary SQLite cells.
+/// The staged marker must be exactly the sole version-14 row and checksum.
+pub(super) fn fresh_current(connection: &Connection) -> rusqlite::Result<bool> {
+    if !connection
+        .prepare(
+            "select 1 from sqlite_schema where type='table' and name='local_cli_schema_migration'",
+        )?
+        .exists([])?
+    {
+        return Ok(false);
+    }
+    let count: i64 = connection.query_row(
+        "select count(*) from local_cli_schema_migration",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(count == 1 && connection.prepare(
+        "select 1 from local_cli_schema_migration where singleton=1 and typeof(version)='integer' and version=? and typeof(checksum)='text' and checksum=?"
+    )?.exists(params![VERSION, checksum(VERSION)])?)
 }
 
 fn insert_current_marker(transaction: &Transaction<'_>) -> rusqlite::Result<()> {

@@ -41,18 +41,6 @@ impl From<local::LocalCliError> for Cause {
     }
 }
 
-#[cfg(not(test))]
-impl From<local::LocalCliError> for Cause {
-    fn from(error: local::LocalCliError) -> Self {
-        match error {
-            local::LocalCliError::Store(error) => Self::Store(error),
-            local::LocalCliError::MalformedMarker => {
-                Self::Store(StoreError::Invalid("staged_local_cli_marker_invalid"))
-            }
-        }
-    }
-}
-
 /// A committed cleanup failure can never masquerade as a failed migration.
 /// No unsuccessful outcome returns a reusable dedicated connection.
 #[derive(Debug)]
@@ -97,9 +85,17 @@ fn phases(
         MaintenanceProfile::GeneratedFreshStage => receipt::native_base_fresh(transaction, clock)?,
     }
     receipt::binding(transaction, &clock())?;
-    auxiliary::resume(transaction)?;
+    match maintenance_profile {
+        #[cfg(test)]
+        MaintenanceProfile::Historical => auxiliary::resume(transaction)?,
+        MaintenanceProfile::GeneratedFreshStage => auxiliary::resume_fresh(transaction)?,
+    }
     activity::migrate(transaction, clock)?;
-    auxiliary::evidence(transaction)?;
+    match maintenance_profile {
+        #[cfg(test)]
+        MaintenanceProfile::Historical => auxiliary::evidence(transaction)?,
+        MaintenanceProfile::GeneratedFreshStage => auxiliary::evidence_fresh(transaction)?,
+    }
     extension(transaction)?;
     local_cli(transaction)?;
     structural::bash(transaction, &clock())?;
@@ -121,7 +117,13 @@ fn phases(
             receipt::migrate_receipts_fresh(transaction, clock)?
         }
     }
-    approval::migrate_requests(transaction, clock)?;
+    match maintenance_profile {
+        #[cfg(test)]
+        MaintenanceProfile::Historical => approval::migrate_requests(transaction, clock)?,
+        MaintenanceProfile::GeneratedFreshStage => {
+            approval::migrate_requests_fresh(transaction, clock)?
+        }
+    }
     match maintenance_profile {
         #[cfg(test)]
         MaintenanceProfile::Historical => approval::outbox(transaction, &outbox_clock())?,
@@ -299,7 +301,7 @@ fn bootstrap_fresh_stage(
                 || markers != 34
                 || total != 34
                 || epoch != 0
-                || !local::current(transaction)?
+                || !local::fresh_current(transaction)?
                 || !structural::workspace_is_current(transaction)?
             {
                 return Err(StoreError::Invalid("staged_schema_incomplete").into());

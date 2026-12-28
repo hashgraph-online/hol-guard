@@ -82,6 +82,7 @@ pub(super) const APPROVAL_COLUMNS: &[(&str, &str)] = &[
     ("continuation_snapshot_json", "text"),
     ("extension_allow_hint_json", "text"),
 ];
+#[cfg(test)]
 pub(super) const WATCH_ONLY: &str = r#"
         update approval_requests
         set watch_only_observation = 1

@@ -127,10 +127,7 @@ pub(super) fn base(transaction: &Transaction<'_>) -> StoreResult<()> {
 /// After runtime receipt v5 conversion and before outbox schema/receipt
 /// rollups. Watch-only flags are participants in the original migration and
 /// cannot be silently rewritten by later queue reconciliation.
-pub(super) fn migrate_requests(
-    transaction: &Transaction<'_>,
-    now: &mut impl FnMut() -> String,
-) -> StoreResult<()> {
+fn request_columns(transaction: &Transaction<'_>) -> StoreResult<()> {
     preflight(transaction)?;
     for &(name, declaration) in sql::APPROVAL_COLUMNS {
         ensure_column(transaction, "approval_requests", name, declaration)?;
@@ -149,6 +146,15 @@ pub(super) fn migrate_requests(
         "watch_only_observation",
         "integer not null default 0",
     )?;
+    Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn migrate_requests(
+    transaction: &Transaction<'_>,
+    now: &mut impl FnMut() -> String,
+) -> StoreResult<()> {
+    request_columns(transaction)?;
     if !applied(transaction, 23)? {
         transaction.execute(sql::WATCH_ONLY, [])?;
         record(transaction, 23, &now())?;
@@ -167,6 +173,13 @@ pub(super) fn migrate_requests(
         transaction.execute("drop index if exists idx_approval_group_status", [])?;
     }
     statements(transaction, sql::APPROVAL_INDEXES)
+}
+
+pub(super) fn migrate_requests_fresh(
+    transaction: &Transaction<'_>,
+    now: &mut impl FnMut() -> String,
+) -> StoreResult<()> {
+    fresh::requests(transaction, now)
 }
 
 fn invalid() -> StoreError {

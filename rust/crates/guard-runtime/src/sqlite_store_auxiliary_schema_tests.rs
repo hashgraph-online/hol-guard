@@ -228,3 +228,42 @@ fn late_malformed_mcp_index_rolls_back_earlier_resume_and_evidence_repairs() {
         "historic"
     );
 }
+
+#[test]
+fn fresh_auxiliary_refuses_preexisting_claim_and_evidence_before_repair() {
+    let mut db = Connection::open_in_memory().unwrap();
+    let transaction = db.transaction().unwrap();
+    resume_base(&transaction).unwrap();
+    transaction.execute(CLAIMS, []).unwrap();
+    transaction.execute(
+        "insert into guard_continuation_claims(request_id,offer_hash,action,state,claimed_at) values('old','offer','action','claimed','time')", [],
+    ).unwrap();
+    assert!(resume_fresh(&transaction).is_err());
+    assert!(absent(&transaction, "guard_continuation_effects").is_ok());
+    assert_eq!(
+        transaction
+            .query_row("select state from guard_continuation_claims", [], |row| row
+                .get::<_, String>(0))
+            .unwrap(),
+        "claimed"
+    );
+    transaction.execute(EVIDENCE_BASE, []).unwrap();
+    transaction
+        .execute(
+            "insert into guard_evidence(evidence_id,created_at) values('old','time')",
+            [],
+        )
+        .unwrap();
+    assert!(evidence_fresh(&transaction).is_err());
+    assert_eq!(
+        transaction
+            .query_row("select evidence_id from guard_evidence", [], |row| row
+                .get::<_, String>(
+                0
+            ))
+            .unwrap(),
+        "old"
+    );
+    assert!(absent(&transaction, "idx_evidence_created").is_ok());
+    transaction.rollback().unwrap();
+}

@@ -419,3 +419,32 @@ fn fresh_outbox_finalizer_refuses_existing_event_and_nonzero_wake() {
     assert_eq!(event(&transaction, "new")["payload_hash"], Value::from(""));
     transaction.rollback().unwrap();
 }
+
+#[test]
+fn fresh_request_phase_refuses_historical_rows_without_reclassification() {
+    let mut db = Connection::open_in_memory().unwrap();
+    prerequisites(&db);
+    let transaction = db.transaction().unwrap();
+    base(&transaction).unwrap();
+    request(
+        &transaction,
+        "old",
+        "default",
+        "expired",
+        Some("Expired after waiting for review."),
+    );
+    assert!(migrate_requests_fresh(&transaction, &mut || NOW.to_owned()).is_err());
+    assert!(!applied(&transaction, 23).unwrap());
+    assert!(!applied(&transaction, 3).unwrap());
+    assert_eq!(
+        transaction
+            .query_row(
+                "select status from approval_requests where request_id='old'",
+                [],
+                |row| row.get::<_, String>(0)
+            )
+            .unwrap(),
+        "expired"
+    );
+    transaction.rollback().unwrap();
+}

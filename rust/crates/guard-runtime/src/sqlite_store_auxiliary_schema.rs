@@ -6,7 +6,7 @@
 
 use rusqlite::{Connection, Transaction};
 
-use crate::guard_store_db::StoreResult;
+use crate::guard_store_db::{StoreError, StoreResult};
 
 const RESUME_BASE: &str = r#"
         create table if not exists guard_request_resumes (
@@ -135,6 +135,7 @@ fn has_column(connection: &Connection, table: &str, name: &str) -> StoreResult<b
         .exists([table, name])?)
 }
 
+#[cfg(test)]
 fn add_column(
     connection: &Connection,
     table: &str,
@@ -160,6 +161,7 @@ pub(super) fn resume_base(transaction: &Transaction<'_>) -> StoreResult<()> {
 /// After native command receipt binding, before command activity schema.
 /// No migration marker historically exists for these additive columns.
 /// Existing claims, leases, effect keys and continuation evidence stay intact.
+#[cfg(test)]
 pub(super) fn resume(transaction: &Transaction<'_>) -> StoreResult<()> {
     for &(name, declaration) in RESUME_ADDITIONS {
         add_column(transaction, "guard_request_resumes", name, declaration)?;
@@ -178,6 +180,7 @@ pub(super) fn resume(transaction: &Transaction<'_>) -> StoreResult<()> {
 /// transaction deliberately verifies/repairs on every bootstrap, avoiding a
 /// stale cache after rollback or missing legacy index. No process-local
 /// completion promise or durable migration marker is invented.
+#[cfg(test)]
 pub(super) fn evidence(transaction: &Transaction<'_>) -> StoreResult<()> {
     transaction.execute(EVIDENCE_BASE, [])?;
     if !has_column(transaction, "guard_evidence", "action_identity")? {
@@ -197,6 +200,53 @@ pub(super) fn evidence(transaction: &Transaction<'_>) -> StoreResult<()> {
                 result?;
             }
         }
+    }
+    statements(transaction, EVIDENCE_INDEXES)
+}
+
+fn absent(transaction: &Transaction<'_>, name: &str) -> StoreResult<()> {
+    if transaction
+        .prepare("select 1 from sqlite_schema where name=? collate nocase")?
+        .exists([name])?
+    {
+        return Err(StoreError::Invalid("staged_auxiliary_schema_not_empty"));
+    }
+    Ok(())
+}
+
+/// The predecessor resume declaration is current and empty in a fresh stage.
+/// Legacy additive repair is test-only; do not reinterpret existing rows.
+pub(super) fn resume_fresh(transaction: &Transaction<'_>) -> StoreResult<()> {
+    if transaction
+        .prepare("select 1 from guard_request_resumes limit 1")?
+        .exists([])?
+    {
+        return Err(StoreError::Invalid("staged_auxiliary_schema_not_empty"));
+    }
+    for &(name, _) in RESUME_ADDITIONS {
+        if !has_column(transaction, "guard_request_resumes", name)? {
+            return Err(StoreError::Invalid("staged_auxiliary_schema_incomplete"));
+        }
+    }
+    absent(transaction, "guard_continuation_claims")?;
+    absent(transaction, "guard_continuation_effects")?;
+    transaction.execute(CLAIMS, [])?;
+    for name in ["lease_expires_at", "claim_id"] {
+        if !has_column(transaction, "guard_continuation_claims", name)? {
+            return Err(StoreError::Invalid("staged_auxiliary_schema_incomplete"));
+        }
+    }
+    transaction.execute(EFFECTS, [])?;
+    Ok(())
+}
+
+/// Fresh evidence uses the exact current declaration; legacy duplicate-column
+/// repair remains available only to the historical characterization tests.
+pub(super) fn evidence_fresh(transaction: &Transaction<'_>) -> StoreResult<()> {
+    absent(transaction, "guard_evidence")?;
+    transaction.execute(EVIDENCE_BASE, [])?;
+    if !has_column(transaction, "guard_evidence", "action_identity")? {
+        return Err(StoreError::Invalid("staged_auxiliary_schema_incomplete"));
     }
     statements(transaction, EVIDENCE_INDEXES)
 }
