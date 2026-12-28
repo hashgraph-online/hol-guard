@@ -29,22 +29,27 @@ fn content_that_came_after_the_plan_starts_nothing() {
     bench.untouched();
 }
 
-/// Git says that `run.log` is disposable and that `kept.log` is not.
+/// The ignore rule names both files. Only `kept.log` is tracked, so only
+/// `run.log` is disposable.
 #[test]
 fn an_ignored_file_is_replaced_and_a_tracked_one_is_kept() {
     let bench = Bench::new(true);
     let Some(tool) = bench.program("tool", &SAVED) else {
         return;
     };
-    bench.put(".gitignore", "run.log\n");
-    let started = std::process::Command::new("git")
-        .args(["init", "--quiet"])
-        .current_dir(bench.workspace.path())
-        .status();
-    assert!(started.unwrap().success());
+    bench.put(".gitignore", "*.log\n");
     for name in ["run.log", "kept.log"] {
         bench.put(name, "older and longer than the new text");
     }
+    let git = |arguments: &[&str]| {
+        let ended = std::process::Command::new("git")
+            .args(arguments)
+            .current_dir(bench.workspace.path())
+            .status();
+        assert!(ended.unwrap().success(), "{arguments:?}");
+    };
+    git(&["init", "--quiet"]);
+    git(&["add", "--force", "kept.log"]);
     // The home folder the check itself reads, wherever this session keeps it.
     let named = session(std::env::vars_os());
     let home = named.iter().find(|(name, _)| name == "HOME").unwrap();
