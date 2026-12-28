@@ -10,6 +10,10 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [x] At `ae23184718` on macOS arm64, invalidate the parent policy after the nested TypeScript command passes its local check. Both `CI=1` and `REPORT_DIR=reports` stopped before execution. The clean retry succeeded. Automatic selection with 3.62.0 configured also passed. Forcing 3.62.0 blocked the original request before the local check.
+- [x] At the same revision, the installed 3.63.0 wheel matched 1,275 Guard Python modules and omitted 31 retired modules. Each abrupt resident exit recovered one activity and cleared the journals.
+- [ ] Verify the combined runner selection with both runtime selections. Include command prefixes, invalid classifications, package aliases and a resolved Node test. Retain the hosted Windows checks on #11095.
+
 - [x] On macOS arm64 at `30db6a3a78`, hold an exclusive SQLite lock for 900 milliseconds during an installed launch wait. After release, Rust returned the existing block. A separate storage gate check also returned the block.
 - [x] At `786682b61c` on macOS arm64, both workspace filenames capped 601 seconds at 600 and retained zero. The previous build accepted 601. A direct request for 900 seconds returned the existing block after lock contention. Recovery preserved the committed pair after a crash before cleanup.
 - [x] The same wheel matched all 1,275 Guard Python modules and omitted 31 retired modules. The upgrade and uninstall preserved user settings. Both abrupt exits recovered one activity each and cleared the journals. Outage and repair compatibility passed with 3.63.0 and 3.62.0.
@@ -26,7 +30,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] At `76d8943a91`, integrate the Windows environment changes from `ede304b0ca` in the native CLI contract and its packaged copy. Keep the retired Python environment module out of the build.
 - [x] On macOS arm64, verify the 3.63.0 wheel built at `76d8943a91`. All 1,274 Guard Python modules matched the source and 31 retired modules were absent. Upgrade and removal preserved user settings. Both the current and 3.62.0 selections passed the outage checks. Interrupting the current resident after acknowledgement recovered one activity and cleared the journals in both the primary and pending cases.
 - [x] On that build, the 73 CLI input and sender checks passed on macOS. Windows execution still needs hosted verification.
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `6d35cdedf5`, the 43 remaining Guard Python paths containing `hook` total 11,451 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `131d4b32f3`, the 43 remaining Guard Python paths containing `hook` total 11,432 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
@@ -34,7 +38,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
   | Native adapters and projections | 10 | 3,248 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,850 |
   | CLI | 4 | 945 |
-  | Other entry points, containment and removal | 8 | 1,873 |
+  | Other entry points, containment and removal | 8 | 1,854 |
 
   Count each path once. The inventory includes compatibility imports and excludes indirect callers whose names omit `hook`. Trace those callers separately.
 

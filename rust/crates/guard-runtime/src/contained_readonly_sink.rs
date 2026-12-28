@@ -85,17 +85,15 @@ const PACKAGE_PROFILE: &str = "package-test-readonly-v1";
 const SEATBELT: &str = "macos-seatbelt";
 const INVALID_PLAN: &str = "Invalid native restricted launch plan.";
 
-impl Kind {
-    fn of(route: Route) -> Self {
-        match route.1 {
-            VITEST_PROFILE => Self::Vitest,
-            NODE_TEST_PROFILE => Self::NodeTest,
-            GIT_PROFILE => Self::Git,
-            PYTEST_PROFILE => Self::Pytest,
-            NODE_TOOL_PROFILE | NODE_BUILD_PROFILE => Self::NodeTool,
-            PACKAGE_PROFILE => Self::Package,
-            _ => Self::Eval,
-        }
+fn route_kind(route: Route) -> Kind {
+    match route.1 {
+        VITEST_PROFILE => Kind::Vitest,
+        NODE_TEST_PROFILE => Kind::NodeTest,
+        GIT_PROFILE => Kind::Git,
+        PYTEST_PROFILE => Kind::Pytest,
+        NODE_TOOL_PROFILE | NODE_BUILD_PROFILE => Kind::NodeTool,
+        PACKAGE_PROFILE => Kind::Package,
+        _ => Kind::Eval,
     }
 }
 
@@ -143,7 +141,7 @@ fn plain_call(
             .and_then(Value::as_str)
             .and_then(|command| super::wrapper::native_core(command, workspace, home))
             .and_then(|core| program(&core))
-            .is_some_and(|(_, (_, _, kind))| kind == Kind::of(route))
+            .is_some_and(|(_, (_, _, kind))| kind == route_kind(route))
 }
 
 /// The read-only run `command` starts, with the settings carried in front
@@ -204,7 +202,7 @@ pub(super) fn run(
         .ok_or_else(|| Failure::invalid("Invalid restricted execution request."))?;
     let (carried, (mut argv, seconds, mut kind)) =
         program(command).ok_or_else(|| Failure::unauthorized_at("readonly_command_unread"))?;
-    if kind != Kind::of(route) {
+    if kind != route_kind(route) {
         return Err(Failure::unauthorized_at("readonly_kind_differs"));
     }
     // Settings in front of the program: like a wrapper, the call as issued
