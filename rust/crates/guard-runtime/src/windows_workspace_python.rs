@@ -54,13 +54,14 @@ pub(crate) fn plan(
                 interpreter,
                 runtime_arguments,
                 script,
+                python_path,
             } => (
                 interpreter,
                 runtime_arguments,
                 std::iter::once(script.clone())
                     .chain(run.arguments.iter().cloned())
                     .collect(),
-                Value::Null,
+                json!(python_path),
                 Map::new(),
                 Value::Null,
             ),

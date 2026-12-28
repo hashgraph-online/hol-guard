@@ -126,6 +126,85 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("box_layer_paths", "--nocapture"),
             ),
         ),
+        # A hidden index entry must not be mistaken for an absent sparse path.
+        # Each exact selection fails independently if a platform test is missing.
+        Target(
+            "guard-command-hidden-index",
+            ("-p", "guard-command", "--lib"),
+            (
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
+                    "malformed_hidden_index_records_and_uncertain_metadata_keep_review",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
+                    "a_missing_checkout_is_not_a_sparse_omission_but_a_missing_leaf_is",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
+                    "windows_hidden_paths_reject_drive_unc_and_backslash_spellings",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
+                    "a_hidden_path_beneath_a_junction_is_not_a_sparse_omission",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::inventory_limits_tests::"
+                    "leaf_only_output_at_the_depth_boundary_is_complete",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::inventory_limits_tests::"
+                    "entry_limit_is_incomplete_only_when_an_entry_remains",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::inventory_limits_tests::"
+                    "exact_checkout_limit_does_not_discard_remaining_ordinary_entries",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::inventory_limits_tests::"
+                    "a_metadata_error_is_not_an_empty_inventory_but_a_file_is",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::tests::"
+                    "only_missing_metadata_proves_a_removal_target_absent",
+                ),
+                # Case-variant marker identity, nofollow and bounded traversal.
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::search::tests::"
+                    "marker_identity_distinguishes_missing_and_different_objects",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::search::tests::"
+                    "marker_identity_does_not_follow_a_junction",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::search::tests::"
+                    "marker_leaf_handles_deny_rename_until_released",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::search::tests::"
+                    "case_variant_marker_follows_disk_identity",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::search::tests::"
+                    "distinct_case_variant_directory_is_searched_within_limits",
+                ),
+            ),
+        ),
         # Restricted test launch budget and pipe merge, private desktop probe, and
         # first use of a new private directory by several callers at once.
         Target(
@@ -135,6 +214,7 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("restricted_output_launch", "--nocapture"),
                 ("private_desktop", "--nocapture"),
                 ("created_directory",),
+                ("--exact", "windows::bound_open::tests::missing_volume_or_file_id_is_not_an_alias_identity"),
             ),
         ),
         # Box layer: undo record, copy-back and restore; a run's time limit.
