@@ -8,6 +8,8 @@ Finish the hook migration in [PR #11095](https://github.com/hashgraph-online/hol
 
 Close the migration only after checking both the source tree and the installed wheel for remaining Python hook behavior. Follow indirect imports and commands saved by earlier versions. Verify denial, recovery and removal on the same candidate.
 
+For repair review, Rust must derive the operation and subject from the decoded plan after checking live dependencies and the retained receipt. Reopen the private request with the current key and match the full plan before returning it. Reject an expired reply at delivery. Keep the earlier review protocol available to installed clients.
+
 Use the same Rust grant and script checks for both Unix launchers. The installed launcher must receive an explicit verdict covering the workspace, command, backend, grant, read roots and linked Git paths. A command-only reply cannot authorize a launch. Verify widening against the original action without forwarding the caller environment a second time.
 
 Before launching each widened command, confirm the grant again after backend preparation. Rust defines which receipt fields each operation can see. Only the approved helper roles may receive a nested permission decision. When an older resident lacks the projection contract, select the verified packaged reader before dispatch. The reader cannot issue a decision or consume an approval. Never reinterpret a refusal with a second verifier.
