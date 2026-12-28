@@ -87,8 +87,9 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
     }
     if command == "contained-verification" {
         return Some(
-            read_stdin_bounded()
-                .and_then(|bytes| write_json(&crate::contained_authorization_plan::verify(&bytes)?)),
+            read_stdin_bounded().and_then(|bytes| {
+                write_json(&crate::contained_authorization_plan::verify(&bytes)?)
+            }),
         );
     }
     if command == "contained-authorization-plan" {

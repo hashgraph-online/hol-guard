@@ -46,9 +46,9 @@
    "verdict": "windows-equivalent",
    "note": "Contained runs are planned only on Unix (`restricted_pytest` is Unix-only), so no Windows plan ever puts `--no-env-file` in front of a Bun argv. Returning the argv unchanged is the same answer the Unix arm gives every argv that is not a planned Bun run, so a sink asking off Unix re-authorizes exactly the argv it runs. Proven by the Windows native-runtime build compiling this operation and by `contained_argv` tests on the Unix arm.",
    "file": "rust/crates/guard-command/src/contained_argv.rs",
-   "item": "fn planned_route_argv(command: &[String]) -> Vec<String>",
+   "item": "pub fn planned_route_argv(command: &[String]) -> Vec<String>",
    "cfg": "not(unix)",
-   "body": "0911781b1f15"
+   "body": "ad201fd2161c"
   },
   {
    "verdict": "other-platform",
