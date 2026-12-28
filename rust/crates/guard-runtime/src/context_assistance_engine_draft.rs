@@ -157,7 +157,8 @@ fn publish(home: &Path, key: &str, candidate: &Value) -> Result<(), RuntimeError
         if active(home, key)? != Some(next) {
             return Err(error);
         }
-        #[cfg(not(unix))]
+        // Repeat the full private write so every platform must complete
+        // its native replacement protocol before returning success.
         persist(home, &marker, &value, 4096).map_err(|_| RuntimeError::StorageRepairRequired)?;
     }
     Ok(())
