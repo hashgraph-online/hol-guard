@@ -6,6 +6,15 @@ use crate::mcp_decision::{package_launcher_name, package_token, stable_digest};
 
 const LEGACY_SOURCE_FLAGS: &[&str] = &["--registry", "--index-url", "--extra-index-url", "--index"];
 
+/// Whether a selector names one stable npm version, not a range or tag.
+pub(crate) fn exact_stable_npm_version(value: &str) -> bool {
+    let part = |s: &str| {
+        !s.is_empty() && (s == "0" || !s.starts_with('0')) && s.bytes().all(|b| b.is_ascii_digit())
+    };
+    let mut parts = value.split('.');
+    (0..3).all(|_| parts.next().is_some_and(part)) && parts.next().is_none()
+}
+
 /// Recognize value-bearing source options in both source and package parsing.
 pub(crate) fn source_option_name(launcher: &str, option: &str) -> Option<String> {
     let normalized = option.to_ascii_lowercase();
