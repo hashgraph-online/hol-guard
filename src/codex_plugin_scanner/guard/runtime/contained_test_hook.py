@@ -18,6 +18,7 @@ from .contained_command_prefix import (
 )
 from .contained_command_prefix import _split_command_prefix as _split_command_prefix
 from .contained_test_request import (
+    PlanBudget,
     _names_pytest,
     _reject,
     authorization_plan,
@@ -56,6 +57,7 @@ def run_authorized_contained_test(
     merge_stderr: bool = False,
     wrapped: Mapping[str, object] | None = None,
     issued: Mapping[str, object] | None = None,
+    _budget: PlanBudget | None = None,
 ) -> int:
     """Recheck native authority for the original input before protected execution.
 
@@ -63,6 +65,7 @@ def run_authorized_contained_test(
     peeled command in its run directory. A wrapped retry must still name
     the route, and an allowed core keeps its issued containment.
     """
+    budget = _budget or PlanBudget()
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
         raise _reject()
@@ -106,6 +109,7 @@ def run_authorized_contained_test(
                     # Reapply wrapper planning to the rooted call without its cwd argument.
                     return run_authorized_contained_test(
                         rooted,
+                        _budget=budget,
                         workspace=root,
                         authorize=authorize,
                         timeout_seconds=timeout_seconds,
@@ -125,6 +129,7 @@ def run_authorized_contained_test(
                 )
         return run_authorized_contained_test(
             changed,
+            _budget=budget,
             workspace=workspace,
             authorize=authorize,
             timeout_seconds=timeout_seconds,
@@ -145,6 +150,7 @@ def run_authorized_contained_test(
             raise _reject(receipt)
         return run_authorized_contained_test(
             {**payload, "tool_input": {**tool_input, "command": projected}},
+            _budget=budget,
             workspace=workspace,
             authorize=authorize,
             timeout_seconds=timeout_seconds,
@@ -226,6 +232,7 @@ def run_authorized_contained_test(
         with bounded_output(output):
             exit_code = run_authorized_contained_test(
                 {**payload, "cwd": str(directory), "tool_input": {**tool_input, "command": core}},
+                _budget=budget,
                 workspace=workspace,
                 authorize=authorize,
                 timeout_seconds=timeout_seconds,
@@ -291,8 +298,10 @@ def run_authorized_contained_test(
         if not core or route != "contained":
             raise _reject(receipt if core else None)
         with _assignments_applied(assignments):
+            literal, _, _ = authorization_plan("literal", core, budget=budget)
             return run_authorized_contained_test(
-                {**payload, "tool_input": {**tool_input, "command": authorization_plan("literal", core)[0]}},
+                {**payload, "tool_input": {**tool_input, "command": literal}},
+                _budget=budget,
                 workspace=workspace,
                 authorize=authorize,
                 timeout_seconds=timeout_seconds,
@@ -391,7 +400,8 @@ def run_authorized_contained_test(
     if outcome != "accept":
         raise _reject(receipt)
     if package_test:
-        underlying = {**payload, "tool_input": {**tool_input, "command": authorization_plan("literal", command)[0]}}
+        literal, _, _ = authorization_plan("literal", command, budget=budget)
+        underlying = {**payload, "tool_input": {**tool_input, "command": literal}}
         underlying_receipt = settled_authority(authorize, underlying)
         if check(underlying_receipt) != "accept":
             raise _reject(underlying_receipt)
@@ -407,7 +417,7 @@ def run_authorized_contained_test(
     }
 
     def reauthorize(operation: str, argv: tuple[str, ...], role: str) -> None:
-        text, directories, mode = authorization_plan(operation, argv, **context)
+        text, directories, mode = authorization_plan(operation, argv, budget=budget, **context)
         request = {**payload, "tool_input": {**tool_input, "command": text}}
         for directory in directories:
             current = request if directory is None else {**request, "cwd": directory}
@@ -418,13 +428,14 @@ def run_authorized_contained_test(
             if outcome == "retry_wrapped" and mode == "anchor" and wrapped is not None:
                 issued_input = wrapped.get("tool_input")
                 if isinstance(issued_input, dict):
-                    anchored, _, _ = authorization_plan("anchor", argv, **context)
+                    anchored, _, _ = authorization_plan("anchor", argv, budget=budget, **context)
                     response = settled_authority(
                         authorize, {**wrapped, "tool_input": {**issued_input, "command": anchored}}
                     )
                     outcome = check(response, role)
             if outcome != "accept":
                 raise _reject(response)
+            budget.remaining_deadline()
 
     def authorize_capability(argv: tuple[str, ...]) -> None:
         reauthorize("capability", argv, "capability")

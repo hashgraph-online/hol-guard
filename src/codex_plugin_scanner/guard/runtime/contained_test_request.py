@@ -7,6 +7,7 @@ The sink re-exports these, so callers keep importing them from
 from __future__ import annotations
 
 import hashlib
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -214,22 +215,39 @@ def directory_plan(
     return Path(root), bounded, rooted, changed
 
 
+class PlanBudget:
+    """Start once at the first plan, including across wrapper recursion."""
+
+    deadline: float | None = None
+
+    def remaining_deadline(self) -> float:
+        now = time.monotonic()
+        if self.deadline is None:
+            self.deadline = now + 9.0
+        if now >= self.deadline:
+            raise _reject()
+        return self.deadline
+
+
 def authorization_plan(
-    operation: str, command: tuple[str, ...] | list[str], **fields: object
+    operation: str, command: tuple[str, ...] | list[str], *, budget: PlanBudget | None = None, **fields: object
 ) -> tuple[str, list[str | None], str]:
     from ..mdm.runtime_request import runtime_answer
     from ..native_restricted_pytest import contained_plan_matches
 
+    budget = budget or PlanBudget()
+    deadline = budget.remaining_deadline()
     request = {"operation": operation, "command": tuple(command), **fields}
     result = runtime_answer(
         "contained-authorization-plan-v1",
         "contained-authorization-plan",
         request,
         output_limit=2 * 1024 * 1024,
-        timeout_seconds=9.0,
+        deadline=deadline,
         allow_bundled_helper=True,
         bounded_input=True,
     )
+    budget.remaining_deadline()
     if not result or set(result) != {"command", "directories", "receipt"}:
         raise _reject()
     text, directories, mode = result["command"], result["directories"], result["receipt"]
@@ -245,9 +263,10 @@ def authorization_plan(
     ):
         raise _reject()
     try:
-        matches = contained_plan_matches(request, result)
+        matches = contained_plan_matches(request, result, deadline=deadline)
     except RestrictedPytestError as error:
         raise _reject() from error
+    budget.remaining_deadline()
     if matches is not True:
         raise _reject()
     return text, directories, mode

@@ -1043,7 +1043,7 @@
     },
     "restart_feature": "hook-adapter-restart-wait-v1",
     "restart": ["hook_adapter", "codex_live_input"],
-    "deadline": ["hook_review_pause"],
+    "deadline": ["hook_review_pause", "request_context_build"],
     "variants": {
       "hook_direct": [
         {"schema": ["guard-hook-direct-result.v1"], "outcome": ["answer"], "edge": "object"},

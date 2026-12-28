@@ -158,11 +158,19 @@ def restricted_error(payload: object) -> RestrictedPytestError | None:
     return None
 
 
-def contained_plan_matches(request: Mapping[str, object], reply: Mapping[str, object]) -> bool:
-    return _request("contained_plan_matches", {"request": request, "reply": reply}, bool) is True
+def contained_plan_matches(
+    request: Mapping[str, object], reply: Mapping[str, object], *, deadline: float | None = None
+) -> bool:
+    if deadline is None:
+        deadline = time.monotonic() + 9.0
+    if time.monotonic() >= deadline:
+        return False
+    matched = _request("contained_plan_matches", {"request": request, "reply": reply}, bool, deadline=deadline)
+    return matched is True and time.monotonic() < deadline
 
 
-def _dispatch(operation: str, wire_input: Mapping[str, Any]) -> object:
+def _dispatch(operation: str, wire_input: Mapping[str, Any], *, deadline: float | None = None) -> object:
+    options: dict[str, Any] = {}
     body = {"operation": operation, "input": wire_input}
     if operation in {"contained_expectation", "contained_run_directory", "contained_plan_matches"}:
         from .mdm.runtime_request import runtime_answer
@@ -170,7 +178,11 @@ def _dispatch(operation: str, wire_input: Mapping[str, Any]) -> object:
 
         # Select before sending any input. A refusal or malformed answer from
         # either verifier is final. The resident still supplies every decision.
-        status = native_runtime_status()
+        status = native_runtime_status() if deadline is None else native_runtime_status(deadline_monotonic=deadline)
+        if deadline is not None:
+            if time.monotonic() >= deadline:
+                return NativeRequestContextFailure("native_request_context_transport_failed")
+            options.update(deadline=deadline, selected=status)
         feature = "contained-plan-binding-v1" if operation == "contained_plan_matches" else "contained-verification-v1"
         if _verified_selection(status) is None:
             return NativeRequestContextFailure("native_request_context_transport_failed")
@@ -180,7 +192,8 @@ def _dispatch(operation: str, wire_input: Mapping[str, Any]) -> object:
                 "contained-verification",
                 body,
                 output_limit=2 * 1024 * 1024,
-                timeout_seconds=9.0,
+                timeout_seconds=9.0 if deadline is None else None,
+                deadline=deadline,
                 bounded_input=True,
                 allow_bundled_helper=True,
             )
@@ -189,12 +202,18 @@ def _dispatch(operation: str, wire_input: Mapping[str, Any]) -> object:
         source="direct_command",
         guard_home=None,
         budget_ms=9_000,
+        **options,
     )
 
 
-def _request(operation: str, wire_input: Mapping[str, Any], expected: type | tuple[type, ...]) -> Any:
+def _request(
+    operation: str, wire_input: Mapping[str, Any], expected: type | tuple[type, ...], *, deadline: float | None = None
+) -> Any:
     try:
-        payload = _dispatch(operation, wire_input)
+        if deadline is None:
+            payload = _dispatch(operation, wire_input)
+        else:
+            payload = _dispatch(operation, wire_input, deadline=deadline)
     except (OSError, RuntimeError, TypeError, ValueError):
         payload = NativeRequestContextFailure("native_request_context_transport_failed")
     failure = restricted_error(payload)

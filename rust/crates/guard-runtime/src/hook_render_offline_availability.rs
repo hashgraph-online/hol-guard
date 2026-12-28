@@ -287,7 +287,7 @@ fn resident_transport() -> Value {
         "snapshot_kinds": crate::runner_authority_op::SNAPSHOT_KINDS,
         "restart_feature": crate::resident_op_features::ADAPTER_RESTART_WAIT,
         "restart": ["hook_adapter", "codex_live_input"],
-        "deadline": ["hook_review_pause"],
+        "deadline": ["hook_review_pause", "request_context_build"],
         "variants": {"hook_direct": crate::hook_direct::reply_variants()},
         "direct": crate::hook_direct::request_plan(),
         "local_cli": crate::local_cli_hook_contained::reply_contract(),

@@ -1,9 +1,16 @@
 """Exercise the installed planner and receipt verifier across the transport boundary."""
 
+import os
+import time
 from pathlib import Path
+from typing import Any
 
+import pytest
+
+from codex_plugin_scanner.guard import native_execution, native_runtime
 from codex_plugin_scanner.guard.native_restricted_pytest import contained_plan_matches
-from codex_plugin_scanner.guard.runtime.contained_test_request import authorization_plan
+from codex_plugin_scanner.guard.runtime.contained_test_request import PlanBudget, authorization_plan
+from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
 
 
 def test_live_runner_requires_the_original_command_and_every_directory(tmp_path: Path) -> None:
@@ -28,3 +35,60 @@ def test_live_runner_requires_the_original_command_and_every_directory(tmp_path:
         assert not contained_plan_matches(request, {**reply, **change})
     assert not contained_plan_matches({**request, "command": argv[:-1]}, reply)
     assert contained_plan_matches(request, reply)
+
+
+@pytest.mark.native_route_unpinned
+@pytest.mark.usefixtures("native_hook_force")
+@pytest.mark.skipif(os.getenv("HOL_GUARD_TEST_USE_INSTALLED") != "1", reason="requires installed runtime")
+@pytest.mark.parametrize("late", ["planner", "verifier", None])
+def test_installed_plan_deadline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, late: str | None) -> None:
+    process = native_runtime._run_native_process
+    resident = native_execution.native_resident_client_request
+    calls: list[str] = []
+    budget = PlanBudget()
+    previous = os.environ.get("HOL_GUARD_MCP_RUNTIME_KIND") == "previous"
+    verifier = "contained-verification" if previous else "resident"
+
+    def deliver(name: str, deadline: float, reply: object) -> object:
+        assert deadline == budget.deadline
+        assert reply is not None
+        calls.append(name)
+        if late == ("planner" if name == "contained-authorization-plan" else "verifier"):
+            time.sleep(max(0.0, deadline - time.monotonic()))
+        return reply
+
+    def run(path: Path, args: tuple[str, ...], **kwargs: Any) -> object:
+        reply = process(path, args, **kwargs)
+        if args and args[0] in {"contained-authorization-plan", "contained-verification"}:
+            return deliver(args[0], kwargs["bounded_input_deadline"], reply)
+        return reply
+
+    def send(**kwargs: Any) -> object:
+        reply = resident(**kwargs)
+        if b"contained_plan_matches" in kwargs["payload"]:
+            return deliver("resident", kwargs["deadline_monotonic"], reply)
+        return reply
+
+    # Warm both real transports before delaying delivery of an otherwise valid reply.
+    authorization_plan("literal", ["node", "--version"])
+    monkeypatch.setattr(native_runtime, "_run_native_process", run)
+    monkeypatch.setattr(native_execution, "native_resident_client_request", send)
+    context = {"kind": "vitest", "workspace": str(tmp_path), "cwd": str(tmp_path), "plan": str(tmp_path)}
+
+    def capability() -> None:
+        authorization_plan("capability", ["node", "--version"], budget=budget, **context)
+
+    pair = ["contained-authorization-plan", verifier]
+    if late is None:
+        capability()
+        capability()
+        assert calls == pair * 2
+        return
+    budget.deadline = time.monotonic() + 1.0
+    with pytest.raises(RestrictedPytestError):
+        capability()
+    assert calls == (pair[:1] if late == "planner" else pair)
+    count = len(calls)
+    with pytest.raises(RestrictedPytestError):
+        capability()
+    assert len(calls) == count
