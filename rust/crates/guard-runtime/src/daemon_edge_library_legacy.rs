@@ -171,7 +171,12 @@ fn parse_request(line: &[u8]) -> Option<Queued> {
     let body = body
         .strip_prefix("\"accept_hook_evidence\":true,")
         .unwrap_or(body);
-    let body = body.strip_prefix(EDGE_HEADER).unwrap_or(body);
+    // The first daemon with edge framing sent a boolean. Consume only
+    // that exact header, then negotiate our own format with the new host.
+    let body = body
+        .strip_prefix(EDGE_HEADER)
+        .or_else(|| body.strip_prefix("\"accept_edge_facts\":true,"))
+        .unwrap_or(body);
     if !body.starts_with("\"call\":") || !body.ends_with("}\n") {
         return None;
     }
