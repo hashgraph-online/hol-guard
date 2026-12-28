@@ -6,6 +6,7 @@ import {
   requestContextWorkspace,
   type ContextProof,
   type ContextAgentSession,
+  type ContextWorkspaceScope,
 } from "./context-assistance/workspaces-api";
 
 export function canEnableNotes(status: ContextAssistanceStatus, settings: GuardSettings) {
