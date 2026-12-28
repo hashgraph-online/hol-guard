@@ -40,7 +40,18 @@ pub(super) fn shared_home<'a>(
     let profile = variable("USERPROFILE").filter(|profile| !profile.is_empty())?;
     let [drive, path] = ["HOMEDRIVE", "HOMEPATH"].map(|name| variable(name).unwrap_or_default());
     let agreed = format!("{drive}{path}");
-    (agreed.is_empty() || agreed.eq_ignore_ascii_case(profile)).then_some(profile)
+    (agreed.is_empty() || folded(&agreed) == folded(profile)).then_some(profile)
+}
+
+/// `folder` in the one spelling its equals share: separators, letter case and
+/// closing separators do not matter to Windows. `C:/` stays apart from `C:`,
+/// which is the folder a program is in on that drive.
+fn folded(folder: &str) -> String {
+    let folder = folder.replace('\\', "/").to_ascii_lowercase();
+    match folder.trim_end_matches('/') {
+        cut if cut.is_empty() || cut.ends_with(':') => folder,
+        cut => cut.to_owned(),
+    }
 }
 
 /// `home`, when it is the folder whose Cargo and Go settings Guard reads. On
@@ -58,10 +69,6 @@ pub(super) fn scanned_home<'a>(
         format!("{drive}{path}")
     } else {
         profile.to_owned()
-    };
-    let folded = |folder: &str| {
-        let folder = folder.replace('\\', "/").to_ascii_lowercase();
-        folder.trim_end_matches('/').to_owned()
     };
     home.filter(|home| !windows || (!read.is_empty() && folded(&read) == folded(home)))
 }
@@ -126,6 +133,11 @@ mod tests {
         assert_eq!(home(&[profile], true).unwrap(), there);
         let same = [("HOMEDRIVE", "c:"), ("HOMEPATH", r"\users\sample"), profile];
         assert_eq!(home(&same, true).unwrap(), there);
+        let spelled = [same[0], same[1], ("USERPROFILE", "C:/Users/sample/")];
+        assert_eq!(home(&spelled, true).unwrap(), "C:/Users/sample/");
+        // The drive's root is not the folder a program is in on that drive.
+        let root = [("HOMEDRIVE", "D:"), ("USERPROFILE", r"D:\")];
+        assert_eq!(home(&root, true), None);
         // Git would look on the home drive, Python in the profile.
         for (drive, path) in [("H:", r"\"), ("C:", r"\Windows\system32"), ("C:", "")] {
             let apart = [("HOMEDRIVE", drive), ("HOMEPATH", path), profile];
