@@ -13,9 +13,27 @@ const DEVICE: &str = "blood-device-v1";
 pub(crate) struct Policy {
     pub report: bool,
     checked: bool,
+    refresh_required: bool,
     days: u64,
     access: bool,
     exceptions: Vec<(String, String)>,
+}
+
+// Only the absence of a cached bundle means no local workspace preferences.
+// A rejected bundle cannot authorize exceptions or reporting.
+pub(crate) fn install_policy(
+    workspace: &str,
+    raw: Option<Value>,
+    read: impl Fn(&str) -> Option<Value>,
+    now: u64,
+) -> Policy {
+    let Some(raw) = raw else {
+        return Policy::default();
+    };
+    policy(workspace, &raw, read, now).unwrap_or_else(|| Policy {
+        refresh_required: true,
+        ..Default::default()
+    })
 }
 
 pub(crate) fn policy(
@@ -289,6 +307,8 @@ fn release_warning(
     let mut review = None;
     if let Some((_, _, issue)) = row {
         if let Some(answer @ ("ask" | "stop")) = issue[0].as_str() {
+            // Expired signatures authorize warnings only. A current workspace
+            // rule can still block the release as unchecked below.
             let code = if !fresh {
                 "blood_expired"
             } else if answer == "stop" {
@@ -324,7 +344,14 @@ fn release_warning(
             return review;
         }
     }
-    if policy.checked && !(fresh && row.is_some_and(|r| r.1 & 1 != 0)) {
+    let checked = fresh && row.is_some_and(|r| r.1 & 1 != 0);
+    if policy.refresh_required && !checked {
+        return Some((
+            "blood_unchecked",
+            "Cannot verify workspace policy for this unchecked release. Refresh the policy before installing.".into(),
+        ));
+    }
+    if policy.checked && !checked {
         return Some((
             "blood_unchecked",
             "Workspace requires a checked Blood release.".into(),

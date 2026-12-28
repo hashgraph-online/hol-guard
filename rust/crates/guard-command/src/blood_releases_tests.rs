@@ -134,6 +134,20 @@ fn local_rules_match_only_the_selected_release() {
             .collect::<Vec<_>>(),
         ["blood_unknown", "blood_unchecked"]
     );
+    let missing = install_policy("ws", None, |_| None, 100001);
+    let rejected = install_policy("ws", Some(json!({})), |_| None, 100001);
+    assert!(release_warning(None, &tagged(), 100001, &missing).is_none());
+    assert_eq!(
+        release_warning(None, &tagged(), 100001, &rejected)
+            .unwrap()
+            .0,
+        "blood_unchecked"
+    );
+    assert!(!rejected.report);
+    assert_eq!(
+        evaluate(json!([100000, true, false]), &rejected, 100001),
+        None
+    );
     policy.checked = false;
     assert_eq!(evaluate(json!([100000, true, true]), &policy, 100001), None);
     assert_eq!(

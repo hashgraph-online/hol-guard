@@ -114,7 +114,10 @@ impl ReviewTriggers {
             if is_annotation(&code) {
                 continue;
             }
-            let mut decision = self.decision(trigger_key(&code)?);
+            let mut decision = match code.as_str() {
+                "blood_access" | "blood_recent" | "blood_expired" => "ask",
+                _ => self.decision(trigger_key(&code)?),
+            };
             // A known release problem needs a decision even when ordinary
             // unknown sources are only monitored. Honor a stricter setting.
             if code == "blood_ask" && decision_rank(decision) < decision_rank("ask") {

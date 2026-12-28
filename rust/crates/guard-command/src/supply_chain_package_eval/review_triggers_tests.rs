@@ -90,6 +90,18 @@ fn a_user_risk_action_overrides_the_level_default() {
 }
 
 #[test]
+fn blood_reviews_preserve_checksum_blocks() {
+    let strict = triggers("balanced", &[(PACKAGE_LOCKFILE_DRIFT, "block")]);
+    for code in ["blood_ask", "blood_recent", "blood_access", "blood_expired"] {
+        let review = trigger_reason(code, "Review release");
+        let drift = trigger_reason("blood_hash_mismatch", "Checksum mismatch");
+        assert_eq!(strict.resolve_reasons([&review]), Some("ask"));
+        assert_eq!(strict.resolve_reasons([&review, &drift]), Some("block"));
+        assert_eq!(strict.resolve_reasons([&drift, &review]), Some("block"));
+    }
+}
+
+#[test]
 fn a_tunable_review_is_recorded_quietly_under_balanced() {
     let mut result = result_with(vec![package(
         "ask",

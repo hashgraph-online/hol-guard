@@ -213,13 +213,15 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         local_reason.map(super::cloud_failures::LocalCloudFallbackReason::into_map);
     if let Some(ref cloud) = cloud_result {
         if let Some(ref bundle_draft) = bundle_evaluation {
-            if artifact.metadata["package_manager"] == "blood"
+            let stricter_blood = artifact.metadata["package_manager"] == "blood"
                 && decision_rank(&bundle_draft.decision) >= decision_rank("ask")
-                && decision_rank(&bundle_draft.decision) > decision_rank(&cloud.decision)
-            {
-                cloud_result = None;
-            } else if bundle_defer_eligible
-                && cloud_result_should_defer_to_bundle(&evaluation_to_draft(cloud), bundle_draft)
+                && decision_rank(&bundle_draft.decision) > decision_rank(&cloud.decision);
+            if stricter_blood
+                || (bundle_defer_eligible
+                    && cloud_result_should_defer_to_bundle(
+                        &evaluation_to_draft(cloud),
+                        bundle_draft,
+                    ))
             {
                 if cloud_fallback_reason.is_none() {
                     cloud_fallback_reason = cloud.reasons.first().cloned();

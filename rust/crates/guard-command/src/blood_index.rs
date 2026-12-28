@@ -96,7 +96,12 @@ pub fn protect_warning(
     let policy = read("oauth_local_credentials")
         .and_then(|scope| {
             let id = scope["workspace_id"].as_str()?;
-            crate::blood_releases::policy(id, &bundle(id)?, &read, now)
+            Some(crate::blood_releases::install_policy(
+                id,
+                bundle(id),
+                &read,
+                now,
+            ))
         })
         .unwrap_or_default();
     let mut warnings = Vec::new();

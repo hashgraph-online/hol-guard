@@ -414,10 +414,10 @@ pub(super) fn apply_blood_findings(
     });
     let policy = store
         .get_cloud_workspace_id()
-        .and_then(|id| {
-            crate::blood_releases::policy(
+        .map(|id| {
+            crate::blood_releases::install_policy(
                 &id,
-                &store.get_cached_supply_chain_bundle(&id)?,
+                store.get_cached_supply_chain_bundle(&id),
                 |key| store.get_sync_payload(key),
                 now,
             )
