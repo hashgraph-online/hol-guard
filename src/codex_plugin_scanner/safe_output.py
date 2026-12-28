@@ -135,34 +135,5 @@ def write_bytes_atomic_no_follow(path: Path, payload: bytes, *, mode: int = 0o60
         raise
 
 
-def remove_file_no_follow(path: Path) -> None:
-    """Remove exactly one file without traversing untrusted directory links."""
-    if os.name == "nt":
-        from .safe_output_windows import remove_file_no_follow_windows
-
-        remove_file_no_follow_windows(path)
-        return
-    normalized = _normalized_output_path(path)
-    if os.name != "posix":
-        _reject_untrusted_parent_symlinks(normalized)
-        normalized.unlink(missing_ok=True)
-        return
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    directory = os.open(normalized.anchor, flags)
-    try:
-        for part in normalized.parent.parts[1:]:
-            try:
-                child = os.open(part, flags, dir_fd=directory)
-            except FileNotFoundError:
-                return
-            os.close(directory)
-            directory = child
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(normalized.name, dir_fd=directory)
-            os.fsync(directory)
-    finally:
-        os.close(directory)
-
-
 def write_text_atomic_no_follow(path: Path, payload: str, *, encoding: str = "utf-8") -> None:
     write_bytes_atomic_no_follow(path, payload.encode(encoding))

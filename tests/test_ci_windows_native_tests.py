@@ -89,6 +89,22 @@ def test_every_original_windows_selection_still_runs() -> None:
             (
                 runtime,
                 (
+                    "--exact",
+                    "transition_files::tests::tests_output_removal::"
+                    "no_follow_inverse_removal_preserves_symlinked_parent_target",
+                ),
+            ),
+            (
+                runtime,
+                (
+                    "--exact",
+                    "transition_files::tests::tests_output_removal::"
+                    "no_follow_output_restores_declared_mode_and_removal_is_idempotent",
+                ),
+            ),
+            (
+                runtime,
+                (
                     "browser_relay",
                     "mcp_relay_started_browser",
                     "mcp_relay_browser",
