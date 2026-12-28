@@ -118,7 +118,7 @@ pub(crate) use owned_locks::Failure as OwnedFailure;
 pub(crate) use owned_ops::with_registered;
 pub(crate) use publication_recovery_prepare::prepare_recovery;
 pub(crate) use publication_repair_binding::bind_repair_verification;
-pub(crate) use publication_repair_plan::verify_captured_repair;
+pub(crate) use publication_repair_plan::{checked_capture, verify_captured_repair};
 pub(crate) use publication_repair_publish::plan_legacy_repair;
 pub(crate) use publication_repair_request::{check_reviewed_plan, rebuild_reviewed_inverse};
 pub(crate) use publication_request::{read_review_artifact, write_review_artifact};

@@ -270,12 +270,13 @@ def test_installed_combined_extension_requires_exact_source(tmp_path: Path) -> N
 def _check_combined_extension(tmp_path: Path, variant: str) -> None:
     from codex_plugin_scanner.guard.harness_context import HarnessContext
     from codex_plugin_scanner.guard.native_extension import extension_source, legacy_omp_extension_is_verified
+    from codex_plugin_scanner.guard.native_harness_install_ops import uninstall
+    from codex_plugin_scanner.guard.native_owned import owner_request
 
     context = HarnessContext(home_dir=tmp_path, guard_home=tmp_path / ".hol-guard", workspace_dir=None)
     settings = tmp_path / ".omp" / "agent" / "settings.json"
     extension = settings.parent / "extensions" / "hol-guard.ts"
     extension.parent.mkdir(parents=True)
-    settings.write_text(json.dumps({"extensions": [str(extension)]}), encoding="utf-8")
     installed: dict[str, object] = {
         "active": True,
         "manifest": {"config_path": str(tmp_path / ".pi" / "agent" / "extensions" / extension.name)},
@@ -304,11 +305,24 @@ def _check_combined_extension(tmp_path: Path, variant: str) -> None:
                     "main_from_argv([json.dumps(config)])",
                 )
             )
+
+    def remove_pi() -> None:
+        owner = owner_request(context.guard_home, actor="adapter.pi.adapter_uninstall")
+        assert uninstall("pi", context, owner=owner)["active"] is False
+
     for candidate in sources:
+        settings.write_text(json.dumps({"extensions": [str(extension)]}), encoding="utf-8")
         extension.write_bytes(candidate.encode())
         assert legacy_omp_extension_is_verified(context, installed)
         extension.write_bytes(candidate.encode() + b" ")
         assert not legacy_omp_extension_is_verified(context, installed)
+        remove_pi()
+        assert extension.read_bytes() == candidate.encode() + b" "
+        assert json.loads(settings.read_text(encoding="utf-8"))["extensions"] == [str(extension)]
+        extension.write_bytes(candidate.encode())
+        remove_pi()
+        assert not extension.exists()
+        assert "extensions" not in json.loads(settings.read_text(encoding="utf-8"))
 
 
 def test_installed_hook_job_retires_descendant_on_owner_loss(tmp_path: Path) -> None:

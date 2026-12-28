@@ -11,6 +11,7 @@ import math
 import os
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Literal, cast
 
@@ -68,6 +69,10 @@ def _decode_repair(answer: dict[str, object], home: Path, config: Path) -> Prepa
     )
 
 
+def _capture(plan: PreparedCodexHookRepair) -> dict[str, object]:
+    return {**transition_context(), "home": os.path.abspath(plan.guard_home), **plan._fields()}
+
+
 def _compare(plan: RepairPlan, deadline: float) -> None:
     require_deadline(deadline)
     with inverse_recovery_budget(deadline), hook_validation_deadline(deadline):
@@ -76,10 +81,7 @@ def _compare(plan: RepairPlan, deadline: float) -> None:
             require_deadline(deadline)
             return
 
-        def arguments() -> dict[str, object]:
-            return {**transition_context(), "home": os.path.abspath(plan.guard_home), **plan._fields()}
-
-        answer = _native_artifact_call(lambda effective: verify_captured_repair(arguments, effective), deadline)
+        answer = _native_artifact_call(partial(verify_captured_repair, partial(_capture, plan)), deadline)
         if answer.get("before_verified") is not True:
             raise TransitionError("authority_repair_request_plan_invalid")
     require_deadline(deadline)
@@ -94,6 +96,7 @@ def _native_read(
     config: Path,
     deadline: float,
     binding: tuple[str, str] | None = None,
+    capture: Callable[[], dict[str, object]] | None = None,
     context: Callable[[], dict[str, object]] | None = None,
 ) -> dict[str, object]:
     return _native_artifact_call(
@@ -105,6 +108,7 @@ def _native_read(
             config_path=str(config),
             deadline=effective,
             binding=binding,
+            capture=capture,
             context=context,
         ),
         deadline,
@@ -200,11 +204,24 @@ def load_codex_hook_repair_request(
         else:
             plan = _decode_repair(answer, home, config)
     # Rebind the decoded object and reopen the original file after transport.
-    binding = (plan.operation_id, plan.subject())
-    _compare(plan, deadline_monotonic)
-    checked = _native_read(
-        path, expected_sha256, kind=kind, home=home, config=config, deadline=deadline_monotonic, binding=binding
-    )
+    with inverse_recovery_budget(deadline_monotonic), hook_validation_deadline(deadline_monotonic):
+        binding = None
+        capture = None
+        if isinstance(plan, PreparedCodexPublicationInverse):
+            binding = (plan.operation_id, plan.subject())
+            _compare(plan, deadline_monotonic)
+        else:
+            capture = partial(_capture, plan)
+        checked = _native_read(
+            path,
+            expected_sha256,
+            kind=kind,
+            home=home,
+            config=config,
+            deadline=deadline_monotonic,
+            binding=binding,
+            capture=capture,
+        )
     expires = checked.get("expires_monotonic")
     if (
         checked.get("verified") is not True

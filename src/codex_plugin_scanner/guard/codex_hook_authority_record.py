@@ -20,6 +20,7 @@ _REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
 _REVIEW_REQUEST_FINALIZE = "codex-hook-review-request-finalize-v1"
 _REVIEW_REQUEST_CREATE = "codex-hook-review-request-create-v1"
 _REVIEW_PLAN_LOAD = "codex-hook-review-plan-load-v1"
+_REVIEW_PLAN_FINALIZE = "codex-hook-review-plan-finalize-v1"
 _REPAIR_VERIFICATION_BIND = "codex-hook-repair-verification-bind-v1"
 _SCHEMA = "codex-hook-authority-record.v1"
 _TIMEOUT_SECONDS = 10.0
@@ -103,6 +104,7 @@ def read_review_request_file(
     config_path: str,
     deadline: float,
     binding: tuple[str, str] | None = None,
+    capture: Callable[[], dict[str, object]] | None = None,
     context: Callable[[], dict[str, object]] | None = None,
 ) -> dict[str, object] | None:
     """Open, finalize against a rebuilt plan, or check only the digest for legacy callers."""
@@ -117,12 +119,18 @@ def read_review_request_file(
             request["verify_only"] = True
         else:
             request.update(kind=kind, guard_home=guard_home, config_path=config_path, now_monotonic=time.monotonic())
-        if context is not None:
+        if capture is not None:
+            request.update(op="finalize_repair_plan", payload=capture())
+        elif context is not None:
             request.update(op="load_review_plan", payload=context())
         elif binding is not None:
             request.update(op="finalize_review_request", payload={"operation_id": binding[0], "subject": binding[1]})
         return request
 
+    if capture is not None:
+        if kind != "repair_request" or binding is not None or context is not None:
+            raise AuthorityRecordRefusedError("invalid")
+        return _review_request_call(_REVIEW_PLAN_FINALIZE, fields, deadline)
     if context is not None:
         if kind is None or binding is not None:
             raise AuthorityRecordRefusedError("invalid")

@@ -210,6 +210,7 @@ fn answer(request: &Request) -> Result<Value, String> {
         "review_request_file" => review_file::answer(request)?,
         "load_review_plan" => review_file::load_plan(request)?,
         "finalize_review_request" => review_file::finalize(request)?,
+        "finalize_repair_plan" => review_file::finalize_repair(request)?,
         "create_review_plan" | "create_review_request_file" => review_file::create(request)?,
         "rebuild_reviewed_inverse" => {
             let arguments = request.inverse_request.as_ref().ok_or_else(invalid)?;

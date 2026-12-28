@@ -88,6 +88,27 @@ pub(super) fn load_plan(request: &Request) -> Result<Value, String> {
     Ok(json!({"plan": checked["payload"].take(), "change": checked["change"]}))
 }
 
+/// Compare the decoded plan against live files and the retained receipt before
+/// reopening the artifact. Derive the binding from the compared bytes.
+pub(super) fn finalize_repair(request: &Request) -> Result<Value, String> {
+    if request.verify_only || kind(request)? != Kind::RepairRequest {
+        return Err(invalid());
+    }
+    let args = request.payload.as_ref().ok_or_else(invalid)?;
+    let checked = match crate::transition_files::checked_capture(args)? {
+        Ok(value) => value,
+        Err(fault) => return Ok(json!({"artifact_error": fault.to_json()})),
+    };
+    confirm(
+        request,
+        checked["payload"]["operation_id"]
+            .as_str()
+            .ok_or_else(invalid)?,
+        checked["subject"].as_str().ok_or_else(invalid)?,
+        Some(&checked["payload"]),
+    )
+}
+
 /// Reopen the exact private file with the current installation key after the
 /// caller compared the live dependencies. A digest-only receipt is insufficient.
 pub(super) fn finalize(request: &Request) -> Result<Value, String> {
@@ -103,6 +124,15 @@ pub(super) fn finalize(request: &Request) -> Result<Value, String> {
         .get("subject")
         .and_then(Value::as_str)
         .ok_or_else(invalid)?;
+    confirm(request, operation, subject, None)
+}
+
+fn confirm(
+    request: &Request,
+    operation: &str,
+    subject: &str,
+    compared: Option<&Value>,
+) -> Result<Value, String> {
     let opened = answer(request)?;
     let Some(payload) = opened.get("payload") else {
         return Ok(opened);
@@ -110,6 +140,7 @@ pub(super) fn finalize(request: &Request) -> Result<Value, String> {
     if opened["signed_at"] != operation
         || payload["plan"]["operation_id"] != operation
         || payload["subject"] != subject
+        || compared.is_some_and(|plan| plan != &payload["plan"])
     {
         return Ok(json!({"artifact_error": "authority_repair_request_plan_invalid"}));
     }

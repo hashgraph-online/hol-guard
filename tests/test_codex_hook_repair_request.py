@@ -221,6 +221,13 @@ def test_installed_review_rechecks_the_signed_plan_with_both_runtimes(captured, 
     expected = plan.payload()
     original = config.read_bytes()
     monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+    decode = requests._decode_repair
+
+    def change_operation(answer, home, config):
+        import uuid
+
+        return replace(decode(answer, home, config), operation_id=str(uuid.uuid4()))
+
     for selection in ("CURRENT", "PREVIOUS"):
         runtime = Path(os.environ[f"HOL_GUARD_MCP_{selection}_BINARY"])
         monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", str(runtime))
@@ -228,9 +235,14 @@ def test_installed_review_rechecks_the_signed_plan_with_both_runtimes(captured, 
         assert status.identity and status.identity.path.samefile(runtime)
         assert status.capabilities
         assert ("codex-hook-review-plan-load-v1" in status.capabilities.features) == (selection == "CURRENT")
+        assert ("codex-hook-review-plan-finalize-v1" in status.capabilities.features) == (selection == "CURRENT")
         path = path.with_name(selection.lower() + ".json")
         digest = _write(plan, path)
         assert _load(plan, path, digest).payload() == expected
+        with monkeypatch.context() as changed:
+            changed.setattr(requests, "_decode_repair", change_operation)
+            with pytest.raises(TransitionError, match="authority_repair_request_plan_invalid"):
+                _load(plan, path, digest)
         config.write_bytes(original + b"\n# edited after review\n")
         with pytest.raises(TransitionError):
             _load(plan, path, digest)
@@ -258,16 +270,17 @@ def test_native_creator_compares_before_and_after_private_readback(captured, mon
     assert path.stat().st_mode & 0o777 == 0o600
 
 
-def test_artifact_replacement_during_generation_check_is_refused(captured, monkeypatch):
+def test_artifact_replacement_after_decode_is_refused(captured, monkeypatch):
     _context, _config, _manifest, plan, path = captured
     digest = _write(plan, path)
-    compare = requests._compare
+    capture = requests._capture
 
-    def replace_artifact(checked_plan, deadline):
-        compare(checked_plan, deadline)
+    def replace_artifact(checked_plan):
+        fields = capture(checked_plan)
         path.write_bytes(path.read_bytes() + b" ")
+        return fields
 
-    monkeypatch.setattr(requests, "_compare", replace_artifact)
+    monkeypatch.setattr(requests, "_capture", replace_artifact)
     with pytest.raises(TransitionError, match="authority_repair_request_changed"):
         _load(plan, path, digest)
 

@@ -51,11 +51,15 @@ pub(super) fn verify_before(args: &Map<String, Value>, ask: &Ask) -> Value {
 /// Verify a captured plan without relying on the resident's protocol version.
 /// No file contents or authority leave the verifier.
 pub(crate) fn verify_captured_repair(args: &Map<String, Value>) -> Result<Value, String> {
-    let ask = Ask::parse(args).map_err(str::to_owned)?;
-    Ok(match check_capture(args, &ask) {
+    Ok(match checked_capture(args)? {
         Ok(_) => json!({"before_verified": true}),
         Err(fault) => json!({"artifact_error": fault.to_json()}),
     })
+}
+
+pub(crate) fn checked_capture(args: &Map<String, Value>) -> Result<Step<Value>, String> {
+    let ask = Ask::parse(args).map_err(str::to_owned)?;
+    Ok(check_capture(args, &ask).map(|(plan, _)| plan))
 }
 
 fn check_capture(args: &Map<String, Value>, ask: &Ask) -> Step<(Value, Value)> {
