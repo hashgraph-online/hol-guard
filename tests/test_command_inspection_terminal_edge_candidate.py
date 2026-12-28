@@ -69,7 +69,9 @@ def test_private_inspection_offer_preserves_real_host_api_path(monkeypatch, tmp_
     # A supported worker can keep the old body for facts that cannot fit.
     monkeypatch.setattr(command_inspection, "inspect_command_terminal", lambda *a, **kw: body)
     assert extension_control_host.extension_control(store, {**args, terminal.OFFER_FIELD: terminal.VERSION}) == {
-        "status": 200, "body": body, "no_store": True,
+        "status": 200,
+        "body": body,
+        "no_store": True,
     }
     # Input failures still return the old HTTP error before any evaluation or
     # catalog read, even on the private-offer route.
@@ -82,5 +84,7 @@ def test_private_inspection_offer_preserves_real_host_api_path(monkeypatch, tmp_
     monkeypatch.setattr(api, "test_command", lambda value: body)
     other = {**args, "path": "/v1/extension-controls/test", terminal.OFFER_FIELD: terminal.VERSION}
     assert extension_control_host.extension_control(store, other) == {
-        "status": 200, "body": body, "no_store": True,
+        "status": 200,
+        "body": body,
+        "no_store": True,
     }

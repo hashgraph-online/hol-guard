@@ -10,7 +10,6 @@ from collections import OrderedDict
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from ..approval_gate import (
@@ -34,8 +33,8 @@ from ..native_extension_control import (
 )
 from ..native_extension_control_mutation_prepare import prepare_or_legacy_mutation
 from ..runtime import command_inspection as command_inspection
-from ..runtime.command_inspection_terminal_wire import TerminalInspection
 from ..runtime.command_extensions import CommandSafetyExtensionRegistry
+from ..runtime.command_inspection_terminal_wire import TerminalInspection
 from ..runtime.extension_control_authority import (
     AuthorityHealth,
     ExtensionControlAuthorityError,

@@ -11,19 +11,7 @@ from codex_plugin_scanner.guard.native_rich_command_model import NativeCommandMo
 from codex_plugin_scanner.guard.native_sensitive_request import NativeSensitiveRequestError
 from codex_plugin_scanner.guard.native_tool_action_identity import NativeToolActionIdentityError
 from codex_plugin_scanner.guard.risk import NativeArtifactRiskError, artifact_risk_signals_v2
-from codex_plugin_scanner.guard.runtime import command_inspection_terminal_wire as terminal
 from codex_plugin_scanner.guard.runtime.command_evaluation import evaluate_command
-from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
-    FAILED_REASON_CODES as FAILED_REASON_CODES,
-    UNAVAILABLE_REASON_CODES as UNAVAILABLE_REASON_CODES,
-    UNAVAILABLE_RECOVERY_COMMANDS as UNAVAILABLE_RECOVERY_COMMANDS,
-    _named_native_block,
-    _native_block_inspection,
-    _native_hold,
-    inspection_readiness as inspection_readiness,
-    recovery_commands as recovery_commands,
-    unavailable_command_inspection as unavailable_command_inspection,
-)
 from codex_plugin_scanner.guard.runtime.command_extensions import (
     BUILT_IN_COMMAND_EXTENSION_REGISTRY,
     COMMAND_EXTENSION_SCHEMA_VERSION,
@@ -36,6 +24,31 @@ from codex_plugin_scanner.guard.runtime.native_command_evaluation import review_
 from codex_plugin_scanner.guard.runtime.secret_file_requests import (
     build_tool_action_request_artifact,
     extract_sensitive_tool_action_request,
+)
+
+from codex_plugin_scanner.guard.runtime import command_inspection_terminal_wire as terminal
+from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
+    FAILED_REASON_CODES as FAILED_REASON_CODES,
+)
+from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
+    UNAVAILABLE_REASON_CODES as UNAVAILABLE_REASON_CODES,
+)
+from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
+    UNAVAILABLE_RECOVERY_COMMANDS as UNAVAILABLE_RECOVERY_COMMANDS,
+)
+from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
+    _named_native_block,
+    _native_block_inspection,
+    _native_hold,
+)
+from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
+    inspection_readiness as inspection_readiness,
+)
+from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
+    recovery_commands as recovery_commands,
+)
+from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
+    unavailable_command_inspection as unavailable_command_inspection,
 )
 
 # Inspection enforces nothing, so it can wait for a native runtime that is still
@@ -184,6 +197,7 @@ def _inspect_command(
                     native_extension_evidence=reviewed.payload,
                     registry=registry,
                 )
+
             def base_facts(branch: str) -> dict[str, object]:
                 return {
                     "command": command_text,

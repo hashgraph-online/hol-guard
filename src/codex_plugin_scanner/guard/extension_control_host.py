@@ -23,8 +23,8 @@ from typing import Any
 
 from .installed_authority_migration_turn import installed_authority_migration_turn
 from .native_policy_snapshot_constants import NativePolicySnapshotError
-from .runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY, CommandSafetyExtensionRegistry
 from .runtime import command_inspection_terminal_wire as terminal
+from .runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY, CommandSafetyExtensionRegistry
 from .runtime.extension_control_authority import AuthorityHealth, ExtensionControlAuthorityView
 from .runtime.extension_control_runtime import ExtensionControlRuntime, ExtensionControlRuntimeSnapshot
 from .runtime_health import background_loop_gate
@@ -333,11 +333,7 @@ class ExtensionControlHost:
         from .extension_controls.extension_control_api import ExtensionControlApiError
 
         try:
-            if (
-                method == "POST"
-                and path == "/v1/extension-controls/inspect"
-                and terminal_offer == terminal.VERSION
-            ):
+            if method == "POST" and path == "/v1/extension-controls/inspect" and terminal_offer == terminal.VERSION:
                 body = self.api.inspect_command_terminal(payload, offer=terminal_offer)
                 if isinstance(body, terminal.TerminalInspection):
                     return {"status": 200, terminal.REPLY_FIELD: body.wire, "no_store": True}

@@ -213,5 +213,3 @@ def _native_block_inspection(
         "policy_evaluation": "not_run",
         "side_effects": "none",
     }
-
-

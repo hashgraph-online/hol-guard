@@ -1,4 +1,5 @@
 """Validated extension-control inspection, with an internal terminal reply option."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -6,7 +7,7 @@ from pathlib import Path
 
 from ..runtime import command_inspection
 from ..runtime.command_extensions import CommandSafetyExtensionRegistry
-from ..runtime.command_inspection_terminal_wire import TerminalInspection, VERSION
+from ..runtime.command_inspection_terminal_wire import VERSION, TerminalInspection
 from ..runtime.extension_control_runtime import ExtensionControlRuntimeSnapshot
 from .extension_control_errors import ExtensionControlApiError
 from .extension_control_test_api import matching_controls

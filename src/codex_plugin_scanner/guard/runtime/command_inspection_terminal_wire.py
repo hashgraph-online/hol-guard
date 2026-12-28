@@ -79,7 +79,7 @@ def _ascii_upper(text: str) -> int:
 def _fits(facts: dict[str, object], size: int) -> bool:
     branch = facts.get("branch")
     extra = 0
-    if branch == "no_match" or branch == "unavailable" and facts.get("canonical") is None:
+    if branch == "no_match" or (branch == "unavailable" and facts.get("canonical") is None):
         command = facts["command"]
         if not isinstance(command, str):
             return False
@@ -101,9 +101,7 @@ def _fits(facts: dict[str, object], size: int) -> bool:
     )
 
 
-def capture(
-    offer: str | None, build: Callable[[], dict[str, object]]
-) -> TerminalInspection | None:
+def capture(offer: str | None, build: Callable[[], dict[str, object]]) -> TerminalInspection | None:
     """Capture exact terminal facts once, or keep the old output expression."""
 
     if offer != VERSION:
