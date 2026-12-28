@@ -44,7 +44,7 @@ pub struct CommandSegment {
 }
 
 /// Bash runs the last pipeline command in the parent only without job control.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct PipelineOptions {
     parent_shell: bool,
     pub uncertain: bool,
@@ -53,6 +53,16 @@ pub struct PipelineOptions {
 }
 
 impl PipelineOptions {
+    pub fn from_wrappers(chain: &[String]) -> Self {
+        let shell = chain.iter().rev().map(String::as_str).find(|s| {
+            matches!(
+                *s,
+                "ash" | "bash" | "dash" | "fish" | "ksh" | "ksh93" | "mksh" | "sh" | "zsh"
+            )
+        });
+        Self::for_shell(shell.unwrap_or("sh"))
+    }
+
     pub fn for_shell(shell: &str) -> Self {
         Self {
             parent_shell: matches!(shell, "zsh" | "ksh" | "ksh93" | "fish"),

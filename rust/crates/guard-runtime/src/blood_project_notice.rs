@@ -128,20 +128,42 @@ pub(super) fn check(
         "guard-shell",
         true,
     );
-    let mut known_context = super::Known::default();
-    let mut directory = cwd.to_path_buf();
-    let mut pipeline = guard_command::command_model::PipelineOptions::for_shell(
-        model.wrapper_chain.last().map_or("sh", String::as_str),
-    );
-    let mut uncertain = false;
+    #[derive(Clone)]
+    struct Shell {
+        known: super::Known,
+        dir: std::path::PathBuf,
+        options: guard_command::command_model::PipelineOptions,
+        uncertain: bool,
+    }
+    let mut outer = Shell {
+        known: super::Known::default(),
+        dir: cwd.to_owned(),
+        options: guard_command::command_model::PipelineOptions::from_wrappers(&model.wrapper_chain),
+        uncertain: false,
+    };
+    let mut children = std::collections::BTreeMap::new();
     let mut incomplete = false;
     let mut launches = Vec::new();
     let chars: Vec<_> = model.normalized_text.chars().collect();
-    for (index, segment) in model.segments.iter().enumerate() {
+    // The parser appends embedded commands. Visit them at their source position
+    // so each child inherits the directory at launch and keeps its own changes.
+    let mut ordered: Vec<_> = model.segments.iter().enumerate().collect();
+    ordered.sort_by_key(|(_, segment)| segment.start);
+    for (index, segment) in ordered {
         if model.syntax_only_heredoc(segment) {
             continue;
         }
-        let env = segment.env_launch(&directory);
+        let context = segment
+            .execution_context
+            .rsplit_once(':')
+            .map_or("top", |(key, _)| key);
+        let shell = if context == "top" {
+            &mut outer
+        } else {
+            children.entry(context).or_insert_with(|| outer.clone())
+        };
+        let directory = &shell.dir;
+        let env = segment.env_launch(directory);
         let launch = match &env {
             Some((argv, _, _)) => argv.split_first().map(|(exe, args)| (exe.as_str(), args)),
             None => launched(segment),
@@ -154,20 +176,21 @@ pub(super) fn check(
                 args.first().map(String::as_str),
                 Some("check" | "test" | "run" | "build")
             ) {
-                let dir = env.as_ref().map_or(&directory, |(_, dir, _)| dir);
-                if uncertain || launches.len() >= super::MAX_LAUNCHES {
+                let dir = env.as_ref().map_or(directory, |(_, dir, _)| dir);
+                if shell.uncertain || launches.len() >= super::MAX_LAUNCHES {
                     incomplete = true;
                     break;
                 }
                 launches.push((
                     exe.to_owned(),
                     dir.clone(),
-                    known_context.path
+                    shell.known.path
                         && !segment.path_overridden
                         && env.as_ref().is_none_or(|(_, _, inherit)| *inherit),
                 ));
             }
         }
+        let pipeline = &mut shell.options;
         let parent =
             (segment.pipeline_index == 0 || pipeline.last_in_parent() || pipeline.uncertain)
                 && model
@@ -186,27 +209,27 @@ pub(super) fn check(
         );
         match segment.executable.as_deref() {
             Some("cd") if conditional || (pipeline.uncertain && segment.pipeline_index != 0) => {
-                uncertain = true
+                shell.uncertain = true
             }
             Some("cd") => match segment.arguments.as_slice() {
-                [path] => match cd_target(&directory, home, path) {
+                [path] => match cd_target(directory, home, path) {
                     Some(next) => {
                         // The shell can follow links that the inspector refuses.
                         if DirHandle::open_root(&next).is_some() {
-                            uncertain &= !Path::new(path).is_absolute();
-                            directory = next;
+                            shell.uncertain &= !Path::new(path).is_absolute();
+                            shell.dir = next;
                         } else {
-                            uncertain = true;
+                            shell.uncertain = true;
                         }
                     }
-                    None => uncertain = true,
+                    None => shell.uncertain = true,
                 },
-                _ => uncertain = true,
+                _ => shell.uncertain = true,
             },
-            Some("pushd" | "popd" | "source" | "." | "eval") => uncertain = true,
+            Some("pushd" | "popd" | "source" | "." | "eval") => shell.uncertain = true,
             _ => (),
         }
-        known_context = known_context.after(segment);
+        shell.known = shell.known.after(segment);
     }
     if launches.is_empty() && !incomplete {
         return result;
