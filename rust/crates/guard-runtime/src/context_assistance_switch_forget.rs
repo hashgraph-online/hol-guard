@@ -90,6 +90,11 @@ impl DataRemoval {
 }
 // A stable build must also clear transcripts left by an earlier alpha.
 fn forget_cluster_transcripts(home: &Path) -> std::io::Result<()> {
+    let lock = crate::resident_state::private_lock_file(&home.join(".cluster-draft.lock"), home)
+        .map_err(std::io::Error::other)?;
+    #[cfg(windows)]
+    let (lock, _directory_binding) = lock;
+    crate::resident_state::try_lock_exclusive_briefly(&lock)?;
     let dir = home.join("secrets");
     if !dir.try_exists()? {
         return Ok(());
@@ -100,7 +105,10 @@ fn forget_cluster_transcripts(home: &Path) -> std::io::Result<()> {
         let name = entry.file_name();
         let Some(key) = name
             .to_str()
-            .and_then(|s| s.strip_prefix("cluster_round_v1_"))
+            .and_then(|s| {
+                s.strip_prefix("cluster_round_v1_")
+                    .or_else(|| s.strip_prefix("cluster_draft_v1_"))
+            })
             .and_then(|s| s.strip_suffix(".enc"))
         else {
             continue;

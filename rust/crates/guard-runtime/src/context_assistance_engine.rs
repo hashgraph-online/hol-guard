@@ -272,7 +272,7 @@ impl Engine {
                     network_id,
                     device_ref,
                     participants,
-                    message,
+                    (message, draft.clone()),
                     attachment,
                 )?;
                 if let Some((key, revision)) = draft {

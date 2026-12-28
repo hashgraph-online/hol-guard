@@ -104,10 +104,12 @@ pub(crate) fn draft_owner(home: &Path) -> Option<Option<Binding>> {
     use guard_command::local_supply_chain::SupplyChainStore;
     let store =
         ResidentSupplyChainStore::new(&home.join(crate::local_store_read::STORE_FILE_NAME), home);
+    if store.checked_local_credentials().ok()?.is_none() {
+        return Some(None);
+    }
     match store.get_oauth_local_credential_health()?["state"].as_str()? {
-        "not_configured" => Some(None),
         "healthy" => {
-            // Use the existing pairing only as a local namespace. Typing
+            // Use the existing pairing only as a local scope. Typing
             // must never refresh credentials or contact a service.
             let credentials =
                 crate::package_authority_op::read_guard_oauth_credentials(&store).ok()?;

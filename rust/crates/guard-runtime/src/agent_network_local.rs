@@ -354,7 +354,8 @@ pub(crate) fn draft_scope(home: &Path, network: &str, device: &str) -> Option<St
     group.require_active().ok()?;
     let owner = broker::draft_owner(home)?;
     let epoch = network_epoch(home).ok()?;
-    let scope = json!([network, device, owner, epoch, group.current_epoch()]);
+    let membership = state.networks.iter().find(|n| n.network_id == network)?;
+    let scope = json!([network, device, owner, epoch, membership.created_at]);
     Some(format!(
         "cluster_draft_v1_{:x}",
         Sha256::digest(scope.to_string())

@@ -1,5 +1,5 @@
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gW as reactDomExports, S as SettingsSaveProofModal, G as fetchSettings, gX as ensureGuardOverlayRoot, l as listContextWorkspaces, gY as contextAgentAvailability, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, p as projectSessions } from "./network-workspace-MBC4zhAo.js";
+import { l as localName, p as projectSessions } from "./network-workspace-CaDefZwy.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BsbF5fGX.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
@@ -9,22 +9,24 @@ function revision(data) {
   if (typeof data.revision !== "string" || !data.revision) throw new Error("Draft unavailable");
   return data.revision;
 }
+const saving = /* @__PURE__ */ new Map();
 function useThreadDraft(network, device, composer) {
   const [message, display] = reactExports.useState("");
   const [offer, setOffer] = reactExports.useState("");
   const [state, setState] = reactExports.useState("loading");
-  const pending = reactExports.useRef(Promise.resolve());
+  const [attempt, retry] = reactExports.useState(0);
+  const scope = JSON.stringify([network, device]);
   const current = reactExports.useRef(void 0);
-  const timer = reactExports.useRef(void 0);
+  const sequence = reactExports.useRef(0);
   const request = { action: "cluster_draft", network_id: network, device_ref: device };
   reactExports.useEffect(() => {
     if (current.current) return;
     const controller = new AbortController();
-    ask("workspace-access", {
+    void Promise.resolve(saving.get(scope)).then(() => ask("workspace-access", {
       action: "cluster_draft",
       network_id: network,
       device_ref: device
-    }, void 0, controller.signal).then((data) => {
+    }, void 0, controller.signal)).then((data) => {
       if (controller.signal.aborted) return;
       if (typeof data.message !== "string") throw new Error("Draft unavailable");
       current.current = { revision: revision(data), message: data.message };
@@ -34,12 +36,22 @@ function useThreadDraft(network, device, composer) {
       if (!controller.signal.aborted) setState("failed");
     });
     return () => controller.abort();
-  }, [network, device]);
+  }, [network, device, attempt, scope]);
+  reactExports.useEffect(() => {
+    if (state !== "saving" && !(state === "failed" && current.current)) return;
+    function warn(event) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [state]);
   function flush(text) {
-    window.clearTimeout(timer.current);
-    const save = pending.current.then(async () => {
+    const id = ++sequence.current;
+    const save = Promise.resolve(saving.get(scope)).then(async () => {
       const last = current.current;
-      if (!last || last.message === text) return last?.revision;
+      if (!last) throw new Error("Draft unavailable");
+      if (last.message === text || id !== sequence.current) return last.revision;
       const data = await ask("workspace-access", {
         ...request,
         update: { revision: last.revision, message: text }
@@ -47,29 +59,35 @@ function useThreadDraft(network, device, composer) {
       current.current = { revision: revision(data), message: text };
       return current.current.revision;
     });
-    pending.current = save.then(() => {
+    const complete = save.then(() => {
     }, () => {
+    }).finally(() => {
+      if (saving.get(scope) === complete) saving.delete(scope);
     });
+    saving.set(scope, complete);
     return save;
   }
   function change(text) {
     display(text);
     if (!current.current) return;
     setState("saving");
-    window.clearTimeout(timer.current);
-    const id = window.setTimeout(() => {
-      void flush(text).then(() => {
-        if (timer.current === id) setState(text ? "saved" : "idle");
-      }, () => {
-        if (timer.current === id) setState("failed");
-      });
-    }, 350);
-    timer.current = id;
+    const save = flush(text);
+    const id = sequence.current;
+    void save.then(() => {
+      if (id === sequence.current) setState(text ? "saved" : "idle");
+    }, () => {
+      if (id === sequence.current) setState("failed");
+    });
   }
   function sent(next) {
     display("");
     current.current = typeof next === "string" ? { revision: next, message: "" } : void 0;
-    setState(current.current ? "idle" : "failed");
+    if (current.current) setState("idle");
+    else reload();
+  }
+  function reload() {
+    setState("loading");
+    retry((n) => n + 1);
   }
   async function discard() {
     setState("saving");
@@ -81,7 +99,8 @@ function useThreadDraft(network, device, composer) {
       setState("failed");
     }
   }
-  const notice = offer ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+  let notice;
+  if (offer) notice = /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Unsent request on this device" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "line-clamp-2 break-words text-sm text-slate-600", children: offer }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
@@ -93,13 +112,23 @@ function useThreadDraft(network, device, composer) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: state === "saving", onClick: () => void discard(), children: "Discard draft" })
     ] }),
     state === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t discard this draft. Reopen the cluster to check it." })
-  ] }) : state === "failed" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Guard couldn’t save this draft. Copy your text before reloading." }) : state === "saved" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Draft saved on this device" }) : null;
+  ] });
+  else if (state === "failed" && !current.current) {
+    notice = /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", children: [
+      "Couldn’t load your draft. ",
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: reload, children: "Try again" })
+    ] });
+  } else if (state === "failed") {
+    notice = /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Guard couldn’t save this draft. Copy your text before reloading." });
+  } else if (state === "saved") {
+    notice = /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Draft saved on this device" });
+  }
   const field = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     notice,
     !offer && /* @__PURE__ */ jsxRuntimeExports.jsx(
       "textarea",
       {
-        disabled: state === "loading",
+        disabled: !current.current,
         ref: composer,
         "aria-label": "Message to agents",
         className: "w-full rounded-lg border p-3 [field-sizing:content] min-h-24 max-h-64",

@@ -44,7 +44,10 @@ test("a note keeps its sending device through roster changes and invalidates a c
     sender: { name: "River", profile_tag: "a".repeat(64) },
   } }));
   await page.route("**/v1/context-assistance/workspace*", route => {
-    const { action } = route.request().postDataJSON().input;
+    const { action, update } = route.request().postDataJSON().input;
+    if (action === "cluster_draft" && update === undefined) {
+      return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { revision: digest, message: "" } } });
+    }
     if (action !== "list" && action !== "list_agents") writes.push(action);
     return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { scopes: [{
       scope_id: "scope", app: "dashboard", workspace: "Design project", revoked: false, retained_contexts: 0,

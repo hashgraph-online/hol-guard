@@ -37,30 +37,114 @@ fn read(home: &Path, key: &str) -> Result<Edit, RuntimeError> {
     Ok(draft)
 }
 
-pub(super) fn replace(
+fn locked<T>(
     home: &Path,
-    key: &str,
-    revision: &str,
-    message: &str,
-) -> Result<String, RuntimeError> {
+    run: impl FnOnce() -> Result<T, RuntimeError>,
+) -> Result<T, RuntimeError> {
     let lock = crate::resident_state::private_lock_file(&home.join(".cluster-draft.lock"), home)
         .map_err(|_| RuntimeError::TransportFailed)?;
     #[cfg(windows)]
     let (lock, _directory_binding) = lock;
     crate::resident_state::try_lock_exclusive_briefly(&lock)
         .map_err(|_| RuntimeError::ContextStale)?;
-    if read(home, key)?.revision != revision {
-        return Err(RuntimeError::ContextStale);
+
+    crate::policy_store::context_assistance_registry::switching::DataRemoval::check_clear(home)?;
+    run()
+}
+
+fn persist(home: &Path, key: &str, value: &Value, limit: u64) -> Result<(), RuntimeError> {
+    let mut store = EncryptedFileSecretStore::new(home);
+    let path = store.path_for(key);
+    crate::resident_state::ensure_private_directory_under(
+        path.parent().ok_or(RuntimeError::TransportFailed)?,
+        home,
+        true,
+    )
+    .map_err(|_| RuntimeError::TransportFailed)?;
+    let bytes = store
+        .seal_authenticated_bytes(&value.to_string())
+        .map_err(|_| RuntimeError::TransportFailed)?;
+    crate::policy_store::persist_private_bytes(&path, &bytes, limit, "cluster_record", home)
+        .map_err(|_| RuntimeError::TransportFailed)
+}
+
+pub(super) fn round(home: &Path, key: &str) -> Result<Value, RuntimeError> {
+    let mut store = EncryptedFileSecretStore::new(home);
+    let Some(bytes) = crate::policy_store::read_private_file(
+        &store.path_for(key),
+        512 * 1024,
+        "cluster_round",
+        home,
+    )
+    .map_err(|_| RuntimeError::TransportFailed)?
+    else {
+        return Ok(Value::Null);
+    };
+    let raw = store
+        .open_authenticated_bytes(&bytes)
+        .ok_or(RuntimeError::TransportFailed)?;
+    serde_json::from_str(&raw).map_err(|_| RuntimeError::TransportFailed)
+}
+
+// Acceptance and its revision share one atomic write before the first wake.
+// Settle a previous interrupted cleanup before replacing its receipt.
+pub(super) fn save_round(home: &Path, key: &str, record: &Value) -> Result<(), RuntimeError> {
+    locked(home, || {
+        let prior = round(home, key)?;
+        if prior["accepted"] != record["accepted"] {
+            if let Some((scope, rev)) = receipt(&prior) {
+                if read(home, scope)?.revision == rev {
+                    write(home, scope, "")?;
+                }
+            }
+        }
+        persist(home, key, record, 512 * 1024)
+    })
+}
+
+fn receipt(record: &Value) -> Option<(&str, &str)> {
+    Some((
+        record["accepted"][0].as_str()?,
+        record["accepted"][1].as_str()?,
+    ))
+}
+
+fn recover(home: &Path, network: &str, key: &str) -> Result<Edit, RuntimeError> {
+    let draft = read(home, key)?;
+    if !draft.message.is_empty() {
+        let record = round(home, &thread::record_key(network))?;
+        if receipt(&record) == Some((key, draft.revision.as_str())) {
+            return Ok(Edit {
+                revision: write(home, key, "")?,
+                message: String::new(),
+            });
+        }
     }
+    Ok(draft)
+}
+
+pub(super) fn replace(
+    home: &Path,
+    key: &str,
+    revision: &str,
+    message: &str,
+) -> Result<String, RuntimeError> {
+    locked(home, || {
+        if read(home, key)?.revision != revision {
+            return Err(RuntimeError::ContextStale);
+        }
+        write(home, key, message)
+    })
+}
+
+fn write(home: &Path, key: &str, message: &str) -> Result<String, RuntimeError> {
     if message.encode_utf16().count() > 4096 {
         return Err(RuntimeError::RequestInvalid);
     }
     // Keep a fresh revision even on discard to reject late writes from another tab.
     let revision = hex::encode(random_bytes(32));
     let record = json!([key, {"revision": revision, "message": message}]);
-    EncryptedFileSecretStore::new(home)
-        .set_secret(key, &record.to_string())
-        .map_err(|_| RuntimeError::TransportFailed)?;
+    persist(home, key, &record, 64 * 1024)?;
     Ok(revision)
 }
 
@@ -76,7 +160,7 @@ pub(super) fn checked(
     message: &str,
 ) -> Result<(String, String), RuntimeError> {
     let key = scope(home, network, device)?;
-    let draft = read(home, &key)?;
+    let draft = locked(home, || recover(home, network, &key))?;
     if draft.revision != revision || draft.message != message {
         return Err(RuntimeError::ContextStale);
     }
@@ -93,6 +177,6 @@ pub(crate) fn access(
     if let Some(edit) = update {
         return Ok(json!({"revision":replace(home,&key,&edit.revision,&edit.message)?}));
     }
-    let draft = read(home, &key)?;
+    let draft = locked(home, || recover(home, network, &key))?;
     Ok(json!({"revision":draft.revision, "message":draft.message}))
 }
