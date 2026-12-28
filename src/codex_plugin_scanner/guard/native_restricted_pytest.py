@@ -194,6 +194,7 @@ def _dispatch(operation: str, wire_input: Mapping[str, Any], *, deadline: float 
         "contained_run_directory": "contained-verification-v1",
         "contained_plan_matches": "contained-plan-binding-v1",
         "contained_wrapper_scope": "contained-wrapper-scope-v1",
+        "contained_program": "contained-program-v1",
     }
     if operation in verification:
         from .mdm.runtime_request import runtime_answer

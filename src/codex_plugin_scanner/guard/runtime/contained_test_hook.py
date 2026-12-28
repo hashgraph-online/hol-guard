@@ -11,8 +11,6 @@ from . import restricted_git, restricted_node_test, restricted_node_tool, restri
 from .contained_authority import AUTHORITY, settled_authority
 from .contained_command_prefix import (
     _assignments_applied,
-    _peel_for_receipt,
-    command_words,
     read_program_kind,
     read_program_preflight,
 )
@@ -245,26 +243,14 @@ def run_authorized_contained_test(
             timeout_seconds=timeout_seconds,
             merge_stderr=merge_stderr,
         )
-    words: list[str] | None = None
+    program = None
     unreadable: Exception | None = None
     try:
-        # One reading serves the receipt peel below and the planner split further
-        # down: the text does not change, and each round trip is on the hot path.
-        words = command_words(tool_input["command"])
+        program = read_program_preflight(tool_input["command"])
     except (ValueError, RestrictedPytestError) as error:
         unreadable = error
-    if words is None:
-        # A transport failure, or a resident too old to know the operation,
-        # leaves the command unread: nothing is peeled, no receipt is drawn over
-        # words native authority never gave, and the guarded planner block
-        # answers that failure the way it answers one from `run_prefix_peel`.
-        core, assignments, dropped = [], {}, False
-    else:
-        try:
-            core, assignments, dropped = _peel_for_receipt(words)
-        except (ValueError, RestrictedPytestError):
-            core, assignments, dropped = [], {}, False
-    if assignments or dropped:
+    if program is not None and program[1] is not None:
+        core, assignments = program[0], program[1]
         # Like a wrapper: the original carries the receipt, then the core is
         # authorized again and runs with the assignments exported (a dropped
         # data setting too). A workspace receipt runs the original as issued.
@@ -291,17 +277,10 @@ def run_authorized_contained_test(
 
     planned_command: list[str] | None = None
     try:
-        # Both the words and the split are native authority's reading. A
-        # command it could not read raises here, and the handler below answers
-        # that the way it answers an unreadable split: only a live workspace
-        # receipt still runs the command.
-        if words is None:
+        # A live workspace receipt can still authorize the original input.
+        if program is None:
             raise unreadable or _reject()
-        # Native authority reads a system `timeout` and each launcher it
-        # knows through to the program they run, so the planners below are
-        # handed that program. A clock still bounds this run: it only ever
-        # shortens the deadline.
-        command, clock, classification = read_program_preflight(words)
+        command, _, clock, classification = program
         if clock is not None:
             timeout_seconds = min(timeout_seconds, clock)
 

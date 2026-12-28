@@ -1189,6 +1189,12 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
             Err(error) => crate::restricted_command::error_reply(error),
         });
     }
+    if operation == "contained_program" {
+        return Some(match command_words(input) {
+            Ok(words) => json!({"value": preflight::program(&words)}),
+            Err(error) => crate::restricted_command::error_reply(error),
+        });
+    }
     if operation == "command_words" {
         return Some(match command_words(input) {
             Ok(words) => json!({ "value": words }),

@@ -174,12 +174,12 @@ def test_authorized_original_input_runs_only_with_readonly_profile(
     def native(operation: str, fields: dict[str, object], _expected: object) -> object:
         if operation == "contained_expectation":
             return contained_expectation_reply(fields)
-        # The sink reads every contained command's words through native
-        # authority. A kind mapping returned in its place is a mapping whose
-        # keys are strings, which a reader looking for words takes for the
-        # command itself, so this stand-in answers the operation.
-        if operation == "command_words":
-            return str(fields["command_text"]).split()
+        if operation == "contained_program":
+            return {
+                "core": str(fields["command_text"]).split(),
+                "seconds": None,
+                "classification": native("contained_kind", {}, dict),
+            }
         return {
             "inline_eval": False,
             "node_test": False,
@@ -241,8 +241,12 @@ def test_a_workspace_receipt_runs_without_asking_for_the_expected_receipt(
         asked.append(operation)
         if operation == "contained_expectation":
             raise RestrictedPytestError("native_restricted_unavailable", "no answer")
-        if operation == "command_words":
-            return str(fields["command_text"]).split()
+        if operation == "contained_program":
+            return {
+                "core": str(fields["command_text"]).split(),
+                "seconds": None,
+                "classification": native("contained_kind", {}, dict),
+            }
         return dict.fromkeys(("inline_eval", "node_test", "vitest", "git", "node_tool", "package_test"), False)
 
     ran: list[object] = []

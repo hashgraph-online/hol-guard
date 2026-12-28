@@ -9,12 +9,22 @@ import pytest
 
 from codex_plugin_scanner.guard import native_execution, native_runtime
 from codex_plugin_scanner.guard.native_restricted_pytest import contained_plan_matches
+from codex_plugin_scanner.guard.runtime.contained_command_prefix import read_program_kind, read_program_preflight
 from codex_plugin_scanner.guard.runtime.contained_test_request import PlanBudget, authorization_plan, wrapper_scope
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
 
 # Capability selection and dispatch must see the same real runtime. The default
 # route fixture pins only the transport after the capability lookup.
 pytestmark = [pytest.mark.native_route_unpinned, pytest.mark.usefixtures("native_hook_force")]
+
+
+def test_program_read_preserves_the_original_receipt_and_clock() -> None:
+    for prefix, settings in (("CI=1", {"CI": "1"}), ("REPORT_DIR=reports", {})):
+        core, recheck, seconds, flags = read_program_preflight(f"{prefix} pytest -q")
+        assert (core, recheck, seconds, flags) == (["pytest", "-q"], settings, None, {})
+    core, recheck, seconds, flags = read_program_preflight("timeout 3 pytest -q")
+    assert (core, recheck, seconds) == (["pytest", "-q"], None, 3)
+    assert read_program_kind(core, flags) == "pytest"
 
 
 def test_wrapper_rechecks_the_live_directory_and_command(tmp_path: Path) -> None:

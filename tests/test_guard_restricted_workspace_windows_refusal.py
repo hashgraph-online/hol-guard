@@ -70,8 +70,6 @@ def test_a_filtered_run_with_merged_errors_keeps_the_reason(windows_sink, monkey
     monkeypatch.setattr(sink, "peel_contained_wrapper", peel)
     monkeypatch.setattr(sink, "wrapper_scope", lambda *_, **__: (root, "wrapped"))
     monkeypatch.setattr(sink, "anchored_sibling_root", lambda *_, **__: None)
-    monkeypatch.setattr(sink, "command_words", lambda command: command.split())
-    monkeypatch.setattr(sink, "_peel_for_receipt", lambda words: (words, {}, False))
     monkeypatch.setattr(sink, "read_program_preflight", unplanned)
     monkeypatch.setattr(sink, "settled_authority", lambda authorize, payload: RECEIPT)
     with pytest.raises(RestrictedPytestError) as refused:

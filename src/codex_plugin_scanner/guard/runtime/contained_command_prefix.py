@@ -7,27 +7,6 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 
 
-def command_words(command: str) -> list[str]:
-    """Ask native authority for the words a contained command spells.
-
-    `pretool` lexed this same text when it decided the run is contained. A
-    second reading here is a second grammar: this one escapes a backslash on
-    every platform, the native lexer leaves it alone where the platform spells
-    paths with it, so `pytest tests\\a.py` parts into different words and the
-    receipt drawn over them would not name the run that executes.
-
-    An answer that is not a list of words is no reading at all, so it raises
-    rather than letting a partial parse reach a planner.
-    """
-    from ..native_restricted_pytest import restricted_native
-    from .restricted_pytest import RestrictedPytestError
-
-    words = restricted_native("command_words", {"command_text": command}, list)
-    if type(words) is not list or not all(type(word) is str for word in words):
-        raise RestrictedPytestError("pytest_restricted_invalid_command", "Invalid restricted execution request.")
-    return list(words)
-
-
 def _read_command_prefix(command: list[str], *, drop_data: bool = False) -> tuple[list[str], dict[str, str], bool]:
     """Ask native authority where the command's own program stands.
 
@@ -86,15 +65,6 @@ def _split_command_prefix(command: list[str], *, drop_data: bool = False) -> tup
     """Where the command's own program stands, and the settings peeled off it."""
     core, assignments, _dropped = _read_command_prefix(command, drop_data=drop_data)
     return core, assignments
-
-
-def _peel_for_receipt(command: list[str]) -> tuple[list[str], dict[str, str], bool]:
-    """Peel with data settings dropped, and say whether one was dropped.
-
-    A dropped setting means the core is not the command as issued, so the
-    original must draw a contained receipt before the core runs.
-    """
-    return _read_command_prefix(command, drop_data=True)
 
 
 @contextmanager
@@ -157,31 +127,30 @@ def _decode_run_prefix(reply: Mapping[str, object]) -> tuple[list[str], int | No
     return core, seconds
 
 
-def read_program_preflight(command: list[str]) -> tuple[list[str], int | None, dict[str, object] | None]:
-    """Read the program, deadline and classification from the answering resident."""
+def read_program_preflight(
+    text: str,
+) -> tuple[list[str], dict[str, str] | None, int | None, dict[str, object]]:
+    """Decode the native plan. An empty recheck still requires the original receipt."""
     from ..native_restricted_pytest import restricted_native
     from .contained_test_request import _reject
 
-    reply = restricted_native(
-        "command_prefix_split",
-        {"command": command, "drop_data": False, "program_preflight": True},
-        (dict,),
-    )
-    if "preflight" not in reply:
-        # Older residents ignore the optional field and return the original split.
-        core, _, _ = _decode_command_prefix(command, reply)
-        core, clock = peel_run_prefixes(core)
-        return core, clock, None
-    preflight = reply["preflight"]
-    if type(preflight) is not dict or set(preflight) != {"core", "seconds", "classification"}:
-        raise _reject()
-    peeled = _decode_run_prefix(preflight)
+    reply = restricted_native("contained_program", {"command_text": text}, dict)
+    peeled = _decode_run_prefix(reply)
     if peeled is None:
         raise _reject()
     core, clock = peeled
-    classification = preflight["classification"]
-    # The sink needs the clock before it handles an invalid classification.
-    return core, clock, classification if type(classification) is dict else {}
+    if reply.keys() == {"core", "recheck"}:
+        pairs = reply["recheck"]
+        if type(pairs) is not list or any(
+            type(pair) is not list or len(pair) != 2 or not all(type(word) is str for word in pair) for pair in pairs
+        ):
+            raise _reject()
+        return core, dict(pairs), None, {}
+    if reply.keys() != {"core", "seconds", "classification"}:
+        raise _reject()
+    classification = reply["classification"]
+    # Apply the clock before reporting a rejected classification.
+    return core, None, clock, classification if type(classification) is dict else {}
 
 
 def read_program_kind(command: list[str], answer: dict[str, object] | None = None, *, resolved: bool = False) -> str:

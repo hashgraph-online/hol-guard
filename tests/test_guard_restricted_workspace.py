@@ -107,16 +107,8 @@ def test_a_workspace_receipt_runs_what_the_read_only_parsers_reject(
         # the test never thought about, so an unexpected one fails here instead.
         if operation == "contained_target":
             return None
-        if operation == "command_words":
-            return str(fields["command_text"]).split()
-        if operation == "command_prefix_split":
-            # The command carries no prefix, so its own program stands first
-            # and nothing is peeled off it.
-            return {"core_index": 0, "assignments": [], "dropped_data": False}
-        if operation == "run_prefix_peel":
-            # No launcher stands ahead of the program either, so the whole
-            # command is its own core and it carries no timeout.
-            return {"core": list(fields["command"]), "seconds": None}
+        if operation == "contained_program":
+            return {"core": str(fields["command_text"]).split(), "seconds": None, "classification": kinds}
         if operation == "pytest_command":
             # The command names a script of its own, so no pytest run stands
             # behind it.

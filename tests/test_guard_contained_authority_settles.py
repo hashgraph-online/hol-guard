@@ -254,13 +254,12 @@ def test_only_a_command_that_never_named_pytest_loses_the_planner_error(
             words = fields["command"]
             assert isinstance(words, list)
             return any(tuple(words[: len(named)]) == named for named in names_pytest)
-        if operation == "command_words":
-            # The commands above are plain words, so the stand-in hands them
-            # back split on spaces. It must answer this operation at all: the
-            # sink reads every contained command through it, and the kind
-            # answer below is a mapping whose keys are strings, which a reader
-            # looking for words would take for the command itself.
-            return str(fields["command_text"]).split()
+        if operation == "contained_program":
+            return {
+                "core": str(fields["command_text"]).split(),
+                "seconds": None,
+                "classification": native("contained_kind", {}, dict),
+            }
         return {
             "inline_eval": False,
             "node_test": False,
@@ -303,10 +302,12 @@ def test_a_later_contained_receipt_waits_for_the_resident(tmp_path: Path, monkey
     def native(operation: str, fields: dict[str, object], _expected: object) -> object:
         if operation == "contained_expectation":
             return contained_expectation_reply(fields)
-        # `command_words` is the sink's reading of every contained command, and
-        # a kind mapping returned in its place reads as the command's words.
-        if operation == "command_words":
-            return str(fields["command_text"]).split()
+        if operation == "contained_program":
+            return {
+                "core": str(fields["command_text"]).split(),
+                "seconds": None,
+                "classification": native("contained_kind", {}, dict),
+            }
         # The sink asks again for the argv the plan runs; a Node test plan
         # runs the argv it was routed for.
         if operation == "planned_route_argv":
@@ -431,9 +432,7 @@ def test_a_wrapped_retry_stays_in_the_original_project(
     monkeypatch.setattr(sink, "receipt_route", lambda _receipt: "contained")
     monkeypatch.setattr(sink, "receipt_matches", lambda _receipt: False)
     monkeypatch.setattr(sink, "run_workspace_contained", lambda *_args, **_kwargs: pytest.fail("wrong sink"))
-    monkeypatch.setattr(sink, "command_words", lambda _command: [core])
-    monkeypatch.setattr(sink, "_peel_for_receipt", lambda words: (words, {}, False))
-    monkeypatch.setattr(sink, "read_program_preflight", lambda words: (words, None, None))
+    monkeypatch.setattr(sink, "read_program_preflight", lambda _text: ([core], None, None, {}))
     monkeypatch.setattr(sink, "read_program_kind", lambda *_args: "pytest")
     monkeypatch.setattr(sink, "prepare_restricted_pytest", prepare)
     monkeypatch.setattr(sink, "carried_receipt", lambda receipt, _issued: receipt)

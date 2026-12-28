@@ -75,14 +75,15 @@ def _native(operation: str, fields: dict[str, object], expected: object) -> obje
     if operation == "run_prefix_peel":
         command: list[str] = fields["command"]  # type: ignore[assignment]
         return {"core": command, "seconds": None} | _PEEL.get(tuple(command), {})
-    if operation == "command_words":
+    if operation == "contained_program":
         # Standing in for the native lexer, whose grammar is tested in
         # `guard-command` (`contained_argv_tests.rs`). It reads a backslash
         # the way that lexer reads it: a path separator where the platform
         # spells paths with one, an escape everywhere else.
         text: str = fields["command_text"]  # type: ignore[assignment]
         _WORDS_ASKED.append(text)
-        return shlex.split(text.replace("\\", "\\\\") if os.name == "nt" else text, posix=True)
+        words = shlex.split(text.replace("\\", "\\\\") if os.name == "nt" else text, posix=True)
+        return {"core": words, "seconds": None, "classification": dict(_KINDS)} | _PEEL.get(tuple(words), {})
     if operation == "command_prefix_split":
         key = (tuple(fields["command"]), bool(fields["drop_data"]))  # type: ignore[arg-type]
         return _WHOLE | _SPLIT.get(key, {})
@@ -282,9 +283,9 @@ def test_a_native_failure_with_no_workspace_receipt_refuses(monkeypatch: pytest.
     assert refused.value.reason_code == "native_contained_argv_unavailable"
 
 
-@pytest.mark.parametrize("combined", [False, True])
+@pytest.mark.parametrize("timeout", [3, 30])
 def test_rejected_preflight_keeps_the_workspace_timeout(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, combined: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, timeout: int
 ) -> None:
     classification = {
         "reason_code": "node_test_restricted_invalid_command",
@@ -294,16 +295,9 @@ def test_rejected_preflight_keeps_the_workspace_timeout(
     core = ["node", "--max-old-space-size=1", "--test"]
 
     def native(operation: str, fields: dict[str, object], expected: object) -> object:
-        if operation == "command_prefix_split" and fields.get("program_preflight") is True:
-            saw.append("preflight")
-            if combined:
-                return _WHOLE | {"preflight": {"core": core, "seconds": 3, "classification": classification}}
-        if operation == "run_prefix_peel":
+        if operation == "contained_program":
             saw.append(operation)
-            return {"core": core, "seconds": 3}
-        if operation == "contained_kind":
-            saw.append(operation)
-            raise RestrictedPytestError(classification["reason_code"], classification["message"])
+            return {"core": core, "seconds": timeout, "classification": classification}
         return _native(operation, fields, expected)
 
     seen_timeouts: list[int] = []
@@ -324,14 +318,14 @@ def test_rejected_preflight_keeps_the_workspace_timeout(
     payload = {
         "hook_event_name": "PreToolUse",
         "tool_name": "bash",
-        "tool_input": {"command": "timeout 3 node --max-old-space-size=1 --test"},
+        "tool_input": {"command": f"timeout {timeout} node --max-old-space-size=1 --test"},
     }
     assert (
         sink.run_authorized_contained_test(payload, workspace=tmp_path, timeout_seconds=20, authorize=lambda _: receipt)
         == 0
     )
-    assert seen_timeouts == [3]
-    assert saw == (["preflight"] if combined else ["preflight", "run_prefix_peel", "contained_kind"])
+    assert seen_timeouts == [min(timeout, 20)]
+    assert saw == ["contained_program"]
 
 
 def test_the_sink_reads_the_command_once_the_way_native_authority_read_it(
