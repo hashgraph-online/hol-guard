@@ -8,7 +8,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `2d61e5adcd`, the 43 remaining Guard Python paths containing `hook` total 11,456 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `f165c6b912`, the 43 remaining Guard Python paths containing `hook` total 11,468 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
@@ -16,7 +16,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
   | Native adapters and projections | 10 | 3,248 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,882 |
   | CLI | 4 | 945 |
-  | Other entry points, containment and removal | 8 | 1,847 |
+  | Other entry points, containment and removal | 8 | 1,859 |
 
   Count each path once. The inventory includes compatibility imports and excludes indirect callers whose names omit `hook`. Trace those callers separately.
 
@@ -145,6 +145,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] At `9b736d6fe2` on macOS arm64, the installed wheel matched the Rust offline contract. With both 3.63.0 and 3.62.0, check the queue input, returned row and separate store read. Only the valid reusable package key survived. A missing token, a blank token, a conflicting one-time restriction, a foreign harness and a one-time review each produced a row without the key.
 
 ### Installation and recovery
+
+- [x] At `f165c6b912` the macOS arm64 wheel used the same Rust report validator for the controller and launcher. Both runtime selections removed the managed handler, kept the user handler and backup, and retired the receipt. The verifier rejected reordered or incomplete scope and refused a completed report during recovery. An uncertain prefix could display results without acknowledging them. All 30 installed workflow commands succeeded with platform and version skips. The wheel matched 1,276 source modules and excluded 31 retired modules.
 
 - [x] At `2d61e5adcd` on macOS arm64, Rust checked the removal ledger before adapter preparation. With each runtime selection, nine invalid ledgers failed, the original passed again, settings stayed unchanged and no receipt directory appeared. Actual removal preserved the user handler and backup. The installed removal contract matched the executable. All 29 workflow commands succeeded with platform and version skips.
 

@@ -124,7 +124,7 @@ def test_installed_removal_checks_the_fresh_ledger_before_uninstall(tmp_path: Pa
 
 
 def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.hook_removal_sweep import removal_route
+    from codex_plugin_scanner.guard.hook_removal_sweep import SweepUnavailableError, check_report, removal_route
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 
     if not runtime_offers("native-hook-removal-recovery-report-v1", allow_bundled_helper=True):
@@ -142,6 +142,19 @@ def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(tmp_
     report = remove_all_guard_hooks(context=context, store=store)
 
     assert report["status"] == "removed"
+    scope = ["claude-code"]
+    assert check_report(report, scope, False)
+    interrupted = {**report, "status": "partial", "outcome_unconfirmed": True}
+    for recovery in (False, True):
+        assert not check_report(interrupted, scope, recovery)
+        assert not check_report(interrupted, [*scope, "cursor"], recovery)
+        with pytest.raises(SweepUnavailableError):
+            check_report(interrupted, ["cursor", *scope], recovery)
+    with pytest.raises(SweepUnavailableError):
+        check_report(report, scope, True)
+    with pytest.raises(SweepUnavailableError):
+        check_report(report, [*scope, "cursor"], False)
+    assert check_report(report, scope, False)
     receipt_dir = context.guard_home / "hook-removal-receipts"
     assert {path.suffix for path in receipt_dir.iterdir()} == {".attempt", ".retired"}
     assert report["remaining"] == []

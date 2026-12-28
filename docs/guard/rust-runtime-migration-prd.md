@@ -52,7 +52,7 @@ Use the packaged Rust contract to select structured output, local review, contai
 
 Select evidence routes in Rust for each combination of writer capabilities. A local size limit can justify a split submission. A refusal from the writer ends that submission. Never repeat discovery to recover an activity.
 
-Bind each removal report to the original ordered harnesses before returning an acknowledgement. Recovery may show an ordered prefix. Even a complete recovered list cannot retire receipts.
+Use the same Rust check for removal reports from the controller and from older launchers. Before returning an acknowledgement, require every original harness in order and reject unrendered adapter failures. Recovery may show an ordered prefix. Even a complete recovered list cannot retire receipts. Send only status, uncertainty, harness names and failure markers to the verifier. Keep backup paths and retirement tokens out of that request. If verification fails after dispatch, read the receipts without repeating removal.
 
 Keep inspection and spending separate throughout a live review. The Rust store must honor an existing block, render a containment denial when required and leave an approval available for the caller that owns the claim. Reject conflicting inspection and spend instructions before choosing a write transaction. Never substitute another inbox approval when the exact claim is unavailable.
 
