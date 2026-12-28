@@ -63,14 +63,15 @@ def test_a_local_tool_no_approval_can_release_stays_a_plain_block() -> None:
 
 
 def test_native_configured_identity_matches_the_retired_python_oracle(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
     override = os.environ.get("HOL_GUARD_NATIVE_BINARY")
     expected = Path(override).expanduser().resolve(strict=True) if override else None
     if expected is not None:
         assert expected.is_file()
-        monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
-        monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", str(expected))
+        # The ordinary CI planner detects this real runtime fixture use.
+        # Installed-wheel runs without an override retain bundled auto mode.
+        assert request.getfixturevalue("native_hook_force") == expected
     else:
         monkeypatch.setenv("HOL_GUARD_NATIVE", "auto")
     status = native_runtime_status()
