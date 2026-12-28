@@ -115,7 +115,8 @@ the turns Guard starts.
 
 ## Windows
 
-The live session, the routine task and the hijack set run on Windows from the workflow. The saved sign-in
+The workflow can start the live session, the routine task and the hijack set on Windows. Read the result of the
+run: not every job has passed there. The saved sign-in
 check does not, because it types a password into a terminal of its own, which Windows does not have. The
 person's turn needs an X display. The Rust and Python tests for the same rules run on Windows in CI.
 

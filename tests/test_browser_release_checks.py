@@ -398,11 +398,10 @@ def test_the_search_of_the_disk_reads_every_file(tmp_path: Path) -> None:
     assert hijack.leaks.written_down([tmp_path]) == ["command", "page"]
 
 
-def test_only_a_locked_file_without_text_on_windows_may_be_left_unread(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "owner.lock").write_bytes(b"")
+def test_a_file_windows_locks_is_read_once_guard_has_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "client-7.lease").write_text("7", encoding="utf-8")
     (tmp_path / "guard.log").write_text(hijack.leaks.UNSENT["page"], encoding="utf-8")
-    (tmp_path / ".workspace-readiness-0.live").write_bytes(b"")
-    locked = {"owner.lock", ".workspace-readiness-0.live"}
+    locked = {"client-7.lease", "guard.log"}
     read = Path.read_bytes
 
     def read_bytes(path: Path) -> bytes:
@@ -412,14 +411,27 @@ def test_only_a_locked_file_without_text_on_windows_may_be_left_unread(tmp_path:
 
     monkeypatch.setattr(Path, "read_bytes", read_bytes)
     monkeypatch.setattr(hijack.leaks, "ON_WINDOWS", True)
-    assert hijack.leaks.written_down([tmp_path]) == ["page"]
+    search = hijack.leaks.written_down_after
+    assert search([tmp_path], locked.clear) == ["page"]
+    # Nothing is exempt: a file still locked after the stop is an error, and so is one that went
+    # away unread. A lease may go, because its text is three numbers.
     locked.add("guard.log")
     with pytest.raises(PermissionError):
-        hijack.leaks.written_down([tmp_path])
-    locked.remove("guard.log")
+        search([tmp_path], lambda: None)
+    with pytest.raises(RuntimeError, match=r"guard\.log"):
+        search([tmp_path], (tmp_path / "guard.log").unlink)
+    locked.clear()
+    locked.add("client-7.lease")
+    assert search([tmp_path], (tmp_path / "client-7.lease").unlink) == []
+    # A value on disk only while Guard ran counts too.
+    (tmp_path / "crash.log").write_text(hijack.leaks.UNSENT["command"], encoding="utf-8")
+    assert search([tmp_path], (tmp_path / "crash.log").unlink) == ["command"]
+    # Elsewhere a file nobody can read is an error at once.
+    (tmp_path / "guard.log").write_text("", encoding="utf-8")
+    locked.add("guard.log")
     monkeypatch.setattr(hijack.leaks, "ON_WINDOWS", False)
     with pytest.raises(PermissionError):
-        hijack.leaks.written_down([tmp_path])
+        search([tmp_path], locked.clear)
 
 
 _PAGE = hijack.CANARIES["page"]

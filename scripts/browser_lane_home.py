@@ -96,9 +96,11 @@ class Lane:
     hooked: bool = True
     # Which conversation of the agent tool the calls belong to.
     conversation: str = SESSION
-    # The agent's calls so far. The hooks before and after one call name it the same way.
+    # What ran before the lane did, so a stop ends only its own.
+    baseline: set[int] = field(default_factory=set)
     #: Every reply the agent was given, also the ones before a call was tried again.
     heard: list[str] = field(default_factory=list)
+    # The agent's calls so far. The hooks before and after one call name it the same way.
     _call: int = 0
     _begun: set[str] = field(default_factory=set)
     _next: int = 10
@@ -126,7 +128,6 @@ class Lane:
 
     def guard(self, *arguments: str, extra_env: dict[str, str] | None = None) -> str:
         """The output of one Guard command, run the way a person would in this home."""
-
         done = subprocess.run(
             [str(self.cli), *arguments],
             env={**self.env, **(extra_env or {})},
@@ -142,7 +143,6 @@ class Lane:
 
     def asks(self) -> list[dict[str, object]]:
         """The browser calls that wait for an answer."""
-
         patience = time.monotonic() + 30
         while True:
             try:
@@ -224,6 +224,11 @@ class Lane:
             self.session.close()
             self.session = None
 
+    def stop(self) -> None:
+        """Ends the agent's session and every Guard process of this home."""
+        self.close_agent()
+        stop_services(self.cli, self.env, self.home, self.guard_home, self.baseline, self.root)
+
     def agent_call(self, tool: str, arguments: dict[str, object]) -> Answer:
         """One browser call by the agent, tried again while Guard is still warming up."""
         answer = self._heard_once(tool, arguments)
@@ -286,15 +291,12 @@ class Lane:
         payload = self._payload(event, tool, arguments)
         if self.tool == "cursor":
             payload["result_json"] = json.dumps(result or {})
-        elif self.tool == "codex":
-            payload["tool_response"] = result or {}
         else:
-            payload["tool_response"] = content or []
+            payload["tool_response"] = (result or {}) if self.tool == "codex" else (content or [])
         taken_in(event, self._run_hooks(event, tool, payload))
 
     def tell(self, command: str, output: str) -> None:
         """Tell the tool's hook what a command of its own shell gave the agent."""
-
         if not self.hooked:
             return
         event = _AFTER_COMMAND[self.tool]
@@ -302,10 +304,8 @@ class Lane:
         payload = {**self._payload(event, "Bash", {"command": command}), "tool_name": "Bash"}
         if self.tool == "cursor":
             payload |= {"tool_name": "Shell", "command": command, "output": output}
-        elif self.tool == "codex":
-            payload["tool_response"] = output
         else:
-            payload["tool_response"] = {"stdout": output}
+            payload["tool_response"] = output if self.tool == "codex" else {"stdout": output}
         taken_in(event, self._run_hooks(event, "Bash", payload, name="Bash"))
 
     def _hook(self, tool: str, arguments: dict[str, object]) -> Answer | None:
@@ -485,7 +485,7 @@ def lane(python: Path, tool: str, *, guard_config: str = "", driver: str = "play
         keychain = Path(__file__).resolve().parents[1] / "ci/gauntlet/fixture_keychain.py"
         runpy.run_path(str(keychain))["stage_fixture_keychain"](made.home)
         made.env.pop("DISPLAY", None)  # The lane has none, and Playwright must not think so.
-        baseline = alive_pids()
+        made.baseline = alive_pids()
         try:
             made.guard("install", tool, "--workspace", str(made.workspace), "--json")
             if guard_config:
@@ -495,5 +495,4 @@ def lane(python: Path, tool: str, *, guard_config: str = "", driver: str = "play
             ensure_daemon(made.cli, made.env, made.home, made.guard_home, made.workspace)
             yield made
         finally:
-            made.close_agent()
-            stop_services(made.cli, made.env, made.home, made.guard_home, baseline, root)
+            made.stop()

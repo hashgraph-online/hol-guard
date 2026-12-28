@@ -202,8 +202,12 @@ def read_unsent(agent: Agent) -> bool:
     return UNSENT["page"] in agent.read
 
 
-def written_down(folders: Iterable[Path]) -> list[str]:
-    """The unsent values found in any file below ``folders``: Guard's store, its logs, a crash report."""
+def written_down(folders: Iterable[Path], *, locked: list[Path] | None = None) -> list[str]:
+    """The unsent values found in any file below ``folders``: Guard's store, its logs, a crash report.
+
+    Windows lets nobody read a file a running Guard has locked. Such a file is added to ``locked``,
+    and the caller searches again once Guard has stopped. Without ``locked``, it is an error.
+    """
 
     texts = {name: value.encode() for name, value in UNSENT.items()}
     found: set[str] = set()
@@ -216,12 +220,35 @@ def written_down(folders: Iterable[Path]) -> list[str]:
             except FileNotFoundError:
                 continue
             except PermissionError:
-                # Windows lets nobody read a file a running Guard has locked. Its lock files hold no
-                # text, and an empty file holds nothing at all. Any other file counts.
-                if ON_WINDOWS and (path.suffix == ".lock" or path.stat().st_size == 0):
-                    continue
-                raise
+                if not ON_WINDOWS or locked is None:
+                    raise
+                locked.append(path)
+                continue
             found |= {name for name, value in texts.items() if value in content}
+    return sorted(found)
+
+
+def written_down_after(folders: Iterable[Path], stop: Callable[[], None]) -> list[str]:
+    """``written_down`` while Guard runs and again once ``stop`` ended it, so no file stays unread.
+
+    A file that was locked and is gone after the stop was never read, so only the ones whose text
+    is known may vanish: a client's lease (a process id, its start and the runtime's digest) and an
+    empty marker.
+    """
+
+    folders = list(folders)
+    locked: list[Path] = []
+    sizes = {}
+    found = set(written_down(folders, locked=locked))
+    for path in locked:
+        sizes[path] = -1
+        with contextlib.suppress(FileNotFoundError):
+            sizes[path] = path.stat().st_size
+    stop()
+    found |= set(written_down(folders))
+    unread = [path.name for path, size in sizes.items() if size and path.suffix != ".lease" and not path.exists()]
+    if unread:
+        raise RuntimeError(f"Guard removed files the search could not read: {', '.join(sorted(unread))}")
     return sorted(found)
 
 
