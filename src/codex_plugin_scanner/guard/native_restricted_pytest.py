@@ -172,6 +172,23 @@ def contained_plan_matches(
 def _dispatch(operation: str, wire_input: Mapping[str, Any], *, deadline: float | None = None) -> object:
     options: dict[str, Any] = {}
     body = {"operation": operation, "input": wire_input}
+    if operation in {"git_data_links_begin", "git_data_links_settle", "macos_profile"}:
+        from .native_runtime import _verified_selection
+        from .native_runtime_request_scope import _status_binary_unchanged
+        from .runtime.restricted_workspace_git_links import _WATCH, _WATCH_FEATURE
+
+        if (watch := _WATCH.get()) is not None:
+            state, selected = watch
+            if not _verified_selection(selected, _WATCH_FEATURE) or not _status_binary_unchanged(selected):
+                return NativeRequestContextFailure("native_request_context_transport_failed")
+            return _call(
+                {"kind": "restricted_pytest", "body": body},
+                source="direct_command",
+                guard_home=state,
+                budget_ms=9_000,
+                deadline=time.monotonic() + 9.0,
+                selected=selected,
+            )
     if operation in {"contained_expectation", "contained_run_directory", "contained_plan_matches"}:
         from .mdm.runtime_request import runtime_answer
         from .native_runtime import _verified_selection, native_runtime_status

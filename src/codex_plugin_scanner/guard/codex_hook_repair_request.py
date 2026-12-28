@@ -44,16 +44,16 @@ RepairPlan = PreparedCodexHookRepair | PreparedCodexPublicationInverse
 
 
 def _decode_repair(answer: dict[str, object], home: Path, config: Path) -> PreparedCodexHookRepair:
-    value = answer.get("plan")
-    if type(answer.get("change")) is not int or not isinstance(value, dict):
+    value, change = answer.get("plan"), answer.get("change")
+    if type(change) is not int or not isinstance(value, dict):
         raise TransitionError("authority_repair_request_plan_invalid")
     raw_files = cast(list[dict[str, object]], value["files"])
-    if not 0 <= answer["change"] < len(raw_files):
+    if not 0 <= change < len(raw_files):
         raise TransitionError("authority_repair_request_plan_invalid")
     files = tuple(transition_file(item) for item in raw_files)
     native = cast(dict[str, object], value["native_runtime"])
     return PreparedCodexHookRepair(
-        files[answer["change"]],
+        files[change],
         files,
         home,
         config,
