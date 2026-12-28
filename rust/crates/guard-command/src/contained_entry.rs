@@ -130,7 +130,9 @@ impl Gate {
 /// and the other harnesses have a hook route but no contained lane. The
 /// Windows box starts no shell: a command its step reader cannot read keeps
 /// its review there (ADR 0031).
-pub const DEFAULT_ON_PAIRS: [(&str, guard_contracts::HarnessPlatform); 6] = [
+pub const DEFAULT_ON_PAIRS: [(&str, guard_contracts::HarnessPlatform); 8] = [
+    ("claude-code", guard_contracts::HarnessPlatform::Linux),
+    ("codex", guard_contracts::HarnessPlatform::Linux),
     ("claude-code", guard_contracts::HarnessPlatform::Macos),
     ("claude-code", guard_contracts::HarnessPlatform::Windows),
     ("codex", guard_contracts::HarnessPlatform::Macos),

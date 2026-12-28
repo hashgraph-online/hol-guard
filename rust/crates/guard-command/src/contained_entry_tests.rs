@@ -221,7 +221,7 @@ fn only_the_listed_macos_and_windows_pairs_are_on_by_default() {
     let listed = |harness: &str, platform: HarnessPlatform| match platform {
         HarnessPlatform::Macos => ["claude-code", "codex", "oh-my-pi", "omp"].contains(&harness),
         HarnessPlatform::Windows => ["claude-code", "codex"].contains(&harness),
-        HarnessPlatform::Linux => false,
+        HarnessPlatform::Linux => ["claude-code", "codex"].contains(&harness),
     };
     for harness in HARNESSES {
         for platform in [
@@ -238,7 +238,7 @@ fn only_the_listed_macos_and_windows_pairs_are_on_by_default() {
         let here = host_platform().is_some_and(|platform| listed(harness, platform));
         assert_eq!(on_by_default(harness), here, "{harness}");
     }
-    assert_eq!(DEFAULT_ON_PAIRS.len(), 6);
+    assert_eq!(DEFAULT_ON_PAIRS.len(), 8);
 }
 
 /// Fresh and upgraded installs have no gate file, a user's off stays off, and
@@ -247,7 +247,7 @@ fn only_the_listed_macos_and_windows_pairs_are_on_by_default() {
 fn a_missing_gate_is_the_default_and_nothing_else_is() {
     let home = tempfile::tempdir().unwrap();
     let mac = cfg!(target_os = "macos");
-    let listed = mac || cfg!(windows);
+    let listed = mac || cfg!(any(windows, target_os = "linux"));
     for harness in ["claude-code", "codex"] {
         assert_eq!(enabled(Some(home.path()), harness), listed, "{harness}");
     }

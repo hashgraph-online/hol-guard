@@ -1520,6 +1520,7 @@
       "src/restricted_pytest/linux_system_links.rs",
       "src/restricted_pytest/mac_box_git_tests.rs",
       "src/restricted_pytest/mapping.rs",
+      "src/restricted_pytest/mapping_digest.rs",
       "src/restricted_pytest/mapping_elf.rs",
       "src/restricted_pytest/mapping_snapshot.rs",
       "src/restricted_pytest/mod.rs",

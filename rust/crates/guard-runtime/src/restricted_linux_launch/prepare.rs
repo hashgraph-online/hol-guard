@@ -325,6 +325,15 @@ pub(super) fn argv_with_system(
     steps.next(6, Stage::BoxPlan);
     let sizes = records.as_array().into_iter().flatten();
     facts::mapped(sizes.filter_map(|record| record["identity"][2].as_u64()));
+    // Resolved once: a plan maps hundreds of images below as many mounts.
+    let resolved = mounts
+        .iter()
+        .map(|destination| {
+            let source = canonical(destination)?;
+            let folder = source.is_dir();
+            Ok((destination, source, folder))
+        })
+        .collect::<Result<Vec<_>>>()?;
     for record in records
         .as_array_mut()
         .ok_or("Invalid executable mapping evidence.")?
@@ -335,18 +344,17 @@ pub(super) fn argv_with_system(
                 .ok_or("Invalid executable mapping path.")?,
         );
         let mut aliases = BTreeSet::from([image.clone()]);
-        for destination in &mounts {
-            let source = canonical(destination)?;
-            if source.is_dir() && image.starts_with(&source) {
+        for (destination, source, folder) in &resolved {
+            if *folder && image.starts_with(source) {
                 aliases.insert(
                     destination.join(
                         image
-                            .strip_prefix(&source)
+                            .strip_prefix(source)
                             .map_err(|_| "Invalid executable mapping path.")?,
                     ),
                 );
-            } else if source == image {
-                aliases.insert(destination.clone());
+            } else if *source == image {
+                aliases.insert(destination.to_path_buf());
             }
         }
         for (alias, target) in &spelled {
