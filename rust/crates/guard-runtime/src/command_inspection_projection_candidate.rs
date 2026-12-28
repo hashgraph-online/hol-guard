@@ -119,7 +119,7 @@ enum Outcome {
     Evaluated {
         canonical: Canonical,
         native: Native,
-        evaluation: Evaluation,
+        evaluation: Box<Evaluation>,
         parser: Option<ParserMatch>,
         risk: Risk,
     },
