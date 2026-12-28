@@ -33,7 +33,7 @@ from .codex_publication_inverse_plan import (
     inverse_prepare_context,
 )
 from .native_runtime import NativeRuntimeIdentity
-from .native_transition_files import _exception, publication, require_deadline, transition_context
+from .native_transition_files import _exception, require_deadline, transition_context
 from .runtime_transition import (
     _INVERSE_DEADLINE,
     TransitionError,
@@ -43,24 +43,16 @@ from .runtime_transition import (
 RepairPlan = PreparedCodexHookRepair | PreparedCodexPublicationInverse
 
 
-def _plan_from_payload(
-    value: object, *, home: Path, config: Path, verified: dict[str, object] | None = None
-) -> PreparedCodexHookRepair:
-    # The native runtime owns every shape, context and file-set check; it
-    # answers which file is the manifest change.
-    answer = verified
-    if answer is None:
-        answer = publication(
-            "repair_request_plan", home, kind="repair", payload=value, guard_home=str(home), config_path=str(config)
-        )
-    if not isinstance(answer, dict) or type(answer.get("change")) is not int or not isinstance(value, dict):
+def _decode_repair(answer: dict[str, object], home: Path, config: Path) -> PreparedCodexHookRepair:
+    value = answer.get("plan")
+    if type(answer.get("change")) is not int or not isinstance(value, dict):
         raise TransitionError("authority_repair_request_plan_invalid")
     raw_files = cast(list[dict[str, object]], value["files"])
     if not 0 <= answer["change"] < len(raw_files):
         raise TransitionError("authority_repair_request_plan_invalid")
     files = tuple(transition_file(item) for item in raw_files)
     native = cast(dict[str, object], value["native_runtime"])
-    plan = PreparedCodexHookRepair(
+    return PreparedCodexHookRepair(
         files[answer["change"]],
         files,
         home,
@@ -74,8 +66,6 @@ def _plan_from_payload(
         ),
         Path(cast(str, value["verification_workspace"])),
     )
-    # The runtime already refused any normalization that would change a reviewed payload.
-    return plan
 
 
 def _compare(plan: RepairPlan, deadline: float) -> None:
@@ -152,8 +142,6 @@ def write_codex_hook_repair_request(
     """Exclusively create a private review artifact; return its exact digest."""
     require_deadline(deadline_monotonic)
     inverse = isinstance(plan, PreparedCodexPublicationInverse)
-    if not inverse:
-        plan = _plan_from_payload(plan.payload(), home=plan.guard_home, config=plan.config_path)
     kind = "inverse_request" if inverse else "repair_request"
     payload, subject = plan.payload(), plan.subject()
     _compare(plan, deadline_monotonic)
@@ -166,6 +154,7 @@ def write_codex_hook_repair_request(
             operation_id=plan.operation_id,
             plan=payload,
             subject=subject,
+            context=None if inverse else transition_context,
             deadline=effective,
         ),
         deadline_monotonic,
@@ -209,7 +198,7 @@ def load_codex_hook_repair_request(
             check_inverse_prepare_scope(inverse_spec.guard_home)
             plan: RepairPlan = inverse_plan_from_rebuilt_payload(answer.get("plan"))
         else:
-            plan = _plan_from_payload(answer.get("plan"), home=home, config=config, verified=answer)
+            plan = _decode_repair(answer, home, config)
     # Rebind the decoded object and reopen the original file after transport.
     binding = (plan.operation_id, plan.subject())
     _compare(plan, deadline_monotonic)

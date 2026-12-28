@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import random
 import time
 from dataclasses import replace
@@ -205,6 +206,38 @@ def test_exact_roundtrip_is_read_only_except_private_request(captured, tmp_path,
     assert after == before
     raw = path.read_text()
     assert "grant_id" not in raw and "session_nonce" not in raw and "approval_gate_input" not in raw
+
+
+@pytest.mark.skipif(
+    os.getenv("HOL_GUARD_TEST_USE_INSTALLED") != "1"
+    or not os.getenv("HOL_GUARD_MCP_CURRENT_BINARY")
+    or not os.getenv("HOL_GUARD_MCP_PREVIOUS_BINARY"),
+    reason="requires both installed runtimes",
+)
+def test_installed_review_rechecks_the_signed_plan_with_both_runtimes(captured, monkeypatch):
+    from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+
+    _context, config, manifest, plan, path = captured
+    expected = plan.payload()
+    original = config.read_bytes()
+    monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+    for selection in ("CURRENT", "PREVIOUS"):
+        runtime = Path(os.environ[f"HOL_GUARD_MCP_{selection}_BINARY"])
+        monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", str(runtime))
+        status = native_runtime_status()
+        assert status.identity and status.identity.path.samefile(runtime)
+        assert status.capabilities
+        assert ("codex-hook-review-plan-load-v1" in status.capabilities.features) == (selection == "CURRENT")
+        path = path.with_name(selection.lower() + ".json")
+        digest = _write(plan, path)
+        assert _load(plan, path, digest).payload() == expected
+        config.write_bytes(original + b"\n# edited after review\n")
+        with pytest.raises(TransitionError):
+            _load(plan, path, digest)
+        assert not manifest.exists()
+        config.write_bytes(original)
+        assert _load(plan, path, digest).payload() == expected
+        assert not manifest.exists()
 
 
 def test_native_creator_compares_before_and_after_private_readback(captured, monkeypatch):

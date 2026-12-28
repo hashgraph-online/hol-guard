@@ -152,6 +152,7 @@ struct Request {
     key_id: Option<String>,
     installation_id: Option<String>,
     payload: Option<Map<String, Value>>,
+    review_context: Option<Map<String, Value>>,
     signed_at: Option<String>,
     text: Option<String>,
     path: Option<String>,
@@ -209,7 +210,7 @@ fn answer(request: &Request) -> Result<Value, String> {
         "review_request_file" => review_file::answer(request)?,
         "load_review_plan" => review_file::load_plan(request)?,
         "finalize_review_request" => review_file::finalize(request)?,
-        "create_review_request_file" => review_file::create(request)?,
+        "create_review_plan" | "create_review_request_file" => review_file::create(request)?,
         "rebuild_reviewed_inverse" => {
             let arguments = request.inverse_request.as_ref().ok_or_else(invalid)?;
             crate::transition_files::rebuild_reviewed_inverse(arguments)?

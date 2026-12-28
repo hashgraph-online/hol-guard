@@ -135,6 +135,30 @@ pub(super) fn create(request: &Request) -> Result<Value, String> {
         Err(reason) => return Ok(key_error(reason)),
     };
     let payload = review_request::payload(request, kind, &secret)?;
+    if request.op == "create_review_plan" {
+        if kind != Kind::RepairRequest {
+            return Err(invalid());
+        }
+        let checked = match crate::transition_files::check_reviewed_plan(
+            request.review_context.as_ref().ok_or_else(invalid)?,
+            home,
+            request.config_path.as_deref().ok_or_else(invalid)?,
+            false,
+            payload.get("plan").ok_or_else(invalid)?,
+        ) {
+            Ok(value) => value,
+            Err(fault) => return Ok(json!({"artifact_error": fault.to_json()})),
+        };
+        if checked["subject"].as_str().is_none()
+            || checked.get("subject") != payload.get("subject")
+            || checked.get("payload") != payload.get("plan")
+        {
+            return Ok(json!({"artifact_error": "authority_repair_request_plan_invalid"}));
+        }
+        if let Err(fault) = budget.inverse() {
+            return Ok(json!({"artifact_error": fault.to_json()}));
+        }
+    }
     let sealed = seal_payload(request, kind, &secret, payload)?;
     let Some(encoded) = sealed["text"].as_str() else {
         return Ok(sealed);

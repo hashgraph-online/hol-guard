@@ -143,13 +143,15 @@ def create_review_request_file(
     plan: Mapping[str, object],
     subject: object,
     deadline: float,
+    context: Callable[[], dict[str, object]] | None = None,
 ) -> dict[str, object] | None:
     """Sign, exclusively create, and read back a review artifact in the launcher."""
 
     def fields() -> dict[str, object]:
         now = time.monotonic()
         return {
-            "op": "create_review_request_file",
+            "op": "create_review_plan" if context else "create_review_request_file",
+            **({"review_context": context()} if context else {}),
             "path": path,
             "kind": kind,
             "guard_home": guard_home,
@@ -160,7 +162,8 @@ def create_review_request_file(
             "payload": {"plan": dict(plan), "subject": subject},
         }
 
-    return _review_request_call(_REVIEW_REQUEST_CREATE, fields, deadline)
+    feature = "codex-hook-review-plan-create-v1" if context else _REVIEW_REQUEST_CREATE
+    return _review_request_call(feature, fields, deadline)
 
 
 def prepare_recovery(
