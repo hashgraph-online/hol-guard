@@ -295,6 +295,41 @@ fn migrations_invalidate_unprovable_tickets_and_forget_removes_order() {
 }
 
 #[test]
+fn pending_discovery_survives_clock_aging_and_prune_but_not_forget() {
+    let fixture = Fixture::new("composio-discovery-retention");
+    let db = Connection::open(fixture.home.join("guard.db")).unwrap();
+    let mut step = dated_step(&fixture, "2026-09-27T12:01:00Z", "late", true);
+    step["wire_args"]["discovery_id"] = reserve(&fixture, &step);
+    db.execute("insert into local_cli_forgotten select identity_hash, last_seen_at from local_cli_observation", []).unwrap();
+    assert_eq!(fixture.run(&step)["status"], "error");
+    assert_eq!(fixture.action_rows(), 0);
+    step["wire_args"]["discovery_id"] = reserve(&fixture, &step);
+    db.execute(
+        "update local_cli_forgotten set forgotten_at='2026-09-27T12:02:00Z'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(fixture.run(&step)["status"], "error");
+    step["wire_args"]["discovery_id"] = reserve(&fixture, &step);
+    db.execute("update local_mcp_discovery_clock set tick=tick+65537", [])
+        .unwrap();
+    let next = reserve(&fixture, &step);
+    assert_eq!(
+        fixture.run(&step)["payload"],
+        json!({"authority_changed":true})
+    );
+    db.execute("delete from local_mcp_provider_action", [])
+        .unwrap();
+    assert_eq!(fixture.run(&step)["status"], "error");
+    step["wire_args"]["discovery_id"] = next;
+    assert_eq!(
+        fixture.run(&step)["payload"],
+        json!({"authority_changed":true})
+    );
+    assert_eq!(fixture.action_rows(), 1);
+}
+
+#[test]
 fn deferred_pre_rollback_discovery_cannot_replace_a_later_admission() {
     const SLUG: &str = "SLACK_SEARCH_MESSAGES";
     let fixture = Fixture::new("composio-deferred-clock");

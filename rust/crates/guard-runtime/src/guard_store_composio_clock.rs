@@ -17,15 +17,27 @@ const ORDERS: &str = "CREATE TABLE local_mcp_discovery_order (
     on delete cascade) without rowid";
 const TICKETS: &str = "CREATE TABLE local_mcp_discovery_ticket (
     tick integer primary key, ticket text not null unique, identity_hash text not null,
-    fingerprint text not null)";
-const FORGET: &str = "CREATE TRIGGER local_mcp_discovery_delete
+    fingerprint text not null, settled integer not null default 0 check(settled in (0,1)))";
+const DELETE_ACTION: &str = "CREATE TRIGGER local_mcp_discovery_delete
     after delete on local_mcp_provider_action when old.provider = 'composio'
     begin
         delete from local_mcp_discovery_order where cli_id = old.cli_id
             and identity_hash = old.identity_hash and provider = old.provider
             and tool_slug = old.tool_slug;
-        delete from local_mcp_discovery_ticket where identity_hash = old.identity_hash;
+        delete from local_mcp_discovery_ticket where identity_hash = old.identity_hash and settled = 1;
     end";
+
+// Forget writes a tombstone even when the connection has no catalog yet.
+// Retention pruning does not, and must leave outstanding deliveries alone.
+fn forget(event: &str) -> String {
+    format!(
+        "CREATE TRIGGER local_mcp_discovery_forget_{event}
+        after {event} on local_cli_forgotten
+        begin
+            delete from local_mcp_discovery_ticket where identity_hash = new.identity_hash;
+        end"
+    )
+}
 
 fn stamp(event: &str) -> String {
     format!(
@@ -48,7 +60,19 @@ fn stamp(event: &str) -> String {
 pub(super) fn ensure(connection: &Connection) -> StoreResult<()> {
     let insert = stamp("insert");
     let update = stamp("update");
-    let definitions = [CLOCK, ORDERS, TICKETS, &insert, &update, FORGET];
+    crate::guard_store_local_cli::ensure_retention_tables(connection)?;
+    let forgotten = forget("insert");
+    let refreshed = forget("update");
+    let definitions = [
+        CLOCK,
+        ORDERS,
+        TICKETS,
+        &insert,
+        &update,
+        DELETE_ACTION,
+        &forgotten,
+        &refreshed,
+    ];
     let mut current = true;
     for sql in definitions {
         let name = sql.split_whitespace().nth(2).expect("static schema name");
@@ -76,6 +100,8 @@ pub(super) fn ensure(connection: &Connection) -> StoreResult<()> {
         "drop trigger if exists local_mcp_discovery_insert",
         "drop trigger if exists local_mcp_discovery_update",
         "drop trigger if exists local_mcp_discovery_delete",
+        "drop trigger if exists local_mcp_discovery_forget_insert",
+        "drop trigger if exists local_mcp_discovery_forget_update",
         "drop table if exists local_mcp_discovery_order",
         "drop table if exists local_mcp_discovery_ticket",
         "drop table if exists local_mcp_discovery_clock",
@@ -109,7 +135,8 @@ fn fingerprint(args: &Args<'_>) -> StoreResult<String> {
         args.str("source_tool")?,
         args.str("seen_at")?,
         args.raw("actions"),
-        args.raw("proposals")
+        args.raw("proposals"),
+        args.raw("observation")
     ]);
     match dumps_sorted(&value) {
         Some(s) => Ok(hex_sha256(s.as_bytes())),
@@ -125,15 +152,31 @@ pub(crate) fn reserve(connection: &Connection, args: &Args<'_>) -> StoreResult<V
         "update local_mcp_discovery_clock set tick = tick + 1 where id = 1",
         &[],
     )?;
-    // Bound abandoned admissions. Eviction refuses late replay, never
-    // authorizes a replacement. Randomness separates divergent database copies.
+    // Only settled history ages out. Refuse new work at capacity instead
+    // of invalidating a journal record that may still need its first write.
     exec(
         connection,
-        "delete from local_mcp_discovery_ticket where tick <=
+        "delete from local_mcp_discovery_ticket where settled = 1 and tick <=
         (select tick - 65536 from local_mcp_discovery_clock where id = 1)",
         &[],
     )?;
-    exec(connection,"insert into local_mcp_discovery_ticket
+    if connection.query_row(
+        "select count(*) from local_mcp_discovery_ticket",
+        [],
+        |row| row.get::<_, i64>(0),
+    )? >= 65536
+    {
+        let removed = exec(
+            connection,
+            "delete from local_mcp_discovery_ticket where tick =
+            (select min(tick) from local_mcp_discovery_ticket where settled = 1)",
+            &[],
+        )?;
+        if removed == 0 {
+            return value_error("provider discovery reservations full");
+        }
+    }
+    exec(connection,"insert into local_mcp_discovery_ticket(tick, ticket, identity_hash, fingerprint)
         select tick, 'd2.' || epoch || '.' || printf('%016x',tick) || '.' || lower(hex(randomblob(16))), ?, ?
         from local_mcp_discovery_clock where id = 1", &[json!(args.str("identity_hash")?),json!(digest)])?;
     match query_one(
@@ -150,13 +193,13 @@ pub(crate) fn reserve(connection: &Connection, args: &Args<'_>) -> StoreResult<V
 pub(super) fn verify(
     connection: &Connection,
     args: &Args<'_>,
-) -> StoreResult<Option<(String, String)>> {
+) -> StoreResult<Option<(String, String, bool)>> {
     let Some(ticket) = args.opt_str("discovery_id")? else {
         return Ok(None);
     };
     let row = query_one(
         connection,
-        "select c.epoch, printf('%016x',t.tick) as sequence
+        "select c.epoch, t.settled, printf('%016x',t.tick) as sequence
         from local_mcp_discovery_ticket t cross join local_mcp_discovery_clock c
         where c.id = 1 and t.tick between 1 and c.tick and t.ticket = ? and t.fingerprint = ?
         and substr(t.ticket,1,53) = 'd2.' || c.epoch || '.' || printf('%016x',t.tick) || '.'",
@@ -166,6 +209,7 @@ pub(super) fn verify(
         Some(row) => Ok(Some((
             text(&row, "epoch").to_owned(),
             text(&row, "sequence").to_owned(),
+            super::int(&row, "settled") == 1,
         ))),
         None => value_error("provider discovery order unavailable"),
     }

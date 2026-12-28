@@ -80,7 +80,7 @@ fn shifted(micros: i64, delta: i64) -> StoreResult<i64> {
     }
 }
 
-fn ensure_retention_tables(connection: &Connection) -> StoreResult<()> {
+pub(crate) fn ensure_retention_tables(connection: &Connection) -> StoreResult<()> {
     connection.execute_batch(
         "create table if not exists local_cli_forgotten (identity_hash text primary key, forgotten_at text not null);\
          create table if not exists local_cli_retention_state (\

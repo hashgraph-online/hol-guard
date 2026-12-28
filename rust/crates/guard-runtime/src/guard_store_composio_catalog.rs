@@ -117,7 +117,91 @@ pub(crate) fn record_composio_discovery(
     connection: &Connection,
     args: &Args<'_>,
 ) -> StoreResult<Value> {
-    let cli_id = args.str("cli_id")?;
+    clock::ensure(connection)?;
+    let ticket = clock::verify(connection, args)?;
+    if matches!(ticket, Some((_, _, true))) {
+        return Ok(json!({"authority_changed":false}));
+    }
+    let admission = ticket
+        .as_ref()
+        .map(|(epoch, tick, _)| (epoch.as_str(), tick.as_str()));
+    let result = if let Some(fields) = args.raw("observation") {
+        if admission.is_none() {
+            return value_error("provider discovery order unavailable");
+        }
+        // A barrier probe and a superseded delivery must leave no observation
+        // behind. Errors roll back the enclosing store write as usual.
+        connection.execute_batch("savepoint discovery_observation")?;
+        let result = deliver_observed(connection, args, fields, admission)?;
+        if result["need_barrier"] == true || result["obsolete"] == true {
+            connection.execute_batch("rollback to discovery_observation")?;
+        }
+        connection.execute_batch("release discovery_observation")?;
+        result
+    } else {
+        write_catalog(connection, args, args.str("cli_id")?, admission)?
+    };
+    if result["need_barrier"] == true {
+        return Ok(result);
+    }
+    if let Some(id) = args.opt_str("discovery_id")? {
+        exec(
+            connection,
+            "update local_mcp_discovery_ticket set settled = 1 where ticket = ?",
+            &[json!(id)],
+        )?;
+    }
+    if result["obsolete"] == true {
+        return Ok(json!({"authority_changed":false}));
+    }
+    Ok(result)
+}
+
+fn deliver_observed(
+    connection: &Connection,
+    args: &Args<'_>,
+    fields: &Value,
+    admission: Option<(&str, &str)>,
+) -> StoreResult<Value> {
+    let Some(mut observation) = fields.as_object().cloned() else {
+        return value_error("invalid provider observation");
+    };
+    let identity = args.str("identity_hash")?;
+    if fields["identity_hash"] != identity
+        || fields["server_identity_hash"] != identity
+        || fields["server_command"] != args.str("server_command")?
+        || fields["seen_at"] != args.str("seen_at")?
+    {
+        return value_error("provider metadata connection changed");
+    }
+    observation.insert("replayed".into(), json!(true));
+    observation.insert(
+        "clock".into(),
+        json!(guard_command::local_supply_chain::utc_now_iso()),
+    );
+    observation.insert("barrier_closed".into(), json!(args.flag("barrier_closed")?));
+    let answer = crate::guard_store_local_mcp_observation::ensure_observation(
+        connection,
+        &Args(&observation),
+    )?;
+    if answer["replay_skipped"] == true {
+        return Ok(json!({"obsolete":true}));
+    }
+    if answer["need_barrier"] == true {
+        return Ok(answer);
+    }
+    let Some(cli_id) = answer["cli_id"].as_str() else {
+        return value_error("invalid provider observation");
+    };
+    write_catalog(connection, args, cli_id, admission)
+}
+
+fn write_catalog(
+    connection: &Connection,
+    args: &Args<'_>,
+    cli_id: &str,
+    admission: Option<(&str, &str)>,
+) -> StoreResult<Value> {
     let identity_hash = args.str("identity_hash")?;
     let seen_at = args.str("seen_at")?;
     let Some(seen) = parse_utc(&Value::from(seen_at)) else {
@@ -136,11 +220,6 @@ pub(crate) fn record_composio_discovery(
         args.str("server_command")?,
     )?;
 
-    clock::ensure(connection)?;
-    let ticket = clock::verify(connection, args)?;
-    let admission = ticket
-        .as_ref()
-        .map(|(epoch, tick)| (epoch.as_str(), tick.as_str()));
     let mut prepared = Vec::with_capacity(actions.len());
     let mut authority_changed = false;
     // Python reads a slug's stored row inside the same loop that writes it, so
@@ -204,6 +283,9 @@ pub(crate) fn record_composio_discovery(
             },
         );
         prepared.push((action, schema_text, authority_hash, revision, updated_at));
+    }
+    if admission.is_some() && !actions.is_empty() && prepared.is_empty() {
+        return Ok(json!({"obsolete":true}));
     }
     if authority_changed && !args.flag("barrier_closed")? {
         return Ok(json!({ "need_barrier": true }));

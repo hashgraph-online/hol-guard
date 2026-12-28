@@ -19,6 +19,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Installation and recovery
 
+- [ ] In the combined build, advance the discovery clock beyond 65,536 ticks with a delivery outstanding. Check Forget before the first action, pruning followed by reobservation, duplicate replay and an invalid ticket against the stored observation.
+
 - [ ] Verify fresh installs and normal upgrades from 3.62.0 before retiring stored entry points. Audit generated launchers, repair and removal for each supported harness. Include frozen forwarding, legacy grants, relative-home refusal before stdin and reviews for independent risks.
 - [ ] Keep the mixed installation limitation visible. Forcing the 3.62.0 binary to install hooks from the new package failed before all ten repair cases with `codex_hook_hook_probe_missing`. The old binary requires the probe marker retired in #9749. The failed install left the configuration unchanged. Do not count this pairing as verified repair.
 - [ ] Resolve the mixed-version contained launch. The original 3.62.0 package with its matching runtime passed the clean Vitest run and both policy failures. Forcing 3.62.0 with the new package blocked the original request before either directory check. The source diagnostic reported `native_command_control_authority_not_current` during snapshot publication. Preserve that refusal for mismatched authority.

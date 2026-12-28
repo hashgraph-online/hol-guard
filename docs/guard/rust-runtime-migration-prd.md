@@ -8,6 +8,8 @@ Keep one combined delivery branch through removal and review. Before launching e
 
 ### Combined delivery and recovery
 
+Keep pending discovery tickets valid across restarts and retention pruning. Evict only settled history. An explicit Forget must revoke pending tickets even before the first action arrives. Verify the ticket and its observation before changing inventory. A refused, superseded or unconfirmed write must leave the observation unchanged.
+
 Batch changes to the worker, CLI, control plane, evidence and upgrade paths on [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Run the affected workflows against one installed build before pushing. Collect review fixes locally for the next hosted run on the same branch. Record the commit, runtime and platform in the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion). Close the migration only after removing the remaining Python hook code and verifying the merged build.
 
 Replaying an older discovery must preserve each newer tool revision and proposal timestamp. An unseen tool in the same batch must still pass the normal policy barrier. A project change during a contained retry requires a fresh receipt. A cancelled launcher must release its helper before returning control. Removal must recognize the exact saved Windows launcher and preserve locally edited copies.
