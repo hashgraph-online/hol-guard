@@ -167,6 +167,15 @@ pub fn evaluate_protect_request_in(
     advisories: &[Value],
     cwd: Option<&Path>,
 ) -> ProtectVerdict {
+    evaluate_at_depth(request, advisories, cwd, 0)
+}
+
+fn evaluate_at_depth(
+    request: &ProtectRequest,
+    advisories: &[Value],
+    cwd: Option<&Path>,
+    depth: usize,
+) -> ProtectVerdict {
     let risk_signals = request_risk_signals(request, cwd);
     let identities: Vec<Value> = request
         .targets
@@ -258,40 +267,34 @@ pub fn evaluate_protect_request_in(
         .first()
         .is_some_and(|name| name.rsplit('/').next() == Some("thorn"))
     {
-        let mut args = request.command.as_slice();
-        let mut reasons = Vec::new();
-        for _ in 0..32 {
-            if args
-                .first()
-                .is_none_or(|name| name.rsplit('/').next() != Some("thorn"))
-            {
-                break;
-            }
-            let Some(invocation) = crate::shell_command_wrappers::thorn::parse(&args[1..]) else {
-                reasons.push("Unsupported Thorn invocation. Review the full command.".to_owned());
-                args = &[];
-                break;
+        if depth >= 32 {
+            return ProtectVerdict {
+                action: "block",
+                reason: "Thorn recipe nesting exceeds the inspection limit.".to_owned(),
+                risk_signals,
+                matched,
             };
+        }
+        let mut reasons = Vec::new();
+        let args = if let Some(invocation) =
+            crate::shell_command_wrappers::thorn::parse(&request.command[1..])
+        {
             if let Some(reason) = invocation.review(false) {
                 reasons.push(reason.to_owned());
             }
-            args = invocation.child;
-        }
+            invocation.child
+        } else {
+            reasons.push("Unsupported Thorn invocation. Review the full command.".to_owned());
+            &[]
+        };
         let mut child = None;
         if !args.is_empty() {
-            if args[0].rsplit('/').next() == Some("thorn") {
-                return ProtectVerdict {
-                    action: "block",
-                    reason: "Thorn recipe nesting exceeds the inspection limit.".to_owned(),
-                    risk_signals,
-                    matched,
-                };
-            } else if let Ok(parsed) = super::parse_protect_command_in(args, cwd) {
+            if let Ok(parsed) = super::parse_protect_command_in(args, cwd) {
                 if let Some(reason) = crate::shell_command_wrappers::thorn::review_child(args, cwd)
                 {
                     reasons.push(reason.to_owned());
                 }
-                child = Some(evaluate_protect_request_in(&parsed, advisories, cwd));
+                child = Some(evaluate_at_depth(&parsed, advisories, cwd, depth + 1));
             } else {
                 reasons.push("Thorn child command could not be parsed.".to_owned());
             }
