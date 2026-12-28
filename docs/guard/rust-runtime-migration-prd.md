@@ -12,7 +12,9 @@ Before launching each widened command, confirm the grant again after backend pre
 
 ### Combined delivery and recovery
 
-Read launch approval statuses in one Rust snapshot per poll for queues up to one page. Keep missing requests pending. Fetch selected rows at settlement and check their identities, statuses and actions before resuming. A resident that predates the snapshot operation must still support the original read sequence.
+Read launch approval statuses in one Rust snapshot per poll. Query 128 keys at a time within that snapshot and preserve request order up to the resident limit of 4,096 IDs. Reject oversized requests. Keep missing requests pending. Fetch selected rows at settlement and check their identities, statuses and actions before resuming. A resident that predates the snapshot operation must still support the original read sequence.
+
+Use the packaged Rust contract to select structured output, local review, containment and queue delivery. A worker can request queue delivery only when a tool call has a containment sink and the resident supports the envelope, handoff and queue features. Check these conditions in the same PR as the installed worker and approval flows.
 
 Select evidence routes in Rust for each combination of writer capabilities. A local size limit can justify a split submission. A refusal from the writer ends that submission. Never repeat discovery to recover an activity.
 

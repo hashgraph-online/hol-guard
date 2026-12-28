@@ -323,9 +323,16 @@ def _bridge_failures(root: Path) -> list[str]:
                 'offline_availability()["resident_transport"]["edge"]',
                 'required_features = set(_EDGE["required"])',
                 'required_features.update(profile.get("requires", ()))',
-                'required_features.add(_EDGE["binding"])',
-                'required_features.add(_EDGE["view"])',
-                "not required_features <= set(status.capabilities.features)",
+                'structured = normalized_harness in offline_availability()["structured"].get(canonical, {})',
+                '"structured": structured',
+                '"unstructured": not structured',
+                '"configured": structured_output_config is not None',
+                'channels = {name for name, needs in _EDGE["channels"].items() if available.issuperset(needs)}',
+                'for channel in channels.intersection(("rules", "review", "view", "binding")):',
+                'requirement = _EDGE[channel]',
+                'required_features.update([requirement] if isinstance(requirement, str) else requirement)',
+                "features = set(status.capabilities.features)",
+                "not required_features <= features",
             ),
         )
     )
@@ -337,6 +344,12 @@ def _bridge_failures(root: Path) -> list[str]:
         <= set(edge["events"]["PreToolUse"]["requires"])
         or edge["view"] != "edge-structured-output-v1"
         or edge["binding"] != "edge-structured-output-binding-v1"
+        or edge["channels"]["binding"] != ["structured"]
+        or edge["channels"]["view"] != ["unstructured", "configured"]
+        or edge["channels"]["rules"] != ["tool", "local"]
+        or edge["channels"]["review"] != ["tool", "local", "digest"]
+        or edge["channels"]["handoff"] != ["tool", "containment", "envelope", "handoff"]
+        or edge["channels"]["queue"] != [*edge["channels"]["handoff"], "queue"]
     ):
         failures.append("resident edge contract lacks required native authority checks")
     # The edge checks its own pre-tool result and receipt before it answers.
