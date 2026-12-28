@@ -25,10 +25,18 @@ fn write_delivery_uncertain(
     error.request_may_have_arrived
         && crate::strict_json_value(payload).is_ok_and(|envelope| {
             match envelope["operation"].as_str() {
-                Some("guard_store") => matches!(
-                    envelope["request"]["method"].as_str(),
-                    Some("prepare_codex_live_decision" | "verify_workspace_fix_proposals")
-                ),
+                Some("guard_store") => match envelope["request"]["method"].as_str() {
+                    Some(
+                        "prepare_codex_live_decision"
+                        | "verify_workspace_fix_proposals"
+                        | "record_headless_receipt",
+                    ) => true,
+                    Some("add_receipt") => {
+                        envelope["request"]["args"]["receipt"]["approval_source"].as_str()
+                            == Some("guard-cloud-headless")
+                    }
+                    _ => false,
+                },
                 Some("runner_authority") => matches!(
                     envelope["request"]["kind"].as_str(),
                     Some("continuation_store_begin" | "continuation_store_finalize")

@@ -491,6 +491,10 @@
     ],
     "reviewed_runtime": [
       {
+        "path": "src/codex_plugin_scanner/guard/headless_receipt_facts.py",
+        "reason": "Count the complete headless receipt fact projection and exact response validation. The current native writer composes and commits the receipt; Python retains the finite producer-key catalog projection, privacy bounds and prior-runtime dispatch inputs. No runtime code or receipt authority is excluded."
+      },
+      {
         "path": "src/codex_plugin_scanner/guard/native_policy_snapshot_direct_lane_hook_state.py",
         "reason": "Count the full versioned direct-hook fact transport and its retained previous-runtime projection. The current Rust publisher normalizes optional observations; Python bounds framing and preserves old wire compatibility before dispatch. No policy or receipt authority is excluded."
       },
