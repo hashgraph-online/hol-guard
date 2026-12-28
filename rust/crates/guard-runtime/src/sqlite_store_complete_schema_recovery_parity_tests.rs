@@ -189,6 +189,61 @@ fn settings(db: &Connection) {
     assert!(db.is_autocommit());
 }
 
+fn assert_equivalent(generated: &Connection, native: &Connection, historical_stats: bool) {
+    let expected = objects(generated);
+    let actual = objects(native);
+    if historical_stats {
+        // The historical initializer actually runs optimize; the generated
+        // recovery exporter deliberately excludes sqlite_* objects. These
+        // are the only expected additional SQLite-owned planner tables.
+        let extra: Vec<_> = actual
+            .keys()
+            .filter(|object| !expected.contains_key(*object))
+            .cloned()
+            .collect();
+        assert_eq!(
+            extra,
+            [
+                (
+                    "table".to_owned(),
+                    "sqlite_stat1".to_owned(),
+                    "sqlite_stat1".to_owned()
+                ),
+                (
+                    "table".to_owned(),
+                    "sqlite_stat4".to_owned(),
+                    "sqlite_stat4".to_owned()
+                ),
+            ]
+        );
+        assert_eq!(actual.len(), expected.len() + 2);
+        assert!(expected.keys().all(|object| actual.contains_key(object)));
+    } else {
+        // The proposed fresh staging path must match every object, including
+        // the absence of statistics. No exception or normalization here.
+        assert_eq!(
+            actual.keys().collect::<Vec<_>>(),
+            expected.keys().collect::<Vec<_>>()
+        );
+        assert!(!actual
+            .keys()
+            .any(|(_, name, _)| name.starts_with("sqlite_stat")));
+    }
+    for (object, sql) in &expected {
+        assert_eq!(&actual[object], sql, "schema object {object:?}");
+    }
+    assert_eq!(trigger_order(native), trigger_order(generated));
+    for (kind, name, _) in expected.keys() {
+        if kind == "table" {
+            assert_eq!(
+                table_rows(native, name),
+                table_rows(generated, name),
+                "seed table {name}"
+            );
+        }
+    }
+}
+
 #[test]
 fn fresh_engine_matches_existing_generated_recovery_objects_rows_and_trigger_order() {
     let directory = tempfile::tempdir().unwrap();
@@ -215,25 +270,7 @@ fn fresh_engine_matches_existing_generated_recovery_objects_rows_and_trigger_ord
     .unwrap();
     assert_eq!(wake, Some(0));
     settings(&native);
-    let expected = objects(&generated);
-    let actual = objects(&native);
-    assert_eq!(
-        actual.keys().collect::<Vec<_>>(),
-        expected.keys().collect::<Vec<_>>()
-    );
-    for (object, sql) in &expected {
-        assert_eq!(&actual[object], sql, "schema object {object:?}");
-    }
-    assert_eq!(trigger_order(&native), trigger_order(&generated));
-    for (kind, name, _) in expected.keys() {
-        if kind == "table" {
-            assert_eq!(
-                table_rows(&native, name),
-                table_rows(&generated, name),
-                "seed table {name}"
-            );
-        }
-    }
+    assert_equivalent(&generated, &native, true);
     generated.close().unwrap();
     native.close().unwrap();
     // Stage publication carries one DB file, not an open transaction or WAL.
@@ -274,4 +311,126 @@ fn static_schema_tokens_do_not_erase_quoted_values_or_token_boundaries() {
         tokens("x INTEGER PRIMARY KEY"),
         tokens("x INTEGER PRIMARYKEY")
     );
+}
+
+fn new_stage(path: &std::path::Path) -> (std::fs::File, Connection) {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(path).unwrap();
+    let connection = Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .unwrap();
+    connection
+        .execute_batch("pragma journal_mode=delete; pragma synchronous=full;")
+        .unwrap();
+    (file, connection)
+}
+
+#[test]
+fn prospective_fresh_stage_entrypoint_matches_generated_and_returns_one_closed_db() {
+    let directory = tempfile::tempdir().unwrap();
+    let generated_path = directory.path().join("generated.db");
+    let native_path = directory.path().join("native.db");
+    let (generated_file, generated) = new_stage(&generated_path);
+    generated.execute_batch(GENERATED).unwrap();
+    let (native_file, native) = new_stage(&native_path);
+    native
+        .execute_batch("pragma auto_vacuum=incremental;")
+        .unwrap();
+    let native =
+        bootstrap_fresh_stage(native, &mut || NOW.to_owned(), &mut || NOW.to_owned()).unwrap();
+    settings(&generated);
+    settings(&native);
+    assert_equivalent(&generated, &native, false);
+    generated.close().unwrap();
+    generated_file.sync_all().unwrap();
+    native.close().unwrap();
+    native_file.sync_all().unwrap();
+    // No journal/WAL sidecar or unclosed transaction is part of a stage.
+    let mut names: Vec<_> = std::fs::read_dir(directory.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["generated.db", "native.db"].map(std::ffi::OsString::from)
+    );
+    let reopened =
+        Connection::open_with_flags(&native_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    assert!(local::current(&reopened).unwrap());
+    assert!(!reopened
+        .prepare("pragma foreign_key_check")
+        .unwrap()
+        .exists([])
+        .unwrap());
+}
+
+#[test]
+fn prospective_fresh_stage_refuses_nonempty_database_before_any_schema_mutation() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("not-fresh.db");
+    let (_file, db) = new_stage(&path);
+    db.execute_batch("create table sentinel(value text); insert into sentinel values ('original')")
+        .unwrap();
+    let result = bootstrap_fresh_stage(db, &mut || NOW.to_owned(), &mut || NOW.to_owned());
+    assert!(matches!(
+        result,
+        Err(Failure::RolledBack(Cause::Store(StoreError::Invalid(
+            "staged_schema_not_empty"
+        ))))
+    ));
+    let reopened =
+        Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert_eq!(
+        reopened
+            .query_row("select value from sentinel", [], |row| row
+                .get::<_, String>(0))
+            .unwrap(),
+        "original"
+    );
+    let names = reopened
+        .prepare("select name from sqlite_schema order by name")
+        .unwrap()
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    assert_eq!(names, ["sentinel"]);
+}
+
+#[test]
+fn fresh_stage_maintenance_refuses_existing_stats_without_deleting_or_rewriting_them() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "create table sentinel(value integer); create index sentinel_idx on sentinel(value);
+        insert into sentinel values(1),(2); analyze;",
+    )
+    .unwrap();
+    let expected = objects(&db);
+    let stats: Vec<_> = expected
+        .keys()
+        .filter(|(_, name, _)| name.starts_with("sqlite_stat"))
+        .map(|(_, name, _)| name.as_str())
+        .collect();
+    assert_eq!(stats, ["sqlite_stat1", "sqlite_stat4"]);
+    let first = table_rows(&db, "sqlite_stat1");
+    let fourth = table_rows(&db, "sqlite_stat4");
+    let transaction = db.transaction().unwrap();
+    assert!(matches!(
+        maintenance::migrate_fresh_stage(&transaction, &mut || NOW.to_owned()),
+        Err(rusqlite::Error::InvalidQuery)
+    ));
+    transaction.rollback().unwrap();
+    assert_eq!(objects(&db), expected);
+    assert_eq!(table_rows(&db, "sqlite_stat1"), first);
+    assert_eq!(table_rows(&db, "sqlite_stat4"), fourth);
 }

@@ -53,11 +53,19 @@ enum Failure {
     CommittedNeedsReadback(rusqlite::Error),
 }
 
+#[derive(Clone, Copy)]
+enum MaintenanceProfile {
+    Historical,
+    GeneratedFreshStage,
+}
+
 fn phases(
     transaction: &Transaction<'_>,
     clock: &mut impl FnMut() -> String,
     outbox_clock: &mut impl FnMut() -> String,
-    verifier_ready: bool,
+    extension: impl FnOnce(&Transaction<'_>) -> Result<(), Cause>,
+    local_cli: impl FnOnce(&Transaction<'_>) -> Result<(), Cause>,
+    maintenance_profile: MaintenanceProfile,
 ) -> Result<i64, Cause> {
     approval::preflight(transaction)?;
     general::before_receipts(transaction)?;
@@ -73,10 +81,8 @@ fn phases(
     auxiliary::resume(transaction)?;
     activity::migrate(transaction, clock)?;
     auxiliary::evidence(transaction)?;
-    // Preserve the old bootstrap's non-strict extension path; the strict
-    // writer still refuses an incompatible marker. No authority activation.
-    let _compatible = crate::extension_control_authority_op::bootstrap_schema(transaction)?;
-    local::migrate(transaction, verifier_ready)?;
+    extension(transaction)?;
+    local_cli(transaction)?;
     structural::bash(transaction, &clock())?;
     structural::workspace_assessment(transaction, &clock())?;
     structural::workspace_fixes(transaction, &clock())?;
@@ -91,7 +97,12 @@ fn phases(
     approval::after_outbox(transaction, clock)?;
     receipt::rollups(transaction, clock)?;
     general::attachments_and_device(transaction, clock)?;
-    maintenance::migrate(transaction, clock)?;
+    match maintenance_profile {
+        MaintenanceProfile::Historical => maintenance::migrate(transaction, clock)?,
+        MaintenanceProfile::GeneratedFreshStage => {
+            maintenance::migrate_fresh_stage(transaction, clock)?
+        }
+    }
     general::final_marker(transaction, clock)?;
     approval::reopen_wait_timeout(transaction)?;
     Ok(approval::finalize(transaction)?)
@@ -152,9 +163,115 @@ fn bootstrap(
 ) -> Result<(Connection, Option<i64>), Failure> {
     owned(
         connection,
-        |transaction| phases(transaction, clock, outbox_clock, verifier_ready),
+        |transaction| {
+            phases(
+                transaction,
+                clock,
+                outbox_clock,
+                |transaction| {
+                    // Preserve non-strict historical bootstrap for existing
+                    // stores in the migration tests only.
+                    let _compatible =
+                        crate::extension_control_authority_op::bootstrap_schema(transaction)?;
+                    Ok(())
+                },
+                |transaction| Ok(local::migrate(transaction, verifier_ready)?),
+                MaintenanceProfile::Historical,
+            )
+        },
         receipt::set_foreign_keys,
     )
+}
+
+/// The fresh staged entry is a prospective replacement for the existing
+/// generated recovery schema, not live startup. No historical local CLI
+/// migration/regroup callback can be reached by this entrypoint, and no wake
+/// generation is returned to a caller. The quarantine owner still owns
+/// stage creation, DELETE/FULL, fsync, replacement and recovery receipt.
+fn bootstrap_fresh_stage(
+    connection: Connection,
+    clock: &mut impl FnMut() -> String,
+    outbox_clock: &mut impl FnMut() -> String,
+) -> Result<Connection, Failure> {
+    let (connection, wake) = owned(
+        connection,
+        |transaction| {
+            // Check the actual connection inside the same immediate
+            // transaction, before any schema statement, never trust a caller
+            // bool or an absent version marker.
+            if transaction
+                .prepare("select 1 from sqlite_schema")?
+                .exists([])?
+            {
+                return Err(StoreError::Invalid("staged_schema_not_empty").into());
+            }
+            let generation = phases(
+                transaction,
+                clock,
+                outbox_clock,
+                |transaction| {
+                    if !crate::extension_control_authority_op::bootstrap_schema(transaction)? {
+                        return Err(
+                            StoreError::Invalid("staged_extension_schema_incompatible").into()
+                        );
+                    }
+                    Ok(())
+                },
+                |transaction| Ok(local::fresh(transaction)?),
+                MaintenanceProfile::GeneratedFreshStage,
+            )?;
+            let markers: i64 = transaction.query_row(
+                "select count(*) from schema_migrations where version between 2 and 23 or version between 25 and 36",
+                [],
+                |row| row.get(0),
+            )?;
+            let total: i64 =
+                transaction.query_row("select count(*) from schema_migrations", [], |row| {
+                    row.get(0)
+                })?;
+            let epoch: i64 = transaction.query_row(
+                "select epoch from extension_control_authority_epoch where singleton = 1",
+                [],
+                |row| row.get(0),
+            )?;
+            if generation != 0
+                || markers != 34
+                || total != 34
+                || epoch != 0
+                || !local::current(transaction)?
+                || !structural::workspace_is_current(transaction)?
+            {
+                return Err(StoreError::Invalid("staged_schema_incomplete").into());
+            }
+            for table in [
+                "local_cli_grant",
+                "local_cli_grant_capability",
+                "local_mcp_tool_authority",
+                "local_mcp_provider_authority",
+                "local_mcp_provider_grant",
+                "extension_control_authority_snapshot",
+                "extension_control_authority_transition",
+                "extension_control_authority_proof",
+            ] {
+                if transaction
+                    .prepare(&format!("select 1 from {table} limit 1"))?
+                    .exists([])?
+                {
+                    return Err(StoreError::Invalid("staged_schema_authority_not_empty").into());
+                }
+            }
+            Ok(generation)
+        },
+        receipt::set_foreign_keys,
+    )?;
+    // The isolated stage is never published unless the known committed
+    // initialization produced the expected no-delivery generation.
+    if wake != Some(0) {
+        return Err(Failure::CommittedNeedsReadback(
+            rusqlite::Error::InvalidQuery,
+        ));
+    }
+    Ok(connection)
 }
 
 #[cfg(test)]

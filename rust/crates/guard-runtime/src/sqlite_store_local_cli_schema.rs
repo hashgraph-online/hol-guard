@@ -323,11 +323,35 @@ pub(super) fn migrate(transaction: &Transaction<'_>, verifier_ready: bool) -> Re
             version += 1;
         }
     } else {
-        transaction.execute(
-            "insert into local_cli_schema_migration (singleton, version, checksum) values (1, ?, ?)",
-            params![VERSION, checksum(VERSION)],
-        )?;
+        insert_current_marker(transaction)?;
     }
+    ensure_current_tables(transaction)?;
+    Ok(())
+}
+
+fn insert_current_marker(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
+    transaction.execute(
+        "insert into local_cli_schema_migration (singleton, version, checksum) values (1, ?, ?)",
+        params![VERSION, checksum(VERSION)],
+    )?;
+    Ok(())
+}
+
+/// Fresh recovery-stage entry only. Never rebuild historical authority or
+/// regroup reviews here; a preexisting marker is not a new staged database.
+pub(super) fn fresh(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
+    if transaction
+        .prepare("select 1 from sqlite_schema where name = 'local_cli_schema_migration'")?
+        .exists([])?
+    {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    transaction.execute(sql::MARKER, [])?;
+    insert_current_marker(transaction)?;
+    ensure_current_tables(transaction)
+}
+
+fn ensure_current_tables(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
     execute(
         transaction,
         &[

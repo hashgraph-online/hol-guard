@@ -127,9 +127,10 @@ fn refresh_planner_stats(connection: &Connection) -> rusqlite::Result<()> {
 /// marker 36 adds covering partial indexes and unfiltered approval sorting.
 /// A global bootstrap deadline must still be checked at its outer boundary,
 /// including after the legacy optional planner-stat refresh.
-pub(super) fn migrate(
+fn migrate_with_refresh(
     transaction: &Transaction<'_>,
     now: &mut impl FnMut() -> String,
+    mut refresh: impl FnMut(&Connection) -> rusqlite::Result<()>,
 ) -> rusqlite::Result<()> {
     statements(transaction, MAINTENANCE)?;
     for version in [20, 21] {
@@ -140,15 +141,41 @@ pub(super) fn migrate(
         for index in RETIRED {
             transaction.execute(&format!("drop index if exists {index}"), [])?;
         }
-        refresh_planner_stats(transaction)?;
+        refresh(transaction)?;
         record(transaction, 35, &now())?;
     }
     if !applied(transaction, 36)? {
         statements(transaction, OUTBOX_APPROVAL)?;
-        refresh_planner_stats(transaction)?;
+        refresh(transaction)?;
         record(transaction, 36, &now())?;
     }
     Ok(())
+}
+
+/// Historical live/legacy initializer semantics: optimizer refreshes are
+/// preserved exactly, including SQLite's internal statistics tables.
+pub(super) fn migrate(
+    transaction: &Transaction<'_>,
+    now: &mut impl FnMut() -> String,
+) -> rusqlite::Result<()> {
+    migrate_with_refresh(transaction, now, refresh_planner_stats)
+}
+
+/// Fresh recovery serialization excludes SQLite-owned sqlite_* statistics
+/// from its generated schema. In a proven-empty unpublished stage, keep all
+/// index DDL and marker timing but do not create planner statistics that the
+/// existing stage would not carry. Never remove or hide existing stats.
+pub(super) fn migrate_fresh_stage(
+    transaction: &Transaction<'_>,
+    now: &mut impl FnMut() -> String,
+) -> rusqlite::Result<()> {
+    if transaction
+        .prepare("select 1 from sqlite_schema where name glob 'sqlite_stat*'")?
+        .exists([])?
+    {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    migrate_with_refresh(transaction, now, |_| Ok(()))
 }
 
 #[cfg(test)]
