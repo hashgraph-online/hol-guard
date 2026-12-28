@@ -22,14 +22,14 @@ fn runtime(message: impl Into<String>) -> StoreError {
     StoreError::Runtime(message.into())
 }
 
-fn execute(connection: &Connection, statements: &[&str]) -> StoreResult<()> {
+pub(super) fn execute(connection: &Connection, statements: &[&str]) -> StoreResult<()> {
     for sql in statements {
         connection.execute(sql, [])?;
     }
     Ok(())
 }
 
-fn record(connection: &Connection, version: i64, now: &str) -> StoreResult<()> {
+pub(super) fn record(connection: &Connection, version: i64, now: &str) -> StoreResult<()> {
     connection.execute(
         "insert or ignore into schema_migrations (version, applied_at) values (?, ?)",
         rusqlite::params![version, now],
@@ -40,7 +40,7 @@ fn record(connection: &Connection, version: i64, now: &str) -> StoreResult<()> {
 /// Preserve the old phase savepoint rollback boundaries within the future
 /// dedicated whole-schema transaction. A failed rollback/release is itself
 /// fatal to that transaction; the owning wrapper discards the connection.
-fn phase(
+pub(super) fn phase(
     transaction: &Transaction<'_>,
     name: &'static str,
     run: impl FnOnce(&Connection) -> StoreResult<()>,
@@ -187,3 +187,12 @@ pub(super) fn migrate(
 #[cfg(test)]
 #[path = "sqlite_store_command_activity_schema_tests.rs"]
 mod tests;
+
+pub(super) fn validate_declared_objects(
+    connection: &Connection,
+    statements: &[&str],
+    family: &str,
+    allow_unique: bool,
+) -> StoreResult<()> {
+    validate_objects(connection, statements, family, allow_unique)
+}
