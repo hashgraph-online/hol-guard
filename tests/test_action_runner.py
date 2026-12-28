@@ -408,13 +408,13 @@ def test_action_runner_creates_pr_comment_for_pull_request_event(monkeypatch, tm
         "pr_comment_url=https://github.com/hashgraph-online/example-good-plugin/pull/12#issuecomment-101"
         in output_lines
     )
-    assert "## Guard repo scan" in captured["body"]
+    assert "## ✅ Scan passed · HOL Guard" in captured["body"]
     assert "Score change from supplied baseline" not in captured["body"]
     assert "Adjustment to raw score" not in captured["body"]
-    assert "- Check coverage:" in captured["body"]
+    assert "Max severity | Coverage" in captured["body"]
     assert "- Confidence: `" in captured["body"]
     assert "- Evidence freshness: `fresh`" in captured["body"]
-    assert "- Evidence age: `" in captured["body"]
+    assert "Age at scan: `" in captured["body"]
 
 
 def test_scan_pr_comment_shows_delta_and_first_remediation() -> None:
@@ -453,11 +453,13 @@ def test_scan_pr_comment_shows_delta_and_first_remediation() -> None:
     )
 
     assert "- Adjustment to raw score: `-10` points" in body
-    assert "- Check coverage: `100%`" in body
-    assert "- Points earned: `7/10`" in body
+    assert "⚠️ Scan passed with findings" in body
+    assert "No minimum score is set." in body
+    assert "| **70/100** (C) | **1** | High | 100% |" in body
+    assert "Score breakdown · 7/10 points" in body
     assert "- Confidence: `low`" in body
     assert "- Evidence freshness: `fresh`" in body
-    assert "- First remediation: Pin the action to a full commit SHA." in body
+    assert "Pin the action to a full commit SHA." in body
 
     summary = _build_step_summary_lines(
         mode="scan",
@@ -603,7 +605,8 @@ def test_action_runner_updates_pr_comment_before_gate_failure(monkeypatch, tmp_p
     exit_code = main()
 
     assert exit_code == 1
-    assert "## Guard repo scan" in captured["body"]
+    assert "## ❌ Scan failed · HOL Guard" in captured["body"]
+    assert "to at least 101." in captured["body"]
     assert "pr_comment_status=created" in output_path.read_text(encoding="utf-8")
 
 
