@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from .capabilities import CAPABILITY_MANIFEST_KEYS, _CATEGORY_KEYS, _MAX_TRAVERSAL_NODES, _URL_KEY, _extract_manifest
+from .capabilities import (
+    _CATEGORY_KEYS,
+    _MAX_TRAVERSAL_NODES,
+    _URL_KEY,
+    CAPABILITY_MANIFEST_KEYS,
+    _extract_manifest,
+)
 from .capability_snapshot import json_hash
 from .skill_frontmatter import parse_skill_metadata
 
@@ -46,7 +52,9 @@ def _tools(fields: dict[str, object], depth: int, budget: list[int]) -> dict[str
                     raise ValueError
                 # These containers are also network destination declarations.
                 # The scanner recognizes URL-shaped keys inside their mappings.
-                if key in {"servers", "remotes"} and any(_URL_KEY.search(name) for name in child):
+                if key in {"servers", "remotes"} and any(
+                    _URL_KEY.search(name) and not _tool_key(name) for name in child
+                ):
                     raise ValueError
                 nested = _tools(child, depth + 1, budget)
                 if nested:
@@ -58,8 +66,10 @@ def _tools(fields: dict[str, object], depth: int, budget: list[int]) -> dict[str
             if owners:
                 result[key] = owners
         elif key in CAPABILITY_MANIFEST_KEYS or key == "httpUrl":
-            # Per-skill ownership is not yet measured for these declarations.
-            raise ValueError
+            # Explicitly disabled or empty list fields contribute no scanner labels.
+            # Do not treat arbitrary redacted values or named capabilities as inert.
+            if key == "httpUrl" or not (value is False or (isinstance(value, list) and not value)):
+                raise ValueError
     return result
 
 
@@ -70,10 +80,28 @@ def _measured_labels_only(fields: dict[str, object]) -> bool:
     _extract_manifest(fields, labels, state=state)
     if state["nodes"] >= _MAX_TRAVERSAL_NODES:
         return False
+    # A capability category may itself contain colons. Only scanner-emitted
+    # markers for already measured tool names can authorize a longer prefix.
+    tool_categories = {
+        name
+        for label in labels
+        if label.startswith("capability:") and _tool_key(name := label.removeprefix("capability:"))
+    }
     for label in labels:
         category, _, name = label.partition(":")
         # _tools already required a measured tool owner for every integration.
-        if _tool_key(category) or category == "integration" or (category == "capability" and _tool_key(name)):
+        if _tool_key(category) or category == "integration" or (category == "capability" and name in tool_categories):
+            continue
+        # Do not let a tool alias masquerade as an unmeasured scanner category.
+        if category in _CATEGORY_KEYS or category in {
+            "capability",
+            "prompt_name",
+            "launch_package",
+            "launch_target",
+            "launch_registry",
+        }:
+            return False
+        if any(label[:index] in tool_categories for index, char in enumerate(label) if char == ":"):
             continue
         return False
     return True

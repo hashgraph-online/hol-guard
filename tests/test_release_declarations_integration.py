@@ -41,6 +41,10 @@ def test_native_skill_tool_ownership() -> None:
         "servers:\n  local:\n    tools",
         "remotes:\n  local:\n    tools",
         "packages:\n  - tools",
+        "servers:\n  local:\n    serverTools",
+        "remotes:\n  local:\n    remoteTools",
+        'capabilities:\n  "vendor:tools"',
+        'capabilities:\n  "vendor:custom:tools"',
     ):
         read, write = f"{key}: [Read]", f"{key}: [Write]"
         before = measured(read, write)
@@ -53,6 +57,12 @@ def test_native_skill_tool_ownership() -> None:
     before = measured(alias.format("Read"), alias.format("Write"))
     after = measured(alias.format("Write"), alias.format("Read"))
     assert _changes([before, after])["changedGroups"] == ["tools"]
+    for disabled in ("hooks: []", "write: false", "commands: []\nread: false"):
+        before = measured(f"tools: Read\n{disabled}", "tools: Write")
+        after = measured(f"tools: Write\n{disabled}", "tools: Read")
+        assert _changes([before, after])["changedGroups"] == ["tools"]
+        assert _changes([before, before])["status"] == "none_detected"
+        assert _changes([before, measured("tools: Read", "tools: Write")])["status"] == "none_detected"
     for invalid in (
         "tools: [null]",
         "tools: Read\ntools: Write",
@@ -77,6 +87,21 @@ def test_native_skill_tool_ownership() -> None:
         ("remotes: [{host: a.invalid}]", "remotes: [{host: b.invalid}]"),
         ("servers: {remote: {origin: a.invalid}}", "servers: {remote: {origin: b.invalid}}"),
         ("mcpServers: {alpha: {}}", "mcpServers: {beta: {}}"),
+        (
+            'capabilities: {"network_destinations:tools": [Read]}',
+            'capabilities: {"network_destinations:tools": [Write]}',
+        ),
+        ("tools: Read\nhooks: [Start]", "tools: Read\nhooks: [Stop]"),
+        ("tools: Read\nwrite: true", "tools: Read\nwrite: notes"),
+        ('capabilities: {"vendor:tools": [Read], hooks: []}', 'capabilities: {"vendor:tools": [Write], hooks: []}'),
+        (
+            "servers: {local: {serverTools: [Read], origin: a.invalid}}",
+            "servers: {local: {serverTools: [Write], origin: b.invalid}}",
+        ),
+        (
+            "servers: {remote: {serverTools: [Read]}}",
+            "servers: {remote: {serverTools: [Write]}}",
+        ),
         (
             "packages: [{registryType: npm, identifier: alpha, version: '1.0', tools: [Read]}]",
             "packages: [{registryType: pypi, identifier: beta, version: '1.0', tools: [Read]}]",
