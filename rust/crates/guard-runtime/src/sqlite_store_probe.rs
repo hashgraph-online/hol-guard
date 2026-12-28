@@ -359,5 +359,10 @@ mod recovery_schema;
 
 #[cfg(test)]
 pub(crate) fn stage_recovery_for_test(home: &Path, path: &Path) -> Result<(), String> {
+    recovery_schema::stage_fresh(home, path)
+}
+
+#[cfg(test)]
+pub(crate) fn stage_generated_evidence_for_test(home: &Path, path: &Path) -> Result<(), String> {
     recovery_schema::stage(home, path)
 }

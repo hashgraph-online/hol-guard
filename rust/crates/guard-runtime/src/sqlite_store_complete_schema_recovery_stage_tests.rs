@@ -40,3 +40,19 @@ fn actual_quarantine_stage_matches_generated_seed_and_returns_one_database() {
     assert!(!wrong_clock);
     native.close().unwrap();
 }
+
+#[test]
+fn evidence_recovery_stage_keeps_existing_generated_schema() {
+    let home = tempfile::tempdir().unwrap();
+    let directory = home.path().join("sqlite-recovery-evidence");
+    std::fs::create_dir(&directory).unwrap();
+    let path = directory.join("guard.db");
+    crate::sqlite_store_probe::stage_generated_evidence_for_test(home.path(), &path).unwrap();
+    assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1);
+    let evidence =
+        Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let generated = Connection::open_in_memory().unwrap();
+    generated.execute_batch(GENERATED).unwrap();
+    assert_equivalent(&generated, &evidence, false);
+    evidence.close().unwrap();
+}
