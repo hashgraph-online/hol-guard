@@ -127,7 +127,7 @@ impl Screen {
         };
         let mut downloads = std::collections::BTreeSet::new();
         let mut cwd = std::path::PathBuf::new();
-        let mut lastpipe = false;
+        let mut pipeline = crate::command_model::PipelineOptions::default();
         let mut commands = commands.into_iter().peekable();
         while let Some(command) = commands.next() {
             let text: String = chars[command.start..command.end].iter().collect();
@@ -145,12 +145,12 @@ impl Screen {
                 let argv = self.argv(&words);
                 if let Some((exe, args)) = argv.split_first() {
                     let name = program(exe);
-                    let parent = (command.pipeline_index == 0 || lastpipe)
+                    let parent = (command.pipeline_index == 0 || pipeline.last_in_parent())
                         && commands
                             .peek()
                             .is_none_or(|next| next.group_index != command.group_index);
                     if parent {
-                        crate::command_model::set_lastpipe(&mut lastpipe, name, args);
+                        pipeline.update(name, args);
                     }
                     if name == "cd" {
                         if !parent {

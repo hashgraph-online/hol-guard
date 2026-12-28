@@ -43,13 +43,50 @@ pub struct CommandSegment {
     pub end: usize,
 }
 
-/// Track an explicit Bash lastpipe setting in the parent shell.
-pub fn set_lastpipe(enabled: &mut bool, executable: &str, args: &[String]) {
-    if executable == "shopt" && args.iter().any(|v| v == "lastpipe") {
-        match args.first().map(String::as_str) {
-            Some("-s") => *enabled = true,
-            Some("-u") => *enabled = false,
-            _ => {}
+/// Bash runs the last pipeline command in the parent only without job control.
+#[derive(Default)]
+pub struct PipelineOptions {
+    lastpipe: bool,
+    monitor: bool,
+}
+
+impl PipelineOptions {
+    pub fn last_in_parent(&self) -> bool {
+        self.lastpipe && !self.monitor
+    }
+
+    pub fn update(&mut self, executable: &str, args: &[String]) {
+        if executable == "shopt" {
+            let flags: String = args
+                .iter()
+                .take_while(|s| s.starts_with('-'))
+                .map(String::as_str)
+                .collect();
+            if flags.contains('s') != flags.contains('u') {
+                if flags.contains('o') && args.iter().any(|s| s == "monitor") {
+                    self.monitor = flags.contains('s');
+                } else if !flags.contains('o') && args.iter().any(|s| s == "lastpipe") {
+                    self.lastpipe = flags.contains('s');
+                }
+            }
+            return;
+        }
+        if executable != "set" {
+            return;
+        }
+        let mut options = args.iter().map(String::as_str);
+        while let Some(option) = options.next() {
+            let enable = option.starts_with('-');
+            if (!enable && !option.starts_with('+')) || matches!(option, "--" | "-") {
+                break;
+            }
+            for flag in option[1..].chars() {
+                match flag {
+                    'm' => self.monitor = enable,
+                    'o' if options.next() == Some("monitor") => self.monitor = enable,
+                    _ => {}
+                }
+            }
         }
     }
 }

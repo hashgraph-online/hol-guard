@@ -130,7 +130,7 @@ pub(super) fn check(
     );
     let mut known_context = super::Known::default();
     let mut directory = cwd.to_path_buf();
-    let mut lastpipe = false;
+    let mut pipeline = guard_command::command_model::PipelineOptions::default();
     let mut uncertain = false;
     let mut incomplete = false;
     let mut launches = Vec::new();
@@ -166,7 +166,7 @@ pub(super) fn check(
                 ));
             }
         }
-        let parent = (segment.pipeline_index == 0 || lastpipe)
+        let parent = (segment.pipeline_index == 0 || pipeline.last_in_parent())
             && model
                 .segments
                 .get(index + 1)
@@ -174,8 +174,7 @@ pub(super) fn check(
         if !parent {
             continue;
         }
-        guard_command::command_model::set_lastpipe(
-            &mut lastpipe,
+        pipeline.update(
             segment.executable.as_deref().unwrap_or_default(),
             &segment.arguments,
         );
