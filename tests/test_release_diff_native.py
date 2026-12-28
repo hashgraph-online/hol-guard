@@ -397,3 +397,82 @@ def test_failed_later_native_frame_does_not_publish_partial_comparison() -> None
 
     assert not collect_findings(base, iter(("first", "second")), run, deadline=time.monotonic() + 5.0)
     assert base == release_diff._unavailable()
+
+
+@pytest.mark.parametrize("version", ["2025-03-26", "2025-11-25"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_installed_task_coverage_comparison_matches_prior_python(version, reverse, monkeypatch):
+    import os
+
+    from codex_plugin_scanner import release_diff_legacy
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+    from tests.test_task_coverage_comparison import task_side
+
+    if not runtime_offers("native-scanner-release-diff-v1"):
+        if os.environ.get("HOL_GUARD_NATIVE_REGRESSION") == "1":
+            pytest.fail("Matching native release comparison must be installed")
+        pytest.skip("Matching installed release comparison unavailable")
+
+    absent = task_side(version, extra=("resources",), score=81)
+    observed = task_side("2025-11-25", tasks=True)
+    current, baseline = (observed, absent) if reverse else (absent, observed)
+    expected = release_diff_legacy.build_release_diff(current, baseline)
+
+    def no_legacy(*_args: object, **_kwargs: object) -> dict[str, object]:
+        pytest.fail("Matching runtime must own release comparison")
+
+    monkeypatch.setattr(release_diff_legacy, "build_release_diff", no_legacy)
+    actual = build_release_diff(current, baseline)
+    assert json.dumps(actual, indent=2) == json.dumps(expected, indent=2)
+    assert actual["capabilities"]["status"] == ("compared" if version == "2025-11-25" else "unknown")
+    assert actual["scoreChange"] == (-1 if reverse else 1)
+
+
+def test_task_coverage_missing_native_feature_uses_same_prior_projection(monkeypatch):
+    from codex_plugin_scanner import release_diff, release_diff_legacy
+    from tests.test_task_coverage_comparison import task_side
+
+    current = task_side("2025-03-26", extra=("resources",))
+    baseline = task_side("2025-11-25", tasks=True)
+    expected = release_diff_legacy.build_release_diff(current, baseline)
+    monkeypatch.setattr(release_diff, "runtime_answer", lambda *_args, **_kwargs: None)
+    actual = build_release_diff(current, baseline)
+    assert json.dumps(actual, indent=2) == json.dumps(expected, indent=2)
+    assert actual["capabilities"] == {"status": "unknown", "added": ["capability:resources"], "removed": []}
+
+
+@pytest.mark.parametrize("version", ["2025-03-26", "2025-11-25"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_installed_task_declaration_partial_coverage_matches_legacy(version, reverse, monkeypatch):
+    import os
+
+    from codex_plugin_scanner import release_diff, release_diff_legacy
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+    from codex_plugin_scanner.task_coverage import TASK_LABEL
+    from tests.test_task_coverage_comparison import _declare_tasks, task_side
+
+    if not runtime_offers("native-scanner-release-diff-v1"):
+        if os.environ.get("HOL_GUARD_NATIVE_REGRESSION") == "1":
+            pytest.fail("Matching native release comparison must be installed")
+        pytest.skip("Matching installed release comparison unavailable")
+
+    absent = task_side(version, extra=("resources",), score=81)
+    observed = task_side("2025-11-25", tasks=True)
+    _declare_tasks(observed)
+    current, baseline = (observed, absent) if reverse else (absent, observed)
+    expected = release_diff_legacy.build_release_diff(current, baseline)
+
+    def no_legacy(*_args: object, **_kwargs: object) -> dict[str, object]:
+        pytest.fail("Matching runtime must own release comparison")
+
+    with monkeypatch.context() as native_only:
+        native_only.setattr(release_diff_legacy, "build_release_diff", no_legacy)
+        actual = build_release_diff(current, baseline)
+    assert json.dumps(actual, indent=2) == json.dumps(expected, indent=2)
+    assert actual["capabilities"]["status"] == ("compared" if version == "2025-11-25" else "unknown")
+    assert actual["capabilities"]["added" if reverse else "removed"] == [TASK_LABEL]
+
+    # A compatible prior runtime without the feature uses the same projection.
+    monkeypatch.setattr(release_diff, "runtime_answer", lambda *_args, **_kwargs: None)
+    prior = build_release_diff(current, baseline)
+    assert json.dumps(prior, indent=2) == json.dumps(expected, indent=2)

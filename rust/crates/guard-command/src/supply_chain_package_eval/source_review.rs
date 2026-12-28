@@ -33,6 +33,22 @@ pub(super) fn evaluate_non_registry_sources(
 ) -> Option<PackageEvalResult> {
     if let Some(target) = targets.iter().find(|target| {
         optional_string(target.get("source_invalid_reason")).as_deref()
+            == Some(crate::package_intent_parser::blood::UNIDENTIFIED)
+    }) {
+        let package = heuristic_package_result(
+            target,
+            "block",
+            crate::package_intent_parser::blood::UNIDENTIFIED,
+            "Guard could not identify the Blood package. Specify a literal source and package name.",
+            "high",
+        );
+        let draft = local_block_draft(package, Vec::new());
+        let result = finalize_evaluation(deps, &draft, package_intent_hash, None);
+        persist_evidence(deps, store, artifact, &result, now_value);
+        return Some(result);
+    }
+    if let Some(target) = targets.iter().find(|target| {
+        optional_string(target.get("source_invalid_reason")).as_deref()
             == Some(crate::package_intent_parser::NPM_CONFIG_PACKAGE_UNIDENTIFIED)
     }) {
         let package = heuristic_package_result(
@@ -214,4 +230,246 @@ pub(super) fn evaluate_non_registry_sources(
     }
 
     None
+}
+
+// Apply the local finding after any cache, bundle or online decision and
+// before resolving the user's direct-source preference.
+pub(super) fn blood_source_review(
+    targets: &[Map<String, Value>],
+    result: &mut PackageEvalResult,
+) -> bool {
+    if decision_rank(&result.decision) >= decision_rank("ask") {
+        return false;
+    }
+    let Some((target, source)) = targets.iter().find_map(|target| {
+        optional_string(target.get("source_url")).map(|source| (target, source))
+    }) else {
+        return false;
+    };
+    let code = if source.starts_with("file:") {
+        "local_path_dependency_source"
+    } else {
+        "git_dependency_source"
+    };
+    let package = heuristic_package_result(
+        target,
+        "ask",
+        code,
+        "Blood installs this dependency from a direct source.",
+        "medium",
+    );
+    result.reasons.extend(dict_items(package.get("reasons")));
+    result.packages.push(package);
+    true
+}
+
+#[test]
+fn blood_source_policy_and_identity() {
+    use crate::package_intent_common::build_package_request_artifact;
+    use crate::package_intent_parser::parse_package_intent;
+    let request = |source: &str, pin: &str| {
+        let command = format!("blood pkg add {source} --name lib --hash blake3:{pin}");
+        let intent = parse_package_intent(&command, None, None, None, None).unwrap();
+        let artifact = build_package_request_artifact("cli", &intent, "", "workspace");
+        let targets = super::targets::targets_from_artifact(&artifact);
+        assert!(!targets[0]["source_url"].as_str().unwrap().contains('?'));
+        for (enforcement, cache) in [("cloud", "miss"), ("bundle", "miss"), ("cloud", "hit")] {
+            let mut result = PackageEvalResult {
+                enforcement: enforcement.into(),
+                cache_status: cache.into(),
+                decision: "allow".into(),
+                ..Default::default()
+            };
+            assert!(blood_source_review(&targets, &mut result));
+            result.decision = "block".into();
+            assert!(!blood_source_review(&targets, &mut result));
+        }
+        (artifact.artifact_id, targets[0]["source_identity"].clone())
+    };
+    let source = "https://example.org/lib.git?ref=one";
+    let baseline = request(source, "a");
+    for different in [
+        request(source, "b"),
+        request("https://example.org/lib.git?ref=two", "a"),
+    ] {
+        assert_ne!(baseline.0, different.0);
+        assert_ne!(baseline.1, different.1);
+    }
+    request("../lib", "a");
+}
+
+// A lock describes the previous install. An update resolves manifests again.
+// Require review even if the previous selection was allowed or cached.
+pub(super) fn blood_update_review(
+    artifact: &GuardArtifact,
+    result: &mut PackageEvalResult,
+) -> bool {
+    if artifact.metadata["package_manager"] != "blood"
+        || !artifact.metadata["notes"]
+            .as_array()
+            .is_some_and(|notes| notes.iter().any(|note| note == "blood pkg update"))
+        || decision_rank(&result.decision) >= decision_rank("ask")
+    {
+        return false;
+    }
+    let mut target = Map::new();
+    target.insert("ecosystem".into(), Value::String("blood".into()));
+    target.insert(
+        "package_name".into(),
+        Value::String("workspace dependencies".into()),
+    );
+    let package = heuristic_package_result(
+        &target,
+        "ask",
+        "blood_update_resolution",
+        "Blood resolves dependencies from manifests again. Guard cannot confirm the new sources before this update.",
+        "high",
+    );
+    result.reasons.extend(dict_items(package.get("reasons")));
+    result.packages.push(package);
+    true
+}
+
+#[test]
+fn blood_updates_require_a_new_resolution() {
+    use crate::package_intent_common::build_package_request_artifact;
+    use crate::package_intent_parser::parse_package_intent;
+    let root = tempfile::TempDir::new().unwrap();
+    let dir = root.path();
+    for lock in [
+        "",
+        "Lock {",
+        r#"Lock {
+  deps: [
+    LockedDep {
+      name: "csv"
+      url: "https://github.com/example/csv.git"
+      version: "1.0.0"
+      ref: "refs/tags/v1.0.0"
+      commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      hash: "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      deps: []
+      caps: []
+    }
+  ]
+}"#,
+    ] {
+        std::fs::write(dir.join("package.lock"), lock).unwrap();
+        for repo in ["example", "replacement"] {
+            let text = format!(
+                r#"Package {{ name: "app", version: "1.0.0", deps: [Dep {{ name: "csv", source: .Git {{ url: "https://github.com/{repo}/csv.git", tag: "v1.0.0" }} }}] }}"#
+            );
+            std::fs::write(dir.join("package.blood"), text).unwrap();
+            for cmd in ["blood pkg update", "blood pkg update csv"] {
+                let intent = parse_package_intent(cmd, Some(dir), None, None, None).unwrap();
+                let artifact = build_package_request_artifact("cli", &intent, "", "workspace");
+                for enforcement in ["bundle", "cloud", "free_local"] {
+                    let mut result = PackageEvalResult {
+                        enforcement: enforcement.into(),
+                        cache_status: "hit".into(),
+                        decision: "allow".into(),
+                        ..Default::default()
+                    };
+                    assert!(blood_update_review(&artifact, &mut result));
+                    result.decision = "block".into();
+                    assert!(!blood_update_review(&artifact, &mut result));
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn apply_blood_findings(
+    deps: &SupplyChainEvalDeps<'_>,
+    artifact: &GuardArtifact,
+    store: &dyn SupplyChainStore,
+    mut result: PackageEvalResult,
+) -> PackageEvalResult {
+    if artifact.metadata["package_manager"] != "blood"
+        || artifact.metadata["notes"]
+            .as_array()
+            .is_some_and(|notes| notes.iter().any(|note| note == "blood pkg remove"))
+    {
+        return result;
+    }
+    let raw = store.get_sync_payload(crate::blood_index::CACHE_KEY);
+    let now = crate::supply_chain_bundle::now_seconds() as u64;
+    let index = raw.as_ref().and_then(|raw| {
+        let workspace = store.get_cloud_workspace_id()?;
+        let keys = store.get_sync_payload("supply_chain_bundle_keyring")?;
+        crate::blood_index::verify(raw, &keys, &workspace, now, true)
+    });
+    let mut changed = false;
+    for target in super::targets::targets_from_artifact(artifact) {
+        if target.get("ecosystem").and_then(Value::as_str) != Some("blood")
+            || target
+                .get("source_url")
+                .and_then(Value::as_str)
+                .is_some_and(|url| url.starts_with("file:"))
+        {
+            continue;
+        }
+        let finding = match index.as_ref() {
+            Some(index) => crate::blood_index::finding(index, &target, now),
+            None => Some((
+                "blood_unknown",
+                "No verified Blood index is available for this version.".to_owned(),
+            )),
+        };
+        let Some((code, message)) = finding else {
+            continue;
+        };
+        let name = target
+            .get("package_name")
+            .and_then(Value::as_str)
+            .unwrap_or("Blood");
+        let message = if code == "blood_unknown" && index.is_none() {
+            format!("Blood index: {message}")
+        } else {
+            format!("Blood index: {name}: {message}")
+        };
+        let package = heuristic_package_result(&target, "ask", code, &message, "high");
+        result.reasons.extend(dict_items(package.get("reasons")));
+        let existing = result.packages.iter_mut().find(|entry| {
+            entry.get("direct") == Some(&Value::Bool(true))
+                && [
+                    "ecosystem",
+                    "name",
+                    "namespace",
+                    "requestedVersion",
+                    "sourceIdentity",
+                ]
+                .iter()
+                .all(|key| entry.get(*key) == package.get(*key))
+        });
+        if let Some(entry) = existing {
+            let mut reasons = dict_items(package.get("reasons"));
+            reasons.extend(dict_items(entry.get("reasons")));
+            entry.insert(
+                "reasons".into(),
+                Value::Array(reasons.into_iter().map(Value::Object).collect()),
+            );
+            if decision_rank(
+                entry
+                    .get("decision")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            ) < decision_rank("ask")
+            {
+                entry.insert("decision".into(), Value::String("ask".into()));
+            }
+        } else {
+            result.packages.push(package);
+        }
+        changed = true;
+    }
+    if !changed {
+        return result;
+    }
+    let decision = if decision_rank(&result.decision) > decision_rank("ask") {
+        result.decision.clone()
+    } else {
+        "ask".to_owned()
+    };
+    super::review_triggers::refinalize(deps, artifact, result, decision)
 }

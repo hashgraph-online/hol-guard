@@ -129,6 +129,14 @@ def test_split_windows_tests_keep_all_calls_and_the_trusted_cache_fallback() -> 
         ("--exact", f"{inventory_prefix}a_metadata_error_is_not_an_empty_inventory_but_a_file_is"),
         ("--exact", f"{removal_prefix}only_missing_metadata_proves_a_removal_target_absent"),
     )
-    original_targets = [target for targets in SUITES.values() for target in targets if target is not hidden_index]
+    publish = next(target for target in SUITES["runtime"] if target.name == "guard-contained-process")
+    original_targets = [
+        target
+        for targets in SUITES.values()
+        for target in targets
+        if target is not hidden_index and target is not publish
+    ]
     assert sum(len(target.runs) for target in original_targets) == 24
-    assert sum(len(target.runs) for targets in SUITES.values() for target in targets) == 33
+    assert sum(len(target.runs) for target in SUITES["command"]) == 22
+    assert sum(len(target.runs) for target in SUITES["runtime"]) == 16
+    assert sum(len(target.runs) for targets in SUITES.values() for target in targets) == 38

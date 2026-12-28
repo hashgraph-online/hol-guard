@@ -69,6 +69,22 @@ fn run(request: &ProtectRequestRequestV1) -> ProtectRequestResultV1 {
 }
 
 #[test]
+fn blood_without_a_store_reports_unavailable_index() {
+    let workspace = Workspace::new("blood-no-store");
+    let result = run(&request(
+        &workspace,
+        None,
+        &["blood", "pkg", "add", "github:example/demo@v1.0.0"],
+    ));
+    let verdict = result.verdict.unwrap();
+    assert!(verdict.reason.contains("No verified Blood index"));
+    assert!(verdict
+        .risk_signals
+        .iter()
+        .any(|signal| signal.contains("No verified Blood index")));
+}
+
+#[test]
 fn parses_without_a_store_and_allows_a_registry_install() {
     let workspace = Workspace::new("no-store");
     let result = run(&request(&workspace, None, &["npm", "install", "lodash@4"]));

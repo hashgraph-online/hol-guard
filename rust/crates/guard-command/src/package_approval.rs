@@ -119,6 +119,9 @@ pub fn package_approval_identity(input: &PackageApprovalIdentityInput<'_>) -> Va
                 entry.insert("package_name".to_string(), get("package_name"));
                 entry.insert("raw_spec".to_string(), get("raw_spec"));
                 entry.insert("raw_spec_hash".to_string(), get("raw_spec_hash"));
+                if target["ecosystem"] == "blood" {
+                    entry.insert("source_identity".to_string(), get("source_identity"));
+                }
                 entry.insert(
                     "requested_specifier".to_string(),
                     get("requested_specifier"),
@@ -672,6 +675,33 @@ mod tests {
     }
 
     // --- _package_approval_identity -------------------------------------------
+
+    #[test]
+    fn blood_approval_binds_source_and_pin() {
+        let identity = |query: &str, pin: &str| {
+            let command = format!(
+                "blood pkg add https://example.org/lib.git?ref={query} --hash blake3:{pin}"
+            );
+            let intent = crate::package_intent_parser::parse_package_intent(
+                &command, None, None, None, None,
+            )
+            .unwrap();
+            let artifact = crate::package_intent_common::build_package_request_artifact(
+                "cli",
+                &intent,
+                "",
+                "workspace",
+            );
+            package_approval_identity(&PackageApprovalIdentityInput {
+                artifact_metadata: &artifact.metadata,
+                evaluation: &json!({}),
+                execution_context: &ctx(),
+            })
+        };
+        let first = identity("one", "a");
+        assert_ne!(first, identity("two", "a"));
+        assert_ne!(first, identity("one", "b"));
+    }
 
     #[test]
     fn approval_identity_oracle_parity() {

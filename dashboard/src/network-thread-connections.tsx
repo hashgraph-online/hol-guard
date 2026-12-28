@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect } from "react";
 import {
+  contextAgentAvailability,
   listContextAgentSessions,
   listContextWorkspaces,
   type ContextWorkspaceScope,
@@ -89,6 +90,8 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
   const [failed, setFailed] = useState(false);
   const [revision, reload] = useState(0);
   const [approval, setApproval] = useState<GuardApprovalGatePublicConfig | null>();
+  const [open, setOpen] = useState(new Map<string, string>());
+  const [occupied, setOccupied] = useState(0);
   const [sessions, setSessions] = useState(new Map<string, string>());
   const [loaded, setLoaded] = useState(false);
   useLayoutEffect(() => { setLoaded(false); }, [enabled]);
@@ -106,19 +109,21 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
       try {
         const [all, active, settings] = await Promise.all([
           listContextWorkspaces(signal),
-          listContextAgentSessions(signal),
+          contextAgentAvailability(signal),
           nativeSetup ? fetchSettings() : undefined,
         ]);
         if (signal.aborted || current !== request) return;
         setLoaded(true);
         setApproval(settings?.settings.approval_gate ?? null);
         setFailed(false);
-        const { ids, next } = projectSessions(active, started);
+        const { ids, next } = projectSessions(active.sessions, started);
+        setOpen(new Map(ids));
+        setOccupied(active.occupied);
         timer = window.setTimeout(refresh, next);
         for (const project of all) {
           const fresh = (canStart && project.app === "codex") || (canStartOmp && project.app === "omp");
           // An existing terminal session need not be listening for work.
-          if (fresh && (project.app === "omp" || !ids.has(project.scope_id))) {
+          if (fresh) {
             ids.set(project.scope_id, `start:${project.app}`);
           }
         }
@@ -154,7 +159,7 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
     loaded: enabled && loaded && !failed,
     failed,
     retry: () => reload((v) => v + 1),
-    sessions,
+    sessions, open, occupied,
     connection: nativeSetup ? { approval, refresh: () => reload((v) => v + 1) } : undefined,
   };
 }
