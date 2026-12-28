@@ -83,16 +83,19 @@ pub(super) fn unrepeated(messages: &[String]) -> Vec<String> {
     kept
 }
 
-/// Blank lines and repeated spaces in prose are left out.
+/// Blank lines and repeated spaces are left out of prose, not of code.
 fn pieces(message: &str) -> Vec<Piece> {
     let mut found = Vec::new();
     let mut fenced = false;
-    for line in message.lines().filter(|line| !line.trim().is_empty()) {
+    for line in message.lines() {
+        if line.trim().is_empty() && !fenced {
+            continue;
+        }
         let fence = line.trim_start().starts_with("```");
         if fence || fenced || line.starts_with([' ', '\t']) {
             fenced ^= fence;
             found.push(Piece {
-                text: line.trim_end().to_owned(),
+                text: line.to_owned(),
                 starts_line: true,
                 code: true,
             });

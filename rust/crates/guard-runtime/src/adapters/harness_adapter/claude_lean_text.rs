@@ -54,8 +54,8 @@ pub(super) fn failure(code: &str, held: Option<u64>) -> String {
              off in this home. Run `hol-guard install claude-code` first, and check that \
              settings.json does not set disableAllHooks. Nothing was changed."
             .to_owned(),
-        switch::OTHER_HOME => "Lean sessions are on for another Claude Code home that uses the \
-             same Guard home. Turn them off there first. Nothing was changed."
+        switch::OTHER_HOME => "Another Claude Code home that uses the same Guard home still has \
+             settings from lean sessions. Turn them off there first. Nothing was changed."
             .to_owned(),
         switch::ELSEWHERE => "CLAUDE_CONFIG_DIR points Claude Code at another folder, which Guard \
              does not manage. Nothing was changed."

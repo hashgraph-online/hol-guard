@@ -120,11 +120,19 @@ pub(super) fn record_ends_with(guard_home: &Path, settings: &Path) -> bool {
         && Record::stored(guard_home).is_none_or(|record| record.names(settings))
 }
 
-/// Whether the switch is on in another home that shares `guard_home`.
+/// Whether another home that shares `guard_home` still has settings Guard
+/// wrote, or settings that cannot be read to tell.
 fn on_elsewhere(guard_home: &Path, settings: &Path) -> bool {
-    Record::stored(guard_home).is_some_and(|record| {
-        !record.names(settings) && is_on(guard_home, Path::new(&record.settings))
-    })
+    let Some(record) = Record::stored(guard_home).filter(|record| !record.names(settings)) else {
+        return false;
+    };
+    match fs::read_to_string(&record.settings) {
+        Ok(text) => match Object::parse(&text) {
+            Some(Ok(mut other)) => turn_off(&mut other, &record),
+            _ => true,
+        },
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

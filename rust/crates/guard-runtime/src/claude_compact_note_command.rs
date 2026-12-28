@@ -20,14 +20,7 @@ fn program_runs_tests(words: &[String]) -> bool {
     };
     let tool = program.rsplit('/').next().unwrap_or(program);
     if WRAPPERS.contains(&tool) {
-        // Options and a time limit come before the wrapped program.
-        let skipped = rest
-            .iter()
-            .take_while(|word| {
-                *word == "run" || word.starts_with(['-', '+']) || word.starts_with(char::is_numeric)
-            })
-            .count();
-        return program_runs_tests(&rest[skipped..]);
+        return program_runs_tests(wrapped(tool, rest));
     }
     if is_assignment(program) {
         return program_runs_tests(rest);
@@ -39,7 +32,12 @@ fn program_runs_tests(words: &[String]) -> bool {
     let argument = first.first().map_or("", String::as_str);
     match tool {
         "pytest" | "unittest" | "vitest" | "jest" => true,
-        "cargo" | "go" => matches!(argument, "test" | "nextest"),
+        "cargo" if argument == "nextest" => {
+            let action = first[1..].iter().find(|word| !word.starts_with('-'));
+            action.is_some_and(|action| matches!(action.as_str(), "run" | "r"))
+                && !first.iter().any(|word| word == "--no-run")
+        }
+        "cargo" | "go" => argument == "test",
         "npm" | "pnpm" | "yarn" | "bun" => match argument {
             "test" | "vitest" | "jest" => true,
             "run" => first
@@ -62,6 +60,48 @@ fn program_runs_tests(words: &[String]) -> bool {
         }
         _ => false,
     }
+}
+
+/// What `wrapper` runs: its options, their values and a time limit come first.
+fn wrapped<'a>(wrapper: &str, words: &'a [String]) -> &'a [String] {
+    let takes_value = |option: &str| match wrapper {
+        "env" => matches!(option, "-C" | "--chdir" | "-u" | "--unset"),
+        "hatch" => matches!(option, "-e" | "--env" | "-p" | "--project"),
+        "nice" => matches!(option, "-n" | "--adjustment"),
+        "npx" | "bunx" => matches!(option, "-p" | "--package"),
+        "poetry" => matches!(option, "-C" | "--directory" | "-P" | "--project"),
+        "sudo" => matches!(
+            option,
+            "-u" | "--user" | "-g" | "--group" | "-D" | "--chdir"
+        ),
+        "time" => matches!(option, "-f" | "--format" | "-o" | "--output"),
+        "timeout" => matches!(option, "-k" | "--kill-after" | "-s" | "--signal"),
+        "uv" => matches!(
+            option,
+            "--directory"
+                | "--env-file"
+                | "--extra"
+                | "--group"
+                | "--package"
+                | "--project"
+                | "--python"
+                | "--with"
+                | "--with-editable"
+                | "--with-requirements"
+                | "-p"
+        ),
+        _ => false,
+    };
+    let mut at = 0;
+    while let Some(word) = words.get(at) {
+        at += match word.as_str() {
+            option if takes_value(option) => 2,
+            "run" => 1,
+            other if other.starts_with(['-', '+']) || other.starts_with(char::is_numeric) => 1,
+            _ => break,
+        };
+    }
+    words.get(at..).unwrap_or_default()
 }
 
 fn is_assignment(word: &str) -> bool {

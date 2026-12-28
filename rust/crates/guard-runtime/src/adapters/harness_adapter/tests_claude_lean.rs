@@ -169,6 +169,12 @@ fn a_record_of_another_home_is_kept_and_blocks_a_second_switch() {
     assert_eq!(fs::read(settings(&home)).unwrap(), before);
     let answer = ask(&home, "prepare_uninstall", &Map::new());
     assert_eq!(answer["deletes"], json!([]));
+    // A limit changed there leaves Guard's other settings, and their record.
+    let mut left = saved(&other);
+    left["autoCompactWindow"] = json!(150_000);
+    fs::write(settings(&other), left.to_string()).unwrap();
+    let answer = switch(&home, "enable", json!({}));
+    assert_eq!(answer["code"], "claude_lean_on_in_other_home", "{answer}");
     // Once it is off there, its record no longer counts.
     fs::write(settings(&other), "{}\n").unwrap();
     assert_eq!(switch(&home, "enable", json!({}))["state"]["state"], "on");
