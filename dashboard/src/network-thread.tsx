@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { useThreadDraft } from "./network-thread-draft";
 import { ThreadRecipients, useConfirmedTeam, type Recipient } from "./network-thread-recipients";
 import { ActionButton } from "./approval-center-primitives";
 import { CloudConnector } from "./network-cloud-connector";
@@ -35,8 +36,11 @@ export default function OverviewConversation({
   const expired = !!terminal && terminal !== available;
   if (codex && terminal) sessions.set(codex, expired ? "" : terminal);
   const fresh = choices.filter((p) => sessions.get(p.scope_id) === `start:${p.app}`);
-  const [message, setMessage] = useState("");
   const composer = useRef<HTMLTextAreaElement>(null);
+  const [busy, setBusy] = useState(false);
+  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
+  const draft = useThreadDraft(network, device, composer, thread === undefined && apps.length >= 2 || !!thread?.next && !thread.ended);
+  const { message } = draft;
   const [attachment, setAttachment] = useState<Attachment>();
   const [brief, setBrief] = useState("");
   const [writing, setWriting] = useState(false);
@@ -50,9 +54,7 @@ export default function OverviewConversation({
     composer.current?.focus();
   }, [loadingNote, attachment]);
   const [noteError, setNoteError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
   const [gate, setGate] = useState<{ config: GuardApprovalGatePublicConfig; recipients: string }>();
   const selected = choices.map(({ scope_id, app }) => projects.find((p) => p.scope_id === scope_id && p.app === app));
   const chats = selected.filter(cloud);
@@ -75,7 +77,7 @@ export default function OverviewConversation({
     projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]),
   );
   const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length &&
-    !loadingNote && !writing && !attachment && !message && !brief &&
+    !loadingNote && !writing && !attachment && !message && !brief && !draft.recovering &&
     previous && previous.length >= 2 && previous.every((p) => p !== undefined)
     ? async (app: string, text: string) => {
         const source = previous.find((p) => p.app === app);
@@ -194,10 +196,16 @@ export default function OverviewConversation({
         }
       }
       setGate(undefined);
-      const result = await requestContextWorkspace(
+      const revision = await draft.flush(message).catch(() => null);
+      if (revision === null) {
+        setError("Your draft couldn’t be saved. Nothing was sent. Copy your text and reopen the cluster.");
+        return;
+      }
+      const result = await draft.track(requestContextWorkspace(
         "workspace-grant",
         {
           action: "start_cluster_thread",
+          draft_revision: revision,
           network_id: network,
           device_ref: device,
           message,
@@ -208,9 +216,9 @@ export default function OverviewConversation({
           }),
         },
         proof,
-      );
+      ));
       setThread(result.thread as Thread);
-      setMessage("");
+      draft.sent();
       setAttachment(undefined);
       setNotes([]);
       setNoteError("");
@@ -249,7 +257,7 @@ export default function OverviewConversation({
   }
   useConfirmedTeam(team, choose);
   const enough = new Set(projects.map((p) => p.app)).size >= 2;
-  const composing = nativeSetup || enough || !!message || !!order.length || !!brief;
+  const composing = nativeSetup || enough || !!message || !!order.length || !!brief || draft.recovering;
   const nextChat = readyToConnect ? next : undefined;
   const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
   const tooLong = new TextEncoder().encode(message).length > 4096;
@@ -299,16 +307,7 @@ export default function OverviewConversation({
             </ActionButton>
           )}
           {enough && <ThreadRecipients projects={projects} sessions={sessions} recipients={choices} change={choose} />}
-          <textarea
-            ref={composer}
-            aria-label="Message to agents"
-            className="w-full rounded-lg border p-3 [field-sizing:content] min-h-24 max-h-64"
-            rows={3}
-            maxLength={4096}
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder="What should they work on together?"
-          />
+          {draft.field}
           {canStart && codex && (available || terminal) && (
             <label className="flex min-h-11 items-center gap-2 text-sm">
               <input type="checkbox" checked={!!terminal}

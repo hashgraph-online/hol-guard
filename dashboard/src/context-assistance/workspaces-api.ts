@@ -126,6 +126,7 @@ async function ask(route: "workspace" | "workspace-access" | "workspace-grant", 
   if (isGuardDemoMode()) throw new ContextAssistanceApiError("demo_unavailable", "Context sources require a local Guard installation.");
   const { response, body } = await withLocalProtectionDeadline(async (timeout, deadline) => {
     const response = await fetchWithGuardAuth(`/v1/context-assistance/${route}`, {
+      keepalive: input.action === "cluster_draft" && !!input.update,
       method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       body: JSON.stringify({ input, ...(proof?.currentPassword ? { approval_password: proof.currentPassword } : {}),

@@ -3,7 +3,6 @@
 use super::*;
 use crate::agent_network_local::local_app_ids;
 use crate::context_assistance_agents::{valid_thread_text as valid, Input};
-use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use std::time::Instant;
 
 #[cfg(unix)]
@@ -26,6 +25,7 @@ struct Attachment {
 }
 
 pub(super) struct Conversation {
+    accepted: Option<(String, String)>,
     id: String,
     device: String,
     ids: Vec<String>,
@@ -64,11 +64,19 @@ impl Conversation {
     }
     // Only a dashboard transcript survives restart. Never restore session
     // identifiers, grants or a right to send from disk.
-    fn save(&self, home: &std::path::Path, network: &str) -> Result<(), RuntimeError> {
-        let record = json!({"network":network,"device":self.device,"ids":self.ids,"roots":self.roots,"thread":self.dashboard_view()});
-        EncryptedFileSecretStore::new(home)
-            .set_secret(&record_key(network), &record.to_string())
-            .map_err(|_| RuntimeError::TransportFailed)
+    fn save_and_wake(
+        &mut self,
+        home: &std::path::Path,
+        network: &str,
+        initial: bool,
+        sessions: &mut crate::context_assistance_agents::Sessions,
+    ) -> Result<(), RuntimeError> {
+        let record = json!({"network":network,"device":self.device,"ids":self.ids,"roots":self.roots,"thread":self.dashboard_view(),"accepted":self.accepted});
+        if let Some(accepted) = draft::save_round(home, &record_key(network), record, initial)? {
+            self.accepted = Some(accepted);
+        }
+        self.wake(home, sessions);
+        Ok(())
     }
     fn dashboard_view(&self) -> Value {
         let mut view = self.view();
@@ -92,23 +100,15 @@ impl Conversation {
         json!({"thread_id":self.id,"participants":self.apps,"message":self.message,"note":note,"replies":replies,"next":self.apps.get(replies.len())})
     }
 }
-fn record_key(network: &str) -> String {
+pub(super) fn record_key(network: &str) -> String {
     format!("cluster_round_v1_{:x}", Sha256::digest(network.as_bytes()))
 }
 
 fn latest_record(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
-    let mut store = EncryptedFileSecretStore::new(home);
-    let path = store.path_for(&record_key(network));
-    let Some(bytes) =
-        crate::policy_store::read_private_file(&path, 512 * 1024, "cluster_round", home)
-            .map_err(|_| RuntimeError::TransportFailed)?
-    else {
+    let record = draft::transcript(home, &record_key(network))?;
+    if record.is_null() {
         return Ok(Value::Null);
-    };
-    let raw = store
-        .open_authenticated_bytes(&bytes)
-        .ok_or(RuntimeError::TransportFailed)?;
-    let record: Value = serde_json::from_str(&raw).map_err(|_| RuntimeError::TransportFailed)?;
+    }
     let apps = record["thread"]["participants"]
         .as_array()
         .ok_or(RuntimeError::ContextStale)?
@@ -214,7 +214,7 @@ impl Engine {
         network: String,
         device: String,
         participants: Vec<(String, String)>,
-        message: String,
+        (message, accepted): (String, Option<(String, String)>),
         attachment: Option<Selection>,
     ) -> Result<Value, RuntimeError> {
         if !(2..=8).contains(&participants.len()) || !valid(&message) {
@@ -304,6 +304,7 @@ impl Engine {
         let old = self.threads.insert(
             network.clone(),
             Conversation {
+                accepted,
                 id,
                 device,
                 ids,
@@ -326,8 +327,7 @@ impl Engine {
                 .threads
                 .get_mut(&network)
                 .ok_or(RuntimeError::ScopeDenied)?;
-            t.save(&self.home, &network)?;
-            t.wake(&self.home, &mut self.agents);
+            t.save_and_wake(&self.home, &network, true, &mut self.agents)?;
             Ok(json!({"thread":t.dashboard_view()}))
         });
         if result.is_err() {
@@ -469,12 +469,11 @@ impl Engine {
                 let requested = t.requested;
                 t.requested = false;
                 t.replies.push(arguments.text);
-                if let Err(error) = t.save(&self.home, &network) {
+                if let Err(error) = t.save_and_wake(&self.home, &network, false, &mut self.agents) {
                     t.requested = requested;
                     t.replies.pop();
                     return Err(error);
                 }
-                t.wake(&self.home, &mut self.agents);
             } else if t.replies[pos] != arguments.text {
                 return Err(RuntimeError::ScopeDenied);
             }
