@@ -104,7 +104,20 @@ fn phases(
         }
     }
     general::final_marker(transaction, clock)?;
-    approval::reopen_wait_timeout(transaction)?;
+    match maintenance_profile {
+        MaintenanceProfile::Historical => approval::reopen_wait_timeout(transaction)?,
+        MaintenanceProfile::GeneratedFreshStage => {
+            // Even a zero-row UPDATE can initialize an AUTOINCREMENT
+            // sequence through a compiled approval-request trigger. The
+            // generated recovery schema has no requests or sequence rows.
+            if transaction
+                .prepare("select 1 from approval_requests limit 1")?
+                .exists([])?
+            {
+                return Err(StoreError::Invalid("staged_schema_requests_not_empty").into());
+            }
+        }
+    }
     Ok(approval::finalize(transaction)?)
 }
 
@@ -234,6 +247,12 @@ fn bootstrap_fresh_stage(
                 [],
                 |row| row.get(0),
             )?;
+            if transaction
+                .prepare("select 1 from sqlite_sequence limit 1")?
+                .exists([])?
+            {
+                return Err(StoreError::Invalid("staged_schema_sequence_not_empty").into());
+            }
             if generation != 0
                 || markers != 34
                 || total != 34

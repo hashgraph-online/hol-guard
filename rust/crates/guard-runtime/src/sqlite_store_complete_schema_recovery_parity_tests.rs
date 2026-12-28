@@ -235,6 +235,20 @@ fn assert_equivalent(generated: &Connection, native: &Connection, historical_sta
     assert_eq!(trigger_order(native), trigger_order(generated));
     for (kind, name, _) in expected.keys() {
         if kind == "table" {
+            if historical_stats && name == "sqlite_sequence" {
+                // A historical zero-row approval UPDATE compiles the
+                // outbox AUTOINCREMENT trigger and seeds this counter at 0.
+                // The generated exporter excludes sqlite_* seed rows.
+                assert!(table_rows(generated, name).is_empty());
+                assert_eq!(
+                    table_rows(native, name),
+                    vec![vec![
+                        SqlValue::Text("guard_review_outbox_events".to_owned()),
+                        SqlValue::Integer(0),
+                    ]]
+                );
+                continue;
+            }
             assert_eq!(
                 table_rows(native, name),
                 table_rows(generated, name),
@@ -294,6 +308,27 @@ fn fresh_engine_matches_existing_generated_recovery_objects_rows_and_trigger_ord
             0
         );
     }
+}
+
+#[test]
+fn historical_empty_reopen_initializes_only_outbox_sequence() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(GENERATED).unwrap();
+    assert!(table_rows(&db, "approval_requests").is_empty());
+    assert!(table_rows(&db, "guard_review_outbox_events").is_empty());
+    assert!(table_rows(&db, "sqlite_sequence").is_empty());
+    let tx = db.transaction().unwrap();
+    approval::reopen_wait_timeout(&tx).unwrap();
+    tx.commit().unwrap();
+    assert!(table_rows(&db, "approval_requests").is_empty());
+    assert!(table_rows(&db, "guard_review_outbox_events").is_empty());
+    assert_eq!(
+        table_rows(&db, "sqlite_sequence"),
+        vec![vec![
+            SqlValue::Text("guard_review_outbox_events".to_owned()),
+            SqlValue::Integer(0),
+        ]]
+    );
 }
 
 #[test]
