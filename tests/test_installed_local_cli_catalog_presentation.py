@@ -71,9 +71,7 @@ def _selected_identity(kind: str) -> tuple[Path, str, str]:
     return identity.path.resolve(), identity.sha256, caps.build_sha
 
 
-def test_installed_catalog_presentation_uses_the_selected_peer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_installed_catalog_presentation_uses_the_selected_peer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     kind = os.environ["HOL_GUARD_LIFECYCLE_SCENARIO_RUNTIME_KIND"]
     selected = _selected_identity(kind)
     calls: list[str] = []
@@ -101,7 +99,7 @@ def test_installed_catalog_presentation_uses_the_selected_peer(
     # Static commented usage is read without running the script, including a
     # nonempty command catalog. Each row and the synthetic root/other must agree.
     script.write_text(
-        '# Commands:\n#   deploy  Deploy example\n#   preview  Preview example\n'
+        "# Commands:\n#   deploy  Deploy example\n#   preview  Preview example\n"
         'from pathlib import Path\nPath(__file__).with_suffix(".executed").write_text("unexpected")\n',
         encoding="utf-8",
     )
@@ -207,7 +205,11 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
                 render.emit_guard_payload("command-inspection", payload, as_json, old)
                 assert not rendered
                 render.emit_guard_payload(
-                    "command-inspection", payload, as_json, new, inspection_presentation=attachment,
+                    "command-inspection",
+                    payload,
+                    as_json,
+                    new,
+                    inspection_presentation=attachment,
                 )
                 expected = ["rich" if rich_available else "plain"] if current and not as_json else []
                 assert rendered == expected
@@ -267,6 +269,15 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
         assert DISPLAY_PLAN_FIELD not in received and DISPLAY_OFFER_FIELD not in received
         if inspector is not None:
             assert received == fixture_body
+        else:
+            # A display plan over an unavailable result does not prove that
+            # the installed production evaluator answered the inspection.
+            assert received["status"] in ("no_match", "review")
+            assert isinstance(received["command_model"], dict) and received["command_model"]
+            trace = received["trace"]
+            assert isinstance(trace, list)
+            steps = {step.get("step") for step in trace if isinstance(step, dict)}
+            assert {"canonical-parse", "native-pre-tool-floor"} <= steps
         assert received["command"] == body["command"] and received["side_effects"] == "none"
         received["mode"] = "test"
         private = attachment.attachment()

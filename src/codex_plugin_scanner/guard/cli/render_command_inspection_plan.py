@@ -102,8 +102,20 @@ def slots(payload: dict[str, object]) -> InspectionSlots:
         }
     )
     trace = old._coerce_dict_list(payload.get("trace"))
+    if status == "native_unavailable":
+        display_status = "unavailable"
+    elif status == "review":
+        display_status = "review"
+    else:
+        display_status = "other"
+    if "effect_reach" not in payload:
+        display_reach = "absent"
+    elif reach.get("status") == "ok":
+        display_reach = "available"
+    else:
+        display_reach = "unavailable"
     facts: dict[str, object] = {
-        "status": "unavailable" if status == "native_unavailable" else "review" if status == "review" else "other",
+        "status": display_status,
         "minimum_block": payload.get("minimum_action") == "block",
         "explicit_action": bool(classification.get("action_class")),
         "native_reason": native_reason is not None,
@@ -114,9 +126,7 @@ def slots(payload: dict[str, object]) -> InspectionSlots:
         "recovery": isinstance(classification.get("recovery"), str) and bool(classification.get("recovery")),
         "recovery_commands": bool(recovery_commands),
         "alternatives": bool(alternatives),
-        "reach": (
-            "absent" if "effect_reach" not in payload else "available" if reach.get("status") == "ok" else "unavailable"
-        ),
+        "reach": display_reach,
         "reach_classes": bool(reach_classes),
         "per_request": reach.get("per_request") is True,
         "program_names": bool(program_names),
@@ -378,15 +388,14 @@ def rich_text(console: Console, value: InspectionSlots, plan: dict[str, Any]) ->
             summary = Table.grid(padding=(0, 1))
             for token in plan["summary"]:
                 label, text = _row(value, plan, token)
-                style = (
-                    f"bold {border}"
-                    if token in ("result", "minimum")
-                    else "cyan"
-                    if token in ("extension", "rule")
-                    else "dim"
-                    if token == "policy"
-                    else ""
-                )
+                if token in ("result", "minimum"):
+                    style = f"bold {border}"
+                elif token in ("extension", "rule"):
+                    style = "cyan"
+                elif token == "policy":
+                    style = "dim"
+                else:
+                    style = ""
                 summary.add_row(label, Text(text, style=style) if style else Text(text))
             old._print(console, Panel(summary, title="HOL Guard command inspection", border_style=border))
         elif panel == "command":

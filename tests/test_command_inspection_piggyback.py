@@ -29,7 +29,9 @@ _BODY = {
     "rules": [{"rule_id": "PRIVATE_SYNTHETIC_RULE"}],
 }
 _PLAN = {
-    "result_label": "status", "action_label": "unmatched", "border": "yellow",
+    "result_label": "status",
+    "action_label": "unmatched",
+    "border": "yellow",
     "summary": ["result", "action", "minimum", "rule", "policy"],
     "plain": ["result", "command", "action", "minimum", "rule", "reason", "policy"],
     "panels": ["summary", "command", "reason"],
@@ -66,8 +68,14 @@ def test_inspection_piggybacks_only_on_existing_human_request(tmp_path, as_json,
             return response
 
     payload, attached = client.inspect_for_output(
-        _BODY["command"], mode="test", as_json=as_json, guard_home=tmp_path,
-        workspace=tmp_path, home=tmp_path, client_for=lambda _: Peer(), ensure_daemon=forbidden,
+        _BODY["command"],
+        mode="test",
+        as_json=as_json,
+        guard_home=tmp_path,
+        workspace=tmp_path,
+        home=tmp_path,
+        client_for=lambda _: Peer(),
+        ensure_daemon=forbidden,
     )
     client.complete_inspection_output(payload, "test", _BODY["command"], attached)
     assert len(sent) == 1
@@ -84,6 +92,53 @@ def test_inspection_piggybacks_only_on_existing_human_request(tmp_path, as_json,
         assert as_json
 
 
+@pytest.mark.parametrize("elapsed,expected_plan", [(4.5, True), (5.0, False)])
+def test_display_budget_starts_after_client_setup(monkeypatch, tmp_path, elapsed, expected_plan):
+    from codex_plugin_scanner.guard.cli import inspection_presentation_wire as wire
+
+    now = [100.0]
+    calls = []
+    monkeypatch.setattr(wire.time, "monotonic", lambda: now[0])
+
+    class Peer:
+        def inspect_command(self, request, timeout=None):
+            calls.append(("inspect", timeout))
+            offer = json.loads(request[DISPLAY_OFFER_FIELD])
+            now[0] += elapsed
+            return {
+                **_BODY,
+                DISPLAY_PLAN_FIELD: _body_plan(offer["nonce"], {**_BODY, "mode": "test"}),
+            }
+
+    def setup(_home):
+        calls.append(("setup", None))
+        now[0] += 60.0
+        return Peer()
+
+    payload, attached = client.inspect_for_output(
+        _BODY["command"],
+        mode="test",
+        as_json=False,
+        guard_home=tmp_path,
+        workspace=tmp_path,
+        home=tmp_path,
+        client_for=setup,
+        ensure_daemon=forbidden,
+    )
+    client.complete_inspection_output(payload, "test", _BODY["command"], attached)
+    assert calls == [("setup", None), ("inspect", None)]
+    assert payload == {**_BODY, "mode": "test"}
+    assert attached is not None
+    private = attached.attachment()
+    assert (private is not None) is expected_plan
+    if private is not None:
+        nonce, raw, deadline = private
+        assert deadline == 165.0
+        assert presentation_plan.decode_plan(presentation_plan.slots(payload), nonce, raw) is not None
+        now[0] = deadline
+        assert attached.attachment() is None
+
+
 def test_prior_daemon_missing_plan_keeps_exact_payload_no_retry(tmp_path):
     sent = []
 
@@ -93,8 +148,14 @@ def test_prior_daemon_missing_plan_keeps_exact_payload_no_retry(tmp_path):
             return dict(_BODY)
 
     payload, attached = client.inspect_for_output(
-        _BODY["command"], mode="test", as_json=False, guard_home=tmp_path,
-        workspace=tmp_path, home=tmp_path, client_for=lambda _: OldPeer(), ensure_daemon=forbidden,
+        _BODY["command"],
+        mode="test",
+        as_json=False,
+        guard_home=tmp_path,
+        workspace=tmp_path,
+        home=tmp_path,
+        client_for=lambda _: OldPeer(),
+        ensure_daemon=forbidden,
     )
     client.complete_inspection_output(payload, "test", _BODY["command"], attached)
     assert len(sent) == 1
@@ -108,8 +169,13 @@ def test_explain_uses_same_reach_result_and_finite_pre_reach_facts(monkeypatch):
     old_offer = attachment.inspect_offer({}, 5.0)
     old_nonce = json.loads(old_offer[DISPLAY_OFFER_FIELD])["nonce"]
     calls = []
-    reach = {"status": "ok", "mode": "enforced", "classes": [{"class": "synthetic", "tier": "held"}],
-             "programs": [{"program": "PRIVATE_NAME", "per_request": True}], "per_request": True}
+    reach = {
+        "status": "ok",
+        "mode": "enforced",
+        "classes": [{"class": "synthetic", "tier": "held"}],
+        "programs": [{"program": "PRIVATE_NAME", "per_request": True}],
+        "per_request": True,
+    }
 
     def existing_pack(request, **_kwargs):
         calls.append(request)
@@ -118,11 +184,15 @@ def test_explain_uses_same_reach_result_and_finite_pre_reach_facts(monkeypatch):
         assert opt["facts"]["reach"] == "absent" and opt["facts"]["explain"] is True
         result = {**payload, "effect_reach": reach}
         value = presentation_plan.slots(result)
-        plan = {**_PLAN, "plain": [*_PLAN["plain"], "reach"],
-                "panels": [*_PLAN["panels"], "reach", "trace"], "reach": ["classes", "unmodeled_named"]}
+        plan = {
+            **_PLAN,
+            "plain": [*_PLAN["plain"], "reach"],
+            "panels": [*_PLAN["panels"], "reach", "trace"],
+            "reach": ["classes", "unmodeled_named"],
+        }
         raw = json.dumps({**presentation_plan.request(value, opt["nonce"]), "plan": plan})
         reply = {"ok": True, **reach, DISPLAY_PLAN_FIELD: raw}
-        assert _kwargs['presentation'] is attachment
+        assert _kwargs["presentation"] is attachment
         attachment.take(reply)
         return reply
 
@@ -143,8 +213,12 @@ def test_existing_pack_selection_strips_offer_on_older_runtime(monkeypatch, feat
 
     calls = []
     selections = []
-    status = SimpleNamespace(available=True, compatible=True, identity=SimpleNamespace(path=Path("/synthetic")),
-                             capabilities=SimpleNamespace(features=features))
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=Path("/synthetic")),
+        capabilities=SimpleNamespace(features=features),
+    )
 
     def selected():
         selections.append(1)
@@ -209,7 +283,8 @@ def test_render_private_attachment_is_checked_after_redaction_and_never_in_json(
     # made before sanitation is not interchangeable with the final payload.
     monkeypatch.setattr(render, "_RICH_AVAILABLE", False)
     monkeypatch.setattr(
-        render, "_sanitize_payload_for_output",
+        render,
+        "_sanitize_payload_for_output",
         lambda value, **_kwargs: {**value, "rules": []},
     )
     old, new = io.StringIO(), io.StringIO()
@@ -225,10 +300,14 @@ def test_render_private_attachment_is_checked_after_redaction_and_never_in_json(
 
 @pytest.mark.parametrize("as_json", [False, True])
 def test_cli_dispatch_uses_existing_request_and_no_private_payload_field(monkeypatch, tmp_path, as_json):
+    from codex_plugin_scanner.guard import native_daemon_manage
+    from codex_plugin_scanner.guard.cli import commands
     from codex_plugin_scanner.guard.cli import commands_dispatch_local as dispatch
     from codex_plugin_scanner.guard.cli import extension_controls_commands as controls
-    from codex_plugin_scanner.guard import native_daemon_manage
 
+    # The facade initializes the actual shared dispatch namespace even when
+    # this test is collected and run without any earlier command-facade import.
+    assert dispatch._emit is commands._emit
     sent, emitted = [], []
 
     class Peer:
@@ -268,8 +347,13 @@ def test_unsolicited_reserved_fields_stripped_without_valid_offer(tmp_path, pres
 
     presentation = InspectionPresentation("test") if present else None
     payload = client.inspect_through_daemon(
-        _BODY["command"], guard_home=tmp_path, workspace=tmp_path, home=tmp_path,
-        client_for=lambda _: Peer(), ensure_daemon=forbidden, presentation=presentation,
+        _BODY["command"],
+        guard_home=tmp_path,
+        workspace=tmp_path,
+        home=tmp_path,
+        client_for=lambda _: Peer(),
+        ensure_daemon=forbidden,
+        presentation=presentation,
     )
     assert payload == _BODY and len(sent) == 1
     assert (DISPLAY_OFFER_FIELD in sent[0]) is present
@@ -280,18 +364,34 @@ def test_unsolicited_reserved_fields_stripped_without_valid_offer(tmp_path, pres
 def test_unsolicited_pack_fields_stripped_current_and_prior(monkeypatch, features):
     from codex_plugin_scanner.guard import native_runtime
 
-    status = SimpleNamespace(available=True, compatible=True, identity=SimpleNamespace(path=Path("/synthetic")),
-                             capabilities=SimpleNamespace(features=features))
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=Path("/synthetic")),
+        capabilities=SimpleNamespace(features=features),
+    )
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: status)
     result = {"ok": True, "classes": [], "programs": [], "per_request": False}
-    monkeypatch.setattr(native_runtime, "_run_native_process", lambda *a, **kw: json.dumps({
-        **result, DISPLAY_OFFER_FIELD: "UNSOLICITED", DISPLAY_PLAN_FIELD: "UNSOLICITED",
-    }))
+    monkeypatch.setattr(
+        native_runtime,
+        "_run_native_process",
+        lambda *a, **kw: json.dumps(
+            {
+                **result,
+                DISPLAY_OFFER_FIELD: "UNSOLICITED",
+                DISPLAY_PLAN_FIELD: "UNSOLICITED",
+            }
+        ),
+    )
     request = {"op": "reach", "command": "PRIVATE_COMMAND"}
     assert pack.native_pack_request(request) == result
     assert pack.native_pack_request({**request, DISPLAY_OFFER_FIELD: "{}"}) == result
     assert client.effect_reach("PRIVATE_COMMAND") == {
-        "status": "ok", "mode": None, "classes": [], "programs": [], "per_request": False,
+        "status": "ok",
+        "mode": None,
+        "classes": [],
+        "programs": [],
+        "per_request": False,
     }
 
 

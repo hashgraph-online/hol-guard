@@ -78,10 +78,12 @@ def inspect_through_daemon(
     request: dict[str, object] = {"command": command_text, "cwd": str(workspace), "home_dir": str(home)}
 
     def ask(timeout: float | None = None) -> dict[str, object]:
+        client = client_for(guard_home)
         sent = request
         if presentation is not None:
+            # Endpoint resolution and authentication precede the request's
+            # display budget; neither changes the existing request timeout.
             sent = presentation.inspect_offer(request, timeout if timeout is not None else 5.0)
-        client = client_for(guard_home)
         payload = client.inspect_command(sent) if timeout is None else client.inspect_command(sent, timeout=timeout)
         if presentation is not None:
             presentation.take(payload)
