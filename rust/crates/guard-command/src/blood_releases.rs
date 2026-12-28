@@ -195,6 +195,32 @@ pub(crate) fn warning(
     now: u64,
     policy: &Policy,
 ) -> Option<(&'static str, String)> {
+    let release = release_warning(index, target, now, policy)?;
+    if matches!(release.0, "blood_stop" | "blood_unchecked") {
+        return Some(release);
+    }
+    // Keep checksum enforcement even when a release also warrants review.
+    let catalog = index.and_then(|i| crate::blood_index::finding(i, target, now));
+    Some(combine(release, catalog))
+}
+
+type Warning = (&'static str, String);
+
+fn combine(release: Warning, catalog: Option<Warning>) -> Warning {
+    match catalog {
+        Some(("blood_hash_mismatch" | "blood_missing_hash" | "blood_no_checksum", detail)) => {
+            ("blood_release_checksum", format!("{detail} {}", release.1))
+        }
+        _ => release,
+    }
+}
+
+fn release_warning(
+    index: Option<&VerifiedIndex<'_>>,
+    target: &Target,
+    now: u64,
+    policy: &Policy,
+) -> Option<Warning> {
     use base64ct::{Base64, Encoding};
     let row = address(target).and_then(|(repo, folder, tag)| {
         let digest = Sha256::digest(format!("{repo}\0{folder}\0{tag}").as_bytes());
@@ -273,7 +299,7 @@ pub(crate) fn summarize(reasons: &mut Vec<Target>) {
         .iter()
         .filter_map(|reason| {
             let code = reason.get("code")?.as_str()?;
-            if !matches!(code, "blood_ask" | "blood_stop") {
+            if !matches!(code, "blood_ask" | "blood_stop" | "blood_release_checksum") {
                 return None;
             }
             reason.get("message")?.as_str().map(str::to_owned)
@@ -291,7 +317,7 @@ pub(crate) fn summarize(reasons: &mut Vec<Target>) {
         let Some(message) = reason.get("message").and_then(Value::as_str) else {
             return true;
         };
-        if !matches!(code, "blood_ask" | "blood_stop")
+        if !matches!(code, "blood_ask" | "blood_stop" | "blood_release_checksum")
             && signed.iter().any(|s| {
                 s.strip_suffix(message)
                     .is_some_and(|prefix| prefix.ends_with(": "))
@@ -308,6 +334,19 @@ mod tests {
     use super::*;
     fn tagged() -> Target {
         json!({"ecosystem":"blood","source_url":"github:Example/Repo","raw_spec":"github:Example/Repo --tag V2 --path Lib","source_revision_kind":"tag","requested_specifier":"V2"}).as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn release_review_keeps_checksum_enforcement() {
+        let review = ("blood_ask", "Tag changed.".to_owned());
+        let hash = ("blood_hash_mismatch", "Checksum differs.".to_owned());
+        assert_eq!(
+            combine(review, Some(hash)),
+            (
+                "blood_release_checksum",
+                "Checksum differs. Tag changed.".to_owned()
+            )
+        );
     }
 
     #[test]

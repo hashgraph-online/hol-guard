@@ -43,9 +43,10 @@ fn trigger_key(code: &str) -> Option<&'static str> {
         | "lockfile_parse_incomplete"
         | LIFECYCLE_SCRIPTS_ENABLED_CODE => PACKAGE_UNKNOWN,
         "manifest_lockfile_unsynced" => PACKAGE_LOCKFILE_DRIFT,
-        "blood_hash_mismatch" | "blood_no_checksum" | "blood_missing_hash" => {
-            PACKAGE_LOCKFILE_DRIFT
-        }
+        "blood_release_checksum"
+        | "blood_hash_mismatch"
+        | "blood_no_checksum"
+        | "blood_missing_hash" => PACKAGE_LOCKFILE_DRIFT,
         "blood_unavailable"
         | "blood_access_increase"
         | "blood_review"
@@ -117,7 +118,9 @@ impl ReviewTriggers {
             let mut decision = self.decision(trigger_key(&code)?);
             // A known release problem needs a decision even when ordinary
             // unknown sources are only monitored. Honor a stricter setting.
-            if code == "blood_ask" && decision_rank(decision) < decision_rank("ask") {
+            if matches!(code.as_str(), "blood_ask" | "blood_release_checksum")
+                && decision_rank(decision) < decision_rank("ask")
+            {
                 decision = "ask";
             }
             if code == LIFECYCLE_SCRIPTS_ENABLED_CODE {
