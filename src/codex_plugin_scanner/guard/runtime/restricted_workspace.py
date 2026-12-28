@@ -37,14 +37,7 @@ from .restricted_workspace_grant_lookup import (
     link_state_dir,
     require_unchanged,
 )
-from .restricted_workspace_grants import (
-    BACKENDS,
-    PLAN_FIELDS,
-    ExpectedGrant,
-    bound_command,
-    grant_script_roots,
-    read_grants_valid,
-)
+from .restricted_workspace_grants import BACKENDS, ExpectedGrant, plan_binding
 
 WORKSPACE_REASON = "native_workspace_containment_required"
 WORKSPACE_PROFILE = "workspace-contained-v1"
@@ -76,32 +69,13 @@ def _validated_plan(
     grant: ExpectedGrant | None = None,
     home: Path | None = None,
 ) -> dict[str, object]:
-    # A base plan without a decided grant; with one, a plan widened by exactly it.
-    if not isinstance(plan, dict) or set(plan) != PLAN_FIELDS:
-        raise _reject("Invalid workspace sandbox plan.")
-    scripts = grant_script_roots(plan, grant)
-    if scripts is None:
-        raise _reject("Invalid workspace sandbox plan.")
-    bound = bound_command(plan, command, publish, _host_backend())
-    if (
-        bound is None
-        or Path(str(plan["workspace"])) != workspace.resolve(strict=True)
-        or not read_grants_valid(scripts, bound, workspace=workspace.resolve(strict=True), home=home)
-        or not (plan["linked_git"] is None or _linked_git(plan["linked_git"]))
-    ):
-        raise _reject("The workspace sandbox plan does not match the authorized command.")
-    return plan
-
-
-def _linked_git(value: object) -> dict[str, str] | None:
-    """A linked worktree's shared `.git` and admin entry, as the plan names them."""
-    if (
-        isinstance(value, dict)
-        and set(value) == {"common", "admin"}
-        and all(isinstance(item, str) and Path(item).is_absolute() for item in value.values())
-    ):
-        return value
-    return None
+    if isinstance(plan, dict):
+        binding = plan_binding(plan, command, publish, _host_backend(), workspace, home, grant)
+        if binding == "accepted":
+            return plan
+        if binding == "mismatch":
+            raise _reject("The workspace sandbox plan does not match the authorized command.")
+    raise _reject("Invalid workspace sandbox plan.")
 
 
 def _plan_paths(value: object) -> list[Path]:

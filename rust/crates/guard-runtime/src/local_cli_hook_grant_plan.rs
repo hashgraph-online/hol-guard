@@ -6,7 +6,8 @@ use crate::local_cli_hook_contained::grant_capabilities;
 use serde_json::{json, Value};
 use std::path::Path;
 
-pub(crate) const FEATURE: &str = "local-cli-hook-grant-plan-v1";
+pub(crate) const LEGACY_FEATURE: &str = "local-cli-hook-grant-plan-v1";
+pub(crate) const FEATURE: &str = "local-cli-hook-grant-plan-v2";
 pub(crate) const COMMAND: &str = "local-cli-hook-grant-plan";
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -56,6 +57,9 @@ pub(crate) fn plan(input: &[u8]) -> Result<Value, String> {
         return Err(invalid.into());
     }
     let request: Value = serde_json::from_slice(input).map_err(|_| invalid)?;
+    if request["operation"] == "widening" {
+        return Ok(json!({"accepted": widening(&request).is_some()}));
+    }
     let first = request.get("first").ok_or(invalid)?;
     let home = request["home"]
         .as_str()
@@ -74,4 +78,42 @@ pub(crate) fn plan(input: &[u8]) -> Result<Value, String> {
         }
         _ => Err(invalid.into()),
     }
+}
+
+/// Check the digest-bound payload without passing the caller's environment
+/// to a second process. A prior resident may supply different reason text.
+fn widening(request: &Value) -> Option<()> {
+    use crate::local_cli_hook_contained::{
+        contained_route, ALLOW_CONTAINED_WITH_GRANT, OUTSIDE_ROOTS_REASON,
+    };
+    let payload = request.get("payload")?;
+    let mut route = contained_route();
+    let current = request["current_action"].as_str()?;
+    if request["grant_allowed"] != true
+        || !(route["minimum_action"] == current
+            || (current == "review" && request["current_reason_code"] == OUTSIDE_ROOTS_REASON))
+        || payload.as_object()?.len() != 3
+        || payload["action"] != ALLOW_CONTAINED_WITH_GRANT
+    {
+        return None;
+    }
+    let reason = payload["contained_route"]["reason"].as_str()?;
+    route["reason"] = json!(reason);
+    let grant = payload.get("contained_grant")?;
+    let hash = grant["identity_hash"].as_str()?;
+    if reason.is_empty()
+        || payload["contained_route"] != route
+        || grant.as_object()?.len() != 4
+        || grant["cli_id"].as_str()?.is_empty()
+        || grant["name"].as_str()?.is_empty()
+        || hash.len() != 64
+        || !hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+        || !grant["capabilities"].is_array()
+    {
+        return None;
+    }
+    grant_capabilities(&grant["capabilities"]).ok()?;
+    Some(())
 }

@@ -101,17 +101,18 @@ pub(crate) fn evaluate(input: &Value) -> Value {
     let Some(plan) = input.get("plan").and_then(Value::as_object) else {
         return refusal();
     };
-    let expected = match input.get("expected") {
-        None | Some(Value::Null) => None,
-        Some(value) => match read_expected(value) {
-            Some(grant) => Some(grant),
-            None => return refusal(),
-        },
-    };
-    match grant_script_roots(plan, expected.as_ref()) {
+    match checked_roots(plan, input.get("expected").unwrap_or(&Value::Null)) {
         Some(roots) => serde_json::json!({ "value": roots }),
         None => refusal(),
     }
+}
+
+pub(crate) fn checked_roots(plan: &Map<String, Value>, expected: &Value) -> Option<Value> {
+    let expected = match expected {
+        Value::Null => None,
+        value => Some(read_expected(value)?),
+    };
+    grant_script_roots(plan, expected.as_ref())
 }
 
 #[cfg(test)]

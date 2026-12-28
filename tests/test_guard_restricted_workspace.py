@@ -613,23 +613,15 @@ def test_a_plan_reads_exactly_the_outside_files_native_authority_names(tmp_path:
     assert not accepted(f"bash {listing}", [str(skill)])
 
 
-@pytest.mark.parametrize("answer", [None, [], ["/scratch/other.py"], "/scratch/good.py", ["/scratch/good.py", 7]])
-def test_a_read_grant_native_authority_did_not_name_is_refused(
+@pytest.mark.parametrize(
+    "answer",
+    [None, [], {"command": COMMAND}, {"binding": True}, {"binding": "accepted", "extra": True}, {"binding": "unknown"}],
+)
+def test_a_missing_or_unscoped_workspace_answer_is_refused(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: object
 ) -> None:
-    from codex_plugin_scanner.guard.runtime.restricted_workspace_grants import read_grants_valid
+    from codex_plugin_scanner.guard.mdm import runtime_request
 
-    asked: list[tuple[str, dict[str, object]]] = []
-
-    def reply(operation: str, fields: dict[str, object], expected: object) -> object:
-        # The transport compares exact types, so both real replies are named.
-        assert expected == (list, type(None))
-        asked.append((operation, fields))
-        return answer
-
-    monkeypatch.setattr(native, "restricted_native", reply)
-    text = "python3 /scratch/good.py"
-    assert not read_grants_valid(["/scratch/good.py"], text, workspace=tmp_path, home=tmp_path / "home")
-    assert asked == [
-        ("workspace_script_reads", {"command_text": text, "workspace": tmp_path, "home": tmp_path / "home"})
-    ]
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *args, **kwargs: answer)
+    with pytest.raises(RestrictedPytestError, match="Invalid workspace sandbox plan"):
+        workspace_sink._validated_plan(plan(tmp_path), COMMAND, tmp_path)

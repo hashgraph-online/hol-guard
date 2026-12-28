@@ -979,7 +979,7 @@
         "changed": "The local CLI grant changed before launch.",
         "blocked": "This device blocked the local CLI this command launches."
       },
-      "plan_feature": "local-cli-hook-grant-plan-v1",
+      "plan_feature": "local-cli-hook-grant-plan-v2",
       "plan_command": "local-cli-hook-grant-plan",
       "workspace": {
         "fields": [
@@ -1005,30 +1005,20 @@
           "capabilities"
         ],
         "backends": {"darwin": "macos-seatbelt", "linux": "linux-bubblewrap"},
-        "feature": "workspace-command-binding-v1",
+        "feature": "workspace-command-binding-v2",
         "command": "workspace-command-binding"
       },
-      "grant_fields": ["cli_id", "identity_hash", "name", "capabilities"],
       "payload_fields": ["action", "connector", "contained_grant", "contained_route"],
       "contained": "allow-contained-with-grant",
       "blocked": "block",
       "state_capabilities": ["state-dir-read", "state-dir-write"],
-      "origin": ["grant_allowed", [true],
-        ["current_action", ["sandbox-required"], "accept",
-          ["current_action", ["review"],
-            ["current_reason_code", ["native_workspace_containment_executable_outside_roots"], "accept", null], null]], null],
       "plain": ["$unchanged", [true], "accept", ["action", ["allow", "block", "review"], "accept", null]],
       "route": {
         "decision": "deny",
         "minimum_action": "sandbox-required",
         "policy_action": "sandbox-required",
         "reason_code": "native_workspace_containment_required"
-      },
-      "capabilities": [
-        [], ["loopback-network"], ["state-dir-read"], ["loopback-network", "state-dir-read"],
-        ["state-dir-write"], ["loopback-network", "state-dir-write"], ["state-dir-read", "state-dir-write"],
-        ["loopback-network", "state-dir-read", "state-dir-write"]
-      ]
+      }
     },
     "direct": {
       "feature": "hook-direct-v1",

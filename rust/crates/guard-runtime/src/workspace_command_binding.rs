@@ -6,7 +6,8 @@ use guard_command::workspace_launch::{
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-pub(crate) const FEATURE: &str = "workspace-command-binding-v1";
+pub(crate) const COMMAND_FEATURE: &str = "workspace-command-binding-v1";
+pub(crate) const FEATURE: &str = "workspace-command-binding-v2";
 pub(crate) const COMMAND: &str = "workspace-command-binding";
 
 pub(crate) fn checks<'a>(command: &'a str, suffix: &str) -> Option<&'a str> {
@@ -87,6 +88,10 @@ pub(crate) fn bind<'a>(
 pub(crate) fn answer(input: &[u8]) -> Result<Value, String> {
     let invalid = "workspace_command_binding_invalid";
     let request: Value = serde_json::from_slice(input).map_err(|_| invalid)?;
+    if let Some(scope) = request.get("scope") {
+        let result = scope_result(&request, scope);
+        return Ok(json!({"binding":result}));
+    }
     let binding = bind(
         request["plan"].as_object().ok_or(invalid)?,
         request["command"].as_str().ok_or(invalid)?,
@@ -94,4 +99,15 @@ pub(crate) fn answer(input: &[u8]) -> Result<Value, String> {
         request["backend"].as_str().ok_or(invalid)?,
     );
     Ok(json!({"command": binding.map(|b| b.command)}))
+}
+
+// Only the Unix workspace launcher can consume these plans. Other hosts
+// retain the command-only protocol but never attest a Unix grant.
+fn scope_result(request: &Value, scope: &Value) -> &'static str {
+    #[cfg(unix)]
+    if let Some(result) = crate::contained_workspace_sink::launcher_binding(request, scope) {
+        return result;
+    }
+    let _ = (request, scope);
+    "invalid"
 }

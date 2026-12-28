@@ -102,6 +102,7 @@ mod wrapper;
 mod written;
 
 use paths::{expand_user, py_normal, search_path, wire_path};
+pub(crate) use plan_check::launcher_binding;
 use plan_check::{plan_paths, sibling_root, validated_plan};
 use runner::{bootstrap_init, Launch, PrivateRoot};
 use snapshot::read_request;

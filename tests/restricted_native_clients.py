@@ -214,12 +214,6 @@ def stub_receipt_routes(monkeypatch: pytest.MonkeyPatch, *, base_plan: bool = Fa
     def native(operation: str, fields: dict[str, object], expected: type) -> object:
         if operation == "contained_expectation" and ("route" in fields or "evidence" in fields):
             return contained_expectation_reply(fields)
-        if base_plan and operation == "workspace_grant_script_roots":
-            plan = fields["plan"]
-            assert fields["expected"] is None and isinstance(plan, dict)
-            assert plan["grant_identity_hash"] is None and plan["capabilities"] == []
-            assert plan["read_only_roots"] == []
-            return []
         return original(operation, fields, expected)
 
     monkeypatch.setattr(native_restricted_pytest, "restricted_native", native)

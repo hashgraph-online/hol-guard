@@ -155,14 +155,6 @@ pub(crate) fn contained_route() -> Value {
 /// The installed bridge also reads answers from earlier residents. Keep
 /// the route binding and accepted capability sets with the grant producer.
 pub(crate) fn reply_contract() -> Value {
-    let mut sets = vec![Vec::new()];
-    for name in GRANT_CAPABILITIES {
-        for index in 0..sets.len() {
-            let mut next = sets[index].clone();
-            next.push(name);
-            sets.push(next);
-        }
-    }
     let mut route = contained_route();
     // Earlier releases may use different explanatory text.
     if let Some(fields) = route.as_object_mut() {
@@ -179,19 +171,12 @@ pub(crate) fn reply_contract() -> Value {
         "request": guard_contracts::LOCAL_CLI_HOOK_REQUEST_SCHEMA,
         "result": guard_contracts::LOCAL_CLI_HOOK_RESULT_SCHEMA,
         "failures": {"changed": GRANT_CHANGED, "blocked": GRANT_BLOCKED},
-        "grant_fields": ["cli_id", "identity_hash", "name", "capabilities"],
         "payload_fields": ["action", "connector", "contained_grant", "contained_route"],
         "blocked": BLOCK,
         "state_capabilities": STATE_CAPABILITIES,
         "contained": ALLOW_CONTAINED_WITH_GRANT,
-        // Earlier residents widened reviews only for executables outside the roots.
-        "origin": ["grant_allowed", [true],
-            ["current_action", [SANDBOX], "accept",
-                ["current_action", ["review"],
-                    ["current_reason_code", [OUTSIDE_ROOTS_REASON], "accept", null], null]], null],
         "plain": ["$unchanged", [true], "accept", ["action", ["allow", BLOCK, "review"], "accept", null]],
         "route": route,
-        "capabilities": sets,
     })
 }
 

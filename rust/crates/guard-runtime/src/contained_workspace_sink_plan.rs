@@ -7,6 +7,42 @@ use crate::contained_workspace_grant_plan::ExpectedGrant;
 
 use super::*;
 
+/// The installed launcher owns the second receipt and grant recheck. Admit
+/// its exact twenty-field plan here, using the sink's grant and path checks.
+pub(crate) fn launcher_binding(request: &Value, scope: &Value) -> Option<&'static str> {
+    use crate::contained_workspace_grant_plan::checked_roots;
+
+    let plan = request.get("plan")?.as_object()?;
+    let workspace = scope.get("workspace")?.as_str()?;
+    let home = match scope.get("home")? {
+        Value::Null => None,
+        path => Some(path.as_str()?),
+    };
+    let expected = scope.get("expected")?;
+    if !Path::new(workspace).is_absolute()
+        || plan.len() != PLAN_FIELDS.len()
+        || !PLAN_FIELDS.iter().all(|key| plan.contains_key(*key))
+    {
+        return None;
+    }
+    let scripts = checked_roots(plan, expected)?;
+    let Some(binding) = bind(
+        plan,
+        request.get("command")?.as_str()?,
+        request.get("publish")?.as_bool()?,
+        request.get("backend")?.as_str()?,
+    ) else {
+        return Some("mismatch");
+    };
+    if py_normal(plan["workspace"].as_str()?) != workspace
+        || !(plan["linked_git"].is_null() || linked_git(&plan["linked_git"]))
+        || !read_grants_match(&scripts, binding.command, workspace, home)
+    {
+        return Some("mismatch");
+    }
+    Some("accepted")
+}
+
 /// A plan `prepare_workspace_contained` returned and the checks admitted.
 pub(super) struct Plan {
     /// Checked on every host, because the plan is one contract; read only by

@@ -8,7 +8,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from . import store_storage_gate
@@ -30,7 +30,6 @@ _TIMEOUT_SECONDS = 10.0
 # The request carries the caller environment, as the identity call it replaces did.
 _MAX_REQUEST_BYTES = 2 * 1024 * 1024
 ALLOW_CONTAINED_WITH_GRANT: str = _WIRE["contained"]
-_CONTAINED_GRANT_FIELDS = frozenset(_WIRE["grant_fields"])
 _PAYLOAD_FIELDS = frozenset(_WIRE["payload_fields"])
 
 
@@ -124,17 +123,29 @@ def local_cli_contained_grant(
     if not isinstance(action, str):
         return None
     if action == ALLOW_CONTAINED_WITH_GRANT:
-        # Only a sandbox-bound action is widened, and only by a well-formed grant.
-        grant = _contained_grant(payload.get("contained_grant"))
-        route = _contained_route(payload.get("contained_route"))
-        if (
-            projected_route(_WIRE["origin"], request, {}) != "accept"
-            or grant is None
-            or route is None
-            or "connector" in payload
-        ):
+        from .mdm.runtime_request import runtime_answer
+
+        deadline = time.monotonic() + 2.0
+        verdict = runtime_answer(
+            _WIRE["plan_feature"],
+            _WIRE["plan_command"],
+            {
+                "operation": "widening",
+                "current_action": current_action,
+                "current_reason_code": reason_code,
+                "grant_allowed": grant_allowed,
+                "payload": payload,
+            },
+            output_limit=4096,
+            deadline=deadline if operation_deadline is None else min(deadline, operation_deadline),
+            bounded_input=True,
+            allow_bundled_helper=True,
+        )
+        if verdict is None or verdict.get("accepted") is not True:
             return None
-        return action, grant, route
+        fields = payload["contained_grant"]
+        grant = ContainedGrant(fields["cli_id"], fields["identity_hash"], fields["name"], tuple(fields["capabilities"]))
+        return action, grant, payload["contained_route"]
     # Only a grant can change the action, and only to allow, block or review.
     if (
         "contained_grant" in payload
@@ -152,35 +163,6 @@ def launch_env(path: str | None) -> dict[str, str]:
     if path is not None:
         env["PATH"] = path
     return env
-
-
-def _contained_route(value: object) -> Mapping[str, str] | None:
-    """Bind the route to the Rust verdict while allowing earlier reason text."""
-    if not isinstance(value, dict):
-        return None
-    reason = value.get("reason")
-    if not isinstance(reason, str) or not reason or value != {**_WIRE["route"], "reason": reason}:
-        return None
-    return dict(value)
-
-
-def _contained_grant(value: object) -> ContainedGrant | None:
-    if not isinstance(value, dict) or set(value) != _CONTAINED_GRANT_FIELDS:
-        return None
-    fields = cast(dict[str, object], value)
-    cli_id, identity_hash, name, capabilities = (
-        fields["cli_id"],
-        fields["identity_hash"],
-        fields["name"],
-        fields["capabilities"],
-    )
-    if not (isinstance(cli_id, str) and cli_id and isinstance(name, str) and name):
-        return None
-    if not isinstance(identity_hash, str) or len(identity_hash) != 64 or set(identity_hash) - set("0123456789abcdef"):
-        return None
-    if not isinstance(capabilities, list) or capabilities not in _WIRE["capabilities"]:
-        return None
-    return ContainedGrant(cli_id, identity_hash, name, tuple(capabilities))
 
 
 def _raise_store_failure(store: GuardStore, code: str) -> None:
