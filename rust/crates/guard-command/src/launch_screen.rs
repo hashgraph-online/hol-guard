@@ -127,19 +127,33 @@ impl Screen {
         };
         let mut downloads = std::collections::BTreeSet::new();
         let mut cwd = std::path::PathBuf::new();
+        let mut lastpipe = false;
         let mut commands = commands.into_iter().peekable();
         while let Some(command) = commands.next() {
             let text: String = chars[command.start..command.end].iter().collect();
-            if let Ok(words) = shell_tokens(&text, preserve_backslash) {
+            let redirects = crate::command_structure::extract_command_redirects(&text, &[]);
+            let words = if redirects.is_empty() {
+                shell_tokens(&text, preserve_backslash)
+            } else {
+                Ok(
+                    crate::command_segment_parsing::shell_tokens_without_redirects(
+                        &text, 0, &redirects,
+                    ),
+                )
+            };
+            if let Ok(words) = words {
                 let argv = self.argv(&words);
                 if let Some((exe, args)) = argv.split_first() {
                     let name = program(exe);
+                    let parent = (command.pipeline_index == 0 || lastpipe)
+                        && commands
+                            .peek()
+                            .is_none_or(|next| next.group_index != command.group_index);
+                    if parent {
+                        crate::command_model::set_lastpipe(&mut lastpipe, name, args);
+                    }
                     if name == "cd" {
-                        if command.pipeline_index > 0
-                            || commands
-                                .peek()
-                                .is_some_and(|next| next.group_index == command.group_index)
-                        {
+                        if !parent {
                             continue;
                         }
                         if let [dir] = args {
@@ -171,9 +185,7 @@ impl Screen {
                             })
                         })
                     {
-                        for redirect in
-                            crate::command_structure::extract_command_redirects(&text, &[])
-                        {
+                        for redirect in redirects {
                             if matches!(redirect.operator.as_str(), ">" | "1>" | ">>" | "1>>") {
                                 downloads.insert(download_path(&cwd, &redirect.target));
                             }

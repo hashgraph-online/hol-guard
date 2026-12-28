@@ -107,9 +107,6 @@ static CHECKOUT_TARGET: LazyLock<Regex> = LazyLock::new(|| {
 static COMMIT_SHA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[0-9a-fA-F]{40}$").expect("valid sha pattern"));
 
-static PUBLISH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)\b(?:packages|contents|id-token)["']?\s*:\s*["']?write\b"#).expect("publish")
-});
 static OUTSIDE_TEXT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\$\{\{\s*github\.event\.(?:issue|comment|pull_request|review)\.(?:title|body|head\.ref)\b").expect("external text")
 });
@@ -122,29 +119,83 @@ struct Publishing {
     write: bool,
 }
 
-// Outside quoted scalars, YAML comments require a preceding separator.
-fn mapping_value(raw: &str) -> &str {
-    let value = raw.trim();
-    let mut quote = None;
-    let mut chars = value.char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
-        match quote {
-            Some('"') if c == '\\' => {
-                chars.next();
+// Read scalars as strings (including "on"). Bound nesting and charge copies of
+// anchored values against the same budget as the original document.
+fn workflow(text: &str) -> Option<serde_json::Value> {
+    use saphyr_parser::{Event, Parser};
+    use serde_json::Value;
+    let mut stack: Vec<(Value, Option<String>, usize, usize)> = Vec::new();
+    let mut anchors = std::collections::BTreeMap::<usize, (Value, usize)>::new();
+    let mut budget = 4 * 1024 * 1024usize;
+    let mut root = None;
+    for next in Parser::new_from_str(text).take(65536) {
+        let (event, _) = next.ok()?;
+        let before = budget;
+        budget = budget.checked_sub(64)?;
+        let (node, id, start) = match event {
+            Event::StreamEnd => return root,
+            Event::MappingStart(id, _) | Event::SequenceStart(id, _) => {
+                if stack.len() >= 48 {
+                    return None;
+                }
+                let node = if matches!(event, Event::MappingStart(..)) {
+                    Value::Object(Default::default())
+                } else {
+                    Value::Array(Vec::new())
+                };
+                stack.push((node, None, id, before));
+                continue;
             }
-            Some('\'') if c == '\'' && chars.next_if(|(_, n)| *n == '\'').is_some() => (),
-            Some(q) if q == c => quote = None,
-            None if c == '#' && (i == 0 || value[..i].ends_with(char::is_whitespace)) => {
-                return value[..i].trim_end()
+            Event::MappingEnd | Event::SequenceEnd => {
+                let (node, _, id, start) = stack.pop()?;
+                (node, id, start)
             }
-            None if matches!(c, '"' | '\'') => quote = Some(c),
-            _ => (),
+            Event::Scalar(value, _, id, _) => {
+                budget = budget.checked_sub(value.len())?;
+                (Value::String(value.into_owned()), id, before)
+            }
+            Event::Alias(id) => {
+                let (node, cost) = anchors.get(&id)?;
+                budget = budget.checked_sub(*cost)?;
+                (node.clone(), 0, before)
+            }
+            _ => continue,
+        };
+        if id != 0 {
+            let cost = start - budget;
+            budget = budget.checked_sub(cost)?;
+            anchors.insert(id, (node.clone(), cost));
+        }
+        let Some((parent, key, _, _)) = stack.last_mut() else {
+            if root.replace(node).is_some() {
+                return None;
+            }
+            continue;
+        };
+        match parent {
+            Value::Array(items) => items.push(node),
+            Value::Object(map) => {
+                if let Some(k) = key.take() {
+                    map.insert(k, node);
+                } else {
+                    *key = Some(node.as_str()?.to_owned());
+                }
+            }
+            _ => return None,
         }
     }
-    value
+    None
 }
 
-fn publishing(lines: &[&str]) -> Publishing {
+fn grants_write(scope: &serde_json::Value) -> bool {
+    let permissions = &scope["permissions"];
+    permissions == "write-all"
+        || ["contents", "packages", "id-token"]
+            .iter()
+            .any(|key| permissions[*key] == "write")
+}
+
+fn publishing(doc: &serde_json::Value) -> Publishing {
     static RUN_PUBLISH: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^(?:npm\s+publish|cargo\s+publish|gh\s+release\s+(?:create|upload))\b")
             .expect("release command")
@@ -153,98 +204,75 @@ fn publishing(lines: &[&str]) -> Publishing {
         Regex::new(r#">>\s*["']?\$(?:GITHUB_ENV|\{GITHUB_ENV\})["']?(?:\s|$)"#)
             .expect("environment destination")
     });
-    let mut result = Publishing::default();
-    let mut parents: Vec<(usize, &str)> = Vec::new();
-    let (mut cache, mut release) = (false, false);
-    for line in lines {
-        let text = line.trim();
-        if text.is_empty() {
+    let events = &doc["on"];
+    let mut result = Publishing {
+        public: [
+            "pull_request_target",
+            "issue_comment",
+            "issues",
+            "pull_request_review_comment",
+        ]
+        .into_iter()
+        .any(|event| {
+            events == event
+                || events.get(event).is_some()
+                || events
+                    .as_array()
+                    .is_some_and(|list| list.iter().any(|v| v == event))
+        }),
+        write: grants_write(doc),
+        ..Default::default()
+    };
+    let Some(jobs) = doc["jobs"].as_object() else {
+        return result;
+    };
+    for job in jobs.values() {
+        result.write |= grants_write(job);
+        let Some(steps) = job["steps"].as_array() else {
             continue;
-        }
-        let indent = line.len() - line.trim_start().len();
-        while parents.last().is_some_and(|(level, key)| {
-            *level > indent || (*level == indent && !(*key == "steps" && text.starts_with("- ")))
-        }) {
-            parents.pop();
-        }
-        let top = parents.first().map(|p| p.1);
-        let parent = parents.last().map(|p| p.1);
-        let entry = text.strip_prefix("- ").unwrap_or(text);
-        let (raw, value) = entry.split_once(':').unwrap_or((entry, ""));
-        let key = raw.trim().trim_matches(['\'', '"']);
-        let value = mapping_value(value);
-        if (top.is_none() && key == "on") || (parent == Some("on") && parents.len() == 1) {
-            let events = if top.is_none() { value } else { key };
-            result.public |= events.split([',', '[', ']', '{', '}']).any(|event| {
-                matches!(
-                    event
-                        .split(':')
-                        .next()
-                        .unwrap_or("")
-                        .trim()
-                        .trim_matches(['\'', '"']),
-                    "pull_request_target"
-                        | "issue_comment"
-                        | "issues"
-                        | "pull_request_review_comment"
-                )
-            });
-        }
-        let job = top == Some("jobs") && parents.len() == 2;
-        if key == "permissions" && (top.is_none() || job) {
-            result.write |=
-                value.trim_matches(['\'', '"']) == "write-all" || PUBLISH.is_match(value);
-        } else if parent == Some("permissions")
-            && (parents.len() == 1 || (parents.len() == 3 && top == Some("jobs")))
-        {
-            result.write |= matches!(key, "packages" | "contents" | "id-token")
-                && value.trim_matches(['\'', '"']) == "write";
-        }
-        if top == Some("jobs") && parents.len() == 1 {
-            cache = false;
-            release = false;
-        }
-        let step = top == Some("jobs") && parents.get(2).is_some_and(|p| p.1 == "steps");
-        if step && parent != Some("run") && key == "uses" {
-            let action = value.trim_start_matches(['\'', '"']);
+        };
+        let (mut cache, mut release) = (false, false);
+        for step in steps {
+            let action = step["uses"].as_str().unwrap_or_default();
             cache |= action.starts_with("actions/cache@")
                 || action.starts_with("actions/cache/restore@");
             release |= action.starts_with("pypa/gh-action-pypi-publish@")
                 || action.starts_with("softprops/action-gh-release@");
-        }
-        if step && (key == "run" || parent == Some("run")) {
-            let cmd = if parent == Some("run") {
-                text
-            } else {
-                value.trim_matches(['\'', '"'])
+            let Some(script) = step["run"].as_str() else {
+                continue;
             };
-            if !release && (cmd.contains("publish") || cmd.contains("release")) {
-                let chars: Vec<_> = cmd.chars().collect();
-                release = crate::parser_segments::split_pipelines_including_background(cmd, false)
-                    .map(|parts| {
-                        parts.iter().any(|p| {
-                            let command: String = chars[p.start..p.end].iter().collect();
-                            RUN_PUBLISH.is_match(command.trim_start())
-                        })
-                    })
-                    .unwrap_or_else(|_| RUN_PUBLISH.is_match(cmd));
+            for cmd in crate::shell_comment_lines::mask_comments(script)
+                .lines()
+                .map(str::trim)
+            {
+                if !release && (cmd.contains("publish") || cmd.contains("release")) {
+                    let chars: Vec<_> = cmd.chars().collect();
+                    release =
+                        crate::parser_segments::split_pipelines_including_background(cmd, false)
+                            .map(|parts| {
+                                parts.iter().any(|p| {
+                                    let command: String = chars[p.start..p.end].iter().collect();
+                                    RUN_PUBLISH.is_match(command.trim_start())
+                                })
+                            })
+                            .unwrap_or_else(|_| RUN_PUBLISH.is_match(cmd));
+                }
+                result.environment |=
+                    OUTSIDE_TEXT.is_match(cmd) && ENV.is_match(cmd) && !cmd.starts_with('#');
             }
-            result.environment |=
-                OUTSIDE_TEXT.is_match(cmd) && ENV.is_match(cmd) && !cmd.starts_with('#');
         }
         result.shared |= cache && release;
-        if parent != Some("run")
-            && (value.is_empty() || value.starts_with(['|', '>']))
-            && entry.contains(':')
-        {
-            parents.push((indent, key));
-        }
     }
     result
 }
 
 /// The rules a workflow's `text` matches, in rule order and each at most once.
 pub fn detect_ci_workflow_risk(text: &str) -> Vec<CiWorkflowRule> {
+    scan_ci_workflow(text).0
+}
+
+/// Keep line-based findings even when YAML could not be fully inspected.
+pub fn scan_ci_workflow(text: &str) -> (Vec<CiWorkflowRule>, bool) {
     let lines: Vec<&str> = text
         .lines()
         .filter(|line| !line.trim_start().starts_with('#'))
@@ -254,14 +282,15 @@ pub fn detect_ci_workflow_risk(text: &str) -> Vec<CiWorkflowRule> {
         GH_PR_CHECKOUT.is_match(line)
             || (CHECKOUT_TARGET.is_match(line) && UNTRUSTED_REF.is_match(line))
     });
-    let publishing = publishing(&lines);
+    let doc = workflow(text);
+    let publishing = doc.as_ref().map(publishing).unwrap_or_default();
     let write_all = outside_action_inputs(&lines).any(|line| WRITE_ALL.is_match(line));
     let untrusted_checkout = any(&PRIVILEGED_TRIGGER) && any(&CHECKOUT) && checks_out_head;
     let unpinned = lines
         .iter()
         .filter_map(|line| USES.captures(line))
         .any(|captures| is_unpinned(&captures[1]));
-    [
+    let rules = [
         (untrusted_checkout, UNTRUSTED_CHECKOUT),
         (write_all, WRITE_ALL_PERMISSIONS),
         (unpinned, UNPINNED_ACTION),
@@ -305,7 +334,8 @@ pub fn detect_ci_workflow_risk(text: &str) -> Vec<CiWorkflowRule> {
     ]
     .into_iter()
     .filter_map(|(found, rule)| found.then_some(rule))
-    .collect()
+    .collect();
+    (rules, doc.is_some())
 }
 
 /// The lines that are not an action's `with:` inputs.

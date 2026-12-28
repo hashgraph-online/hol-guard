@@ -10,7 +10,7 @@
 //! than the workflow bound, one that is not UTF-8, one the snapshot left out,
 //! or a symlink or special file where a workflow could be.
 
-use guard_command::ci_workflow_risk::detect_ci_workflow_risk;
+use guard_command::ci_workflow_risk::scan_ci_workflow;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -46,6 +46,7 @@ pub(super) struct WorkflowScan {
     files_scanned: usize,
     skipped_oversize: usize,
     skipped_not_text: usize,
+    yaml_incomplete: bool,
     unread: usize,
     linked: usize,
     finding_cap_hit: bool,
@@ -98,7 +99,9 @@ impl WorkflowScan {
             return;
         };
         self.files_scanned += 1;
-        for rule in detect_ci_workflow_risk(text) {
+        let (rules, complete) = scan_ci_workflow(text);
+        self.yaml_incomplete |= !complete;
+        for rule in rules {
             let finding_id = self.finding_id(rule.id, relative);
             if self.findings.contains_key(&finding_id) {
                 continue;
@@ -149,6 +152,7 @@ impl WorkflowScan {
             (self.path_too_long, "path_too_long"),
             (self.skipped_oversize > 0, "workflow_oversize"),
             (self.skipped_not_text > 0, "workflow_not_text"),
+            (self.yaml_incomplete, "workflow_yaml_incomplete"),
             (self.unread > 0, "workflow_unread"),
             (self.linked > 0, "workflow_linked"),
         ] {

@@ -130,6 +130,7 @@ pub(super) fn check(
     );
     let mut known_context = super::Known::default();
     let mut directory = cwd.to_path_buf();
+    let mut lastpipe = false;
     let mut uncertain = false;
     let mut incomplete = false;
     let mut launches = Vec::new();
@@ -165,15 +166,20 @@ pub(super) fn check(
                 ));
             }
         }
+        let parent = (segment.pipeline_index == 0 || lastpipe)
+            && model
+                .segments
+                .get(index + 1)
+                .is_none_or(|next| next.execution_context != segment.execution_context);
+        if !parent {
+            continue;
+        }
+        guard_command::command_model::set_lastpipe(
+            &mut lastpipe,
+            segment.executable.as_deref().unwrap_or_default(),
+            &segment.arguments,
+        );
         match segment.executable.as_deref() {
-            Some("cd")
-                if segment.pipeline_index > 0
-                    || model.segments.get(index + 1).is_some_and(|next| {
-                        next.execution_context == segment.execution_context
-                    }) =>
-            {
-                ()
-            }
             Some("cd")
                 if matches!(
                     chars[..segment.start.min(chars.len())]

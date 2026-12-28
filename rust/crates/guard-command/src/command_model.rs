@@ -43,13 +43,28 @@ pub struct CommandSegment {
     pub end: usize,
 }
 
+/// Track an explicit Bash lastpipe setting in the parent shell.
+pub fn set_lastpipe(enabled: &mut bool, executable: &str, args: &[String]) {
+    if executable == "shopt" && args.iter().any(|v| v == "lastpipe") {
+        match args.first().map(String::as_str) {
+            Some("-s") => *enabled = true,
+            Some("-u") => *enabled = false,
+            _ => {}
+        }
+    }
+}
+
 impl CommandSegment {
     /// Resolve an explicit env invocation without using the parent process environment.
     pub fn env_launch(
         &self,
         cwd: &std::path::Path,
     ) -> Option<(Vec<String>, std::path::PathBuf, bool)> {
-        let (first, args) = self.tokens.split_first()?;
+        let start = self
+            .tokens
+            .iter()
+            .position(|t| crate::command_tokens::env_assignment_name(t).is_none())?;
+        let (first, args) = self.tokens[start..].split_first()?;
         if std::path::Path::new(first).file_name()? != "env" {
             return None;
         }

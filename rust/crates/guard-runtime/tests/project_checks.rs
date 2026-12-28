@@ -44,7 +44,7 @@ fn project_and_command_contracts() {
     .unwrap();
     std::fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
     std::fs::write(root.path().join(".github/workflows/release.yml"),
-        "on: issue_comment # public event\npermissions: # release\n  contents: write # publish\njobs:\n  build:\n    steps: # release\n    - uses: actions/cache@v4\n    - run: echo \"${{ github.event.comment.body }}\" >> \"$GITHUB_ENV\"\n    - run: npm ci && npm publish\n"
+        "on: [\n  push,\n  issue_comment, # public event\n]\npermissions: # release\n  contents: write # publish\njobs:\n  build:\n    steps: # release\n    - uses: actions/cache@v4\n    - run: echo \"${{ github.event.comment.body }}\" >> \"$GITHUB_ENV\"\n    - run: npm ci && npm publish\n"
     ).unwrap();
     std::fs::write(
         root.path().join(".github/workflows/read.yml"),
