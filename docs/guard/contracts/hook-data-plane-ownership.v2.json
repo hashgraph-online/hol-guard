@@ -520,6 +520,7 @@
    "paths": [
     "src/codex_plugin_scanner/guard/native_resident_client.py",
     "src/codex_plugin_scanner/guard/native_resident_client_pool.py",
+    "src/codex_plugin_scanner/guard/native_resident_pool_selection.py",
     "src/codex_plugin_scanner/guard/native_resident_command.py",
     "src/codex_plugin_scanner/guard/native_resident_health.py",
     "src/codex_plugin_scanner/guard/native_resident_prerequisite_reason.py",
