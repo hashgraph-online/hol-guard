@@ -56,8 +56,8 @@ def test_daemon_401_records_auth_audit(
         )
     path = f"/v1/requests/{request_id}/{route}" if request_id else "/v1/evidence"
     daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
-    daemon.start()
     try:
+        daemon.start()
         request = urllib.request.Request(
             f"http://127.0.0.1:{daemon.port}{path}",
             method=method,
