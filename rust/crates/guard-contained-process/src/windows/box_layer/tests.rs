@@ -9,6 +9,8 @@ use std::process::Command;
 
 #[path = "test_bench.rs"]
 mod bench;
+#[path = "folder_tests.rs"]
+mod folders;
 #[path = "root_tests.rs"]
 mod roots;
 #[path = "safety_tests.rs"]

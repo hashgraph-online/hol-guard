@@ -7,10 +7,13 @@ use crate::windows::publish_changes::{aliased, linked};
 use guard_runtime_windows_process::{create_owner_only_directory, is_single_link_handle};
 use guard_undo_journal::Budget;
 use std::collections::BTreeSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::OpenOptions;
 use std::io::{self, Write};
+use std::os::windows::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
+
+const REPARSE_POINT: u32 = 0x400;
 
 pub(super) struct Root {
     pub(super) live: PathBuf,
@@ -33,14 +36,35 @@ impl Root {
     }
 }
 
+/// What is at `relative` in `root`, looked up one folder at a time. A file or
+/// a link on the way also makes the rest of the path impossible to find, and
+/// that does not show that a folder was removed.
+fn walked(root: &Path, relative: &Path) -> Folder {
+    let mut path = root.to_path_buf();
+    let steps = relative.components().map(|part| part.as_os_str());
+    for step in std::iter::once(OsStr::new("")).chain(steps) {
+        if !step.is_empty() {
+            path.push(step);
+        }
+        match path.symlink_metadata() {
+            Ok(found) if found.is_dir() && found.file_attributes() & REPARSE_POINT == 0 => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound && path != root => {
+                return Folder::Gone;
+            }
+            _ => return Folder::Unsure,
+        }
+    }
+    Folder::There
+}
+
 /// What a `cd` finds in the layer. See [`Layer::folder`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Folder {
     There,
     /// A step removed it, or it is not in the live workspace either.
     Gone,
-    /// The copy was made without it, something else has its name, or it could
-    /// not be looked up.
+    /// The copy was made without it, something else has its name or the name
+    /// of a folder it is in, or it could not be looked up.
     Unsure,
 }
 
@@ -137,17 +161,14 @@ impl Layer {
         else {
             return Folder::Unsure;
         };
-        let missing = |path: &Path| {
-            path.symlink_metadata()
-                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-        };
-        let copy = root.copy.join(&relative);
-        if copy.is_dir() {
-            Folder::There
-        } else if missing(&copy) && (root.before.holds_directory(&relative) || missing(live)) {
+        match walked(&root.copy, &relative) {
             Folder::Gone
-        } else {
-            Folder::Unsure
+                if !root.before.holds_directory(&relative)
+                    && walked(&root.live, &relative) != Folder::Gone =>
+            {
+                Folder::Unsure
+            }
+            found => found,
         }
     }
 
