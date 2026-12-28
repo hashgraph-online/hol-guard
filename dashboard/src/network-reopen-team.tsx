@@ -31,9 +31,12 @@ export function ReopenTeam({ thread, network, device, apps, previous, ready, con
   if (!folder || thread.folders?.length !== team.length || !thread.folders.every((path) => path === folder)) return null;
   const opened = previous?.filter((p): p is ContextWorkspaceScope => !!p && p.workspace === folder && !p.sources.length);
   const available = opened?.length === team.length;
+  // Larger conversations can reuse open projects, but a single setup
+  // request can only grant two to four distinct apps.
+  if (!available && (team.length < 2 || team.length > 4 || new Set(team).size !== team.length)) return null;
   const occupied = connection.allProjects.some((p) => p.workspace === folder && team.includes(p.app));
   const enabled = ready && team.every((app) => apps.includes(app)) && connection.approval !== undefined;
-  if (!pending && !confirm && (!enabled || (occupied && !available))) return null;
+  if (!pending && !confirm && (!enabled || (occupied && !available && !failed))) return null;
 
   const label = "Use this team again";
   const names = team.map(name).join(" → ");
@@ -86,7 +89,7 @@ export function ReopenTeam({ thread, network, device, apps, previous, ready, con
       </details>
       <p>{available ? "Use the same reply order." : "Reopen each agent’s own notes."} You choose when to send.</p>
       {!available && team.some(app => app === "grok-bot" || app === "muse-cloud") && <p>Cloud accounts stay disconnected.</p>}
-      <ActionButton disabled={pending || !enabled} onClick={() => start(folder)}>
+      <ActionButton disabled={pending || !enabled || (occupied && !available)} onClick={() => start(folder)}>
         {pending ? "Opening notes…" : label}
       </ActionButton>
       {failed && !available && <p role="alert">Couldn’t reopen these notes. Choose the project again in Add an agent.</p>}

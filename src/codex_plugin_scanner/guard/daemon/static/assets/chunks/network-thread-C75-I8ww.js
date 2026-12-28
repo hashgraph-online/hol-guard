@@ -1,5 +1,5 @@
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-BXQ1Qphn.js";
+import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-6BS57tFk.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-Dl3rP5wb.js";
 import "./connect-guard-cloud-button-CU7930F7.js";
 import "./app-catalog-QSejsdJy.js";
@@ -428,9 +428,10 @@ function ReopenTeam({ thread, network, device, apps, previous, ready, connection
   if (!folder || thread.folders?.length !== team.length || !thread.folders.every((path) => path === folder)) return null;
   const opened = previous?.filter((p) => !!p && p.workspace === folder && !p.sources.length);
   const available = opened?.length === team.length;
+  if (!available && (team.length < 2 || team.length > 4 || new Set(team).size !== team.length)) return null;
   const occupied = connection.allProjects.some((p) => p.workspace === folder && team.includes(p.app));
   const enabled = ready && team.every((app) => apps.includes(app)) && connection.approval !== void 0;
-  if (!pending && !confirm && (!enabled || occupied && !available)) return null;
+  if (!pending && !confirm && (!enabled || occupied && !available && !failed)) return null;
   const label = "Use this team again";
   const names = team.map(name).join(" → ");
   function start(path) {
@@ -490,7 +491,7 @@ function ReopenTeam({ thread, network, device, apps, previous, ready, connection
       " You choose when to send."
     ] }),
     !available && team.some((app) => app === "grok-bot" || app === "muse-cloud") && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Cloud accounts stay disconnected." }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: pending || !enabled, onClick: () => start(folder), children: pending ? "Opening notes…" : label }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: pending || !enabled || occupied && !available, onClick: () => start(folder), children: pending ? "Opening notes…" : label }),
     failed && !available && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t reopen these notes. Choose the project again in Add an agent." }),
     confirm && /* @__PURE__ */ jsxRuntimeExports.jsx(
       SettingsSaveProofModal,
