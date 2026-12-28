@@ -385,15 +385,15 @@ pub(crate) fn run(config_text: &str) -> i32 {
         )
     };
     let environment = SessionEnvironment::current();
-    let notes = compact_note::pending(&event, home.as_deref(), config_text);
+    // After the checks, so that reading a session never takes their time.
+    let notes = |event: &[u8]| compact_note::pending(event, home.as_deref(), config_text);
+    let answer = |output| write_output(&compact_note::added(output, notes(&event).as_ref()));
     match session_output(config_text, &environment, deadline, start) {
-        Ok(output) => write_output(&compact_note::added(output, notes.as_deref())),
+        Ok(output) => answer(output),
         Err(reason) => {
             if reason == SETTINGS_DRIFT {
                 match refresh::run(config_text, &environment, deadline) {
-                    Some(Ok(output)) => {
-                        return write_output(&compact_note::added(output, notes.as_deref()))
-                    }
+                    Some(Ok(output)) => return answer(output),
                     Some(Err(())) => {
                         let _ = writeln!(io::stderr(), "claude managed hook refresh failed");
                         return 2;
@@ -404,7 +404,7 @@ pub(crate) fn run(config_text: &str) -> i32 {
             if let Some(home) = &home {
                 hook_bridge_fallback::note(home, "claude-code", Fallback::ContractDrift);
             }
-            fallback::hand_off(&fallback, &event, late, notes.as_deref())
+            fallback::hand_off(&fallback, &event, late, &notes)
         }
     }
 }

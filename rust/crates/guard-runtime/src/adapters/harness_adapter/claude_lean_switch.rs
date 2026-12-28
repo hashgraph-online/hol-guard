@@ -11,8 +11,10 @@ use serde_json::{json, Map, Value};
 use super::super::files::{self, Change, Object};
 use super::super::managed_install_target::{published, stopped, INVALID};
 use super::super::{claude_settings, install_apply, Ctx};
-use super::{editable, pick, record_path, state, text, turn_off, turn_on, view, Record, State};
-use crate::claude_hook_config::missing_events;
+use super::{
+    editable, on_elsewhere, pick, record_path, state, text, turn_off, turn_on, view, Record, State,
+};
+use crate::claude_hook_config::{answers_summaries, missing_events};
 use crate::claude_session_start_contract::contract;
 use crate::codex_hook_identity::current_process_identity;
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
@@ -21,6 +23,7 @@ use crate::transition_files::{with_owned, Budget, OwnedFailure, OwnedSpec};
 pub(super) const BUSY: &str = "claude_settings_busy";
 pub(super) const ELSEWHERE: &str = "claude_config_elsewhere";
 pub(super) const LIMIT: &str = "claude_lean_limit_invalid";
+pub(super) const OTHER_HOME: &str = "claude_lean_on_in_other_home";
 pub(super) const NOT_INSTALLED: &str = "claude_guard_not_installed";
 pub(super) const TOO_LARGE: &str = "claude_sessions_too_large";
 pub(super) const UNAVAILABLE: &str = "claude_settings_unavailable";
@@ -56,6 +59,7 @@ pub(crate) fn dispatch(args: &Map<String, Value>, guard_home: &str) -> KindResul
         Some(_) => Err(ERR_INVALID),
     };
     let subagents = flag("subagents", true)?;
+    let wants_text = flag("text", false)?;
     let action = args
         .get("action")
         .and_then(Value::as_str)
@@ -63,6 +67,13 @@ pub(crate) fn dispatch(args: &Map<String, Value>, guard_home: &str) -> KindResul
         .ok_or(ERR_INVALID)?;
     let mut held = None;
     let answer = context(home, guard_home, claude_home).and_then(|ctx| {
+        if action == "enable" {
+            // A limit of the user's own stays, whatever size would fit.
+            let (found, _) = run(&ctx, &Action::Status)?;
+            if found["state"] == "yours" {
+                return Ok((found, false));
+            }
+        }
         let action = match action {
             "status" => Action::Status,
             "disable" => Action::Off,
@@ -82,7 +93,6 @@ pub(crate) fn dispatch(args: &Map<String, Value>, guard_home: &str) -> KindResul
         };
         run(&ctx, &action)
     });
-    let wants_text = flag("text", false)?;
     Ok(match answer {
         Ok((state, changed)) => json!({
             "ok": true, "state": state,
@@ -214,6 +224,13 @@ fn plan(ctx: &Ctx, path: &Path, action: &Action) -> Result<Plan, &'static str> {
             let wire = claude_settings::wire_object(&settings.entries);
             if !missing_events(&contract, &wire).is_ok_and(|missing| missing.is_empty()) {
                 return Err(NOT_INSTALLED);
+            }
+            // Without the hook that runs after a summary, no notes come back.
+            if !answers_summaries(&contract, &wire) {
+                return Err(NOT_INSTALLED);
+            }
+            if on_elsewhere(&ctx.guard_home, path) {
+                return Err(OTHER_HOME);
             }
             if found == State::Yours {
                 return Ok(unchanged(&settings));

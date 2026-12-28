@@ -5,6 +5,8 @@ use serde_json::Value;
 use super::switch;
 use crate::context_usage_meter::grouped;
 
+const NEW_SESSION: &str = "Start a new Claude Code session to use the change.\n";
+
 pub(super) fn state(state: &Value, changed: bool) -> String {
     let path = state["config_path"].as_str().unwrap_or("settings.json");
     match state["state"].as_str() {
@@ -19,17 +21,24 @@ pub(super) fn state(state: &Value, changed: bool) -> String {
             text.push_str(if state["subagents"] == Value::Bool(false) {
                 "Sub-agents are off: Claude Code cannot use its Agent and Workflow tools.\n"
             } else {
-                "Sub-agents work as before.\n"
+                "Sub-agents stay on.\n"
             });
             if changed {
-                text.push_str("Start a new Claude Code session to use it.\n");
+                text.push_str(NEW_SESSION);
             }
             text + &format!("Settings: {path}\n")
         }
+        Some("yours") if changed => format!(
+            "Guard took back the rest of what it had set in {path}. The summary limit there is \
+             yours, so Guard left it alone.\n{NEW_SESSION}"
+        ),
         Some("yours") => format!(
             "Claude Code already has a summary limit you set in {path}, so Guard left it alone.\n"
         ),
-        _ => format!("Lean sessions are off for Claude Code.\nSettings: {path}\n"),
+        _ => format!(
+            "Lean sessions are off for Claude Code.\n{}Settings: {path}\n",
+            if changed { NEW_SESSION } else { "" }
+        ),
     }
 }
 
@@ -41,8 +50,12 @@ pub(super) fn failure(code: &str, held: Option<u64>) -> String {
              --limit sets a size anyway.",
             grouped(held.unwrap_or_default())
         ),
-        switch::NOT_INSTALLED => "Guard is not set up for Claude Code in this home. Run \
-             `hol-guard install claude-code` first. Nothing was changed."
+        switch::NOT_INSTALLED => "Guard's hooks for Claude Code are missing, incomplete or turned \
+             off in this home. Run `hol-guard install claude-code` first, and check that \
+             settings.json does not set disableAllHooks. Nothing was changed."
+            .to_owned(),
+        switch::OTHER_HOME => "Lean sessions are on for another Claude Code home that uses the \
+             same Guard home. Turn them off there first. Nothing was changed."
             .to_owned(),
         switch::ELSEWHERE => "CLAUDE_CONFIG_DIR points Claude Code at another folder, which Guard \
              does not manage. Nothing was changed."

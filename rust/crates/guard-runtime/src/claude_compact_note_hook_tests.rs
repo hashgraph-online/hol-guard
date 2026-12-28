@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use super::{added, pending, shortened, LONGEST_CONTEXT};
+use super::{added, pending, session, LONGEST_CONTEXT};
+use crate::claude_compact_note::units;
 use crate::claude_session_start::context_output;
 
 const OWN: &str = "Guard is active.";
@@ -22,8 +23,7 @@ impl Homes {
         });
         fs::create_dir(homes.dir.path().join(".claude")).unwrap();
         fs::write(homes.settings(), settings.to_string()).unwrap();
-        let record =
-            json!({"settings_path": homes.settings(), "window": window, "denied_tools": []});
+        let record = json!({"settings_path": homes.settings(), "window": window, "denied_tools": [], "created": []});
         fs::write(
             homes.dir.path().join("claude-lean-sessions.json"),
             record.to_string(),
@@ -50,7 +50,7 @@ impl Homes {
             Some(self.dir.path()),
             &self.config(),
         );
-        let output = added(context_output("SessionStart", OWN), notes.as_deref());
+        let output = added(context_output("SessionStart", OWN), notes.as_ref());
         let answer: Value = serde_json::from_str(&output).unwrap();
         assert_eq!(
             answer["hookSpecificOutput"]["hookEventName"],
@@ -102,7 +102,42 @@ fn nothing_is_added_unless_the_users_switch_is_on() {
 
 #[test]
 fn the_context_stays_within_what_claude_code_keeps() {
-    let long = "\u{1f600}".repeat(LONGEST_CONTEXT);
-    assert_eq!(shortened(&long).encode_utf16().count(), LONGEST_CONTEXT);
-    assert_eq!(shortened(OWN), OWN);
+    let homes = Homes::new(100_000);
+    let transcript = homes.transcript(&format!("First {}", "\u{1f600}".repeat(9_000)));
+    let last = json!({"type": "user", "message": {"content": "Ship it on Friday."}});
+    let mut text = fs::read_to_string(&transcript).unwrap();
+    text.push_str(&last.to_string());
+    fs::write(&transcript, text).unwrap();
+    let event = json!({"source": "compact", "transcript_path": transcript}).to_string();
+    let notes = pending(event.as_bytes(), Some(homes.dir.path()), &homes.config());
+    // A long answer of the hook's own leaves little room.
+    let own = "o".repeat(LONGEST_CONTEXT - 600);
+    let output = added(context_output("SessionStart", &own), notes.as_ref());
+    let answer: Value = serde_json::from_str(&output).unwrap();
+    let context = answer["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(units(context) <= LONGEST_CONTEXT);
+    assert!(context.ends_with("- Ship it on Friday."));
+}
+
+#[test]
+fn only_the_end_of_a_huge_session_is_read() {
+    let homes = Homes::new(100_000);
+    let transcript = homes.transcript("An old message.");
+    let size = fs::metadata(&transcript).unwrap().len();
+    let last = json!({"type": "user", "message": {"content": "A new message."}}).to_string();
+    let mut text = fs::read_to_string(&transcript).unwrap();
+    text.push_str(&last);
+    fs::write(&transcript, text).unwrap();
+    let note = |tail| {
+        session(&transcript, tail)
+            .unwrap()
+            .messages_note(1_000)
+            .unwrap()
+    };
+    assert!(note(size * 9).contains("An old message."));
+    let short = note(last.len() as u64 + 5);
+    assert!(!short.contains("An old message."));
+    assert!(short.ends_with("- A new message."));
 }

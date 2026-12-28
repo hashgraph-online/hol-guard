@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use super::files::{self, Object};
+use super::files::{self, Doc, Object};
 use crate::pyjson::PyVal;
 
 #[path = "claude_lean_pick.rs"]
@@ -35,6 +35,7 @@ const PERCENT: &str = "60";
 const ANSWER_ROOM: u64 = 20_000;
 /// The tools whose work runs in sub-agents.
 const SUBAGENT_TOOLS: [&str; 2] = ["Agent", "Workflow"];
+const DENY: &str = "permissions.deny";
 
 /// What Guard wrote to one settings file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +43,8 @@ pub(super) struct Record {
     settings: String,
     window: u64,
     denied: Vec<String>,
+    /// The sections that were not there before.
+    created: Vec<String>,
 }
 
 impl Record {
@@ -50,28 +53,45 @@ impl Record {
             settings: settings.to_string_lossy().into_owned(),
             window: (limit * 100).div_ceil(60) + ANSWER_ROOM,
             denied: Vec::new(),
+            created: Vec::new(),
         }
     }
 
     /// The record for `settings`, if Guard's home holds a readable one.
     pub(super) fn read(guard_home: &Path, settings: &Path) -> Option<Self> {
+        Self::stored(guard_home).filter(|record| record.names(settings))
+    }
+
+    fn stored(guard_home: &Path) -> Option<Self> {
         let bytes = fs::read(record_path(guard_home)).ok()?;
         let record: Value = serde_json::from_slice(&bytes).ok()?;
-        let found = Self {
-            settings: record.get("settings_path")?.as_str()?.to_owned(),
-            window: record.get("window")?.as_u64()?,
-            denied: record
-                .get("denied_tools")?
+        let names = |key: &str| -> Option<Vec<String>> {
+            record
+                .get(key)?
                 .as_array()?
                 .iter()
-                .map(|tool| tool.as_str().map(str::to_owned))
-                .collect::<Option<_>>()?,
+                .map(|name| name.as_str().map(str::to_owned))
+                .collect()
         };
-        let recorded = Path::new(&found.settings);
-        let same = recorded == settings
+        Some(Self {
+            settings: record.get("settings_path")?.as_str()?.to_owned(),
+            window: record.get("window")?.as_u64()?,
+            denied: names("denied_tools")?,
+            created: names("created")?,
+        })
+    }
+
+    fn names(&self, settings: &Path) -> bool {
+        let recorded = Path::new(&self.settings);
+        recorded == settings
             || matches!((fs::canonicalize(recorded), fs::canonicalize(settings)),
-                (Ok(recorded), Ok(settings)) if recorded == settings);
-        same.then_some(found)
+                (Ok(recorded), Ok(settings)) if recorded == settings)
+    }
+
+    fn created(&mut self, section: &str, there: bool) {
+        if !there {
+            self.created.push(section.to_owned());
+        }
     }
 
     fn text(&self) -> String {
@@ -81,6 +101,7 @@ impl Record {
                 "settings_path": self.settings,
                 "window": self.window,
                 "denied_tools": self.denied,
+                "created": self.created,
             })
         )
     }
@@ -88,6 +109,20 @@ impl Record {
 
 pub(super) fn record_path(guard_home: &Path) -> PathBuf {
     guard_home.join(RECORD_NAME)
+}
+
+/// Whether uninstalling Guard from `settings` ends the record's use: one that
+/// names the settings of another home still has to be taken back there.
+pub(super) fn record_ends_with(guard_home: &Path, settings: &Path) -> bool {
+    record_path(guard_home).exists()
+        && Record::stored(guard_home).is_none_or(|record| record.names(settings))
+}
+
+/// Whether the switch is on in another home that shares `guard_home`.
+fn on_elsewhere(guard_home: &Path, settings: &Path) -> bool {
+    Record::stored(guard_home).is_some_and(|record| {
+        !record.names(settings) && is_on(guard_home, Path::new(&record.settings))
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,22 +161,25 @@ pub(crate) fn is_on(guard_home: &Path, settings: &Path) -> bool {
 /// already deny. The answer is what Guard may take back later.
 fn turn_on(settings: &mut Object, mut record: Record, subagents: bool) -> Record {
     settings.set(WINDOW_KEY, number(record.window));
-    let mut env = section(settings, "env").cloned().unwrap_or_default();
-    put(&mut env, PERCENT_KEY, files::text(PERCENT));
-    settings.set("env", PyVal::Dict(env));
+    let env = section(settings, "env").cloned();
+    record.created("env", env.is_some());
+    let mut env = Doc(env.unwrap_or_default());
+    env.set(PERCENT_KEY, files::text(PERCENT));
+    settings.set("env", env.value());
     if !subagents {
-        let mut permissions = section(settings, "permissions")
-            .cloned()
-            .unwrap_or_default();
-        let mut deny = list(&permissions, "deny");
+        let permissions = section(settings, "permissions").cloned();
+        record.created("permissions", permissions.is_some());
+        let mut permissions = Doc(permissions.unwrap_or_default());
+        record.created(DENY, entry(&permissions.0, "deny").is_some());
+        let mut deny = list(&permissions.0, "deny");
         for tool in SUBAGENT_TOOLS {
             if !deny.contains(&files::text(tool)) {
                 deny.push(files::text(tool));
                 record.denied.push(tool.to_owned());
             }
         }
-        put(&mut permissions, "deny", PyVal::List(deny));
-        settings.set("permissions", PyVal::Dict(permissions));
+        permissions.set("deny", PyVal::List(deny));
+        settings.set("permissions", permissions.value());
     }
     record
 }
@@ -157,43 +195,40 @@ pub(super) fn turn_off(settings: &mut Object, record: &Record) -> bool {
     if let Some(mut env) = section(settings, "env").cloned() {
         if entry(&env, PERCENT_KEY) == Some(&files::text(PERCENT)) {
             env.retain(|(key, _)| key != PERCENT_KEY);
-            put_section(settings, "env", env);
+            put_section(settings, "env", env, record);
             changed = true;
         }
     }
-    if let Some(mut permissions) = section(settings, "permissions").cloned() {
-        let deny = list(&permissions, "deny");
+    if let Some(permissions) = section(settings, "permissions").cloned() {
+        let mut permissions = Doc(permissions);
+        let deny = list(&permissions.0, "deny");
         let kept: Vec<PyVal> = deny
             .iter()
             .filter(|rule| !matches!(rule, PyVal::Str(rule) if record.denied.contains(rule)))
             .cloned()
             .collect();
         if kept.len() != deny.len() {
-            if kept.is_empty() {
-                permissions.retain(|(key, _)| key != "deny");
+            if kept.is_empty() && record.created.iter().any(|name| name == DENY) {
+                permissions.0.retain(|(key, _)| key != "deny");
             } else {
-                put(&mut permissions, "deny", PyVal::List(kept));
+                permissions.set("deny", PyVal::List(kept));
             }
-            put_section(settings, "permissions", permissions);
+            put_section(settings, "permissions", permissions.0, record);
             changed = true;
         }
     }
     changed
 }
 
-/// The switch as the command prints it. `subagents` is false only when
-/// Guard's own rules turned them off.
+/// The switch as the command prints it. `subagents` is false when the
+/// settings deny every tool that starts one, whoever wrote the rules.
 fn view(settings: &Object, path: &Path, record: Option<&Record>) -> Value {
     let state = state(settings, record);
     let on = record.filter(|_| state == State::On);
     let deny = section(settings, "permissions").map_or_else(Vec::new, |found| list(found, "deny"));
-    let denied = |record: &Record| {
-        !record.denied.is_empty()
-            && record
-                .denied
-                .iter()
-                .all(|tool| deny.contains(&files::text(tool.as_str())))
-    };
+    let denied = SUBAGENT_TOOLS
+        .iter()
+        .all(|tool| deny.contains(&files::text(*tool)));
     json!({
         "schema": SCHEMA,
         "state": match state {
@@ -202,7 +237,7 @@ fn view(settings: &Object, path: &Path, record: Option<&Record>) -> Value {
             State::Yours => "yours",
         },
         "limit": on.map(|record| record.window.saturating_sub(ANSWER_ROOM) * 60 / 100),
-        "subagents": !on.is_some_and(denied),
+        "subagents": !denied,
         "config_path": path.to_string_lossy(),
     })
 }
@@ -232,16 +267,9 @@ fn list(entries: &[(String, PyVal)], key: &str) -> Vec<PyVal> {
     }
 }
 
-fn put(entries: &mut Vec<(String, PyVal)>, key: &str, value: PyVal) {
-    match entries.iter_mut().find(|(name, _)| name == key) {
-        Some((_, slot)) => *slot = value,
-        None => entries.push((key.to_owned(), value)),
-    }
-}
-
-/// Puts a section back, or drops it once nothing is left in it.
-fn put_section(settings: &mut Object, key: &str, entries: Vec<(String, PyVal)>) {
-    if entries.is_empty() {
+/// Puts a section back, or drops one Guard made once nothing is left in it.
+fn put_section(settings: &mut Object, key: &str, entries: Vec<(String, PyVal)>, record: &Record) {
+    if entries.is_empty() && record.created.iter().any(|name| name == key) {
         settings.entries.retain(|(name, _)| name != key);
     } else {
         settings.set(key, PyVal::Dict(entries));

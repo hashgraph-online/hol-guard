@@ -112,8 +112,11 @@ fn a_value_changed_after_guard_wrote_it_is_the_users() {
         switch(&home, "status", json!({}))["state"]["state"],
         "yours"
     );
-    switch(&home, "disable", json!({}));
-    assert_eq!(saved(&home)["autoCompactWindow"], 150_000);
+    let answer = switch(&home, "disable", json!({}));
+    assert!(answer["text"].as_str().unwrap().contains("took back"));
+    let left = saved(&home);
+    assert_eq!(left["autoCompactWindow"], 150_000);
+    assert_eq!(left.get("env"), None);
 }
 
 #[test]
@@ -152,4 +155,91 @@ fn uninstalling_guard_takes_the_switch_with_it() {
         assert_eq!(cleaned.get(key), None, "{cleaned}");
     }
     assert_eq!(answer["deletes"], json!([home.guard().join(RECORD)]));
+}
+
+#[test]
+fn a_record_of_another_home_is_kept_and_blocks_a_second_switch() {
+    let (home, other) = (guarded(json!({})), guarded(json!({})));
+    switch(&other, "enable", json!({}));
+    fs::create_dir_all(home.guard()).unwrap();
+    fs::copy(other.guard().join(RECORD), home.guard().join(RECORD)).unwrap();
+    let before = fs::read(settings(&home)).unwrap();
+    let answer = switch(&home, "enable", json!({}));
+    assert_eq!(answer["code"], "claude_lean_on_in_other_home", "{answer}");
+    assert_eq!(fs::read(settings(&home)).unwrap(), before);
+    let answer = ask(&home, "prepare_uninstall", &Map::new());
+    assert_eq!(answer["deletes"], json!([]));
+    // Once it is off there, its record no longer counts.
+    fs::write(settings(&other), "{}\n").unwrap();
+    assert_eq!(switch(&home, "enable", json!({}))["state"]["state"], "on");
+}
+
+#[test]
+fn empty_sections_of_the_users_stay() {
+    for extra in [
+        json!({"env": {}, "permissions": {"deny": []}}),
+        json!({"permissions": {}}),
+    ] {
+        let home = guarded(extra);
+        let before = fs::read_to_string(settings(&home)).unwrap();
+        switch(&home, "enable", json!({"subagents": false}));
+        switch(&home, "enable", json!({"subagents": false}));
+        switch(&home, "disable", json!({}));
+        let after = fs::read_to_string(settings(&home)).unwrap();
+        assert_eq!(after, before);
+    }
+}
+
+#[test]
+fn sub_agents_the_user_denied_are_reported_as_off() {
+    let home = guarded(json!({"permissions": {"deny": ["Agent", "Workflow"]}}));
+    let answer = switch(&home, "enable", json!({}));
+    assert_eq!(answer["state"]["subagents"], false, "{answer}");
+    switch(&home, "disable", json!({}));
+    assert_eq!(
+        saved(&home)["permissions"]["deny"],
+        json!(["Agent", "Workflow"])
+    );
+}
+
+#[test]
+fn a_malformed_request_changes_nothing() {
+    let home = guarded(json!({}));
+    let before = fs::read(settings(&home)).unwrap();
+    let args = json!({"action": "enable", "home_dir": home.home(), "text": "yes"});
+    let guard = home.guard();
+    assert!(claude_lean::dispatch(args.as_object().unwrap(), guard.to_str().unwrap()).is_err());
+    assert_eq!(fs::read(settings(&home)).unwrap(), before);
+}
+
+#[test]
+fn the_hook_that_runs_after_a_summary_must_be_there() {
+    let home = guarded(json!({"disableAllHooks": true}));
+    let code = |home: &Home| switch(home, "enable", json!({}))["code"].clone();
+    assert_eq!(code(&home), "claude_guard_not_installed");
+    let home = guarded(json!({}));
+    let mut changed = saved(&home);
+    changed["hooks"]
+        .as_object_mut()
+        .unwrap()
+        .remove("SessionStart");
+    fs::write(settings(&home), changed.to_string()).unwrap();
+    assert_eq!(code(&home), "claude_guard_not_installed");
+}
+
+#[test]
+fn a_limit_of_the_users_counts_before_the_size_of_their_sessions() {
+    let home = guarded(json!({"autoCompactWindow": 120_000}));
+    let project = home.home().join(".claude/projects/p");
+    fs::create_dir_all(&project).unwrap();
+    let row = json!({"type": "assistant", "message": {"usage": {"input_tokens": 95_000}}});
+    fs::write(project.join("s.jsonl"), format!("{row}\n")).unwrap();
+    let answer = switch(&home, "enable", json!({}));
+    assert_eq!(answer["state"]["state"], "yours", "{answer}");
+    let home = guarded(json!({}));
+    let project = home.home().join(".claude/projects/p");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(project.join("s.jsonl"), format!("{row}\n")).unwrap();
+    let answer = switch(&home, "enable", json!({}));
+    assert_eq!(answer["code"], "claude_sessions_too_large", "{answer}");
 }

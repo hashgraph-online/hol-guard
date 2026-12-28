@@ -113,7 +113,8 @@ fn find(
             continue;
         };
         if kind.is_dir() {
-            if depth < MAX_DEPTH {
+            // The logs of sub-agents would crowd out the sessions themselves.
+            if depth < MAX_DEPTH && item.file_name() != "subagents" {
                 find(source, &item.path(), depth + 1, deadline, found);
             }
         } else if source.wants(&item.file_name().to_string_lossy()) {

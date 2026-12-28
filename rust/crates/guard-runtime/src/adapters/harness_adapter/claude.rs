@@ -202,8 +202,8 @@ fn prepare_uninstall(ctx: &Ctx) -> Step<Value> {
     }
     let record = lean::Record::read(&ctx.guard_home, &path);
     let unlean = record.is_some_and(|record| lean::turn_off(&mut payload, &record));
-    let record_file = lean::record_path(&ctx.guard_home);
-    let deletes = record_file.exists().then(|| path_text(&record_file));
+    let deletes = lean::record_ends_with(&ctx.guard_home, &path)
+        .then(|| path_text(&lean::record_path(&ctx.guard_home)));
     let unshimmed = shim::settings_env(ctx, HARNESS, &mut payload, None, None)?;
     let unexcluded = sandbox_exclusion::wire(ctx, &mut payload, false, None)?;
     if unshimmed || unexcluded || unlean || had_hooks {

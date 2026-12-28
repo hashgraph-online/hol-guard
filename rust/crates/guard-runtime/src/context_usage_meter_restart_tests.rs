@@ -218,3 +218,20 @@ fn claude_code_sessions_count_their_whole_input_and_not_their_sub_agents() {
         None
     );
 }
+
+#[test]
+fn logs_of_sub_agents_do_not_crowd_out_a_session() {
+    let home = tempfile::tempdir().unwrap();
+    let project = home.path().join(".claude/projects/app");
+    let helpers = project.join("a/subagents");
+    create_dir_all(&helpers).unwrap();
+    let answer = |size: u64| {
+        json!({"type": "assistant", "message": {"usage": {"input_tokens": size}}}).to_string()
+    };
+    std::fs::write(project.join("a.jsonl"), answer(41_000) + "\n").unwrap();
+    for index in 0..CHATS {
+        let log = helpers.join(format!("agent-{index}.jsonl"));
+        std::fs::write(log, answer(90_000) + "\n").unwrap();
+    }
+    assert_eq!(largest_claude_restart(home.path(), None), Some(41_000));
+}
