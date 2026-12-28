@@ -151,7 +151,9 @@ pub(super) fn setup(
                         if !current() {
                             break;
                         }
-                        if app == "grok-bot" && !same_chat(&request, &mut conversation) {
+                        if !valid_setup_call(&request, &worker)
+                            || (app == "grok-bot" && !same_chat(&request, &mut conversation))
+                        {
                             respond(&mut socket, "403 Forbidden", None);
                             continue;
                         }
@@ -193,6 +195,23 @@ pub(super) fn setup(
     Some((200, result))
 }
 
+// Check before binding a conversation. Only an explicit status request
+// may start a session, even when another tool checks status internally.
+fn valid_setup_call(request: &Value, link: &Link) -> bool {
+    if request["method"] != "tools/call" {
+        return true;
+    }
+    let params = &request["params"];
+    if params["name"] == "get_context_status" {
+        return request["jsonrpc"] == "2.0"
+            && (request["id"].is_string() || request["id"].is_i64() || request["id"].is_u64())
+            && params
+                .get("arguments")
+                .is_none_or(|args| args.as_object().is_some_and(Map::is_empty));
+    }
+    link.session.lock().is_ok_and(|session| session.is_some())
+}
+
 // Grok shares a connector between chats. Its trace ID limits accidental
 // crossover. It is supplied by the client and is not account authentication.
 fn same_chat(request: &Value, conversation: &mut Option<String>) -> bool {
@@ -208,9 +227,6 @@ fn same_chat(request: &Value, conversation: &mut Option<String>) -> bool {
     };
     if let Some(bound) = conversation {
         return bound == chat;
-    }
-    if params["name"] != "get_context_status" {
-        return false;
     }
     *conversation = Some(chat.to_owned());
     true
@@ -274,6 +290,10 @@ fn rpc(
             let tools = list["tools"].as_array_mut()?;
             tools.retain(|t| t["name"].as_str().is_some_and(available));
             for tool in tools.iter_mut() {
+                if tool["name"] == "get_context_status" {
+                    tool["description"] = json!("Call first to request project access in Guard. While pending, wait for the owner to connect you. Once authorized, check for your assigned thread before reading it.");
+                    tool["annotations"]["read_only"] = json!(false);
+                }
                 if tool["name"] == "read_cluster_thread" {
                     tool["input_schema"]["required"] = json!(["thread_id"]);
                     tool["input_schema"]["properties"]["thread_id"] = json!({
@@ -299,10 +319,6 @@ fn rpc(
             let p = &request["params"];
             let waiting = p["name"] == "wait_for_cluster_turn";
             let notify = waiting && p["arguments"]["notification_only"] == true;
-            // A passive watch must never initiate pairing.
-            if notify && link.session.lock().ok()?.is_none() {
-                return Some(error());
-            }
             if waiting
                 && p.get("arguments").is_some_and(|args| {
                     *args != json!({}) && *args != json!({"notification_only":notify})
