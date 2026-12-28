@@ -261,6 +261,18 @@ struct Project {
     lock: Option<PathBuf>,
 }
 
+fn without_comments(text: &str) -> std::borrow::Cow<'_, str> {
+    static COMMENTS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"(?s)"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?(?:\*/|\z)"#).unwrap());
+    COMMENTS.replace_all(text, |caps: &regex::Captures<'_>| {
+        if caps[0].starts_with('/') {
+            " ".to_owned()
+        } else {
+            caps[0].to_owned()
+        }
+    })
+}
+
 impl Project {
     fn find(cwd: Option<&Path>, workspace: Option<&Path>, update: bool) -> Self {
         let mut result = Self::default();
@@ -319,6 +331,7 @@ impl Project {
         let Some(text) = read_bounded(file, 262144) else {
             return;
         };
+        let text = without_comments(&text);
         let Some(list) = MEMBERS.captures(&text) else {
             return;
         };
@@ -342,9 +355,6 @@ impl Project {
     // Blood's generated Git entries pin a tag or commit even during pkg update.
     // Only recognize the literal spelling written by pkg add. Never evaluate the file.
     fn manifest_pins(&self) -> Vec<PackageIntentTarget> {
-        static COMMENTS: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r#"(?s)"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?(?:\*/|\z)"#).unwrap()
-        });
         static PIN: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(
             r#"\bDep\s*\{\s*name:\s*"([A-Za-z0-9_.-]+)",\s*source:\s*\.Git\s*\{\s*url:\s*"(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",\s*(tag|rev):\s*"([A-Za-z0-9_.+-]+)"(?:,\s*hash:\s*"(blake3:[0-9a-f]{64})")?(?:,\s*path:\s*"([A-Za-z0-9_./ -]+)")?\s*\}"#
@@ -355,13 +365,7 @@ impl Project {
             let Some(text) = read_bounded(file, 262144) else {
                 continue;
             };
-            let literal = COMMENTS.replace_all(&text, |caps: &regex::Captures<'_>| {
-                if caps[0].starts_with('/') {
-                    " ".to_owned()
-                } else {
-                    caps[0].to_owned()
-                }
-            });
+            let literal = without_comments(&text);
             for caps in PIN.captures_iter(&literal) {
                 let mut pin = add_target(
                     &caps[2],

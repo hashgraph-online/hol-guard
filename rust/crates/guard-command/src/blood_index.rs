@@ -136,7 +136,21 @@ pub(crate) fn finding(
     let raw = field("raw_spec");
     let tokens = crate::shell_tokens(raw, false).unwrap_or_default();
     let words: Vec<_> = tokens.iter().map(String::as_str).collect();
-    let option = |key: &str| words.windows(2).find(|w| w[0] == key).map(|w| w[1]);
+    let option = |key: &str| {
+        let mut iter = words.iter().copied();
+        while let Some(word) = iter.next() {
+            if matches!(
+                word,
+                "--branch" | "--rev" | "--tag" | "--path" | "--hash" | "--installed"
+            ) {
+                let value = iter.next()?;
+                if word == key {
+                    return Some(value);
+                }
+            }
+        }
+        None
+    };
     let url = field("source_url");
     let repo = url
         .strip_prefix("github:")

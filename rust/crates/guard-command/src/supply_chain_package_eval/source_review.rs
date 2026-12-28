@@ -419,6 +419,15 @@ pub(super) fn apply_blood_findings(
         let Some((code, message)) = finding else {
             continue;
         };
+        let name = target
+            .get("package_name")
+            .and_then(Value::as_str)
+            .unwrap_or("Blood");
+        let message = if code == "blood_unknown" && index.is_none() {
+            format!("Blood index: {message}")
+        } else {
+            format!("Blood index: {name}: {message}")
+        };
         let package = heuristic_package_result(&target, "ask", code, &message, "high");
         result.reasons.extend(dict_items(package.get("reasons")));
         let existing = result.packages.iter_mut().find(|entry| {
