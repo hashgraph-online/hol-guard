@@ -1,4 +1,5 @@
 //! Which remotes of a clone show that its commits are kept somewhere else.
+#![cfg(unix)]
 
 use super::tests::Bench;
 
@@ -62,6 +63,23 @@ fn a_release_cloned_on_this_machine_is_asked_about() {
         ("/one:two", true),
         ("C:/one", true),
         ("one", true),
+        ("ssh://git@example.com:22/one", false),
+        ("https://203.0.113.7/one", false),
+        ("git://127.0.0.1:9418/one", true),
+        ("git://user@127.0.0.1/one", true),
+        ("http://LOCALHOST:80/one", true),
+        ("http://one.localhost./one", true),
+        ("http://[::1]:80/one", true),
+        ("http://[::ffff:127.0.0.1]/one", true),
+        ("http://0.0.0.0/one", true),
+        ("http://127.1/one", true),
+        ("http://0x7f000001/one", true),
+        ("http://2130706433/one", true),
+        ("ssh:///one", true),
+        ("git@localhost:one", true),
+        ("git@[::1]:one", true),
+        ("ext::cat one", true),
+        ("other://example.com/one", true),
     ] {
         std::fs::write(&log, text.replace(&source, from)).unwrap();
         assert_eq!(bench.asks("build"), asks, "{from}");

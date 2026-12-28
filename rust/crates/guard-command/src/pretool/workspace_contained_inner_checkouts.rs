@@ -12,6 +12,7 @@
 use super::ignore_probe::{lists, IgnoreProbe};
 use search::{below, checked_marker};
 use std::io::Read;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 
 /// How much of the record of the last fetch is read.
@@ -358,16 +359,44 @@ fn cloned(git: &Path) -> Option<String> {
     (before.bytes().all(|b| b == b'0') && object_id(id) && elsewhere(source)).then(|| id.to_owned())
 }
 
-/// Whether `source` names another machine: a URL, or `host:path`. Git writes a
-/// source on this one as a full path or a `file` URL.
+/// Whether `source` names another machine: a URL of a kind that Git reads
+/// itself, or `host:path`. Git writes a source on this one as a full path or a
+/// `file` URL, and a server on this one has a loopback address.
 fn elsewhere(source: &str) -> bool {
-    match source.split_once("://") {
-        Some((scheme, _)) => !scheme.eq_ignore_ascii_case("file"),
-        // One letter before the colon is a Windows drive.
-        None => source
-            .split_once(':')
-            .is_some_and(|(host, _)| host.len() > 1 && !host.contains(['/', '\\'])),
+    const REMOTE: [&str; 6] = ["https", "http", "ssh", "git", "git+ssh", "ssh+git"];
+    let Some((scheme, rest)) = source.split_once("://") else {
+        // One letter before the colon is a Windows drive, and `name::address`
+        // is for a helper program that may read anything.
+        return source.split_once(':').is_some_and(|(host, path)| {
+            host.len() > 1
+                && !host.contains(['/', '\\', '['])
+                && !path.starts_with(':')
+                && another_host(host)
+        });
+    };
+    REMOTE.iter().any(|kind| scheme.eq_ignore_ascii_case(kind))
+        && another_host(rest.split(['/', '\\', '?', '#']).next().unwrap_or(rest))
+}
+
+/// Whether `[USER@]HOST[:PORT]` is a host other than this one.
+fn another_host(authority: &str) -> bool {
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    if let Some(address) = host.strip_prefix('[') {
+        let address = address.split(']').next().unwrap_or(address);
+        return address.parse::<Ipv6Addr>().is_ok_and(|address| {
+            let within = address.to_ipv4().is_some_and(|v4| v4.is_loopback());
+            !(address.is_loopback() || address.is_unspecified() || within)
+        });
     }
+    let host = host.split(':').next().unwrap_or(host).to_ascii_lowercase();
+    let host = host.strip_suffix('.').unwrap_or(&host);
+    if let Ok(address) = host.parse::<Ipv4Addr>() {
+        return !(address.is_loopback() || address.is_unspecified());
+    }
+    let last = host.rsplit('.').next().unwrap_or(host);
+    // `127.1` and `0x7f000001` are addresses too, in a form not read here.
+    let number = last.starts_with("0x") || last.bytes().all(|b| b.is_ascii_digit());
+    !number && last != "localhost" && !host.contains('%')
 }
 
 fn object_id(id: &str) -> bool {
