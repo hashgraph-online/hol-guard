@@ -148,7 +148,7 @@ mod windows_chain_gate;
 use windows_chain_gate::{windows_chain, windows_list_keeps_review};
 #[path = "workspace_contained_windows_python_steps.rs"]
 mod windows_python_steps;
-use windows_python_steps::windows_python_steps_keep_review;
+use windows_python_steps::{windows_python_steps_keep_review, windows_set_scripts_keep_review};
 #[cfg(test)]
 #[path = "workspace_contained_windows_content_tests.rs"]
 mod windows_content_tests;
@@ -1127,6 +1127,16 @@ pub(super) fn windows_eligible(harness: &str, event: &str) -> bool {
         && super::windows_container::available()
 }
 
+fn posix_model(command: &str) -> Option<CanonicalCommandV1> {
+    crate::parse_command(&crate::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "pre-tool-generic".to_owned(),
+    })
+    .ok()
+}
+
 /// Whether the Windows planner reads `command`, settings included, and none
 /// of the chain gate's content checks keep its review. The command without
 /// its settings already passed the whole gate.
@@ -1142,12 +1152,7 @@ fn windows_settings_admitted(
     else {
         return false;
     };
-    let Ok(model) = crate::parse_command(&crate::CommandModelRequestV1 {
-        command: command.to_owned(),
-        dialect: "posix".to_owned(),
-        transport: "shell_string".to_owned(),
-        extraction_provenance: "pre-tool-generic".to_owned(),
-    }) else {
+    let Some(model) = posix_model(command) else {
         return false;
     };
     let mut scratch = projected.clone();

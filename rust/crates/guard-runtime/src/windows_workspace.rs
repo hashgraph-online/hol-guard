@@ -258,6 +258,7 @@ fn link(link: Link) -> &'static str {
         Link::First => "first",
         Link::And => "and",
         Link::Then => "then",
+        Link::Or => "or",
     }
 }
 
@@ -280,8 +281,7 @@ pub(crate) fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
         .ok_or_else(invalid)?
         .chain;
     let search_path = text(input, "search_path").unwrap_or_default();
-    // Only a list with a Node or shim step needs Node on the path; a Bun or
-    // Python list runs on a machine without it.
+    // Only a list with a Node or shim step needs Node on the path.
     let node = if chain.steps.iter().any(|step| {
         matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Node { .. } | Program::Shim { .. }))
     }) {

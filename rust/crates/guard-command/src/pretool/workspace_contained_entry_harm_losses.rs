@@ -6,6 +6,7 @@
 //! by name or an extraction makes the moved work count as at risk again.
 
 use super::paths::unquoted;
+use crate::pretool::contained_wrapper::checkout_marker;
 use std::path::{Path, PathBuf};
 
 #[derive(Default)]
@@ -58,6 +59,27 @@ pub(super) fn has_another_name(path: &Path) -> bool {
 pub(super) fn has_another_name(_path: &Path) -> bool {
     // It cannot be told here, so the review stays.
     true
+}
+
+/// Whether `path` belongs to the checkout Git answers for in `folder`. A
+/// project may ignore a folder that holds a checkout of its own: its Git then
+/// calls a file ignored that the inner checkout tracks.
+pub(super) fn in_the_same_checkout(path: &Path, folder: &Path) -> bool {
+    let checkout = |folder: &Path| {
+        let real = folder.canonicalize().ok()?;
+        real.ancestors()
+            .find(|folder| checkout_marker(folder))
+            .map(Path::to_path_buf)
+    };
+    // `build/inner/.` names the folder, and its parent would be `build`.
+    let holder = if path.is_dir() {
+        Some(path)
+    } else {
+        path.parent()
+    };
+    holder
+        .and_then(checkout)
+        .is_some_and(|found| Some(found) == checkout(folder))
 }
 
 /// Whether `path` is reached below the workspace through a link. What is

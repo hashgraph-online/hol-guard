@@ -203,21 +203,22 @@ def _run_guard_command_inspection_command(
         guard_home = resolve_guard_home(getattr(args, "guard_home", None) or getattr(args, "home", None))
         workspace, home = Path.cwd(), Path.home()
         from ..native_daemon_manage import ensure_guard_daemon
-        from .command_inspection_client import inspect_through_daemon
+        from .command_inspection_client import complete_inspection_output, inspect_for_output
 
-        payload = inspect_through_daemon(
-            command_text, guard_home=guard_home, workspace=workspace, home=home,
+        as_json = bool(getattr(args, "json", False))
+        payload, presentation = inspect_for_output(
+            command_text, mode=command_command, as_json=as_json,
+            guard_home=guard_home, workspace=workspace, home=home,
             client_for=_client, ensure_daemon=ensure_guard_daemon,
         )
     except ValueError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
-    payload["mode"] = command_command
-    if command_command == "explain" and payload.get("status") != "native_unavailable":
-        from .command_inspection_client import effect_reach
-
-        payload["effect_reach"] = effect_reach(command_text)
-    _emit("command-inspection", payload, bool(getattr(args, "json", False)))
+    complete_inspection_output(payload, command_command, command_text, presentation)
+    if presentation is not None and presentation.attachment() is not None:
+        _emit("command-inspection", payload, as_json, inspection_presentation=presentation)
+    else:
+        _emit("command-inspection", payload, as_json)
     return 2 if payload.get("status") == "native_unavailable" else 0
 
 def _run_guard_scan_command(
