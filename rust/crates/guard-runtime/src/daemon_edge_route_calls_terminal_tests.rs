@@ -7,8 +7,6 @@ use serde_json::{Map, Value};
 
 const INSPECT: &str = "/v1/extension-controls/inspect";
 const REQUEST_FIELD: &str = "_inspection_terminal_offer";
-const REPLY_FIELD: &str = "_inspection_terminal";
-const VERSION: &str = "guard.command-inspection-terminal.v1";
 
 #[cfg(test)]
 mod tests {
@@ -29,7 +27,7 @@ mod tests {
             .iter()
             .find(|row| row["name"] == "ordinary-review-no-match")
             .unwrap();
-        json!({"status":200,"no_store":true,"_inspection_terminal":row["wire"]})
+        json!({"status":200,"no_store":true,(terminal::FIELD):row["wire"]})
     }
 
     #[test]
@@ -44,7 +42,7 @@ mod tests {
                 assert_eq!(args["payload"], Value::Object(request()));
                 assert_eq!(
                     args.get(REQUEST_FIELD).and_then(Value::as_str),
-                    enabled.then_some(VERSION)
+                    enabled.then_some(terminal::VERSION)
                 );
                 Ok(legacy.clone())
             });
@@ -54,7 +52,7 @@ mod tests {
         let mut calls = 0;
         let found = respond_terminal_with(INSPECT, request(), true, |args| {
             calls += 1;
-            assert_eq!(args[REQUEST_FIELD], VERSION);
+            assert_eq!(args[REQUEST_FIELD], terminal::VERSION);
             assert_eq!(args["payload"], Value::Object(request()));
             Ok(marked())
         })
@@ -63,7 +61,7 @@ mod tests {
         assert_eq!(found.0, 200);
         assert!(found.2);
         assert_eq!(found.1["status"], "no_match");
-        assert!(found.1.get(REPLY_FIELD).is_none());
+        assert!(found.1.get(terminal::FIELD).is_none());
     }
 
     #[test]
@@ -100,7 +98,7 @@ mod tests {
             (true, forged),
             (
                 true,
-                json!({"status":200,"no_store":true,"_inspection_terminal":"wrong"}),
+                json!({"status":200,"no_store":true,(terminal::FIELD):"wrong"}),
             ),
         ] {
             let mut calls = 0;

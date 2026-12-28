@@ -7,7 +7,6 @@ from typing import cast
 
 from codex_plugin_scanner.guard.config import resolve_guard_home
 from codex_plugin_scanner.guard.native_context import bound_context_digest_home
-from codex_plugin_scanner.guard.native_rich_command_model import NativeCommandModelError
 from codex_plugin_scanner.guard.native_sensitive_request import NativeSensitiveRequestError
 from codex_plugin_scanner.guard.native_tool_action_identity import NativeToolActionIdentityError
 from codex_plugin_scanner.guard.risk import NativeArtifactRiskError, artifact_risk_signals_v2
@@ -124,11 +123,11 @@ def _inspect_command(
 ) -> dict[str, object] | terminal.TerminalInspection:
     """One original evaluation path, shared by the legacy and internal reply producers."""
 
+    command_text = command.strip()
+    if not command_text:
+        raise ValueError("Command text cannot be empty")
     with bound_context_digest_home(guard_home or resolve_guard_home()):
         try:
-            command_text = command.strip()
-            if not command_text:
-                raise ValueError("Command text cannot be empty")
             workspace = (cwd or Path.cwd()).resolve()
             home = (home_dir or Path.home()).resolve()
             reviewed = review_command_native(
@@ -448,10 +447,12 @@ def _inspect_command(
                 "side_effects": "none",
             }
 
-        except (NativeCommandModelError, NativeSensitiveRequestError, NativeToolActionIdentityError):
+        # The input is already validated. A model/encoding failure here is a
+        # failed evaluation, not an invalid command or permission to retry.
+        except (ValueError, NativeSensitiveRequestError, NativeToolActionIdentityError):
             return terminal.capture(
-                terminal_offer, lambda: terminal.unavailable_facts(command, failed=True)
-            ) or unavailable_command_inspection(command, native_evaluation_failed=True)
+                terminal_offer, lambda: terminal.unavailable_facts(command_text, failed=True)
+            ) or unavailable_command_inspection(command_text, native_evaluation_failed=True)
 
 
 def command_extensions_payload(extension_id: str | None = None) -> dict[str, object]:

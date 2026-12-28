@@ -85,10 +85,13 @@ def exercise_installed_terminal(
     unsupported = False
     corrupt = False
     raised = False
+    evaluation_failed = False
 
     def review(command: str, **kwargs: object) -> SimpleNamespace:
         assert command == _COMMAND
         reviews.append(kwargs)
+        if evaluation_failed:
+            raise UnicodeEncodeError("utf-8", "\udcff", 0, 1, "synthetic evaluator encoding failure")
         return SimpleNamespace(
             evaluation=SimpleNamespace(command=_Model(unsupported=unsupported)),
             snapshot=None,
@@ -202,6 +205,30 @@ def exercise_installed_terminal(
             assert actual == expected
             assert terminal.REPLY_FIELD not in actual and terminal.OFFER_FIELD not in actual
             assert_single(current and not unsupported)
+
+        # The command is valid, but a downstream evaluator cannot encode a
+        # path. The selected current and prior workers both report a failed
+        # inspection, not a validation error or another evaluation.
+        unsupported = False
+        evaluation_failed = True
+        unavailable = inspect_through_daemon(
+            _COMMAND,
+            guard_home=guard_home,
+            workspace=workspace,
+            home=home,
+            client_for=lambda _home: client,
+            ensure_daemon=forbidden,
+            sleep=forbidden,
+        )
+        assert unavailable["status"] == "native_unavailable" and unavailable["minimum_action"] == "block"
+        readiness = unavailable.get("readiness")
+        assert isinstance(readiness, dict)
+        assert readiness["state"] == "failed" and readiness["safe_verdict"] is False
+        assert readiness["reason_code"] == "native_evaluation_failed"
+        assert unavailable["command_model"] is None
+        assert "synthetic evaluator encoding failure" not in str(unavailable)
+        assert_single(current)
+        evaluation_failed = False
 
         # A completed but corrupt terminal reply is a fixed HTTP rejection.
         # Neither the direct client nor the real CLI may replay the evaluation.

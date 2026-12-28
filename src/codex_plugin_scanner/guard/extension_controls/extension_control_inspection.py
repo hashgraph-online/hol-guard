@@ -34,24 +34,21 @@ def inspect_command(
             raise ExtensionControlApiError(400, f"invalid_{field}")
         paths[field] = path
     registry, snapshot = matching_controls(read)
-    try:
-        if terminal_offer == VERSION:
-            return command_inspection.inspect_command_terminal(
-                command,
-                offer=terminal_offer,
-                cwd=paths["cwd"],
-                home_dir=paths["home_dir"],
-                guard_home=guard_home,
-                extension_control_snapshot=snapshot,
-                registry=registry,
-            )
-        return command_inspection.inspect_command(
+    if terminal_offer == VERSION:
+        return command_inspection.inspect_command_terminal(
             command,
+            offer=terminal_offer,
             cwd=paths["cwd"],
             home_dir=paths["home_dir"],
             guard_home=guard_home,
             extension_control_snapshot=snapshot,
             registry=registry,
         )
-    except ValueError as exc:
-        raise ExtensionControlApiError(400, "invalid_inspection_command") from exc
+    return command_inspection.inspect_command(
+        command,
+        cwd=paths["cwd"],
+        home_dir=paths["home_dir"],
+        guard_home=guard_home,
+        extension_control_snapshot=snapshot,
+        registry=registry,
+    )
