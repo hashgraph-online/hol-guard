@@ -64,14 +64,17 @@ impl Conversation {
     }
     // Only a dashboard transcript survives restart. Never restore session
     // identifiers, grants or a right to send from disk.
-    fn save(
-        &self,
+    fn save_and_wake(
+        &mut self,
         home: &std::path::Path,
         network: &str,
         initial: bool,
+        sessions: &mut crate::context_assistance_agents::Sessions,
     ) -> Result<(), RuntimeError> {
         let record = json!({"network":network,"device":self.device,"ids":self.ids,"roots":self.roots,"thread":self.dashboard_view(),"accepted":self.accepted});
-        draft::save_round(home, &record_key(network), &record, initial)
+        draft::save_round(home, &record_key(network), &record, initial, || {
+            self.wake(home, sessions)
+        })
     }
     fn dashboard_view(&self) -> Value {
         let mut view = self.view();
@@ -101,8 +104,8 @@ pub(super) fn record_key(network: &str) -> String {
 
 fn latest_record(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
     let record = draft::round(home, &record_key(network))?;
-    if record.is_null() {
-        return Ok(record);
+    if record.is_null() || !record["pending"].is_null() {
+        return Ok(Value::Null);
     }
     let apps = record["thread"]["participants"]
         .as_array()
@@ -322,8 +325,7 @@ impl Engine {
                 .threads
                 .get_mut(&network)
                 .ok_or(RuntimeError::ScopeDenied)?;
-            t.save(&self.home, &network, true)?;
-            t.wake(&self.home, &mut self.agents);
+            t.save_and_wake(&self.home, &network, true, &mut self.agents)?;
             Ok(json!({"thread":t.dashboard_view()}))
         });
         if result.is_err() {
@@ -465,12 +467,11 @@ impl Engine {
                 let requested = t.requested;
                 t.requested = false;
                 t.replies.push(arguments.text);
-                if let Err(error) = t.save(&self.home, &network, false) {
+                if let Err(error) = t.save_and_wake(&self.home, &network, false, &mut self.agents) {
                     t.requested = requested;
                     t.replies.pop();
                     return Err(error);
                 }
-                t.wake(&self.home, &mut self.agents);
             } else if t.replies[pos] != arguments.text {
                 return Err(RuntimeError::ScopeDenied);
             }

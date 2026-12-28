@@ -101,13 +101,14 @@ pub(super) fn round(home: &Path, key: &str) -> Result<Value, RuntimeError> {
     serde_json::from_str(&raw).map_err(|_| RuntimeError::TransportFailed)
 }
 
-// Acceptance and its revision share one atomic write before the first wake.
+// A prepared transcript is never evidence of delivery.
 // Settle a previous interrupted cleanup before replacing its receipt.
 pub(super) fn save_round(
     home: &Path,
     key: &str,
     record: &Value,
     initial: bool,
+    wake: impl FnOnce(),
 ) -> Result<(), RuntimeError> {
     locked(home, || {
         let prior = round(home, key)?;
@@ -135,26 +136,26 @@ pub(super) fn save_round(
                 }
             }
         }
-        let result = persist(home, key, record, 512 * 1024);
-        if let (true, Err(_), Some((scope, revision))) = (initial, &result, receipt(record)) {
-            // Replacement can precede a failed directory sync. Never wake on
-            // failure. Restore the previous transcript before recovery can
-            // mistake the unconfirmed receipt for a successful send.
-            let restored = match round(home, key) {
-                Ok(current) if current == *record => persist(home, key, &prior, 512 * 1024).is_ok(),
-                Ok(current) => current == prior,
-                Err(_) => false,
-            };
-            if !restored {
-                // If the transcript cannot be restored, detach the unsent
-                // text from its old receipt without overwriting a newer edit.
-                let draft = read(home, scope)?;
-                if draft.revision == revision {
-                    write(home, scope, &draft.message)?;
+        if initial && receipt(record).is_some() {
+            let mut pending = record.clone();
+            pending["pending"] = pending["accepted"].take();
+            if let Err(error) = persist(home, key, &pending, 512 * 1024) {
+                // Keep the last conversation when possible. A crash or a
+                // second storage failure still leaves the draft recoverable.
+                if round(home, key)? == pending {
+                    let _ = persist(home, key, &prior, 512 * 1024);
                 }
+                return Err(error);
             }
+            wake();
+            // Delivery has started. Never turn a cleanup error into a retry.
+            // Normal draft removal also compares the revision after unlock.
+            let _ = persist(home, key, record, 512 * 1024);
+        } else {
+            persist(home, key, record, 512 * 1024)?;
+            wake();
         }
-        result
+        Ok(())
     })
 }
 
@@ -169,6 +170,13 @@ fn recover(home: &Path, network: &str, key: &str) -> Result<Edit, RuntimeError> 
     let draft = read(home, key)?;
     if !draft.message.is_empty() {
         let record = round(home, &thread::record_key(network))?;
+        if record["pending"] == json!([key, draft.revision]) {
+            // Fence delayed sends and edits without discarding unconfirmed text.
+            return Ok(Edit {
+                revision: write(home, key, &draft.message)?,
+                message: draft.message,
+            });
+        }
         if receipt(&record) == Some((key, draft.revision.as_str())) {
             return Ok(Edit {
                 revision: write(home, key, "")?,
