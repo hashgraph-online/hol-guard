@@ -174,6 +174,8 @@ The canonical remaining work is tracked in `docs/guard/rust-runtime-hardening-to
 
 ## Hook migration completion
 
+Use [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) for all remaining hook work. Keep local commits independently reviewable and submit them together for CI. Recheck the resulting head after review changes. Close the migration only when the source and installed wheel contain no Python hook implementation, including control, transport and evidence paths. Keep the separately deferred discovery reliability work outside this change.
+
 Honor the original hook deadline on every transition readback. Rust caps the time for connector setup at one second and transition observations at four seconds. Once the deadline expires, preserve an already bound observation and skip any new helper call. Readback cannot change the decision or approval link.
 
 After checking live dependencies, Rust must reopen the captured repair or inverse request with the current installation key. Require the original digest, operation ID, rebuilt subject, installation context and review window. Reject a digest-only acknowledgement. The caller must still enforce the authenticated expiry when the reply arrives. A successful replay conveys no approval.

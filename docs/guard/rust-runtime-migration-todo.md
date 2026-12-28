@@ -4,7 +4,7 @@ Status: foundation complete. The canonical hardening and rollout backlog is `doc
 
 ## Hook migration completion
 
-Keep implementation, removals, upgrade checks and review fixes in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Batch local checkpoints into one push for hosted verification.
+Keep implementation, removals, upgrade checks and review fixes in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Batch local checkpoints into one push for hosted verification. Use the final commit for the source inventory, wheel checks, review and merge.
 
 ### Implementation
 
@@ -33,7 +33,9 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 ### Installation and recovery
 
 - [x] At `31cd264e29`, the installed native sweep rejected empty preflight scope and returned a negative post-state check. A valid single-harness scope without hooks returned `nothing_to_remove` and a clean post-state. Dashboard confirmation checks passed on both runtime selections.
-- [ ] Verify CLI shutdown and interrupted controller recovery with both runtime selections.
+- [x] At `31cd264e29`, isolated removal checks with both runtimes rejected missing and wrong-scope grants, accepted a fresh scoped grant and preserved user settings. A lost controller reply retained receipts and backups. Retrying after removal found no remaining work.
+- [ ] Verify foreground CLI shutdown with both runtime selections. A dry run left the daemon running as expected. The account gate refused the write before shutdown.
+- [ ] Repeat live approval and replay checks on the final wheel. At `31cd264e29`, all seven integration cases passed with 3.63.0. Forcing 3.62.0 into that installation failed five cases at continuation snapshot validation. Selecting the newer client for that projection alone still failed fresh revalidation. Keep the refusal intact.
 
 - [x] At `bad9c7e8dc`, verify that both 3.63.0 and 3.62.0 preserve both discovery records through a clean restart without experimental tables. Both rejected mismatched pre-tool, prompt and post-tool replies and recovered. The installed repair journal passed all 12 cases, including process exit before and after publication. These results precede the retry change.
 

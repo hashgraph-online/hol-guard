@@ -238,6 +238,11 @@ def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, 
     if before is None:
         return _reject_unproven_outputs(root, profiles, evaluators, darwin)
     chosen = build_environment(environment)
+    if evaluators and sys.platform == "linux":
+        # The Ubuntu 24.04 evaluator keeps thousands of incremental codegen units.
+        # Pack relative relocations so the executable fits the 128 MiB offline
+        # object limit without changing command optimization or release builds.
+        chosen["RUSTFLAGS"] += " -C link-arg=-Wl,-z,pack-relative-relocs"
     outcome = build_from_state(command, root, chosen)
     if outcome.code != 0 and not outcome.rejected:
         print("::warning::The fast build failed; building again without saved state.", flush=True)
