@@ -135,29 +135,31 @@ fn evaluate(
         && parsed.install_kind != "package_remove"
         && verdict.action != "block"
     {
-        if let Some(path) = request.store_path.as_deref() {
+        let connection = if let Some(path) = request.store_path.as_deref() {
             let path = require_store_path(path, &request.guard_home)
                 .map_err(|_| Failure::from("native_protect_request_store_path_invalid"))?;
-            let connection = open_read_only(&path).map_err(|_| Failure::from(STORE_UNAVAILABLE))?;
-            let read = |key: &str| -> Option<Value> {
-                let text: String = connection
-                    .as_ref()?
-                    .query_row(
-                        "SELECT payload_json FROM sync_state WHERE state_key = ?1 LIMIT 1",
-                        [key],
-                        |row| row.get(0),
-                    )
-                    .ok()?;
-                serde_json::from_str(&text).ok()
-            };
-            if let Some(warning) = guard_command::blood_index::protect_warning(
-                read,
-                parsed.targets.iter().map(ProtectTarget::to_value),
-            ) {
-                let warning = format!("Blood index: {warning}");
-                verdict.risk_signals.push(warning.clone());
-                verdict.reason = format!("{warning} {}", verdict.reason);
-            }
+            open_read_only(&path).map_err(|_| Failure::from(STORE_UNAVAILABLE))?
+        } else {
+            None
+        };
+        let read = |key: &str| -> Option<Value> {
+            let text: String = connection
+                .as_ref()?
+                .query_row(
+                    "SELECT payload_json FROM sync_state WHERE state_key = ?1 LIMIT 1",
+                    [key],
+                    |row| row.get(0),
+                )
+                .ok()?;
+            serde_json::from_str(&text).ok()
+        };
+        if let Some(warning) = guard_command::blood_index::protect_warning(
+            read,
+            parsed.targets.iter().map(ProtectTarget::to_value),
+        ) {
+            let warning = format!("Blood index: {warning}");
+            verdict.risk_signals.push(warning.clone());
+            verdict.reason = format!("{warning} {}", verdict.reason);
         }
     }
     crate::protect_broker_hold::apply(request, &mut verdict);

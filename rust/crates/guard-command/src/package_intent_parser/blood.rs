@@ -15,6 +15,7 @@ pub(crate) fn parse(
     let mut revision = None;
     let mut path = None;
     let mut checksum = None;
+    let mut grants = String::new();
     let mut literal = false;
     while let Some(word) = args.next() {
         if literal || !word.starts_with('-') {
@@ -37,13 +38,20 @@ pub(crate) fn parse(
             "--tag" | "--branch" | "--rev" => {
                 revision = Some((flag.trim_start_matches('-'), value()?))
             }
-            "--color"
-            | "--format"
-            | "--self-profile-trace"
-            | "--caps"
-            | "--allow-callback"
-            | "--db"
-            | "--store-branch" => {
+            "--allow-ffi" => grants.push_str(" --allow-ffi"),
+            "--caps" | "--allow-callback" => {
+                let grant = value()?;
+                if !grant.is_empty()
+                    && grant
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_.,".contains(&b))
+                {
+                    grants.push_str(&format!(" {flag} {grant}"));
+                } else {
+                    grants.push_str(" --unresolved-grant");
+                }
+            }
+            "--color" | "--format" | "--self-profile-trace" | "--db" | "--store-branch" => {
                 value()?;
             }
             _ => {}
@@ -78,6 +86,7 @@ pub(crate) fn parse(
         _ => Vec::new(),
     };
     if *verb == "add" {
+        targets[0].raw_spec.push_str(&grants);
         if let Some(hash) = checksum.filter(|h| valid_hash(h)) {
             targets[0].raw_spec.push_str(&format!(" --hash {hash}"));
         }
@@ -89,6 +98,10 @@ pub(crate) fn parse(
             .collect();
         if !matches.is_empty() {
             targets = matches;
+        }
+        if files.incomplete {
+            targets.insert(0, version_target("blood", "<unresolved>", None));
+            targets[0].raw_spec = "--incomplete-workspace".to_owned();
         }
     }
     // Only use the previous lock for access comparisons, never as provenance.
@@ -130,7 +143,7 @@ pub(crate) fn parse(
 fn valid_hash(value: &str) -> bool {
     value
         .strip_prefix("blake3:")
-        .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+        .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
 }
 
 fn valid_name(name: &str) -> bool {
@@ -255,6 +268,7 @@ fn local_name(source: &str, dir: Option<&Path>, workspace: Option<&Path>) -> Opt
 
 #[derive(Default)]
 struct Project {
+    incomplete: bool,
     paths: Vec<String>,
     package_dir: Option<PathBuf>,
     manifests: Vec<PathBuf>,
@@ -329,13 +343,18 @@ impl Project {
         static MEMBER: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r#""([A-Za-z0-9_./-]+)""#).unwrap());
         let Some(text) = read_bounded(file, 262144) else {
+            self.incomplete = true;
             return;
         };
         let text = without_comments(&text);
         let Some(list) = MEMBERS.captures(&text) else {
             return;
         };
-        for entry in MEMBER.captures_iter(&list[1]).take(128) {
+        for (i, entry) in MEMBER.captures_iter(&list[1]).enumerate() {
+            if i == 128 {
+                self.incomplete = true;
+                break;
+            }
             let path = parent.join(&entry[1]).join("package.blood");
             let Some(relative) = path.strip_prefix(root).ok().and_then(Path::to_str) else {
                 continue;

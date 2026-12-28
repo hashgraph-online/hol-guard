@@ -174,9 +174,12 @@ pub(crate) fn fetch_blood_index(etag: Option<&str>) -> Result<Option<Value>, Syn
     }
     match response {
         Ok((200, body)) if body.len() <= MAX_INFLATED_BUNDLE_BYTES as usize => {
-            Ok(parse_bundle_response(200, &body).ok())
+            parse_bundle_response(200, &body)
+                .map(Some)
+                .map_err(|_| SyncError::Failed("Invalid Blood index response".into()))
         }
-        _ => Ok(None),
+        Ok((304, _)) if etag.is_some() => Ok(None),
+        _ => Err(SyncError::Failed("Blood index download failed".into())),
     }
 }
 

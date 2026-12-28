@@ -170,6 +170,12 @@ pub(crate) fn finding(
         "expired, 1–7 days old"
     };
     let warn = |code, message: &str| Some((code, format!("{message} Index {freshness}.")));
+    if words.first() == Some(&"--incomplete-workspace") {
+        return warn(
+            "blood_unknown",
+            "Could not check all Blood workspace members.",
+        );
+    }
     let unknown = || warn("blood_unknown", "No matching checked Blood version.");
     if !field("source_invalid_reason").is_empty() || field("package_name") == "<unresolved>" {
         return unknown();
@@ -227,6 +233,27 @@ pub(crate) fn finding(
             );
         }
     }
+    let mut grants = Vec::new();
+    let mut args = words.iter().copied();
+    while let Some(arg) = args.next() {
+        match arg {
+            "--path" | "--branch" | "--rev" | "--tag" | "--installed" | "--hash" => {
+                args.next();
+            }
+            "--allow-ffi" | "--unresolved-grant" => grants.push(arg),
+            "--caps" | "--allow-callback" => {
+                grants.push(arg);
+                grants.push(args.next().unwrap_or_default());
+            }
+            _ => {}
+        }
+    }
+    if !grants.is_empty() && more_access(version, &serde_json::json!({"cli_flags":grants})) {
+        return warn(
+            "blood_access_increase",
+            "This command requests more access than the checked Blood version.",
+        );
+    }
     if let Some(installed) = option("--installed") {
         if let Some(old) = versions.iter().find(|v| v["checksum"] == installed) {
             if more_access(old, version) {
@@ -266,9 +293,12 @@ fn more_access(before: &Value, after: &Value) -> bool {
             .flatten()
             .filter_map(Value::as_str);
         while let Some(flag) = flags.next() {
-            if flag == "--allow-ffi" {
+            if matches!(flag, "--allow-ffi" | "--unresolved-grant") {
                 set.insert(flag.to_owned());
-            } else if let Some(values) = flags.next() {
+            } else if let Some((flag, values)) = flag
+                .split_once('=')
+                .or_else(|| flags.next().map(|value| (flag, value)))
+            {
                 for value in values.split(',') {
                     set.insert(format!("{flag} {value}"));
                 }
@@ -304,6 +334,18 @@ mod tests {
             finding(&index, target.as_object().unwrap(), 100).map(|v| v.0)
         };
         assert_eq!(outcome(&packages, "--path lib --hash b"), None);
+        assert_eq!(
+            outcome(&packages, "--path lib --hash b --caps Net,Fs"),
+            None
+        );
+        assert_eq!(
+            outcome(&packages, "--path lib --hash b --allow-ffi"),
+            Some("blood_access_increase")
+        );
+        assert_eq!(
+            outcome(&packages, "--incomplete-workspace --update"),
+            Some("blood_unknown")
+        );
         let pinned = json!({"source_url":"github:example-org/widgets","requested_specifier":"v1","source_revision_kind":"tag","raw_spec":"--path lib --installed a --hash a --update"});
         let index = VerifiedIndex {
             issued_at: 10,

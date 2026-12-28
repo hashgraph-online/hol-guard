@@ -435,7 +435,7 @@ fn sync_blood_index(store: &BundleStore) -> Result<(), SyncError> {
 /// protection bundle whether or not the first synced.
 pub(crate) fn bundle_refresh(store: &BundleStore) -> Value {
     let refreshed_at = utc_now_iso();
-    let payload = match brokered(|| sync_supply_chain(store)) {
+    let mut payload = match brokered(|| sync_supply_chain(store)) {
         Ok(mut summary) => {
             summary["status"] = json!("synced");
             summary
@@ -451,8 +451,10 @@ pub(crate) fn bundle_refresh(store: &BundleStore) -> Value {
         }
     };
     let status = payload["status"].as_str().unwrap_or_default().to_owned();
+    if let Err(error) = brokered(|| sync_blood_index(store)) {
+        payload["blood_index_error"] = json!(error.message());
+    }
     let _ = store.set_payload(DAEMON_KEY, &payload, &refreshed_at);
     let _ = sync_network_best_effort(store);
-    let _ = brokered(|| sync_blood_index(store));
     json!({"ok": status == "synced", "status": status})
 }

@@ -124,15 +124,7 @@ pub fn merge_cached_advisory(
         if let Some(Value::Object(evaluation)) = updated.get_mut("supply_chain_evaluation") {
             evaluation.insert("risk_summary".into(), Value::String(merged_reason));
             if let Some(Value::Object(copy)) = evaluation.get_mut("user_copy") {
-                for key in ["summary", "harness_message"] {
-                    if let Some(Value::String(message)) = copy.get_mut(key) {
-                        for signal in &warnings {
-                            if !message.contains(signal) {
-                                *message = format!("{signal} {message}");
-                            }
-                        }
-                    }
-                }
+                include_blood_warnings(copy, &warnings);
             }
         }
         return Ok(Some(AdvisoryMerge {
@@ -163,6 +155,7 @@ pub fn merge_cached_advisory(
             "harness_message".into(),
             Value::String(copy.harness_message.clone()),
         );
+        include_blood_warnings(&mut user_copy, &warnings);
         let mut evaluation = evaluation.clone();
         evaluation.insert("decision".into(), copy.action.as_str().into());
         evaluation.insert("policy_action".into(), exact.into());
@@ -255,6 +248,18 @@ fn append_missing(target: &mut Vec<Value>, items: &[Value]) {
     for item in items {
         if !target.contains(item) {
             target.push(item.clone());
+        }
+    }
+}
+
+fn include_blood_warnings(copy: &mut Map<String, Value>, warnings: &[String]) {
+    for key in ["summary", "harness_message"] {
+        if let Some(Value::String(message)) = copy.get_mut(key) {
+            for signal in warnings {
+                if !message.contains(signal) {
+                    *message = format!("{signal} {message}");
+                }
+            }
         }
     }
 }
