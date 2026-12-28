@@ -9,7 +9,7 @@ import { requestContextWorkspace, type ContextWorkspaceScope } from "./context-a
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
-import { cloud, useWaitingBots, useProjects } from "./network-thread-connections";
+import { cloud, useConnectorTeam, useWaitingBots, useProjects } from "./network-thread-connections";
 import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript } from "./network-thread-transcript";
 type Attachment = { scope_id: string; revision: unknown; note_id: string; text: string };
 export default function OverviewConversation({
@@ -63,11 +63,12 @@ export default function OverviewConversation({
   const { missing, disconnected, retrying, checking, snapshots, next } = useWaitingBots(network, device, selected, sessions);
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
-  const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !writing && !readFailed && thread !== undefined;
+  const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !readFailed && thread !== undefined;
+  const { nextChat, onSetup, onManage, connecting } = useConnectorTeam(chats, readyToConnect ? next : undefined);
   // Open terminals share the runtime’s eight slots with temporary turns.
   const full = occupied + fresh.length > 8;
   const valid =
-    readyToConnect && rosterReady && !full &&
+    readyToConnect && !writing && !connecting && rosterReady && !full &&
     new Set(selected.map((p) => p?.app)).size === selected.length &&
     reachable &&
     selected.every((p) => p && sessions.get(p.scope_id)) &&
@@ -238,7 +239,7 @@ export default function OverviewConversation({
     }
   }
   function choose(next: Recipient[]) {
-    if (busy || gate || loadingNote) return false;
+    if (busy || gate || loadingNote || connecting) return false;
     const changed = next.find((p) => p.app === "codex")?.scope_id !== choices.find((p) => p.app === "codex")?.scope_id;
     if (writing && changed && brief.trim()) {
       if (localProject) setNoteError("Save or cancel your brief before changing its project.");
@@ -259,7 +260,6 @@ export default function OverviewConversation({
   useConfirmedTeam(team, choose);
   const enough = new Set(projects.map((p) => p.app)).size >= 2;
   const composing = nativeSetup || enough || !!message || !!order.length || !!brief || draft.recovering;
-  const nextChat = readyToConnect ? next : undefined;
   const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
   const tooLong = new TextEncoder().encode(message).length > 4096;
   if (!composing && !thread && !(failed && apps.length >= 2)) return null;
@@ -307,7 +307,7 @@ export default function OverviewConversation({
               Remove unavailable agents
             </ActionButton>
           )}
-          {enough && <ThreadRecipients projects={projects} sessions={sessions} recipients={choices} change={choose} />}
+          {enough && <ThreadRecipients projects={projects} sessions={sessions} recipients={choices} change={choose} connecting={connecting} />}
           {draft.field}
           {canStart && codex && (available || terminal) && (
             <label className="flex min-h-11 items-center gap-2 text-sm">
@@ -318,9 +318,7 @@ export default function OverviewConversation({
             </label>
           )}
           {tooLong && <p role="alert">Shorten your request before sending.</p>}
-          {localProject &&
-            !attachment &&
-            (!writing ? (
+          {localProject && !attachment && (!writing ? (
               <ActionButton variant="outline" onClick={() => setWriting(true)}>
                 Write a brief
               </ActionButton>
@@ -409,27 +407,29 @@ export default function OverviewConversation({
             </details>
           )}
           {enough && order.length === 1 && <p role="status">Choose one more agent to start.</p>}
-          {readyToConnect && <>
+          {(readyToConnect || nextChat) && <>
             {checking && <p role="status">Checking connections…</p>}
             {retrying.length > 0 && <p role="status">Checking {name(retrying[0].app)} again…</p>}
             {connection && nextChat && (
               <div className="grid min-w-0 gap-2 text-sm">
                 <CloudConnector
                   key={nextChat.scope_id}
+                  onConnecting={onSetup}
                   scope={nextChat}
                   name={name(nextChat.app)}
                   network={network}
                   device={device}
                   gate={connection.approval ?? null}
-                  disabled={!rosterReady || connection.approval === undefined}
+                  disabled={!readyToConnect || !rosterReady || connection.approval === undefined}
+                  stopDisabled={!rosterReady || connection.approval === undefined}
                   onChange={connection.refresh}
-                  skip={order.length > 2 ? () => choose(choices.filter((p) => p.app !== nextChat.app)) : undefined}
+                  skip={!connecting && order.length > 2 ? () => choose(choices.filter((p) => p.app !== nextChat.app)) : undefined}
                   inline={snapshots?.get(nextChat.scope_id) ?? null}
                 />
               </div>
             )}
             {!connection && nextChat && <p>Reconnect {name(nextChat.app)} in Manage.</p>}
-            {reachable && <>
+            {readyToConnect && !writing && reachable && <>
               {missing.map((p) => (
                 <div key={p.scope_id} className="rounded-lg bg-amber-50 p-3">
                   <p role="status">Waiting for {name(p.app)} to check in</p>
@@ -459,7 +459,7 @@ export default function OverviewConversation({
             <details className="text-sm">
               <summary className="cursor-pointer py-2">Manage connections</summary>
               {connected.map((p) => (
-                <CloudConnector key={p.scope_id} scope={p} name={name(p.app)} network={network} device={device}
+                <CloudConnector key={p.scope_id} scope={p} name={name(p.app)} network={network} device={device} onConnecting={onManage}
                   gate={connection.approval ?? null} disabled={connection.approval === undefined}
                   onChange={connection.refresh} inline={snapshots?.get(p.scope_id) ?? null} />
               ))}

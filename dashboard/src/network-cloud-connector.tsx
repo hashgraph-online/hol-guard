@@ -53,6 +53,7 @@ export function CloudConnector({
   device,
   gate,
   disabled,
+  stopDisabled = disabled,
   onChange,
   onConnecting,
   inline: snapshot,
@@ -68,6 +69,7 @@ export function CloudConnector({
   device: string;
   gate: GuardApprovalGatePublicConfig | null;
   disabled: boolean;
+  stopDisabled?: boolean;
 }) {
   const inline = snapshot !== undefined;
   const [link, setLink] = useState<Connection>();
@@ -150,7 +152,7 @@ export function CloudConnector({
     else void change(action);
   }
   async function change(action: NonNullable<typeof proof>, credentials?: SettingsSaveProofCredentials) {
-    if (busy || disabled) return;
+    if (busy || (action === "stop" ? stopDisabled : disabled)) return;
     setBusy(true);
     setMessage("");
     try {
@@ -327,7 +329,7 @@ export function CloudConnector({
         </details>
       )}
       {open && (
-        <ActionButton type="button" variant="outline" disabled={disabled || busy} onClick={() => start("stop")}>
+          <ActionButton type="button" variant="outline" disabled={stopDisabled || busy} onClick={() => start("stop")}>
           {busy ? "Working…" : disconnectTitle}
         </ActionButton>
       )}

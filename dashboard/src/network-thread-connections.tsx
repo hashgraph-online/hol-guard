@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect } from "react";
+import { useCallback, useState, useEffect, useLayoutEffect } from "react";
 import {
   contextAgentAvailability,
   listContextAgentSessions,
@@ -13,13 +13,26 @@ import { fetchSettings } from "./guard-api";
 export const cloud = (p: ContextWorkspaceScope | undefined): p is ContextWorkspaceScope =>
   p?.app === "grok-bot" || p?.app === "muse-cloud";
 
+export function useConnectorTeam(chats: ContextWorkspaceScope[], next?: ContextWorkspaceScope) {
+  // Keep the panel that owns the one-time address mounted across polling refreshes.
+  const [pinned, setPinned] = useState<string>();
+  const [managing, setManaging] = useState(0);
+  const nextChat = chats.find((chat) => chat.scope_id === pinned) ?? next;
+  const id = nextChat?.scope_id;
+  const onSetup = useCallback((active: boolean) => setPinned(active ? id : undefined), [id]);
+  const onManage = useCallback((active: boolean) => setManaging((n) => n + (active ? 1 : -1)), []);
+  return { nextChat, onSetup, onManage, connecting: !!pinned || managing > 0 };
+}
+
 export function useWaitingBots(
   network: string,
   device: string,
   selected: (ContextWorkspaceScope | undefined)[],
   sessions: Map<string, string>,
 ) {
-  const bots = selected.filter(cloud);
+  const ordered = selected.filter(cloud);
+  // Poll by scope so changing who speaks first preserves each panel and its feedback.
+  const bots = [...ordered].sort((a, b) => a.scope_id.localeCompare(b.scope_id));
   const key = JSON.stringify([network, device, ...bots.map((p) => [p.scope_id, sessions.get(p.scope_id)])]);
   const [checkResult, setCheckResult] = useState<{ key: string; states: string[]; next?: number; chats: Map<string, ChatSnapshot> }>();
   useEffect(() => {
@@ -76,13 +89,16 @@ export function useWaitingBots(
     };
   }, [network, device, key]);
   const states = checkResult?.key === key ? checkResult.states : [];
+  const matching = (state: string) => ordered.filter((p) => states[bots.indexOf(p)] === state);
+  const disconnected = matching("disconnected");
+  const pending = checkResult?.key === key ? checkResult.next : undefined;
   return {
     snapshots: checkResult?.key === key ? checkResult.chats : undefined,
     checking: (bots.length > 0 && !states.length),
-    missing: bots.filter((_, i) => states[i] === "idle"),
-    disconnected: bots.filter((_, i) => states[i] === "disconnected"),
-    next: checkResult?.key === key && checkResult.next !== undefined ? bots[checkResult.next] : undefined,
-    retrying: bots.filter((_, i) => states[i] === "unknown"),
+    missing: matching("idle"),
+    disconnected,
+    next: pending !== undefined && states[pending] === "unknown" ? bots[pending] : disconnected[0],
+    retrying: matching("unknown"),
   };
 }
 

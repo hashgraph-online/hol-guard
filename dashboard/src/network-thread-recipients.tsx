@@ -15,7 +15,8 @@ export function useConfirmedTeam(team: Recipient[] | undefined, choose: (team: R
   }, [team, choose]);
 }
 
-export function ThreadRecipients({ projects, sessions, recipients, change }: {
+export function ThreadRecipients({ projects, sessions, recipients, change, connecting }: {
+  connecting: boolean;
   projects: ContextWorkspaceScope[];
   sessions: Map<string, string>;
   recipients: Recipient[];
@@ -40,14 +41,14 @@ export function ThreadRecipients({ projects, sessions, recipients, change }: {
   }
 
   return (
-    <>
+    <fieldset disabled={connecting} className="min-w-0 space-y-2">
       {team.length === 3 && new Set(team.map((p) => p.app)).size === 3 && !recipients.length && (
         <ActionButton variant="outline" onClick={() => change(team)}>
           Ask Grok Bot, Muse and Codex
         </ActionButton>
       )}
       <div className="flex flex-wrap gap-2">
-        {apps.sort((a, b) => rank(a) - rank(b)).map((app) => {
+        {[...apps].sort((a, b) => rank(a) - rank(b)).map((app) => {
           const options = projects.filter((p) => p.app === app);
           const index = position(app);
           const chosen = options.find((p) => p.scope_id === recipients[index]?.scope_id);
@@ -86,12 +87,31 @@ export function ThreadRecipients({ projects, sessions, recipients, change }: {
           );
         })}
       </div>
+      {recipients.length > 1 && recipients.every(p => projects.some(project =>
+        project.app === p.app && project.scope_id === p.scope_id)) && (
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          Who goes first?
+          <select
+            className="min-h-11 max-w-full rounded-lg border border-slate-300 bg-white px-3"
+            value={recipients[0].app}
+            onChange={event => {
+              const first = recipients.find(p => p.app === event.target.value);
+              if (first) change([first, ...recipients.filter(p => p !== first)]);
+            }}
+          >
+            {apps.filter(app => position(app) >= 0).map(app => (
+              <option key={app} value={app}>{name(app)}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {connecting && <p className="text-sm">Finish setup or disconnect the agent before changing who replies.</p>}
       <details className="text-sm text-slate-600">
         <summary className="cursor-pointer break-all py-1">
           {folders.length === 1 ? <>Project · <bdi>{folderName(folders[0])}</bdi></> : "Show project folders"}
         </summary>
         {folders.map((folder) => <bdi key={folder} className="block break-all">{folder}</bdi>)}
       </details>
-    </>
+    </fieldset>
   );
 }

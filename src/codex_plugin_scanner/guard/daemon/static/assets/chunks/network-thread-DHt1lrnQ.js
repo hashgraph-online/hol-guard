@@ -1,6 +1,6 @@
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-gfdHE2zu.js";
-import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-CrCh6xdf.js";
+import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-BH1VdkJg.js";
+import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
 import "./connect-guard-cloud-button-CU7930F7.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-DoSb_tty.js";
@@ -352,7 +352,7 @@ function useConfirmedTeam(team, choose) {
     if (team && applied.current !== team && choose(team)) applied.current = team;
   }, [team, choose]);
 }
-function ThreadRecipients({ projects, sessions, recipients, change }) {
+function ThreadRecipients({ projects, sessions, recipients, change, connecting }) {
   const apps = [...new Set(projects.map((p) => p.app))];
   const position = (app) => recipients.findIndex((p) => p.app === app);
   const rank = (app) => position(app) < 0 ? recipients.length : position(app);
@@ -369,9 +369,9 @@ function ThreadRecipients({ projects, sessions, recipients, change }) {
     else if (index >= 0) next.splice(index, 1);
     change(next);
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: connecting, className: "min-w-0 space-y-2", children: [
     team.length === 3 && new Set(team.map((p) => p.app)).size === 3 && !recipients.length && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => change(team), children: "Ask Grok Bot, Muse and Codex" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2", children: apps.sort((a, b) => rank(a) - rank(b)).map((app) => {
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2", children: [...apps].sort((a, b) => rank(a) - rank(b)).map((app) => {
       const options = projects.filter((p) => p.app === app);
       const index = position(app);
       const chosen = options.find((p) => p.scope_id === recipients[index]?.scope_id);
@@ -407,6 +407,22 @@ function ThreadRecipients({ projects, sessions, recipients, change }) {
         )
       ] }, app);
     }) }),
+    recipients.length > 1 && recipients.every((p) => projects.some((project) => project.app === p.app && project.scope_id === p.scope_id)) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
+      "Who goes first?",
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "select",
+        {
+          className: "min-h-11 max-w-full rounded-lg border border-slate-300 bg-white px-3",
+          value: recipients[0].app,
+          onChange: (event) => {
+            const first = recipients.find((p) => p.app === event.target.value);
+            if (first) change([first, ...recipients.filter((p) => p !== first)]);
+          },
+          children: apps.filter((app) => position(app) >= 0).map((app) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: app, children: name(app) }, app))
+        }
+      )
+    ] }),
+    connecting && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm", children: "Finish setup or disconnect the agent before changing who replies." }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm text-slate-600", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer break-all py-1", children: folders.length === 1 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         "Project · ",
@@ -512,8 +528,18 @@ function ReopenTeam({ thread, network, device, apps, previous, ready, connection
   ] });
 }
 const cloud = (p) => p?.app === "grok-bot" || p?.app === "muse-cloud";
+function useConnectorTeam(chats, next) {
+  const [pinned, setPinned] = reactExports.useState();
+  const [managing, setManaging] = reactExports.useState(0);
+  const nextChat = chats.find((chat) => chat.scope_id === pinned) ?? next;
+  const id = nextChat?.scope_id;
+  const onSetup = reactExports.useCallback((active) => setPinned(active ? id : void 0), [id]);
+  const onManage = reactExports.useCallback((active) => setManaging((n) => n + (active ? 1 : -1)), []);
+  return { nextChat, onSetup, onManage, connecting: !!pinned || managing > 0 };
+}
 function useWaitingBots(network, device, selected, sessions) {
-  const bots = selected.filter(cloud);
+  const ordered = selected.filter(cloud);
+  const bots = [...ordered].sort((a, b) => a.scope_id.localeCompare(b.scope_id));
   const key = JSON.stringify([network, device, ...bots.map((p) => [p.scope_id, sessions.get(p.scope_id)])]);
   const [checkResult, setCheckResult] = reactExports.useState();
   reactExports.useEffect(() => {
@@ -562,13 +588,16 @@ function useWaitingBots(network, device, selected, sessions) {
     };
   }, [network, device, key]);
   const states = checkResult?.key === key ? checkResult.states : [];
+  const matching = (state) => ordered.filter((p) => states[bots.indexOf(p)] === state);
+  const disconnected = matching("disconnected");
+  const pending = checkResult?.key === key ? checkResult.next : void 0;
   return {
     snapshots: checkResult?.key === key ? checkResult.chats : void 0,
     checking: bots.length > 0 && !states.length,
-    missing: bots.filter((_, i) => states[i] === "idle"),
-    disconnected: bots.filter((_, i) => states[i] === "disconnected"),
-    next: checkResult?.key === key && checkResult.next !== void 0 ? bots[checkResult.next] : void 0,
-    retrying: bots.filter((_, i) => states[i] === "unknown")
+    missing: matching("idle"),
+    disconnected,
+    next: pending !== void 0 && states[pending] === "unknown" ? bots[pending] : disconnected[0],
+    retrying: matching("unknown")
   };
 }
 function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
@@ -696,9 +725,10 @@ function OverviewConversation({
   const { missing, disconnected, retrying, checking, snapshots, next } = useWaitingBots(network, device, selected, sessions);
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
-  const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !writing && !readFailed && thread !== void 0;
+  const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !readFailed && thread !== void 0;
+  const { nextChat, onSetup, onManage, connecting } = useConnectorTeam(chats, readyToConnect ? next : void 0);
   const full = occupied + fresh.length > 8;
-  const valid = readyToConnect && rosterReady && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !loadingNote && (!attachment || !!source);
+  const valid = readyToConnect && !writing && !connecting && rosterReady && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !loadingNote && (!attachment || !!source);
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map(
     (app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i])
@@ -847,7 +877,7 @@ function OverviewConversation({
     }
   }
   function choose(next2) {
-    if (busy || gate || loadingNote) return false;
+    if (busy || gate || loadingNote || connecting) return false;
     const changed = next2.find((p) => p.app === "codex")?.scope_id !== choices.find((p) => p.app === "codex")?.scope_id;
     if (writing && changed && brief.trim()) {
       if (localProject) setNoteError("Save or cancel your brief before changing its project.");
@@ -868,7 +898,6 @@ function OverviewConversation({
   useConfirmedTeam(team, choose);
   const enough = new Set(projects.map((p) => p.app)).size >= 2;
   const composing = nativeSetup || enough || !!message || !!order.length || !!brief || draft.recovering;
-  const nextChat = readyToConnect ? next : void 0;
   const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
   const tooLong = new TextEncoder().encode(message).length > 4096;
   if (!composing && !thread && !(failed && apps.length >= 2)) return null;
@@ -912,7 +941,7 @@ function OverviewConversation({
           children: "Remove unavailable agents"
         }
       ),
-      enough && /* @__PURE__ */ jsxRuntimeExports.jsx(ThreadRecipients, { projects, sessions, recipients: choices, change: choose }),
+      enough && /* @__PURE__ */ jsxRuntimeExports.jsx(ThreadRecipients, { projects, sessions, recipients: choices, change: choose, connecting }),
       draft.field,
       canStart && codex && (available || terminal) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2 text-sm", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -1009,7 +1038,7 @@ function OverviewConversation({
         )
       ] }, attachment.scope_id),
       enough && order.length === 1 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Choose one more agent to start." }),
-      readyToConnect && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      (readyToConnect || nextChat) && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         checking && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking connections…" }),
         retrying.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
           "Checking ",
@@ -1019,14 +1048,16 @@ function OverviewConversation({
         connection && nextChat && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid min-w-0 gap-2 text-sm", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
           CloudConnector,
           {
+            onConnecting: onSetup,
             scope: nextChat,
             name: name(nextChat.app),
             network,
             device,
             gate: connection.approval ?? null,
-            disabled: !rosterReady || connection.approval === void 0,
+            disabled: !readyToConnect || !rosterReady || connection.approval === void 0,
+            stopDisabled: !rosterReady || connection.approval === void 0,
             onChange: connection.refresh,
-            skip: order.length > 2 ? () => choose(choices.filter((p) => p.app !== nextChat.app)) : void 0,
+            skip: !connecting && order.length > 2 ? () => choose(choices.filter((p) => p.app !== nextChat.app)) : void 0,
             inline: snapshots?.get(nextChat.scope_id) ?? null
           },
           nextChat.scope_id
@@ -1036,7 +1067,7 @@ function OverviewConversation({
           name(nextChat.app),
           " in Manage."
         ] }),
-        reachable && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        readyToConnect && !writing && reachable && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           missing.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-lg bg-amber-50 p-3", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
             "Waiting for ",
             name(p.app),
@@ -1077,6 +1108,7 @@ function OverviewConversation({
             name: name(p.app),
             network,
             device,
+            onConnecting: onManage,
             gate: connection.approval ?? null,
             disabled: connection.approval === void 0,
             onChange: connection.refresh,
