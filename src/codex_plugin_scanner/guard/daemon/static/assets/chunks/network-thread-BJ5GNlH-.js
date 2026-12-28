@@ -1,5 +1,5 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, S as SettingsSaveProofModal, G as fetchSettings, l as listContextWorkspaces, gW as contextAgentAvailability, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, p as projectSessions } from "./network-workspace-Bvb7AH3J.js";
+import { l as localName, p as projectSessions } from "./network-workspace-DlMOpQ80.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-B43sq-F4.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
@@ -53,29 +53,22 @@ function Transcript({
   stop,
   followUp
 }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 whitespace-pre-wrap break-words", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: "You" }),
-      " ",
-      thread.message
-    ] }),
-    thread.note && /* @__PURE__ */ jsxRuntimeExports.jsxs("blockquote", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { children: [
-        "Note from ",
-        name(thread.note.from)
+  const complete = !thread.next && thread.replies.length > 0;
+  const replies = thread.replies.map((reply, index) => {
+    const folder = thread.folders?.[index];
+    const last = complete && index === thread.replies.length - 1;
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm font-semibold", children: [
+        last && "Answer from ",
+        name(reply.app)
       ] }),
-      " ",
-      thread.note.text
-    ] }),
-    thread.replies.map((r, i) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: name(r.app) }),
-        " ",
-        r.text
-      ] }),
-      thread.folders?.[i] && /* @__PURE__ */ jsxRuntimeExports.jsx(SaveReply, { network, thread: thread.thread_id, folder: thread.folders[i], followUp, ...r })
-    ] }, thread.thread_id + r.app)),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "whitespace-pre-wrap leading-relaxed", children: reply.text }),
+      folder && /* @__PURE__ */ jsxRuntimeExports.jsx(SaveReply, { network, thread: thread.thread_id, folder, followUp, last, ...reply })
+    ] }, thread.thread_id + reply.app);
+  });
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3 [overflow-wrap:anywhere]", children: [
+    complete && replies.at(-1),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "text-sm", children: [
       !thread.next && "Everyone replied",
       thread.next && thread.ended && "Conversation ended before " + name(thread.next) + " replied.",
       thread.next && !thread.ended && !thread.requested && "Waiting for " + name(thread.next),
@@ -89,7 +82,26 @@ function Transcript({
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy, onClick: () => void stop(), children: "Stop waiting" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs", children: "Stops future pickups and replies. Work already started may continue." })
-    ] })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "border-t border-brand-dark/10", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-3 font-medium text-blue-700", children: complete ? "See how they answered" : "See request and replies" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-4 border-l-2 border-brand-dark/10 pl-3", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "whitespace-pre-wrap", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: "You" }),
+          " ",
+          thread.message
+        ] }),
+        thread.note && /* @__PURE__ */ jsxRuntimeExports.jsxs("blockquote", { className: "whitespace-pre-wrap", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { children: [
+            "Note from ",
+            name(thread.note.from)
+          ] }),
+          " ",
+          thread.note.text
+        ] }),
+        complete ? replies.slice(0, -1) : replies
+      ] })
+    ] }, thread.thread_id)
   ] });
 }
 function SaveReply({
@@ -98,10 +110,13 @@ function SaveReply({
   app,
   text,
   folder,
+  last,
   followUp
 }) {
   const [gate, setGate] = reactExports.useState();
   const [state, setState] = reactExports.useState("idle");
+  const [issue, setIssue] = reactExports.useState();
+  const needsSave = issue === "unsaved";
   const title = "Save to " + name(app) + "’s memory";
   async function save(proof) {
     if (state === "saving") return;
@@ -127,6 +142,7 @@ function SaveReply({
         proof
       );
       if (result.saved !== true) throw new Error();
+      setIssue(void 0);
       setState("saved");
     } catch {
       setState("failed");
@@ -136,12 +152,8 @@ function SaveReply({
   }
   if (new TextEncoder().encode(replyNote(app, text)).length > 4096)
     return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "This reply is too long to save as one note." });
-  const reuse = followUp && fitsSharedNote(app, replyNote(app, text)) && /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "outline", disabled: state === "saving" || !!gate, onClick: () => followUp(app, text), children: [
-    "Follow up on ",
-    name(app),
-    "’s reply"
-  ] });
-  if (state === "saved") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+  const reuse = followUp && fitsSharedNote(app, replyNote(app, text)) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: state === "saving" || !!gate, onClick: async () => setIssue(await followUp(app, text)), children: last ? "Follow up" : `Follow up on ${name(app)}’s reply` });
+  if (state === "saved" && !issue) return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
       "Saved to ",
       name(app),
@@ -150,7 +162,10 @@ function SaveReply({
     reuse
   ] });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
+    reuse,
+    issue === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t check saved replies. Try again." }),
+    needsSave && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Save this answer to use it in your next request." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { open: needsSave, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-2 font-medium text-blue-700", children: title }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
         "Open the project notes for ",
@@ -159,7 +174,6 @@ function SaveReply({
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: state === "saving" || !!gate, onClick: () => void save(), children: state === "saving" ? "Saving…" : "Save reply" })
     ] }),
-    reuse,
     state === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t save this reply. Check access to the original project and try again." }),
     gate && /* @__PURE__ */ jsxRuntimeExports.jsx(
       SettingsSaveProofModal,
@@ -438,9 +452,9 @@ function OverviewConversation({
   const previous = thread?.participants?.map(
     (app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i])
   );
-  const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length && !loadingNote && !writing && !attachment && !message && !brief && previous && previous.length >= 2 && previous.every((p) => p !== void 0) ? (app, text) => {
+  const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length && !loadingNote && !writing && !attachment && !message && !brief && previous && previous.length >= 2 && previous.every((p) => p !== void 0) ? async (app, text) => {
     const source2 = previous.find((p) => p.app === app);
-    if (source2) void attach(source2, { reply: { projects: previous, text } });
+    return source2 ? attach(source2, { reply: { projects: previous, text } }) : "failed";
   } : void 0;
   async function attach(project, { draft, proof, reply } = {}) {
     setLoadingNote(true);
@@ -485,6 +499,7 @@ function OverviewConversation({
       })).reverse();
       const expected = reply ? replyNote(project.app, reply.text) : draft;
       const chosen = expected ? choices2.find((note) => note.text === expected) : choices2[0];
+      if (!chosen && reply) return "unsaved";
       if (!chosen) throw new Error();
       if (reply) {
         setChoices(reply.projects);
@@ -496,8 +511,8 @@ function OverviewConversation({
       setBrief("");
       setWriting(false);
     } catch {
-      if (reply) setNoteError("Save that reply in its original project first, then try again.");
-      else if (draft) setNoteError("Guard couldn’t confirm the saved brief. Your draft is still here.");
+      if (reply) return "failed";
+      if (draft) setNoteError("Guard couldn’t confirm the saved brief. Your draft is still here.");
       else setNoteError("No current approved note is available. Check the project’s notes and refresh.");
     } finally {
       if (proof) setBriefGate(void 0);
