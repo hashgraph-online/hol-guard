@@ -23,6 +23,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests import codex_install_flow_support as flow
 from tests import codex_plan_segments as segments
 from tests import harness_ops_support as harness_support
+from tests.codex_install_flow_support import native_hook_argv
 from tests.codex_publication_steps import use_stepwise_publication
 from tests.codex_toml_support import dump_toml, read_toml_payload
 from tests.conftest import guard_commands_module
@@ -282,7 +283,7 @@ def test_codex_launch_rejects_hook_bound_to_opposite_home_mode(
     entry = entries[0]
     assert isinstance(entry, dict)
     monkeypatch.setattr(codex_adapter.Path, "home", lambda: home_dir)
-    opposite_home_command = codex_adapter._hook_command_parts_for_home_mode(
+    opposite_home_command = native_hook_argv(
         context,
         home_is_current=True,
     )

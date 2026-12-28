@@ -7,6 +7,7 @@ import pytest
 from codex_plugin_scanner.guard import codex_harness_client as adapter
 from codex_plugin_scanner.guard.runtime_transition import RuntimeTransition, TransitionError
 from tests import codex_plan_segments as segments
+from tests.codex_install_flow_support import native_groups
 from tests.codex_toml_support import dump_toml, parse_toml_object
 
 from .test_codex_publication_preparation import _context, _tree
@@ -31,7 +32,7 @@ def _source(tmp_path, monkeypatch, payload):
 
 def test_hook_cleanup_is_exact_and_preserves_user_hooks(tmp_path, monkeypatch):
     context = _context(tmp_path, monkeypatch)
-    managed = adapter._managed_hook_groups(context)["PreToolUse"]
+    managed = native_groups(context)["PreToolUse"]
     user = {"matcher": "Bash", "hooks": [{"type": "command", "command": "python user_hook.py"}]}
     lookalike = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo codex_daemon_hook_bridge.py"}]}
     payload = {

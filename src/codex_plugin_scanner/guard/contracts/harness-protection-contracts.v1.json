@@ -47,7 +47,7 @@
           "known_blind_spots": [
             "A source declaration does not prove that a live Codex process honored a deny response."
           ],
-          "source_reference": "src/codex_plugin_scanner/guard/codex_harness_client.py:_managed_hook_groups"
+          "source_reference": "rust/crates/guard-runtime/src/adapters/harness_adapter/codex.rs:groups"
         },
         {
           "event": "PreToolUse",

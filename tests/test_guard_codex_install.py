@@ -35,7 +35,7 @@ from tests.codex_hook_integrity_fixtures import (
     write_hook_manifest,
 )
 from tests.codex_hook_paths_support import hook_manifest_path, hook_secret_path
-from tests.codex_install_flow_support import current_launch
+from tests.codex_install_flow_support import current_launch, native_groups
 from tests.codex_toml_support import dump_toml
 from tests.native_runtime_stamp import stamp_native_runtime
 from tests.transition_fault_support import interrupt_publication_at
@@ -143,7 +143,7 @@ env = { API_BASE = "https://hol.org", FEATURE_FLAG = "1" }
 def _registered_hook_command(context: HarnessContext) -> str:
     """The command line the native runtime renders into every registered handler."""
 
-    groups = json.loads(codex_adapter._hook_registration(context).groups)
+    groups = native_groups(context)
     return str(groups["PreToolUse"]["hooks"][0]["command"])
 
 
@@ -573,7 +573,7 @@ def test_guard_codex_install_safely_readopts_exact_current_legacy_bridge(tmp_pat
         guard_home=tmp_path / "guard-home",
     )
     config_path = codex_paths(context).config
-    legacy_group = codex_adapter._managed_hook_groups(context)["PreToolUse"]
+    legacy_group = native_groups(context)["PreToolUse"]
     _write_text(
         config_path,
         dump_toml({"features": {"hooks": True}, "hooks": {"PreToolUse": [legacy_group]}}),
@@ -1306,7 +1306,7 @@ def test_guard_install_codex_migrates_global_and_workspace_hooks_to_toml(tmp_pat
         workspace_dir=workspace_dir,
         workspace_override_explicit=True,
     )
-    legacy_group = codex_adapter._managed_hook_groups(context)["PreToolUse"]
+    legacy_group = native_groups(context)["PreToolUse"]
     _write_text(
         home_dir / ".codex" / "hooks.json",
         json.dumps(
@@ -1364,7 +1364,7 @@ def test_guard_install_codex_migrates_legacy_bash_only_managed_hook(tmp_path, ca
         workspace_dir=workspace_dir,
         workspace_override_explicit=True,
     )
-    legacy_group = codex_adapter._managed_hook_groups(context)["PreToolUse"]
+    legacy_group = native_groups(context)["PreToolUse"]
     _write_text(
         workspace_dir / ".codex" / "hooks.json",
         json.dumps({"hooks": {"PreToolUse": [legacy_group]}}, indent=2) + "\n",
@@ -2077,9 +2077,7 @@ def test_guard_install_codex_disables_empty_alternate_hook_config(tmp_path: Path
         dump_toml(
             {
                 "features": {"experimental": True, "hooks": True},
-                "hooks": {
-                    event_name: [group] for event_name, group in codex_adapter._managed_hook_groups(context).items()
-                },
+                "hooks": {event_name: [group] for event_name, group in native_groups(context).items()},
             }
         ),
     )

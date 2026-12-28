@@ -17,7 +17,6 @@ from codex_plugin_scanner.guard.codex_harness_client import (
     _b64,
     _codex,
     _home_is_current,
-    _launch,
     _launch_fields,
     _reply_text,
     codex_paths,
@@ -145,4 +144,19 @@ def install_manifest(
 
 
 def current_launch(context: HarnessContext) -> dict[str, Any]:
-    return _launch(context, home_is_current=_home_is_current(context))
+    return _codex("argv", context, **_launch_fields(context, home_is_current=_home_is_current(context)))
+
+
+def native_hook_argv(context: HarnessContext, *, home_is_current: bool | None = None) -> tuple[str, ...]:
+    fields = _launch_fields(context, home_is_current=home_is_current)
+    return tuple(_codex("argv", context, **fields)["argv"])
+
+
+def native_groups_json(context: HarnessContext) -> str:
+    fields = _launch_fields(context)
+    argv = _codex("argv", context, **fields)["argv"]
+    return _reply_text(_codex("groups", context, argv=argv, long_timeout=fields["long_timeout"]), "groups")
+
+
+def native_groups(context: HarnessContext) -> dict[str, Any]:
+    return json.loads(native_groups_json(context))

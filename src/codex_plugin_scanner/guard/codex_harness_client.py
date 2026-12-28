@@ -210,41 +210,6 @@ def codex_install_facts(context: HarnessContext) -> dict[str, object]:
     }
 
 
-def _launch(context: HarnessContext, *, home_is_current: bool) -> dict[str, Any]:
-    """The bridge argv with the fallback and daemon start commands it launches through."""
-
-    return _codex("argv", context, **_launch_fields(context, home_is_current=home_is_current))
-
-
-def _hook_command_parts_for_home_mode(context: HarnessContext, *, home_is_current: bool) -> tuple[str, ...]:
-    answer = _launch(context, home_is_current=home_is_current)
-    return tuple(str(part) for part in answer["argv"])
-
-
-def _hook_command_parts(context: HarnessContext) -> tuple[str, ...]:
-    return _hook_command_parts_for_home_mode(context, home_is_current=_home_is_current(context))
-
-
-@dataclass(frozen=True, slots=True)
-class _HookRegistration:
-    """The argv, groups and manifest bindings of the hooks Guard registers."""
-
-    argv: tuple[str, ...]
-    groups: str
-    bindings: str
-
-
-def _hook_registration(context: HarnessContext) -> _HookRegistration:
-    argv = _hook_command_parts(context)
-    fields: dict[str, object] = {"argv": list(argv), "long_timeout": _post_tool_hook_timeout_seconds(context)}
-    answer = _codex("groups", context, **fields)
-    return _HookRegistration(argv, _reply_text(answer, "groups"), _reply_text(answer, "bindings"))
-
-
-def _managed_hook_groups(context: HarnessContext) -> dict[str, dict[str, object]]:
-    return json.loads(_hook_registration(context).groups)
-
-
 def _hook_manifest_spec(context: HarnessContext) -> CodexHookManifestSpec:
     """The installation the runtime expects, as it builds it from this launch."""
 

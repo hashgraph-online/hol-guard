@@ -14,7 +14,6 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import codex_harness_client as codex_adapter
 from codex_plugin_scanner.guard import codex_hook_launch_runtime as launch_runtime
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.codex_hook_launch_runtime import (
@@ -25,6 +24,7 @@ from codex_plugin_scanner.guard.codex_hook_launch_runtime import (
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests import harness_ops_support as harness_support
 from tests.codex_hook_integrity_fixtures import validate_codex_hook_launch
+from tests.codex_install_flow_support import native_hook_argv
 
 
 def _installed_launch(tmp_path: Path) -> tuple[HarnessContext, tuple[str, ...], dict[str, object]]:
@@ -37,7 +37,7 @@ def _installed_launch(tmp_path: Path) -> tuple[HarnessContext, tuple[str, ...], 
         home_override_explicit=True,
     )
     harness_support.install("codex", context)
-    bridge_command = codex_adapter._hook_command_parts(context)
+    bridge_command = native_hook_argv(context)
     config = json.loads(bridge_command[-1])
     assert isinstance(config, dict)
     return context, bridge_command, config
@@ -254,7 +254,7 @@ def test_signed_runtime_guard_home_is_canonical_across_directory_aliases(tmp_pat
     )
 
     harness_support.install("codex", context)
-    bridge_command = codex_adapter._hook_command_parts(context)
+    bridge_command = native_hook_argv(context)
     config = json.loads(bridge_command[-1])
     trusted = _trusted_launch(bridge_command, config)
     canonical_guard_home = context.guard_home.resolve(strict=True)
