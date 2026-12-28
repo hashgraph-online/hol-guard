@@ -39,7 +39,16 @@ pub(super) fn cloud_evaluation_targets(
     artifact: &GuardArtifact,
     workspace_dir: Option<&Path>,
 ) -> Vec<Map<String, Value>> {
+    if artifact.metadata["package_manager"] == "blood" {
+        return Vec::new();
+    }
     let explicit = targets_from_artifact(artifact);
+    if explicit
+        .iter()
+        .any(|target| target.get("ecosystem").and_then(Value::as_str) == Some("blood"))
+    {
+        return Vec::new();
+    }
     if !explicit.is_empty() {
         return explicit;
     }
@@ -109,7 +118,7 @@ pub(super) fn targets_from_artifact(artifact: &GuardArtifact) -> Vec<Map<String,
                     raw_spec.as_deref().and_then(source_url_from_raw_spec)
                 }
             });
-        if source_url.is_some() {
+        if source_url.is_some() && ecosystem != "blood" {
             requested = None;
         } else if requested.is_none() {
             requested = default_registry_range(&ecosystem).map(str::to_owned);
@@ -191,6 +200,34 @@ pub(super) fn targets_from_artifact(artifact: &GuardArtifact) -> Vec<Map<String,
                     .map(Value::String)
                     .unwrap_or(Value::Null),
             );
+        } else if target["ecosystem"] == "blood" {
+            target.insert(
+                "source_invalid_reason".to_string(),
+                json!(item_map.get("source_invalid_reason")),
+            );
+            let identity = optional_string(item_map.get("source_identity"));
+            if source_url.is_some() {
+                let kind = optional_string(item_map.get("source_revision_kind"))
+                    .unwrap_or_else(|| "default".into());
+                target.insert("source_revision_kind".to_string(), json!(kind));
+                target.insert("range".to_string(), json!(requested));
+                target.insert("version".to_string(), Value::Null);
+                target.insert(
+                    "source_identity".to_string(),
+                    json!(identity.unwrap_or_else(|| format!(
+                        "blood:{kind}:{}",
+                        sha256_hex(raw_spec.as_deref().unwrap_or_default().as_bytes())
+                    ))),
+                );
+            } else if let Some(identity) = identity {
+                target.insert("source_identity".into(), json!(identity));
+            }
+            if source_url
+                .as_deref()
+                .is_some_and(|url| url.starts_with("file:"))
+            {
+                target.insert("source_redacted".to_string(), json!("file:<local-path>"));
+            }
         } else {
             target.insert("source_kind".to_string(), Value::Null);
             target.insert("source_repository".to_string(), Value::Null);
