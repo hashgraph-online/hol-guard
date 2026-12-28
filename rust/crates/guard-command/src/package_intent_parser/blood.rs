@@ -108,8 +108,15 @@ pub(crate) fn parse(
     if *verb != "remove" {
         let installed = files.installed_hashes();
         for target in &mut targets {
-            if let Some(hash) = target.package_name.as_ref().and_then(|n| installed.get(n)) {
-                let hash = hash.as_deref().unwrap_or("unknown");
+            let baseline = match &installed {
+                None => Some("unknown"),
+                Some(entries) => target
+                    .package_name
+                    .as_ref()
+                    .and_then(|name| entries.get(name))
+                    .map(|hash| hash.as_deref().unwrap_or("unknown")),
+            };
+            if let Some(hash) = baseline {
                 target.raw_spec.push_str(&format!(" --installed {hash}"));
             }
             if *verb == "update" {
@@ -384,9 +391,10 @@ impl Project {
     fn manifest_pins(&mut self) -> Vec<PackageIntentTarget> {
         static PIN: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(
-            r#"\bDep\s*\{\s*name:\s*"([A-Za-z0-9_.-]+)",\s*source:\s*\.Git\s*\{\s*url:\s*"(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",\s*(tag|rev):\s*"([A-Za-z0-9_.+-]+)"(?:,\s*hash:\s*"(blake3:[0-9a-f]{64})")?(?:,\s*path:\s*"([A-Za-z0-9_./ -]+)")?\s*\}"#
+            r#"\bDep\s*\{\s*name:\s*"([A-Za-z0-9_.-]+)",\s*source:\s*\.Git\s*\{\s*url:\s*"(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",\s*(tag|rev):\s*"([A-Za-z0-9_./+-]+)"(?:,\s*hash:\s*"(blake3:[0-9a-f]{64})")?(?:,\s*path:\s*"([A-Za-z0-9_./ -]+)")?\s*\}"#
         ).unwrap()
         });
+        static GIT_SOURCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.Git\s*\{").unwrap());
         let mut pins = Vec::new();
         for file in &self.manifests {
             let Some(text) = read_bounded(file, 262144) else {
@@ -394,6 +402,7 @@ impl Project {
                 continue;
             };
             let literal = without_comments(&text);
+            let before = pins.len();
             for caps in PIN.captures_iter(&literal) {
                 let mut pin = add_target(
                     &caps[2],
@@ -408,11 +417,14 @@ impl Project {
                 }
                 pins.push(pin);
             }
+            if pins.len() - before != GIT_SOURCE.find_iter(&literal).count() {
+                self.incomplete = true;
+            }
         }
         pins
     }
 
-    fn installed_hashes(&self) -> BTreeMap<String, Option<String>> {
+    fn installed_hashes(&self) -> Option<BTreeMap<String, Option<String>>> {
         static NAME: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r#"\bLockedDep\s*\{\s*name\s*:\s*"([A-Za-z0-9_.-]+)""#).unwrap()
         });
@@ -420,13 +432,10 @@ impl Project {
             Regex::new(r#"(?m)^[ \t]*hash\s*:\s*"(blake3:[a-f0-9]{64})""#).unwrap()
         });
         let mut installed = BTreeMap::new();
-        let Some(text) = self
-            .lock
-            .as_deref()
-            .and_then(|p| read_bounded(p, 4 * 1024 * 1024))
-        else {
-            return installed;
+        let Some(path) = self.lock.as_deref() else {
+            return Some(installed);
         };
+        let text = read_bounded(path, 4 * 1024 * 1024)?;
         for block in text.split('}') {
             let Some(name) = NAME.captures(block) else {
                 continue;
@@ -441,6 +450,6 @@ impl Project {
                 .and_modify(|h| *h = None)
                 .or_insert(hash);
         }
-        installed
+        Some(installed)
     }
 }
