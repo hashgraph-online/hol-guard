@@ -37,7 +37,9 @@ export default function OverviewConversation({
   if (codex && terminal) sessions.set(codex, expired ? "" : terminal);
   const fresh = choices.filter((p) => sessions.get(p.scope_id) === `start:${p.app}`);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const draft = useThreadDraft(network, device, composer);
+  const [busy, setBusy] = useState(false);
+  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
+  const draft = useThreadDraft(network, device, composer, thread === undefined && apps.length >= 2 || !!thread?.next && !thread.ended);
   const { message } = draft;
   const [attachment, setAttachment] = useState<Attachment>();
   const [brief, setBrief] = useState("");
@@ -52,9 +54,7 @@ export default function OverviewConversation({
     composer.current?.focus();
   }, [loadingNote, attachment]);
   const [noteError, setNoteError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
   const [gate, setGate] = useState<{ config: GuardApprovalGatePublicConfig; recipients: string }>();
   const selected = choices.map(({ scope_id, app }) => projects.find((p) => p.scope_id === scope_id && p.app === app));
   const chats = selected.filter(cloud);
@@ -218,7 +218,7 @@ export default function OverviewConversation({
         proof,
       ));
       setThread(result.thread as Thread);
-      draft.sent(result.draft_revision);
+      draft.sent();
       setAttachment(undefined);
       setNotes([]);
       setNoteError("");

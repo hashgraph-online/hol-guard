@@ -267,19 +267,14 @@ impl Engine {
                         draft::checked(&self.home, &network_id, &device_ref, &revision, &message)
                     })
                     .transpose()?;
-                let mut result = self.start_thread(
+                self.start_thread(
                     runtime,
                     network_id,
                     device_ref,
                     participants,
-                    (message, draft.clone()),
+                    (message, draft),
                     attachment,
-                )?;
-                if let Some((key, revision)) = draft {
-                    result["draft_revision"] =
-                        json!(draft::replace(&self.home, &key, &revision, "").ok());
-                }
-                Ok(result)
+                )
             }
             #[cfg(feature = "agent_network_mls")]
             Request::ClusterThread { network_id } => self.thread_status(runtime, &network_id),

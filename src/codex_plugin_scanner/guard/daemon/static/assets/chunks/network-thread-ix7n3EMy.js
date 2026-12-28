@@ -1,5 +1,5 @@
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gW as reactDomExports, S as SettingsSaveProofModal, G as fetchSettings, gX as ensureGuardOverlayRoot, l as listContextWorkspaces, gY as contextAgentAvailability, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, p as projectSessions } from "./network-workspace-BIxhQHbk.js";
+import { l as localName, p as projectSessions } from "./network-workspace-BYzor68_.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BsbF5fGX.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
@@ -10,7 +10,8 @@ function revision(data) {
   return data.revision;
 }
 const saving = /* @__PURE__ */ new Map();
-function useThreadDraft(network, device, composer) {
+function useThreadDraft(network, device, composer, waiting) {
+  const [uncertain, setUncertain] = reactExports.useState(false);
   const [message, display] = reactExports.useState("");
   const [offer, setOffer] = reactExports.useState("");
   const [state, setState] = reactExports.useState("loading");
@@ -20,7 +21,7 @@ function useThreadDraft(network, device, composer) {
   const sequence = reactExports.useRef(0);
   const request = { action: "cluster_draft", network_id: network, device_ref: device };
   reactExports.useEffect(() => {
-    if (current.current) return;
+    if (waiting || current.current) return;
     const controller = new AbortController();
     void Promise.resolve(saving.get(scope)).then(() => ask("workspace-access", {
       action: "cluster_draft",
@@ -31,12 +32,13 @@ function useThreadDraft(network, device, composer) {
       if (typeof data.message !== "string") throw new Error("Draft unavailable");
       current.current = { revision: revision(data), message: data.message };
       setOffer(data.message);
+      setUncertain(data.unconfirmed === true);
       setState("idle");
     }).catch(() => {
       if (!controller.signal.aborted) setState("failed");
     });
     return () => controller.abort();
-  }, [network, device, attempt, scope]);
+  }, [network, device, attempt, scope, waiting]);
   reactExports.useEffect(() => {
     if (state !== "saving" && !(state === "failed" && current.current)) return;
     function warn(event) {
@@ -81,11 +83,10 @@ function useThreadDraft(network, device, composer) {
     setState("saving");
     void flush(text);
   }
-  function sent(next) {
+  function sent() {
     display("");
-    current.current = typeof next === "string" ? { revision: next, message: "" } : void 0;
-    if (current.current) setState("idle");
-    else reload();
+    current.current = void 0;
+    reload();
   }
   function reload() {
     setState("loading");
@@ -103,7 +104,7 @@ function useThreadDraft(network, device, composer) {
   }
   let notice;
   if (offer) notice = /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Unsent request on this device" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: uncertain ? "No reply was saved. Check with your agents before sending again." : "Unsent request on this device" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "line-clamp-2 break-words text-sm text-slate-600", children: offer }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: state === "saving", onClick: () => {
@@ -573,7 +574,9 @@ function OverviewConversation({
   if (codex && terminal) sessions.set(codex, expired ? "" : terminal);
   const fresh = choices.filter((p) => sessions.get(p.scope_id) === `start:${p.app}`);
   const composer = reactExports.useRef(null);
-  const draft = useThreadDraft(network, device, composer);
+  const [busy, setBusy] = reactExports.useState(false);
+  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
+  const draft = useThreadDraft(network, device, composer, thread === void 0 && apps.length >= 2 || !!thread?.next && !thread.ended);
   const { message } = draft;
   const [attachment, setAttachment] = reactExports.useState();
   const [brief, setBrief] = reactExports.useState("");
@@ -588,9 +591,7 @@ function OverviewConversation({
     composer.current?.focus();
   }, [loadingNote, attachment]);
   const [noteError, setNoteError] = reactExports.useState("");
-  const [busy, setBusy] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
-  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
   const [gate, setGate] = reactExports.useState();
   const selected = choices.map(({ scope_id, app }) => projects.find((p) => p.scope_id === scope_id && p.app === app));
   const chats = selected.filter(cloud);
@@ -730,7 +731,7 @@ function OverviewConversation({
         proof
       ));
       setThread(result.thread);
-      draft.sent(result.draft_revision);
+      draft.sent();
       setAttachment(void 0);
       setNotes([]);
       setNoteError("");

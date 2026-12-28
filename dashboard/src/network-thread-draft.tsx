@@ -11,7 +11,8 @@ function revision(data: Record<string, unknown>) {
 const saving = new Map<string, Promise<void>>();
 
 // The parent keys this component by account, device and cluster.
-export function useThreadDraft(network: string, device: string, composer: RefObject<HTMLTextAreaElement | null>) {
+export function useThreadDraft(network: string, device: string, composer: RefObject<HTMLTextAreaElement | null>, waiting: boolean) {
+  const [uncertain, setUncertain] = useState(false);
   const [message, display] = useState("");
   const [offer, setOffer] = useState("");
   const [state, setState] = useState<"loading" | "idle" | "saving" | "saved" | "failed">("loading");
@@ -22,7 +23,7 @@ export function useThreadDraft(network: string, device: string, composer: RefObj
   const request = { action: "cluster_draft", network_id: network, device_ref: device };
 
   useEffect(() => {
-    if (current.current) return;
+    if (waiting || current.current) return;
     const controller = new AbortController();
     void Promise.resolve(saving.get(scope)).then(() => requestContextWorkspace("workspace-access", {
       action: "cluster_draft", network_id: network, device_ref: device,
@@ -31,12 +32,13 @@ export function useThreadDraft(network: string, device: string, composer: RefObj
       if (typeof data.message !== "string") throw new Error("Draft unavailable");
       current.current = { revision: revision(data), message: data.message };
       setOffer(data.message);
+      setUncertain(data.unconfirmed === true);
       setState("idle");
     }).catch(() => {
       if (!controller.signal.aborted) setState("failed");
     });
     return () => controller.abort();
-  }, [network, device, attempt, scope]);
+  }, [network, device, attempt, scope, waiting]);
 
   useEffect(() => {
     if (state !== "saving" && !(state === "failed" && current.current)) return;
@@ -83,11 +85,10 @@ export function useThreadDraft(network: string, device: string, composer: RefObj
     void flush(text);
   }
 
-  function sent(next: unknown) {
+  function sent() {
     display("");
-    current.current = typeof next === "string" ? { revision: next, message: "" } : undefined;
-    if (current.current) setState("idle");
-    else reload();
+    current.current = undefined;
+    reload();
   }
 
   function reload() {
@@ -109,7 +110,7 @@ export function useThreadDraft(network: string, device: string, composer: RefObj
   let notice;
   if (offer) notice = (
     <div className="space-y-2">
-      <p>Unsent request on this device</p>
+      <p>{uncertain ? "No reply was saved. Check with your agents before sending again." : "Unsent request on this device"}</p>
       <p className="line-clamp-2 break-words text-sm text-slate-600">{offer}</p>
       <div className="flex flex-wrap gap-2">
         <ActionButton disabled={state === "saving"} onClick={() => {

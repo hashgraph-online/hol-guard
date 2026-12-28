@@ -72,9 +72,9 @@ impl Conversation {
         sessions: &mut crate::context_assistance_agents::Sessions,
     ) -> Result<(), RuntimeError> {
         let record = json!({"network":network,"device":self.device,"ids":self.ids,"roots":self.roots,"thread":self.dashboard_view(),"accepted":self.accepted});
-        draft::save_round(home, &record_key(network), &record, initial, || {
-            self.wake(home, sessions)
-        })
+        draft::save_round(home, &record_key(network), &record, initial)?;
+        self.wake(home, sessions);
+        Ok(())
     }
     fn dashboard_view(&self) -> Value {
         let mut view = self.view();
@@ -104,7 +104,7 @@ pub(super) fn record_key(network: &str) -> String {
 
 fn latest_record(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
     let record = draft::round(home, &record_key(network))?;
-    if record.is_null() || !record["pending"].is_null() {
+    if record.is_null() {
         return Ok(Value::Null);
     }
     let apps = record["thread"]["participants"]

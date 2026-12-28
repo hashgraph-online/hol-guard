@@ -108,7 +108,6 @@ pub(super) fn save_round(
     key: &str,
     record: &Value,
     initial: bool,
-    wake: impl FnOnce(),
 ) -> Result<(), RuntimeError> {
     locked(home, || {
         let prior = round(home, key)?;
@@ -120,6 +119,7 @@ pub(super) fn save_round(
                 let device = record["device"].as_str().ok_or(RuntimeError::ScopeDenied)?;
                 if scope(home, network, device)? != expected
                     || receipt(&prior) == Some((expected, revision))
+                    || prior["pending"] == json!([expected, revision])
                 {
                     return Err(RuntimeError::ContextStale);
                 }
@@ -136,24 +136,28 @@ pub(super) fn save_round(
                 }
             }
         }
-        if initial && receipt(record).is_some() {
-            let mut pending = record.clone();
+        let mut pending;
+        let candidate = if initial && receipt(record).is_some() {
+            pending = record.clone();
+            pending["retry_revision"] = json!(hex::encode(random_bytes(32)));
             pending["pending"] = pending["accepted"].take();
-            if let Err(error) = persist(home, key, &pending, 512 * 1024) {
-                // Keep the last conversation when possible. A crash or a
-                // second storage failure still leaves the draft recoverable.
-                if round(home, key)? == pending {
-                    let _ = persist(home, key, &prior, 512 * 1024);
-                }
-                return Err(error);
-            }
-            wake();
-            // Delivery has started. Never turn a cleanup error into a retry.
-            // Normal draft removal also compares the revision after unlock.
-            let _ = persist(home, key, record, 512 * 1024);
+            &pending
         } else {
-            persist(home, key, record, 512 * 1024)?;
-            wake();
+            record
+        };
+        if let Err(error) = persist(home, key, candidate, 512 * 1024) {
+            // Both publication and rollback can fail after replacement.
+            // Compare the protected file before and after attempting repair.
+            if round(home, key)? == *candidate {
+                let _ = persist(home, key, &prior, 512 * 1024);
+                let observed = round(home, key)?;
+                if observed != prior && observed == *candidate && candidate["pending"].is_null() {
+                    // Hide an unconfirmed reply or legacy start. Keep the
+                    // original draft eligible for explicit recovery.
+                    persist(home, key, &prior, 512 * 1024)?;
+                }
+            }
+            return Err(error);
         }
         Ok(())
     })
@@ -166,39 +170,25 @@ fn receipt(record: &Value) -> Option<(&str, &str)> {
     ))
 }
 
-fn recover(home: &Path, network: &str, key: &str) -> Result<Edit, RuntimeError> {
-    let draft = read(home, key)?;
+fn recover(home: &Path, network: &str, key: &str) -> Result<(Edit, bool), RuntimeError> {
+    let mut draft = read(home, key)?;
     if !draft.message.is_empty() {
         let record = round(home, &thread::record_key(network))?;
         if record["pending"] == json!([key, draft.revision]) {
-            // Fence delayed sends and edits without discarding unconfirmed text.
-            return Ok(Edit {
-                revision: write(home, key, &draft.message)?,
-                message: draft.message,
-            });
+            // Reject pre-send edits but keep the original revision on disk so
+            // the first durable reply can still retire this exact draft.
+            draft.revision = record["retry_revision"]
+                .as_str()
+                .ok_or(RuntimeError::StorageRepairRequired)?
+                .to_owned();
+            return Ok((draft, true));
         }
         if receipt(&record) == Some((key, draft.revision.as_str())) {
-            return Ok(Edit {
-                revision: write(home, key, "")?,
-                message: String::new(),
-            });
+            draft.revision = write(home, key, "")?;
+            draft.message.clear();
         }
     }
-    Ok(draft)
-}
-
-pub(super) fn replace(
-    home: &Path,
-    key: &str,
-    revision: &str,
-    message: &str,
-) -> Result<String, RuntimeError> {
-    locked(home, || {
-        if read(home, key)?.revision != revision {
-            return Err(RuntimeError::ContextStale);
-        }
-        write(home, key, message)
-    })
+    Ok((draft, false))
 }
 
 fn write(home: &Path, key: &str, message: &str) -> Result<String, RuntimeError> {
@@ -224,11 +214,18 @@ pub(super) fn checked(
     message: &str,
 ) -> Result<(String, String), RuntimeError> {
     let key = scope(home, network, device)?;
-    let draft = locked(home, || recover(home, network, &key))?;
-    if draft.revision != revision || draft.message != message {
-        return Err(RuntimeError::ContextStale);
-    }
-    Ok((key, draft.revision))
+    locked(home, || {
+        let (draft, unconfirmed) = recover(home, network, &key)?;
+        if draft.revision != revision || draft.message != message {
+            return Err(RuntimeError::ContextStale);
+        }
+        let revision = if unconfirmed {
+            write(home, &key, message)?
+        } else {
+            draft.revision
+        };
+        Ok((key, revision))
+    })
 }
 
 pub(crate) fn access(
@@ -239,13 +236,13 @@ pub(crate) fn access(
 ) -> Result<Value, RuntimeError> {
     locked(home, || {
         let key = scope(home, network, device)?;
-        let draft = recover(home, network, &key)?;
+        let (draft, unconfirmed) = recover(home, network, &key)?;
         if let Some(edit) = update {
             if edit.revision != draft.revision {
                 return Err(RuntimeError::ContextStale);
             }
             return Ok(json!({"revision":write(home,&key,&edit.message)?}));
         }
-        Ok(json!({"revision":draft.revision, "message":draft.message}))
+        Ok(json!({"revision":draft.revision, "message":draft.message,"unconfirmed":unconfirmed}))
     })
 }
