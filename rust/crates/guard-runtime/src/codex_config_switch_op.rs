@@ -19,6 +19,9 @@ use crate::runner_authority_op::{KindResult, ERR_INVALID};
 /// text?}`.
 pub(crate) fn dispatch(args: &Value, guard_home: &str) -> KindResult {
     let args = args_object(args)?;
+    if args.get("switch").and_then(Value::as_str) == Some("claude") {
+        return crate::harness_adapter::claude_lean::dispatch(args, guard_home);
+    }
     let switch = match args.get("switch").and_then(Value::as_str) {
         Some("lean") => Switch::Lean,
         Some("short_replies") => Switch::ShortReplies,

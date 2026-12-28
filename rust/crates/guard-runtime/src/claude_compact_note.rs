@@ -13,7 +13,7 @@ use std::io::{BufRead, Read};
 use serde_json::Value;
 
 /// Claude Code cuts one hook's context at 10,000 characters.
-const MESSAGES_BUDGET: usize = 8_000;
+const MESSAGES_BUDGET: usize = 6_000;
 const EDITS_BUDGET: usize = 3_000;
 const SHORTEST_MESSAGE: usize = 80;
 const REMOVED_LINES: usize = 300;

@@ -61,6 +61,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
+use crate::claude_compact_note_hook as compact_note;
 use crate::claude_hook_bridge::home_directory;
 use crate::claude_session_start_contract::{contract, settings_current, DaemonHookTemplate};
 use crate::claude_session_start_live::{stopped_daemon_url, verified_daemon_url};
@@ -453,12 +454,13 @@ pub(crate) fn run(config_text: &str) -> i32 {
         )
     };
     let environment = SessionEnvironment::current();
+    let noted = |output| compact_note::extended(output, &event, home.as_deref(), config_text);
     match session_output(config_text, &environment, deadline, start) {
-        Ok(output) => write_output(&output),
+        Ok(output) => write_output(&noted(output)),
         Err(reason) => {
             if reason == SETTINGS_DRIFT {
                 match refresh::run(config_text, &environment, deadline) {
-                    Some(Ok(output)) => return write_output(&output),
+                    Some(Ok(output)) => return write_output(&noted(output)),
                     Some(Err(())) => {
                         let _ = writeln!(io::stderr(), "claude managed hook refresh failed");
                         return 2;

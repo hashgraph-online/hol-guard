@@ -1,9 +1,9 @@
-//! What a Codex chat still holds right after a summary, read from the user's
+//! What a Codex or Claude Code chat still holds right after a summary, read from the user's
 //! own recent chats.
 //!
 //! A summary cannot take out the instructions, the tools and the user's own
 //! messages, so a chat goes on from some size. A summary limit near that size
-//! makes Codex sum up again and again. Only token counts leave this module.
+//! makes the app sum up again and again. Only token counts leave this module.
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
@@ -56,7 +56,22 @@ fn largest_before(home: &Path, codex_home: Option<&str>, deadline: Instant) -> O
             .map(str::to_owned)
     });
     debug_assert_eq!(codex.harness, CODEX);
-    let sizes: Vec<Sizes> = newest(&codex, now(), deadline)
+    largest_of(&codex, deadline)
+}
+
+/// [`largest_restart`] for the user's recent Claude Code sessions.
+pub(crate) fn largest_claude_restart(home: &Path, claude_home: Option<&str>) -> Option<u64> {
+    let claude_home = claude_home.map(str::trim).filter(|raw| !raw.is_empty());
+    let [_, claude] = sources(home, &|name| {
+        claude_home
+            .filter(|_| name == "CLAUDE_CONFIG_DIR")
+            .map(str::to_owned)
+    });
+    largest_of(&claude, Instant::now() + BUDGET)
+}
+
+fn largest_of(source: &Source, deadline: Instant) -> Option<u64> {
+    let sizes: Vec<Sizes> = newest(source, now(), deadline)
         .iter()
         .map(|path| sizes(path, TAIL, deadline))
         .collect();
@@ -153,7 +168,10 @@ fn records(
     deadline: Instant,
     mut next: impl FnMut(Record) -> bool,
 ) -> std::io::Result<()> {
-    let needles = Regex::new(r#""type":"(?:token_usage_record|compacted)""#).expect("literal");
+    let needles = Regex::new(
+        r#""type":"(?:token_usage_record|compacted|assistant)"|"subtype":"compact_boundary""#,
+    )
+    .expect("literal");
     let mut file = File::open(path)?;
     file.seek(SeekFrom::Start(span.start))?;
     let mut text = BufReader::with_capacity(1 << 18, file.take(span.end - span.start));
@@ -175,6 +193,22 @@ fn read_record(line: &[u8]) -> Option<Record> {
     let record: Value = serde_json::from_slice(line).ok()?;
     match record.get("type").and_then(Value::as_str)? {
         "compacted" => Some(Record::Summary),
+        // A sub-agent's requests say nothing about the session's own size.
+        _ if record.get("isSidechain") == Some(&Value::Bool(true)) => None,
+        "system" => (record.get("subtype")? == "compact_boundary").then_some(Record::Summary),
+        // Anthropic counts cached input apart from `input_tokens`.
+        "assistant" => {
+            let usage = record.pointer("/message/usage")?;
+            let size = [
+                "input_tokens",
+                "cache_creation_input_tokens",
+                "cache_read_input_tokens",
+            ]
+            .iter()
+            .filter_map(|key| usage.get(*key)?.as_u64())
+            .sum();
+            (size > 0).then_some(Record::Request(size))
+        }
         // OpenAI counts cached input inside `input_tokens`.
         "token_usage_record" => record
             .pointer("/payload/usage/input_tokens")

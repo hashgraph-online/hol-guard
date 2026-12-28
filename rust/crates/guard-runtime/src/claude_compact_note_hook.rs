@@ -1,107 +1,89 @@
-//! Claude Code's SessionStart hook after a summary: prints one part of
-//! `claude_compact_note` as context for the session that was summed up.
+//! What Guard's SessionStart hook adds for Claude Code after a summary: the
+//! notes of `claude_compact_note`, while the user has lean sessions on.
 //!
-//! It runs beside the session, never in its way: anything it cannot read
-//! prints nothing and still exits zero.
+//! The notes never get in the hook's way: anything that cannot be read
+//! leaves the hook's own answer as it was.
 
 use std::fs::File;
-use std::io::{self, BufReader, Read, Write};
-use std::path::Path;
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
 
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::claude_compact_note::Session;
+use crate::claude_session_start::{context_output, parse_config};
+use crate::harness_adapter::claude_lean::is_on;
 
-/// argv mode that selects this lane, after `claude-hook-bridge`.
-pub(crate) const MODE: &str = "compact-note";
-const LARGEST_EVENT: u64 = 1024 * 1024;
+/// Claude Code moves a hook's context past 10,000 characters to a file.
+const LONGEST_CONTEXT: usize = 9_900;
 
-/// Each part is its own hook, since Claude Code cuts each hook's context.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Part {
-    Messages,
-    Job,
-}
-
-impl Part {
-    pub(crate) fn named(name: &str) -> Option<Self> {
-        match name {
-            "messages" => Some(Self::Messages),
-            "job" => Some(Self::Job),
-            _ => None,
+/// `output`, the answer of the hook `config` describes, with the notes for
+/// the session `event` names.
+pub(crate) fn extended(
+    output: String,
+    event: &[u8],
+    guard_home: Option<&Path>,
+    config: &str,
+) -> String {
+    let notes = || {
+        let transcript = summed_up(event)?;
+        let home = parse_config(config)?.home_dir;
+        let settings = Path::new(&home).join(".claude").join("settings.json");
+        if !is_on(guard_home?, &settings) {
+            return None;
         }
-    }
+        with_notes(&output, &session(&transcript)?)
+    };
+    notes().unwrap_or(output)
 }
 
-pub(crate) fn run(part: Part) {
-    let mut event = Vec::new();
-    let read = io::stdin()
-        .lock()
-        .take(LARGEST_EVENT)
-        .read_to_end(&mut event);
-    if read.is_ok() {
-        if let Some(answer) = answer(part, &event) {
-            let _ = writeln!(io::stdout().lock(), "{answer}");
-        }
-    }
-}
-
-fn answer(part: Part, event: &[u8]) -> Option<Value> {
+/// The transcript of the session an event says was just summed up.
+fn summed_up(event: &[u8]) -> Option<PathBuf> {
     let event: Value = serde_json::from_slice(event).ok()?;
-    if event.get("hook_event_name").and_then(Value::as_str) != Some("SessionStart")
-        || event.get("source").and_then(Value::as_str) != Some("compact")
-    {
+    if event.get("source").and_then(Value::as_str) != Some("compact") {
         return None;
     }
-    let path = Path::new(event.get("transcript_path")?.as_str()?);
+    Some(PathBuf::from(event.get("transcript_path")?.as_str()?))
+}
+
+fn session(path: &Path) -> Option<Session> {
     // A pipe or a device under that name would hold the hook up.
     if !path.is_absolute() || !std::fs::metadata(path).ok()?.is_file() {
         return None;
     }
-    let session = Session::read(BufReader::new(File::open(path).ok()?));
-    let note = match part {
-        Part::Messages => session.messages_note(),
-        Part::Job => session.job_note(),
-    }?;
-    Some(json!({"hookSpecificOutput": {
-        "hookEventName": "SessionStart",
-        "additionalContext": note,
-    }}))
+    Some(Session::read(BufReader::new(File::open(path).ok()?)))
+}
+
+fn with_notes(output: &str, session: &Session) -> Option<String> {
+    let answer: Value = serde_json::from_str(output).ok()?;
+    let answer = answer.get("hookSpecificOutput")?;
+    let mut context = answer.get("additionalContext")?.as_str()?.to_owned();
+    // The job in progress goes first, so a cut only costs old messages.
+    for note in [session.job_note(), session.messages_note()]
+        .into_iter()
+        .flatten()
+    {
+        context.push_str("\n\n");
+        context.push_str(&note);
+    }
+    Some(context_output(
+        answer.get("hookEventName")?.as_str()?,
+        shortened(&context),
+    ))
+}
+
+/// As much of `text` as Claude Code keeps, counted as it counts.
+fn shortened(text: &str) -> &str {
+    let mut units = 0;
+    for (at, character) in text.char_indices() {
+        units += character.len_utf16();
+        if units > LONGEST_CONTEXT {
+            return &text[..at];
+        }
+    }
+    text
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::{json, Value};
-
-    use super::{answer, Part};
-
-    fn asked(source: &str, path: &std::path::Path, part: Part) -> Option<Value> {
-        let event = json!({"hook_event_name": "SessionStart", "source": source,
-            "transcript_path": path.to_string_lossy()});
-        answer(part, event.to_string().as_bytes())
-    }
-
-    #[test]
-    fn only_a_summary_gets_the_messages_back() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("session.jsonl");
-        let row = json!({"type": "user", "message": {"content": "Use tabs."}});
-        std::fs::write(&path, format!("{row}\n")).unwrap();
-        let note = asked("compact", &path, Part::Messages).unwrap();
-        let text = note["hookSpecificOutput"]["additionalContext"].as_str();
-        assert!(text.unwrap().ends_with("- Use tabs."));
-        assert_eq!(asked("compact", &path, Part::Job), None);
-        for source in ["startup", "resume", "clear"] {
-            assert_eq!(asked(source, &path, Part::Messages), None);
-        }
-    }
-
-    #[test]
-    fn what_cannot_be_read_gives_nothing() {
-        let folder = tempfile::tempdir().unwrap();
-        assert_eq!(asked("compact", folder.path(), Part::Messages), None);
-        let missing = folder.path().join("missing.jsonl");
-        assert_eq!(asked("compact", &missing, Part::Messages), None);
-        assert_eq!(answer(Part::Messages, b"not json"), None);
-    }
-}
+#[path = "claude_compact_note_hook_tests.rs"]
+mod tests;

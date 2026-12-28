@@ -226,6 +226,8 @@ mod claude_code_config;
 mod claude_code_detect;
 #[cfg(all(test, unix))]
 mod claude_code_vectors_tests;
+mod claude_compact_note;
+mod claude_compact_note_hook;
 mod claude_direct_browsers;
 mod claude_guard_question;
 mod claude_hook_bridge;
@@ -249,8 +251,6 @@ mod claude_hook_config;
 #[cfg(test)]
 #[path = "adapters/claude_hook_config_tests.rs"]
 mod claude_hook_config_tests;
-mod claude_compact_note;
-mod claude_compact_note_hook;
 mod claude_hook_fail_closed;
 #[path = "adapters/claude_hook_plan.rs"]
 mod claude_hook_plan;
