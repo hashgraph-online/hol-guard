@@ -6,7 +6,7 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 Finish the remaining hook work in a single PR. Include the worker, launchers, evidence, repair and upgrade paths in one candidate. Keep review fixes on the same branch and batch pushes after local verification. Completion requires removing Python hook behavior and verifying the installed candidate, including denial and recovery.
 
-Keep one combined delivery branch through removal and review. Before launching each widened command, confirm the grant again after backend preparation. Rust defines which receipt fields each operation can see. Only the approved helper roles may receive a nested permission decision.
+Before launching each widened command, confirm the grant again after backend preparation. Rust defines which receipt fields each operation can see. Only the approved helper roles may receive a nested permission decision. When an older resident lacks the projection contract, select the verified packaged reader before dispatch. The reader cannot issue a decision or consume an approval. Never reinterpret a refusal with a second verifier.
 
 ### Combined delivery and recovery
 
