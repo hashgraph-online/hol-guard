@@ -138,7 +138,7 @@ fn runtime_build_names_this_binary() {
 #[test]
 fn fallback_process_runs_the_installed_python_command_verbatim() {
     let argv = ["/usr/bin/python3", "-c", "x", "guard", "hook"].map(str::to_owned);
-    let process = fallback_process(&argv);
+    let process = fallback::fallback_process(&argv);
     assert_eq!(process.get_program(), "/usr/bin/python3");
     let args: Vec<_> = process.get_args().collect();
     assert_eq!(args, ["-c", "x", "guard", "hook"]);

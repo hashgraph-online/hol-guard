@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use super::{extended, shortened, LONGEST_CONTEXT};
+use super::{added, pending, shortened, LONGEST_CONTEXT};
 use crate::claude_session_start::context_output;
 
 const OWN: &str = "Guard is active.";
@@ -45,12 +45,12 @@ impl Homes {
     fn context(&self, source: &str, transcript: &Path) -> String {
         let event = json!({"hook_event_name": "SessionStart", "source": source,
             "transcript_path": transcript});
-        let output = extended(
-            context_output("SessionStart", OWN),
+        let notes = pending(
             event.to_string().as_bytes(),
             Some(self.dir.path()),
             &self.config(),
         );
+        let output = added(context_output("SessionStart", OWN), notes.as_deref());
         let answer: Value = serde_json::from_str(&output).unwrap();
         assert_eq!(
             answer["hookSpecificOutput"]["hookEventName"],

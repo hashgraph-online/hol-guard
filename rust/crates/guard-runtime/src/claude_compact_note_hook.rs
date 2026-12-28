@@ -17,24 +17,29 @@ use crate::harness_adapter::claude_lean::is_on;
 /// Claude Code moves a hook's context past 10,000 characters to a file.
 const LONGEST_CONTEXT: usize = 9_900;
 
-/// `output`, the answer of the hook `config` describes, with the notes for
-/// the session `event` names.
-pub(crate) fn extended(
-    output: String,
-    event: &[u8],
-    guard_home: Option<&Path>,
-    config: &str,
-) -> String {
-    let notes = || {
-        let transcript = summed_up(event)?;
-        let home = parse_config(config)?.home_dir;
-        let settings = Path::new(&home).join(".claude").join("settings.json");
-        if !is_on(guard_home?, &settings) {
-            return None;
-        }
-        with_notes(&output, &session(&transcript)?)
-    };
-    notes().unwrap_or(output)
+/// The notes for the session `event` names, when it was just summed up and
+/// lean sessions are on in the home of the hook `config` describes.
+pub(crate) fn pending(event: &[u8], guard_home: Option<&Path>, config: &str) -> Option<String> {
+    let transcript = summed_up(event)?;
+    let home = parse_config(config)?.home_dir;
+    let settings = Path::new(&home).join(".claude").join("settings.json");
+    if !is_on(guard_home?, &settings) {
+        return None;
+    }
+    let session = session(&transcript)?;
+    // The job in progress goes first, so a cut only costs old messages.
+    let notes: Vec<String> = [session.job_note(), session.messages_note()]
+        .into_iter()
+        .flatten()
+        .collect();
+    (!notes.is_empty()).then(|| notes.join("\n\n"))
+}
+
+/// `output`, the hook's answer, with `notes` after its own context.
+pub(crate) fn added(output: String, notes: Option<&str>) -> String {
+    notes
+        .and_then(|notes| with_notes(&output, notes))
+        .unwrap_or(output)
 }
 
 /// The transcript of the session an event says was just summed up.
@@ -54,21 +59,13 @@ fn session(path: &Path) -> Option<Session> {
     Some(Session::read(BufReader::new(File::open(path).ok()?)))
 }
 
-fn with_notes(output: &str, session: &Session) -> Option<String> {
+fn with_notes(output: &str, notes: &str) -> Option<String> {
     let answer: Value = serde_json::from_str(output).ok()?;
     let answer = answer.get("hookSpecificOutput")?;
-    let mut context = answer.get("additionalContext")?.as_str()?.to_owned();
-    // The job in progress goes first, so a cut only costs old messages.
-    for note in [session.job_note(), session.messages_note()]
-        .into_iter()
-        .flatten()
-    {
-        context.push_str("\n\n");
-        context.push_str(&note);
-    }
+    let own = answer.get("additionalContext")?.as_str()?;
     Some(context_output(
         answer.get("hookEventName")?.as_str()?,
-        shortened(&context),
+        shortened(&format!("{own}\n\n{notes}")),
     ))
 }
 
