@@ -375,6 +375,7 @@ fn thorn_recipe_review_preserves_outer_source() {
         "THORN_REGISTRY=./mirror thorn sync",
         "env THORN_REGISTRY_URL=https://example.org thorn registry update",
         "thorn build profile.js",
+        "echo $(thorn run github.com/example/widget@main -- node --version)",
         "export THORN_REGISTRY=custom; thorn sync",
         "command thorn build profile.js",
         "nice thorn build profile.js",

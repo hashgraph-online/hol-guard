@@ -88,6 +88,43 @@ impl Invocation<'_> {
     }
 }
 
+pub(super) fn compound(
+    raw: &str,
+    cwd: Option<&std::path::Path>,
+    home: Option<&std::path::Path>,
+) -> Option<(String, Vec<String>)> {
+    if !raw.contains("thorn") || !raw.contains([';', '&', '|', '\n']) {
+        return None;
+    }
+    let commands = crate::data_flow::extract_command_segments(raw);
+    if !(2..=64).contains(&commands.len()) {
+        return None;
+    }
+    let mut rest = raw;
+    let mut result = String::new();
+    let mut wrappers = Vec::new();
+    for cmd in commands {
+        let (before, after) = rest.split_once(&cmd)?;
+        if !before
+            .chars()
+            .all(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|'))
+        {
+            return None;
+        }
+        result.push_str(before);
+        let (text, chain) = super::normalize_command_text(&cmd, 0, cwd, home, true);
+        if chain.iter().any(|w| w == "thorn") {
+            result.push_str(&text?);
+            wrappers.extend(chain);
+        } else {
+            result.push_str(&cmd);
+        }
+        rest = after;
+    }
+    result.push_str(rest);
+    (!wrappers.is_empty()).then_some((result, wrappers))
+}
+
 pub(crate) fn review_command(
     raw: &str,
     cwd: Option<&std::path::Path>,
@@ -106,7 +143,27 @@ pub(crate) fn review_command(
         false,
     );
     let mut registry = [false; 2];
-    for segment in outer.segments {
+    let mut segments = outer.segments;
+    for embedded in outer
+        .embedded_commands
+        .iter()
+        .filter(|cmd| cmd.text.contains("thorn"))
+        .take(32)
+    {
+        segments.extend(
+            crate::command_model::parse_shell_command(
+                &embedded.text,
+                cwd,
+                home,
+                "posix",
+                "shell_string",
+                "direct",
+                false,
+            )
+            .segments,
+        );
+    }
+    for segment in segments {
         let mut active = registry;
         let persist = matches!(
             segment.tokens.first().map(String::as_str),

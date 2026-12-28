@@ -7,6 +7,10 @@ fn normalize(command: &str) -> ShellCommandNormalization {
 
 #[test]
 fn thorn_child_keeps_the_direct_command() {
+    assert_eq!(
+        normalize("echo ok && thorn run node -- cat .env").normalized_command,
+        "echo ok && cat .env"
+    );
     for child in ["node --version", "cat .env"] {
         let normalized = normalize(&format!("thorn run node@22 -- {child}"));
         assert_eq!(normalized.wrapper_chain, ["thorn"]);

@@ -49,8 +49,9 @@ pub fn normalize_transparent_shell_command(
             wrapper_chain: Vec::new(),
         };
     }
-    let (normalized_command, wrapper_chain) =
-        normalize_command_text(stripped, 0, cwd, home_dir, true);
+    let (normalized_command, wrapper_chain) = thorn::compound(stripped, cwd, home_dir)
+        .map(|(cmd, wrappers)| (Some(cmd), wrappers))
+        .unwrap_or_else(|| normalize_command_text(stripped, 0, cwd, home_dir, true));
     ShellCommandNormalization {
         raw_command: stripped.to_owned(),
         normalized_command: normalized_command.unwrap_or_else(|| stripped.to_owned()),
@@ -58,8 +59,6 @@ pub fn normalize_transparent_shell_command(
     }
 }
 
-/// `_normalize_command_text` (:52-75) → `(normalized, wrappers)` where
-/// `normalized=None` maps to Python's `command_text` fallback in the caller.
 fn normalize_command_text(
     command_text: &str,
     depth: usize,
@@ -95,7 +94,6 @@ fn normalize_command_text(
     }
 }
 
-/// `_normalize_parts` (:78-179) → `(text | None, wrappers)`.
 fn normalize_parts(
     parts: &[String],
     depth: usize,
