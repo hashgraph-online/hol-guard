@@ -13,10 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.blocked_request_mode import (
-    SAFE_ALTERNATIVE_GUIDANCE,
-    connector_setup_reason,
-)
+from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE
+from tests.native_connector_oracles import assert_native_configured_identity_matches_oracle, connector_setup_reason
 
 _TESTDATA = Path(__file__).resolve().parents[1] / "rust" / "crates" / "guard-runtime" / "testdata"
 _DEFAULT = connector_setup_reason("echo-mcp", "mcp", ask=False)
@@ -60,3 +58,7 @@ def test_a_local_tool_is_an_ordinary_review_waiting_for_the_users_approval(surfa
 def test_a_local_tool_no_approval_can_release_stays_a_plain_block() -> None:
     text = connector_setup_reason("lanectl", "cli", ask=False, approvable=False)
     assert text.endswith(SAFE_ALTERNATIVE_GUIDANCE)
+
+
+def test_native_configured_identity_matches_the_retired_python_oracle(tmp_path: Path) -> None:
+    assert_native_configured_identity_matches_oracle(tmp_path)

@@ -251,7 +251,8 @@ the stored row. Any lookup the resident cannot spell exactly as the daemon would
 and any failed lookup, leaves the review to the daemon. A connector-setup review the
 daemon queues asks the same `extension_review_hint` op for its connector-setup
 hint, handing it the connector with the paused result, so the risk classes read
-from the observed catalog rules are Rust-owned on both lanes.
+from the observed catalog rules are Rust-owned on both lanes. The predecessor connector copy and
+configured connection hash builder survive only in `tests/native_connector_oracles.py`.
 
 The recommendation shown with a pending review is that stored hint re-checked
 on every read, and the resident owns it too. The
