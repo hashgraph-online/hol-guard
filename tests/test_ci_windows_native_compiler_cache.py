@@ -113,4 +113,14 @@ def test_split_windows_tests_keep_all_calls_and_the_trusted_cache_fallback() -> 
     assert "RUSTC_WRAPPER" not in build["env"]
     assert "if" not in run
     assert "windows_native_tests.py run" in run["run"]
-    assert sum(len(target.runs) for targets in SUITES.values() for target in targets) == 24
+    hidden_index = next(target for target in SUITES["command"] if target.name == "guard-command-hidden-index")
+    assert hidden_index.build == ("-p", "guard-command", "--lib")
+    prefix = "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
+    assert hidden_index.runs == (
+        ("--exact", f"{prefix}malformed_hidden_index_records_and_uncertain_metadata_keep_review"),
+        ("--exact", f"{prefix}a_missing_checkout_is_not_a_sparse_omission_but_a_missing_leaf_is"),
+        ("--exact", f"{prefix}windows_hidden_paths_reject_drive_unc_and_backslash_spellings"),
+        ("--exact", f"{prefix}a_hidden_path_beneath_a_junction_is_not_a_sparse_omission"),
+    )
+    original_targets = [target for targets in SUITES.values() for target in targets if target is not hidden_index]
+    assert sum(len(target.runs) for target in original_targets) == 24
