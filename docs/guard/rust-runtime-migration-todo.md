@@ -19,7 +19,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Installation and recovery
 
-- [ ] In the combined build, advance the discovery clock beyond 65,536 ticks with a delivery outstanding. Check Forget before the first action, pruning followed by reobservation, duplicate replay and an invalid ticket against the stored observation.
+- [x] The installed macOS arm64 wheel at `af1c04b3e4` replayed a pending discovery after a restart and 65,537 clock ticks. Forget revoked a ticket before the first action and again after reobservation. Pruning retained the pending delivery. A changed payload, duplicate, obsolete delivery and unconfirmed policy change left inventory unchanged. After shutdown the native writer had stored both actions from a post-tool request.
 
 - [ ] Verify fresh installs and normal upgrades from 3.62.0 before retiring stored entry points. Audit generated launchers, repair and removal for each supported harness. Include frozen forwarding, legacy grants, relative-home refusal before stdin and reviews for independent risks.
 - [ ] Keep the mixed installation limitation visible. Forcing the 3.62.0 binary to install hooks from the new package failed before all ten repair cases with `codex_hook_hook_probe_missing`. The old binary requires the probe marker retired in #9749. The failed install left the configuration unchanged. Do not count this pairing as verified repair.
