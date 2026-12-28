@@ -99,6 +99,7 @@ def collect_runtime_candidates(
         environment=_shared_environment(process_environment, specs),
         candidate_limit=limit,
         instance_home=instance_home,
+        compact_launches=True,
     )
     return _map_launches(servers, probe), probe
 
@@ -121,6 +122,24 @@ def _shared_environment(environment: Mapping[str, str], specs: Sequence[dict[str
 
 
 def _map_launches(servers: Sequence[_Server], probe: RuntimeProbe) -> RuntimeCandidates:
+    if probe.launch_projection is not None:
+        projection = probe.launch_projection
+        if projection.count != len(servers):
+            raise RuntimeIdentityError("runtime_identity_probe_failed")
+        candidates = tuple(
+            RuntimeCandidate(
+                path=str(observation["requested_path"]),
+                sources=tuple(
+                    dict.fromkeys((servers[index].harness, servers[index].name, role) for index, role in group)
+                ),
+            )
+            for observation, group in zip(probe.observations, projection.groups, strict=True)
+        )
+        unresolved = tuple(
+            UnresolvedLaunch(servers[index].harness, servers[index].name, servers[index].command, lookup)
+            for index, lookup in projection.unresolved
+        )
+        return RuntimeCandidates(candidates, unresolved, probe.candidate_limit_reached)
     if len(probe.launches) != len(servers):
         raise RuntimeIdentityError("runtime_identity_probe_failed")
     found: dict[str, list[tuple[str, str, str]]] = {}

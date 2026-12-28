@@ -74,7 +74,12 @@ def _native_request(request: dict[str, object]) -> dict[str, object]:
 
 
 def run_native_identity_command(
-    feature: str, command: str, request: dict[str, object], *, timeout_seconds: float = _TIMEOUT_SECONDS
+    feature: str,
+    command: str,
+    request: dict[str, object],
+    *,
+    timeout_seconds: float = _TIMEOUT_SECONDS,
+    compact_launches: bool = False,
 ) -> dict[str, object]:
     """Send ``request`` to one native runtime-identity command and return its decoded reply object."""
 
@@ -93,6 +98,12 @@ def run_native_identity_command(
     ):
         raise RuntimeIdentityError("runtime_identity_native_unavailable")
     runtime = status.identity.path
+    # Negotiate on this same selection, without another status lookup or launch.
+    compact = compact_launches and "runtime-identity-launch-groups-v1" in status.capabilities.features
+    if compact:
+        if command != "runtime-identity-probe":
+            raise RuntimeIdentityError("runtime_identity_failed")
+        request = {**request, "compact_launches": True}
     environment = {key: value for key in _CHILD_ENVIRONMENT_KEYS if (value := os.environ.get(key))}
     if os.name == "nt":
         # Same loader path the capability probe used, so a runtime whose CRT
@@ -121,6 +132,12 @@ def run_native_identity_command(
         raise RuntimeIdentityError("runtime_identity_failed") from error
     if not isinstance(response, dict) or not isinstance(response.get("ok"), bool):
         raise RuntimeIdentityError("runtime_identity_failed")
+    if command == "runtime-identity-probe" and response["ok"] is True:
+        result = response.get("result")
+        if not isinstance(result, dict) or ("launch_projection" in result) != compact:
+            raise RuntimeIdentityError("runtime_identity_failed")
+        if compact and "launches" in result:
+            raise RuntimeIdentityError("runtime_identity_failed")
     return response
 
 
