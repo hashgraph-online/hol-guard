@@ -89,16 +89,14 @@ fn older_and_equal_ambiguous_retries_do_not_replace_catalog_authority() {
 
     // A fresh/direct equal-time call is still a legitimate next observation.
     let mut equal = dated_step(&fixture, seen, "fresh-equal", false);
-    equal["wire_args"]["discovery_id"] =
-        json!("d1.11111111111111111111111111111111.0000000000000001");
+    equal["wire_args"]["discovery_id"] = reserve(&fixture, &equal);
     assert_eq!(
         fixture.run(&equal)["payload"],
         json!({"authority_changed":true})
     );
     assert_eq!(catalog_row(&fixture, SLUG)["revision"], 3);
     let mut fresh_retry = dated_step(&fixture, "2026-09-27T12:01:00.123457Z", "newer-retry", true);
-    fresh_retry["wire_args"]["discovery_id"] =
-        json!("d1.11111111111111111111111111111111.0000000000000002");
+    fresh_retry["wire_args"]["discovery_id"] = reserve(&fixture, &fresh_retry);
     fresh_retry["wire_args"]
         .as_object_mut()
         .unwrap()
@@ -173,8 +171,9 @@ fn stale_subsets_keep_new_slugs_and_distinct_proposals_without_refreshing_old_on
     );
 }
 
-fn reserve(fixture: &Fixture) -> Value {
-    let reply = fixture.run(&json!({"method":"reserve_composio_discovery","wire_args":{}}));
+fn reserve(fixture: &Fixture, step: &Value) -> Value {
+    let reply =
+        fixture.run(&json!({"method":"reserve_composio_discovery","wire_args":step["wire_args"]}));
     assert_eq!(reply["status"], "ok", "{reply}");
     reply["payload"].clone()
 }
@@ -184,7 +183,7 @@ fn store_tickets_survive_restart_and_legacy_parent_upserts() {
     const SLUG: &str = "SLACK_SEARCH_MESSAGES";
     let fixture = Fixture::new("composio-discovery-restart");
     let mut delayed = dated_step(&fixture, "2026-09-27T12:03:00Z", "old", false);
-    delayed["wire_args"]["discovery_id"] = reserve(&fixture);
+    delayed["wire_args"]["discovery_id"] = reserve(&fixture, &delayed);
     delayed["wire_args"]["barrier_closed"] = json!(false);
     assert_eq!(
         fixture.run(&delayed)["payload"],
@@ -193,10 +192,10 @@ fn store_tickets_survive_restart_and_legacy_parent_upserts() {
     delayed["wire_args"]["retrying_discovery"] = json!(true);
     delayed["wire_args"]["barrier_closed"] = json!(true);
     let mut fresh = dated_step(&fixture, "2026-09-27T12:02:00Z", "replacement", false);
-    fresh["wire_args"]["discovery_id"] = reserve(&fixture);
     fresh["wire_args"]["retrying_discovery"] = json!(false);
     fresh["wire_args"]["actions"][0]["input_schema"] =
         json!({"type":"object","required":["fresh"]});
+    fresh["wire_args"]["discovery_id"] = reserve(&fixture, &fresh);
     assert_eq!(
         fixture.run(&fresh)["payload"],
         json!({"authority_changed":true})
@@ -213,7 +212,7 @@ fn store_tickets_survive_restart_and_legacy_parent_upserts() {
 
     // Reserve a newer delivery, then let an older executable change the
     // action without touching any of the clock tables itself.
-    delayed["wire_args"]["discovery_id"] = reserve(&fixture);
+    delayed["wire_args"]["discovery_id"] = reserve(&fixture, &delayed);
     Connection::open(fixture.home.join("guard.db"))
         .unwrap()
         .execute(
@@ -238,8 +237,8 @@ fn store_tickets_survive_restart_and_legacy_parent_upserts() {
 
     // A genuinely later retry must go through the barrier and apply even
     // when its wall clock is earlier than the legacy update.
-    delayed["wire_args"]["discovery_id"] = reserve(&fixture);
     delayed["wire_args"]["seen_at"] = json!("2026-09-27T12:00:00Z");
+    delayed["wire_args"]["discovery_id"] = reserve(&fixture, &delayed);
     delayed["wire_args"]["barrier_closed"] = json!(false);
     assert_eq!(
         fixture.run(&delayed)["payload"],
@@ -257,14 +256,52 @@ fn store_tickets_survive_restart_and_legacy_parent_upserts() {
 }
 
 #[test]
+fn migrations_invalidate_unprovable_tickets_and_forget_removes_order() {
+    let fixture = Fixture::new("composio-ticket-upgrade");
+    let db = Connection::open(fixture.home.join("guard.db")).unwrap();
+    db.execute_batch("create table local_mcp_discovery_order(cli_id text,identity_hash text,provider text,tool_slug text,writer text,sequence text);
+        create trigger local_mcp_discovery_update after update on local_mcp_provider_action begin select 1; end;").unwrap();
+    let mut step = dated_step(&fixture, "2026-09-27T12:01:00Z", "one", false);
+    let ticket = reserve(&fixture, &step);
+    let foreign = Fixture::new("composio-ticket-foreign");
+    let other = reserve(&foreign, &step);
+    for invalid in [
+        other,
+        json!(format!("{}.unissued", ticket.as_str().unwrap())),
+    ] {
+        step["wire_args"]["discovery_id"] = invalid;
+        assert_eq!(fixture.run(&step)["status"], "error");
+        assert_eq!(fixture.action_rows(), 0);
+    }
+    step["wire_args"]["discovery_id"] = ticket;
+    let mut different = step.clone();
+    different["wire_args"]["actions"][0]["toolkit"] = json!("changed");
+    assert_eq!(fixture.run(&different)["status"], "error");
+    assert_eq!(fixture.run(&step)["status"], "ok");
+    assert_eq!(db.query_row("select count(*) from pragma_foreign_key_list('local_mcp_discovery_order') where on_delete='CASCADE'", [], |r| r.get::<_,i64>(0)).unwrap(),4);
+    db.execute("delete from local_mcp_provider_action", [])
+        .unwrap();
+    assert_eq!(
+        db.query_row("select count(*) from local_mcp_discovery_order", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap(),
+        0
+    );
+    assert_eq!(fixture.run(&step)["status"], "error");
+    step["wire_args"]["discovery_id"] = reserve(&fixture, &step);
+    assert_eq!(fixture.run(&step)["status"], "ok");
+    assert_eq!(fixture.action_rows(), 1);
+}
+
+#[test]
 fn deferred_pre_rollback_discovery_cannot_replace_a_later_admission() {
     const SLUG: &str = "SLACK_SEARCH_MESSAGES";
     let fixture = Fixture::new("composio-deferred-clock");
     let initial = dated_step(&fixture, "2026-09-27T12:01:00Z", "initial", false);
     assert_eq!(fixture.run(&initial)["status"], "ok");
     let mut deferred = dated_step(&fixture, "2026-09-27T12:03:00Z", "deferred", true);
-    deferred["wire_args"]["discovery_id"] =
-        json!("d1.11111111111111111111111111111111.0000000000000001");
+    deferred["wire_args"]["discovery_id"] = reserve(&fixture, &deferred);
     deferred["wire_args"]["retrying_discovery"] = json!(false);
     deferred["wire_args"]["barrier_closed"] = json!(false);
     assert_eq!(
@@ -273,10 +310,9 @@ fn deferred_pre_rollback_discovery_cannot_replace_a_later_admission() {
     );
     let mut fresh = dated_step(&fixture, "2026-09-27T12:02:00Z", "fresh", false);
     fresh["wire_args"]["retrying_discovery"] = json!(false);
-    fresh["wire_args"]["discovery_id"] =
-        json!("d1.11111111111111111111111111111111.0000000000000002");
     fresh["wire_args"]["actions"][0]["input_schema"] =
         json!({"type":"object","required":["query"]});
+    fresh["wire_args"]["discovery_id"] = reserve(&fixture, &fresh);
     assert_eq!(
         fixture.run(&fresh)["payload"],
         json!({"authority_changed":true})
@@ -294,9 +330,8 @@ fn deferred_pre_rollback_discovery_cannot_replace_a_later_admission() {
     assert_eq!(catalog_row(&fixture, SLUG), stored);
     assert_eq!(authority(&fixture), digest);
     // A later admission with an earlier wall time must still be honored.
-    deferred["wire_args"]["discovery_id"] =
-        json!("d1.11111111111111111111111111111111.0000000000000003");
     deferred["wire_args"]["seen_at"] = json!("2026-09-27T12:00:00Z");
+    deferred["wire_args"]["discovery_id"] = reserve(&fixture, &deferred);
     assert_eq!(
         fixture.run(&deferred)["payload"],
         json!({"authority_changed":true})

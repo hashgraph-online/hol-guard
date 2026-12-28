@@ -127,7 +127,6 @@ pub(crate) fn record_composio_discovery(
     // Only a first delivery from the writer explicitly supplies false.
     // Older callers omit the flag and must still prove timestamp order.
     let fresh = args.raw("retrying_discovery") == Some(&Value::Bool(false));
-    let admission = args.opt_str("discovery_id")?.and_then(discovery_order);
     let source_tool = args.str("source_tool")?;
     let actions = actions(args, "actions")?;
     require_matching_observation(
@@ -138,6 +137,10 @@ pub(crate) fn record_composio_discovery(
     )?;
 
     clock::ensure(connection)?;
+    let ticket = clock::verify(connection, args)?;
+    let admission = ticket
+        .as_ref()
+        .map(|(epoch, tick)| (epoch.as_str(), tick.as_str()));
     let mut prepared = Vec::with_capacity(actions.len());
     let mut authority_changed = false;
     // Python reads a slug's stored row inside the same loop that writes it, so
@@ -164,9 +167,7 @@ pub(crate) fn record_composio_discovery(
                         if order <= previous.sequence.as_str() {
                             continue;
                         }
-                    } else if retrying && args.raw("discovery_id").is_some() {
-                        // A journal from another database or a pre-clock writer
-                        // cannot prove its order. Refuse the transaction explicitly.
+                    } else if admission.is_some() {
                         return value_error("provider discovery order unavailable");
                     } else if retrying || (!fresh && seen < updated) {
                         continue;
@@ -274,17 +275,6 @@ fn require_matching_observation(
         _ => return value_error("provider metadata connection changed"),
     }
     Ok(())
-}
-
-fn discovery_order(id: &str) -> Option<(&str, &str)> {
-    let (writer, order) = id.strip_prefix("d1.")?.split_once('.')?;
-    (writer.len() == 32
-        && order.len() == 16
-        && writer
-            .bytes()
-            .chain(order.bytes())
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
-    .then_some((writer, order))
 }
 
 #[derive(Clone)]

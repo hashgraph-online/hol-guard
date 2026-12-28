@@ -44,6 +44,9 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Saved launcher compatibility
 
+- [x] At `262a01bb9e` on macOS arm64, both runtime selections retained an already bound observation after expiry and launched no readback helper. With time remaining, both restored the transition and connector setup without changing the denial or approval ID.
+- [x] The local `6f3c4c6d9a` wheel on macOS arm64 upgraded a table without a foreign key and replaced a stale trigger. It refused an altered record, a foreign epoch, a future tick, a divergent database copy and replay after deletion. Fresh discovery succeeded after deletion. The same database preserved ordering through a 3.62.0 write and a restart. The wheel matched 1,269 modules and excluded 30 retired modules.
+
 - [x] At `9676b08fe3`, both runtime selections refused mismatched resident and standalone answers for pre-tool, prompt and post-tool events, then accepted the matching answer. Both preserved a symlinked configuration and skipped removal after a backup failure. The new runtime also passed the lifecycle stop and provisional manifest checks.
 - [x] At `35e2283a3f`, the installed launcher accepted the managed suffix, rejected three altered tails and refused frozen positional launches. It deducted elapsed time and returned the expected missing-runtime message on deciding and passive events.
 - [x] At `8a0c946a95` on macOS arm64, the installed candidate preserved newer catalog state across restarts and an update by 3.62.0 in the same database. A later retry after clock rollback required the policy barrier, applied once and kept the original observation time. The installed wheel matched 1,269 modules and excluded 30 retired modules. Six requests stayed ordered through two shutdowns.

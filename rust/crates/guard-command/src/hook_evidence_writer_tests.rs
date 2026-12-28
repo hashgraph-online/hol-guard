@@ -193,7 +193,13 @@ impl EvidenceStoreApi for StubStore {
         Ok(())
     }
 
-    fn reserve_composio_discovery(&self) -> Result<String, io::Error> {
+    fn reserve_composio_discovery(
+        &self,
+        _source: &ObservedMcpTool,
+        _actions: &[ComposioActionSchema],
+        _seen_at: &str,
+        _proposals: &[ComposioWorkflowProposal],
+    ) -> Result<String, io::Error> {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let order = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(format!("d1.{:032x}.{order:016x}", 1))

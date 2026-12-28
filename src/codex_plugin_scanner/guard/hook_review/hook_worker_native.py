@@ -39,13 +39,13 @@ from .hook_worker_native_review import (
 from .hook_worker_unavailable import structured_outage_overlay, unavailable_event_code
 
 
-def _edge_harness_response(edge: Mapping[str, object]) -> dict[str, object]:
+def _edge_harness_response(edge: Mapping[str, object], deadline: float | None = None) -> dict[str, object]:
     """The harness response Rust rendered for the edge decision."""
 
     rendered = edge["harness_response"]
     if not isinstance(rendered, dict):
         raise ValueError(_OUTAGES["invalid"]["reason_code"])
-    return completed_harness_response(rendered, edge)
+    return completed_harness_response(rendered, edge, deadline)
 
 
 _OUTAGES = offline_availability()["pre_tool"]["outages"]
@@ -202,7 +202,7 @@ class HookWorkerNativeMixin:
                     delivery.receipt_recorded = edge.get("receipt_recorded") is True
                     delivery.activity_recorded = edge.get("activity_recorded") is True
                 if direct_answer:
-                    return _edge_harness_response(edge), True
+                    return _edge_harness_response(edge, deadline), True
                 break
             failure = native_resident_client_failure_code()
             route = worker_rejection(event_name, failure, policy_snapshot, direct=direct_answer, retried=retried)
@@ -270,7 +270,7 @@ class HookWorkerNativeMixin:
                     activity_recorded=edge.get("activity_recorded") is True,
                     discovery_recorded=edge.get("post_tool_discovery_recorded") is True,
                 )
-            return (_edge_harness_response(edge), True)
+            return (_edge_harness_response(edge, deadline), True)
 
         if "receipt" in evidence:
             submit_edge_receipt(self, accepted_receipt, recorded=receipt_recorded)
@@ -295,7 +295,7 @@ class HookWorkerNativeMixin:
                     False,
                 )
             # The edge already carries Guard's Claude Code notice outside Watch.
-            return (_edge_harness_response(edge), True)
+            return (_edge_harness_response(edge, deadline), True)
         if operation == "review":
             # The edge queues the activity only for an answer returned as it
             # rendered it: recorded only, a custom block, or the final one.
@@ -385,9 +385,9 @@ class HookWorkerNativeMixin:
                     return finish(command_block)
             if steps[-1] != "rendered":
                 return unavailable(_EDGE_REWRITE_UNAVAILABLE)
-            rendered = _edge_harness_response(edge)
+            rendered = _edge_harness_response(edge, deadline)
             return finish(rendered, activity_recorded=recorded)
-        return (_edge_harness_response(edge), True)
+        return (_edge_harness_response(edge, deadline), True)
 
     def _record_native_decision_receipt(self: _HookWorkerNativeHost, receipt: object) -> Mapping[str, object] | None:
         """Pass through the receipt the native edge already checked."""

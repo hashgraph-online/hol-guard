@@ -99,7 +99,13 @@ pub trait EvidenceStoreApi {
         invocation_preview: Option<&str>,
     ) -> Result<bool, io::Error>;
     /// Allocate an order that survives writer replacement before queue admission.
-    fn reserve_composio_discovery(&self) -> Result<String, io::Error>;
+    fn reserve_composio_discovery(
+        &self,
+        source: &ObservedMcpTool,
+        actions: &[ComposioActionSchema],
+        seen_at: &str,
+        proposals: &[ComposioWorkflowProposal],
+    ) -> Result<String, io::Error>;
     /// `store.record_composio_discovery(source, actions, *, seen_at=,
     /// proposals=)` — `Err` = persistence failure.
     fn record_composio_discovery(

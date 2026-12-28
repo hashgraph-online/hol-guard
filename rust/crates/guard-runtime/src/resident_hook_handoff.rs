@@ -105,12 +105,14 @@ pub(crate) fn stamp_setup(setup: &mut Value) {
 /// A missing legacy stamp may be reconstructed. A conflicting stamp cannot.
 fn completion_transport() -> Value {
     json!({
-        "feature": COMPLETION_FEATURE, "command": COMMAND, "timeout_ms": 1000,
+        "feature": COMPLETION_FEATURE, "command": COMMAND,
         "queued_review": {
+            "timeout_ms": 1000,
             "source":"connector_setup", "input":SETUP_REASON, "stamp":QUEUED_FIELDS,
             "output":REASON, "type":"string"
         },
         "transition": {
+            "timeout_ms": 4000,
             "source":"transition_hook_observation", "input":"observation", "wrapper":"transition",
             "output":crate::transition_hook_observation::RESPONSE_FIELD, "type":"object"
         }

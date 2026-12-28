@@ -92,12 +92,12 @@ def test_worker_transport_requires_both_native_paths(worker_checkout: Path, call
     ("call", "replacement", "expected"),
     [
         (
-            "_edge_harness_response(edge)",
+            "_edge_harness_response(edge, deadline)",
             "unavailable_render(edge)",
             "does not return the native edge harness response",
         ),
         (
-            "            rendered = _edge_harness_response(edge)",
+            "            rendered = _edge_harness_response(edge, deadline)",
             "            rendered = harness_json_from_native_post_tool(native_harness, native_result)",
             "renders PostToolUse in Python",
         ),

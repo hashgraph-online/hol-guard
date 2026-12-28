@@ -204,12 +204,14 @@ impl RuntimeHookEvidenceWriter {
             .unwrap_or_default();
         // Never wait for storage while holding the shared admission lock.
         // Ticket order survives a refused append, a restart and clock rollback.
+        let occurred_at = utc_now_iso();
         let ticket = {
             let _guard = self.deps.sqlite_timeout.sqlite_timeout_override(
                 NonZeroU32::new((self.sqlite_timeout_seconds * 1000.0).ceil().max(1.0) as u32)
                     .unwrap_or(NonZeroU32::MIN),
             );
-            self.store.reserve_composio_discovery()
+            self.store
+                .reserve_composio_discovery(&source, &actions, &occurred_at, &proposals)
         };
         let Ok(record_id) = ticket else {
             self.lock_state().degraded = true;
@@ -222,7 +224,7 @@ impl RuntimeHookEvidenceWriter {
             // a record whose stored harness does not match what it returns.
             harness: source.harness.clone(),
             tool_name: source.qualified_name.clone(),
-            occurred_at: utc_now_iso(),
+            occurred_at,
             actions,
             proposals,
             payload_bytes: 0,

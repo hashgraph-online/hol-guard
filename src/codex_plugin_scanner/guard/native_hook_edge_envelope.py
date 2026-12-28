@@ -13,15 +13,16 @@ from .native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY
 _MAX_REQUEST_BYTES = 6 * 1024 * 1024
 _FRAMES = offline_availability()["resident_transport"]["edge"]["frames"]
 _COMPLETION = offline_availability()["pre_tool"]["completion"]
-_TRANSITION_SECONDS = 4.0
 
 
 def _completion_fields(stamp: Mapping[str, object], deadline: float | None) -> dict[str, object]:
     """Project a stored stamp without replaying the operation or sending its payload."""
     from .mdm.runtime_request import runtime_answer
 
-    seconds = _TRANSITION_SECONDS if stamp["kind"] == "transition" else _COMPLETION["timeout_ms"] / 1000
-    limit = time.monotonic() + seconds
+    now = time.monotonic()
+    if deadline is not None and now >= deadline:
+        return {}
+    limit = now + _COMPLETION[str(stamp["kind"])]["timeout_ms"] / 1000
     try:
         answer = runtime_answer(
             _COMPLETION["feature"],

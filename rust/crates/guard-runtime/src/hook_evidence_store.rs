@@ -334,6 +334,64 @@ impl NativeEvidenceStore {
     }
 }
 
+fn discovery_fields(
+    source: &ObservedMcpTool,
+    actions: &[ComposioActionSchema],
+    seen_at: &str,
+    proposals: &[ComposioWorkflowProposal],
+) -> Map<String, Value> {
+    let mut args = Map::new();
+    args.insert(
+        "identity_hash".to_owned(),
+        Value::String(source.server.identity_hash.clone()),
+    );
+    args.insert(
+        "server_command".to_owned(),
+        match &source.server.command {
+            Some(command) => Value::String(command.clone()),
+            None => Value::Null,
+        },
+    );
+    args.insert(
+        "source_tool".to_owned(),
+        Value::String(source.qualified_name.clone()),
+    );
+    args.insert("seen_at".to_owned(), Value::String(seen_at.to_owned()));
+    args.insert(
+        "actions".to_owned(),
+        Value::Array(
+            actions
+                .iter()
+                .map(|action| {
+                    json!({
+                        "toolkit": action.toolkit,
+                        "tool_slug": action.tool_slug,
+                        "description": action.description,
+                        "input_schema": Value::Object(action.input_schema.clone()),
+                        "full_schema": action.full_schema,
+                    })
+                })
+                .collect(),
+        ),
+    );
+    args.insert(
+        "proposals".to_owned(),
+        Value::Array(
+            proposals
+                .iter()
+                .map(|proposal| {
+                    json!({
+                        "primary": proposal.primary,
+                        "supporting": proposal.supporting,
+                        "guidance_present": proposal.guidance_present,
+                    })
+                })
+                .collect(),
+        ),
+    );
+    args
+}
+
 impl EvidenceStoreApi for NativeEvidenceStore {
     fn guard_home(&self) -> PathBuf {
         self.guard_home.clone()
@@ -379,11 +437,17 @@ impl EvidenceStoreApi for NativeEvidenceStore {
         )
     }
 
-    fn reserve_composio_discovery(&self) -> Result<String, io::Error> {
+    fn reserve_composio_discovery(
+        &self,
+        source: &ObservedMcpTool,
+        actions: &[ComposioActionSchema],
+        seen_at: &str,
+        proposals: &[ComposioWorkflowProposal],
+    ) -> Result<String, io::Error> {
         let ticket = self.call(
             "hook-evidence-discovery-order",
             "reserve_composio_discovery",
-            Map::new(),
+            discovery_fields(source, actions, seen_at, proposals),
         )?;
         ticket
             .as_str()
@@ -404,58 +468,10 @@ impl EvidenceStoreApi for NativeEvidenceStore {
             return Err(io::Error::other("invalid provider discovery timestamp"));
         }
         let cli_id = self.ensure_local_mcp_observation(source, seen_at)?;
-        let mut args = Map::new();
+        let mut args = discovery_fields(source, actions, seen_at, proposals);
         args.insert("cli_id".to_owned(), Value::String(cli_id));
-        args.insert(
-            "identity_hash".to_owned(),
-            Value::String(source.server.identity_hash.clone()),
-        );
-        args.insert(
-            "server_command".to_owned(),
-            match &source.server.command {
-                Some(command) => Value::String(command.clone()),
-                None => Value::Null,
-            },
-        );
-        args.insert(
-            "source_tool".to_owned(),
-            Value::String(source.qualified_name.clone()),
-        );
-        args.insert("seen_at".to_owned(), Value::String(seen_at.to_owned()));
         args.insert("retrying_discovery".to_owned(), Value::Bool(retrying));
         args.insert("discovery_id".to_owned(), Value::from(record_id));
-        args.insert(
-            "actions".to_owned(),
-            Value::Array(
-                actions
-                    .iter()
-                    .map(|action| {
-                        json!({
-                            "toolkit": action.toolkit,
-                            "tool_slug": action.tool_slug,
-                            "description": action.description,
-                            "input_schema": Value::Object(action.input_schema.clone()),
-                            "full_schema": action.full_schema,
-                        })
-                    })
-                    .collect(),
-            ),
-        );
-        args.insert(
-            "proposals".to_owned(),
-            Value::Array(
-                proposals
-                    .iter()
-                    .map(|proposal| {
-                        json!({
-                            "primary": proposal.primary,
-                            "supporting": proposal.supporting,
-                            "guidance_present": proposal.guidance_present,
-                        })
-                    })
-                    .collect(),
-            ),
-        );
         let answer = self.call(
             "hook-evidence-composio-discovery",
             "record_composio_discovery",
