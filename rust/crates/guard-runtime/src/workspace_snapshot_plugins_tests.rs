@@ -81,7 +81,7 @@ fn a_plugin_hook_that_runs_downloaded_code_is_reported_without_its_command() {
     let plugins = scan(root.path());
 
     assert_eq!(plugins["schema"], "guard.workspace-plugins.v1");
-    assert_eq!(plugins["detector_version"], "plugin-manifest-v1");
+    assert_eq!(plugins["detector_version"], "plugin-manifest-v2");
     assert_eq!(plugins["status"], "complete");
     assert_eq!(plugins["plugins_scanned"], 1);
     assert_eq!(plugins["files_scanned"], 2);
